@@ -124,7 +124,7 @@ fn main() { print(half(3)); }
 
 #[test]
 fn check_gives_errors_as_json() {
-    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors-as-json.osl");
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors_as_json.osl");
     std::fs::write(&file, "fn main() {\n    let a: i32 = 5;\n}\n").unwrap();
     let result = osso(&["check", "--json", file.to_str().unwrap()]);
     let error: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();

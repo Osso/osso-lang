@@ -45,10 +45,6 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] CHOSEN: the object of the Rust libraries stays in its project. This replaces the cache per user: each project has its own crate, so there is nothing to share, and a cache would grow.
 - [ ] CHOSEN: CI fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. The check exists (`cargo run --release --example budgets`); no CI runs it, because the repository has no remote.
 
-## How it works
-
-- `docs/wiki/tooling.md` (planned)
-
 ## Implementation inventory
 
 - `compiler/src/format.rs`, `compiler/src/format/`, `compiler/src/imports.rs`: the formatter and its imports
@@ -68,6 +64,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ## Known gaps (current cycle)
 
+None known.
 
 ## Out of scope
 

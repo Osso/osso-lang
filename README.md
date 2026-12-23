@@ -1,0 +1,33 @@
+# osso-lang (working name)
+
+A statically typed language with Rust-like syntax, exact numbers, checked errors and no visible ownership. A one-line edit in a project of 50,000 lines builds in about 0.2 seconds. Only Linux on amd64 is supported.
+
+```rust
+use std::http;
+use std::http::HttpError;
+
+fn main() -> () ! HttpError {
+    let response = http::get("https://example.com")?;
+    print("{response.status}: {response.text().unwrap_or("").char_count()} characters");
+}
+```
+
+## Use
+
+1. Build the command: `cargo build --release`. The result is `target/release/osso`.
+2. Run a file: `osso run examples/words.osl`.
+3. Make an executable: `osso build --release <project>`. This needs `clang`.
+
+| Command | What it does |
+|---|---|
+| `run`, `build`, `eval` | run a program, make an executable, print the value of an expression |
+| `check [--json]` | report all errors without a build |
+| `test` | run tests, and check contracts on generated inputs |
+| `fmt` | format, and correct the imports |
+| `prove` | prove contracts; this needs Z3 |
+
+## Documentation
+
+- [Examples](examples/), each with its output
+- Contracts: [language](docs/specs/language.md), [grammar](docs/specs/grammar.md), [standard library](docs/specs/standard-library.md), [compiler](docs/specs/compiler.md), [tools](docs/specs/tooling.md), [proofs](docs/specs/proofs.md)
+- Background: [runtime values](docs/wiki/runtime.md), [proofs](docs/wiki/proofs.md), [comparison with Rust](docs/wiki/comparison.md)

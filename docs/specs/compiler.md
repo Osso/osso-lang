@@ -1,6 +1,6 @@
 # Compiler
 
-The contract for the compiler, the runtime and the Rust library bindings. Source is in `compiler/` and `runtime/` (planned). Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md).
+The contract for the compiler, the runtime and the Rust library bindings. Source is in `compiler/` and `runtime/`. Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md).
 
 ## What it must do
 
