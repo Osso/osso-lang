@@ -278,6 +278,8 @@ impl Types {
         }
         let mut values = Vec::new();
         let mut options = Vec::new();
+        // It comes last in the line, because it takes all other words.
+        let mut rest = None;
         for field in &command.fields {
             match field.form {
                 Form::Value => {
@@ -294,6 +296,7 @@ impl Types {
                     let name = &field.name;
                     let text =
                         if required { format!("<{name}...>") } else { format!("[{name}...]") };
+                    rest = Some(text.clone());
                     values.push((text, help_text(field)));
                 }
                 Form::Command => line.push_str(" <command>"),
@@ -304,8 +307,9 @@ impl Types {
                 }
             }
         }
-        for field in command.fields.iter().filter(|field| matches!(field.form, Form::Rest { .. })) {
-            write!(line, " [{}...]", field.name).unwrap();
+        if let Some(rest) = rest {
+            line.push(' ');
+            line.push_str(&rest);
         }
         if has_options && !has_command {
             line.push_str(" [options]");

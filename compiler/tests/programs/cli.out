@@ -69,7 +69,7 @@ commands:
   move
 Send a message
 
-usage: tool sms send <number> [words...]
+usage: tool sms send <number> <words...>
 
 arguments:
   <number>
