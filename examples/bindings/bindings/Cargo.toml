@@ -1,0 +1,12 @@
+[package]
+name = "clock-libraries"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# `osso` writes this crate before it builds the libraries.
+osso-binding = { path = "../.osso/osso-binding" }
+
+[workspace]

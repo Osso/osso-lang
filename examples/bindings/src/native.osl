@@ -1,0 +1,12 @@
+pub struct Lap {
+    pub number: int,
+    pub label: Option<str>,
+}
+
+pub struct Counter {
+    pub fn new() -> Counter ! ForeignError;
+
+    pub fn lap(self, label: Option<str>) -> Lap ! ForeignError;
+}
+
+pub fn double(value: int) -> int ! ForeignError;

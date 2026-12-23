@@ -6,12 +6,13 @@ use crate::native::{Native, native};
 use crate::number;
 use crate::operations::{show, type_named};
 use crate::value::{Data, Value};
-use std::ffi::OsStr;
+use std::ffi::{CString, OsStr, OsString};
 use std::fs;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -68,6 +69,48 @@ fn list_directory(path: &str) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
+/// The variants of `std::fs::FileKind`, in the order of the declaration.
+#[repr(u32)]
+enum FileKind {
+    File,
+    Dir,
+    Link,
+    Other,
+}
+
+fn metadata(found: &fs::Metadata) -> Value {
+    let kind = match found.file_type() {
+        kind if kind.is_file() => FileKind::File,
+        kind if kind.is_dir() => FileKind::Dir,
+        kind if kind.is_symlink() => FileKind::Link,
+        _ => FileKind::Other,
+    };
+    let nanoseconds = number::divide(&Value::int(found.mtime_nsec()), &Value::int(NANOSECONDS));
+    let part = nanoseconds.expect("the divisor is not zero");
+    let fields = vec![
+        Value::tag(type_named("std::fs", "FileKind"), kind as u32),
+        Value::int(found.len() as i64),
+        number::add(&Value::int(found.mtime()), &part),
+    ];
+    Value::record(type_named("std::fs", "Metadata"), 0, fields)
+}
+
+fn utf8_path(path: PathBuf) -> io::Result<String> {
+    let not_text = |path: OsString| io::Error::other(format!("{} is not UTF-8", path.display()));
+    path.into_os_string().into_string().map_err(not_text)
+}
+
+fn create_temp_dir() -> io::Result<String> {
+    let name = std::env::temp_dir().join("osso-XXXXXX").into_os_string().into_encoded_bytes();
+    let mut name = CString::new(name)?.into_bytes_with_nul();
+    // SAFETY: the name is writable and ends with a zero byte.
+    if unsafe { libc::mkdtemp(name.as_mut_ptr().cast()) }.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    name.pop();
+    utf8_path(OsString::from_vec(name).into())
+}
+
 fn append(path: &str, text: &str) -> io::Result<()> {
     fs::OpenOptions::new().append(true).create(true).open(path)?.write_all(text.as_bytes())
 }
@@ -117,6 +160,22 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "is_dir" => {
             native!(Effect::Files, |a| Value::bool(Path::new(a.value(0).as_str()).is_dir()))
         }
+        "metadata" => native!(Effect::Files, |a| {
+            let path = a.value(0);
+            result(path.as_str(), fs::symlink_metadata(path.as_str()), |found| metadata(&found))
+        }),
+        "canonical" => native!(Effect::Files, |a| {
+            let path = a.value(0);
+            result(path.as_str(), fs::canonicalize(path.as_str()).and_then(utf8_path), Value::str)
+        }),
+        "create_link" => native!(Effect::Files, |a| {
+            let (target, path) = (a.value(0), a.value(1));
+            done(path.as_str(), symlink(target.as_str(), path.as_str()))
+        }),
+        "create_temp_dir" => native!(Effect::Files, |_| {
+            let base = std::env::temp_dir();
+            result(&base.to_string_lossy(), create_temp_dir(), Value::str)
+        }),
         "list" => native!(Effect::Files, |a| {
             let path = a.value(0);
             result(path.as_str(), list_directory(path.as_str()), |names| {

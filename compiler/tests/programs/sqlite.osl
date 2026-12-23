@@ -38,6 +38,7 @@ fn main() -> () ! SqlError {
     print(message(db.query::<int>("SELECT title FROM books", ())));
     print(message(db.query::<int>("SELECT nothing", ())));
     print(message(Connection::open_read_only("/does/not/exist.db")));
+    print(message(Connection::open_existing("/does/not/exist.db")));
     let tasks = [1, 2, 3].map(
         n => spawn(() => message(db.execute("UPDATE books SET price = price + ?", n))),
     );

@@ -61,6 +61,13 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     let passes = Passes::load(root.as_deref(), bindings.object.as_deref(), mode).map_err(fail)?;
     let is_wanted = |test: &Test| test.module.contains(only) || test.name.contains(only);
     let wanted: Vec<usize> = (0..tests.len()).filter(|index| is_wanted(&tests[*index])).collect();
+    if wanted.is_empty() && !only.is_empty() {
+        eprintln!(
+            "error: no test and no checked contract has `{only}` in its module or name\nhelp: \
+             `osso test` checks only contracts of `pure` functions whose parameters are plain data"
+        );
+        return Err(ExitCode::from(FAILURE));
+    }
     let is_known = |index: &usize| {
         let test = &tests[*index];
         test.uses.is_empty() && passes.known.contains(&passes.key(test))

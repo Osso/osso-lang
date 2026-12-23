@@ -227,7 +227,15 @@ pub fn in_main_thread<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Pan
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
         let thread = thread.spawn_scoped(scope, || code::run(STACK - (64 << 10), work));
-        thread.expect("the system can start a thread").join()
+        let thread = thread.unwrap_or_else(|error| {
+            eprintln!(
+                "error: the system cannot start the main thread: {error}\nhelp: a program \
+                 needs 2.5 GiB of address space, of which it uses only a small part; raise the limit \
+                 `ulimit -v`"
+            );
+            std::process::exit(101)
+        });
+        thread.join()
     })
     .map_err(|payload| match payload.downcast::<Panic>() {
         Ok(panic) => *panic,

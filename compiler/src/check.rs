@@ -11,7 +11,7 @@ use crate::ast::{self, ItemKind, Name};
 use crate::diagnostic::Diagnostic;
 use crate::habits;
 use crate::hir::{self, Body, Conversion, ExprKind, Local, LocalId};
-use crate::imports::import_help;
+use crate::imports::{import_help, possible_imports};
 use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
@@ -937,7 +937,9 @@ impl<'a> Checker<'a> {
         let near = closest(&name.text, locals.chain(scopes.into_iter().flat_map(|s| s.names())));
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
-        let error = match (habits::replacement(&name.text), near) {
+        let known = habits::replacement(&name.text).map(String::from);
+        let exact = || possible_imports(program, self.module, &name.text, false);
+        let error = match (known.or_else(exact), near) {
             (Some(help), _) => error.help(help),
             (None, Some(near)) => error.fix(name.span, near),
             (None, None) => error.help(import_help(program, self.module, &name.text, false)),

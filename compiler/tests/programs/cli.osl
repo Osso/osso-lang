@@ -1,5 +1,5 @@
 use std::cli;
-use std::cli::{AtLeast, CliError, Default, Help, Required, Short};
+use std::cli::{AtLeast, AtMost, CliError, Default, Help, Named, Required, Short};
 
 enum Sort {
     New,
@@ -27,6 +27,11 @@ enum Action {
     #[Help { text: "Text messages" }]
     Sms(Sms),
     Status,
+    Keep {
+        #[Named] #[Short { letter: "r" }] rule: Sort,
+        #[AtMost { value: 9 }] level: Option<int>,
+        then: Option<Sort>,
+    },
 }
 
 enum Sms {
@@ -63,6 +68,10 @@ fn main() {
     try("sms send");
     try("sms send 555");
     try("feed -l 1 -l 2");
+    try("keep");
+    try("keep --rule new --level 9 --then most-voted");
+    try("keep -r new --level 10");
+    try("keep --help");
     try("--help");
     try("feed --help");
     try("sms --help");

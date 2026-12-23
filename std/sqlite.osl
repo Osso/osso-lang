@@ -25,12 +25,19 @@ pub struct Rows {
 pub struct Connection {
     /// Opens a file, or makes it. `:memory:` is a new database in memory.
     pub fn open(path: str) -> Connection ! SqlError {
-        connect(path, false)
+        connect(path, Access::Create)
     }
 
-    /// Opens a file that must exist. Statements cannot change it.
+    /// Opens a file that must exist.
+    pub fn open_existing(path: str) -> Connection ! SqlError {
+        connect(path, Access::Existing)
+    }
+
+    /// Opens a file that must exist. Statements cannot change it. After a program stopped during a
+    /// change, SQLite must first undo the change, and reading fails: use `open_existing` for a
+    /// database whose writer can stop at any time.
     pub fn open_read_only(path: str) -> Connection ! SqlError {
-        connect(path, true)
+        connect(path, Access::ReadOnly)
     }
 
     /// Runs one statement and gives the number of changed rows. `params` has the values for each
@@ -88,8 +95,14 @@ pub struct Connection {
     }
 }
 
-fn connect(path: str, read_only: bool) -> Connection ! SqlError {
-    match open_file(path, read_only) {
+enum Access {
+    Create,
+    Existing,
+    ReadOnly,
+}
+
+fn connect(path: str, access: Access) -> Connection ! SqlError {
+    match open_file(path, access != Access::ReadOnly, access == Access::Create) {
         Ok(connection) => connection,
         Err(e: ForeignError) => return Err(SqlError { message: e.message }),
     }
@@ -100,7 +113,7 @@ pure fn values_of<P: Reflect>(params: P) -> List<Value>;
 
 pure fn read_rows<T: Reflect>(rows: Rows) -> List<T> ! SqlError;
 
-fn open_file(path: str, read_only: bool) -> Connection ! ForeignError;
+fn open_file(path: str, write: bool, create: bool) -> Connection ! ForeignError;
 
 fn run(connection: Connection, sql: str, params: List<Value>) -> int ! ForeignError;
 

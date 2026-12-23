@@ -254,6 +254,28 @@ fn a_project_can_use_its_own_rust_library() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn the_example_of_a_library_gives_its_expected_output() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/bindings");
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("library-example");
+    let _ = std::fs::remove_dir_all(&root);
+    let files = [
+        "osso.toml",
+        "src/main.osl",
+        "src/native.osl",
+        "bindings/Cargo.toml",
+        "bindings/src/lib.rs",
+    ];
+    for file in files {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::copy(example.join(file), root.join(file)).unwrap();
+    }
+    let (out, errors, code) = osso(&["run", root.to_str().unwrap()]);
+    let expected = std::fs::read_to_string(example.with_extension("out")).unwrap();
+    assert_eq!((out, code), (expected, 0), "{errors}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Each task ends with a panic, and drops every counter that it made once.
 fn check_drops(output: &str) {
     let (mut made, mut dropped, mut tasks) = (0, 0, 0);

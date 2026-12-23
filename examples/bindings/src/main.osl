@@ -1,0 +1,13 @@
+use clock::native;
+use clock::native::Counter;
+
+fn main() -> () ! ForeignError {
+    print(native::double(21)?);
+    let counter = Counter::new()?;
+    counter.lap(None)?;
+    print(counter.lap(Some("second"))?);
+    match native::double(2.pow(62)) {
+        Ok(value) => print(value),
+        Err(e: ForeignError) => print(e),
+    }
+}

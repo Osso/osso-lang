@@ -30,4 +30,5 @@ fn main() -> () ! HttpError {
 
 - [Examples](examples/), each with its output
 - Contracts: [language](docs/specs/language.md), [grammar](docs/specs/grammar.md), [standard library](docs/specs/standard-library.md), [compiler](docs/specs/compiler.md), [tools](docs/specs/tooling.md), [proofs](docs/specs/proofs.md)
+- Guide: [Rust libraries in a project](docs/wiki/bindings.md)
 - Background: [runtime values](docs/wiki/runtime.md), [proofs](docs/wiki/proofs.md), [comparison with Rust](docs/wiki/comparison.md)

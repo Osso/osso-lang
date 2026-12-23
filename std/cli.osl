@@ -21,6 +21,14 @@ pub struct AtLeast {
     pub value: num,
 }
 
+/// The largest number that a field accepts.
+pub struct AtMost {
+    pub value: num,
+}
+
+/// Makes a field an option that must be there: `--keep newest` instead of `newest`.
+pub struct Named {}
+
 /// A `List` with this attribute needs at least one value.
 pub struct Required {}
 
@@ -35,6 +43,7 @@ pub enum CliError {
 ///
 /// A field of the struct `T` is a value in order. A `bool`, an `Option` and a field with `Default`
 /// are options with the name of the field: `--max-depth 3`. A `List` takes all other values. An enum
+/// whose variants are only names is a value such as `most-voted`, also in an `Option`. An enum
 /// whose variants have data gives the commands: the variant `Sms(Sms)` is `sms`, with its own
 /// arguments. With a `version`, the only argument `--version` prints it.
 pub fn parse<T: Reflect>(program: str, about: str, version: str = "") -> T {

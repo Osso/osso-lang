@@ -3,7 +3,7 @@
 use crate::ast::{self, ItemKind, Method, Name, PathType, TypeKind};
 use crate::diagnostic::Diagnostic;
 use crate::habits;
-use crate::imports::import_help;
+use crate::imports::{import_help, possible_imports};
 use crate::program::{ModuleId, Program};
 use crate::resolve::{ItemId, Meaning, Resolved, closest};
 use crate::span::Span;
@@ -589,6 +589,9 @@ impl Collector<'_> {
             return self.report(error.fix(name.span, replacement));
         }
         if let Some(help) = habits::type_replacement(&name.text) {
+            return self.report(error.help(help));
+        }
+        if let Some(help) = possible_imports(self.program, self.module, &name.text, false) {
             return self.report(error.help(help));
         }
         let prelude = self.program.find(PRELUDE);

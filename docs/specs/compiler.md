@@ -42,6 +42,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 - [x] USER: compile Rust libraries once, then rebuild only our code. CHOSEN: a project puts its Rust crate in `bindings/`. `osso` builds it only when its files or the binding format change, keeps the shared object in `.osso/bindings/`, and deletes the Rust build directory.
 - [x] PROPOSED: Rust libraries are prebuilt in one shared object. Bindings expose owned, concrete types. CHOSEN: the libraries of `std` (HTTP, SQLite) are part of the `osso` command instead. A dev executable contains the shared object of its project.
+- [x] CHOSEN: `docs/wiki/bindings.md` tells how to write one, and `examples/bindings` is a complete project that the tests run.
 - [x] CHOSEN: a binding is a Rust function in `osso_binding::library!` and a declaration without a body in our language. The compiler compares both, with all structs and enums in them (E0135, E0450 to E0453). Data is copied; an `int` over 64 bits is a `ForeignError`.
 - [x] CHOSEN: no Rust panic crosses the boundary; the wrapper turns it into `ForeignError`.
 - [x] CHOSEN: tasks can share a foreign handle, for example a database connection. Rust checks this: a `Handle<T>` needs `T: Send + Sync`. This replaces the rule that a handle stays in its task, because the Rust compiler already proves the safe case. The value is dropped with its last reference.

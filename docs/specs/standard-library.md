@@ -26,12 +26,14 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: parameters are a tuple, one value or `()`. A row becomes a struct by column names, a tuple by position, or one value.
 - [x] CHOSEN: a value that does not fit the wanted type is a `SqlError` with the column name. There is no silent conversion, except an integer to `float` and 0 or 1 to `bool`.
 - [x] CHOSEN: a locked file is tried again for 5 seconds.
-
+- [x] CHOSEN: `open` can make the file, `open_existing` cannot, and `open_read_only` also refuses changes. After a writer stopped during a change, `open_read_only` can fail, because SQLite must write to undo the change.
+- [x] CHOSEN: the message of an error at opening has the path.
 - [x] CHOSEN: `transaction` runs a closure as one change, and undoes it after an error.
 
 ### Files, programs, environment, time
 
 - [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`.
+- [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
 - [x] CHOSEN: `IoError` has the path and one of four kinds, so a program can match "not found" without the text.
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
 - [x] CHOSEN: a closed standard output ends the program with exit code 0, as in `program | head`. Another failure to write to it is a panic. A failure to write to standard error is ignored.
@@ -53,7 +55,8 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro.
 - [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
-- [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`.
+- [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`. `AtMost` is the largest.
+- [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
 
 ## Sources

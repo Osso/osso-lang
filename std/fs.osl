@@ -37,6 +37,33 @@ pub fn exists(path: str) -> bool;
 
 pub fn is_dir(path: str) -> bool;
 
+pub enum FileKind {
+    File,
+    Dir,
+    Link,
+    Other,
+}
+
+pub struct Metadata {
+    pub kind: FileKind,
+    /// The number of bytes.
+    pub size: int,
+    /// The time of the last change of the contents, as `time::now()` gives it.
+    pub modified: num,
+}
+
+/// What the system knows about a path. A symbolic link is a `Link`: this does not follow it.
+pub fn metadata(path: str) -> Metadata ! IoError;
+
+/// The absolute path without symbolic links, `.` and `..`. The path must exist.
+pub fn canonical(path: str) -> str ! IoError;
+
+/// Makes the symbolic link `path`, which leads to `target`.
+pub fn create_link(target: str, path: str) -> () ! IoError;
+
+/// Makes a new empty directory for temporary files and gives its path. The program must remove it.
+pub fn create_temp_dir() -> str ! IoError;
+
 /// The names in a directory, sorted.
 pub fn list(path: str) -> List<str> ! IoError;
 

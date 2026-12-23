@@ -16,6 +16,15 @@ wrong: there is no option `-l`
 wrong: the argument `<number>` is missing
 wrong: the argument `<words...>` is missing
 wrong: the option `--limit` is there twice
+wrong: the option `--rule` is missing
+Global { verbose: false, config: None, command: Action::Keep { rule: Sort::New, level: Some(9), then: Some(Sort::MostVoted) } }
+wrong: `level` must be at most 9, not `10`
+usage: tool keep [options]
+
+options:
+  -r, --rule <value>  (one of new, most-voted) (required)
+  --level <value>
+  --then <value>      (one of new, most-voted)
 A tool for tests
 
 usage: tool <command> [options]
@@ -28,6 +37,7 @@ commands:
   feed              Show a list
   sms               Text messages
   status
+  keep
 Show a list
 
 usage: tool feed [options]

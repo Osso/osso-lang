@@ -18,6 +18,8 @@ struct Types {
     short: TypeId,
     required: TypeId,
     at_least: TypeId,
+    at_most: TypeId,
+    named: TypeId,
 }
 
 fn attribute(attributes: &'static [Attribute], ty: TypeId) -> Option<&'static str> {
@@ -66,6 +68,8 @@ struct Field {
     short: Option<&'static str>,
     /// The smallest number.
     least: Option<Value>,
+    /// The largest number.
+    most: Option<Value>,
 }
 
 /// One command: the program itself or a variant of an enum.
@@ -107,6 +111,8 @@ impl Types {
             short: find("Short"),
             required: find("Required"),
             at_least: find("AtLeast"),
+            at_most: find("AtMost"),
+            named: find("Named"),
         }
     }
 
@@ -116,21 +122,23 @@ impl Types {
         let field = |((name, shape), attributes): ((&String, &Shape), &'static Vec<Attribute>)| {
             let shape = shape.substitute(args);
             let default = attribute(attributes, self.default);
+            let has = |ty| find_attribute(attributes, ty).is_some();
+            let number = |ty| {
+                let attribute = find_attribute(attributes, ty)?;
+                attribute.fields.first().map(Constant::value)
+            };
             let form = match &shape {
                 Shape::Bool => Form::Flag,
-                _ if default.is_some() => Form::Option,
+                _ if default.is_some() || has(self.named) => Form::Option,
                 Shape::Option(_) => Form::Option,
-                Shape::List(_) => {
-                    Form::Rest { required: find_attribute(attributes, self.required).is_some() }
-                }
+                Shape::List(_) => Form::Rest { required: has(self.required) },
                 shape if is_command(shape) => Form::Command,
                 _ => Form::Value,
             };
             let help = attribute(attributes, self.help).unwrap_or_default();
             let short = attribute(attributes, self.short);
-            let least = find_attribute(attributes, self.at_least);
-            let least = least.and_then(|attribute| attribute.fields.first()).map(Constant::value);
-            Field { name: kebab(name), shape, form, help, default, short, least }
+            let (least, most) = (number(self.at_least), number(self.at_most));
+            Field { name: kebab(name), shape, form, help, default, short, least, most }
         };
         parts.map(field).collect()
     }
@@ -243,7 +251,8 @@ impl Types {
                 Some(text) => read_value(field, text).map_err(|message| {
                     Problem::Wrong(format!("the `Default` in the program is wrong: {message}"))
                 }),
-                None => Ok(Value::option(None)),
+                None if matches!(field.shape, Shape::Option(_)) => Ok(Value::option(None)),
+                None => Err(wrong(format!("the option `--{}` is missing", field.name))),
             },
             (None, Form::Value) => {
                 Err(wrong(format!("the argument `<{}>` is missing", field.name)))
@@ -362,10 +371,14 @@ fn read_value(field: &Field, text: &str) -> Result<Value, String> {
         _ => panic(format!("an argument of a program cannot be {}", shape.show())),
     };
     let is_option = matches!(field.shape, Shape::Option(_));
-    if let (Some(value), Some(least)) = (&value, &field.least)
-        && compare(value, least) == Some(Ordering::Less)
-    {
-        return Err(format!("`{}` must be at least {}, not `{text}`", field.name, show(least)));
+    let limits =
+        [(&field.least, Ordering::Less, "at least"), (&field.most, Ordering::Greater, "at most")];
+    for (limit, wrong, words) in limits {
+        if let (Some(value), Some(limit)) = (&value, limit)
+            && compare(value, limit) == Some(wrong)
+        {
+            return Err(format!("`{}` must be {words} {}, not `{text}`", field.name, show(limit)));
+        }
     }
     match value {
         Some(value) if is_option => Ok(Value::some(value)),
@@ -387,8 +400,18 @@ fn expected(shape: &Shape) -> String {
 
 fn help_text(field: &Field) -> String {
     let mut text = field.help.to_string();
-    if is_choice(&field.shape) {
-        write!(text, " ({})", expected(&field.shape)).unwrap();
+    let shape = match &field.shape {
+        Shape::Option(item) | Shape::List(item) => item,
+        shape => shape,
+    };
+    if is_choice(shape) {
+        write!(text, " ({})", expected(shape)).unwrap();
+    }
+    if field.form == Form::Option
+        && field.default.is_none()
+        && !matches!(field.shape, Shape::Option(_))
+    {
+        text.push_str(" (required)");
     }
     if let Some(default) = field.default {
         write!(text, " (default: {default})").unwrap();

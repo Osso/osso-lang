@@ -358,6 +358,11 @@ fn finish<T: Data>(result: Result<T, impl Display>, out: &mut Vec<u8>) -> Result
 }
 
 /// A Rust function that returns a `Result` and whose types are all `Data`.
+#[diagnostic::on_unimplemented(
+    message = "`library!` cannot offer this function",
+    label = "it must return `Result<value, error>`, and all its types must be `Data`",
+    note = "for example `fn double(value: i64) -> Result<i64, String>`; integers are `i64`"
+)]
 pub trait Callable<Args> {
     fn signature(&self) -> String;
     fn call(&self, input: &mut Input, out: &mut Vec<u8>) -> Result<(), String>;

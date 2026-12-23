@@ -93,7 +93,10 @@ impl Checker<'_> {
         else {
             let message = format!("function `{path}` has no body");
             if self.interface.is_none() {
-                return fail("E0135", message, "write a body: `{ ... }`".to_string());
+                let help = "write a body: `{ ... }`; a function of a Rust library needs the \
+                     library in `bindings/`, see `docs/wiki/bindings.md`"
+                    .to_string();
+                return fail("E0135", message, help);
             }
             let help = format!(
                 "write a body, or add `\"{path}\" => ...` to the library of module `{}` in \

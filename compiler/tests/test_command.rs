@@ -142,6 +142,23 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn an_import_comes_before_a_similar_name_and_a_wrong_filter_is_an_error() {
+    let store = "pub struct Hashed {}\npub fn prints() {}\n";
+    let main = "fn main() { let x: Option<Hashed> = None; prints(); }\n";
+    let project = Project::new("similar", &[("main.osl", main), ("store.osl", store)]);
+    let (message, _) = project.test(&[]);
+    assert!(message.contains("help: add `use app::store::Hashed;`"), "{message}");
+    let main = main.replace("let x: Option<Hashed> = None;", "");
+    project.write("main.osl", &main);
+    let (message, _) = project.test(&[]);
+    assert!(message.contains("help: add `use app::store::prints;`"), "{message}");
+    project.write("main.osl", "fn main() {}\n");
+    let (message, code) = project.test(&["--only", "none"]);
+    assert!(message.starts_with("error: no test and no checked contract has `none`"), "{message}");
+    assert_eq!(code, 2);
+}
+
+#[test]
 fn a_changed_file_in_the_program_runs_its_tests_again() {
     let tests = "test \"text\" { assert(TEXT != \"\"); }\ntest \"other\" { assert(1 == 1); }\n";
     let main = "const TEXT: str = include_text(\"../data.txt\");\nfn main() { print(TEXT); }\n";

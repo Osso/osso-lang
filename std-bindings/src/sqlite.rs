@@ -52,12 +52,11 @@ impl TryFrom<ValueRef<'_>> for Value {
     }
 }
 
-fn open(path: String, read_only: bool) -> rusqlite::Result<Handle<Connection>> {
-    let flags = if read_only {
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-    } else {
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
-    };
+fn open(path: String, write: bool, create: bool) -> rusqlite::Result<Handle<Connection>> {
+    let mut flags = OpenFlags::empty();
+    flags.set(OpenFlags::SQLITE_OPEN_READ_ONLY, !write);
+    flags.set(OpenFlags::SQLITE_OPEN_READ_WRITE, write);
+    flags.set(OpenFlags::SQLITE_OPEN_CREATE, create);
     let connection = rusqlite::Connection::open_with_flags(path, flags)?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
     Ok(Handle::new(Connection(Mutex::new(connection))))

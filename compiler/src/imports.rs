@@ -110,23 +110,31 @@ fn add_missing(sources: &mut [Source]) -> bool {
     !changed.is_empty()
 }
 
-/// What to do about a name that is not in scope.
+/// The help for a name that no name in scope is like.
 pub(crate) fn import_help(
     program: &Program,
     from: ModuleId,
     word: &str,
     is_module: bool,
 ) -> String {
+    possible_imports(program, from, word, is_module)
+        .unwrap_or_else(|| "declare it, or import it with `use`".to_string())
+}
+
+/// The imports that give a meaning to exactly this name, as a help.
+pub(crate) fn possible_imports(
+    program: &Program,
+    from: ModuleId,
+    word: &str,
+    is_module: bool,
+) -> Option<String> {
     let library = Program::parse(standard::sources().collect());
     let mut found = declaring_modules(program, Some(from), word, is_module);
     found.extend(declaring_modules(&library, None, word, is_module));
     found.sort();
     found.dedup();
     let lines: Vec<String> = found.iter().map(|import| format!("`{}`", import.line())).collect();
-    match &lines[..] {
-        [] => "declare it, or import it with `use`".to_string(),
-        lines => format!("add {}", lines.join(" or ")),
-    }
+    (!lines.is_empty()).then(|| format!("add {}", lines.join(" or ")))
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]

@@ -79,7 +79,7 @@ pub fn load(path: &Path) -> Result<Vec<&'static Library>, String> {
         }
         let symbol = libc::dlsym(object, entry.as_ptr());
         if symbol.is_null() {
-            return Err(fail("it exports no libraries; use `osso_binding::export!`".into()));
+            return Err(fail("it exports no libraries; add `osso_binding::export!(library);` after `library! { ... }`".into()));
         }
         let entry: extern "C" fn(usize) -> *const Library =
             std::mem::transmute::<*mut c_void, _>(symbol);
