@@ -182,6 +182,13 @@ fn add_missing(sources: &mut [Source]) -> bool {
         if found.iter().any(|import| import.is_item_of(tested)) {
             found.retain(|import| import.is_item_of(tested));
         }
+        // Then the item that the tested module imports.
+        if let Some(tested) = tested.and_then(|tested| program.find(tested)) {
+            let uses = &program.module(tested).tree.uses;
+            if found.iter().any(|import| import.is_in(uses)) {
+                found.retain(|import| import.is_in(uses));
+            }
+        }
         if let [import] = &found[..]
             && !leads_to(&program, import.module(), name)
         {
@@ -233,6 +240,20 @@ impl Import {
 
     fn is_item_of(&self, tested: Option<&str>) -> bool {
         matches!(self, Import::Item(module, _) if Some(module.as_str()) == tested)
+    }
+
+    fn is_in(&self, uses: &[Use]) -> bool {
+        uses.iter().any(|import| {
+            let path = path_text(import);
+            match (self, &import.names) {
+                (Import::Module(module), None) => path == *module,
+                (Import::Item(module, item), None) => path == format!("{module}::{item}"),
+                (Import::Item(module, item), Some(names)) => {
+                    path == *module && names.iter().any(|name| *name.text == **item)
+                }
+                (Import::Module(_), Some(_)) => false,
+            }
+        })
     }
 
     fn line(&self) -> String {
@@ -408,6 +429,12 @@ fn main() { show(load()); }\n";
         let (test, tested) = ("test \"a\" { read(); }\n", "fn read() -> int { 1 }\n");
         let with_import = format!("use app::a::read;\n\n{test}");
         assert_eq!(fixed(&[("app::a.test", test), ("app::a", tested)]), with_import);
+        // `std` also has a `Task`, but the tested module imports this one.
+        let test = "fn run(task: Task) {}\n";
+        let tested = "use app::b::Task;\nfn f(task: Task) {}\n";
+        let sources =
+            [("app::a.test", test), ("app::a", tested), ("app::b", "pub struct Task { n: int }\n")];
+        assert_eq!(fixed(&sources), format!("use app::b::Task;\n\n{test}"));
         // The other module imports this one.
         let other = "use app::size;\npub fn load() -> int { size() }\n";
         let main = "pub fn size() -> int { 1 }\nfn main() { print(load()); }\n";

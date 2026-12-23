@@ -233,8 +233,6 @@ fn main() {}
     let project = Project::new("contracts", &[("main.osl", main)]);
     let expected = r#"failed: app "contract of width" at src/main.osl:3
   the contract does not hold: ensures result >= 0
-    with the input:
-      span = Span { low: 7, high: 8 }
     at src/main.osl:4:13 in width
          span = Span { low: 7, high: 8 }
 
@@ -248,8 +246,6 @@ failed: app "contract of caller" at src/main.osl:10
 
 failed: app "contract of joined" at src/main.osl:13
   the contract does not hold: ensures result < 3
-    with the input:
-      items = ["", "", ""]
     at src/main.osl:13:13 in joined
          items = ["", "", ""]
 
@@ -258,8 +254,6 @@ not checked: app "contract of rare" at src/main.osl:16
 
 failed: app "contract of stops" at src/main.osl:19
   the contract does not hold: requires n > 0
-    with the input:
-      n = 0
     at src/main.osl:20:3 in stops
          n = 0
 

@@ -79,8 +79,15 @@ fn call(code: usize, args: &[Value]) -> Call {
         Err(payload) => payload,
     };
     let panic = *payload.downcast::<Panic>().unwrap_or_else(|other| resume_unwind(other));
-    let calls = panic.trace.lines().filter(|line| line.starts_with("  at ")).count();
-    if panic.is_requires && calls <= 1 { Call::Rejected } else { Call::Panicked(panic) }
+    if panic.is_requires && calls(&panic.trace) <= 1 {
+        Call::Rejected
+    } else {
+        Call::Panicked(panic)
+    }
+}
+
+fn calls(trace: &str) -> usize {
+    trace.lines().filter(|line| line.starts_with("  at ")).count()
 }
 
 /// Makes the arguments smaller while the call still fails, and describes the failure.
@@ -89,11 +96,16 @@ fn smallest(code: usize, inputs: &[Input], mut args: Vec<Value>, mut panic: Pani
     while let Some((smaller, reason)) = smaller_failure(code, inputs, &args, start) {
         (args, panic) = (smaller, reason);
     }
-    let shown = inputs
-        .iter()
-        .zip(&args)
-        .map(|(input, value)| format!("\n    {} = {}", input.name, show_quoted_value(value)));
-    format!("{}\n  with the input:{}\n{}", panic.message, shown.collect::<String>(), panic.trace)
+    // When the function itself fails, the trace has its variables too, except in a release build.
+    let is_direct = calls(&panic.trace) == 1;
+    let is_shown =
+        |text: &String| !is_direct || !panic.trace.lines().any(|line| line.trim_start() == text);
+    let values = inputs.iter().zip(&args);
+    let lines =
+        values.map(|(input, value)| format!("{} = {}", input.name, show_quoted_value(value)));
+    let lines: String = lines.filter(is_shown).map(|line| format!("\n    {line}")).collect();
+    let input = if lines.is_empty() { lines } else { format!("\n  with the input:{lines}") };
+    format!("{}{input}\n{}", panic.message, panic.trace)
 }
 
 fn smaller_failure(

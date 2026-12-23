@@ -101,8 +101,6 @@ fn main() {}
 ",
         r#"disproved: disproved "far" at disproved.osl:2
   the contract does not hold: ensures result != 700000
-    with the input:
-      n = 699999
     at disproved.osl:2:13 in far
          n = 699999
 proved: disproved "half" at disproved.osl:5
@@ -124,8 +122,6 @@ disproved: disproved "after" at disproved.osl:11
     at disproved.osl:13:3 in after
 disproved: disproved "first" at disproved.osl:15
   the index 0 is outside a list of length 0
-    with the input:
-      items = []
     at disproved.osl:16:3 in first
          items = []
 "#,
