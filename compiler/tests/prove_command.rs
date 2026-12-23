@@ -27,9 +27,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 19, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 20, "{report}");
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("19 passed, 0 failed") && code == 0, "{report}");
+    assert!(report.starts_with("20 passed, 0 failed") && code == 0, "{report}");
 }
 
 #[test]
@@ -164,6 +164,27 @@ fn main() {}
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);
+}
+
+#[test]
+fn a_contract_cannot_prove_itself() {
+    let source = "\
+pure fn own(n: int) -> int
+    ensures result == 1 + own(n)
+{ 0 }
+pure fn first(n: int) -> int
+    ensures second(n) != second(n)
+{ 0 }
+pure fn second(n: int) -> int
+    ensures first(n) != first(n)
+{ 0 }
+fn main() {}
+";
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("circle.osl");
+    std::fs::write(&file, source).unwrap();
+    let (report, code) = osso(&["prove", "--all", "circle.osl"]);
+    assert_eq!((report.matches("disproved: ").count(), code), (3, 1), "{report}");
+    assert!(!report.contains("\nproved: "), "{report}");
 }
 
 #[test]

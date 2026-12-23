@@ -190,6 +190,14 @@ pure fn mapped(value: Option<int>) -> Option<int>
     value.map(n => if n > 0 { n + 1 } else { n })
 }
 
+/// The contract tells one step of the function itself.
+pure fn steps(n: int) -> int
+    requires n >= 0
+    ensures n == 0 || result == 1 + steps(n - 1)
+{
+    if n == 0 { 0 } else { 1 + steps(n - 1) }
+}
+
 pure fn nested(rows: List<List<int>>) -> bool
     ensures result == !rows.any(row => row.any(n => n <= row.len()))
 {

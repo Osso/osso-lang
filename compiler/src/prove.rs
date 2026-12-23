@@ -67,6 +67,9 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         stack: vec![id],
         assumes: false,
         in_closure: false,
+        in_contract: false,
+        required: Vec::new(),
+        functions: Vec::new(),
         uses: Vec::new(),
         trusts: Vec::new(),
     };
@@ -154,6 +157,12 @@ struct Prover<'a> {
     /// In a closure, whose terms contain the name of its item. A new name for a part of such a term
     /// would mean one item, not each of them.
     in_closure: bool,
+    /// In a contract. A call there gives no facts, because the contract could then prove itself.
+    in_contract: bool,
+    /// The functions whose `requires` is being checked.
+    required: Vec<BodyId>,
+    /// The names of pure functions with a contract, for each list of types.
+    functions: Vec<(BodyId, Vec<Type>, String)>,
     uses: Vec<BodyId>,
     trusts: Vec<String>,
 }
@@ -207,7 +216,7 @@ impl<'a> Prover<'a> {
             state.locals.insert(*param, value);
         }
         for condition in &frame.body.requires {
-            let (next, holds) = self.condition(frame, condition, state)?;
+            let (next, holds) = self.contract(frame, condition, state)?;
             state = next;
             state.path.push(holds);
         }
@@ -222,7 +231,7 @@ impl<'a> Prover<'a> {
                 state.locals.insert(result, value);
             }
             for condition in &frame.body.ensures {
-                let (next, holds) = self.condition(frame, condition, state)?;
+                let (next, holds) = self.contract(frame, condition, state)?;
                 state = next;
                 self.require(&mut state, holds, Site { frame, span: condition.span })?;
             }
@@ -306,10 +315,15 @@ impl<'a> Prover<'a> {
 
     /// A new constant for a value that a call gives.
     fn symbol(&mut self, ty: &Type) -> Step<Term> {
+        self.symbol_allowed()?;
+        self.declare(ty)
+    }
+
+    fn symbol_allowed(&self) -> Step<()> {
         if self.in_closure {
             return unknown("a closure in it makes a call whose result `prove` knows only in part");
         }
-        self.declare(ty)
+        Ok(())
     }
 
     /// A new constant that can have any value.
@@ -1459,7 +1473,7 @@ impl<'a> Prover<'a> {
             if inner.body.requires.is_empty() && inner.body.ensures.is_empty() {
                 this.inline(inner, locals, state, &ty)
             } else {
-                this.use_contract(inner, locals, state, &ty, site)
+                this.use_contract(inner, locals, state, &ty, signature.pure, site)
             }
         })
     }
@@ -1495,6 +1509,43 @@ impl<'a> Prover<'a> {
         Ok(flows)
     }
 
+    /// A condition of `requires` or `ensures`.
+    fn contract(&mut self, frame: Frame<'a>, expr: &'a Expr, state: State) -> Step<(State, Term)> {
+        let outer = std::mem::replace(&mut self.in_contract, true);
+        let result = self.condition(frame, expr, state);
+        self.in_contract = outer;
+        result
+    }
+
+    /// The result of a pure function: equal arguments give equal results, and nothing else is known.
+    fn application(
+        &mut self,
+        frame: Frame<'a>,
+        locals: &HashMap<LocalId, Term>,
+        ty: &Type,
+    ) -> Step<Term> {
+        let same =
+            |(id, types, _): &&(BodyId, Vec<Type>, String)| *id == frame.id && types == frame.types;
+        let name = match self.functions.iter().find(same) {
+            Some((_, _, name)) => name.clone(),
+            None => {
+                let params = &frame.body.params;
+                let types =
+                    params.iter().map(|p| self.ty(frame, &frame.body.locals[p.0 as usize].ty));
+                let types: Vec<_> = types.collect();
+                let sorts = types.iter().map(|ty| self.sort(ty)).collect::<Result<Vec<_>, _>>()?;
+                let result = self.sort(ty)?;
+                let name = self.unused_name();
+                self.tell(&format!("(declare-fun {name} ({}) {result})", sorts.join(" ")))?;
+                self.functions.push((frame.id, frame.types.to_vec(), name.clone()));
+                name
+            }
+        };
+        let args: Vec<_> = frame.body.params.iter().map(|param| locals[param].as_str()).collect();
+        let term = if args.is_empty() { name } else { format!("({name} {})", args.join(" ")) };
+        self.short(term, ty)
+    }
+
     /// Requires what the callee requires, and knows about the result only what it ensures.
     fn use_contract(
         &mut self,
@@ -1502,24 +1553,47 @@ impl<'a> Prover<'a> {
         locals: HashMap<LocalId, Term>,
         state: State,
         ty: &Type,
+        is_pure: bool,
         site: Site,
     ) -> Step<Flows<Term>> {
         if !self.uses.contains(&inner.id) {
             self.uses.push(inner.id);
         }
         let mut callee = State { path: state.path, locals };
-        for condition in &inner.body.requires {
-            let (next, holds) = self.condition(inner, condition, callee)?;
-            callee = next;
-            self.require(&mut callee, holds, site)?;
+        if !self.assumes {
+            if self.required.contains(&inner.id) {
+                let name = self.name_of(inner.id);
+                return unknown(format!("the `requires` of `{name}` calls `{name}`"));
+            }
+            self.required.push(inner.id);
+            for condition in &inner.body.requires {
+                let (next, holds) = self.contract(inner, condition, callee)?;
+                callee = next;
+                self.require(&mut callee, holds, site)?;
+            }
+            self.required.pop();
         }
-        let result = self.symbol(ty)?;
+        if self.in_contract {
+            let result = self.application(inner, &callee.locals, ty)?;
+            return Ok(vec![(
+                State { path: callee.path, locals: state.locals },
+                Exit::Value(result),
+            )]);
+        }
+        let result = if is_pure {
+            let result = self.application(inner, &callee.locals, ty)?;
+            // The facts below would name the item of a closure.
+            self.symbol_allowed()?;
+            result
+        } else {
+            self.symbol(ty)?
+        };
         if let Some(local) = inner.body.result {
             callee.locals.insert(local, result.clone());
         }
         let outer = std::mem::replace(&mut self.assumes, true);
         for condition in &inner.body.ensures {
-            let (next, holds) = self.condition(inner, condition, callee)?;
+            let (next, holds) = self.contract(inner, condition, callee)?;
             callee = next;
             callee.path.push(holds);
         }
