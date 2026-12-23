@@ -1,0 +1,14 @@
+1: ["date", "text"]
+2: ["1", "a, b"]
+4: ["two\nlines", "say \"x\""]
+6: ["", ""]
+7: [""]
+line 2: a quoted field has no closing quote
+line 2: text after the closing quote of a field
+line 2: a quote in a field that does not start with one
+plain,"a,b","say ""x""",
+""
+"two
+lines", space 
+
+200000

@@ -8,6 +8,7 @@ const SOURCES: &[(&str, &str)] = &[
     (PRELUDE, include_str!("../../std/prelude.osl")),
     ("std::binary", include_str!("../../std/binary.osl")),
     ("std::cli", include_str!("../../std/cli.osl")),
+    ("std::csv", include_str!("../../std/csv.osl")),
     ("std::env", include_str!("../../std/env.osl")),
     ("std::fs", include_str!("../../std/fs.osl")),
     ("std::http", include_str!("../../std/http.osl")),

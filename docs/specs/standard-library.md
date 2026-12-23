@@ -46,6 +46,11 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `None` is left out. `None` in a list, an integer over 64 bits, and a value that is not a struct or map are a panic in `encode`. An infinite number is a `SyntaxError` in `decode`.
 - [x] CHOSEN: comments and the layout are not kept, so a program should not write a file that a person edits.
 
+### CSV (`std::csv`)
+
+- [x] CHOSEN: `parse` gives rows of `str` fields, each with the line where it starts, because a program shows that line with an error of its own. The header is an ordinary row. `write` gives a text that `parse` reads back.
+- [x] CHOSEN: a line ends with `\n` or `\r\n`. Empty lines and a byte order mark at the start are skipped. A quote inside a field that does not start with one is a `SyntaxError`.
+
 ### Regular expressions (`std::regex`)
 
 - [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. The syntax is that of the Rust library `regex`; its running time is linear in the text.

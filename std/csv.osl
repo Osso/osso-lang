@@ -1,0 +1,137 @@
+//! CSV, for tables of bank statements and spreadsheets. The separator is a comma.
+
+pub struct Row {
+    /// The line where the row starts, from 1.
+    pub line: int,
+    pub fields: List<str>,
+}
+
+/// The text is not CSV.
+pub struct SyntaxError: Show {
+    /// The line where the wrong row starts, from 1.
+    pub line: int,
+    pub message: str,
+
+    pub pure fn show(self) -> str {
+        "line {self.line}: {self.message}"
+    }
+}
+
+enum State {
+    FieldStart,
+    Plain,
+    Quoted,
+    /// After a quote in a quoted field: the end of the field, or the first of two quotes.
+    QuoteSeen,
+}
+
+struct Reader {
+    state: State,
+    rows: List<Row>,
+    fields: List<str>,
+    field: str,
+    line: int,
+    row_line: int,
+
+    pure fn read(mut self, c: str) -> () ! SyntaxError {
+        match (self.state, c) {
+            (State::Quoted, "\"") => {
+                self.state = State::QuoteSeen;
+            }
+            (State::Quoted, _) => {
+                self.field += c;
+                if c == "\n" {
+                    self.line += 1;
+                }
+            }
+            (_, ",") => self.end_field(),
+            (_, "\n") => self.end_row(),
+            (State::FieldStart, "\"") => {
+                self.state = State::Quoted;
+            }
+            (State::QuoteSeen, "\"") => {
+                self.field += c;
+                self.state = State::Quoted;
+            }
+            (State::QuoteSeen, _) => {
+                return Err(self.error("text after the closing quote of a field"));
+            }
+            (_, "\"") => {
+                return Err(self.error("a quote in a field that does not start with one"));
+            }
+            _ => {
+                self.field += c;
+                self.state = State::Plain;
+            }
+        }
+    }
+
+    pure fn end_field(mut self) {
+        self.fields.push(self.field);
+        self.field = "";
+        self.state = State::FieldStart;
+    }
+
+    /// Ends the row at the end of a line. An empty line is not a row.
+    pure fn end_row(mut self) {
+        if self.is_in_row() {
+            self.end_field();
+            self.rows.push(Row { line: self.row_line, fields: self.fields });
+            self.fields = [];
+        }
+        self.line += 1;
+        self.row_line = self.line;
+    }
+
+    pure fn is_in_row(self) -> bool {
+        self.state != State::FieldStart || !self.fields.is_empty()
+    }
+
+    pure fn error(self, message: str) -> SyntaxError {
+        SyntaxError { line: self.row_line, message }
+    }
+}
+
+/// The rows of a text, with the header as the first one. A line ends with `\n` or `\r\n`. Empty lines
+/// are skipped, and rows can have different numbers of fields.
+pub pure fn parse(text: str) -> List<Row> ! SyntaxError {
+    let mut reader = Reader {
+        state: State::FieldStart,
+        rows: [],
+        fields: [],
+        field: "",
+        line: 1,
+        row_line: 1,
+    };
+    // Spreadsheets write a byte order mark at the start.
+    let text = text.strip_prefix("\u{feff}").unwrap_or(text);
+    for c in text.replace("\r\n", "\n").chars() {
+        reader.read(c)?;
+    }
+    if reader.state == State::Quoted {
+        return Err(reader.error("a quoted field has no closing quote"));
+    }
+    reader.end_row();
+    reader.rows
+}
+
+/// The text of rows of fields, with quotes where a field needs them. Each line ends with `\n`.
+pub pure fn write(rows: List<List<str>>) -> str {
+    rows.map(fields => line_of(fields)).join("")
+}
+
+pure fn line_of(fields: List<str>) -> str {
+    // Without quotes, a row with one empty field is an empty line, which is not a row.
+    if fields == [""] {
+        return "\"\"\n";
+    }
+    "{fields.map(field => quoted(field)).join(",")}\n"
+}
+
+pure fn quoted(field: str) -> str {
+    if [",", "\"", "\n", "\r"].any(special => field.contains(special)) {
+        "\"{field.replace("\"", "\"\"")}\""
+    } else {
+        field
+    }
+}

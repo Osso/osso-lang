@@ -1,0 +1,26 @@
+use std::csv;
+use std::csv::SyntaxError;
+
+fn show(text: str) {
+    match csv::parse(text) {
+        Ok(rows) => {
+            for row in rows {
+                print("{row.line}: {row.fields}");
+            }
+        }
+        Err(e) => print(e),
+    }
+}
+
+fn main() -> () ! SyntaxError {
+    show("\u{feff}date,text\r\n1,\"a, b\"\n\n\"two\nlines\",\"say \"\"x\"\"\"\n,\n\"\"");
+    show("");
+    show("a\n\"b\nc");
+    show("a\n\"b\"c");
+    show("a\nb\"c");
+    let rows = [["plain", "a,b", "say \"x\"", ""], [""], ["two\nlines", " space "]];
+    let text = csv::write(rows);
+    print(text);
+    assert(csv::parse(text)?.map(row => row.fields) == rows);
+    print(csv::parse("ab,\"cd\"\n".repeat(200000))?.len());
+}
