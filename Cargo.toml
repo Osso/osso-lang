@@ -4,3 +4,7 @@ members = ["binding", "compiler", "runtime", "std-bindings"]
 
 [profile.dev.package."*"]
 debug = false
+
+[profile.release]
+# Every dev executable is a copy of `osso`, so its size counts for each project.
+strip = "symbols"
