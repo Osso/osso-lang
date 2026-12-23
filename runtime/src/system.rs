@@ -54,7 +54,7 @@ fn data(value: &Value) -> &[u8] {
 }
 
 fn from_bytes(bytes: Vec<u8>) -> Value {
-    Value::object(Data::Bytes(bytes.into()))
+    Value::object(Data::Bytes(bytes))
 }
 
 /// The names in a directory, sorted: those that are UTF-8, and the others with replacements.

@@ -258,7 +258,7 @@ fn smaller(shape: &Shape, value: &Value) -> Vec<Value> {
                 .collect()
         }
         (Shape::Bytes, Some(Data::Bytes(bytes))) => {
-            without_one(bytes).map(|bytes| Value::object(Data::Bytes(bytes.into()))).collect()
+            without_one(bytes).map(|bytes| Value::object(Data::Bytes(bytes))).collect()
         }
         (Shape::Option(item), Some(Data::Record { fields, .. })) => {
             let inner = smaller(item, &fields[0]).into_iter().map(Value::some);

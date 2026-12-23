@@ -22,7 +22,7 @@ Consequences:
 
 ## Changes
 
-A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle.
+A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle. `+=` on text, bytes or a list takes the old value out of its place first, so its count is 1 and it grows without a copy. `text = text + part` copies each time.
 
 ## Calls and panics
 

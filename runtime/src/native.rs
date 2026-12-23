@@ -767,14 +767,31 @@ pub mod operation {
         };
     }
 
-    binary!(add, |a, b| match (a.data(), b.data()) {
-        (Some(Data::Str(a)), Some(Data::Str(b))) => Value::str([&**a, &**b].concat()),
-        (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => {
-            Value::object(Data::Bytes([&**a, &**b].concat().into()))
+    pub extern "C-unwind" fn add(mut left: Value, right: Value) -> Value {
+        if !left.is_shared() && append(&mut left, &right) {
+            return left;
         }
-        (Some(Data::List(a)), Some(Data::List(b))) => Value::list([&a[..], &b[..]].concat()),
-        _ => number::add(a, b),
-    });
+        match (left.data(), right.data()) {
+            (Some(Data::Str(a)), Some(Data::Str(b))) => Value::str([&**a, &**b].concat()),
+            (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => {
+                Value::object(Data::Bytes([&**a, &**b].concat()))
+            }
+            (Some(Data::List(a)), Some(Data::List(b))) => Value::list([&a[..], &b[..]].concat()),
+            _ => number::add(&left, &right),
+        }
+    }
+
+    /// Whether the values are text, bytes or lists, so `left` now also has the contents of `right`.
+    fn append(left: &mut Value, right: &Value) -> bool {
+        match (left.data_mut(), right.data()) {
+            (Some(Data::Str(a)), Some(Data::Str(b))) => a.push_str(b),
+            (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => a.extend_from_slice(b),
+            (Some(Data::List(a)), Some(Data::List(b))) => a.extend_from_slice(b),
+            _ => return false,
+        }
+        true
+    }
+
     binary!(subtract, number::subtract);
     binary!(multiply, number::multiply);
     binary!(divide, |a, b| number::divide(a, b).unwrap_or_else(|| panic("division by zero")));

@@ -31,6 +31,8 @@ pub struct Context<'a> {
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
     pub assert: ItemId,
     reflect: ItemId,
+    /// The types whose `+` joins two values.
+    joined: [ItemId; 3],
 }
 
 impl<'a> Context<'a> {
@@ -57,6 +59,7 @@ impl<'a> Context<'a> {
             implementations,
             assert,
             reflect,
+            joined: ["str", "bytes", "List"].map(item),
         }
     }
 
@@ -1079,6 +1082,9 @@ impl<'s, 'a> Builder<'s, 'a> {
             }
             Statement::Assign { place, operator, value } => {
                 let span = place.span;
+                let context = self.shared.context;
+                let joins =
+                    matches!(&place.ty, Type::Named(named) if context.joined.contains(&named.item));
                 let place = self.place(place);
                 let value = self.value(value);
                 self.at(span);
@@ -1087,6 +1093,12 @@ impl<'s, 'a> Builder<'s, 'a> {
                     None => value,
                     Some(operator) => {
                         let old = self.fill(|to| Op::Load { to, address });
+                        if joins {
+                            // The place gives its value away, so the value can grow without a copy.
+                            let empty = self.unit();
+                            self.take(empty);
+                            self.op(Op::Store { address, value: empty });
+                        }
                         self.operation(*operator, old, value)
                     }
                 };

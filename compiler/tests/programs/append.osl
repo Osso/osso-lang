@@ -1,0 +1,41 @@
+// `+=` changes a text, bytes or a list in its place, and no other value.
+
+struct Page {
+    text: str,
+    parts: List<List<int>>,
+}
+
+fn main() {
+    let start = "a";
+    let mut text = start;
+    text += "b";
+    let copy = text;
+    text += text;
+    text += "c";
+    print([start, copy, text]);
+
+    let mut data = b"x";
+    let old = data;
+    data += b"y";
+    data += data;
+    print((old, data));
+
+    let mut page = Page { text: "", parts: [[1], []] };
+    let first = page;
+    for number in 0..3 {
+        page.text += "{number}";
+        page.parts[1] += [number];
+        page.parts[0] += page.parts[1];
+    }
+    print(first);
+    print(page);
+
+    // A copy for each step would need hundreds of gigabytes.
+    let mut long = "";
+    let mut items: List<int> = [];
+    for number in 0..1_000_000 {
+        long += "x";
+        items += [number];
+    }
+    print((long.byte_len(), items.len()));
+}

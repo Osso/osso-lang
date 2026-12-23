@@ -63,7 +63,7 @@ fn pack(values: &[Value], format: &Value, big: bool) -> Value {
         };
         put(&mut out, word, size, big);
     }
-    Value::object(Data::Bytes(out.into()))
+    Value::object(Data::Bytes(out))
 }
 
 fn part<'a>(data: &'a [u8], at: &Value, size: usize) -> Option<&'a [u8]> {
@@ -83,7 +83,7 @@ fn pack_floats(values: &[Value], size: usize, big: bool) -> Value {
         let word = if size == 4 { u64::from((value as f32).to_bits()) } else { value.to_bits() };
         put(&mut out, word, size, big);
     }
-    Value::object(Data::Bytes(out.into()))
+    Value::object(Data::Bytes(out))
 }
 
 fn float_of(bytes: &[u8], big: bool) -> Value {

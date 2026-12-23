@@ -58,7 +58,7 @@ impl Constant {
             }
             Constant::Float(bits) => Value::object(Data::Float(f64::from_bits(*bits))),
             Constant::Str(text) => Value::str(text.clone()),
-            Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.clone())),
+            Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.to_vec())),
             Constant::Bool(value) => Value::bool(*value),
             Constant::Shape(shape) => shape.clone().into_value(),
             Constant::Foreign(declaration) => function_value(declaration),

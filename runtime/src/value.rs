@@ -61,8 +61,8 @@ pub enum Data {
     /// A num that is not an integer, in lowest terms with a positive denominator.
     Ratio(Box<(BigInt, BigInt)>),
     Float(f64),
-    Str(Box<str>),
-    Bytes(Box<[u8]>),
+    Str(String),
+    Bytes(Vec<u8>),
     List(Vec<Value>),
     Map(Box<IndexMap<Value, Value>>),
     Set(Box<IndexMap<Value, ()>>),
@@ -141,7 +141,7 @@ impl Value {
         Value(Box::into_raw(Box::new(Object { count: Cell::new(1), data })) as u64)
     }
 
-    pub fn str(text: impl Into<Box<str>>) -> Self {
+    pub fn str(text: impl Into<String>) -> Self {
         Value::object(Data::Str(text.into()))
     }
 

@@ -575,7 +575,7 @@ impl<'a> Decoder<'a> {
                 let items = self.list(shape, &Shape::Int, args)?;
                 let byte = |item: &Value| item.as_small().and_then(|byte| u8::try_from(byte).ok());
                 match items.iter().map(byte).collect::<Option<Vec<u8>>>() {
-                    Some(bytes) => Ok(Value::object(Data::Bytes(bytes.into()))),
+                    Some(bytes) => Ok(Value::object(Data::Bytes(bytes))),
                     None => Err("expected bytes, found a number outside 0 to 255".into()),
                 }
             }
