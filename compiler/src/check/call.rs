@@ -2,6 +2,7 @@
 
 use super::Checker;
 use super::expression::Want;
+use super::infer::any_variable;
 use crate::ast::{self, Name};
 use crate::diagnostic::Diagnostic;
 use crate::habits;
@@ -210,6 +211,31 @@ impl<'a> Checker<'a> {
         (0..count).map(|_| self.inference.fresh()).collect()
     }
 
+    /// The type arguments for a function that is called on its type. A value does not know its type
+    /// arguments, so one that the signature does not name has no effect: it becomes `()`.
+    fn associated_arguments(
+        &mut self,
+        item: ItemId,
+        path: &ast::Path,
+        signature: &FunctionSignature,
+    ) -> Vec<Type> {
+        let args = self.type_arguments(item, path);
+        let count = (signature.outer_generics + signature.generics.len()) as u32;
+        let numbered: Vec<_> = (0..count).map(Type::Variable).collect();
+        let bounds = signature.generics.iter().flat_map(|generic| &generic.bounds);
+        let types = signature.params.iter().map(|param| &param.ty).chain([&signature.result]);
+        let named: Vec<Type> = types
+            .map(|ty| ty.substitute(&numbered, None))
+            .chain(bounds.flat_map(|bound| bound.substitute(&numbered, None).args.to_vec()))
+            .collect();
+        for (index, arg) in args.iter().enumerate() {
+            if !named.iter().any(|ty| any_variable(ty, &|variable| variable == index as u32)) {
+                self.inference.unify(arg, &Type::unit());
+            }
+        }
+        args
+    }
+
     /// The type arguments of an enum, some of them written after a variant: `None::<int>`.
     fn variant_arguments(
         &mut self,
@@ -294,7 +320,7 @@ impl<'a> Checker<'a> {
                 self.function_value(callee, signature, span)
             }
             Target::Associated(item, index, signature) => {
-                let outer = self.type_arguments(item, path);
+                let outer = self.associated_arguments(item, path, signature);
                 let args = self.function_arguments(signature, outer, type_args, span);
                 let method = Some(index as u32);
                 let callee = Callee { item, method, type_args: args, implementer: None };
@@ -411,7 +437,8 @@ impl<'a> Checker<'a> {
         let (item, method, signature, outer) = match target {
             Target::Function(item, signature) => (item, None, signature, Vec::new()),
             Target::Associated(item, index, signature) => {
-                (item, Some(index as u32), signature, self.type_arguments(item, path))
+                let outer = self.associated_arguments(item, path, signature);
+                (item, Some(index as u32), signature, outer)
             }
             Target::Variant(item, index) => {
                 let type_args = self.variant_arguments(item, path, type_args);

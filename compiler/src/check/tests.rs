@@ -185,6 +185,15 @@ fn generic_calls_infer_their_types() {
 }
 
 #[test]
+fn a_function_of_a_generic_type_can_ignore_its_parameter() {
+    let start = "struct S<T> { x: T, pure fn n() -> int { 2 } pure fn both() -> int { Self::n() }
+        pure fn empty() -> List<T> { [] } }";
+    assert_eq!(errors(&format!("{start} fn f() -> int {{ let n = S::both; n() + S::n() }}")), NONE);
+    let unknown = errors(&format!("{start} fn f() {{ let all = S::empty(); }}"));
+    assert_eq!(unknown[0][..5], *"E0403");
+}
+
+#[test]
 fn a_value_becomes_a_trait_value() {
     let start = "trait Named { fn name(self) -> str; } struct A: Named { fn name(self) -> str { \"a\" } } struct B {}";
     assert_eq!(
