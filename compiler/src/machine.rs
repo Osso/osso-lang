@@ -26,6 +26,8 @@ pub enum Target {
     Constant(Constant),
     /// The number of the constant that describes a type.
     Shape(Type),
+    /// The number of the constant for a function of a Rust library.
+    Foreign(Native),
     /// The number of a trait method.
     Method(ItemId, u32),
     /// The word that has the address of a runtime function.
@@ -139,6 +141,7 @@ pub fn native_wrapper(native: Native, params: u32) -> Function {
 /// The most arguments that one operation puts in the outgoing area.
 fn outgoing(function: &Function) -> usize {
     let count = |op: &Op| match op {
+        Op::Call { callee: Callee::Foreign(_), args, .. } => args.len() + 1,
         Op::Call { args: slots, .. }
         | Op::Record { fields: slots, .. }
         | Op::Closure { captures: slots, .. } => slots.len(),
@@ -533,6 +536,12 @@ impl Emitter<'_> {
     }
 
     fn constant(&mut self, to: Slot, constant: Target) {
+        self.load_constant(constant);
+        self.store_slot(to, Rax);
+    }
+
+    /// Puts a new reference to a constant in `rax`.
+    fn load_constant(&mut self, constant: Target) {
         self.number(Rdi, constant);
         self.load(Rax, R15, 8);
         // mov rax, [rax + rdi*8]
@@ -543,7 +552,6 @@ impl Emitter<'_> {
         self.call_entry(Entry::Constant);
         self.arrive(known);
         self.retain(Rax);
-        self.store_slot(to, Rax);
     }
 
     fn call(&mut self, to: Slot, callee: &Callee, args: &[Slot]) {
@@ -558,6 +566,18 @@ impl Emitter<'_> {
                 // call [rip + distance]
                 self.bytes.extend([0xff, 0x15]);
                 self.fixup(Target::Native(*native));
+            }
+            Callee::Foreign(native) => {
+                // The function itself is the first argument.
+                self.load_constant(Target::Foreign(*native));
+                self.store(Rsp, 0, Rax);
+                for (index, slot) in args.iter().enumerate() {
+                    self.load_slot(Rax, *slot);
+                    self.store(Rsp, 8 * (index as i32 + 1), Rax);
+                }
+                self.copy(Rdi, Rsp);
+                self.immediate(Rsi, args.len() as u64 + 1);
+                self.call_entry(Entry::Foreign);
             }
             Callee::Helper(helper) => {
                 self.pass_to_native(args);

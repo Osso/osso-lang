@@ -55,6 +55,7 @@ entries! {
     Iterate = helper::iterate(),
     Next = helper::next(),
     Shape = helper::shape(),
+    Foreign = crate::foreign::call(),
     ContractFailed = helper::contract_failed(),
     AssertFailed = helper::assert_failed(),
 }

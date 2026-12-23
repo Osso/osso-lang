@@ -92,6 +92,8 @@ pub enum Helper {
 pub enum Callee {
     Function(FunctionId),
     Native(Native),
+    /// A function of a Rust library.
+    Foreign(Native),
     Helper(Helper),
     /// The first argument is the function value.
     Value,

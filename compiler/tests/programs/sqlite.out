@@ -1,0 +1,18 @@
+1
+1
+2
+Book { title: "Dune", year: Some(1965), price: 9.99, sold: true }
+Book { title: "Beowulf", year: None, price: 5.0, sold: false }
+[("Dune", Some(b"\x00\xff")), ("Beowulf", None)]
+Some(2)
+None
+[(Value::Null, Value::Float(2.5))]
+UNIQUE constraint failed: books.title
+the query has no column `year`
+column `title`: expected int, found text
+near "nothing": syntax error in SELECT nothing at offset 7
+unable to open database file: /does/not/exist.db
+no error
+no error
+no error
+[15.99, 11.0]

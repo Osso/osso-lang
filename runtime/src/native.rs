@@ -45,7 +45,7 @@ impl Args {
         unsafe { &mut *(self.word(index) as *mut Value) }
     }
 
-    fn all(&self) -> Vec<Value> {
+    pub(crate) fn all(&self) -> Vec<Value> {
         (0..self.count).map(|index| self.value(index)).collect()
     }
 }
@@ -197,10 +197,28 @@ fn item_at(collection: &Value, index: &Value) -> Value {
     found.unwrap_or_else(|| missing_item(collection, index))
 }
 
+/// Every byte that can have a meaning in an URL becomes `%XX`.
+fn encode_url_part(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 /// Finds a function of `std` by its path, such as `List::push`.
 pub fn find(module: &str, name: &str) -> Option<Native> {
     match module {
         "std::prelude" => prelude(name),
+        "std::http" if name == "encode_part" => {
+            Some(native!(|a| { Value::str(encode_url_part(a.value(0).as_str())) }))
+        }
+        "std::sqlite" => crate::sqlite::find(name),
         "std::json" => crate::json::find(name),
         "std::reflect" => crate::reflect::find(name),
         "std::task" => crate::task::find(name),

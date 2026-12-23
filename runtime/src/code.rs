@@ -5,6 +5,7 @@
 //! panic that unwinds through compiled frames; the values in those frames are not freed.
 
 use crate::entry::Entry;
+use crate::foreign::{Declaration, function_value};
 use crate::number;
 use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
@@ -27,7 +28,7 @@ pub struct Thread {
 }
 
 /// The stack that Rust functions of the runtime can use below the limit.
-const RESERVE: usize = 256 * 1024;
+const RESERVE: usize = 1024 * 1024;
 
 thread_local! {
     static THREAD: Cell<*const Thread> = const { Cell::new(std::ptr::null()) };
@@ -44,6 +45,7 @@ pub enum Constant {
     Bool(bool),
     /// The type for a `T: Reflect`.
     Shape(Shape),
+    Foreign(Declaration),
 }
 
 impl Constant {
@@ -57,6 +59,7 @@ impl Constant {
             Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.clone())),
             Constant::Bool(value) => Value::bool(*value),
             Constant::Shape(shape) => shape.clone().into_value(),
+            Constant::Foreign(declaration) => function_value(declaration),
         }
     }
 }

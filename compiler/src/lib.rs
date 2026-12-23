@@ -1,8 +1,10 @@
 pub mod analysis;
 pub mod ast;
+pub mod bindings;
 pub mod check;
 pub mod diagnostic;
 pub mod exhaustive;
+pub mod foreign;
 pub mod format;
 pub mod hir;
 pub mod image;

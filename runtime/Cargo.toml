@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+osso-binding = { path = "../binding" }
 # Exact arithmetic beyond 63 bits.
 num-bigint = "0.4"
 num-integer = "0.1"
@@ -11,3 +12,4 @@ num-traits = "0.2"
 # Maps that keep the order of insertion.
 indexmap = "2"
 serde = { version = "1.0.230", features = ["derive"] }
+libc = "0.2.192"

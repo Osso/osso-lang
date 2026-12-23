@@ -25,7 +25,9 @@ impl Parser<'_> {
             Token::OpenParen => {
                 self.advance();
                 let mut items = self.list(Token::CloseParen, Self::ty)?;
-                if items.len() == 1 {
+                // `(int,)` is a tuple, and `(int)` is an int.
+                let before_close = self.lexemes[self.position - 2].token;
+                if items.len() == 1 && before_close != Token::Comma {
                     return Ok(items.remove(0));
                 }
                 TypeKind::Tuple(items)

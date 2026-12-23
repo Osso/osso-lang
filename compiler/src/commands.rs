@@ -5,11 +5,13 @@ pub mod fmt;
 pub mod run;
 
 use osso::analysis::{Analysis, analyze};
+use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
 use osso::image::Image;
 use osso::link;
 use osso::load::{self, Outcome};
 use osso::program::{ModuleId, Program};
+use osso::project::Project;
 use std::process::ExitCode;
 
 use crate::FAILURE;
@@ -26,13 +28,22 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
     eprintln!("{} error{}", errors.len(), if errors.len() == 1 { "" } else { "s" });
 }
 
+/// A program that is ready to run.
+struct Compiled {
+    image: Image,
+    bindings: Bindings,
+}
+
 /// Compiles a program that starts with `main` of a module. Prints the problems.
-fn compile(program: &Program, name: &str) -> Result<Image, ExitCode> {
-    let analysis: Analysis = analyze(program).map_err(|errors| {
-        report(program, &errors);
+fn compile(project: Project) -> Result<Compiled, ExitCode> {
+    let bindings = Bindings::of_project(&project).map_err(fail)?;
+    let program = Program::parse(project.sources);
+    let analysis: Analysis = analyze(&program, &bindings.interfaces()).map_err(|errors| {
+        report(&program, &errors);
         ExitCode::from(FAILURE)
     })?;
-    link::build(program, &analysis, name).map_err(fail)
+    let image = link::build(&program, &analysis, &project.name).map_err(fail)?;
+    Ok(Compiled { image, bindings })
 }
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {
@@ -41,9 +52,9 @@ fn fail(message: impl std::fmt::Display) -> ExitCode {
 }
 
 /// Compiles and runs a program, and gives its exit code.
-fn execute(program: &Program, name: &str) -> ExitCode {
-    match compile(program, name) {
-        Ok(image) => exit_code(load::run(image)),
+fn execute(project: Project) -> ExitCode {
+    match compile(project) {
+        Ok(compiled) => exit_code(load::run(compiled.image, &compiled.bindings.libraries)),
         Err(code) => code,
     }
 }

@@ -7,6 +7,7 @@ mod tests;
 use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp, Literal};
 use crate::check::BodyId;
+use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, LocalId, Part, Statement};
 use crate::ir::{
     Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Position, Slot,
@@ -117,7 +118,10 @@ impl<'a> Context<'a> {
         if has_body {
             Callee::Function(FunctionId::Body(BodyId { item, method }))
         } else {
-            Callee::Native(Native { item, method })
+            let native = Native { item, method };
+            let module = &self.program.module(item.module).source.name;
+            let is_foreign = is_foreign(module, &path_in_module(self.signatures, item, method));
+            if is_foreign { Callee::Foreign(native) } else { Callee::Native(native) }
         }
     }
 

@@ -1,7 +1,6 @@
 use super::{compile, fail};
 use crate::FAILURE;
 use osso::image::write_executable;
-use osso::program::Program;
 use osso::project::{ARTIFACTS, Project, load};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -22,14 +21,14 @@ pub fn run(args: &[&str]) -> ExitCode {
         Err(message) => return fail(message),
     };
     let output = output.map_or_else(|| default_output(&project), PathBuf::from);
-    let image = match compile(&Program::parse(project.sources), &project.name) {
-        Ok(image) => image,
+    let compiled = match compile(project) {
+        Ok(compiled) => compiled,
         Err(code) => return code,
     };
     let directory = output.parent().filter(|directory| !directory.as_os_str().is_empty());
-    let written = directory
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| write_executable(&image, &output));
+    let written = directory.map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
+        write_executable(&compiled.image, compiled.bindings.object.as_deref(), &output)
+    });
     match written {
         Ok(()) => {
             println!("{}", output.display());

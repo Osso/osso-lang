@@ -1,0 +1,47 @@
+use std::sqlite::{Connection, SqlError, Value};
+use std::task::spawn;
+
+struct Book {
+    title: str,
+    year: Option<int>,
+    price: float,
+    sold: bool,
+}
+
+fn message<T>(result: T ! SqlError) -> str {
+    match result {
+        Ok(_) => "no error",
+        Err(e: SqlError) => e.message,
+    }
+}
+
+fn main() -> () ! SqlError {
+    let db = Connection::open(":memory:")?;
+    db.execute_script("CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT NOT NULL UNIQUE, year INT, price REAL, sold INT, cover BLOB);")?;
+    let insert = "INSERT INTO books (title, year, price, sold, cover) VALUES (?, ?, ?, ?, ?)";
+    print(db.execute(insert, ("Dune", 1965, 9.99, true, b"\x00\xff"))?);
+    let year: Option<int> = None;
+    print(db.execute(insert, ("Beowulf", year, 5f, false, None::<bytes>))?);
+    print(db.last_id()?);
+    let books = "SELECT id, price, sold, title, year FROM books ORDER BY id";
+    for book in db.query::<Book>(books, ())? {
+        print(book);
+    }
+    print(db.query::<(str, Option<bytes>)>("SELECT title, cover FROM books WHERE id >= ?", (1,))?);
+    print(db.query_one::<int>("SELECT count(*) FROM books", ())?);
+    print(db.query_one::<List<int>>("SELECT 1 WHERE 0", ())?);
+    print(db.query::<(Value, Value)>("SELECT NULL, 2.5", ())?);
+    print(message(db.execute(insert, ("Dune", 1, 1f, false, None::<bytes>))));
+    print(message(db.query::<Book>("SELECT title FROM books", ())));
+    print(message(db.query::<int>("SELECT title FROM books", ())));
+    print(message(db.query::<int>("SELECT nothing", ())));
+    print(message(Connection::open_read_only("/does/not/exist.db")));
+    let tasks = [1, 2, 3].map(n => spawn(() => message(db.execute("UPDATE books SET price = price + ?", n))));
+    for task in tasks {
+        match task.join() {
+            Ok(text) => print(text),
+            Err(_) => print("panic"),
+        }
+    }
+    print(db.query::<float>("SELECT price FROM books", ())?);
+}

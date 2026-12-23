@@ -70,6 +70,7 @@ impl Shape {
             Shape::List(item) => format!("List<{}>", item.show()),
             Shape::Set(item) => format!("Set<{}>", item.show()),
             Shape::Map(entry) => format!("Map<{}, {}>", entry.0.show(), entry.1.show()),
+            Shape::Tuple(items) if items.len() == 1 => format!("({},)", list(items)),
             Shape::Tuple(items) => format!("({})", list(items)),
             Shape::Declared(ty, args) if args.is_empty() => type_info(*ty).name.clone(),
             Shape::Declared(ty, args) => format!("{}<{}>", type_info(*ty).name, list(args)),

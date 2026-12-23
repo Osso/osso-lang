@@ -57,7 +57,7 @@ A box is checked only when a test asserts it.
 - [ ] PROPOSED: errors are unions in the signature: `fn load(id: int) -> User ! HttpError | DecodeError`.
 - [x] PROPOSED: `?` propagates. It is a compile error when the caller's union lacks an error type, and the message gives the corrected signature.
 - [x] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
-- [ ] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
+- [x] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
 - [ ] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.
 - [x] CHOSEN: every member of an error union is a struct or an enum. A type parameter can be the only error.
 - [x] CHOSEN: a fallible value cannot be the success of another one: write `T ! A | B`, not `(T ! A) ! B`.
@@ -85,7 +85,7 @@ A box is checked only when a test asserts it.
 - [ ] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects, no cycles.
 - [ ] PROPOSED: the formatter adds unambiguous imports and removes unused ones. An unused import does not stop a dev build.
 - [ ] CHOSEN: one file is one module; its path gives its name. There is no `mod` declaration. The extension is `.osl` until the user names the language.
-- [ ] CHOSEN: `std::prelude` is in scope everywhere; it declares the built-in types. A function without a body is allowed only in `std`, where the runtime provides it, and in a trait.
+- [ ] CHOSEN: `std::prelude` is in scope everywhere; it declares the built-in types. A function without a body is allowed in a trait, in `std` where the runtime provides it, and where a Rust library provides it.
 - [ ] CHOSEN: items are private to the module unless marked `pub`. Test modules are the exception; see [tooling.md](tooling.md).
 
 ### Concurrency

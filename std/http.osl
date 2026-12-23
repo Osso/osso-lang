@@ -1,0 +1,77 @@
+use std::json;
+use std::json::DecodeError;
+
+/// The request got no complete response: a wrong address, a timeout or a lost connection.
+pub struct HttpError {
+    pub message: str,
+}
+
+/// The seconds until a request without its own limit fails.
+const TIMEOUT: float = 30f;
+
+pub struct Request {
+    pub method: str,
+    pub url: str,
+    pub headers: List<(str, str)>,
+    pub body: bytes,
+    /// The limit for the whole exchange.
+    pub timeout_seconds: float,
+
+    pub pure fn new(method: str, url: str) -> Request {
+        Request { method, url, headers: [], body: b"", timeout_seconds: TIMEOUT }
+    }
+
+    /// The request with one more header.
+    pub pure fn header(self, name: str, value: str) -> Request {
+        Request { ...self, headers: self.headers + [(name, value)] }
+    }
+
+    /// The request with this value as its JSON body.
+    pub pure fn json<T: Reflect>(self, value: T) -> Request {
+        let request = self.header("content-type", "application/json");
+        Request { ...request, body: json::encode(value).to_bytes() }
+    }
+
+    /// Sends the request. Every status is a response, also 404 and 500.
+    pub fn send(self) -> Response ! HttpError {
+        match send(self) {
+            Ok(response) => response,
+            Err(e: ForeignError) => return Err(HttpError { message: e.message }),
+        }
+    }
+}
+
+pub struct Response {
+    pub status: int,
+    /// The names are in lower case.
+    pub headers: List<(str, str)>,
+    pub body: bytes,
+
+    pub pure fn is_success(self) -> bool {
+        self.status >= 200 && self.status < 300
+    }
+
+    /// The first header with this name.
+    pub pure fn header(self, name: str) -> Option<str> {
+        let wanted = name.lower();
+        self.headers.find(header => header.0 == wanted).map(header => header.1)
+    }
+
+    /// The body as text. Bytes that are not UTF-8 are an error.
+    pub pure fn text(self) -> str ! HttpError {
+        self.body.to_str().or_error(HttpError { message: "the body is not UTF-8 text" })
+    }
+
+    pub pure fn json<T: Reflect>(self) -> T ! HttpError | DecodeError {
+        json::decode::<T>(self.text()?)
+    }
+}
+
+pub fn get(url: str) -> Response ! HttpError {
+    Request::new("GET", url).send()
+}
+
+/// The value as one part of an URL, such as `a%20b`.
+pub pure fn encode_part(value: str) -> str;
+
+fn send(request: Request) -> Response ! ForeignError;

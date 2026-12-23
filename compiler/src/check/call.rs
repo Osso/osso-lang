@@ -205,6 +205,26 @@ impl<'a> Checker<'a> {
         (0..count).map(|_| self.inference.fresh()).collect()
     }
 
+    /// The type arguments of an enum, some of them written after a variant: `None::<int>`.
+    fn variant_arguments(
+        &mut self,
+        item: ItemId,
+        path: &ast::Path,
+        written: &'a [ast::Type],
+    ) -> Vec<Type> {
+        let args = self.type_arguments(item, path);
+        if written.len() > args.len() {
+            let (name, count, found) = (self.text(path.span), args.len(), written.len());
+            let message = format!("`{name}` takes at most {count} type arguments, found {found}");
+            self.report(Diagnostic::new("E0301", path.span, message));
+        }
+        for (arg, written) in args.iter().zip(written) {
+            let written = self.written(written);
+            self.inference.unify(arg, &written);
+        }
+        args
+    }
+
     /// Uses the wanted type to solve type variables early. A difference is reported later.
     pub(super) fn guide(&mut self, ty: &Type, want: Want) {
         let Want::Type(wanted) = want else { return };
@@ -285,7 +305,7 @@ impl<'a> Checker<'a> {
                     self.report(Diagnostic::new("E0422", span, message));
                     return self.invalid(span);
                 }
-                let args = self.type_arguments(item, path);
+                let args = self.variant_arguments(item, path, type_args);
                 let ty = self.generic(item, args);
                 self.guide(&ty, want);
                 (ExprKind::Variant { item, variant: index as u32, fields: Vec::new() }, ty)
@@ -317,7 +337,8 @@ impl<'a> Checker<'a> {
         (ExprKind::Function(callee), ty)
     }
 
-    /// The type arguments of a function: `outer` for its type, then its own.
+    /// The type arguments of a function: `outer` for its type, then its own. Inference finds the
+    /// ones that are not written.
     fn function_arguments(
         &mut self,
         signature: &FunctionSignature,
@@ -326,10 +347,12 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Vec<Type> {
         let mut args = outer;
-        if !written.is_empty() && written.len() != signature.generics.len() {
+        if written.len() > signature.generics.len() {
             let (expected, found) = (signature.generics.len(), written.len());
-            let message =
-                format!("`{}` takes {expected} type arguments, found {found}", signature.name);
+            let message = format!(
+                "`{}` takes at most {expected} type arguments, found {found}",
+                signature.name
+            );
             self.report(Diagnostic::new("E0301", span, message));
         }
         for index in 0..signature.generics.len() {
@@ -386,7 +409,8 @@ impl<'a> Checker<'a> {
                 (item, Some(index as u32), signature, self.type_arguments(item, path))
             }
             Target::Variant(item, index) => {
-                return self.variant_call(path, item, index, args, span, want);
+                let type_args = self.variant_arguments(item, path, type_args);
+                return self.variant_call(path, (item, index, type_args), args, span, want);
             }
             Target::Type(item) => return self.type_call(item, path, span),
             other => {
@@ -468,8 +492,7 @@ impl<'a> Checker<'a> {
     fn variant_call(
         &mut self,
         path: &ast::Path,
-        item: ItemId,
-        index: usize,
+        (item, index, type_args): (ItemId, usize, Vec<Type>),
         args: &'a [ast::Argument],
         span: Span,
         want: Want,
@@ -485,7 +508,6 @@ impl<'a> Checker<'a> {
                 return self.invalid(span);
             }
         };
-        let type_args = self.type_arguments(item, path);
         let ty = self.generic(item, type_args.clone());
         self.guide(&ty, want);
         let mut fields = Vec::new();

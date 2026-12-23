@@ -1,7 +1,7 @@
 use super::{execute, fail};
 use crate::FAILURE;
-use osso::program::{Program, Source};
-use osso::project::load_around;
+use osso::program::Source;
+use osso::project::{Project, load_around};
 use osso::standard;
 use std::path::Path;
 use std::process::ExitCode;
@@ -13,11 +13,14 @@ pub fn run(args: &[&str]) -> ExitCode {
         eprintln!("usage: osso eval '<expression>'");
         return ExitCode::from(FAILURE);
     };
-    let mut sources = match load_around(Path::new(".")) {
-        Ok(Some(project)) => project.sources,
-        Ok(None) => standard::sources().collect(),
+    let project = match load_around(Path::new(".")) {
+        Ok(Some(project)) => project,
+        Ok(None) => {
+            Project { name: MODULE.into(), root: None, sources: standard::sources().collect() }
+        }
         Err(message) => return fail(message),
     };
+    let mut sources = project.sources;
     if sources.iter().any(|source| source.name == MODULE) {
         return fail(format!("a project with the name `{MODULE}` cannot use `osso eval`"));
     }
@@ -25,7 +28,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let imports = imports(&sources);
     let text = format!("{imports}fn main() {{ print(\n{expression}\n); }}\n");
     sources.push(Source { name: MODULE.into(), file: format!("<{MODULE}>"), text });
-    execute(&Program::parse(sources), MODULE)
+    execute(Project { name: MODULE.into(), root: project.root, sources })
 }
 
 /// Imports each module under its last name. Names that two modules have are left out.

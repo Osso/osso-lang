@@ -3,17 +3,19 @@
 use crate::analysis::Analysis;
 use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
+use crate::foreign::path_in_module;
 use crate::image::{Header, Image};
 use crate::ir::{Callee, FunctionId, Native};
 use crate::lower::{Context, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
 use crate::program::{Program, map_parallel};
 use crate::resolve::{ItemId, Meaning};
-use crate::signature::{Signature, TypeBody, TypeSignature, VariantFields};
+use crate::signature::{FunctionSignature, Signature, TypeBody, TypeSignature, VariantFields};
 use crate::standard::PRELUDE;
 use crate::trace::Trace;
 use crate::types::Type;
 use osso_runtime::code::Constant;
+use osso_runtime::foreign::Declaration;
 use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
 use osso_runtime::reflect::{self, Shape};
 use osso_runtime::value::{TypeId, Value};
@@ -270,6 +272,10 @@ impl<'a> Linker<'a> {
             Target::Native(native) => distance(at, 8 * self.natives.number(native) as usize),
             Target::Type(item) => self.types[&item].0,
             Target::Constant(constant) => self.constants.number(constant),
+            Target::Foreign(native) => {
+                let declaration = self.declaration(native);
+                self.constants.number(Constant::Foreign(declaration))
+            }
             Target::Shape(ty) => {
                 let shape = self.shape(&ty);
                 self.constants.number(Constant::Shape(shape))
@@ -279,13 +285,25 @@ impl<'a> Linker<'a> {
         bytes[at..at + 4].copy_from_slice(&number.to_le_bytes());
     }
 
+    fn declaration(&self, native: Native) -> Declaration {
+        let Type::Fallible { value, .. } = &self.native_signature(native).result else {
+            unreachable!("the check of foreign functions requires this")
+        };
+        let (module, name) = native_name(self.program, self.analysis, native);
+        Declaration { module, name, result: self.shape(value) }
+    }
+
     fn native_params(&self, native: Native) -> u32 {
-        let signature = match (self.analysis.signatures.get(native.item), native.method) {
+        let signature = self.native_signature(native);
+        u32::from(signature.receiver.is_some()) + signature.params.len() as u32
+    }
+
+    fn native_signature(&self, native: Native) -> &'a FunctionSignature {
+        match (self.analysis.signatures.get(native.item), native.method) {
             (Signature::Function(signature), _) => signature,
             (Signature::Type(signature), Some(method)) => &signature.methods[method as usize],
             _ => unreachable!("a runtime function is a function or a method"),
-        };
-        u32::from(signature.receiver.is_some()) + signature.params.len() as u32
+        }
     }
 
     /// The code of the trait methods for each type, and of the methods that the runtime calls.
@@ -340,14 +358,7 @@ fn distance(at: usize, to: usize) -> u32 {
 /// The module and the path in it, such as `List::push`.
 fn native_name(program: &Program, analysis: &Analysis, native: Native) -> (String, String) {
     let module = program.module(native.item.module).source.name.clone();
-    let name = match (analysis.signatures.get(native.item), native.method) {
-        (Signature::Function(signature), _) => signature.name.to_string(),
-        (Signature::Type(signature), Some(method)) => {
-            format!("{}::{}", signature.name, signature.methods[method as usize].name)
-        }
-        _ => unreachable!("a runtime function is a function or a method"),
-    };
-    (module, name)
+    (module, path_in_module(&analysis.signatures, native.item, native.method))
 }
 
 /// The types of the prelude that have their own form at run time.
@@ -372,34 +383,36 @@ fn builtin_type(name: &str) -> Option<TypeId> {
 mod tests {
     use super::*;
     use crate::analysis::analyze;
+    use crate::bindings::Bindings;
     use crate::standard;
     use osso_runtime::native;
 
     #[test]
-    fn the_runtime_has_every_function_of_std() {
+    fn the_runtime_has_every_function_of_the_prelude() {
         let program = Program::parse(standard::sources().collect());
-        let analysis = analyze(&program).unwrap_or_else(|_| panic!("std has no errors"));
+        let analysis = analyze(&program, &Bindings::standard().interfaces())
+            .unwrap_or_else(|_| panic!("std has no errors"));
         let mut missing = Vec::new();
-        for module in program.ids() {
-            for index in 0..program.module(module).tree.items.len() as u32 {
-                let item = ItemId { module, index };
-                let mut check = |method: Option<u32>| {
-                    let (module, name) = native_name(&program, &analysis, Native { item, method });
-                    if native::find(&module, &name).is_none() {
-                        missing.push(name);
-                    }
-                };
-                match analysis.signatures.get(item) {
-                    Signature::Function(signature) if !signature.has_body => check(None),
-                    Signature::Type(signature) if signature.body != TypeBody::Trait => {
-                        for (index, method) in signature.methods.iter().enumerate() {
-                            if !method.has_body {
-                                check(Some(index as u32));
-                            }
+        // The check of foreign functions finds missing ones in the other modules.
+        let module = program.find(PRELUDE).unwrap();
+        for index in 0..program.module(module).tree.items.len() as u32 {
+            let item = ItemId { module, index };
+            let mut check = |method: Option<u32>| {
+                let (module, name) = native_name(&program, &analysis, Native { item, method });
+                if native::find(&module, &name).is_none() {
+                    missing.push(name);
+                }
+            };
+            match analysis.signatures.get(item) {
+                Signature::Function(signature) if !signature.has_body => check(None),
+                Signature::Type(signature) if signature.body != TypeBody::Trait => {
+                    for (index, method) in signature.methods.iter().enumerate() {
+                        if !method.has_body {
+                            check(Some(index as u32));
                         }
                     }
-                    _ => {}
                 }
+                _ => {}
             }
         }
         // The lowering replaces `assert` with its own report.

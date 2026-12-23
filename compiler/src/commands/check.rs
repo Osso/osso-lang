@@ -1,6 +1,7 @@
-use super::report;
+use super::{fail, report};
 use crate::FAILURE;
 use osso::analysis::analyze;
+use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
 use osso::program::{Program, Source};
 use osso::project::load;
@@ -22,13 +23,14 @@ pub fn run(args: &[&str]) -> ExitCode {
     };
     let project = match load(Path::new(path)) {
         Ok(project) => project,
-        Err(message) => {
-            eprintln!("error: {message}");
-            return ExitCode::from(FAILURE);
-        }
+        Err(message) => return fail(message),
+    };
+    let bindings = match Bindings::of_project(&project) {
+        Ok(bindings) => bindings,
+        Err(message) => return fail(message),
     };
     let program = Program::parse(project.sources);
-    let Err(errors) = analyze(&program) else { return ExitCode::SUCCESS };
+    let Err(errors) = analyze(&program, &bindings.interfaces()) else { return ExitCode::SUCCESS };
     if as_json {
         for (module, error) in &errors {
             println!("{}", to_json(&program.module(*module).source, error));

@@ -2,9 +2,14 @@
 
 use crate::image::{Header, Image, Stored};
 use crate::trace::Trace;
+use osso_binding::Library;
 use osso_runtime::code::{self, Frame, Panic, Tables};
-use osso_runtime::native;
 use osso_runtime::operations::{set_hooks, set_types};
+use osso_runtime::{foreign, native};
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::path::Path;
 
 /// The stack of the main thread of a program. The system gives memory only for used pages.
 const STACK: usize = 1 << 30;
@@ -17,15 +22,19 @@ pub enum Outcome {
 }
 
 /// Runs a program. A process can do this once, because the runtime tables are global.
-pub fn run(image: Image) -> Result<Outcome, String> {
+pub fn run(image: Image, libraries: &[&'static Library]) -> Result<Outcome, String> {
     let trace = image.trace;
-    start(image.header, &image.code, move |base, frames| trace.describe(base, frames))
+    start(image.header, &image.code, libraries, move |base, frames| trace.describe(base, frames))
 }
 
 /// Runs a program that `osso build` wrote.
 pub fn run_stored(image: Stored) -> Result<Outcome, String> {
     let trace = image.trace;
-    start(image.header, &image.code, move |base, frames| {
+    let mut libraries = osso_std::libraries();
+    if !image.object.is_empty() {
+        libraries.extend(load_object(&image.object)?);
+    }
+    start(image.header, &image.code, &libraries, move |base, frames| {
         match postcard::from_bytes::<Trace>(&trace) {
             Ok(trace) => trace.describe(base, frames),
             Err(error) => format!("  the positions cannot be read: {error}\n"),
@@ -33,9 +42,24 @@ pub fn run_stored(image: Stored) -> Result<Outcome, String> {
     })
 }
 
+/// Loads a shared object that is in the memory.
+fn load_object(object: &[u8]) -> Result<Vec<&'static Library>, String> {
+    // SAFETY: the name is a C string, and the new descriptor belongs to the file alone.
+    let mut file = unsafe {
+        let descriptor = libc::memfd_create(c"libraries".as_ptr(), libc::MFD_CLOEXEC);
+        if descriptor < 0 {
+            return Err(format!("no memory for libraries: {}", io::Error::last_os_error()));
+        }
+        File::from_raw_fd(descriptor)
+    };
+    file.write_all(object).map_err(|error| format!("no memory for libraries: {error}"))?;
+    foreign::load(Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())))
+}
+
 fn start(
     header: Header,
     code: &[u8],
+    libraries: &[&'static Library],
     describe: impl Fn(usize, &[Frame]) -> String + Send + Sync + 'static,
 ) -> Result<Outcome, String> {
     let memory = Memory::new(code.len())?;
@@ -48,6 +72,7 @@ fn start(
     memory.finish()?;
     let base = memory.address;
     code::set_tracer(Box::new(move |frames| describe(base, frames)));
+    foreign::set_libraries(libraries);
     set_types(header.types);
     set_hooks(header.hooks.into_iter().map(|(key, offset)| (key, base + offset)).collect());
     let methods = header.methods.into_iter().map(|(key, offset)| (key, base + offset)).collect();

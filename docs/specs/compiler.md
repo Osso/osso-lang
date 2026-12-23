@@ -36,11 +36,11 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 ### Rust library bindings
 
-- [ ] USER: compile Rust libraries once, then rebuild only our code.
-- [ ] PROPOSED: Rust libraries are prebuilt in one shared object. Bindings expose owned, concrete types.
-- [ ] CHOSEN: a binding is a small Rust wrapper with a C ABI and a declaration in our language. The compiler checks that both sides agree on types.
-- [ ] CHOSEN: no Rust panic crosses the boundary; the wrapper turns it into `ForeignError`.
-- [ ] CHOSEN: a foreign handle, for example a database connection, stays in the task that made it unless its binding declares it sendable.
+- [x] USER: compile Rust libraries once, then rebuild only our code. CHOSEN: a project puts its Rust crate in `bindings/`. `osso` builds it only when its files or the binding format change, keeps the shared object in `.osso/bindings/`, and deletes the Rust build directory.
+- [x] PROPOSED: Rust libraries are prebuilt in one shared object. Bindings expose owned, concrete types. CHOSEN: the libraries of `std` (HTTP, SQLite) are part of the `osso` command instead. A dev executable contains the shared object of its project.
+- [x] CHOSEN: a binding is a Rust function in `osso_binding::library!` and a declaration without a body in our language. The compiler compares both, with all structs and enums in them (E0135, E0450 to E0453). Data is copied; an `int` over 64 bits is a `ForeignError`.
+- [x] CHOSEN: no Rust panic crosses the boundary; the wrapper turns it into `ForeignError`.
+- [x] CHOSEN: tasks can share a foreign handle, for example a database connection. Rust checks this: a `Handle<T>` needs `T: Send + Sync`. This replaces the rule that a handle stays in its task, because the Rust compiler already proves the safe case. The value is dropped with its last reference.
 
 ## How it works
 
@@ -53,6 +53,8 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - `compiler/src/machine.rs`: the dev backend
 - `compiler/src/link.rs`, `compiler/src/image.rs`: the program image, which does not depend on its address
 - `compiler/src/load.rs`: the in-memory loader
+- `binding/`: the crate that Rust libraries use; `compiler/src/bindings.rs`, `compiler/src/foreign.rs`, `runtime/src/foreign.rs`: build, check and call
+- `std-bindings/`: HTTP and SQLite
 - `runtime/`: values, numbers, text, tasks, the functions of `std`, the border to compiled code
 
 The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it can load the Rust bindings directly).
@@ -64,7 +66,7 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 ## Known gaps (current cycle)
 
-- [ ] There is no LLVM backend, no binding and no cached rebuild yet.
+- [ ] There is no LLVM backend and no cached rebuild of our own code yet.
 - [ ] A panic does not free the values of the frames that it leaves. This matters only for a long-running program with many panicking tasks.
 
 ## Prior evidence

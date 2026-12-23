@@ -186,7 +186,6 @@ impl Collector<'_> {
         let top = Context { generics: &[], self_type: None };
         match &item.kind {
             ItemKind::Function(function) => {
-                self.require_body(function);
                 Signature::Function(self.function(function, item.public, top))
             }
             ItemKind::Struct(item) => {
@@ -199,7 +198,7 @@ impl Collector<'_> {
                     generics: self.generics(&item.generics, context),
                     traits: self.traits(&item.traits, context),
                     body: TypeBody::Struct(fields),
-                    methods: self.methods(&item.methods, context, true),
+                    methods: self.methods(&item.methods, context, false),
                 })
             }
             ItemKind::Enum(item) => {
@@ -212,7 +211,7 @@ impl Collector<'_> {
                     generics: self.generics(&item.generics, context),
                     traits: self.traits(&item.traits, context),
                     body: TypeBody::Enum(variants),
-                    methods: self.methods(&item.methods, context, true),
+                    methods: self.methods(&item.methods, context, false),
                 })
             }
             ItemKind::Trait(item) => {
@@ -918,10 +917,10 @@ mod tests {
     }
 
     #[test]
-    fn declarations_are_complete_and_unique() {
+    fn declarations_are_unique() {
         assert_eq!(
-            errors("fn f();\nstruct A { x: int, x: int }"),
-            ["E0135 function `f` has no body", "E0203 the field `x` is already declared",]
+            errors("struct A { x: int, x: int }"),
+            ["E0203 the field `x` is already declared"]
         );
     }
 }

@@ -39,23 +39,27 @@ pub struct Stored {
     pub header: Header,
     pub code: Vec<u8>,
     pub trace: Vec<u8>,
+    /// The shared object with the Rust libraries of the project, or nothing.
+    pub object: Vec<u8>,
 }
 
-/// The last bytes of a file with an image, after the sizes of its three parts.
+/// The last bytes of a file with an image, after the sizes of its four parts.
 const MARK: [u8; 8] = *b"ossoimg1";
-const END: usize = 4 * 8;
+const END: usize = 5 * 8;
 
 const THIS_PROGRAM: &str = "/proc/self/exe";
 
 /// Writes a program that runs without the `osso` command.
-pub fn write_executable(image: &Image, path: &Path) -> io::Result<()> {
+/// `object` has the Rust libraries of the project.
+pub fn write_executable(image: &Image, object: Option<&Path>, path: &Path) -> io::Result<()> {
+    let object = object.map_or(Ok(Vec::new()), std::fs::read)?;
     let header = postcard::to_stdvec(&image.header).map_err(io::Error::other)?;
     let trace = postcard::to_stdvec(&image.trace).map_err(io::Error::other)?;
     // The old program can still run, so a new file replaces it.
     let new = path.with_added_extension("new");
     let mut file = File::create(&new)?;
     io::copy(&mut File::open(THIS_PROGRAM)?, &mut file)?;
-    let parts = [&header, &image.code, &trace];
+    let parts = [&header, &image.code, &trace, &object];
     for part in parts {
         file.write_all(part)?;
     }
@@ -80,12 +84,12 @@ pub fn attached() -> io::Result<Option<Stored>> {
         let bytes = end[8 * index..][..8].try_into().expect("the slice has 8 bytes");
         u64::from_le_bytes(bytes) as usize
     };
-    let (header, code, trace) = (size(0), size(1), size(2));
-    file.seek(SeekFrom::End(-((header + code + trace + END) as i64)))?;
+    let (header, code, trace, object) = (size(0), size(1), size(2), size(3));
+    file.seek(SeekFrom::End(-((header + code + trace + object + END) as i64)))?;
     let mut part = |size: usize| {
         let mut bytes = vec![0; size];
         file.read_exact(&mut bytes).map(|()| bytes)
     };
     let header = postcard::from_bytes(&part(header)?).map_err(io::Error::other)?;
-    Ok(Some(Stored { header, code: part(code)?, trace: part(trace)? }))
+    Ok(Some(Stored { header, code: part(code)?, trace: part(trace)?, object: part(object)? }))
 }

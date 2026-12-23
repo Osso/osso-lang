@@ -1,0 +1,236 @@
+//! `std::http` against a local server, and a project with its own Rust library.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn osso(args: &[&str]) -> (String, String, i32) {
+    let output = Command::new(env!("CARGO_BIN_EXE_osso")).args(args).output().unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (text(output.stdout), text(output.stderr), output.status.code().unwrap())
+}
+
+/// Answers `count` requests with their own method, path, one header and body as JSON.
+fn echo_server(count: usize) -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let serve = move || {
+        for _ in 0..count {
+            let mut stream = BufReader::new(listener.accept().unwrap().0);
+            let mut lines = Vec::new();
+            loop {
+                let mut line = String::new();
+                stream.read_line(&mut line).unwrap();
+                if line.trim_end().is_empty() {
+                    break;
+                }
+                lines.push(line.trim_end().to_string());
+            }
+            let header = |name: &str| {
+                let prefix = format!("{name}: ");
+                let mut values = lines.iter().filter_map(|line| {
+                    let start = line.get(..prefix.len())?;
+                    start.eq_ignore_ascii_case(&prefix).then(|| line[prefix.len()..].to_string())
+                });
+                values.next().unwrap_or_default()
+            };
+            let mut body = vec![0; header("content-length").parse().unwrap_or(0)];
+            stream.read_exact(&mut body).unwrap();
+            let request: Vec<_> = lines[0].split(' ').collect();
+            let status = if request[1] == "/missing" { "404 Not Found" } else { "200 OK" };
+            let reply = serde_json::json!({
+                "method": request[0],
+                "path": request[1],
+                "token": header("x-token"),
+                "body": String::from_utf8(body).unwrap(),
+            })
+            .to_string();
+            let head = format!(
+                "HTTP/1.1 {status}\r\nX-Kind: Echo\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                reply.len()
+            );
+            stream.get_mut().write_all((head + &reply).as_bytes()).unwrap();
+        }
+    };
+    (address, std::thread::spawn(serve))
+}
+
+#[test]
+fn http_sends_requests_and_reads_responses() {
+    let (address, server) = echo_server(3);
+    let source = format!(
+        r#"use std::http;
+use std::http::{{HttpError, Request}};
+use std::json::{{DecodeError, Json}};
+
+struct Echo {{
+    method: str,
+    path: str,
+    token: str,
+    body: str,
+}}
+
+fn main() -> () ! HttpError | DecodeError {{
+    let part = http::encode_part("a b/é");
+    let response = http::get("{address}/items?q={{part}}")?;
+    print("{{response.status}} {{response.is_success()}} {{response.header("X-Kind")}}");
+    print(response.json::<Echo>()?);
+    let request = Request::new("PATCH", "{address}/items").header("x-token", "t1");
+    print(request.json([1, 2]).send()?.json::<Echo>()?);
+    let missing = http::get("{address}/missing")?;
+    print("{{missing.status}} {{missing.is_success()}}");
+    match http::get("http://127.0.0.1:1/") {{
+        Ok(_) => print("connected"),
+        Err(e: HttpError) => print(e.message.starts_with("http://127.0.0.1:1/: ")),
+    }}
+}}
+"#
+    );
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("http.osl");
+    std::fs::write(&file, source).unwrap();
+    let expected = r#"200 true Some("Echo")
+Echo { method: "GET", path: "/items?q=a%20b%2F%C3%A9", token: "", body: "" }
+Echo { method: "PATCH", path: "/items", token: "t1", body: "[1,2]" }
+404 false
+true
+"#;
+    assert_eq!(osso(&["run", file.to_str().unwrap()]), (expected.into(), String::new(), 0));
+    server.join().unwrap();
+}
+
+const LIBRARY: &str = r#"use osso_binding::{Handle, Named, data, export, library};
+use std::sync::Mutex;
+
+pub struct Counter(Mutex<i64>);
+
+impl Named for Counter {
+    const NAME: &'static str = "Counter";
+}
+
+impl Drop for Counter {
+    fn drop(&mut self) {
+        println!("dropped");
+    }
+}
+
+data! {
+    pub struct Total { count: i64, label: Option<String> }
+}
+
+fn new(start: i64) -> Result<Handle<Counter>, String> {
+    Ok(Handle::new(Counter(Mutex::new(start))))
+}
+
+fn add(counter: Handle<Counter>, amounts: Vec<i64>) -> Result<Total, String> {
+    let mut count = counter.0.lock().unwrap();
+    for amount in amounts {
+        *count = count.checked_add(amount).ok_or("the count is too large")?;
+    }
+    Ok(Total { count: *count, label: Some("total".into()) })
+}
+
+fn broken() -> Result<(), String> {
+    panic!("it broke")
+}
+
+library! {
+    module "bound::counter";
+    data Total;
+    "Counter::new" => new,
+    "Counter::add" => add,
+    "broken" => broken,
+}
+
+export!(library);
+"#;
+
+const DECLARATIONS: &str = "pub struct Total {
+    pub count: int,
+    pub label: Option<str>,
+}
+
+pub struct Counter {
+    pub fn new(start: int) -> Counter ! ForeignError;
+
+    pub fn add(self, amounts: List<int>) -> Total ! ForeignError;
+}
+
+pub fn broken() -> () ! ForeignError;
+";
+
+const MAIN: &str = r#"use bound::counter;
+use bound::counter::Counter;
+
+fn use_counter() -> () ! ForeignError {
+    let shared = Counter::new(5)?;
+    print(shared.add([1, 2])?);
+    print([shared].map(c => c.add([10]))[0]?);
+}
+
+fn main() -> () ! ForeignError {
+    use_counter()?;
+    match counter::broken() {
+        Ok(_) => print("no panic"),
+        Err(e: ForeignError) => print(e),
+    }
+    let last = Counter::new(0)?;
+    last.add([2.pow(64)])?;
+}
+"#;
+
+const OUTPUT: &str = r#"Total { count: 8, label: Some("total") }
+Total { count: 18, label: Some("total") }
+dropped
+ForeignError { library: "bound::counter", function: "broken", message: "the Rust code panicked: it broke" }
+dropped
+"#;
+
+#[test]
+fn a_project_can_use_its_own_rust_library() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("bound");
+    let _ = std::fs::remove_dir_all(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("osso.toml", "name = \"bound\"\n");
+    write("src/main.osl", MAIN);
+    write("src/counter.osl", DECLARATIONS);
+    write(
+        "bindings/Cargo.toml",
+        "[package]\nname = \"bound-libraries\"\nedition = \"2024\"\n\n[lib]\ncrate-type = \
+         [\"cdylib\"]\n\n[dependencies]\nosso-binding = { path = \
+         \"../.osso/osso-binding\" }\n\n[workspace]\n",
+    );
+    write("bindings/src/lib.rs", LIBRARY);
+    let project = root.to_str().unwrap();
+
+    let (out, errors, code) = osso(&["run", project]);
+    let too_large = "error: ForeignError { library: \"bound::counter\", function: \"Counter::add\", \
+                     message: \"the int 18446744073709551616 does not fit in 64 bits\" }\n";
+    assert_eq!(out, OUTPUT, "{errors}");
+    assert!(errors.starts_with("building the Rust libraries in "), "{errors}");
+    assert!(errors.contains("the Rust code panicked") || errors.ends_with(too_large), "{errors}");
+    assert_eq!(code, 1);
+
+    // The library is built once, and only the shared object stays.
+    let (out, errors, _) = osso(&["run", project]);
+    assert_eq!(out, OUTPUT);
+    assert!(!errors.contains("building"), "{errors}");
+    assert_eq!(files_in(&root.join(".osso/bindings")), 1);
+
+    // The program has the library inside.
+    let program = root.with_file_name("bound-program");
+    assert_eq!(osso(&["build", project, "-o", program.to_str().unwrap()]).2, 0);
+    std::fs::remove_dir_all(root.join(".osso")).unwrap();
+    let ran = Command::new(&program).output().unwrap();
+    assert_eq!(String::from_utf8(ran.stdout).unwrap(), OUTPUT);
+    std::fs::remove_file(program).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn files_in(directory: &Path) -> usize {
+    std::fs::read_dir(directory).unwrap().count()
+}

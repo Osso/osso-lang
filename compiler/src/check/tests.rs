@@ -155,6 +155,8 @@ fn generic_calls_infer_their_types() {
     );
     assert_eq!(body_errors("let mut a = []; a.push(1); let b: List<int> = a;"), NONE);
     assert_eq!(codes("let a = [];"), ["E0403"]);
+    assert_eq!(body_errors("let a = None::<int>; let b: (int,) = (1,); let c: (int) = 1;"), NONE);
+    assert_eq!(codes("let a = Some::<int>(\"x\"); let b = None::<int, int>;"), ["E0401", "E0301"]);
     assert_eq!(
         body_errors("let a: List<List<num>> = [[1, 0.5], [3], []]; let b = [[1, 0.5], [3], []];"),
         NONE

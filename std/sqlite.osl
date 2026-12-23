@@ -1,0 +1,92 @@
+/// SQLite did not accept a statement, or a row does not have the wanted form.
+pub struct SqlError {
+    pub message: str,
+}
+
+/// A value in a database.
+pub enum Value {
+    Null,
+    Int(int),
+    Float(float),
+    Text(str),
+    Blob(bytes),
+}
+
+pub struct Rows {
+    pub columns: List<str>,
+    pub rows: List<List<Value>>,
+}
+
+/// An open database. A copy is the same connection, and tasks can share it.
+pub struct Connection {
+    /// Opens a file, or makes it. `:memory:` is a new database in memory.
+    pub fn open(path: str) -> Connection ! SqlError {
+        connect(path, false)
+    }
+
+    /// Opens a file that must exist. Statements cannot change it.
+    pub fn open_read_only(path: str) -> Connection ! SqlError {
+        connect(path, true)
+    }
+
+    /// Runs one statement and gives the number of changed rows. `params` has the values for each
+    /// `?` in `sql`: a tuple such as `(id, name)`, one value, or `()`.
+    pub fn execute<P: Reflect>(self, sql: str, params: P) -> int ! SqlError {
+        match run(self, sql, values_of(params)) {
+            Ok(changed) => changed,
+            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
+        }
+    }
+
+    /// Runs several statements without parameters.
+    pub fn execute_script(self, sql: str) -> () ! SqlError {
+        match run_script(self, sql) {
+            Ok(_) => (),
+            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
+        }
+    }
+
+    /// The rows of a query. A struct `T` takes the columns with the names of its fields, a tuple
+    /// takes them in order, and another type takes the only column.
+    pub fn query<T: Reflect, P: Reflect>(self, sql: str, params: P) -> List<T> ! SqlError {
+        match select(self, sql, values_of(params)) {
+            Ok(rows) => read_rows::<T>(rows),
+            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
+        }
+    }
+
+    /// The first row of a query, if there is one.
+    pub fn query_one<T: Reflect, P: Reflect>(self, sql: str, params: P) -> Option<T> ! SqlError {
+        self.query::<T>(sql, params)?.first()
+    }
+
+    /// The id of the last row that this connection added.
+    pub fn last_id(self) -> int ! SqlError {
+        match last_id(self) {
+            Ok(id) => id,
+            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
+        }
+    }
+}
+
+fn connect(path: str, read_only: bool) -> Connection ! SqlError {
+    match open_file(path, read_only) {
+        Ok(connection) => connection,
+        Err(e: ForeignError) => return Err(SqlError { message: e.message }),
+    }
+}
+
+/// The parts of a tuple, or one value, as values of a database.
+pure fn values_of<P: Reflect>(params: P) -> List<Value>;
+
+pure fn read_rows<T: Reflect>(rows: Rows) -> List<T> ! SqlError;
+
+fn open_file(path: str, read_only: bool) -> Connection ! ForeignError;
+
+fn run(connection: Connection, sql: str, params: List<Value>) -> int ! ForeignError;
+
+fn run_script(connection: Connection, sql: str) -> () ! ForeignError;
+
+fn select(connection: Connection, sql: str, params: List<Value>) -> Rows ! ForeignError;
+
+fn last_id(connection: Connection) -> int ! ForeignError;

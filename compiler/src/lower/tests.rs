@@ -1,5 +1,6 @@
 use super::{Context, FALSE, TRUE, UNIT, lower};
 use crate::analysis::analyze;
+use crate::bindings::Bindings;
 use crate::ir::{Function, verify};
 use crate::program::{Program, Source};
 use crate::standard;
@@ -10,7 +11,7 @@ fn lowered(source: &str) -> Vec<Function> {
     let mut sources: Vec<_> = standard::sources().collect();
     sources.push(Source { name: "app".into(), file: "app.osl".into(), text: source.into() });
     let program = Program::parse(sources);
-    let analysis = analyze(&program).unwrap_or_else(|errors| {
+    let analysis = analyze(&program, &Bindings::standard().interfaces()).unwrap_or_else(|errors| {
         let render = |(module, error): &(_, crate::diagnostic::Diagnostic)| {
             let source = &program.module(*module).source;
             error.render(&source.file, &source.text)
