@@ -91,7 +91,8 @@ A box is checked only when a test asserts it.
 
 ### Purity
 
-- [ ] PROPOSED: purity is visible in signatures. CHOSEN: `pure fn` is checked: it calls only pure functions, does no I/O and has no `mut` parameter. It can panic.
+- [ ] PROPOSED: purity is visible in signatures. CHOSEN: `pure fn` is checked: every function that it names is pure, so it does no I/O. It can panic. It can change its own variables and its `mut` parameters, because a `mut` parameter is only one more result.
+- [ ] CHOSEN: a `pure fn` can call a function value that it receives. It is then as pure as that value; a function value made inside a `pure fn` is always pure.
 
 ## How it works
 
@@ -120,6 +121,7 @@ A box is checked only when a test asserts it.
 |---|---|---|
 | 2026-12-23 | Value semantics with copy-on-write | Meets "no hidden shared mutable state" and removes the need for a cycle collector |
 | 2026-12-23 | Copy messages between tasks | Non-atomic counts keep single-task code fast |
+| 2026-12-23 | `pure fn` can have `mut` parameters | The first rule forbade it, so pure code could not build a list with `push`. Value semantics makes such a parameter an extra result |
 | 2026-12-23 | Automatic structural equality and display | Removes `derive`, the most common macro in Rust programs |
 
 ## Out of scope

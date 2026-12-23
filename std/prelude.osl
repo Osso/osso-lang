@@ -115,7 +115,7 @@ pub enum Option<T> {
     pub pure fn is_some(self) -> bool;
     pub pure fn is_none(self) -> bool;
     pub pure fn unwrap_or(self, other: T) -> T;
-    pub fn map<U>(self, change: fn(T) -> U) -> Option<U>;
+    pub pure fn map<U>(self, change: fn(T) -> U) -> Option<U>;
     /// The value, or `error` as the error of a fallible result.
     pub pure fn or_error<E>(self, error: E) -> T ! E;
 }
@@ -125,7 +125,7 @@ pub struct Range: Iterate<int> {
     pub start: int,
     pub end: int,
 
-    pub fn next(mut self) -> Option<int>;
+    pub pure fn next(mut self) -> Option<int>;
 }
 
 pub struct List<T> {
@@ -139,17 +139,17 @@ pub struct List<T> {
     pub pure fn skip(self, count: int) -> List<T>;
     pub pure fn reversed(self) -> List<T>;
     pub pure fn contains(self, value: T) -> bool;
-    pub fn push(mut self, value: T);
-    pub fn pop(mut self) -> Option<T>;
-    pub fn insert(mut self, index: int, value: T);
-    pub fn remove(mut self, index: int) -> T;
-    pub fn map<U>(self, change: fn(T) -> U) -> List<U>;
-    pub fn filter(self, keep: fn(T) -> bool) -> List<T>;
-    pub fn find(self, matches: fn(T) -> bool) -> Option<T>;
-    pub fn any(self, matches: fn(T) -> bool) -> bool;
-    pub fn all(self, matches: fn(T) -> bool) -> bool;
-    pub fn fold<U>(self, start: U, combine: fn(U, T) -> U) -> U;
-    pub fn sorted_by<K: Ord>(self, key: fn(T) -> K) -> List<T>;
+    pub pure fn push(mut self, value: T);
+    pub pure fn pop(mut self) -> Option<T>;
+    pub pure fn insert(mut self, index: int, value: T);
+    pub pure fn remove(mut self, index: int) -> T;
+    pub pure fn map<U>(self, change: fn(T) -> U) -> List<U>;
+    pub pure fn filter(self, keep: fn(T) -> bool) -> List<T>;
+    pub pure fn find(self, matches: fn(T) -> bool) -> Option<T>;
+    pub pure fn any(self, matches: fn(T) -> bool) -> bool;
+    pub pure fn all(self, matches: fn(T) -> bool) -> bool;
+    pub pure fn fold<U>(self, start: U, combine: fn(U, T) -> U) -> U;
+    pub pure fn sorted_by<K: Ord>(self, key: fn(T) -> K) -> List<T>;
     /// The items as text with `separator` between them.
     pub pure fn join(self, separator: str) -> str;
 }
@@ -162,8 +162,8 @@ pub struct Map<K: Hash, V> {
     pub pure fn has(self, key: K) -> bool;
     pub pure fn keys(self) -> List<K>;
     pub pure fn values(self) -> List<V>;
-    pub fn insert(mut self, key: K, value: V) -> Option<V>;
-    pub fn remove(mut self, key: K) -> Option<V>;
+    pub pure fn insert(mut self, key: K, value: V) -> Option<V>;
+    pub pure fn remove(mut self, key: K) -> Option<V>;
 }
 
 /// Keeps the order in which values were added.
@@ -173,8 +173,8 @@ pub struct Set<T: Hash> {
     pub pure fn has(self, value: T) -> bool;
     pub pure fn values(self) -> List<T>;
     /// Whether the value is new.
-    pub fn insert(mut self, value: T) -> bool;
-    pub fn remove(mut self, value: T) -> bool;
+    pub pure fn insert(mut self, value: T) -> bool;
+    pub pure fn remove(mut self, value: T) -> bool;
 }
 
 /// A failure in a foreign library that its binding does not describe more exactly.

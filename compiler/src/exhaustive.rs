@@ -1,0 +1,286 @@
+//! Finds values that no pattern of a `match` accepts.
+//!
+//! The algorithm is the usual one on a matrix of patterns: it takes the first column, tries each
+//! constructor of its type, and continues with the fields of that constructor.
+
+use std::fmt;
+
+/// A pattern reduced to what decides whether it matches.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    Any,
+    Constructor(Constructor, Vec<Shape>),
+    Or(Vec<Shape>),
+}
+
+/// One way to build a value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Constructor {
+    /// A variant, `Ok`, `Err` or an error type of a union, by its position in `Space::Sum`.
+    Variant(usize),
+    /// The only constructor of a tuple or a struct.
+    Product,
+    /// A literal of a type with too many values to list. The text identifies the value.
+    Literal(String),
+    /// Inclusive bounds of an int range.
+    Range(String, String),
+}
+
+/// The constructors of a type. `T` identifies a type for the caller.
+#[derive(Clone, Debug)]
+pub enum Space<T> {
+    Sum(Vec<Case<T>>),
+    Product {
+        name: String,
+        fields: Vec<T>,
+    },
+    /// Only `_` or a binding covers all values.
+    Open,
+}
+
+#[derive(Clone, Debug)]
+pub struct Case<T> {
+    /// As a pattern shows it, such as `Tree::Node`.
+    pub name: String,
+    pub fields: Vec<T>,
+}
+
+/// A value that is not covered, in pattern syntax.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Missing {
+    Any,
+    Built { name: String, fields: Vec<Missing> },
+}
+
+impl fmt::Display for Missing {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        let Missing::Built { name, fields } = self else { return out.write_str("_") };
+        out.write_str(name)?;
+        if fields.is_empty() {
+            return Ok(());
+        }
+        let fields: Vec<_> = fields.iter().map(Missing::to_string).collect();
+        write!(out, "({})", fields.join(", "))
+    }
+}
+
+/// Returns a value that no row matches. A row is one pattern without a guard.
+pub fn missing<T: Clone>(
+    rows: &[Shape],
+    ty: &T,
+    space: &impl Fn(&T) -> Space<T>,
+) -> Option<Missing> {
+    let rows: Vec<_> = rows.iter().map(|row| vec![row.clone()]).collect();
+    uncovered(&rows, std::slice::from_ref(ty), space).map(|mut values| values.remove(0))
+}
+
+/// Whether `row` can match a value that no earlier row matches.
+pub fn is_useful<T: Clone>(
+    earlier: &[Shape],
+    row: &Shape,
+    ty: &T,
+    space: &impl Fn(&T) -> Space<T>,
+) -> bool {
+    let rows: Vec<_> = earlier.iter().map(|row| vec![row.clone()]).collect();
+    useful(&rows, std::slice::from_ref(row), std::slice::from_ref(ty), space)
+}
+
+type Row = Vec<Shape>;
+
+/// Replaces each `Or` in the first column by one row for each choice.
+fn expand(rows: &[Row]) -> Vec<Row> {
+    let mut expanded = Vec::new();
+    for row in rows {
+        match &row[0] {
+            Shape::Or(choices) => {
+                let choices: Vec<Row> = choices
+                    .iter()
+                    .map(|choice| [std::slice::from_ref(choice), &row[1..]].concat())
+                    .collect();
+                expanded.extend(expand(&choices));
+            }
+            _ => expanded.push(row.clone()),
+        }
+    }
+    expanded
+}
+
+/// The rows that accept `constructor`, with its fields in place of the first column.
+fn specialize(rows: &[Row], constructor: &Constructor, arity: usize) -> Vec<Row> {
+    let mut result = Vec::new();
+    for row in rows {
+        let fields = match &row[0] {
+            Shape::Any => vec![Shape::Any; arity],
+            Shape::Constructor(found, fields) if found == constructor => fields.clone(),
+            _ => continue,
+        };
+        result.push([&fields[..], &row[1..]].concat());
+    }
+    result
+}
+
+/// The rows that accept a value that no constructor in the first column names.
+fn defaults(rows: &[Row]) -> Vec<Row> {
+    let open = rows.iter().filter(|row| row[0] == Shape::Any);
+    open.map(|row| row[1..].to_vec()).collect()
+}
+
+fn uncovered<T: Clone>(
+    rows: &[Row],
+    types: &[T],
+    space: &impl Fn(&T) -> Space<T>,
+) -> Option<Vec<Missing>> {
+    let Some((first, rest)) = types.split_first() else {
+        return rows.is_empty().then(Vec::new);
+    };
+    let rows = expand(rows);
+    let any_first = |rows: &[Row]| {
+        let mut values = uncovered(&defaults(rows), rest, space)?;
+        values.insert(0, Missing::Any);
+        Some(values)
+    };
+    // Without a constructor in the column, the type does not matter. This also ends recursion.
+    if rows.iter().all(|row| row[0] == Shape::Any) && !is_empty(first, space) {
+        return any_first(&rows);
+    }
+    let built = |constructor: Constructor, name: &str, fields: &[T]| {
+        let inner = specialize(&rows, &constructor, fields.len());
+        let mut values = uncovered(&inner, &[fields, rest].concat(), space)?;
+        let rest = values.split_off(fields.len());
+        let mut result = vec![Missing::Built { name: name.to_string(), fields: values }];
+        result.extend(rest);
+        Some(result)
+    };
+    match space(first) {
+        Space::Open => any_first(&rows),
+        Space::Product { name, fields } => built(Constructor::Product, &name, &fields),
+        Space::Sum(cases) => cases
+            .iter()
+            .enumerate()
+            .find_map(|(index, case)| built(Constructor::Variant(index), &case.name, &case.fields)),
+    }
+}
+
+/// A type without values, such as `Never`.
+fn is_empty<T>(ty: &T, space: &impl Fn(&T) -> Space<T>) -> bool {
+    matches!(space(ty), Space::Sum(cases) if cases.is_empty())
+}
+
+fn useful<T: Clone>(
+    rows: &[Row],
+    row: &[Shape],
+    types: &[T],
+    space: &impl Fn(&T) -> Space<T>,
+) -> bool {
+    let Some((first, rest)) = types.split_first() else { return rows.is_empty() };
+    let rows = expand(rows);
+    match &row[0] {
+        Shape::Or(choices) => choices.iter().any(|choice| {
+            useful(&rows, &[std::slice::from_ref(choice), &row[1..]].concat(), types, space)
+        }),
+        Shape::Constructor(constructor, fields) => {
+            let field_types = match (space(first), constructor) {
+                (Space::Sum(cases), Constructor::Variant(index)) => cases[*index].fields.clone(),
+                (Space::Product { fields, .. }, _) => fields,
+                _ => Vec::new(),
+            };
+            let inner = specialize(&rows, constructor, fields.len());
+            let types = [&field_types[..], rest].concat();
+            useful(&inner, &[&fields[..], &row[1..]].concat(), &types, space)
+        }
+        Shape::Any => {
+            let whole = |constructor: Constructor, fields: &[T]| {
+                let inner = specialize(&rows, &constructor, fields.len());
+                let row = [&vec![Shape::Any; fields.len()][..], &row[1..]].concat();
+                useful(&inner, &row, &[fields, rest].concat(), space)
+            };
+            if rows.iter().all(|row| row[0] == Shape::Any) {
+                return useful(&defaults(&rows), &row[1..], rest, space);
+            }
+            match space(first) {
+                Space::Open => useful(&defaults(&rows), &row[1..], rest, space),
+                Space::Product { fields, .. } => whole(Constructor::Product, &fields),
+                Space::Sum(cases) => cases
+                    .iter()
+                    .enumerate()
+                    .any(|(index, case)| whole(Constructor::Variant(index), &case.fields)),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Test types: `t` is a recursive tree, `b` a bool, `p` a pair of bools, `n` never, `i` an int.
+    fn space(ty: &char) -> Space<char> {
+        let case =
+            |name: &str, fields: &str| Case { name: name.into(), fields: fields.chars().collect() };
+        match ty {
+            't' => Space::Sum(vec![case("Leaf", ""), case("Node", "tit")]),
+            'b' => Space::Sum(vec![case("true", ""), case("false", "")]),
+            'p' => Space::Product { name: String::new(), fields: vec!['b', 'b'] },
+            'n' => Space::Sum(Vec::new()),
+            _ => Space::Open,
+        }
+    }
+
+    fn variant(index: usize, fields: Vec<Shape>) -> Shape {
+        Shape::Constructor(Constructor::Variant(index), fields)
+    }
+
+    fn literal(text: &str) -> Shape {
+        Shape::Constructor(Constructor::Literal(text.into()), Vec::new())
+    }
+
+    fn missing_text(rows: &[Shape], ty: char) -> Option<String> {
+        missing(rows, &ty, &space).map(|value| value.to_string())
+    }
+
+    #[test]
+    fn every_variant_is_needed() {
+        let leaf = variant(0, vec![]);
+        let node = variant(1, vec![Shape::Any, Shape::Any, Shape::Any]);
+        assert_eq!(missing_text(std::slice::from_ref(&leaf), 't').unwrap(), "Node(_, _, _)");
+        assert_eq!(missing_text(&[leaf.clone(), node.clone()], 't'), None);
+        assert_eq!(missing_text(&[Shape::Or(vec![leaf, node])], 't'), None);
+        assert_eq!(missing_text(&[], 'n'), None);
+    }
+
+    #[test]
+    fn nested_gaps_show_the_value() {
+        let leaf = || variant(0, vec![]);
+        let zero = variant(1, vec![leaf(), literal("0"), Shape::Any]);
+        let rows = [
+            leaf(),
+            zero,
+            variant(1, vec![variant(1, vec![Shape::Any; 3]), Shape::Any, Shape::Any]),
+        ];
+        assert_eq!(missing_text(&rows, 't').unwrap(), "Node(Leaf, _, _)");
+        let pair = |a, b| {
+            Shape::Constructor(Constructor::Product, vec![variant(a, vec![]), variant(b, vec![])])
+        };
+        assert_eq!(
+            missing_text(&[pair(0, 0), pair(0, 1), pair(1, 1)], 'p').unwrap(),
+            "(false, true)"
+        );
+    }
+
+    #[test]
+    fn literals_never_cover_an_open_type() {
+        assert_eq!(missing_text(&[literal("1"), literal("2")], 'i').unwrap(), "_");
+        assert_eq!(missing_text(&[literal("1"), Shape::Any], 'i'), None);
+    }
+
+    #[test]
+    fn repeated_rows_are_not_useful() {
+        let leaf = variant(0, vec![]);
+        let node = variant(1, vec![Shape::Any; 3]);
+        assert!(is_useful(std::slice::from_ref(&leaf), &node, &'t', &space));
+        assert!(!is_useful(std::slice::from_ref(&leaf), &leaf, &'t', &space));
+        assert!(!is_useful(&[leaf, node], &Shape::Any, &'t', &space));
+        assert!(!is_useful(&[literal("1")], &literal("1"), &'i', &space));
+        assert!(is_useful(&[literal("1")], &Shape::Any, &'i', &space));
+    }
+}

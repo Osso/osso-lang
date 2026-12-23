@@ -353,13 +353,6 @@ impl Collector<'_> {
         generics.extend(&function.generics);
         let context = Context { generics: &generics, ..outer };
         self.unique("parameter", function.params.iter().map(|param| &param.name));
-        if function.pure
-            && let Some(param) = function.params.iter().find(|param| param.mutable)
-        {
-            let message = "a pure function cannot have a `mut` parameter";
-            let help = "return the changed value instead";
-            self.report(Diagnostic::new("E0307", param.name.span, message).help(help));
-        }
         let mut params = Vec::new();
         for param in &function.params {
             params.push(ParamSignature {
@@ -793,12 +786,8 @@ mod tests {
     #[test]
     fn declarations_are_complete_and_unique() {
         assert_eq!(
-            errors("fn f();\nstruct A { x: int, x: int }\npure fn g(mut a: int) {}"),
-            [
-                "E0135 function `f` has no body",
-                "E0203 the field `x` is already declared",
-                "E0307 a pure function cannot have a `mut` parameter",
-            ]
+            errors("fn f();\nstruct A { x: int, x: int }"),
+            ["E0135 function `f` has no body", "E0203 the field `x` is already declared",]
         );
     }
 }
