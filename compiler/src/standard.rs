@@ -11,6 +11,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("std::csv", include_str!("../../std/csv.osl")),
     ("std::env", include_str!("../../std/env.osl")),
     ("std::fs", include_str!("../../std/fs.osl")),
+    ("std::hash", include_str!("../../std/hash.osl")),
     ("std::http", include_str!("../../std/http.osl")),
     ("std::io", include_str!("../../std/io.osl")),
     ("std::json", include_str!("../../std/json.osl")),

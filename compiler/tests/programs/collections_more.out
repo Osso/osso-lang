@@ -1,0 +1,15 @@
+[Some(2), None]
+0 pear
+1 fig
+[("pear", 1), ("fig", 2)]
+[Some("fig"), Some("apple")]
+[None, None, Some(3)]
+[("b", 1), ("a", 2)]
+[[1, 4, 9], []]
+[None, Some("a�--b----")]
+[b"a\xff", b"b", b"", b""]
+[b""]
+["00ff41", ""]
+true
+true
+["e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]

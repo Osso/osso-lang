@@ -14,5 +14,7 @@ indexmap = "2"
 serde = { version = "1.0.230", features = ["derive"] }
 libc = "0.2.192"
 regex = "1.13.2"
+# Uses the SHA instructions of the processor.
+sha2 = "0.10"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 toml = { version = "1.2.3", features = ["preserve_order"] }

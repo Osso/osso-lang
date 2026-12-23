@@ -7,8 +7,10 @@ use crate::code::{self, break_contract, call_value, panic};
 use crate::number;
 use crate::operations::{compare, show, show_quoted_value};
 use crate::reflect::Shape;
+use crate::system::from_bytes;
 use crate::value::{Data, Iterator, TypeId, Value};
 use indexmap::IndexMap;
+use sha2::Digest;
 use std::cmp::Ordering;
 use std::io::Write;
 
@@ -188,6 +190,34 @@ fn sorted_by(list: &Value, key: &Value) -> Value {
     Value::list(keyed.into_iter().map(|(_, item)| item).collect())
 }
 
+/// The first item whose key has no better one: `wanted` is the order of a better key to the best.
+fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Value {
+    let mut items = list.as_list().iter();
+    let key_of = |item: &Value| call_value(key, vec![item.clone()]);
+    let first = items.next().map(|item| (key_of(item), item));
+    let best = items.fold(first, |best, item| {
+        let found = key_of(item);
+        match best {
+            Some((key, _)) if compare(&found, &key) == Some(wanted) => Some((found, item)),
+            other => other,
+        }
+    });
+    Value::option(best.map(|(_, item)| item.clone()))
+}
+
+fn split_bytes(all: &[u8], separator: &[u8]) -> Value {
+    if separator.is_empty() {
+        panic("`split` needs a separator that is not empty");
+    }
+    let (mut parts, mut rest) = (Vec::new(), all);
+    while let Some(at) = rest.windows(separator.len()).position(|part| part == separator) {
+        parts.push(from_bytes(rest[..at].to_vec()));
+        rest = &rest[at + separator.len()..];
+    }
+    parts.push(from_bytes(rest.to_vec()));
+    Value::list(parts)
+}
+
 /// Writes to standard output at once, also without the end of a line.
 pub(crate) fn write_out(text: &str) {
     let mut out = std::io::stdout().lock();
@@ -250,6 +280,9 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::cli" => crate::cli::find(name),
         "std::env" => crate::system::find_env(name),
         "std::fs" => crate::system::find_fs(name),
+        "std::hash" if name == "sha256" => {
+            Some(native!(|a| { from_bytes(sha2::Sha256::digest(bytes(&a.value(0))).to_vec()) }))
+        }
         "std::io" => crate::system::find_io(name),
         "std::process" => crate::process::find(name),
         "std::time" => crate::system::find_time(name),
@@ -283,6 +316,14 @@ fn prelude(name: &str) -> Option<Native> {
         ("Option", _) => option(method)?,
         ("Fallible", _) => fallible(method)?,
         ("Range", "next") => native!(|a| next_in_range(a.place(0))),
+        ("Range", "map") => native!(|a| {
+            let (mut range, change) = (a.value(0), a.value(1));
+            let mut items = Vec::new();
+            while let Some(number) = next_in_range(&mut range).fields().first() {
+                items.push(call_value(&change, vec![number.clone()]));
+            }
+            Value::list(items)
+        }),
         ("List", _) => list(method)?,
         ("Map", _) => map_functions(method)?,
         ("Set", _) => set_functions(method)?,
@@ -450,6 +491,15 @@ fn byte_functions(method: &str) -> Option<Native> {
             let part = &bytes(&all)[limits(&range, bytes(&all).len())];
             Value::object(Data::Bytes(part.into()))
         }),
+        "to_str_lossy" => {
+            native!(|a| Value::str(String::from_utf8_lossy(bytes(&a.value(0)))))
+        }
+        "split" => native!(|a| split_bytes(bytes(&a.value(0)), bytes(&a.value(1)))),
+        "to_hex" => native!(|a| {
+            Value::str(
+                bytes(&a.value(0)).iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+            )
+        }),
         "to_str" => {
             native!(|a| Value::option(std::str::from_utf8(bytes(&a.value(0))).ok().map(Value::str)))
         }
@@ -564,6 +614,22 @@ fn list(method: &str) -> Option<Native> {
             let (list, matches) = (a.value(0), a.value(1));
             Value::option(list.as_list().iter().find(|item| is_true(&matches, item)).cloned())
         }),
+        "position" => native!(|a| {
+            let (list, matches) = (a.value(0), a.value(1));
+            Value::option(list.as_list().iter().position(|item| is_true(&matches, item)).map(len))
+        }),
+        "enumerate" => native!(|a| {
+            let list = a.value(0);
+            let items = list.as_list().iter().enumerate();
+            Value::list(items.map(|(index, item)| pair(len(index), item.clone())).collect())
+        }),
+        "zip" => native!(|a| {
+            let (left, right) = (a.value(0), a.value(1));
+            let items = left.as_list().iter().zip(right.as_list());
+            Value::list(items.map(|(a, b)| pair(a.clone(), b.clone())).collect())
+        }),
+        "min_by" => native!(|a| best_by(&a.value(0), &a.value(1), Ordering::Less)),
+        "max_by" => native!(|a| best_by(&a.value(0), &a.value(1), Ordering::Greater)),
         "any" => native!(|a| {
             let (list, matches) = (a.value(0), a.value(1));
             Value::bool(list.as_list().iter().any(|item| is_true(&matches, item)))
@@ -595,6 +661,11 @@ fn map_functions(method: &str) -> Option<Native> {
         "has" => native!(|a| Value::bool(map(&a.value(0)).contains_key(&a.value(1)))),
         "keys" => native!(|a| Value::list(map(&a.value(0)).keys().cloned().collect())),
         "values" => native!(|a| Value::list(map(&a.value(0)).values().cloned().collect())),
+        "entries" => native!(|a| {
+            let all = a.value(0);
+            let entries = map(&all).iter().map(|(key, value)| pair(key.clone(), value.clone()));
+            Value::list(entries.collect())
+        }),
         "insert" => native!(|a| {
             let (key, value) = (a.value(1), a.value(2));
             Value::option(map_mut(a.place(0)).insert(key, value))

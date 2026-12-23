@@ -1,0 +1,4 @@
+//! Hash functions for the content of files and messages.
+
+/// The 32 bytes of the SHA-256 hash. `sha256(data).to_hex()` is the text that `sha256sum` prints.
+pub pure fn sha256(data: bytes) -> bytes;

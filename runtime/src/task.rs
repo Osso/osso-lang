@@ -1,6 +1,7 @@
 //! Tasks and channels. A task is a thread with its own values; a message is a copy.
 
 use crate::code::{self, Panic, call_value, panic};
+use crate::effect::Effect;
 use crate::native::{Native, native};
 use crate::operations::type_named;
 use crate::value::{Data, Portable, Shared, Value};
@@ -138,6 +139,10 @@ fn join(task: &Task) -> Value {
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "spawn" => native!(|a| spawn(&a.value(0))),
+        "processor_count" => native!(Effect::Environment, |_| {
+            let count = std::thread::available_parallelism().map_or(1, usize::from);
+            Value::int(count as i64)
+        }),
         "Task::join" => native!(|a| join(shared(&a.value(0)))),
         "Channel::new" => {
             native!(|_| Value::object(Data::Shared(Arc::new(Channel::default()))))

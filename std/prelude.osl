@@ -120,6 +120,11 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn slice(self, range: Range) -> bytes;
     /// The text, or `None` when the bytes are not valid UTF-8.
     pub pure fn to_str(self) -> Option<str>;
+    /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
+    pub pure fn to_str_lossy(self) -> str;
+    pub pure fn split(self, separator: bytes) -> List<bytes>;
+    /// Two lowercase digits for each byte.
+    pub pure fn to_hex(self) -> str;
 }
 
 pub enum Option<T> {
@@ -149,6 +154,7 @@ pub struct Range: Iterate<int> {
     pub end: int,
 
     pub pure fn next(mut self) -> Option<int>;
+    pub pure fn map<U>(self, change: fn(int) -> U) -> List<U>;
 }
 
 pub struct List<T> {
@@ -169,11 +175,21 @@ pub struct List<T> {
     pub pure fn map<U>(self, change: fn(T) -> U) -> List<U>;
     pub pure fn filter(self, keep: fn(T) -> bool) -> List<T>;
     pub pure fn find(self, matches: fn(T) -> bool) -> Option<T>;
+    /// The index of the first item that matches.
+    pub pure fn position(self, matches: fn(T) -> bool) -> Option<int>;
+    /// Each item with its index.
+    pub pure fn enumerate(self) -> List<(int, T)>;
+    /// The items of both lists in pairs, up to the end of the shorter list.
+    pub pure fn zip<U>(self, other: List<U>) -> List<(T, U)>;
     pub pure fn any(self, matches: fn(T) -> bool) -> bool;
     pub pure fn all(self, matches: fn(T) -> bool) -> bool;
     pub pure fn fold<U>(self, start: U, combine: fn(U, T) -> U) -> U;
     /// The items from the smallest key to the largest. Items with equal keys keep their order.
     pub pure fn sorted_by<K: Ord>(self, key: fn(T) -> K) -> List<T>;
+    /// The first item with the smallest key.
+    pub pure fn min_by<K: Ord>(self, key: fn(T) -> K) -> Option<T>;
+    /// The first item with the largest key.
+    pub pure fn max_by<K: Ord>(self, key: fn(T) -> K) -> Option<T>;
     /// The items as text with `separator` between them.
     pub pure fn join(self, separator: str) -> str;
 }
@@ -186,6 +202,7 @@ pub struct Map<K: Hash, V> {
     pub pure fn has(self, key: K) -> bool;
     pub pure fn keys(self) -> List<K>;
     pub pure fn values(self) -> List<V>;
+    pub pure fn entries(self) -> List<(K, V)>;
     pub pure fn insert(mut self, key: K, value: V) -> Option<V>;
     pub pure fn remove(mut self, key: K) -> Option<V>;
 }

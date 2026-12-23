@@ -1,0 +1,30 @@
+use std::hash::sha256;
+use std::task;
+
+fn has_processor() -> bool {
+    task::processor_count() >= 1
+}
+
+fn main() {
+    let words = ["pear", "fig", "apple", "kiwi", "plum", "grape"];
+    print([words.position(word => word == "apple"), words.position(word => word == "x")]);
+    for (index, word) in words.take(2).enumerate() {
+        print("{index} {word}");
+    }
+    print(words.zip([1, 2]));
+    // The first one of several with the same key.
+    print([words.min_by(word => word.byte_len()), words.max_by(word => word.byte_len())]);
+    let none: List<int> = [];
+    print([none.max_by(n => n), none.min_by(n => n), [3, 9, 4].max_by(n => -n)]);
+    print(["b": 1, "a": 2].entries());
+    print([(1..4).map(n => n * n), (4..1).map(n => n)]);
+
+    let data = b"a\xff--b----";
+    print([data.to_str(), Some(data.to_str_lossy())]);
+    print(data.split(b"--"));
+    print(b"".split(b","));
+    print([b"\x00\xffA".to_hex(), b"".to_hex()]);
+    print(["a": 1, "b": 2] == ["b": 2, "a": 1]);
+    print(has_processor());
+    print([sha256(b"").to_hex(), sha256(b"abc").to_hex()]);
+}
