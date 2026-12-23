@@ -1,0 +1,223 @@
+mod expression;
+mod item;
+mod pattern;
+mod types;
+
+use crate::ast::{Module, Name, Path};
+use crate::diagnostic::Diagnostic;
+use crate::lexer::{Lexeme, Token, lex, lex_range};
+use crate::span::Span;
+
+pub struct Parsed {
+    pub module: Module,
+    pub comments: Vec<Span>,
+    pub errors: Vec<Diagnostic>,
+}
+
+/// Parses one file. The parser reports every independent error and returns the items it understood.
+pub fn parse(source: &str) -> Parsed {
+    let lexed = lex(source);
+    let mut parser = Parser::new(source, lexed.lexemes, lexed.errors);
+    let module = parser.module();
+    parser.errors.sort_by_key(|error| error.span.start);
+    Parsed { module, comments: lexed.comments, errors: parser.errors }
+}
+
+/// The error is already in `Parser::errors`; the caller recovers or passes it on.
+struct Failed;
+type Parse<T> = Result<T, Failed>;
+
+struct Parser<'a> {
+    source: &'a str,
+    lexemes: Vec<Lexeme>,
+    position: usize,
+    errors: Vec<Diagnostic>,
+    /// False at the top level of an `if`, `while`, `match` or `for` head, where `{` opens the body.
+    records_allowed: bool,
+    /// Holes seen in the current pipe step; `None` outside a step.
+    holes: Option<Vec<Span>>,
+}
+
+impl<'a> Parser<'a> {
+    fn new(source: &'a str, lexemes: Vec<Lexeme>, errors: Vec<Diagnostic>) -> Self {
+        Self { source, lexemes, position: 0, errors, records_allowed: true, holes: None }
+    }
+
+    fn peek(&self) -> Token {
+        self.ahead(0)
+    }
+
+    fn ahead(&self, distance: usize) -> Token {
+        self.lexemes.get(self.position + distance).map_or(Token::End, |lexeme| lexeme.token)
+    }
+
+    fn span(&self) -> Span {
+        self.lexemes[self.position].span
+    }
+
+    fn previous(&self) -> Span {
+        self.lexemes[self.position.saturating_sub(1)].span
+    }
+
+    /// From `start` to the last consumed token.
+    fn since(&self, start: Span) -> Span {
+        start.to(self.previous())
+    }
+
+    fn text(&self) -> &'a str {
+        self.span().text(self.source)
+    }
+
+    /// Consumes the current token. `End` stays current.
+    fn advance(&mut self) -> Span {
+        let span = self.span();
+        if self.peek() != Token::End {
+            self.position += 1;
+        }
+        span
+    }
+
+    fn eat(&mut self, token: Token) -> bool {
+        let found = self.peek() == token;
+        if found {
+            self.advance();
+        }
+        found
+    }
+
+    fn at_word(&self, word: &str) -> bool {
+        self.peek() == Token::Ident && self.text() == word
+    }
+
+    fn report(&mut self, diagnostic: Diagnostic) {
+        self.errors.push(diagnostic);
+    }
+
+    fn fail<T>(&mut self, diagnostic: Diagnostic) -> Parse<T> {
+        self.report(diagnostic);
+        Err(Failed)
+    }
+
+    fn unexpected<T>(&mut self, wanted: &str) -> Parse<T> {
+        let found = self.peek().describe();
+        self.fail(Diagnostic::new(
+            "E0100",
+            self.span(),
+            format!("expected {wanted}, found {found}"),
+        ))
+    }
+
+    fn expect(&mut self, token: Token) -> Parse<Span> {
+        if self.peek() == token {
+            return Ok(self.advance());
+        }
+        self.unexpected(token.describe())
+    }
+
+    /// Reports a missing `;` after the previous token and continues as if it were there.
+    fn expect_semicolon(&mut self) {
+        if !self.eat(Token::Semicolon) {
+            let end = self.previous().end as usize;
+            let at = Span::new(end, end);
+            let found = self.peek().describe();
+            let message = format!("expected `;`, found {found}");
+            self.report(Diagnostic::new("E0101", at, message).fix(at, ";"));
+        }
+    }
+
+    fn name(&mut self) -> Parse<Name> {
+        if self.peek() != Token::Ident {
+            return self.unexpected("a name");
+        }
+        Ok(self.any_name())
+    }
+
+    /// Takes the current token as a name, also when it is `self` or `Self`.
+    fn any_name(&mut self) -> Name {
+        let text = self.text().into();
+        Name { text, span: self.advance() }
+    }
+
+    fn path(&mut self) -> Parse<Path> {
+        let first = match self.peek() {
+            Token::SelfType => self.any_name(),
+            _ => self.name()?,
+        };
+        let start = first.span;
+        let mut segments = vec![first];
+        while self.peek() == Token::PathSep && self.ahead(1) == Token::Ident {
+            self.advance();
+            segments.push(self.name()?);
+        }
+        Ok(Path { segments, span: self.since(start) })
+    }
+
+    /// Parses `x, y, z` with an optional last comma, up to and including `close`.
+    fn list<T>(
+        &mut self,
+        close: Token,
+        mut item: impl FnMut(&mut Self) -> Parse<T>,
+    ) -> Parse<Vec<T>> {
+        let mut items = Vec::new();
+        while self.peek() != close {
+            items.push(item(self)?);
+            if !self.eat(Token::Comma) {
+                break;
+            }
+        }
+        if self.peek() != close {
+            return self.unexpected(&format!("`,` or {}", close.describe()));
+        }
+        self.advance();
+        Ok(items)
+    }
+
+    /// Runs `parse` inside brackets, where records are allowed again.
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Parse<T>) -> Parse<T> {
+        self.with_records(true, parse)
+    }
+
+    fn with_records<T>(
+        &mut self,
+        allowed: bool,
+        parse: impl FnOnce(&mut Self) -> Parse<T>,
+    ) -> Parse<T> {
+        let saved = std::mem::replace(&mut self.records_allowed, allowed);
+        let result = parse(self);
+        self.records_allowed = saved;
+        result
+    }
+
+    /// Skips to a token that `stop` accepts, outside any bracket opened on the way.
+    fn skip_until(&mut self, stop: impl Fn(Token) -> bool) {
+        let mut depth = 0usize;
+        while self.peek() != Token::End && !(depth == 0 && stop(self.peek())) {
+            match self.peek() {
+                Token::OpenBrace | Token::OpenParen | Token::OpenBracket => depth += 1,
+                Token::CloseBrace | Token::CloseParen | Token::CloseBracket => {
+                    depth = depth.saturating_sub(1);
+                }
+                _ => {}
+            }
+            self.advance();
+        }
+    }
+
+    /// Parses an expression embedded in a string literal, sharing errors and hole tracking.
+    fn embedded<T>(&mut self, range: Span, parse: impl FnOnce(&mut Self) -> Parse<T>) -> Parse<T> {
+        let lexed = lex_range(self.source, range);
+        self.errors.extend(lexed.errors);
+        let lexemes = std::mem::replace(&mut self.lexemes, lexed.lexemes);
+        let position = std::mem::replace(&mut self.position, 0);
+        let result = self.nested(|parser| {
+            let value = parse(parser)?;
+            if parser.peek() != Token::End { parser.unexpected("`}`") } else { Ok(value) }
+        });
+        self.lexemes = lexemes;
+        self.position = position;
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,762 @@
+use super::{Failed, Parse, Parser};
+use crate::ast::*;
+use crate::diagnostic::Diagnostic;
+use crate::lexer::Token;
+use crate::span::Span;
+
+fn binary_operator(token: Token) -> Option<(BinaryOp, u8)> {
+    Some(match token {
+        Token::OrOr => (BinaryOp::Or, 1),
+        Token::AndAnd => (BinaryOp::And, 2),
+        Token::EqEq => (BinaryOp::Eq, COMPARISON),
+        Token::NotEq => (BinaryOp::NotEq, COMPARISON),
+        Token::Less => (BinaryOp::Less, COMPARISON),
+        Token::LessEq => (BinaryOp::LessEq, COMPARISON),
+        Token::Greater => (BinaryOp::Greater, COMPARISON),
+        Token::GreaterEq => (BinaryOp::GreaterEq, COMPARISON),
+        Token::Plus => (BinaryOp::Add, 4),
+        Token::Minus => (BinaryOp::Sub, 4),
+        Token::Star => (BinaryOp::Mul, 5),
+        Token::Slash => (BinaryOp::Div, 5),
+        Token::Percent => (BinaryOp::Rem, 5),
+        _ => return None,
+    })
+}
+
+const COMPARISON: u8 = 3;
+
+fn assignment_operator(token: Token) -> Option<Option<BinaryOp>> {
+    Some(match token {
+        Token::Eq => None,
+        Token::PlusEq => Some(BinaryOp::Add),
+        Token::MinusEq => Some(BinaryOp::Sub),
+        Token::StarEq => Some(BinaryOp::Mul),
+        Token::SlashEq => Some(BinaryOp::Div),
+        Token::PercentEq => Some(BinaryOp::Rem),
+        _ => return None,
+    })
+}
+
+fn starts_expression(token: Token) -> bool {
+    use Token::*;
+    !matches!(
+        token,
+        CloseParen | CloseBrace | CloseBracket | Comma | Semicolon | FatArrow | OpenBrace | End
+    )
+}
+
+impl Parser<'_> {
+    pub(super) fn expr(&mut self) -> Parse<Expr> {
+        let start = self.span();
+        let kind = match self.peek() {
+            Token::Return => {
+                self.advance();
+                ExprKind::Return(self.optional_value()?)
+            }
+            Token::Break => {
+                self.advance();
+                ExprKind::Break(self.optional_value()?)
+            }
+            Token::Continue => {
+                self.advance();
+                ExprKind::Continue
+            }
+            _ if self.at_closure() => self.closure()?,
+            Token::Or | Token::OrOr => return self.rust_closure(),
+            _ => return self.pipe(),
+        };
+        Ok(Expr { kind, span: self.since(start) })
+    }
+
+    /// The head of `if`, `while`, `match` and `for`, where `{` opens the body.
+    pub(super) fn head_expr(&mut self) -> Parse<Expr> {
+        self.with_records(false, Self::pipe)
+    }
+
+    fn optional_value(&mut self) -> Parse<Option<Box<Expr>>> {
+        if !starts_expression(self.peek()) {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(self.expr()?)))
+    }
+
+    /// `x =>` or `(...) =>`. In a match arm the pattern is already consumed.
+    fn at_closure(&self) -> bool {
+        match self.peek() {
+            Token::Ident => self.ahead(1) == Token::FatArrow,
+            Token::OpenParen => {
+                let mut depth = 0;
+                let mut distance = 0;
+                loop {
+                    match self.ahead(distance) {
+                        Token::OpenParen => depth += 1,
+                        Token::CloseParen => depth -= 1,
+                        Token::End => return false,
+                        _ => {}
+                    }
+                    distance += 1;
+                    if depth == 0 {
+                        return self.ahead(distance) == Token::FatArrow;
+                    }
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn closure(&mut self) -> Parse<ExprKind> {
+        let params = if self.eat(Token::OpenParen) {
+            self.list(Token::CloseParen, |parser| {
+                let name = parser.name()?;
+                let ty = if parser.eat(Token::Colon) { Some(parser.ty()?) } else { None };
+                Ok(ClosureParam { name, ty })
+            })?
+        } else {
+            vec![ClosureParam { name: self.name()?, ty: None }]
+        };
+        self.expect(Token::FatArrow)?;
+        // A hole belongs to the step itself, not to a function that runs later.
+        let holes = self.holes.take();
+        let body = self.nested(Self::expr);
+        self.holes = holes;
+        Ok(ExprKind::Closure { params, body: Box::new(body?) })
+    }
+
+    /// Rust habit: `|x| x + 1`.
+    fn rust_closure(&mut self) -> Parse<Expr> {
+        self.fail(
+            Diagnostic::new("E0140", self.span(), "a closure has no `|`")
+                .help("write `x => x + 1`, `(a, b) => a + b` or `() => value`"),
+        )
+    }
+
+    fn pipe(&mut self) -> Parse<Expr> {
+        let mut value = self.range()?;
+        while self.eat(Token::Pipe) {
+            let step = self.pipe_step()?;
+            let span = value.span.to(step.span);
+            let kind = ExprKind::Pipe { value: Box::new(value), step: Box::new(step) };
+            value = Expr { kind, span };
+        }
+        Ok(value)
+    }
+
+    fn pipe_step(&mut self) -> Parse<Expr> {
+        let outer = self.holes.replace(Vec::new());
+        let step = self.postfix();
+        let holes = std::mem::replace(&mut self.holes, outer).unwrap_or_default();
+        let step = step?;
+        match holes[..] {
+            [_] => {}
+            [] => {
+                let message = "a pipe step needs `_` where the value goes";
+                let mut error = Diagnostic::new("E0141", step.span, message);
+                if matches!(step.kind, ExprKind::Path { .. }) {
+                    let end = step.span.end as usize;
+                    error = error.fix(Span::new(end, end), "(_)");
+                } else {
+                    error = error.help("write `value |> function(_, other)`");
+                }
+                self.report(error);
+            }
+            [_, second, ..] => {
+                let message = "a pipe step can use `_` only once";
+                let help = "bind the value with `let` to use it more than once";
+                self.report(Diagnostic::new("E0142", second, message).help(help));
+            }
+        }
+        Ok(step)
+    }
+
+    fn range(&mut self) -> Parse<Expr> {
+        let start = self.span();
+        let first = match self.peek() {
+            Token::Range | Token::RangeInclusive => None,
+            _ => Some(self.binary(0)?),
+        };
+        let inclusive = match self.peek() {
+            Token::Range => false,
+            Token::RangeInclusive => true,
+            // Without a first operand, the token is a range operator.
+            _ => return first.ok_or(Failed),
+        };
+        self.advance();
+        let end =
+            if starts_expression(self.peek()) { Some(Box::new(self.binary(0)?)) } else { None };
+        if inclusive && end.is_none() {
+            return self.unexpected("the end of the range");
+        }
+        let kind = ExprKind::Range { start: first.map(Box::new), end, inclusive };
+        Ok(Expr { kind, span: self.since(start) })
+    }
+
+    fn binary(&mut self, minimum: u8) -> Parse<Expr> {
+        let mut left = self.unary()?;
+        while let Some((operator, level)) = binary_operator(self.peek()) {
+            if level <= minimum {
+                break;
+            }
+            self.advance();
+            let right = self.binary(level)?;
+            let span = left.span.to(right.span);
+            let kind = ExprKind::Binary { operator, left: Box::new(left), right: Box::new(right) };
+            left = Expr { kind, span };
+            if level == COMPARISON {
+                self.check_comparison_chain();
+            }
+        }
+        Ok(left)
+    }
+
+    fn check_comparison_chain(&mut self) {
+        if matches!(binary_operator(self.peek()), Some((_, COMPARISON))) {
+            let message = "comparisons do not chain";
+            let help = "join two comparisons with `&&`: `a < b && b < c`";
+            self.report(Diagnostic::new("E0143", self.span(), message).help(help));
+        }
+    }
+
+    fn unary(&mut self) -> Parse<Expr> {
+        let start = self.span();
+        let operator = match self.peek() {
+            Token::Minus => UnaryOp::Negate,
+            Token::Not => UnaryOp::Not,
+            Token::And | Token::Star => return self.rust_reference(),
+            _ => return self.postfix(),
+        };
+        self.advance();
+        let operand = Box::new(self.unary()?);
+        Ok(Expr { kind: ExprKind::Unary { operator, operand }, span: self.since(start) })
+    }
+
+    /// Rust habit: `&x`, `&mut x`, `*x`. Reports it and continues with `x`.
+    fn rust_reference(&mut self) -> Parse<Expr> {
+        let star = self.peek() == Token::Star;
+        let start = self.advance();
+        let mutable = !star && self.eat(Token::Mut);
+        let span = self.since(start);
+        let replacement = if mutable { "mut " } else { "" };
+        let message =
+            if star { "there is nothing to dereference" } else { "there are no references" };
+        let help = "values are shared automatically and copied only when changed";
+        self.report(Diagnostic::new("E0111", span, message).help(help).fix(span, replacement));
+        self.unary()
+    }
+
+    fn postfix(&mut self) -> Parse<Expr> {
+        let value = self.primary()?;
+        self.continue_postfix(value)
+    }
+
+    fn continue_postfix(&mut self, mut value: Expr) -> Parse<Expr> {
+        loop {
+            let start = value.span;
+            let kind = match self.peek() {
+                Token::Question => {
+                    self.advance();
+                    ExprKind::Try(Box::new(value))
+                }
+                Token::Dot => {
+                    self.advance();
+                    self.member(value)?
+                }
+                Token::OpenParen => {
+                    let args = self.arguments()?;
+                    ExprKind::Call { callee: Box::new(value), args }
+                }
+                Token::OpenBracket => {
+                    self.advance();
+                    let index = Box::new(self.nested(Self::expr)?);
+                    self.expect(Token::CloseBracket)?;
+                    ExprKind::Index { value: Box::new(value), index }
+                }
+                Token::Ident if self.text() == "as" => {
+                    return self
+                        .fail(Diagnostic::new("E0144", self.span(), "`as` does not exist").help(
+                            "use a named conversion, such as `x.to_float()` or `x.floor()`",
+                        ));
+                }
+                _ => return Ok(value),
+            };
+            value = Expr { kind, span: self.since(start) };
+        }
+    }
+
+    fn member(&mut self, value: Expr) -> Parse<ExprKind> {
+        let value = Box::new(value);
+        match self.peek() {
+            Token::Int => return Ok(ExprKind::TupleField { value, index: self.advance() }),
+            // `pair.0.1` lexes `0.1` as a number.
+            Token::Num => return self.nested_tuple_field(value),
+            _ => {}
+        }
+        if self.at_word("await") {
+            let message = "there is no async code, so nothing to await";
+            return self
+                .fail(Diagnostic::new("E0145", self.span(), message).help("remove `.await`"));
+        }
+        let name = self.name()?;
+        let type_args = self.turbofish()?;
+        if self.peek() == Token::OpenParen {
+            let args = self.arguments()?;
+            return Ok(ExprKind::Method { value, name, type_args, args });
+        }
+        if !type_args.is_empty() {
+            return self.unexpected("`(`");
+        }
+        Ok(ExprKind::Field { value, name })
+    }
+
+    fn nested_tuple_field(&mut self, value: Box<Expr>) -> Parse<ExprKind> {
+        let both = self.advance();
+        let text = both.text(self.source);
+        let Some(dot) =
+            text.find('.').filter(|_| text.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+        else {
+            return self.fail(Diagnostic::new("E0100", both, "expected a tuple index"));
+        };
+        let middle = both.start as usize + dot;
+        let first = Span::new(both.start as usize, middle);
+        let span = value.span.to(first);
+        let inner = Expr { kind: ExprKind::TupleField { value, index: first }, span };
+        let index = Span::new(middle + 1, both.end as usize);
+        Ok(ExprKind::TupleField { value: Box::new(inner), index })
+    }
+
+    fn arguments(&mut self) -> Parse<Vec<Argument>> {
+        self.expect(Token::OpenParen)?;
+        let args = self.nested(|parser| parser.list(Token::CloseParen, Self::argument))?;
+        let mut named = false;
+        for arg in &args {
+            if named && arg.name.is_none() {
+                let message = "a positional argument cannot follow a named one";
+                self.report(Diagnostic::new("E0146", arg.value.span, message));
+            }
+            named |= arg.name.is_some();
+        }
+        Ok(args)
+    }
+
+    fn argument(&mut self) -> Parse<Argument> {
+        let mut name = None;
+        if self.peek() == Token::Ident && self.ahead(1) == Token::Colon {
+            name = Some(self.name()?);
+            self.advance();
+        }
+        let mutable = self.eat(Token::Mut);
+        Ok(Argument { name, mutable, value: self.expr()? })
+    }
+
+    fn primary(&mut self) -> Parse<Expr> {
+        let start = self.span();
+        let kind = match self.peek() {
+            Token::Int => self.literal(Literal::Int),
+            Token::Num => self.literal(Literal::Num),
+            Token::Float => self.literal(Literal::Float),
+            Token::RawStr => self.literal(Literal::RawStr),
+            Token::Bytes => self.literal(Literal::Bytes),
+            Token::True => self.literal(Literal::Bool(true)),
+            Token::False => self.literal(Literal::Bool(false)),
+            Token::Str => {
+                let span = self.advance();
+                ExprKind::String(self.string_parts(span)?)
+            }
+            Token::Underscore => self.hole(),
+            Token::Ident | Token::SelfValue | Token::SelfType => self.path_or_record()?,
+            Token::OpenParen => {
+                self.advance();
+                self.parenthesized()?
+            }
+            Token::OpenBracket => {
+                self.advance();
+                self.nested(Self::collection)?
+            }
+            Token::OpenBrace => ExprKind::Block(self.block()?),
+            Token::If => self.if_expr()?,
+            Token::Match => self.match_expr()?,
+            Token::Loop => {
+                self.advance();
+                ExprKind::Loop(self.block()?)
+            }
+            Token::While => {
+                self.advance();
+                let condition = Box::new(self.condition()?);
+                ExprKind::While { condition, body: self.block()? }
+            }
+            Token::For => {
+                self.advance();
+                let pattern = self.pattern()?;
+                self.expect(Token::In)?;
+                let values = Box::new(self.head_expr()?);
+                ExprKind::For { pattern, values, body: self.block()? }
+            }
+            _ => return self.unexpected("an expression"),
+        };
+        Ok(Expr { kind, span: self.since(start) })
+    }
+
+    fn literal(&mut self, literal: Literal) -> ExprKind {
+        self.advance();
+        ExprKind::Literal(literal)
+    }
+
+    fn hole(&mut self) -> ExprKind {
+        let span = self.advance();
+        match &mut self.holes {
+            Some(holes) => holes.push(span),
+            None => self.report(
+                Diagnostic::new("E0147", span, "`_` is a value only in a pipe step")
+                    .help("write `value |> function(_)`, or a closure such as `x => function(x)`"),
+            ),
+        }
+        ExprKind::Hole
+    }
+
+    /// Splits a string literal at its interpolations. The lexer already checked the nesting.
+    fn string_parts(&mut self, literal: Span) -> Parse<Vec<StringPart>> {
+        let bytes = self.source.as_bytes();
+        let end = (literal.end as usize).saturating_sub(1);
+        let mut parts = Vec::new();
+        let mut text_start = literal.start as usize + 1;
+        let mut at = text_start;
+        while at < end {
+            match bytes[at] {
+                b'\\' if bytes[at + 1..].starts_with(b"u{") => {
+                    at += self.source[at..end].find('}').map_or(2, |close| close + 1);
+                }
+                b'\\' => at += 2,
+                b'{' if bytes[at + 1] == b'{' => at += 2,
+                b'}' if bytes[at + 1] == b'}' => at += 2,
+                b'}' => {
+                    let span = Span::new(at, at + 1);
+                    let error = Diagnostic::new("E0148", span, "a single `}` in a string");
+                    self.report(error.fix(span, "}}"));
+                    at += 1;
+                }
+                b'{' => {
+                    parts.push(StringPart::Text(Span::new(text_start, at)));
+                    let close = self.interpolation_end(at, end);
+                    let value = self.embedded(Span::new(at + 1, close), Self::expr)?;
+                    parts.push(StringPart::Value(value));
+                    at = close + 1;
+                    text_start = at;
+                }
+                _ => at += 1,
+            }
+        }
+        parts.push(StringPart::Text(Span::new(text_start, end.max(text_start))));
+        parts.retain(|part| !matches!(part, StringPart::Text(span) if span.start == span.end));
+        Ok(parts)
+    }
+
+    /// The offset of the `}` that closes the interpolation opened at `open`.
+    fn interpolation_end(&self, open: usize, limit: usize) -> usize {
+        let lexed = crate::lexer::lex_range(self.source, Span::new(open, limit));
+        let mut depth = 0;
+        for lexeme in &lexed.lexemes {
+            match lexeme.token {
+                Token::OpenBrace => depth += 1,
+                Token::CloseBrace => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                return lexeme.span.start as usize;
+            }
+        }
+        limit
+    }
+
+    fn path_or_record(&mut self) -> Parse<ExprKind> {
+        let path = if self.peek() == Token::SelfValue {
+            let name = self.any_name();
+            Path { span: name.span, segments: vec![name] }
+        } else {
+            self.path()?
+        };
+        if self.peek() == Token::Not && self.ahead(1) != Token::Eq {
+            return self.rust_macro(&path);
+        }
+        if self.records_allowed && self.eat(Token::OpenBrace) {
+            return self.record(path);
+        }
+        Ok(ExprKind::Path { path, type_args: self.turbofish()? })
+    }
+
+    /// Rust habit: `println!("...")`.
+    fn rust_macro<T>(&mut self, path: &Path) -> Parse<T> {
+        let name = path.span.text(self.source);
+        let help = match name {
+            "println" | "print" => "write `print(\"text {value}\")`",
+            "format" => "write the string itself: `\"text {value}\"`",
+            "vec" => "write a list: `[1, 2, 3]`",
+            "panic" | "assert" => "write it as a function call, without `!`",
+            _ => "use a function",
+        };
+        let span = path.span.to(self.span());
+        let message = format!("there are no macros, so `{name}!` does not exist");
+        self.fail(Diagnostic::new("E0149", span, message).help(help))
+    }
+
+    fn record(&mut self, path: Path) -> Parse<ExprKind> {
+        self.nested(|parser| {
+            let mut spread = None;
+            if parser.eat(Token::Spread) {
+                spread = Some(Box::new(parser.expr()?));
+                if parser.peek() != Token::CloseBrace {
+                    parser.expect(Token::Comma)?;
+                }
+            }
+            let fields = parser.list(Token::CloseBrace, |parser| {
+                if matches!(parser.peek(), Token::Spread | Token::Range) {
+                    let message = "the spread comes first in a record";
+                    let help = "write `Type { ...old, field: value }`";
+                    let error = Diagnostic::new("E0150", parser.span(), message).help(help);
+                    return parser.fail(error);
+                }
+                parser.field_init()
+            })?;
+            Ok(ExprKind::Record { path, spread, fields })
+        })
+    }
+
+    /// After `(`: grouping, a tuple or `()`.
+    fn parenthesized(&mut self) -> Parse<ExprKind> {
+        self.nested(|parser| {
+            if parser.eat(Token::CloseParen) {
+                return Ok(ExprKind::Tuple(Vec::new()));
+            }
+            let first = parser.expr()?;
+            if parser.eat(Token::CloseParen) {
+                return Ok(ExprKind::Paren(Box::new(first)));
+            }
+            if !parser.eat(Token::Comma) {
+                return parser.unexpected("`,` or `)`");
+            }
+            let mut items = vec![first];
+            items.extend(parser.list(Token::CloseParen, Self::expr)?);
+            Ok(ExprKind::Tuple(items))
+        })
+    }
+
+    /// After `[`: a list or a map.
+    fn collection(&mut self) -> Parse<ExprKind> {
+        if self.peek() == Token::Colon && self.ahead(1) == Token::CloseBracket {
+            self.advance();
+            self.advance();
+            return Ok(ExprKind::Map(Vec::new()));
+        }
+        if self.eat(Token::CloseBracket) {
+            return Ok(ExprKind::List(Vec::new()));
+        }
+        let first = self.expr()?;
+        if self.eat(Token::Colon) {
+            let mut entries = vec![(first, self.expr()?)];
+            if self.eat(Token::Comma) {
+                entries.extend(self.list(Token::CloseBracket, Self::map_entry)?);
+            } else {
+                self.expect(Token::CloseBracket)?;
+            }
+            return Ok(ExprKind::Map(entries));
+        }
+        let mut items = vec![first];
+        if self.eat(Token::Comma) {
+            items.extend(self.list(Token::CloseBracket, Self::expr)?);
+        } else if !self.eat(Token::CloseBracket) {
+            return self.unexpected("`,` or `]`");
+        }
+        Ok(ExprKind::List(items))
+    }
+
+    fn map_entry(&mut self) -> Parse<(Expr, Expr)> {
+        let key = self.expr()?;
+        self.expect(Token::Colon)?;
+        Ok((key, self.expr()?))
+    }
+
+    fn condition(&mut self) -> Parse<Condition> {
+        if !self.eat(Token::Let) {
+            return Ok(Condition::Value(self.head_expr()?));
+        }
+        let pattern = self.pattern()?;
+        self.expect(Token::Eq)?;
+        Ok(Condition::Let { pattern, value: self.head_expr()? })
+    }
+
+    fn if_expr(&mut self) -> Parse<ExprKind> {
+        self.advance();
+        let condition = Box::new(self.condition()?);
+        let then = self.block()?;
+        let mut otherwise = None;
+        if self.eat(Token::Else) {
+            let start = self.span();
+            let kind = match self.peek() {
+                Token::If => self.if_expr()?,
+                _ => ExprKind::Block(self.block()?),
+            };
+            otherwise = Some(Box::new(Expr { kind, span: self.since(start) }));
+        }
+        Ok(ExprKind::If { condition, then, otherwise })
+    }
+
+    fn match_expr(&mut self) -> Parse<ExprKind> {
+        self.advance();
+        let value = Box::new(self.head_expr()?);
+        self.expect(Token::OpenBrace)?;
+        let mut arms = Vec::new();
+        while self.peek() != Token::CloseBrace {
+            let arm = self.nested(Self::arm)?;
+            let block_like = arm.body.kind.is_block_like();
+            arms.push(arm);
+            if !self.eat(Token::Comma) && !block_like {
+                break;
+            }
+        }
+        if self.peek() != Token::CloseBrace {
+            return self.unexpected("`,` or `}`");
+        }
+        self.advance();
+        Ok(ExprKind::Match { value, arms })
+    }
+
+    fn arm(&mut self) -> Parse<Arm> {
+        let start = self.span();
+        let pattern = self.pattern()?;
+        let guard = if self.eat(Token::If) { Some(self.head_expr()?) } else { None };
+        self.expect(Token::FatArrow)?;
+        // As in a statement, a block arm ends at its `}`.
+        let body = if self.peek() == Token::OpenBrace { self.primary()? } else { self.expr()? };
+        Ok(Arm { pattern, guard, body, span: self.since(start) })
+    }
+
+    pub(super) fn block(&mut self) -> Parse<Block> {
+        let start = self.expect(Token::OpenBrace)?;
+        // Holes and head restrictions do not reach into a block.
+        let holes = self.holes.take();
+        let result = self.nested(Self::block_contents);
+        self.holes = holes;
+        let (statements, value) = result?;
+        Ok(Block { statements, value, span: self.since(start) })
+    }
+
+    fn block_contents(&mut self) -> Parse<(Vec<Statement>, Option<Box<Expr>>)> {
+        let mut statements = Vec::new();
+        loop {
+            match self.peek() {
+                Token::CloseBrace => {
+                    self.advance();
+                    return Ok((statements, None));
+                }
+                Token::End => return self.unexpected("`}`"),
+                _ => {}
+            }
+            let before = self.position;
+            match self.statement() {
+                Ok(Step::Statement(statement)) => statements.push(statement),
+                Ok(Step::Value(value)) => {
+                    self.advance();
+                    return Ok((statements, Some(Box::new(value))));
+                }
+                Err(Failed) => self.recover_statement(before),
+            }
+        }
+    }
+
+    /// Continues after the next `;`, or at the `}` of the block or the next `let`.
+    fn recover_statement(&mut self, before: usize) {
+        if self.position == before {
+            self.advance();
+        }
+        self.skip_until(|token| matches!(token, Token::Semicolon | Token::CloseBrace | Token::Let));
+        self.eat(Token::Semicolon);
+    }
+
+    fn statement(&mut self) -> Parse<Step> {
+        let start = self.span();
+        if self.peek() == Token::Let {
+            let kind = self.let_statement()?;
+            return Ok(Step::Statement(Statement { kind, span: self.since(start) }));
+        }
+        let block_like = matches!(
+            self.peek(),
+            Token::OpenBrace | Token::If | Token::Match | Token::Loop | Token::While | Token::For
+        );
+        // As in Rust, a statement that starts with a block-like expression ends at its `}`,
+        // unless a method call or `?` follows.
+        let value = if block_like {
+            let value = self.primary()?;
+            if matches!(self.peek(), Token::Dot | Token::Question) {
+                self.continue_postfix(value)?
+            } else {
+                value
+            }
+        } else {
+            self.expr()?
+        };
+        if self.peek() == Token::CloseBrace {
+            return Ok(Step::Value(value));
+        }
+        if let Some(operator) = assignment_operator(self.peek()) {
+            self.check_place(&value);
+            self.advance();
+            let kind = StatementKind::Assign { place: value, operator, value: self.expr()? };
+            self.expect_semicolon();
+            return Ok(Step::Statement(Statement { kind, span: self.since(start) }));
+        }
+        let needs_semicolon = !value.kind.is_block_like();
+        let semicolon = self.eat(Token::Semicolon);
+        if needs_semicolon && !semicolon {
+            self.expect_semicolon();
+        }
+        let kind = StatementKind::Expr { value, semicolon: semicolon || needs_semicolon };
+        Ok(Step::Statement(Statement { kind, span: self.since(start) }))
+    }
+
+    fn check_place(&mut self, place: &Expr) {
+        let mut inner = place;
+        loop {
+            inner = match &inner.kind {
+                ExprKind::Field { value, .. }
+                | ExprKind::TupleField { value, .. }
+                | ExprKind::Index { value, .. } => value,
+                ExprKind::Path { path, .. } if path.segments.len() == 1 => return,
+                _ => break,
+            };
+        }
+        let message = "this expression cannot be assigned to";
+        let help = "assign to a variable, a field or an element";
+        self.report(Diagnostic::new("E0151", place.span, message).help(help));
+    }
+
+    fn let_statement(&mut self) -> Parse<StatementKind> {
+        self.advance();
+        let mutable = self.eat(Token::Mut);
+        let pattern = self.let_pattern()?;
+        let ty = if self.eat(Token::Colon) { Some(self.ty()?) } else { None };
+        if self.peek() == Token::Semicolon {
+            let message = "a variable needs a value when it is declared";
+            let help = "use the value of an `if` or `match`: `let x = if a { 1 } else { 2 };`";
+            return self.fail(Diagnostic::new("E0152", self.span(), message).help(help));
+        }
+        self.expect(Token::Eq)?;
+        let value = self.expr()?;
+        let otherwise = if self.eat(Token::Else) { Some(self.block()?) } else { None };
+        self.expect_semicolon();
+        Ok(StatementKind::Let { mutable, pattern, ty, value, otherwise })
+    }
+
+    /// In `let x: int`, the type belongs to the statement, not to the pattern.
+    fn let_pattern(&mut self) -> Parse<Pattern> {
+        if self.peek() == Token::Ident && matches!(self.ahead(1), Token::Colon | Token::Eq) {
+            let name = self.name()?;
+            let span = name.span;
+            return Ok(Pattern { kind: PatternKind::Binding { name, ty: None }, span });
+        }
+        self.pattern()
+    }
+}
+
+enum Step {
+    Statement(Statement),
+    /// The last expression of the block, before `}`.
+    Value(Expr),
+}

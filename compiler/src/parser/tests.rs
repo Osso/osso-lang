@@ -1,0 +1,138 @@
+use super::parse;
+use crate::ast::*;
+
+/// A compact form of an expression that shows how it was grouped.
+fn shape(source: &str, expr: &Expr) -> String {
+    let inner = |expr: &Expr| shape(source, expr);
+    match &expr.kind {
+        ExprKind::Binary { operator, left, right } => {
+            format!("({} {} {})", inner(left), operator.text(), inner(right))
+        }
+        ExprKind::Pipe { value, step } => format!("({} |> {})", inner(value), inner(step)),
+        ExprKind::Try(value) => format!("{}?", inner(value)),
+        ExprKind::Unary { operand, .. } => format!("(-{})", inner(operand)),
+        ExprKind::Range { start, end, .. } => {
+            let side = |side: &Option<Box<Expr>>| side.as_deref().map_or(String::new(), inner);
+            format!("({}..{})", side(start), side(end))
+        }
+        ExprKind::Closure { body, .. } => format!("fn({})", inner(body)),
+        ExprKind::Call { callee, args } => {
+            let args: Vec<_> = args.iter().map(|arg| inner(&arg.value)).collect();
+            format!("{}[{}]", inner(callee), args.join(" "))
+        }
+        _ => expr.span.text(source).to_string(),
+    }
+}
+
+fn expression_shape(expression: &str) -> String {
+    let source = format!("const X: int = {expression};");
+    let parsed = parse(&source);
+    assert_eq!(parsed.errors, [], "{expression}");
+    let ItemKind::Const(constant) = &parsed.module.items[0].kind else { panic!("not a const") };
+    shape(&source, &constant.value)
+}
+
+fn codes(source: &str) -> Vec<&'static str> {
+    parse(source).errors.iter().map(|error| error.code).collect()
+}
+
+fn body_codes(body: &str) -> Vec<&'static str> {
+    codes(&format!("fn main() {{ {body} }}"))
+}
+
+#[test]
+fn examples_parse() {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    let mut count = 0;
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "osl") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let parsed = parse(&source);
+            let name = path.display().to_string();
+            let errors: String = parsed.errors.iter().map(|e| e.render(&name, &source)).collect();
+            assert!(errors.is_empty(), "{errors}");
+            assert!(!parsed.module.items.is_empty(), "{name} has no items");
+            count += 1;
+        }
+    }
+    assert!(count >= 10, "found only {count} examples");
+}
+
+#[test]
+fn operators_group_by_precedence() {
+    assert_eq!(expression_shape("1 + 2 * 3 - 4"), "((1 + (2 * 3)) - 4)");
+    assert_eq!(expression_shape("a || b && c == d"), "(a || (b && (c == d)))");
+    assert_eq!(expression_shape("-a.b * 2"), "((-a.b) * 2)");
+    assert_eq!(expression_shape("0..n + 1"), "(0..(n + 1))");
+}
+
+#[test]
+fn pipes_take_whole_steps() {
+    assert_eq!(expression_shape("a + b |> f(_)? |> g(db, _)"), "(((a + b) |> f[_]?) |> g[db _])");
+    assert_eq!(expression_shape("x => x |> f(_)"), "fn((x |> f[_]))");
+}
+
+#[test]
+fn a_brace_after_a_head_opens_the_body() {
+    assert_eq!(body_codes("if a == b { c(); } match x { y => z, }"), [""; 0]);
+    assert_eq!(body_codes("if a == (B { c: 1 }) { d(); }"), [""; 0]);
+}
+
+#[test]
+fn pipe_steps_need_exactly_one_hole() {
+    assert_eq!(body_codes("a |> f;"), ["E0141"]);
+    assert_eq!(body_codes("a |> f(_, _);"), ["E0142"]);
+    assert_eq!(body_codes("f(_);"), ["E0147"]);
+    assert_eq!(body_codes("a |> f(x => g(_));"), ["E0141", "E0147"]);
+}
+
+#[test]
+fn rust_habits_name_the_replacement() {
+    assert_eq!(codes("fn f(&self) {}"), ["E0111", "E0134"]);
+    assert_eq!(codes("fn f(a: &mut int) {}"), ["E0111"]);
+    assert_eq!(codes("struct A {} impl A { fn f(self) {} }"), ["E0137"]);
+    assert_eq!(codes("#[derive(Debug, Clone)] struct A {}"), ["E0136"]);
+    assert_eq!(codes("mod tests;"), ["E0133"]);
+    assert_eq!(codes("use a::*;"), ["E0130"]);
+    assert_eq!(body_codes("println!(\"x\");"), ["E0149"]);
+    assert_eq!(body_codes("let a = &b;"), ["E0111"]);
+    assert_eq!(body_codes("let a = b as c;"), ["E0144"]);
+    assert_eq!(body_codes("let a = |x| x;"), ["E0140"]);
+    assert_eq!(body_codes("let a = f().await;"), ["E0145"]);
+}
+
+#[test]
+fn one_run_reports_independent_errors() {
+    let source = "fn a() { let x = ; let y = 1 let z = 2; } fn b( {} fn c() { 1 < 2 < 3 }";
+    let parsed = parse(source);
+    let codes: Vec<_> = parsed.errors.iter().map(|error| error.code).collect();
+    assert_eq!(codes, ["E0100", "E0101", "E0100", "E0143"]);
+    assert_eq!(parsed.module.items.len(), 2);
+}
+
+#[test]
+fn interpolations_are_parsed_in_place() {
+    let source = r#"const X: str = "a {b.f("}}")} {{c}} {d + 1}";"#;
+    let parsed = parse(source);
+    assert_eq!(parsed.errors, []);
+    let ItemKind::Const(constant) = &parsed.module.items[0].kind else { panic!("not a const") };
+    let ExprKind::String(parts) = &constant.value.kind else { panic!("not a string") };
+    let parts: Vec<_> = parts
+        .iter()
+        .map(|part| match part {
+            StringPart::Text(span) => span.text(source),
+            StringPart::Value(value) => value.span.text(source),
+        })
+        .collect();
+    assert_eq!(parts, ["a ", r#"b.f("}}")"#, " {{c}} ", "d + 1"]);
+}
+
+#[test]
+fn a_fix_renders_with_its_position() {
+    let source = "fn main() {\n    let a = 1\n    print(a);\n}\n";
+    let parsed = parse(source);
+    let expected = "error[E0101]: expected `;`, found a name\n --> main.osl:2:14\n2 |     let a = 1\n  |              ^\nfix: insert `;`\n";
+    assert_eq!(parsed.errors.len(), 1);
+    assert_eq!(parsed.errors[0].render("main.osl", source), expected);
+}
