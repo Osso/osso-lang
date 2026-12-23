@@ -39,11 +39,7 @@ impl Args {
     }
 
     /// The variable whose address is at this position.
-    #[allow(
-        clippy::mut_from_ref,
-        reason = "the reference is to the caller's variable, not to self"
-    )]
-    fn place(&self, index: usize) -> &mut Value {
+    fn place<'variable>(&self, index: usize) -> &'variable mut Value {
         // SAFETY: the compiler passes the address of a live variable, and no other code runs
         // that could use it during the call.
         unsafe { &mut *(self.word(index) as *mut Value) }
