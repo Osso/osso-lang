@@ -25,6 +25,20 @@ options:
   -r, --rule <value>  (one of new, most-voted) (required)
   --level <value>
   --then <value>      (one of new, most-voted)
+wrong: the argument `<file>` is missing
+Global { verbose: false, config: None, command: Action::Open { file: "a", url: None, count: 3, text: None } }
+Global { verbose: false, config: None, command: Action::Open { file: "a", url: Some("c"), count: 4, text: Some("b") } }
+wrong: `count` must be a value of type int, not `x`
+wrong: the argument `2` is one too many
+usage: tool open <file> [url] [count] [options]
+
+arguments:
+  <file>
+  [url]
+  [count]         (default: 3)
+
+options:
+  --text <value>
 A tool for tests
 
 usage: tool <command> [options]
@@ -37,6 +51,7 @@ commands:
   feed              Show a list
   sms               Text messages
   status
+  open
   keep
 Show a list
 

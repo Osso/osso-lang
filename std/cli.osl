@@ -29,6 +29,9 @@ pub struct AtMost {
 /// Makes a field an option that must be there: `--keep newest` instead of `newest`.
 pub struct Named {}
 
+/// Makes an `Option`, or a field with `Default`, a value in order: `[url]` instead of `--url <value>`.
+pub struct Positional {}
+
 /// A `List` with this attribute needs at least one value.
 pub struct Required {}
 

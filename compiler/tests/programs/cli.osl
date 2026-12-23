@@ -1,5 +1,5 @@
 use std::cli;
-use std::cli::{AtLeast, AtMost, CliError, Default, Help, Named, Required, Short};
+use std::cli::{AtLeast, AtMost, CliError, Default, Help, Named, Positional, Required, Short};
 
 enum Sort {
     New,
@@ -27,6 +27,12 @@ enum Action {
     #[Help { text: "Text messages" }]
     Sms(Sms),
     Status,
+    Open {
+        file: str,
+        #[Positional] url: Option<str>,
+        #[Positional] #[Default { value: "3" }] count: int,
+        text: Option<str>,
+    },
     Keep {
         #[Named] #[Short { letter: "r" }] rule: Sort,
         #[AtMost { value: 9 }] level: Option<int>,
@@ -72,6 +78,12 @@ fn main() {
     try("keep --rule new --level 9 --then most-voted");
     try("keep -r new --level 10");
     try("keep --help");
+    try("open");
+    try("open a");
+    try("open a --text b c 4");
+    try("open a c x");
+    try("open a c 1 2");
+    try("open --help");
     try("--help");
     try("feed --help");
     try("sms --help");

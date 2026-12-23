@@ -254,6 +254,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::process" => crate::system::find_process(name),
         "std::time" => crate::system::find_time(name),
         "std::regex" => crate::regex::find(name),
+        "std::toml" => crate::toml::find(name),
         "std::sqlite" => crate::sqlite::find(name),
         "std::json" => crate::json::find(name),
         "std::reflect" => crate::reflect::find(name),

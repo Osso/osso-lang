@@ -1,0 +1,36 @@
+Config { servers: [Server { host: "a", port: 1, limit: Some(2.0) }, Server { host: "two\nlines", port: 2, limit: None }], level: Level::Loud, main: Server { host: "café", port: 1000, limit: None }, names: ["z": [1, 2], "a b": [16]], ratio: 0.1 }
+level = "Loud"
+ratio = 0.1
+
+[[servers]]
+host = "a"
+port = 1
+time-limit = 2.0
+
+[[servers]]
+host = """
+two
+lines"""
+port = 2
+
+[main]
+host = "café"
+port = 1000
+
+[names]
+z = [
+    1,
+    2,
+]
+"a b" = [16]
+
+syntax: TOML parse error at line 2, column 9
+  |
+2 | ratio = 
+  |         ^
+string values must be quoted, expected literal string
+form: servers[1].port: expected int, found 2.5
+form: servers: expected List<Server>, found nothing
+syntax: the number `inf` is not finite
+token = 'a "b" \ c'
+

@@ -20,6 +20,7 @@ struct Types {
     at_least: TypeId,
     at_most: TypeId,
     named: TypeId,
+    positional: TypeId,
 }
 
 fn attribute(attributes: &'static [Attribute], ty: TypeId) -> Option<&'static str> {
@@ -50,7 +51,7 @@ enum Form {
     Flag,
     /// An option with a value.
     Option,
-    /// A value that must be there.
+    /// A value in order.
     Value,
     /// All other values.
     Rest {
@@ -113,6 +114,7 @@ impl Types {
             at_least: find("AtLeast"),
             at_most: find("AtMost"),
             named: find("Named"),
+            positional: find("Positional"),
         }
     }
 
@@ -129,6 +131,7 @@ impl Types {
             };
             let form = match &shape {
                 Shape::Bool => Form::Flag,
+                _ if has(self.positional) => Form::Value,
                 _ if default.is_some() || has(self.named) => Form::Option,
                 Shape::Option(_) => Form::Option,
                 Shape::List(_) => Form::Rest { required: has(self.required) },
@@ -247,16 +250,16 @@ impl Types {
                 Err(wrong(format!("the argument `<{}...>` is missing", field.name)))
             }
             (None, Form::Rest { .. }) => Ok(Value::list(std::mem::take(&mut rest))),
-            (None, Form::Option) => match field.default {
+            (None, form @ (Form::Option | Form::Value)) => match field.default {
                 Some(text) => read_value(field, text).map_err(|message| {
                     Problem::Wrong(format!("the `Default` in the program is wrong: {message}"))
                 }),
                 None if matches!(field.shape, Shape::Option(_)) => Ok(Value::option(None)),
+                None if *form == Form::Value => {
+                    Err(wrong(format!("the argument `<{}>` is missing", field.name)))
+                }
                 None => Err(wrong(format!("the option `--{}` is missing", field.name))),
             },
-            (None, Form::Value) => {
-                Err(wrong(format!("the argument `<{}>` is missing", field.name)))
-            }
             (None, Form::Command) => Err(wrong("a command is missing".into())),
         };
         fields.iter().zip(values).map(finish).collect()
@@ -271,8 +274,14 @@ impl Types {
         for field in &command.fields {
             match field.form {
                 Form::Value => {
-                    write!(line, " <{}>", field.name).unwrap();
-                    values.push((format!("<{}>", field.name), help_text(field)));
+                    let name = &field.name;
+                    let text = if can_be_missing(field) {
+                        format!("[{name}]")
+                    } else {
+                        format!("<{name}>")
+                    };
+                    write!(line, " {text}").unwrap();
+                    values.push((text, help_text(field)));
                 }
                 Form::Rest { required } => {
                     let name = &field.name;
@@ -398,6 +407,10 @@ fn expected(shape: &Shape) -> String {
     }
 }
 
+fn can_be_missing(field: &Field) -> bool {
+    field.default.is_some() || matches!(field.shape, Shape::Option(_))
+}
+
 fn help_text(field: &Field) -> String {
     let mut text = field.help.to_string();
     let shape = match &field.shape {
@@ -407,10 +420,7 @@ fn help_text(field: &Field) -> String {
     if is_choice(shape) {
         write!(text, " ({})", expected(shape)).unwrap();
     }
-    if field.form == Form::Option
-        && field.default.is_none()
-        && !matches!(field.shape, Shape::Option(_))
-    {
+    if field.form == Form::Option && !can_be_missing(field) {
         text.push_str(" (required)");
     }
     if let Some(default) = field.default {

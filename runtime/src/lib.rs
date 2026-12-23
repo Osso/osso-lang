@@ -16,4 +16,5 @@ mod regex;
 mod sqlite;
 pub mod system;
 pub mod task;
+mod toml;
 pub mod value;

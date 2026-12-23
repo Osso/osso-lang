@@ -1,0 +1,67 @@
+use std::json::{DecodeError, Json};
+use std::toml;
+use std::toml::SyntaxError;
+
+enum Level {
+    Quiet,
+    Loud,
+}
+
+struct Server {
+    host: str,
+    port: int,
+    #[Json { name: "time-limit" }]
+    limit: Option<float>,
+}
+
+struct Config {
+    servers: List<Server>,
+    level: Level,
+    main: Server,
+    names: Map<str, List<int>>,
+    ratio: num,
+}
+
+const TEXT: str = r#"
+# A comment.
+level = "Loud"
+ratio = 0.1
+unknown = 1979-05-27T07:32:00Z
+main = { host = "café", port = 1_000 }
+
+[names]
+z = [1, 2]
+"a b" = [0x10]
+
+[[servers]]
+host = "a"
+port = 1
+time-limit = 2.0
+
+[[servers]]
+host = """
+two
+lines"""
+port = 2
+"#;
+
+fn read(text: str) {
+    match toml::decode::<Config>(text) {
+        Ok(config) => print(config),
+        Err(e: SyntaxError) => print("syntax: {e}"),
+        Err(e: DecodeError) => print("form: {e}"),
+    }
+}
+
+fn main() -> () ! SyntaxError | DecodeError {
+    read(TEXT);
+    let config = toml::decode::<Config>(TEXT)?;
+    let text = toml::encode(config);
+    print(text);
+    assert(toml::decode::<Config>(text)? == config);
+    read("level = \"Loud\"\nratio = ");
+    read(TEXT.replace("port = 2", "port = 2.5"));
+    read("");
+    read("ratio = inf");
+    print(toml::encode(["token": "a \"b\" \\ c"]));
+}

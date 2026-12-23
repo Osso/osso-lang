@@ -19,6 +19,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("std::sqlite", include_str!("../../std/sqlite.osl")),
     ("std::task", include_str!("../../std/task.osl")),
     ("std::time", include_str!("../../std/time.osl")),
+    ("std::toml", include_str!("../../std/toml.osl")),
 ];
 
 pub fn sources() -> impl Iterator<Item = Source> {

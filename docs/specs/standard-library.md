@@ -40,6 +40,12 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
 - [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
 
+### TOML (`std::toml`)
+
+- [x] CHOSEN: for configuration files, because Rust programs of the user have them. A type has the same form as in JSON, with the same attributes, so a type can have both. A date is a `str`.
+- [x] CHOSEN: `None` is left out. `None` in a list, an integer over 64 bits, and a value that is not a struct or map are a panic in `encode`. An infinite number is a `SyntaxError` in `decode`.
+- [x] CHOSEN: comments and the layout are not kept, so a program should not write a file that a person edits.
+
 ### Regular expressions (`std::regex`)
 
 - [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. The syntax is that of the Rust library `regex`; its running time is linear in the text.
@@ -56,13 +62,13 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro.
 - [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
 - [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`. `AtMost` is the largest.
-- [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there.
+- [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there. `#[Positional {}]` makes an `Option`, or a field with `Default`, a value in order that can be missing: `[url]`.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
 
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `toml.rs`
 
 ## Verified By
 
