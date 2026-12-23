@@ -86,6 +86,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects, no cycles.
 - [x] PROPOSED: the formatter adds unambiguous imports and removes unused ones. An unused import does not stop a dev build.
 - [x] CHOSEN: one file is one module; its path gives its name. There is no `mod` declaration. The extension is `.osl` until the user names the language.
+- [x] CHOSEN: `main` and each task have a stack of 256 MiB, so a recursion that works in `main` works in a task. That is about 4 million levels of a small function in a dev build. A program needs 1.5 GiB of address space, but uses memory only for the pages that it touches.
 - [x] CHOSEN: the value of a `const` can call pure functions. Each thread computes it once, at its first use, and keeps it. A panic in it is a panic of the program, not a compile error. Constants that need each other are E0442; when a function is between them, the program stops with a full stack.
 - [x] CHOSEN: `include_text("data.txt")` is the text of a file at compile time, from the directory of the source file. The path is a text in quotes. A file that is missing or not UTF-8 is E0443. A test that uses the text runs again when the file changes.
 - [x] CHOSEN: `std::prelude` is in scope everywhere; it declares the built-in types. A function without a body is allowed in a trait, in `std` where the runtime provides it, and where a Rust library provides it.

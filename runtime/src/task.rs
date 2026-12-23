@@ -9,8 +9,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
-/// The stack of a task. The system gives memory only for used pages.
-const STACK: usize = 256 << 20;
+/// The stack of each thread of a program, also the main thread, so a recursion that works in `main`
+/// works in a task. The system gives memory only for used pages.
+pub const STACK: usize = 256 << 20;
 
 #[derive(Default)]
 struct Channel {

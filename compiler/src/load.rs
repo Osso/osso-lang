@@ -8,6 +8,7 @@ use object::{Object as _, ObjectSection};
 use osso_binding::Library;
 use osso_runtime::code::{self, Frame, Panic, Tables};
 use osso_runtime::operations::{set_hooks, set_types};
+use osso_runtime::task::STACK;
 use osso_runtime::{foreign, native, system};
 use std::ffi::{CStr, CString};
 use std::fs::File;
@@ -15,9 +16,6 @@ use std::io::{self, Write};
 use std::os::fd::{FromRawFd, IntoRawFd};
 use std::path::Path;
 use std::sync::LazyLock;
-
-/// The stack of the main thread of a program. The system gives memory only for used pages.
-const STACK: usize = 1 << 30;
 
 pub enum Outcome {
     Done,
@@ -230,7 +228,7 @@ pub fn in_main_thread<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Pan
         let thread = thread.unwrap_or_else(|error| {
             eprintln!(
                 "error: the system cannot start the main thread: {error}\nhelp: a program \
-                 needs 2.5 GiB of address space, of which it uses only a small part; raise the limit \
+                 needs 1.5 GiB of address space, of which it uses only a small part; raise the limit \
                  `ulimit -v`"
             );
             std::process::exit(101)
