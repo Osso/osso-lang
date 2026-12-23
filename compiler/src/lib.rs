@@ -6,6 +6,7 @@ pub mod diagnostic;
 pub mod exhaustive;
 pub mod foreign;
 pub mod format;
+mod habits;
 pub mod hir;
 pub mod image;
 pub mod imports;

@@ -506,7 +506,8 @@ impl Parser<'_> {
         } else {
             self.path()?
         };
-        if self.peek() == Token::Not && self.ahead(1) != Token::Eq {
+        let opens = [Token::OpenParen, Token::OpenBracket, Token::OpenBrace];
+        if self.peek() == Token::Not && opens.contains(&self.ahead(1)) {
             return self.rust_macro(&path);
         }
         if self.peek() == Token::OpenBrace && path.span.text(self.source) == "unsafe" {

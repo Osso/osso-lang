@@ -540,7 +540,11 @@ impl<'a> Decoder<'a> {
             }
             Shape::Float => {
                 self.expect_kind("number", shape)?;
-                let float = self.number()?.parse().expect("a JSON number is a float");
+                let text = self.number()?;
+                let float: f64 = text.parse().expect("a JSON number is a float");
+                if float.is_infinite() {
+                    return Err(format!("{text} is too large for a float"));
+                }
                 Ok(Value::object(Data::Float(float)))
             }
             Shape::Str => {

@@ -2,6 +2,8 @@
 
 use crate::ast::{self, ItemKind, Method, Name, PathType, TypeKind};
 use crate::diagnostic::Diagnostic;
+use crate::habits;
+use crate::imports::import_help;
 use crate::program::{ModuleId, Program};
 use crate::resolve::{ItemId, Meaning, Resolved, closest};
 use crate::span::Span;
@@ -571,21 +573,13 @@ impl Collector<'_> {
     }
 
     fn unknown_type(&mut self, name: &Name) {
-        let rust_type = match &*name.text {
-            "i8" | "i16" | "i32" | "i64" | "i128" | "isize" => Some("int"),
-            "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => Some("int"),
-            "f32" | "f64" => Some("float"),
-            "String" | "char" => Some("str"),
-            "Vec" => Some("List"),
-            "HashMap" | "BTreeMap" => Some("Map"),
-            "HashSet" | "BTreeSet" => Some("Set"),
-            _ => None,
-        };
         let error =
             Diagnostic::new("E0300", name.span, format!("there is no type `{}`", name.text));
-        if let Some(replacement) = rust_type {
-            self.report(error.fix(name.span, replacement));
-            return;
+        if let Some(replacement) = habits::type_name(&name.text) {
+            return self.report(error.fix(name.span, replacement));
+        }
+        if let Some(help) = habits::type_replacement(&name.text) {
+            return self.report(error.help(help));
         }
         let prelude = self.program.find(PRELUDE);
         let modules = [Some(self.module), prelude].into_iter().flatten();
@@ -599,7 +593,7 @@ impl Collector<'_> {
         });
         self.report(match closest(&name.text, names) {
             Some(near) => error.fix(name.span, near),
-            None => error.help("declare it, or import it with `use`"),
+            None => error.help(import_help(self.program, &name.text, false)),
         });
     }
 }

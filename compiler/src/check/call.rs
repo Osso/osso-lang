@@ -4,7 +4,9 @@ use super::Checker;
 use super::expression::Want;
 use crate::ast::{self, Name};
 use crate::diagnostic::Diagnostic;
+use crate::habits;
 use crate::hir::{self, Arg, Callee, Conversion, ExprKind};
+use crate::imports::import_help;
 use crate::program::ModuleId;
 use crate::resolve::{ItemId, Meaning, closest};
 use crate::signature::{FunctionSignature, Signature, TypeBody, VariantFields, look_up};
@@ -113,7 +115,9 @@ impl<'a> Checker<'a> {
             let span = before[0].span.to(before[before.len() - 1].span);
             let name = self.text(span);
             let message = format!("there is no type or module `{name}` here");
-            self.report(Diagnostic::new("E0400", span, message).help("import it with `use`"));
+            let help = habits::replacement(name)
+                .map_or_else(|| import_help(self.shared.program, name, true), str::to_string);
+            self.report(Diagnostic::new("E0400", span, message).help(help));
             return None;
         };
         if let Some(Meaning::Item(item)) = self.public_item(module, &last.text) {
@@ -648,7 +652,11 @@ impl<'a> Checker<'a> {
             let count = signature.params.len();
             let message =
                 format!("`{}` takes {count} arguments, found {positional}", signature.name);
-            self.report(Diagnostic::new("E0406", span, message));
+            let params = signature.params.iter();
+            let names: Vec<_> =
+                params.map(|p| format!("{}: {}", p.name, self.show(&p.ty))).collect();
+            let help = format!("the parameters are ({})", names.join(", "));
+            self.report(Diagnostic::new("E0406", span, message).help(help));
             return;
         }
         let missing: Vec<_> = signature

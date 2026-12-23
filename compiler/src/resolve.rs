@@ -165,7 +165,13 @@ impl<'a> Resolver<'a> {
         if whole.is_ok() || before.is_empty() {
             return whole.map(Meaning::Module);
         }
-        self.member(self.module_named(path, before.len())?, last, from)
+        match self.module_named(path, before.len()) {
+            Ok(module) => self.member(module, last, from),
+            Err(_) if whole.as_ref().is_err_and(|error| error.fix.is_some()) => {
+                whole.map(Meaning::Module)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// The module that the first `length` segments name.
@@ -177,6 +183,9 @@ impl<'a> Resolver<'a> {
             let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
             match closest(&name, self.program.names().chain(standard::names())) {
                 Some(near) => error.fix(span, near),
+                None if standard::names().any(|known| known == format!("std::{name}")) => {
+                    error.fix(span, format!("std::{name}"))
+                }
                 None => error.help("paths are absolute and start with the project name or `std`"),
             }
         })
@@ -270,7 +279,8 @@ impl Visit<'_> {
 
 /// The candidate that is most like `name`, if it is close enough to be a typing error.
 pub fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let limit = (name.chars().count() / 3).max(1);
+    // Two names with one or two letters have nothing in common.
+    let limit = name.chars().count() / 3;
     candidates
         .map(|candidate| (edit_distance(name, candidate), candidate))
         .filter(|(distance, _)| *distance <= limit)

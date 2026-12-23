@@ -9,7 +9,9 @@ mod tests;
 
 use crate::ast::{self, ItemKind, Name};
 use crate::diagnostic::Diagnostic;
+use crate::habits;
 use crate::hir::{self, Body, Conversion, ExprKind, Local, LocalId};
+use crate::imports::import_help;
 use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest};
@@ -542,7 +544,7 @@ impl<'a> Checker<'a> {
             && self.errors.is_empty()
         {
             let message = "the type of this value is not known";
-            let help = "write the type: `let name: List<int> = [];`";
+            let help = "write the type, such as `let name: List<int> = [];` or `let name: Option<int> = None;`";
             self.errors.push(Diagnostic::new("E0403", span, message).help(help));
         }
         // The same type is at many places.
@@ -869,12 +871,10 @@ impl<'a> Checker<'a> {
         let near = closest(&name.text, locals.chain(scopes.into_iter().flat_map(|s| s.names())));
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
-        let error = match near {
-            _ if ["null", "nil", "undefined"].contains(&&*name.text) => {
-                error.help("a value that can be missing is an `Option<T>`; write `None`")
-            }
-            Some(near) => error.fix(name.span, near),
-            None => error.help("declare it, or import it with `use`"),
+        let error = match (habits::replacement(&name.text), near) {
+            (Some(help), _) => error.help(help),
+            (None, Some(near)) => error.fix(name.span, near),
+            (None, None) => error.help(import_help(program, &name.text, false)),
         };
         self.report(error);
     }

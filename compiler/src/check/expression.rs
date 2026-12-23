@@ -322,7 +322,10 @@ impl<'a> Checker<'a> {
         if !has_spread && !missing.is_empty() {
             let names: Vec<_> = missing.iter().map(|field| format!("`{}`", field.name)).collect();
             let message = format!("`{name}` needs a value for {}", names.join(", "));
-            self.report(Diagnostic::new("E0416", span, message));
+            let example: Vec<_> =
+                missing.iter().map(|field| format!("{}: ...", field.name)).collect();
+            let help = format!("add `{}`", example.join(", "));
+            self.report(Diagnostic::new("E0416", span, message).help(help));
         }
         values
     }
@@ -461,7 +464,10 @@ impl<'a> Checker<'a> {
         let error = Diagnostic::new("E0412", span, message);
         self.report(match ty {
             Type::Fallible { .. } => error.help("handle the error first, for example with `?`"),
-            _ => error.help("call a method instead"),
+            _ if operator == BinaryOp::Add => {
+                error.help("`+` joins numbers, `str`, `bytes` and lists")
+            }
+            _ => error.help(format!("`{}` needs numbers", operator.text())),
         });
         None
     }
@@ -907,7 +913,8 @@ impl<'a> Checker<'a> {
 
     fn require_loop(&mut self, word: &str, span: Span) -> bool {
         if self.loops.is_empty() {
-            self.report(Diagnostic::new("E0429", span, format!("`{word}` is not in a loop")));
+            let error = Diagnostic::new("E0429", span, format!("`{word}` is not in a loop"));
+            self.report(error.help("leave a function with `return`"));
         }
         !self.loops.is_empty()
     }
@@ -1009,7 +1016,13 @@ impl<'a> Checker<'a> {
             let start = declared_at.start as usize;
             let message = format!("`{name}` is not mutable");
             let error = Diagnostic::new("E0408", place.span, message);
-            self.report(error.fix(Span::new(start, start), "mut "));
+            let before = self.text(Span::new(0, start)).trim_end();
+            // A `mut` parameter would also change the variable of the caller.
+            self.report(if &*name == "self" || before.ends_with("let") {
+                error.fix(Span::new(start, start), "mut ")
+            } else {
+                error.help(format!("change a copy: `let mut {name} = {name};`"))
+            });
         }
     }
 }

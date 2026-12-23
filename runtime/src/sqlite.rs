@@ -61,7 +61,9 @@ fn read(cell: &Value, shape: &Shape, cells: TypeId) -> Result<Value, String> {
         Shape::Option(_) if is(Kind::Null) => Value::option(None),
         Shape::Option(shape) => Value::some(read(cell, shape, cells)?),
         Shape::Declared(ty, _) if *ty == cells => cell.clone(),
-        Shape::Bool if is(Kind::Int) => Value::bool(inner() != Value::int(0)),
+        Shape::Bool if is(Kind::Int) && [0, 1].map(Value::int).contains(&inner()) => {
+            Value::bool(inner() == Value::int(1))
+        }
         Shape::Int | Shape::Num if is(Kind::Int) => inner(),
         Shape::Float if is(Kind::Float) => inner(),
         Shape::Float if is(Kind::Int) => Value::object(Data::Float(number::to_float(&inner()))),

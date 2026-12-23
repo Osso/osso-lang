@@ -38,7 +38,11 @@ fn echo_server(count: usize) -> (String, std::thread::JoinHandle<()>) {
             let mut body = vec![0; header("content-length").parse().unwrap_or(0)];
             stream.read_exact(&mut body).unwrap();
             let request: Vec<_> = lines[0].split(' ').collect();
-            let status = if request[1] == "/missing" { "404 Not Found" } else { "200 OK" };
+            let status = match request[1] {
+                "/missing" => "404 Not Found",
+                "/moved" => "302 Found\r\nLocation: /items",
+                _ => "200 OK",
+            };
             let reply = serde_json::json!({
                 "method": request[0],
                 "path": request[1],
@@ -58,7 +62,7 @@ fn echo_server(count: usize) -> (String, std::thread::JoinHandle<()>) {
 
 #[test]
 fn http_sends_requests_and_reads_responses() {
-    let (address, server) = echo_server(3);
+    let (address, server) = echo_server(6);
     let source = format!(
         r#"use std::http;
 use std::http::{{HttpError, Request}};
@@ -80,6 +84,10 @@ fn main() -> () ! HttpError | DecodeError {{
     print(request.json([1, 2]).send()?.json::<Echo>()?);
     let missing = http::get("{address}/missing")?;
     print("{{missing.status}} {{missing.is_success()}}");
+    print(http::get("{address}/moved")?.json::<Echo>()?.path);
+    let once = Request {{ ...Request::new("GET", "{address}/moved"), follow_redirects: false }};
+    let moved = once.send()?;
+    print("{{moved.status}} {{moved.header("location")}}");
     match http::get("http://127.0.0.1:1/") {{
         Ok(_) => print("connected"),
         Err(e: HttpError) => print(e.message.starts_with("http://127.0.0.1:1/: ")),
@@ -93,6 +101,8 @@ fn main() -> () ! HttpError | DecodeError {{
 Echo { method: "GET", path: "/items?q=a%20b%2F%C3%A9", token: "", body: "" }
 Echo { method: "PATCH", path: "/items", token: "t1", body: "[1,2]" }
 404 false
+/items
+302 Some("/items")
 true
 "#;
     assert_eq!(osso(&["run", file.to_str().unwrap()]), (expected.into(), String::new(), 0));

@@ -7,7 +7,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### JSON (`std::json`)
 
 - [x] CHOSEN: `decode::<T>` reads directly into a type. Its error has the path of the wrong value, such as `items[2].name`, and the problem.
-- [x] CHOSEN: numbers are exact. An `int` accepts only an integer, but `2.0` is one. An exponent over 10,000 is an error.
+- [x] CHOSEN: numbers are exact. An `int` accepts only an integer, but `2.0` is one. An exponent over 10,000 is an error, and a number that is too large for a `float` too.
 - [x] CHOSEN: a struct is an object. Unknown keys are skipped. A missing `Option` is `None`; another missing field is an error. `None` is written as `null`.
 - [x] CHOSEN: a variant without data is its name; a variant with data is `{"Name": data}`.
 - [x] CHOSEN: `#[Json { name: "..." }]` changes the key of a field or variant.
@@ -17,6 +17,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### HTTP (`std::http`)
 
 - [x] CHOSEN: every status is a response. Only a missing or incomplete response is an `HttpError`.
+- [x] CHOSEN: a redirect is followed, up to 10 times. With `follow_redirects: false`, the redirect itself is the response.
 - [x] CHOSEN: a request has a limit of 30 seconds, which `timeout_seconds` changes. A body over 1 GiB is an error.
 
 ### SQLite (`std::sqlite`)

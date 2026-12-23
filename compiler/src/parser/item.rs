@@ -91,6 +91,11 @@ impl Parser<'_> {
             "extern" => "foreign code goes into a binding",
             "macro_rules" => "there are no macros; use a function, or `T: Reflect` for all types",
             "static" => "there is no global mutable state; use `const`, or pass the value",
+            "let" => {
+                let message = "`let` is only for a function";
+                let help = "write a constant with its type: `const NAME: int = 1;`";
+                return self.fail(Diagnostic::new("E0133", self.span(), message).help(help));
+            }
             _ => return self.unexpected("an item such as `fn`, `struct` or `enum`"),
         };
         let message = format!("`{}` does not exist in this language", self.text());
@@ -322,6 +327,11 @@ impl Parser<'_> {
         while self.peek() != Token::CloseBrace {
             let start = self.span();
             if !self.at_method() {
+                if self.peek() == Token::Semicolon {
+                    let error = Diagnostic::new("E0100", self.span(), "expected `,`, found `;`");
+                    let span = self.span();
+                    return self.fail(error.fix(span, ","));
+                }
                 return self.unexpected("a method or `}`");
             }
             let attributes = self.attributes()?;

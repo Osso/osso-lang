@@ -20,9 +20,19 @@ pub struct Request {
     pub body: bytes,
     /// The limit for the whole exchange.
     pub timeout_seconds: float,
+    /// Whether an answer such as 302 leads to a request to its new address, up to 10 times. Without
+    /// it, that answer is the response.
+    pub follow_redirects: bool,
 
     pub pure fn new(method: str, url: str) -> Request {
-        Request { method, url, headers: [], body: b"", timeout_seconds: TIMEOUT }
+        Request {
+            method,
+            url,
+            headers: [],
+            body: b"",
+            timeout_seconds: TIMEOUT,
+            follow_redirects: true,
+        }
     }
 
     /// The request with one more header.

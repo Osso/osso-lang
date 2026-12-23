@@ -106,6 +106,20 @@ fn add_missing(sources: &mut [Source]) -> bool {
     !changed.is_empty()
 }
 
+/// What to do about a name that is not in scope.
+pub(crate) fn import_help(program: &Program, word: &str, is_module: bool) -> String {
+    let library = Program::parse(standard::sources().collect());
+    let mut found = declaring_modules(program, word, is_module);
+    found.extend(declaring_modules(&library, word, is_module));
+    found.sort();
+    found.dedup();
+    let lines: Vec<String> = found.iter().map(|import| format!("`{}`", import.line())).collect();
+    match &lines[..] {
+        [] => "declare it, or import it with `use`".to_string(),
+        lines => format!("add {}", lines.join(" or ")),
+    }
+}
+
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Import {
     Module(String),
@@ -116,6 +130,13 @@ impl Import {
     fn module(&self) -> &str {
         let (Import::Module(module) | Import::Item(module, _)) = self;
         module
+    }
+
+    fn line(&self) -> String {
+        match self {
+            Import::Module(module) => format!("use {module};"),
+            Import::Item(module, item) => format!("use {module}::{item};"),
+        }
     }
 }
 
@@ -166,19 +187,16 @@ fn leads_to(program: &Program, from: &str, to: &str) -> bool {
 /// The tree is that of the text.
 fn with_import(text: &str, tree: &Module, import: &Import) -> String {
     let mut result = text.to_string();
-    let line = match import {
-        Import::Module(module) => format!("use {module};"),
-        Import::Item(module, item) => {
-            let same = |known: &&Use| known.names.is_some() && path_text(known) == *module;
-            if let Some(known) = tree.uses.iter().find(same)
-                && let Some(last) = known.names.as_ref().and_then(|names| names.last())
-            {
-                result.insert_str(last.span.end as usize, &format!(", {item}"));
-                return result;
-            }
-            format!("use {module}::{item};")
+    if let Import::Item(module, item) = import {
+        let same = |known: &&Use| known.names.is_some() && path_text(known) == *module;
+        if let Some(known) = tree.uses.iter().find(same)
+            && let Some(last) = known.names.as_ref().and_then(|names| names.last())
+        {
+            result.insert_str(last.span.end as usize, &format!(", {item}"));
+            return result;
         }
-    };
+    }
+    let line = import.line();
     match tree.uses.last() {
         Some(last) => result.insert_str(last.span.end as usize, &format!("\n{line}")),
         None => result.insert_str(header_length(text), &format!("{line}\n\n")),

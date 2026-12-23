@@ -20,6 +20,8 @@ items: expected List<int>, found nothing
 : expected `,` or `]`, found the end at line 1, column 6
 : expected the end, found `x` at line 1, column 5
 : expected 2 items, found 1
+: 1e400 is too large for a float
+: the exponent of 1e10001 is too large
 [Field { name: "items", type_name: "List<int>" }, Field { name: "next", type_name: "Option<Page<int>>" }]
 Map<str, Page<Shape>>
 [Some(1.5)]: List<Option<num>>

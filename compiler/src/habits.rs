@@ -1,0 +1,163 @@
+//! What to write instead of the words of other languages.
+
+/// The help for a word that has no meaning here, or not at this place.
+pub fn replacement(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "null" | "nil" | "undefined" | "NULL" => {
+            "a value that can be missing is an `Option<T>`; write `None`"
+        }
+        "and" => "write `&&`",
+        "or" => "write `||`",
+        "not" => "write `!`",
+        "is" => "write `==`, or use `match`",
+        "elif" | "elsif" | "elseif" => "write `else if`",
+        "def" | "function" | "func" | "fun" => "write `fn name(value: int) -> int { ... }`",
+        "lambda" => "write a closure: `x => x + 1`",
+        "class" | "record" => "write `struct Name { field: int, fn method(self) { ... } }`",
+        "interface" | "protocol" => "write `trait Name { fn method(self); }`",
+        "raise" | "throw" => "return an error with `return Err(error)`, or stop with `panic(text)`",
+        "try" | "except" | "catch" | "finally" => {
+            "an error is a value: handle it with `match`, or pass it on with `?`"
+        }
+        "import" | "from" | "include" | "require" => "write `use module::name;`",
+        "var" | "const" => "write `let name = value;`, or `let mut` for a variable that changes",
+        "switch" | "case" | "when" => "write `match value { pattern => result, }`",
+        "do" => "write `loop { ... }` with a `break`",
+        "pass" => "remove it; an empty block is `{}`",
+        "True" => "write `true`",
+        "False" => "write `false`",
+        "this" => "write `self`",
+        "new" => "write `Type { field: value }`, or call a function such as `Type::new()`",
+        "len" => "write `value.len()`",
+        "range" => "write a range: `0..n`",
+        "console" | "puts" | "echo" | "printf" => "write `print(value)`",
+        "public" | "export" => "write `pub`",
+        "#" => "a comment starts with `//`",
+        "async" | "await" => {
+            "there is no async; write a plain `fn` and use `spawn` for concurrency"
+        }
+        "as" => "an imported name cannot change; a number has methods such as `to_float()`",
+        "in" => "test a member with `list.contains(value)`",
+        "+=" | "-=" | "*=" | "/=" | "%=" => {
+            "an assignment is a statement, not a value; put it on its own line"
+        }
+        "!" => {
+            "handle a missing value with `match`, `unwrap_or(other)` or `let Some(x) = ... else`"
+        }
+        "?" => "write `if condition { a } else { b }`, or the type `Option<T>`",
+        _ => return None,
+    })
+}
+
+/// The type to write instead.
+pub fn type_name(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" => "int",
+        "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "integer" | "long" => "int",
+        "f32" | "f64" | "double" => "float",
+        "String" | "char" | "string" => "str",
+        "boolean" | "Boolean" => "bool",
+        "Vec" | "Array" | "list" => "List",
+        "HashMap" | "BTreeMap" | "Record" | "dict" => "Map",
+        "HashSet" | "BTreeSet" | "set" => "Set",
+        "Optional" => "Option",
+        _ => return None,
+    })
+}
+
+/// The help for a type that has no single replacement.
+pub fn type_replacement(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "number" | "Number" | "Decimal" => "write `int`, `num` for exact fractions, or `float`",
+        "any" | "Any" | "object" | "Object" | "unknown" => {
+            "no type takes every value; use a type parameter `<T>`, a trait or an `enum`"
+        }
+        "void" | "None" | "null" | "undefined" => "write `()`, or leave the result type out",
+        "Result" => "write `T ! Error` for a result that can fail",
+        "Box" | "Rc" | "Arc" => "write the type itself; values are shared automatically",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::analysis::analyze_without_libraries;
+    use crate::diagnostic::{Diagnostic, Fix};
+    use crate::program::{Program, Source};
+    use crate::standard;
+
+    fn errors(text: &str) -> Vec<Diagnostic> {
+        let mut sources = vec![Source {
+            name: "app".to_string(),
+            file: "app.osl".to_string(),
+            text: text.to_string(),
+        }];
+        standard::add_needed(&mut sources);
+        let errors = analyze_without_libraries(&Program::parse(sources)).err().unwrap_or_default();
+        errors.into_iter().map(|(_, error)| error).collect()
+    }
+
+    fn apply(text: &str, mut fixes: Vec<Fix>) -> String {
+        fixes.sort_by_key(|fix| std::cmp::Reverse(fix.span.start));
+        fixes.iter().fold(text.to_string(), |mut text, fix| {
+            text.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.replacement);
+            text
+        })
+    }
+
+    #[test]
+    fn the_first_error_says_what_to_write() {
+        for (body, wanted) in [
+            ("let x = true and false;", "`&&`"),
+            ("if true {} elif false {}", "`else if`"),
+            ("let f = lambda x: x;", "`x => x + 1`"),
+            ("raise \"bad\";", "`return Err(error)`"),
+            ("let d = {\"a\": 1};", "`[\"key\": value]`"),
+            ("let x = True;", "`true`"),
+            ("for i in range(3) {}", "`0..n`"),
+            ("for i in 0..3 { i += 1; }", "`let mut i = i;`"),
+            ("const x = 1;", "`let name = value;`"),
+            ("if 1 === 1 {}", "`==`"),
+            ("let x = f\"a\";", "remove `f`"),
+            ("let x = `a`;", "double quotes"),
+            ("let x = json::encode(1);", "add `use std::json;`"),
+            ("let x: int[] = [];", "`List<T>`"),
+            ("let mut n = 1; n++;", "`n += 1`"),
+            ("# note", "`//`"),
+            ("let x = None;", "`let name: Option<int> = None;`"),
+            ("print(1, 2);", "(value: Show)"),
+        ] {
+            let found = errors(&format!("fn main() {{ {body} }}"));
+            let help = found[0].help.as_deref().unwrap_or_default();
+            assert!(help.contains(wanted), "{body}: {found:?}");
+            assert_eq!(found[0].fix, None, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_fix_resolves_its_error() {
+        for source in [
+            "fn main() { print(\"a\")\n print(\"b\") }",
+            "fn main() { let y = 1; y = 2; }",
+            "fn main() { let c: char = 'x'; }",
+            "struct A { x: int; y: string; }",
+            "use std::jsonn; fn f() -> str { json::encode(1) }",
+            "use json; fn f() -> str { json::encode(1) }",
+            "fn f(count: int) -> int { cuont }",
+            "enum E { A } fn f(e: E) { match e { A => {} } }",
+        ] {
+            let mut text = source.to_string();
+            // One error can hide another one.
+            for _ in 0..3 {
+                let found = errors(&text);
+                if found.is_empty() {
+                    break;
+                }
+                let fixes: Vec<_> = found.iter().filter_map(|error| error.fix.clone()).collect();
+                assert_ne!(fixes, [], "{text}: {found:?}");
+                text = apply(&text, fixes);
+            }
+            assert_eq!(errors(&text), [], "{source} became {text}");
+        }
+    }
+}

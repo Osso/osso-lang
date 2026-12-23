@@ -9,6 +9,7 @@ data! {
         headers: Vec<(String, String)>,
         body: Bytes,
         timeout_seconds: f64,
+        follow_redirects: bool,
     }
 
     pub struct Response { status: i64, headers: Vec<(String, String)>, body: Bytes }
@@ -26,6 +27,8 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
 /// A larger body is an error, so a server cannot fill the memory.
 const MAX_BODY: u64 = 1 << 30;
 
+const MAX_REDIRECTS: u32 = 10;
+
 fn send(request: Request) -> Result<Response, String> {
     let timeout = Duration::try_from_secs_f64(request.timeout_seconds)
         .map_err(|_| format!("{} is not a valid timeout", request.timeout_seconds))?;
@@ -34,11 +37,12 @@ fn send(request: Request) -> Result<Response, String> {
     for (name, value) in &request.headers {
         builder = builder.header(name, value);
     }
+    let redirects = if request.follow_redirects { MAX_REDIRECTS } else { 0 };
     let Bytes(body) = request.body;
     let sent = if body.is_empty() {
-        run(builder.body(()), timeout)
+        run(builder.body(()), timeout, redirects)
     } else {
-        run(builder.body(body), timeout)
+        run(builder.body(body), timeout, redirects)
     };
     let mut response = sent.map_err(|error| format!("{}: {error}", request.url))?;
     let headers = response.headers().iter().map(|(name, value)| {
@@ -53,8 +57,13 @@ fn send(request: Request) -> Result<Response, String> {
 fn run<Body: ureq::AsSendBody>(
     request: Result<ureq::http::Request<Body>, ureq::http::Error>,
     timeout: Duration,
+    redirects: u32,
 ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
-    let request = AGENT.configure_request(request?).timeout_global(Some(timeout)).build();
+    let request = AGENT
+        .configure_request(request?)
+        .timeout_global(Some(timeout))
+        .max_redirects(redirects)
+        .build();
     AGENT.run(request)
 }
 

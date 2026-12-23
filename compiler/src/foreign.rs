@@ -92,6 +92,9 @@ impl Checker<'_> {
         let Some(offered) = functions.iter().find(|text| text.split('(').next() == Some(&path))
         else {
             let message = format!("function `{path}` has no body");
+            if self.interface.is_none() {
+                return fail("E0135", message, "write a body: `{ ... }`".to_string());
+            }
             let help = format!(
                 "write a body, or add `\"{path}\" => ...` to the library of module `{}` in \
                  `bindings/`",

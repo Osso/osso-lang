@@ -58,4 +58,6 @@ fn main() -> () ! SqlError {
                 db.execute("DELETE FROM missing", ())
             })));
     print(db.query::<str>("SELECT title FROM books", ())?);
+    print(db.query::<bool>("SELECT 0 UNION SELECT 1", ())?);
+    print(message(db.query::<bool>("SELECT 2 AS two", ())));
 }

@@ -5,6 +5,7 @@ mod types;
 
 use crate::ast::{Module, Name, Path};
 use crate::diagnostic::Diagnostic;
+use crate::habits;
 use crate::lexer::{Lexeme, Token, lex, lex_range};
 use crate::span::Span;
 
@@ -102,11 +103,9 @@ impl<'a> Parser<'a> {
         let found = self.peek().describe();
         let error =
             Diagnostic::new("E0100", self.span(), format!("expected {wanted}, found {found}"));
-        let is_assignment = ["+=", "-=", "*=", "/=", "%="].contains(&self.text());
-        self.fail(if is_assignment {
-            error.help("an assignment is a statement, not a value; put it on its own line")
-        } else {
-            error
+        self.fail(match self.habit() {
+            Some(help) => error.help(help),
+            None => error,
         })
     }
 
@@ -117,14 +116,44 @@ impl<'a> Parser<'a> {
         self.unexpected(token.describe())
     }
 
+    /// The help for a word of another language at the current token or just before it.
+    fn habit(&self) -> Option<&'static str> {
+        let before = match self.position {
+            0 => "",
+            _ => self.previous().text(self.source),
+        };
+        match (before, self.text()) {
+            ("==" | "!=", "=") => Some("write `==` or `!=`; both compare values, not places"),
+            ("f", text) if text.starts_with('"') => {
+                Some("remove `f`; every text can contain `{value}`")
+            }
+            (_, "[") if self.ahead(1) == Token::CloseBracket => {
+                Some("write a list type: `List<T>`")
+            }
+            ("+", "+") => Some("write `n += 1`"),
+            (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),
+            (before, text) => habits::replacement(text).or_else(|| habits::replacement(before)),
+        }
+    }
+
     /// Reports a missing `;` after the previous token and continues as if it were there.
     fn expect_semicolon(&mut self) {
         if !self.eat(Token::Semicolon) {
             let end = self.previous().end as usize;
             let at = Span::new(end, end);
             let found = self.peek().describe();
-            let message = format!("expected `;`, found {found}");
-            self.report(Diagnostic::new("E0101", at, message).fix(at, ";"));
+            let error = Diagnostic::new("E0101", at, format!("expected `;`, found {found}"));
+            // On the same line, the next token is more often a part of a wrong expression.
+            let next = self.span().start as usize;
+            let is_new_line = self.source[end..next].contains('\n');
+            self.report(match self.habit() {
+                _ if self.peek() == Token::End => error.help("add `;` and the missing `}`"),
+                _ if is_new_line => error.fix(at, ";"),
+                Some(help) => error.help(help),
+                None if self.peek() == Token::CloseBrace => error.fix(at, ";"),
+                None if self.peek() == Token::Colon => error.help("a map is `[\"key\": value]`"),
+                None => error.help("a statement ends with `;`"),
+            });
         }
     }
 

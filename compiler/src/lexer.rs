@@ -151,7 +151,15 @@ impl Lexer<'_> {
         if character == '\'' {
             return self.rust_quote(start);
         }
-        self.error("E0001", start, format!("unexpected character `{character}`"));
+        let span = Span::new(start, self.position);
+        let message = format!("unexpected character `{character}`");
+        let error = Diagnostic::new("E0001", span, message);
+        self.out.errors.push(match character {
+            '`' => {
+                error.help("a text has double quotes and can contain `{value}`: `\"a {value}\"`")
+            }
+            _ => error,
+        });
     }
 
     /// Rust habits: `'x'` and `'a`.

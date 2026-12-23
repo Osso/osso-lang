@@ -19,3 +19,5 @@ no error
 Some(1)
 no such table: missing
 ["Beowulf"]
+[false, true]
+column `two`: expected bool, found an integer

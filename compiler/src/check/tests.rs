@@ -296,7 +296,10 @@ fn named_and_default_arguments() {
     let calling = |call: &str| errors(&format!("{start} fn g() {{ {call}; }}"));
     assert_eq!(calling("f(1); f(1, 2); f(1, c: \"y\"); f(b: 1, a: 2)"), NONE);
     assert_eq!(calling("f(b: 1)"), ["E0406 `f` also needs `a: int`"]);
-    assert_eq!(calling("f(1, 2, \"\", 4)"), ["E0406 `f` takes 3 arguments, found 4"]);
+    assert_eq!(
+        calling("f(1, 2, \"\", 4)"),
+        ["E0406 `f` takes 3 arguments, found 4 [the parameters are (a: int, b: int, c: str)]"]
+    );
     assert_eq!(calling("f(1, a: 2)"), ["E0406 `a` already has a value"]);
 }
 
@@ -379,5 +382,5 @@ fn attributes_are_structs_of_literals() {
         field("#[Json { name: 1 }]"),
         [r#"E0401 expected `str`, found `int` [put the value in a string: `"{value}"`]"#]
     );
-    assert_eq!(field("#[Json { }]"), ["E0416 `Json` needs a value for `name`"]);
+    assert_eq!(field("#[Json { }]"), ["E0416 `Json` needs a value for `name` [add `name: ...`]"]);
 }
