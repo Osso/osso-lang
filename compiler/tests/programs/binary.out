@@ -1,0 +1,28 @@
+b"\x00\xff" [0, 255]
+256 does not fit in Format::U8
+-1 does not fit in Format::U8
+b"\x80\x7f" [-128, 127]
+128 does not fit in Format::I8
+b"\x02\x01\xff\xff" [258, 65535]
+b"\x01\x02\xff\xfe" [258, -2]
+b"\xff\xff\xff\xff\x00\x00\x00\x01" [4294967295, 1]
+b"\x00\x00\x00\x80" [-2147483648]
+b"\xff\xff\xff\xff\xff\xff\xff\xff" [18446744073709551615]
+18446744073709551616 does not fit in Format::U64
+b"\x80\x00\x00\x00\x00\x00\x00\x00\x7f\xff\xff\xff\xff\xff\xff\xff" [-9223372036854775808, 9223372036854775807]
+9223372036854775808 does not fit in Format::I64
+Some(258)
+None
+None
+[1]
+b"?\xc0\x00\x00=\xcc\xcc\xcd"
+Some(1.5)
+false
+Some(0.1)
+None
+(3, Some(-6), None, None, [5, -6, 7])
+Variant { name: "Dot", fields: [] }
+Variant { name: "Line", fields: [Field { name: "0", type_name: "int" }, Field { name: "1", type_name: "num" }] }
+Variant { name: "Named", fields: [Field { name: "name", type_name: "str" }, Field { name: "all", type_name: "List<int>" }] }
+[]
+70000

@@ -2,7 +2,7 @@
 
 use crate::code::Constant;
 use crate::native::{Native, native};
-use crate::operations::{TypeInfo, type_info, type_named};
+use crate::operations::{TypeInfo, VariantInfo, type_info, type_named};
 use crate::value::{Data, Shared, TypeId, Value};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -116,15 +116,34 @@ pub fn find_attribute(attributes: &'static [Attribute], ty: TypeId) -> Option<&'
 }
 
 fn fields(shape: &Shape) -> Value {
+    match shape.as_struct() {
+        Some((info, args)) => fields_of(&info.variants[0], args),
+        None => Value::list(Vec::new()),
+    }
+}
+
+fn fields_of(variant: &VariantInfo, args: &[Shape]) -> Value {
     let field = type_named("std::reflect", "Field");
-    let Some((info, args)) = shape.as_struct() else { return Value::list(Vec::new()) };
-    let variant = &info.variants[0];
-    let names = variant.fields.iter().flatten();
-    let describe = |(name, shape): (&String, &Shape)| {
+    let describe = |(index, shape): (usize, &Shape)| {
+        let name = match &variant.fields {
+            Some(names) => names[index].clone(),
+            None => index.to_string(),
+        };
         let type_name = shape.substitute(args).show();
-        Value::record(field, 0, vec![Value::str(name.clone()), Value::str(type_name)])
+        Value::record(field, 0, vec![Value::str(name), Value::str(type_name)])
     };
-    Value::list(names.zip(&variant.shapes).map(describe).collect())
+    Value::list(variant.shapes.iter().enumerate().map(describe).collect())
+}
+
+fn variants(shape: &Shape) -> Value {
+    let variant = type_named("std::reflect", "Variant");
+    let Shape::Declared(ty, args) = shape else { return Value::list(Vec::new()) };
+    let info = type_info(*ty);
+    let known = if info.is_enum { &info.variants[..] } else { &[] };
+    let describe = |info: &VariantInfo| {
+        Value::record(variant, 0, vec![Value::str(info.name.clone()), fields_of(info, args)])
+    };
+    Value::list(known.iter().map(describe).collect())
 }
 
 fn field_attribute(shape: &Shape, wanted: &Shape, name: &str) -> Option<Value> {
@@ -141,6 +160,7 @@ pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "type_name" => native!(|a| Value::str(Shape::from_value(&a.value(0)).show())),
         "fields" => native!(|a| fields(Shape::from_value(&a.value(0)))),
+        "variants" => native!(|a| variants(Shape::from_value(&a.value(0)))),
         "field_attribute" => native!(|a| {
             let (name, shape, wanted) = (a.value(0), a.value(1), a.value(2));
             let (shape, wanted) = (Shape::from_value(&shape), Shape::from_value(&wanted));

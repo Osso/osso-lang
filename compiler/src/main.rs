@@ -7,7 +7,7 @@ usage: osso <command>
 
   run [path] [-- <args>]    compile a file or project in memory and run it
   build [path] [-o <file>]  write an executable; a project puts it in .osso/dev/
-  test [path] [--only <text>]
+  test [path] [--only <text>] [--limit <seconds>]
                             run the tests that changed since they passed
                             `--release` makes `build` and `test` use LLVM
   prove <function> [path]   prove the contract of a function; `--all` takes every contract

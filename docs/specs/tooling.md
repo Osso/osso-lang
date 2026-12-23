@@ -17,7 +17,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ### test
 
 - [x] USER: tests do not recompile huge amounts of code, and do not fill the disk with one large binary per test.
-- [x] PROPOSED: the loader forks per test; there are no test binaries. CHOSEN: a test fails after 60 seconds, when it ends the program, or when a signal ends it. The processes that it started end with it.
+- [x] PROPOSED: the loader forks per test; there are no test binaries. CHOSEN: a test fails after 60 seconds (`--limit <seconds>` changes this), when it ends the program, or when a signal ends it. The processes that it started end with it.
 - [x] PROPOSED: tests live in separate modules with access to private items. CHOSEN: `store.test.osl` tests `store.osl` and sees its private items; no other module can import it.
 - [x] CHOSEN: a test is `test "name" { ... }`. `assert` shows the values of both sides on failure.
 - [x] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test at run time. The uses are `files`, `network`, `clock`, `processes`, `environment`, `input` and `libraries` (the project's Rust libraries); another name is E0441.
@@ -27,7 +27,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### check
 
-- [ ] CHOSEN: `osso check [file or project]` reports all errors without a build. `--json` prints one object per line with byte offsets and the fix, for agents. It is not in the brief; `build` reports the same errors.
+- [x] CHOSEN: `osso check [file or project]` reports all errors without a build. `--json` prints one object per line with byte offsets and the fix, for agents. It is not in the brief; `build` reports the same errors.
 
 ### fmt
 
@@ -37,12 +37,12 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### Projects
 
-- [ ] CHOSEN: a project is a directory with `osso.toml`, which has `name = "app"`. `src/main.osl` is the module `app`, and `src/db/store.osl` is `app::db::store`. A single file is also a program.
+- [x] CHOSEN: a project is a directory with `osso.toml`, which has `name = "app"`. `src/main.osl` is the module `app`, and `src/db/store.osl` is `app::db::store`. A single file is also a program.
 
 ### Artifacts
 
 - [x] CHOSEN: all artifacts of a project are in `.osso/`: one executable for each of dev and release, one object with its Rust libraries, and the passes of its tests. Each new one replaces the old one. This replaces the PROPOSED size-limited cleanup, because the directory does not grow with the number of builds.
-- [ ] CHOSEN: Rust library objects are in one cache per user, shared by all projects, with a separate reported size.
+- [x] CHOSEN: the object of the Rust libraries stays in its project. This replaces the cache per user: each project has its own crate, so there is nothing to share, and a cache would grow.
 - [ ] CHOSEN: CI fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. The check exists (`cargo run --release --example budgets`); no CI runs it, because the repository has no remote.
 
 ## How it works
@@ -68,7 +68,6 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ## Known gaps (current cycle)
 
-- [ ] The time limit of a test has no automatic test.
 
 ## Out of scope
 

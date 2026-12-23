@@ -36,7 +36,7 @@ A box is checked only when a test asserts it.
 - [x] CHOSEN: `/` on two `int` values gives `num`. `a.div(b)` is floor division and `%` is its remainder, so `a == a.div(b) * b + a % b`. Division by zero panics for `int` and `num`; `float` follows IEEE 754.
 - [x] CHOSEN: `num` prints as an exact decimal when it has one (`0.1`), otherwise as a fraction (`1/3`). `x.fixed(2)` gives rounded text.
 - [ ] PROPOSED: `str` (UTF-8) and `bytes`. CHOSEN: `str` has no integer index; use `chars()`, `lines()`, `split()`, `byte_len()`, `char_count()`.
-- [ ] PROPOSED: sized types (`i32`, `u8`, `f32`, ...) exist only as storage formats for FFI, binary formats and large arrays. A write checks the range. CHOSEN: a read gives `int` or `float`; there is no arithmetic on sized types.
+- [x] PROPOSED: sized types (`i32`, `u8`, `f32`, ...) exist only as storage formats for FFI, binary formats and large arrays. A write checks the range. CHOSEN: they are the variants of `Format` in `std::binary`, not types: `pack` and `read` use them on `bytes`, and `Packed` is a compact array. A Rust library declares its own sizes, and a value that does not fit is a `ForeignError`.
 - [x] PROPOSED: string interpolation: `"hello {name}"`. CHOSEN: `{{` and `}}` are literal braces; `r"..."` has no escapes and no interpolation.
 
 ### Types and traits
@@ -122,7 +122,6 @@ A box is checked only when a test asserts it.
 
 ## Known gaps (current cycle)
 
-- [ ] `Reflect` does not describe the variants of an enum yet.
 
 ## Decision log
 

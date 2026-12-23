@@ -25,6 +25,8 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: a value that does not fit the wanted type is a `SqlError` with the column name. There is no silent conversion, except an integer to `float` and 0 or 1 to `bool`.
 - [x] CHOSEN: a locked file is tried again for 5 seconds.
 
+- [x] CHOSEN: `transaction` runs a closure as one change, and undoes it after an error.
+
 ### Files, programs, environment, time
 
 - [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`.
@@ -34,15 +36,21 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
 - [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
 
+### Binary data (`std::binary`)
+
+- [x] CHOSEN: an int outside the range of its format is a `RangeError`. A read outside the data is `None`.
+- [x] CHOSEN: `F32` takes the nearest value, because a rounded float is still a float.
+
 ### Arguments (`std::cli`)
 
 - [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro.
+- [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
 
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`
 
 ## Verified By
 
@@ -52,4 +60,4 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 ## Known Gaps
 
-- [ ] SQLite has no transaction function; use `BEGIN` and `COMMIT` in `execute`.
+None known.

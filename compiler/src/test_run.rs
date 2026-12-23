@@ -11,8 +11,8 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 
-/// A test that runs longer has failed.
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// The limit when the user gives none.
+pub const LIMIT: Duration = Duration::from_secs(60);
 
 pub struct Failure {
     /// Index of the test.
@@ -29,7 +29,9 @@ struct Running {
     process: libc::pid_t,
     /// Becomes readable when the process ends.
     end: OwnedFd,
-    started: Instant,
+    /// A test that still runs at this time has failed.
+    late: Instant,
+    limit: Duration,
     /// `PASSED`, or the reason of the failure. Empty when the process ended early.
     report: File,
     output: File,
@@ -38,9 +40,15 @@ struct Running {
 const PASSED: &str = "passed";
 const UNMET: &str = "no generated input meets `requires`; write a test that calls the function";
 
-/// Runs the tests with these indexes. `address` finds their code. This process must have
+/// Runs the tests with these indexes. `address` finds their code. A test
+/// that runs longer than `limit` has failed. This process must have
 /// only one thread, because a new process has only the thread that made it.
-pub fn run(tests: &[Test], indexes: &[usize], address: &Address) -> io::Result<Vec<Failure>> {
+pub fn run(
+    tests: &[Test],
+    indexes: &[usize],
+    address: &Address,
+    limit: Duration,
+) -> io::Result<Vec<Failure>> {
     let parallel = std::thread::available_parallelism().map_or(1, |count| count.get());
     let mut waiting = indexes.iter();
     let mut running: Vec<Running> = Vec::new();
@@ -49,7 +57,7 @@ pub fn run(tests: &[Test], indexes: &[usize], address: &Address) -> io::Result<V
         while running.len() < parallel
             && let Some(&test) = waiting.next()
         {
-            running.push(start(test, &tests[test], address)?);
+            running.push(start(test, &tests[test], address, limit)?);
         }
         if running.is_empty() {
             break;
@@ -74,7 +82,7 @@ pub fn run(tests: &[Test], indexes: &[usize], address: &Address) -> io::Result<V
     Ok(failures)
 }
 
-fn start(index: usize, test: &Test, address: &Address) -> io::Result<Running> {
+fn start(index: usize, test: &Test, address: &Address, limit: Duration) -> io::Result<Running> {
     let (report, output) = (memory_file()?, memory_file()?);
     // SAFETY: this process has one thread, so the copy has no locks that another thread holds.
     let process = unsafe { libc::fork() };
@@ -85,7 +93,8 @@ fn start(index: usize, test: &Test, address: &Address) -> io::Result<Running> {
             test: index,
             process,
             end: process_end(process)?,
-            started: Instant::now(),
+            late: Instant::now() + limit,
+            limit,
             report,
             output,
         }),
@@ -158,7 +167,7 @@ fn wait_for_any(running: &[Running]) -> io::Result<()> {
         revents: 0,
     };
     let mut watched: Vec<_> = running.iter().map(watch).collect();
-    let left = running.iter().map(|test| TIMEOUT.saturating_sub(test.started.elapsed())).min();
+    let left = running.iter().map(|test| test.late.saturating_duration_since(Instant::now())).min();
     let milliseconds = left.unwrap_or_default().as_millis() as i32 + 1;
     // SAFETY: the pointer and the length are those of the list.
     let result =
@@ -170,7 +179,7 @@ fn wait_for_any(running: &[Running]) -> io::Result<()> {
 impl Running {
     /// The result, when the process ended.
     fn finish(&mut self) -> io::Result<Option<String>> {
-        let is_late = self.started.elapsed() >= TIMEOUT;
+        let is_late = Instant::now() >= self.late;
         if is_late {
             self.end_group();
         }
@@ -185,7 +194,7 @@ impl Running {
         // The test can leave other processes behind.
         self.end_group();
         if is_late {
-            return Ok(Some(format!("the test did not end in {} seconds", TIMEOUT.as_secs())));
+            return Ok(Some(format!("the test did not end in {} seconds", self.limit.as_secs())));
         }
         let report = read_all(&mut self.report)?;
         Ok(Some(if !report.is_empty() {

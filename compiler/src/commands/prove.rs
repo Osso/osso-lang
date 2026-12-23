@@ -65,7 +65,7 @@ fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
     let mut disproved = HashMap::new();
     if !examples.is_empty() {
         let address = load::load(image, &bindings.libraries).map_err(fail)?;
-        for failure in test_run::run(&tests, &examples, &address).map_err(fail)? {
+        for failure in test_run::run(&tests, &examples, &address, test_run::LIMIT).map_err(fail)? {
             if !failure.is_unmet {
                 disproved.insert(tests[failure.test].body, failure.reason);
             }

@@ -12,6 +12,7 @@ wrong: there is no option `--lim`
 wrong: the argument `1` is one too many
 wrong: there is no option `-l`
 wrong: the argument `<number>` is missing
+wrong: the argument `<words...>` is missing
 wrong: the option `--limit` is there twice
 A tool for tests
 
@@ -45,4 +46,4 @@ usage: tool sms send <number> [words...]
 
 arguments:
   <number>
-  [words...]
+  <words...>

@@ -10,31 +10,46 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub fn run(args: &[&str]) -> ExitCode {
-    let (mode, args) = take_mode(args);
-    let (path, only) = match &args[..] {
-        [] => (".", ""),
-        ["--only", only] => (".", *only),
-        [path] => (*path, ""),
-        [path, "--only", only] => (*path, *only),
-        _ => {
-            eprintln!(
-                "usage: osso test [file or project] [--only <text in module or name>] [--release [--contracts]]"
-            );
-            return ExitCode::from(FAILURE);
-        }
+    let (mode, mut args) = take_mode(args);
+    let only = take_option(&mut args, "--only");
+    let limit = match take_option(&mut args, "--limit").map(str::parse) {
+        None => test_run::LIMIT,
+        Some(Ok(seconds @ 1..)) => Duration::from_secs(seconds),
+        Some(_) => return usage(),
     };
-    match test(path, only, mode) {
+    let path = match &args[..] {
+        [] => ".",
+        [path] if !path.starts_with('-') => *path,
+        _ => return usage(),
+    };
+    match test(path, only.unwrap_or_default(), mode, limit) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(code) => code,
     }
 }
 
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: osso test [file or project] [--only <text in module or name>] [--limit <seconds>] \
+         [--release [--contracts]]"
+    );
+    ExitCode::from(FAILURE)
+}
+
+/// Takes an option and its value out of the arguments.
+fn take_option<'a>(args: &mut Vec<&'a str>, name: &str) -> Option<&'a str> {
+    let position = args.iter().position(|arg| *arg == name)?;
+    let value = *args.get(position + 1)?;
+    args.drain(position..position + 2);
+    Some(value)
+}
+
 /// Whether all tests passed.
-fn test(path: &str, only: &str, mode: Mode) -> Result<bool, ExitCode> {
+fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, ExitCode> {
     let started = Instant::now();
     let mut project = load_project(Path::new(path)).map_err(fail)?;
     let root = project.root.clone();
@@ -54,7 +69,7 @@ fn test(path: &str, only: &str, mode: Mode) -> Result<bool, ExitCode> {
     let mut failures = Vec::new();
     if !open.is_empty() {
         let address = load::load(image, &bindings.libraries).map_err(fail)?;
-        failures = test_run::run(&tests, &open, &address).map_err(fail)?;
+        failures = test_run::run(&tests, &open, &address, limit).map_err(fail)?;
     }
     failures.iter().for_each(|failure| show(&tests[failure.test], failure));
     let passed = open.len() - failures.len();

@@ -48,4 +48,14 @@ fn main() -> () ! SqlError {
         }
     }
     print(db.query::<float>("SELECT price FROM books", ())?);
+    let added = db.transaction(() => {
+        db.execute("DELETE FROM books WHERE title = ?", "Dune")?;
+        db.query_one::<int>("SELECT count(*) FROM books", ())
+    });
+    print(added?);
+    print(message(db.transaction(() => {
+                db.execute("DELETE FROM books", ())?;
+                db.execute("DELETE FROM missing", ())
+            })));
+    print(db.query::<str>("SELECT title FROM books", ())?);
 }

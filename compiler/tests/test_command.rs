@@ -226,3 +226,23 @@ not checked: app "contract of rare" at src/main.osl:16
     let nothing = "0 passed, 0 failed, 0 unchanged since their last pass";
     assert_eq!(project.test(&["--release"]), (nothing.to_string(), 0));
 }
+
+#[test]
+fn a_test_that_does_not_end_fails() {
+    let tests = "use std::process::Command;
+test \"loop\" { loop {} }
+test \"child\" uses processes { Command::new(\"sleep\", [\"100\"]).status()?; }
+test \"quick\" {}
+";
+    let project =
+        Project::new("endless", &[("main.osl", "fn main() {}\n"), ("main.test.osl", tests)]);
+    let expected = "failed: app \"loop\" at src/main.test.osl:2
+  the test did not end in 1 seconds
+
+failed: app \"child\" at src/main.test.osl:3
+  the test did not end in 1 seconds
+
+1 passed, 2 failed, 0 unchanged since their last pass";
+    assert_eq!(project.test(&["--limit", "1"]), (expected.to_string(), 1));
+    assert_eq!(project.test(&["--limit", "0"]).1, 2);
+}

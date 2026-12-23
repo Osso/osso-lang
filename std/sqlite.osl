@@ -64,6 +64,20 @@ pub struct Connection {
         self.query::<T>(sql, params)?.first()
     }
 
+    /// Runs `work` as one change: all its statements stay, or none after an error. Other tasks must
+    /// not use the same connection until it ends. A panic in `work` leaves the change open.
+    pub fn transaction<T>(self, work: fn() -> T ! SqlError) -> T ! SqlError {
+        self.execute_script("BEGIN IMMEDIATE")?;
+        let result = work();
+        let end = match result {
+            Ok(_) => self.execute_script("COMMIT"),
+            Err(_) => self.execute_script("ROLLBACK"),
+        };
+        let value = result?;
+        end?;
+        value
+    }
+
     /// The id of the last row that this connection added.
     pub fn last_id(self) -> int ! SqlError {
         match last_id(self) {

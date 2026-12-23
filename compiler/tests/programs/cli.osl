@@ -1,5 +1,5 @@
 use std::cli;
-use std::cli::{CliError, Default, Help, Short};
+use std::cli::{CliError, Default, Help, Required, Short};
 
 enum Sort {
     New,
@@ -27,7 +27,7 @@ enum Action {
 
 enum Sms {
     #[Help { text: "Send a message" }]
-    Send { number: str, words: List<str> },
+    Send { number: str, #[Required] words: List<str> },
     Move { x: num, y: num },
 }
 
@@ -55,6 +55,7 @@ fn main() {
     try("feed 1");
     try("status -l 1");
     try("sms send");
+    try("sms send 555");
     try("feed -l 1 -l 2");
     try("--help");
     try("feed --help");

@@ -1,0 +1,54 @@
+use std::binary;
+use std::binary::{FloatFormat, Format, Order, Packed, RangeError};
+use std::reflect;
+
+enum Shape {
+    Dot,
+    Line(int, num),
+    Named { name: str, all: List<int> },
+}
+
+fn packed(values: List<int>, format: Format, order: Order) -> str {
+    match binary::pack(values, format, order) {
+        Ok(data) => "{data} {binary::unpack(data, format, order)}",
+        Err(e) => "{e}",
+    }
+}
+
+fn main() -> () ! RangeError {
+    print(packed([0, 255], Format::U8, Order::Little));
+    print(packed([256], Format::U8, Order::Little));
+    print(packed([-1], Format::U8, Order::Little));
+    print(packed([-128, 127], Format::I8, Order::Big));
+    print(packed([128], Format::I8, Order::Big));
+    print(packed([258, 65535], Format::U16, Order::Little));
+    print(packed([258, -2], Format::I16, Order::Big));
+    print(packed([4294967295, 1], Format::U32, Order::Big));
+    print(packed([-2147483648], Format::I32, Order::Little));
+    print(packed([2.pow(64) - 1], Format::U64, Order::Little));
+    print(packed([2.pow(64)], Format::U64, Order::Little));
+    print(packed([-(2.pow(63)), 2.pow(63) - 1], Format::I64, Order::Big));
+    print(packed([2.pow(63)], Format::I64, Order::Big));
+    let header = b"\x89PNG\x00\x00\x01\x02";
+    print(binary::read(header, 4, Format::U32, Order::Big));
+    print(binary::read(header, 5, Format::U32, Order::Big));
+    print(binary::read(header, -1, Format::U8, Order::Big));
+    print(binary::unpack(b"\x01\x00\x02", Format::U16, Order::Little));
+    let floats = binary::pack_floats([1.5f, 0.1f], FloatFormat::F32, Order::Big);
+    print(floats);
+    print(binary::read_float(floats, 0, FloatFormat::F32, Order::Big));
+    print(binary::read_float(floats, 4, FloatFormat::F32, Order::Big) == Some(0.1f));
+    let doubles = binary::pack_floats([0.1f], FloatFormat::F64, Order::Little);
+    print(binary::read_float(doubles, 0, FloatFormat::F64, Order::Little));
+    print(binary::read_float(doubles, 1, FloatFormat::F64, Order::Little));
+    let numbers = Packed::from([5, -6, 7], Format::I16)?;
+    print((numbers.len(), numbers.get(1), numbers.get(3), numbers.get(-1), numbers.values()));
+    for variant in reflect::variants::<Shape>() {
+        print(variant);
+    }
+    print(reflect::variants::<int>());
+    match Packed::from([70000], Format::U16) {
+        Ok(_) => print("no error"),
+        Err(e) => print(e.value),
+    }
+}

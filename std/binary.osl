@@ -1,0 +1,80 @@
+/// How an int is stored: with or without a sign, and the number of bits.
+pub enum Format {
+    U8,
+    I8,
+    U16,
+    I16,
+    U32,
+    I32,
+    U64,
+    I64,
+}
+
+/// How a float is stored.
+pub enum FloatFormat {
+    F32,
+    F64,
+}
+
+/// Which byte of a number comes first: the least or the most significant one.
+pub enum Order {
+    Little,
+    Big,
+}
+
+/// An int does not fit in the format.
+pub struct RangeError: Show {
+    pub value: int,
+    pub format: Format,
+
+    pub pure fn show(self) -> str {
+        "{self.value} does not fit in {self.format}"
+    }
+}
+
+/// The ints one after the other, as a binary format has them.
+pub pure fn pack(values: List<int>, format: Format, order: Order) -> bytes ! RangeError;
+
+/// The int that starts at the byte `at`, or `None` when the data ends before it does.
+pub pure fn read(data: bytes, at: int, format: Format, order: Order) -> Option<int>;
+
+/// The floats one after the other. `F32` takes the nearest value that it has.
+pub pure fn pack_floats(values: List<float>, format: FloatFormat, order: Order) -> bytes;
+
+pub pure fn read_float(data: bytes, at: int, format: FloatFormat, order: Order) -> Option<float>;
+
+/// Many ints in little memory: 1 to 8 bytes each. A `List` uses 8 bytes for a small int, and more for
+/// one over 62 bits.
+pub struct Packed {
+    data: bytes,
+    format: Format,
+
+    pub pure fn from(values: List<int>, format: Format) -> Packed ! RangeError {
+        Packed { data: pack(values, format, Order::Little)?, format }
+    }
+
+    pub pure fn len(self) -> int {
+        self.data.len().div(size(self.format))
+    }
+
+    pub pure fn get(self, index: int) -> Option<int> {
+        read(self.data, index * size(self.format), self.format, Order::Little)
+    }
+
+    pub pure fn values(self) -> List<int> {
+        unpack(self.data, self.format, Order::Little)
+    }
+}
+
+/// The number of bytes for one int.
+pub pure fn size(format: Format) -> int {
+    match format {
+        Format::U8 | Format::I8 => 1,
+        Format::U16 | Format::I16 => 2,
+        Format::U32 | Format::I32 => 4,
+        Format::U64 | Format::I64 => 8,
+    }
+}
+
+/// All ints of the data. An incomplete one at the end is left out.
+pub pure fn unpack(data: bytes, format: Format, order: Order) -> List<int>;

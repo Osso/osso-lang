@@ -16,6 +16,9 @@ pub struct Short {
     pub letter: str,
 }
 
+/// A `List` with this attribute needs at least one value.
+pub struct Required {}
+
 pub enum CliError {
     /// The user asked for help. This is the text.
     Help(str),
@@ -28,12 +31,19 @@ pub enum CliError {
 /// A field of the struct `T` is a value in order. A `bool`, an `Option` and a field with `Default`
 /// are options with the name of the field: `--max-depth 3`. A `List` takes all other values. An enum
 /// whose variants have data gives the commands: the variant `Sms(Sms)` is `sms`, with its own
-/// arguments.
-pub fn parse<T: Reflect>(program: str, about: str) -> T {
+/// arguments. With a `version`, the only argument `--version` prints it.
+pub fn parse<T: Reflect>(program: str, about: str, version: str = "") -> T {
+    if version != "" && env::args() == ["--version"] {
+        print("{program} {version}");
+        process::exit(0);
+    }
     match read::<T>(program, about, env::args()) {
         Ok(value) => value,
         Err(CliError::Help(text)) => {
             print(text);
+            if version != "" {
+                print("\nversion: {version}");
+            }
             process::exit(0)
         }
         Err(CliError::Wrong(text)) => {

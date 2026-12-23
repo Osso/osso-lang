@@ -285,6 +285,13 @@ impl Value {
         }
     }
 
+    pub fn as_bytes(&self) -> &[u8] {
+        match self.data() {
+            Some(Data::Bytes(bytes)) => bytes,
+            _ => unreachable!("the type checker allows only bytes here"),
+        }
+    }
+
     pub fn as_list(&self) -> &[Value] {
         match self.data() {
             Some(Data::List(items)) => items,

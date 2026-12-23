@@ -246,6 +246,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::http" if name == "encode_part" => {
             Some(native!(|a| { Value::str(encode_url_part(a.value(0).as_str())) }))
         }
+        "std::binary" => crate::binary::find(name),
         "std::cli" => crate::cli::find(name),
         "std::env" => crate::system::find_env(name),
         "std::fs" => crate::system::find_fs(name),

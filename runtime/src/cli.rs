@@ -15,6 +15,7 @@ struct Types {
     help: TypeId,
     default: TypeId,
     short: TypeId,
+    required: TypeId,
 }
 
 fn attribute(attributes: &'static [Attribute], ty: TypeId) -> Option<&'static str> {
@@ -47,7 +48,10 @@ enum Form {
     Option,
     /// A value that must be there.
     Value,
-    Rest,
+    /// All other values.
+    Rest {
+        required: bool,
+    },
     Command,
 }
 
@@ -93,7 +97,12 @@ fn is_command(shape: &Shape) -> bool {
 impl Types {
     fn find() -> Self {
         let find = |name| type_named("std::cli", name);
-        Self { help: find("Help"), default: find("Default"), short: find("Short") }
+        Self {
+            help: find("Help"),
+            default: find("Default"),
+            short: find("Short"),
+            required: find("Required"),
+        }
     }
 
     fn fields(self, variant: &'static VariantInfo, args: &[Shape]) -> Vec<Field> {
@@ -106,7 +115,9 @@ impl Types {
                 Shape::Bool => Form::Flag,
                 _ if default.is_some() => Form::Option,
                 Shape::Option(_) => Form::Option,
-                Shape::List(_) => Form::Rest,
+                Shape::List(_) => {
+                    Form::Rest { required: find_attribute(attributes, self.required).is_some() }
+                }
                 shape if is_command(shape) => Form::Command,
                 _ => Form::Value,
             };
@@ -206,7 +217,9 @@ impl Types {
                 } else {
                     values[index] = Some(read_value(field, &word).map_err(wrong)?);
                 }
-            } else if let Some(field) = fields.iter().find(|field| field.form == Form::Rest) {
+            } else if let Some(field) =
+                fields.iter().find(|field| matches!(field.form, Form::Rest { .. }))
+            {
                 rest.push(read_value(field, &word).map_err(wrong)?);
             } else {
                 return Err(wrong(format!("the argument `{word}` is one too many")));
@@ -215,7 +228,10 @@ impl Types {
         let finish = |(field, value): (&Field, Option<Value>)| match (value, &field.form) {
             (Some(value), _) => Ok(value),
             (None, Form::Flag) => Ok(Value::FALSE),
-            (None, Form::Rest) => Ok(Value::list(std::mem::take(&mut rest))),
+            (None, Form::Rest { required: true }) if rest.is_empty() => {
+                Err(wrong(format!("the argument `<{}...>` is missing", field.name)))
+            }
+            (None, Form::Rest { .. }) => Ok(Value::list(std::mem::take(&mut rest))),
             (None, Form::Option) => match field.default {
                 Some(text) => read_value(field, text).map_err(|message| {
                     Problem::Wrong(format!("the `Default` in the program is wrong: {message}"))
@@ -242,7 +258,12 @@ impl Types {
                     write!(line, " <{}>", field.name).unwrap();
                     values.push((format!("<{}>", field.name), help_text(field)));
                 }
-                Form::Rest => values.push((format!("[{}...]", field.name), help_text(field))),
+                Form::Rest { required } => {
+                    let name = &field.name;
+                    let text =
+                        if required { format!("<{name}...>") } else { format!("[{name}...]") };
+                    values.push((text, help_text(field)));
+                }
                 Form::Command => line.push_str(" <command>"),
                 Form::Flag | Form::Option => {
                     let short = field.short.map_or(String::new(), |letter| format!("-{letter}, "));
@@ -251,7 +272,7 @@ impl Types {
                 }
             }
         }
-        for field in command.fields.iter().filter(|field| field.form == Form::Rest) {
+        for field in command.fields.iter().filter(|field| matches!(field.form, Form::Rest { .. })) {
             write!(line, " [{}...]", field.name).unwrap();
         }
         if !options.is_empty() {
