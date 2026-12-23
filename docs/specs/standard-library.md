@@ -28,7 +28,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: a locked file is tried again for 5 seconds.
 - [x] CHOSEN: `open` can make the file, `open_existing` cannot, and `open_read_only` also refuses changes. After a writer stopped during a change, `open_read_only` can fail, because SQLite must write to undo the change.
 - [x] CHOSEN: the message of an error at opening has the path.
-- [x] CHOSEN: `transaction` runs a closure as one change, and undoes it after an error.
+- [x] CHOSEN: `transaction` runs a closure as one change, and undoes it after an error, also one of the program itself.
 
 ### Files, programs, environment, time
 
@@ -59,7 +59,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 ### Arguments (`std::cli`)
 
-- [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro.
+- [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro. An option of the outer struct comes before the command, as the usage line shows: `tool [options] <command>`.
 - [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
 - [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`. `AtMost` is the largest.
 - [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there. `#[Positional {}]` makes an `Option`, or a field with `Default`, a value in order that can be missing: `[url]`.

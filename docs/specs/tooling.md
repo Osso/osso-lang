@@ -23,7 +23,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test at run time. The uses are `files`, `network`, `clock`, `processes`, `environment`, `input` and `libraries` (the project's Rust libraries); another name is E0441.
 - [x] CHOSEN: the dependencies of a test are the functions, types and trait implementations that it can reach. Line changes and code that it cannot reach do not count. A new `osso` command or Rust library runs all tests again. The passes of a project are in `.osso/passes`; a single file keeps none.
 - [x] CHOSEN: `osso test [path] [--only <text>]` prints only failures and the counts. It exits with 1 when a test fails, and with 2 when no test matches `--only`. Tests run in the directory where `osso` started. `store.test.osl` can use the private items of `store.osl`, but needs its own imports; `osso fmt` adds them.
-- [x] PROPOSED: CI also tests the optimized build: `osso test --release [--contracts]`. `.github/workflows/ci.yml` runs it on `compiler/tests/optimized.osl`.
+- [x] PROPOSED: CI also tests the optimized build: `osso test --release [--contracts]`. Without `--contracts`, the contracts are not checked, so their tests are not in the count. `.github/workflows/ci.yml` runs it on `compiler/tests/optimized.osl`.
 
 ### check
 
@@ -32,7 +32,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ### fmt
 
 - [x] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment.
-- [x] PROPOSED: `fmt` adds unambiguous imports and removes unused ones. CHOSEN: an import is added when exactly one public item or module of the project and `std` has the unknown name, and the import makes no cycle. A test file also gets imports of private items of the module that it tests. An import whose name is nowhere else in the code is removed. The imports are sorted, with one line for the items of each module, unless a comment is between them.
+- [x] PROPOSED: `fmt` adds unambiguous imports and removes unused ones. CHOSEN: an import is added when exactly one public item or module of the project and `std` has the unknown name, and the import makes no cycle. In a test file, a name first means the item of the module that it tests. A test file also gets imports of private items of the module that it tests. An import whose name is nowhere else in the code is removed. The imports are sorted, with one line for the items of each module, unless a comment is between them.
 - [x] CHOSEN: `fmt` changes `let mut` to `let` when nothing changes the variable and the program has no errors. The compiler has no warnings: what a tool can correct needs no message.
 - [x] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change.
 

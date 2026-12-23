@@ -269,6 +269,13 @@ impl Types {
 
     fn usage(self, command: &Command) -> String {
         let mut line = format!("usage: {}", command.path);
+        let has_options =
+            command.fields.iter().any(|field| matches!(field.form, Form::Flag | Form::Option));
+        let has_command = command.fields.iter().any(|field| field.form == Form::Command);
+        // The words after a command belong to that command.
+        if has_options && has_command {
+            line.push_str(" [options]");
+        }
         let mut values = Vec::new();
         let mut options = Vec::new();
         for field in &command.fields {
@@ -300,7 +307,7 @@ impl Types {
         for field in command.fields.iter().filter(|field| matches!(field.form, Form::Rest { .. })) {
             write!(line, " [{}...]", field.name).unwrap();
         }
-        if !options.is_empty() {
+        if has_options && !has_command {
             line.push_str(" [options]");
         }
         let commands = command.fields.iter().find(|field| field.form == Form::Command);
@@ -422,6 +429,11 @@ fn help_text(field: &Field) -> String {
     }
     if field.form == Form::Option && !can_be_missing(field) {
         text.push_str(" (required)");
+    }
+    for (limit, words) in [(&field.least, "at least"), (&field.most, "at most")] {
+        if let Some(limit) = limit {
+            write!(text, " ({words} {})", show(limit)).unwrap();
+        }
     }
     if let Some(default) = field.default {
         write!(text, " (default: {default})").unwrap();

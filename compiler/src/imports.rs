@@ -177,6 +177,11 @@ fn add_missing(sources: &mut [Source]) -> bool {
         found.extend(declaring_modules(&library, None, word, is_module));
         found.sort();
         found.dedup();
+        // In a test file, a name first means the item of the module that it tests.
+        let tested = name.strip_suffix(TEST_SUFFIX);
+        if found.iter().any(|import| import.is_item_of(tested)) {
+            found.retain(|import| import.is_item_of(tested));
+        }
         if let [import] = &found[..]
             && !leads_to(&program, import.module(), name)
         {
@@ -224,6 +229,10 @@ impl Import {
     fn module(&self) -> &str {
         let (Import::Module(module) | Import::Item(module, _)) = self;
         module
+    }
+
+    fn is_item_of(&self, tested: Option<&str>) -> bool {
+        matches!(self, Import::Item(module, _) if Some(module.as_str()) == tested)
     }
 
     fn line(&self) -> String {
@@ -395,6 +404,10 @@ fn main() { show(load()); }\n";
         let with_import = format!("use app::a::load;\n\n{test}");
         assert_eq!(fixed(&[("app::a.test", test), ("app::a", tested)]), with_import);
         assert_eq!(fixed(&[("app::b.test", test), ("app::a", tested)]), test);
+        // `std` also has a `read`.
+        let (test, tested) = ("test \"a\" { read(); }\n", "fn read() -> int { 1 }\n");
+        let with_import = format!("use app::a::read;\n\n{test}");
+        assert_eq!(fixed(&[("app::a.test", test), ("app::a", tested)]), with_import);
         // The other module imports this one.
         let other = "use app::size;\npub fn load() -> int { size() }\n";
         let main = "pub fn size() -> int { 1 }\nfn main() { print(load()); }\n";

@@ -46,6 +46,10 @@ fn main() -> ExitCode {
 fn command(args: &[String]) -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
+        ["run" | "build" | "test" | "prove" | "eval" | "check" | "fmt", "--help" | "-h"] => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
         ["run", ref rest @ ..] => commands::run::run(rest),
         ["build", ref rest @ ..] => commands::build::run(rest),
         ["test", ref rest @ ..] => commands::test::run(rest),

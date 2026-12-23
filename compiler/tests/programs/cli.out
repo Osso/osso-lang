@@ -23,7 +23,7 @@ usage: tool keep [options]
 
 options:
   -r, --rule <value>  (one of new, most-voted) (required)
-  --level <value>
+  --level <value>     (at most 9)
   --then <value>      (one of new, most-voted)
 wrong: the argument `<file>` is missing
 Global { verbose: false, config: None, command: Action::Open { file: "a", url: None, count: 3, text: None } }
@@ -41,7 +41,7 @@ options:
   --text <value>
 A tool for tests
 
-usage: tool <command> [options]
+usage: tool [options] <command>
 
 options:
   -v, --verbose     Print more
@@ -58,7 +58,7 @@ Show a list
 usage: tool feed [options]
 
 options:
-  -l, --limit <value>  How many (default: 25)
+  -l, --limit <value>  How many (at least 0) (default: 25)
   --sort-by <value>    (one of new, most-voted) (default: new)
 Text messages
 
