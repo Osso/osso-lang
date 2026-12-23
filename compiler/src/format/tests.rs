@@ -32,6 +32,17 @@ fn in_main(body: &str) -> String {
 }
 
 #[test]
+fn attributes_of_a_variant_field_break_between_each_other() {
+    let short = "enum A {\n    B { #[Short { letter: \"l\" }] #[Default { value: \"1\" }] limit: int },\n}\n";
+    assert_eq!(formatted(short), short);
+    let help = "a".repeat(60);
+    let long = format!(
+        "enum A {{\n    B {{\n        #[Help {{ text: \"{help}\" }}]\n        #[Short {{ letter: \"l\" }}]\n        limit: int,\n        id: int,\n    }},\n}}\n"
+    );
+    assert_eq!(formatted(&long), long);
+}
+
+#[test]
 fn long_parameters_break_before_the_result() {
     let name = "a".repeat(60);
     let source = format!("fn f({name}: int, b: int) -> Option<List<(int, str)>> {{ None }}\n");

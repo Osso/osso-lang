@@ -17,9 +17,11 @@ struct Global {
 enum Action {
     #[Help { text: "Show a list" }]
     Feed {
-        #[Help { text: "How many" }] #[Default { value: "25" }] #[Short { letter: "l" }] #[AtLeast {
-            value: 0,
-        }] limit: int,
+        #[Help { text: "How many" }]
+        #[Default { value: "25" }]
+        #[Short { letter: "l" }]
+        #[AtLeast { value: 0 }]
+        limit: int,
         #[Default { value: "new" }] sort_by: Sort,
     },
     #[Help { text: "Text messages" }]

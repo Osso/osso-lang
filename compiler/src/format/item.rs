@@ -1,4 +1,4 @@
-use super::doc::{Doc, concat, indent, on_one_line, text};
+use super::doc::{Doc, concat, group, indent, on_one_line, text};
 use super::{Formatter, join};
 use crate::ast::*;
 use crate::span::Span;
@@ -267,18 +267,18 @@ impl Formatter<'_> {
         self.braces(members, end)
     }
 
-    /// `own_line` is false in a variant, where attributes stay on the line.
+    /// `own_line` is false in a variant, where attributes stay on the line if all of them fit.
     fn field(&mut self, field: &Field, own_line: bool) -> Doc {
         let mut docs = self.prefix(&field.attributes, field.public);
         if !own_line {
             for doc in &mut docs {
                 if matches!(doc, Doc::HardLine) {
-                    *doc = text(" ");
+                    *doc = Doc::Line;
                 }
             }
         }
         docs.extend([self.name(&field.name), text(": "), self.ty(&field.ty)]);
-        concat(docs)
+        group(concat(docs))
     }
 
     fn variant(&mut self, variant: &Variant) -> Doc {
