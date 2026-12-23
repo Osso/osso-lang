@@ -5,5 +5,7 @@ pub mod lexer;
 pub mod parser;
 pub mod program;
 pub mod resolve;
+pub mod signature;
 pub mod span;
 pub mod standard;
+pub mod types;

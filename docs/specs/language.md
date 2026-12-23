@@ -43,7 +43,7 @@ A box is checked only when a test asserts it.
 
 - [ ] USER: a type declares the traits it implements, and traits work as types for parameters and variables. The user is unsure about this design but said it "fits for now", so keep it revisable.
 - [ ] PROPOSED: declaration in the header: `struct S3Storage: Storage & Named { ... }`. CHOSEN: the body holds fields, then methods; there is no inherent `impl` block. `enum` follows the same rule.
-- [ ] PROPOSED: `impl Trait for Type` only in the trait's module, for types you do not own.
+- [x] PROPOSED: `impl Trait for Type` only in the trait's module, for types you do not own.
 - [ ] PROPOSED: generics only when types in a signature must match: `fn max<T: Ord>(a: T, b: T) -> T`.
 - [ ] PROPOSED: no class inheritance, blanket impls, specialization or type-level computation. Explicit delegation is an option and is not in the first version.
 - [ ] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. There is no `derive`. A type can implement `Show` or `Ord` itself in its header.
@@ -101,12 +101,14 @@ A box is checked only when a test asserts it.
 
 - `std/*.osl`: declarations of the built-in types and the standard library
 - `compiler/src/resolve.rs`: imports, visibility and module order
+- `compiler/src/types.rs`, `compiler/src/signature.rs`: declared types and trait checks
 - `compiler/src/standard.rs`: the embedded standard library
 - `examples/*.osl`: example programs; each `.out` file has the expected output.
 
 ## Tests asserting this spec
 
-None yet.
+- `compiler/src/resolve.rs` (test module): imports, visibility, cycles
+- `compiler/src/signature.rs` (test module): declared types, traits, `impl` placement
 
 ## Known gaps (current cycle)
 
