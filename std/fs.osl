@@ -64,8 +64,18 @@ pub fn create_link(target: str, path: str) -> () ! IoError;
 /// Makes a new empty directory for temporary files and gives its path. The program must remove it.
 pub fn create_temp_dir() -> str ! IoError;
 
-/// The names in a directory, sorted.
+/// The names in a directory, sorted. A name that is not UTF-8 is an error.
 pub fn list(path: str) -> List<str> ! IoError;
+
+pub struct Listing {
+    pub names: List<str>,
+    /// The names that are not UTF-8, for messages: each wrong part is `\u{fffd}`. No function can open
+    /// them.
+    pub lossy: List<str>,
+}
+
+/// As `list`, for a program that must continue when a name is not UTF-8.
+pub fn list_lossy(path: str) -> Listing ! IoError;
 
 /// Makes the directory and the ones above it that do not exist.
 pub fn create_dir(path: str) -> () ! IoError;

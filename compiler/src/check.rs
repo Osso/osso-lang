@@ -913,7 +913,7 @@ impl<'a> Checker<'a> {
 
     fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let id = LocalId(self.locals.len() as u32);
-        self.locals.push(Local { name: name.into(), ty, mutable, span });
+        self.locals.push(Local { name: name.into(), ty, mutable, changed: false, span });
         self.depths.push(self.depth);
         self.scopes.last_mut().expect("a scope is open").push((name.into(), id));
         id

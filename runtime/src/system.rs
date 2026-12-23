@@ -57,16 +57,30 @@ fn from_bytes(bytes: Vec<u8>) -> Value {
     Value::object(Data::Bytes(bytes.into()))
 }
 
-fn list_directory(path: &str) -> io::Result<Vec<String>> {
-    let mut names = Vec::new();
+/// The names in a directory, sorted: those that are UTF-8, and the others with replacements.
+fn list_directory(path: &str) -> io::Result<[Vec<String>; 2]> {
+    let (mut names, mut lossy) = (Vec::new(), Vec::new());
     for entry in fs::read_dir(path)? {
-        let name = entry?.file_name().into_string();
-        names.push(name.map_err(|name| {
-            io::Error::other(format!("the name {} is not UTF-8", name.display()))
-        })?);
+        match entry?.file_name().into_string() {
+            Ok(name) => names.push(name),
+            Err(name) => lossy.push(name.to_string_lossy().into_owned()),
+        }
     }
     names.sort();
-    Ok(names)
+    lossy.sort();
+    Ok([names, lossy])
+}
+
+fn list_utf8(path: &str) -> io::Result<Vec<String>> {
+    let [names, lossy] = list_directory(path)?;
+    match lossy.first() {
+        Some(name) => Err(io::Error::other(format!("the name {name} is not UTF-8"))),
+        None => Ok(names),
+    }
+}
+
+fn str_list(names: Vec<String>) -> Value {
+    Value::list(names.into_iter().map(Value::str).collect())
 }
 
 /// The variants of `std::fs::FileKind`, in the order of the declaration.
@@ -178,8 +192,13 @@ pub fn find_fs(name: &str) -> Option<Native> {
         }),
         "list" => native!(Effect::Files, |a| {
             let path = a.value(0);
-            result(path.as_str(), list_directory(path.as_str()), |names| {
-                Value::list(names.into_iter().map(Value::str).collect())
+            result(path.as_str(), list_utf8(path.as_str()), str_list)
+        }),
+        "list_lossy" => native!(Effect::Files, |a| {
+            let path = a.value(0);
+            result(path.as_str(), list_directory(path.as_str()), |lists| {
+                let fields = lists.map(str_list).into();
+                Value::record(type_named("std::fs", "Listing"), 0, fields)
             })
         }),
         "create_dir" => native!(Effect::Files, |a| {

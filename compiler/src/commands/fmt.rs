@@ -1,6 +1,6 @@
 use crate::FAILURE;
 use osso::format::format;
-use osso::imports::fix_imports;
+use osso::imports::fix_sources;
 use osso::program::Source;
 use osso::project::{self, Project, collect_files};
 use std::collections::HashMap;
@@ -95,19 +95,19 @@ impl Projects {
             && !self.known.contains_key(root)
         {
             let root = root.clone();
-            let sources = with_fixed_imports(project);
+            let sources = with_fixes(project);
             let text = find(&sources);
             self.known.insert(root, sources);
             if text.is_some() {
                 return text;
             }
         }
-        find(&with_fixed_imports(project::load(&path).ok()?))
+        find(&with_fixes(project::load(&path).ok()?))
     }
 }
 
-fn with_fixed_imports(mut project: Project) -> Vec<Source> {
+fn with_fixes(mut project: Project) -> Vec<Source> {
     project.sources.append(&mut project.tests);
-    fix_imports(&mut project.sources);
+    fix_sources(&mut project.sources);
     project.sources
 }

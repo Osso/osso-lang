@@ -7,6 +7,9 @@ FileKind::Link
 FileKind::Other
 8 true
 true
+0
+Listing { names: ["good"], lossy: ["a�b"] }
+the name a�b is not UTF-8
 [] true
 IoErrorKind::NotFound
 true true

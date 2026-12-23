@@ -32,7 +32,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 ### Files, programs, environment, time
 
-- [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`.
+- [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`; `fs::list_lossy` gives these names separately, so a program that walks a tree can report them and continue.
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
 - [x] CHOSEN: `IoError` has the path and one of four kinds, so a program can match "not found" without the text.
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.

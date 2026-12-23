@@ -14,6 +14,8 @@ pub struct Local {
     pub name: Box<str>,
     pub ty: Type,
     pub mutable: bool,
+    /// Whether any code changes it.
+    pub changed: bool,
     pub span: Span,
 }
 

@@ -1015,7 +1015,8 @@ impl<'a> Checker<'a> {
                 return;
             }
         };
-        let declared = &self.locals[local.0 as usize];
+        let declared = &mut self.locals[local.0 as usize];
+        declared.changed = true;
         let (name, declared_at) = (declared.name.clone(), declared.span);
         if self.depths[local.0 as usize] < self.depth {
             let message = format!("a closure cannot change `{name}`, because it has its own copy");

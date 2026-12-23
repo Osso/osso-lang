@@ -23,6 +23,15 @@ fn main() -> () ! IoError {
     print("{known.size} {(time::now() - known.modified).abs() < 60}");
     print(fs::canonical(link)? == fs::canonical(file)?);
     let temporary = fs::create_temp_dir()?;
+    let strange = Command::new("sh", ["-c", r"touch $(printf 'a\377b') good", "sh"]);
+    print(Command { ...strange, directory: Some(temporary) }.status()?);
+    print(fs::list_lossy(temporary)?);
+    match fs::list(temporary) {
+        Ok(_) => print("listed"),
+        Err(e: IoError) => print(e.message),
+    }
+    fs::remove_dir(temporary)?;
+    fs::create_dir(temporary)?;
     let other = fs::create_temp_dir()?;
     print("{fs::list(temporary)?} {other != temporary}");
     fs::remove_dir(temporary)?;

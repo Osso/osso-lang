@@ -1,7 +1,7 @@
-//! Fixes the imports of source files for `osso fmt`: removes those that nothing uses, and adds those
-//! that have only one possible meaning.
+//! Fixes source files for `osso fmt`: removes imports that nothing uses, adds those that have only one
+//! possible meaning, and removes `mut` from variables that never change.
 
-use crate::analysis::analyze_without_libraries;
+use crate::analysis::{Analysis, analyze_without_libraries};
 use crate::ast::{Module, Use};
 use crate::parser::{Parsed, parse};
 use crate::program::{ModuleId, Program, Source, TEST_SUFFIX};
@@ -9,8 +9,9 @@ use crate::resolve::declared_name;
 use crate::standard;
 use std::collections::HashSet;
 
-/// Changes the sources of one program. Sources with syntax errors stay as they are.
-pub fn fix_imports(sources: &mut [Source]) {
+/// Changes the sources of one program. Sources with syntax errors stay as they are, and `mut` stays
+/// in a program with any error, because the code that changes the variable can be the wrong part.
+pub fn fix_sources(sources: &mut [Source]) {
     for source in sources.iter_mut() {
         source.text = without_unused(&source.text);
     }
@@ -77,12 +78,37 @@ fn without_unused(text: &str) -> String {
     result
 }
 
+fn remove_needless_mut(sources: &mut [Source], program: &Program, analysis: &Analysis) {
+    const MUT: &str = "mut ";
+    let mut places = Vec::new();
+    for (id, body) in &analysis.bodies {
+        let unchanged = body.locals.iter().filter(|local| local.mutable && !local.changed);
+        places.extend(unchanged.map(|local| (id.item.module, local.span.start as usize)));
+    }
+    // From the end, so the earlier positions stay valid.
+    places.sort_by_key(|(_, start)| std::cmp::Reverse(*start));
+    for (module, start) in places {
+        let name = &program.module(module).source.name;
+        let Some(source) = sources.iter_mut().find(|source| source.name == *name) else { continue };
+        // A `mut` parameter is part of the signature, and a pattern has one `mut` for all names.
+        if source.text[..start].ends_with("let mut ") {
+            source.text.replace_range(start - MUT.len()..start, "");
+        }
+    }
+}
+
 /// Adds the first unknown name of each source that has only one meaning.
 fn add_missing(sources: &mut [Source]) -> bool {
     let mut all = sources.to_vec();
     standard::add_needed(&mut all);
     let program = Program::parse(all);
-    let Err(errors) = analyze_without_libraries(&program) else { return false };
+    let errors = match analyze_without_libraries(&program) {
+        Ok(analysis) => {
+            remove_needless_mut(sources, &program, &analysis);
+            return false;
+        }
+        Err(errors) => errors,
+    };
     let library = Program::parse(standard::sources().collect());
     let mut changed = HashSet::new();
     for (module, error) in errors {
@@ -255,7 +281,7 @@ mod tests {
             text: text.to_string(),
         };
         let mut sources: Vec<_> = sources.iter().map(source).collect();
-        fix_imports(&mut sources);
+        fix_sources(&mut sources);
         sources.remove(0).text
     }
 
@@ -277,6 +303,27 @@ use std::json::to_json; // stays: a comment is not a use
 fn main() { fs::remove(\"{to_json(1)}\"); sleep(1); }
 ";
         assert_eq!(fixed(&[("app", text)]), expected);
+    }
+
+    #[test]
+    fn mut_goes_from_variables_that_never_change() {
+        let text = "fn add(mut items: List<int>, mut other: int) { items.push(1); }
+fn main() {
+    let mut never = [1];
+    let mut given = [2];
+    let mut other = 1;
+    add(mut given, mut other);
+    let mut field = (1, 2);
+    field.0 = 3;
+    let mut (a, b) = (1, 2);
+    let closure = () => { let mut own = 1; let mut kept = own; kept += 1; kept };
+    print(\"{never} {given} {field} {a} {b} {closure()}\");
+}
+";
+        let expected = text.replace("let mut never", "let never").replace("let mut own", "let own");
+        assert_eq!(fixed(&[("app", text)]), expected);
+        let wrong = "fn main() { let mut a = 1; a.unknown(); }\n";
+        assert_eq!(fixed(&[("app", wrong)]), wrong);
     }
 
     #[test]
