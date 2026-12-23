@@ -95,6 +95,10 @@ pub struct str: Show & Ord & Hash {
     pub pure fn strip_suffix(self, part: str) -> Option<str>;
     pub pure fn replace(self, old: str, new: str) -> str;
     pub pure fn repeat(self, count: int) -> str;
+    /// Spaces before the text, up to `width` characters.
+    pub pure fn pad_start(self, width: int) -> str;
+    /// Spaces after the text, up to `width` characters.
+    pub pure fn pad_end(self, width: int) -> str;
     pub pure fn to_bytes(self) -> bytes;
 }
 
@@ -178,10 +182,14 @@ pub struct Set<T: Hash> {
 }
 
 /// A failure in a foreign library that its binding does not describe more exactly.
-pub struct ForeignError {
+pub struct ForeignError: Show {
     pub library: str,
     pub function: str,
     pub message: str,
+
+    pub pure fn show(self) -> str {
+        "{self.library}::{self.function}: {self.message}"
+    }
 }
 
 /// Writes one line to standard output.

@@ -19,11 +19,19 @@ pub type Native = extern "C-unwind" fn(*mut u64, usize) -> u64;
 pub struct Args {
     first: *mut u64,
     count: usize,
+    /// One bit for each argument that `value` gave away.
+    #[cfg(debug_assertions)]
+    taken: std::cell::Cell<u64>,
 }
 
 impl Args {
     pub(crate) fn new(first: *mut u64, count: usize) -> Self {
-        Self { first, count }
+        Self {
+            first,
+            count,
+            #[cfg(debug_assertions)]
+            taken: Default::default(),
+        }
     }
 
     fn word(&self, index: usize) -> u64 {
@@ -34,6 +42,12 @@ impl Args {
 
     /// Takes the argument at this position. Each function takes each value once.
     pub(crate) fn value(&self, index: usize) -> Value {
+        #[cfg(debug_assertions)]
+        {
+            let bit = 1 << index;
+            assert!(self.taken.get() & bit == 0, "argument {index} is taken twice");
+            self.taken.set(self.taken.get() | bit);
+        }
         // SAFETY: the caller gives up its ownership of every value.
         unsafe { Value::from_word(self.word(index)) }
     }
@@ -46,7 +60,8 @@ impl Args {
     }
 
     pub(crate) fn all(&self) -> Vec<Value> {
-        (0..self.count).map(|index| self.value(index)).collect()
+        // SAFETY: as in `value`; this takes each value once.
+        (0..self.count).map(|index| unsafe { Value::from_word(self.word(index)) }).collect()
     }
 }
 
@@ -173,22 +188,20 @@ fn sorted_by(list: &Value, key: &Value) -> Value {
     Value::list(keyed.into_iter().map(|(_, item)| item).collect())
 }
 
-fn write_line(out: impl Write, value: &Value) {
-    write_to(out, &(show(value) + "\n"));
-}
-
 /// Writes to standard output at once, also without the end of a line.
 pub(crate) fn write_out(text: &str) {
-    write_to(std::io::stdout().lock(), text);
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => {}
+        // A closed pipe, as in `program | head`, is not a bug of the program.
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
+        Err(error) => panic(format!("cannot write to standard output: {error}")),
+    }
 }
 
-fn write_to(mut out: impl Write, text: &str) {
-    // A closed pipe, as in `program | head`, is not a bug of the program.
-    if let Err(error) = out.write_all(text.as_bytes()).and_then(|()| out.flush())
-        && error.kind() == std::io::ErrorKind::BrokenPipe
-    {
-        std::process::exit(0);
-    }
+/// A message that cannot be written has no other place to go, and the program can still do its work.
+fn write_error(text: &str) {
+    let _ = std::io::stderr().lock().write_all(text.as_bytes());
 }
 
 fn missing_item(collection: &Value, index: &Value) -> ! {
@@ -251,11 +264,11 @@ fn prelude(name: &str) -> Option<Native> {
     let (ty, method) = name.split_once("::").unwrap_or(("", name));
     Some(match (ty, method) {
         ("", "print") => native!(|a| {
-            write_line(std::io::stdout().lock(), &a.value(0));
+            write_out(&(show(&a.value(0)) + "\n"));
             Value::UNIT
         }),
         ("", "print_error") => native!(|a| {
-            write_line(std::io::stderr().lock(), &a.value(0));
+            write_error(&(show(&a.value(0)) + "\n"));
             Value::UNIT
         }),
         ("", "panic") => native!(|a| panic(a.value(0).as_str())),
@@ -367,11 +380,24 @@ fn text(method: &str) -> Option<Native> {
             Value::str(a.value(0).as_str().replace(a.value(1).as_str(), a.value(2).as_str()))
         }),
         "repeat" => native!(|a| Value::str(a.value(0).as_str().repeat(count_of(&a.value(1))))),
+        "pad_start" => native!(|a| {
+            let (text, width) = (a.value(0), a.value(1));
+            Value::str(padding(&text, &width) + text.as_str())
+        }),
+        "pad_end" => native!(|a| {
+            let (text, width) = (a.value(0), a.value(1));
+            Value::str(text.as_str().to_string() + &padding(&text, &width))
+        }),
         "to_bytes" => {
             native!(|a| Value::object(Data::Bytes(a.value(0).as_str().as_bytes().into())))
         }
         _ => return None,
     })
+}
+
+/// The spaces that a text needs for a width in characters.
+fn padding(text: &Value, width: &Value) -> String {
+    " ".repeat(count_of(width).saturating_sub(text.as_str().chars().count()))
 }
 
 fn byte_functions(method: &str) -> Option<Native> {
@@ -763,13 +789,13 @@ pub mod operation {
         ty: u32,
         variant: u32,
     ) -> Value {
-        Value::record(TypeId(ty), variant, Args { first, count }.all())
+        Value::record(TypeId(ty), variant, Args::new(first, count).all())
     }
 
     /// # Safety
     /// `first` has `count` owned words, and `code` is the address of a compiled closure.
     pub unsafe extern "C-unwind" fn closure(first: *mut u64, count: usize, code: usize) -> Value {
-        Value::object(Data::Closure { code, captures: Args { first, count }.all().into() })
+        Value::object(Data::Closure { code, captures: Args::new(first, count).all().into() })
     }
 
     /// The code address of a function value.

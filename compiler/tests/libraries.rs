@@ -182,7 +182,7 @@ fn main() -> () ! ForeignError {
 const OUTPUT: &str = r#"Total { count: 8, label: Some("total") }
 Total { count: 18, label: Some("total") }
 dropped
-ForeignError { library: "bound::counter", function: "broken", message: "the Rust code panicked: it broke" }
+bound::counter::broken: the Rust code panicked: it broke
 dropped
 "#;
 

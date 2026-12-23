@@ -1,0 +1,9 @@
+fn main() {
+    // Texts from `show` and `join` are counted, unlike literals.
+    for value in [7, 1234, 123456] {
+        let text = value.show();
+        print("[{text.pad_start(5)}] [{text.pad_end(5)}] {text}");
+    }
+    let name = ["Zoë", "Ünï"].join(" ");
+    print("[{name.pad_start(9)}] [{name.pad_end(9)}] {name}");
+}

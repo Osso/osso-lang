@@ -4,9 +4,17 @@ pub struct Json {
 }
 
 /// The place of the wrong value, such as `items[2].name`, and the problem.
-pub struct DecodeError {
+pub struct DecodeError: Show {
     pub path: str,
     pub message: str,
+
+    pub pure fn show(self) -> str {
+        if self.path == "" {
+            self.message
+        } else {
+            "{self.path}: {self.message}"
+        }
+    }
 }
 
 /// Any JSON value. Use it where the form of the text is not known.

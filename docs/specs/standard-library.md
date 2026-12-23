@@ -29,6 +29,8 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`.
 - [x] CHOSEN: `IoError` has the path and one of four kinds, so a program can match "not found" without the text.
+- [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
+- [x] CHOSEN: a closed standard output ends the program with exit code 0, as in `program | head`. Another failure to write to it is a panic. A failure to write to standard error is ignored.
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
 - [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
 

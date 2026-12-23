@@ -1,6 +1,10 @@
 /// SQLite did not accept a statement, or a row does not have the wanted form.
-pub struct SqlError {
+pub struct SqlError: Show {
     pub message: str,
+
+    pub pure fn show(self) -> str {
+        self.message
+    }
 }
 
 /// A value in a database.

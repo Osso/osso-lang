@@ -57,7 +57,7 @@ fn examples_give_their_expected_output() {
 
 #[test]
 fn programs_of_the_standard_library_give_their_expected_output() {
-    check_programs("tests/programs", 4);
+    check_programs("tests/programs", 5);
 }
 
 #[test]
@@ -160,6 +160,27 @@ fn a_program_gets_its_arguments_and_its_input() {
     assert_eq!(with_input(loaded.args(["run", file, "--", "-x", "a b"])), expected);
     assert_eq!(with_input(Command::new(program).args(["-x", "a b"])), expected);
     std::fs::remove_file(program).unwrap();
+}
+
+#[test]
+fn output_that_cannot_be_written() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("output.osl");
+    std::fs::write(&file, "fn main() { print_error(\"a\"); print(\"b\"); }").unwrap();
+    let run = |out: Stdio, errors: Stdio| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_osso"));
+        command.arg("run").arg(&file).stdout(out).stderr(errors).output().unwrap()
+    };
+    let closed_pipe = || Stdio::from(std::io::pipe().unwrap().1);
+    let without_errors = run(Stdio::piped(), closed_pipe());
+    assert_eq!(
+        (text(&without_errors.stdout), without_errors.status.code()),
+        ("b\n".into(), Some(0))
+    );
+    assert_eq!(run(closed_pipe(), Stdio::piped()).status.code(), Some(0));
+    let full = std::fs::File::create("/dev/full").unwrap();
+    let full = run(full.into(), Stdio::piped());
+    assert!(text(&full.stderr).contains("cannot write to standard output"));
+    assert_eq!(full.status.code(), Some(101));
 }
 
 #[test]

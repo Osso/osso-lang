@@ -2,8 +2,12 @@ use std::json;
 use std::json::DecodeError;
 
 /// The request got no complete response: a wrong address, a timeout or a lost connection.
-pub struct HttpError {
+pub struct HttpError: Show {
     pub message: str,
+
+    pub pure fn show(self) -> str {
+        self.message
+    }
 }
 
 /// The seconds until a request without its own limit fails.

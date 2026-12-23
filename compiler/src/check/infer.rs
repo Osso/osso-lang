@@ -89,7 +89,11 @@ impl Inference {
             (
                 Type::Fallible { value: a, errors: a_errors },
                 Type::Fallible { value: b, errors: b_errors },
-            ) => self.unify_inner(&a, &b) && self.unify_all(&a_errors, &b_errors),
+            ) => {
+                // A type parameter can stand for all errors of the other side.
+                let union = |errors: &[Type]| Type::union(errors.to_vec());
+                self.unify_inner(&a, &b) && self.unify_inner(&union(&a_errors), &union(&b_errors))
+            }
             (a, b) => a == b,
         }
     }

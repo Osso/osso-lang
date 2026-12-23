@@ -313,6 +313,18 @@ fn a_test_can_return_every_error() {
 }
 
 #[test]
+fn an_error_parameter_can_be_a_union() {
+    let source = "struct A {} struct B {}
+        fn f() -> int ! A | B { 1 }
+        struct Text { text: str }
+        fn context<T, E: Show>(result: T ! E) -> T ! Text {
+            match result { Ok(v) => v, Err(e: E) => return Err(Text { text: \"{e}\" }) }
+        }
+        fn g() -> int ! Text { context(f())? }";
+    assert_eq!(errors(source), NONE);
+}
+
+#[test]
 fn attributes_are_structs_of_literals() {
     let field = |attribute: &str| {
         errors(&format!(

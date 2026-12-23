@@ -93,7 +93,7 @@ failed: app::store "signal" at src/store.test.osl:11
   signal 9 ended the test
 
 failed: app::store "error" at src/store.test.osl:12
-  error: IoError { kind: IoErrorKind::NotFound, path: "missing", message: "No such file or directory (os error 2)" }
+  error: missing: No such file or directory (os error 2)
 
 3 passed, 5 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.into(), 1));

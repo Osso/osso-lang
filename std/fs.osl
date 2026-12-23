@@ -6,11 +6,15 @@ pub enum IoErrorKind {
 }
 
 /// The system refused an operation on a file or a program.
-pub struct IoError {
+pub struct IoError: Show {
     pub kind: IoErrorKind,
     /// The path or the program.
     pub path: str,
     pub message: str,
+
+    pub pure fn show(self) -> str {
+        "{self.path}: {self.message}"
+    }
 }
 
 /// The text of a file. A file that is not UTF-8 is an error.
