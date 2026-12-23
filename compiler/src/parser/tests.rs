@@ -129,6 +129,16 @@ fn interpolations_are_parsed_in_place() {
 }
 
 #[test]
+fn wrong_escapes_are_reported() {
+    assert_eq!(body_codes(r#"print("a\q"); print(b"\x4"); print("\xff");"#), ["E0004"; 3]);
+    assert_eq!(body_codes(r#"match a { "\q" => 1, _ => 2 }"#), ["E0004"]);
+    assert_eq!(body_codes(r#"print("\u{e9} \\ {a}"); print(b"\xff");"#), [""; 0]);
+    for open in ["print(\"é", "print(b\"é", "print(\"", "match a { \"é", "print(\"\\"] {
+        assert_eq!(codes(&format!("fn main() {{ {open}"))[0], "E0003", "{open}");
+    }
+}
+
+#[test]
 fn a_fix_renders_with_its_position() {
     let source = "fn main() {\n    let a = 1\n    print(a);\n}\n";
     let parsed = parse(source);

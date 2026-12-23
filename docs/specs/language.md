@@ -59,6 +59,7 @@ A box is checked only when a test asserts it.
 - [x] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
 - [ ] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
 - [ ] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.
+- [x] CHOSEN: every member of an error union is a struct or an enum. A type parameter can be the only error.
 - [x] CHOSEN: a fallible value cannot be the success of another one: write `T ! A | B`, not `(T ! A) ! B`.
 - [ ] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
 - [x] CHOSEN: an unused fallible value is a compile error.

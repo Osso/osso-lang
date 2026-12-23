@@ -1,0 +1,1146 @@
+//! Lowers typed trees to the intermediate form.
+
+mod pattern;
+#[cfg(test)]
+mod tests;
+
+use crate::analysis::Analysis;
+use crate::ast::{self, BinaryOp, Literal};
+use crate::check::BodyId;
+use crate::hir::{self, Body, Condition, ExprKind, LocalId, Part, Statement};
+use crate::ir::{Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Slot};
+use crate::literal;
+use crate::program::Program;
+use crate::resolve::{ItemId, Meaning};
+use crate::signature::{FunctionSignature, Signature, Signatures};
+use crate::span::Span;
+use crate::standard::PRELUDE;
+use crate::types::Type;
+use std::collections::HashMap;
+
+/// Everything that lowering reads besides the body itself.
+pub struct Context<'a> {
+    program: &'a Program,
+    signatures: &'a Signatures,
+    implementations: Vec<ItemId>,
+    /// `assert` reports both sides of a comparison, so it is not an ordinary call.
+    assert: ItemId,
+}
+
+impl<'a> Context<'a> {
+    pub fn new(program: &'a Program, analysis: &'a Analysis) -> Self {
+        let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
+        let scope = &analysis.resolved.scopes[prelude.0 as usize];
+        let Some(Meaning::Item(assert)) = scope.get("assert") else {
+            panic!("the prelude declares `assert`")
+        };
+        let implementations = program
+            .ids()
+            .flat_map(|module| {
+                let count = program.module(module).tree.items.len() as u32;
+                (0..count).map(move |index| ItemId { module, index })
+            })
+            .filter(|item| matches!(analysis.signatures.get(*item), Signature::Impl { .. }))
+            .collect();
+        Self { program, signatures: &analysis.signatures, implementations, assert }
+    }
+
+    fn methods(&self, item: ItemId) -> &'a [FunctionSignature] {
+        match self.signatures.get(item) {
+            Signature::Type(signature) => &signature.methods,
+            Signature::Impl { methods, .. } => methods,
+            _ => &[],
+        }
+    }
+
+    fn code(&self, item: ItemId, method: Option<u32>) -> Callee {
+        let has_body = match (self.signatures.get(item), method) {
+            (Signature::Function(signature), _) => signature.has_body,
+            (_, Some(method)) => self.methods(item)[method as usize].has_body,
+            _ => true,
+        };
+        if has_body {
+            Callee::Function(FunctionId::Body(BodyId { item, method }))
+        } else {
+            Callee::Native(Native { item, method })
+        }
+    }
+
+    /// The code of a call. A trait method of a known type is found now, others at run time.
+    fn callee(&self, callee: &hir::Callee) -> Callee {
+        let (Some(implementer), Some(method)) = (&callee.implementer, callee.method) else {
+            return self.code(callee.item, callee.method);
+        };
+        let named = match implementer {
+            Type::Named(named) => named,
+            Type::Tuple(_) | Type::Function { .. } | Type::Union(_) => {
+                return self.code(callee.item, callee.method);
+            }
+            _ => return Callee::Trait { item: callee.item, method },
+        };
+        let name = &self.methods(callee.item)[method as usize].name;
+        let position = |item: ItemId| {
+            let found = self.methods(item).iter().position(|method| method.name == *name)?;
+            Some(self.code(item, Some(found as u32)))
+        };
+        let implemented = |item: &&ItemId| match self.signatures.get(**item) {
+            Signature::Impl { implemented, target, .. } => {
+                implemented.item == callee.item && target == implementer
+            }
+            _ => false,
+        };
+        let foreign = self.implementations.iter().find(implemented);
+        foreign
+            .and_then(|item| position(*item))
+            .or_else(|| position(named.item))
+            // The default method of the trait.
+            .unwrap_or_else(|| self.code(callee.item, callee.method))
+    }
+
+    fn signature(&self, callee: &hir::Callee) -> &'a FunctionSignature {
+        match (self.signatures.get(callee.item), callee.method) {
+            (Signature::Function(signature), _) => signature,
+            (_, Some(method)) => &self.methods(callee.item)[method as usize],
+            _ => unreachable!("a callee is a function or a method"),
+        }
+    }
+}
+
+/// Lowers one body, with its closures and default values.
+pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
+    let source = &context.program.module(id.item.module).source.text;
+    let mut shared = Shared { context, id, body, source, done: Vec::new(), closures: 0 };
+    for (index, default) in body.defaults.iter().enumerate() {
+        if let Some(default) = default {
+            let function = FunctionId::Default(id, index as u32);
+            let mut builder = Builder::new(&mut shared, None);
+            builder.finish(function, 0, Vec::new(), default, false);
+        }
+    }
+    let mut builder = Builder::new(&mut shared, None);
+    let mut address_params = Vec::new();
+    // Tests, constants and defaults have no parameters.
+    let mutable = parameter_modes(context, id);
+    for (index, local) in body.params.iter().enumerate() {
+        let slot = builder.variable(*local);
+        if mutable.get(index) == Some(&true) {
+            builder.by_address.push(*local);
+            address_params.push(slot);
+        } else {
+            builder.live.push(slot);
+        }
+    }
+    let params = body.params.len() as u32;
+    builder.finish(FunctionId::Body(id), params, address_params, &body.value, true);
+    shared.done
+}
+
+/// For each parameter, the receiver first, whether the function changes the caller's variable.
+fn parameter_modes(context: &Context, id: BodyId) -> Vec<bool> {
+    let signature = match (context.signatures.get(id.item), id.method) {
+        (Signature::Function(signature), _) => signature,
+        (_, Some(method)) => &context.methods(id.item)[method as usize],
+        _ => return Vec::new(),
+    };
+    signature.receiver.into_iter().chain(signature.params.iter().map(|p| p.mutable)).collect()
+}
+
+struct Shared<'a> {
+    context: &'a Context<'a>,
+    id: BodyId,
+    body: &'a Body,
+    source: &'a str,
+    done: Vec<Function>,
+    closures: u32,
+}
+
+struct Loop {
+    next: Label,
+    end: Label,
+    /// Where `break` puts its value.
+    result: Option<Slot>,
+    /// The number of live slots outside the body.
+    depth: usize,
+}
+
+/// Builds one function.
+struct Builder<'s, 'a> {
+    shared: &'s mut Shared<'a>,
+    /// The enclosing functions' view of captured variables: position in the closure object.
+    captures: Option<Vec<LocalId>>,
+    closure: Slot,
+    slots: u32,
+    labels: u32,
+    code: Vec<Op>,
+    positions: Vec<(u32, Span)>,
+    names: Vec<(Slot, Box<str>)>,
+    variables: HashMap<LocalId, Slot>,
+    /// Variables whose slot holds the address of the value.
+    by_address: Vec<LocalId>,
+    /// The slots that hold a value now, in the order in which they were filled.
+    live: Vec<Slot>,
+    loops: Vec<Loop>,
+    result: Slot,
+    exit: Label,
+    /// The live slots that stay until the end of the function.
+    exit_depth: usize,
+}
+
+impl<'s, 'a> Builder<'s, 'a> {
+    fn new(shared: &'s mut Shared<'a>, captures: Option<Vec<LocalId>>) -> Self {
+        Self {
+            shared,
+            captures,
+            closure: Slot(0),
+            slots: 0,
+            labels: 0,
+            code: Vec::new(),
+            positions: Vec::new(),
+            names: Vec::new(),
+            variables: HashMap::new(),
+            by_address: Vec::new(),
+            live: Vec::new(),
+            loops: Vec::new(),
+            result: Slot(0),
+            exit: Label(0),
+            exit_depth: 0,
+        }
+    }
+
+    /// Lowers the body between the parameters, which are already declared, and one common exit.
+    fn finish(
+        &mut self,
+        id: FunctionId,
+        params: u32,
+        address_params: Vec<Slot>,
+        value: &'a hir::Expr,
+        contracts: bool,
+    ) {
+        self.result = self.slot();
+        self.exit = self.label();
+        self.exit_depth = self.live.len();
+        let body = self.shared.body;
+        if contracts {
+            body.requires.iter().for_each(|condition| self.contract("requires", condition));
+        }
+        let value = self.value(value);
+        self.leave_with(value);
+        self.op(Op::Label(self.exit));
+        self.live.push(self.result);
+        if contracts && let Some(result) = body.result {
+            self.variables.insert(result, self.result);
+            body.ensures.iter().for_each(|condition| self.contract("ensures", condition));
+        }
+        let result = self.result;
+        self.take(result);
+        self.drop_to(0);
+        self.op(Op::Return { value: result });
+        let function = Function {
+            id,
+            params,
+            address_params,
+            slots: self.slots,
+            labels: self.labels,
+            code: std::mem::take(&mut self.code),
+            positions: std::mem::take(&mut self.positions),
+            names: std::mem::take(&mut self.names),
+        };
+        self.shared.done.push(function);
+    }
+
+    fn contract(&mut self, word: &str, condition: &'a hir::Expr) {
+        self.at(condition.span);
+        let holds = self.value(condition);
+        let (failed, end) = (self.label(), self.label());
+        self.take(holds);
+        self.op(Op::Branch { condition: holds, otherwise: failed });
+        self.op(Op::Jump(end));
+        self.op(Op::Label(failed));
+        let text = format!("{word} {}", condition.span.text(self.shared.source));
+        let text = self.constant(Constant::Str(text.into()));
+        self.call(Callee::Helper(Helper::ContractFailed), vec![text]);
+        self.op(Op::Unreachable);
+        self.forget_last();
+        self.op(Op::Label(end));
+    }
+
+    // Slots and labels
+
+    fn slot(&mut self) -> Slot {
+        self.slots += 1;
+        Slot(self.slots - 1)
+    }
+
+    fn label(&mut self) -> Label {
+        self.labels += 1;
+        Label(self.labels - 1)
+    }
+
+    fn op(&mut self, op: Op) {
+        self.code.push(op);
+    }
+
+    /// Marks the source position of the next operations.
+    fn at(&mut self, span: Span) {
+        let next = self.code.len() as u32;
+        match self.positions.last_mut() {
+            Some((start, position)) if *start == next => *position = span,
+            _ => self.positions.push((next, span)),
+        }
+    }
+
+    /// Adds an operation that fills a new slot with a value.
+    fn fill(&mut self, op: impl FnOnce(Slot) -> Op) -> Slot {
+        let slot = self.slot();
+        self.op(op(slot));
+        self.live.push(slot);
+        slot
+    }
+
+    /// The next operation takes the value of this slot.
+    fn take(&mut self, slot: Slot) {
+        let position = self.live.iter().rposition(|live| *live == slot);
+        self.live.remove(position.expect("only a live slot is taken"));
+    }
+
+    fn drop(&mut self, slot: Slot) {
+        self.take(slot);
+        self.op(Op::Drop { slot });
+    }
+
+    /// Code after a call that does not return has no result to drop.
+    fn forget_last(&mut self) {
+        self.live.pop();
+    }
+
+    /// Drops the values above `depth`, the newest first.
+    fn drop_to(&mut self, depth: usize) {
+        while self.live.len() > depth {
+            let slot = self.live.pop().expect("the list is longer than depth");
+            self.op(Op::Drop { slot });
+        }
+    }
+
+    /// Drops the same values on a path that leaves. The code after it still has them.
+    fn drop_for_exit(&mut self, depth: usize) {
+        for slot in self.live[depth..].to_vec().into_iter().rev() {
+            self.op(Op::Drop { slot });
+        }
+    }
+
+    fn constant(&mut self, constant: Constant) -> Slot {
+        self.fill(|to| Op::Constant { to, constant })
+    }
+
+    fn word(&mut self, word: u64) -> Slot {
+        self.fill(|to| Op::Word { to, word })
+    }
+
+    fn unit(&mut self) -> Slot {
+        self.word(UNIT)
+    }
+
+    fn call(&mut self, callee: Callee, args: Vec<Slot>) -> Slot {
+        for slot in &args {
+            // Addresses are not in the list of live values.
+            if self.live.contains(slot) {
+                self.take(*slot);
+            }
+        }
+        self.fill(|to| Op::Call { to, callee, args })
+    }
+
+    /// Moves a value to a slot that several paths fill. The caller adds it to the live slots.
+    fn move_to(&mut self, to: Slot, from: Slot) {
+        self.take(from);
+        self.op(Op::Move { to, from });
+    }
+
+    // Variables
+
+    fn variable(&mut self, local: LocalId) -> Slot {
+        let slot = self.slot();
+        self.variables.insert(local, slot);
+        let name = &self.shared.body.locals[local.0 as usize].name;
+        // `_` is the hidden variable of a pipe step.
+        if &**name != "_" {
+            self.names.push((slot, name.clone()));
+        }
+        slot
+    }
+
+    fn read(&mut self, local: LocalId) -> Slot {
+        if let Some(&slot) = self.variables.get(&local) {
+            return if self.by_address.contains(&local) {
+                self.fill(|to| Op::Load { to, address: slot })
+            } else {
+                self.fill(|to| Op::Copy { to, from: slot })
+            };
+        }
+        let captures = self.captures.as_mut().expect("only a closure uses outer variables");
+        let index = captures.iter().position(|captured| *captured == local).unwrap_or_else(|| {
+            captures.push(local);
+            captures.len() - 1
+        });
+        let record = self.closure;
+        self.fill(|to| Op::Field { to, record, index: index as u32 })
+    }
+
+    // Expressions
+
+    /// Lowers an expression. The result is in a live slot, also when the expression never ends;
+    /// the code after it cannot run then.
+    fn value(&mut self, expr: &'a hir::Expr) -> Slot {
+        match &expr.kind {
+            ExprKind::Literal(Literal::Bool(value)) => self.word(if *value { TRUE } else { FALSE }),
+            ExprKind::Literal(literal) => {
+                self.literal(literal::constant(*literal, expr.span.text(self.shared.source)))
+            }
+            ExprKind::String(parts) => self.string(parts),
+            ExprKind::Local(local) => self.read(*local),
+            ExprKind::Const(item) => {
+                let id = FunctionId::Body(BodyId { item: *item, method: None });
+                self.call(Callee::Function(id), Vec::new())
+            }
+            ExprKind::Function(callee) => self.function_value(callee, &expr.ty),
+            ExprKind::Struct { item, spread, fields } => {
+                self.structure(*item, spread.as_deref(), fields)
+            }
+            ExprKind::Variant { item, variant, fields } => {
+                if fields.is_empty() {
+                    return self.fill(|to| Op::Tag { to, item: *item, variant: *variant });
+                }
+                let slots = self.fields(fields);
+                self.record(Some(*item), *variant, slots)
+            }
+            ExprKind::Tuple(items) if items.is_empty() => self.unit(),
+            ExprKind::Tuple(items) => {
+                let slots = items.iter().map(|item| self.value(item)).collect();
+                self.record(None, 0, slots)
+            }
+            ExprKind::List(items) => {
+                let slots = items.iter().map(|item| self.value(item)).collect();
+                self.call(Callee::Helper(Helper::List), slots)
+            }
+            ExprKind::Map(entries) => {
+                let mut slots = Vec::new();
+                for (key, value) in entries {
+                    slots.push(self.value(key));
+                    slots.push(self.value(value));
+                }
+                self.call(Callee::Helper(Helper::Map), slots)
+            }
+            ExprKind::Range { start, end, inclusive } => {
+                let start = self.value(start);
+                let end = self.value(end);
+                let inclusive = self.word(if *inclusive { TRUE } else { FALSE });
+                self.call(Callee::Helper(Helper::Range), vec![start, end, inclusive])
+            }
+            // A success is the plain value, and the other conversions keep the value too.
+            ExprKind::Ok(value) | ExprKind::Convert { value, .. } => self.value(value),
+            ExprKind::Err(error) => {
+                let error = self.value(error);
+                self.take(error);
+                self.fill(|to| Op::Err { to, error })
+            }
+            ExprKind::Not(value) => {
+                let value = self.value(value);
+                self.take(value);
+                self.fill(|to| Op::Not { to, value })
+            }
+            ExprKind::Negate(value) => {
+                let value = self.value(value);
+                self.take(value);
+                self.fill(|to| Op::Negate { to, value })
+            }
+            ExprKind::Binary { operator, left, right } => {
+                self.binary(*operator, left, right, expr.span)
+            }
+            ExprKind::Field { value, index } => {
+                let index = *index;
+                let (record, owned) = self.borrow(value);
+                let field = self.fill(|to| Op::Field { to, record, index });
+                if owned {
+                    self.drop(record);
+                }
+                field
+            }
+            ExprKind::Index { value, index } => {
+                let collection = self.value(value);
+                let index = self.value(index);
+                self.at(expr.span);
+                self.call(Callee::Helper(Helper::Index), vec![collection, index])
+            }
+            ExprKind::Call { callee, receiver, args } => {
+                self.function_call(callee, receiver.as_deref(), args, expr.span)
+            }
+            ExprKind::CallValue { callee, args } => {
+                let mut slots = vec![self.value(callee)];
+                slots.extend(args.iter().map(|arg| self.value(arg)).collect::<Vec<_>>());
+                self.at(expr.span);
+                self.call(Callee::Value, slots)
+            }
+            ExprKind::Try(value) => {
+                let value = self.value(value);
+                let (failed, end) = (self.label(), self.label());
+                self.op(Op::IsOk { value, otherwise: failed });
+                self.op(Op::Jump(end));
+                self.op(Op::Label(failed));
+                // The failure is already the result that the function returns.
+                let position = self.live.iter().position(|slot| *slot == value);
+                let live = self.live.clone();
+                self.leave_with(value);
+                self.live = live;
+                debug_assert!(position.is_some());
+                self.op(Op::Label(end));
+                value
+            }
+            ExprKind::Closure { params, body } => self.closure(params, body),
+            ExprKind::Block { statements, value } => self.block(statements, value.as_deref()),
+            ExprKind::If { condition, then, otherwise } => {
+                self.if_expr(condition, then, otherwise.as_deref())
+            }
+            ExprKind::Match { value, arms } => self.match_expr(value, arms),
+            ExprKind::Loop(body) => self.loop_expr(body),
+            ExprKind::While { condition, body } => self.while_loop(condition, body),
+            ExprKind::For { pattern, values, iterate, body } => {
+                self.for_loop(pattern, values, iterate.is_some(), body)
+            }
+            ExprKind::Return(value) => {
+                let value = match value {
+                    Some(value) => self.value(value),
+                    None => self.unit(),
+                };
+                self.leave_with(value);
+                self.after_exit()
+            }
+            ExprKind::Break(value) => {
+                let value = value.as_ref().map(|value| self.value(value));
+                let (end, result, depth) = {
+                    let context = self.loops.last().expect("the checker found the loop");
+                    (context.end, context.result, context.depth)
+                };
+                if let Some(result) = result {
+                    let value = value.unwrap_or_else(|| self.unit());
+                    self.move_to(result, value);
+                }
+                self.drop_for_exit(depth);
+                self.op(Op::Jump(end));
+                self.after_exit()
+            }
+            ExprKind::Continue => {
+                let context = self.loops.last().expect("the checker found the loop");
+                let (next, depth) = (context.next, context.depth);
+                self.drop_for_exit(depth);
+                self.op(Op::Jump(next));
+                self.after_exit()
+            }
+            ExprKind::Invalid => unreachable!("a program with errors is not lowered"),
+        }
+    }
+
+    /// Ends the function with this value.
+    fn leave_with(&mut self, value: Slot) {
+        let result = self.result;
+        self.move_to(result, value);
+        self.drop_for_exit(self.exit_depth);
+        self.op(Op::Jump(self.exit));
+    }
+
+    /// A slot for the result of code that never ends. The code after it cannot run.
+    fn after_exit(&mut self) -> Slot {
+        self.unit()
+    }
+
+    /// The value of an expression that is only read. Also returns whether the slot is new.
+    fn borrow(&mut self, expr: &'a hir::Expr) -> (Slot, bool) {
+        if let ExprKind::Local(local) = expr.kind
+            && let Some(&slot) = self.variables.get(&local)
+            && !self.by_address.contains(&local)
+        {
+            return (slot, false);
+        }
+        (self.value(expr), true)
+    }
+
+    fn literal(&mut self, constant: Constant) -> Slot {
+        if let Constant::Number(text) = &constant
+            && let Ok(number) = text.parse::<i64>()
+            && (i64::MIN >> 1..=i64::MAX >> 1).contains(&number)
+        {
+            return self.word(((number << 1) | 1) as u64);
+        }
+        self.constant(constant)
+    }
+
+    fn string(&mut self, parts: &'a [Part]) -> Slot {
+        let source = self.shared.source;
+        let text = |span: &Span| {
+            let bytes = literal::decode(span.text(source), true).expect("the checker checked it");
+            let text = String::from_utf8(bytes).expect("the checker checked it");
+            Constant::Str(text.into())
+        };
+        match parts {
+            [] => self.constant(Constant::Str("".into())),
+            [Part::Text(span)] => self.constant(text(span)),
+            _ => {
+                let mut slots = Vec::new();
+                for part in parts {
+                    slots.push(match part {
+                        Part::Text(span) => self.constant(text(span)),
+                        Part::Value(value) => self.value(value),
+                    });
+                }
+                self.call(Callee::Helper(Helper::Interpolate), slots)
+            }
+        }
+    }
+
+    fn record(&mut self, item: Option<ItemId>, variant: u32, fields: Vec<Slot>) -> Slot {
+        fields.iter().for_each(|slot| self.take(*slot));
+        self.fill(|to| Op::Record { to, item, variant, fields })
+    }
+
+    /// Evaluates fields in the written order and returns their slots in the declared order.
+    fn fields(&mut self, fields: &'a [(u32, hir::Expr)]) -> Vec<Slot> {
+        let mut slots: Vec<_> =
+            fields.iter().map(|(index, value)| (*index, self.value(value))).collect();
+        slots.sort_by_key(|(index, _)| *index);
+        slots.into_iter().map(|(_, slot)| slot).collect()
+    }
+
+    fn structure(
+        &mut self,
+        item: ItemId,
+        spread: Option<&'a hir::Expr>,
+        fields: &'a [(u32, hir::Expr)],
+    ) -> Slot {
+        let Some(spread) = spread else {
+            if fields.is_empty() {
+                return self.fill(|to| Op::Tag { to, item, variant: 0 });
+            }
+            let slots = self.fields(fields);
+            return self.record(Some(item), 0, slots);
+        };
+        // The old record is changed in place when nothing else uses it.
+        let record = self.value(spread);
+        let values: Vec<_> =
+            fields.iter().map(|(index, value)| (*index, self.value(value))).collect();
+        let base = self.address_of(record);
+        for (index, value) in values {
+            let address = self.slot();
+            self.op(Op::FieldAddress { to: address, record: base, index });
+            self.take(value);
+            self.op(Op::Store { address, value });
+        }
+        record
+    }
+
+    fn address_of(&mut self, slot: Slot) -> Slot {
+        let to = self.slot();
+        self.op(Op::AddressOf { to, slot });
+        to
+    }
+
+    fn binary(
+        &mut self,
+        operator: BinaryOp,
+        left: &'a hir::Expr,
+        right: &'a hir::Expr,
+        span: Span,
+    ) -> Slot {
+        if let BinaryOp::And | BinaryOp::Or = operator {
+            return self.short_circuit(operator, left, right);
+        }
+        let left = self.value(left);
+        let right = self.value(right);
+        self.at(span);
+        self.operation(operator, left, right)
+    }
+
+    fn operation(&mut self, operator: BinaryOp, left: Slot, right: Slot) -> Slot {
+        self.take(left);
+        self.take(right);
+        self.fill(|to| Op::Binary { operator, to, left, right })
+    }
+
+    fn short_circuit(
+        &mut self,
+        operator: BinaryOp,
+        left: &'a hir::Expr,
+        right: &'a hir::Expr,
+    ) -> Slot {
+        let result = self.slot();
+        let (is_false, end) = (self.label(), self.label());
+        let left = self.value(left);
+        self.take(left);
+        self.op(Op::Branch { condition: left, otherwise: is_false });
+        let decided = if operator == BinaryOp::And { None } else { Some(TRUE) };
+        self.short_side(result, decided, right);
+        self.op(Op::Jump(end));
+        self.op(Op::Label(is_false));
+        let decided = if operator == BinaryOp::And { Some(FALSE) } else { None };
+        self.short_side(result, decided, right);
+        self.op(Op::Label(end));
+        self.live.push(result);
+        result
+    }
+
+    /// The result that the left side decides, or the value of the right side.
+    fn short_side(&mut self, result: Slot, decided: Option<u64>, right: &'a hir::Expr) {
+        let value = match decided {
+            Some(word) => self.word(word),
+            None => self.value(right),
+        };
+        self.move_to(result, value);
+    }
+
+    // Calls
+
+    fn function_call(
+        &mut self,
+        callee: &hir::Callee,
+        receiver: Option<&'a hir::Expr>,
+        args: &'a [hir::Arg],
+        span: Span,
+    ) -> Slot {
+        if callee.item == self.shared.context.assert {
+            return self.assert(&args[0].value, span);
+        }
+        let signature = self.shared.context.signature(callee);
+        // Values first, in the written order. The addresses follow when no other code can run.
+        let changes_receiver = signature.receiver == Some(true);
+        let mut slots: Vec<Option<Slot>> = vec![None; signature.params.len()];
+        let mut places = Vec::new();
+        let mut receiver_slot = None;
+        let mut receiver_place = None;
+        if let Some(receiver) = receiver {
+            if changes_receiver {
+                receiver_place = Some(self.place(receiver));
+            } else {
+                receiver_slot = Some(self.value(receiver));
+            }
+        }
+        for arg in args {
+            if arg.mutable {
+                places.push((arg.param, self.place(&arg.value)));
+            } else {
+                slots[arg.param as usize] = Some(self.value(&arg.value));
+            }
+        }
+        for (index, slot) in slots.iter_mut().enumerate() {
+            let is_place = places.iter().any(|(param, _)| *param == index as u32);
+            if slot.is_none() && !is_place {
+                let owner = self.default_owner(callee);
+                let id = FunctionId::Default(owner, index as u32);
+                *slot = Some(self.call(Callee::Function(id), Vec::new()));
+            }
+        }
+        self.at(span);
+        if let Some(place) = receiver_place {
+            receiver_slot = Some(self.address(place, false));
+        }
+        for (param, place) in places {
+            slots[param as usize] = Some(self.address(place, false));
+        }
+        let args = receiver_slot.into_iter().chain(slots.into_iter().flatten()).collect();
+        let code = self.shared.context.callee(callee);
+        self.call(code, args)
+    }
+
+    /// The body that has the default values. For a trait method, the trait declares them.
+    fn default_owner(&self, callee: &hir::Callee) -> BodyId {
+        BodyId { item: callee.item, method: callee.method }
+    }
+
+    /// Shows both sides when a comparison is false.
+    fn assert(&mut self, condition: &'a hir::Expr, span: Span) -> Slot {
+        let mut sides = Vec::new();
+        let holds = match &condition.kind {
+            ExprKind::Binary { operator, left, right }
+                if !matches!(operator, BinaryOp::And | BinaryOp::Or) =>
+            {
+                let left = self.value(left);
+                let right = self.value(right);
+                sides = vec![left, right];
+                self.at(span);
+                let left = self.fill(|to| Op::Copy { to, from: left });
+                let right = self.fill(|to| Op::Copy { to, from: right });
+                self.operation(*operator, left, right)
+            }
+            _ => self.value(condition),
+        };
+        let (failed, end) = (self.label(), self.label());
+        self.take(holds);
+        self.op(Op::Branch { condition: holds, otherwise: failed });
+        sides.iter().rev().for_each(|slot| self.op(Op::Drop { slot: *slot }));
+        self.op(Op::Jump(end));
+        self.op(Op::Label(failed));
+        self.at(span);
+        let text = span.text(self.shared.source);
+        let text = self.constant(Constant::Str(text.into()));
+        let args = std::iter::once(text).chain(sides).collect();
+        self.call(Callee::Helper(Helper::AssertFailed), args);
+        self.op(Op::Unreachable);
+        self.forget_last();
+        self.op(Op::Label(end));
+        self.unit()
+    }
+
+    /// A function as a value is a closure that calls it.
+    fn function_value(&mut self, callee: &hir::Callee, ty: &Type) -> Slot {
+        let Type::Function { params, .. } = ty else { unreachable!("it is a function") };
+        let count = params.len() as u32;
+        let code = self.shared.context.callee(callee);
+        let id = self.next_closure();
+        let args: Vec<_> = (0..count).map(Slot).collect();
+        let (closure, result) = (Slot(count), Slot(count + 1));
+        let code = vec![
+            Op::Drop { slot: closure },
+            Op::Call { to: result, callee: code, args },
+            Op::Return { value: result },
+        ];
+        self.shared.done.push(Function {
+            id,
+            params: count + 1,
+            address_params: Vec::new(),
+            slots: count + 2,
+            labels: 0,
+            code,
+            positions: Vec::new(),
+            names: Vec::new(),
+        });
+        self.fill(|to| Op::Closure { to, function: id, captures: Vec::new() })
+    }
+
+    fn next_closure(&mut self) -> FunctionId {
+        self.shared.closures += 1;
+        FunctionId::Closure(self.shared.id, self.shared.closures - 1)
+    }
+
+    fn closure(&mut self, params: &'a [LocalId], body: &'a hir::Expr) -> Slot {
+        let id = self.next_closure();
+        let mut inner = Builder::new(self.shared, Some(Vec::new()));
+        for param in params {
+            let slot = inner.variable(*param);
+            inner.live.push(slot);
+        }
+        inner.closure = inner.slot();
+        let closure = inner.closure;
+        inner.live.push(closure);
+        inner.finish(id, params.len() as u32 + 1, Vec::new(), body, false);
+        let captured = inner.captures.take().expect("a closure has captures");
+        let captures: Vec<_> = captured.into_iter().map(|local| self.read(local)).collect();
+        captures.iter().for_each(|slot| self.take(*slot));
+        self.fill(|to| Op::Closure { to, function: id, captures })
+    }
+
+    // Places
+
+    /// Evaluates the indexes of a place, but does not touch the place yet.
+    fn place(&mut self, expr: &'a hir::Expr) -> Place {
+        match &expr.kind {
+            ExprKind::Local(local) => Place { local: *local, steps: Vec::new() },
+            ExprKind::Field { value, index } => {
+                let mut place = self.place(value);
+                place.steps.push(Step::Field(*index));
+                place
+            }
+            ExprKind::Index { value, index } => {
+                let mut place = self.place(value);
+                place.steps.push(Step::Index(self.value(index)));
+                place
+            }
+            _ => unreachable!("the checker allows only variables and their parts"),
+        }
+    }
+
+    /// The address of a place. With `create`, the last step can add a map key.
+    fn address(&mut self, place: Place, create: bool) -> Slot {
+        let slot =
+            *self.variables.get(&place.local).expect("a closure changes only its own variables");
+        let mut address =
+            if self.by_address.contains(&place.local) { slot } else { self.address_of(slot) };
+        let last = place.steps.len();
+        for (position, step) in place.steps.into_iter().enumerate() {
+            let to = self.slot();
+            match step {
+                Step::Field(index) => self.op(Op::FieldAddress { to, record: address, index }),
+                Step::Index(index) => {
+                    self.take(index);
+                    let create = create && position + 1 == last;
+                    self.op(Op::ItemAddress { to, collection: address, index, create });
+                }
+            }
+            address = to;
+        }
+        address
+    }
+
+    // Statements
+
+    fn block(&mut self, statements: &'a [Statement], value: Option<&'a hir::Expr>) -> Slot {
+        let depth = self.live.len();
+        statements.iter().for_each(|statement| self.statement(statement));
+        let value = match value {
+            Some(value) => self.value(value),
+            None => self.unit(),
+        };
+        self.keep(value, depth)
+    }
+
+    /// Drops everything above `depth` except this value.
+    fn keep(&mut self, value: Slot, depth: usize) -> Slot {
+        self.take(value);
+        self.drop_to(depth);
+        self.live.push(value);
+        value
+    }
+
+    fn statement(&mut self, statement: &'a Statement) {
+        match statement {
+            Statement::Let { pattern, value, otherwise } => {
+                // A plain variable gets the value without a copy.
+                if let hir::PatternKind::Binding(local) = pattern.kind {
+                    let value = self.value(value);
+                    let slot = self.variable(local);
+                    self.move_to(slot, value);
+                    self.live.push(slot);
+                    return;
+                }
+                let value = self.value(value);
+                if let Some(otherwise) = otherwise {
+                    let (failed, end) = (self.label(), self.label());
+                    self.test(pattern, value, failed);
+                    self.op(Op::Jump(end));
+                    self.op(Op::Label(failed));
+                    let depth = self.live.len();
+                    self.value(otherwise);
+                    // The block never ends, so its result needs no drop.
+                    self.live.truncate(depth);
+                    self.op(Op::Unreachable);
+                    self.op(Op::Label(end));
+                }
+                self.bind(pattern, value);
+                self.drop(value);
+            }
+            Statement::Assign { place, operator, value } => {
+                let span = place.span;
+                let place = self.place(place);
+                let value = self.value(value);
+                self.at(span);
+                let address = self.address(place, operator.is_none());
+                let value = match operator {
+                    None => value,
+                    Some(operator) => {
+                        let old = self.fill(|to| Op::Load { to, address });
+                        self.operation(*operator, old, value)
+                    }
+                };
+                self.take(value);
+                self.op(Op::Store { address, value });
+            }
+            Statement::Expr(value) => {
+                let value = self.value(value);
+                self.drop(value);
+            }
+        }
+    }
+
+    // Control flow
+
+    /// Continues when the condition holds, with its variables declared. The slots above the old
+    /// depth belong to the caller. Otherwise jumps to `failed` without new live slots.
+    fn condition(&mut self, condition: &'a Condition, failed: Label) {
+        match condition {
+            Condition::Value(value) => {
+                let holds = self.value(value);
+                self.take(holds);
+                self.op(Op::Branch { condition: holds, otherwise: failed });
+            }
+            Condition::Let { pattern, value } => {
+                let value = self.value(value);
+                let (no_match, matches) = (self.label(), self.label());
+                self.test(pattern, value, no_match);
+                self.op(Op::Jump(matches));
+                self.op(Op::Label(no_match));
+                self.op(Op::Drop { slot: value });
+                self.op(Op::Jump(failed));
+                self.op(Op::Label(matches));
+                self.bind(pattern, value);
+                self.drop(value);
+            }
+        }
+    }
+
+    /// Lowers a branch into `result`, with only the outer slots live after it.
+    fn branch(&mut self, result: Slot, value: &'a hir::Expr, depth: usize) {
+        let value = self.value(value);
+        let value = self.keep(value, depth);
+        self.move_to(result, value);
+    }
+
+    fn if_expr(
+        &mut self,
+        condition: &'a Condition,
+        then: &'a hir::Expr,
+        otherwise: Option<&'a hir::Expr>,
+    ) -> Slot {
+        let result = self.slot();
+        let (failed, end) = (self.label(), self.label());
+        let depth = self.live.len();
+        self.condition(condition, failed);
+        self.branch(result, then, depth);
+        self.op(Op::Jump(end));
+        self.op(Op::Label(failed));
+        match otherwise {
+            Some(otherwise) => self.branch(result, otherwise, depth),
+            None => {
+                let unit = self.unit();
+                self.move_to(result, unit);
+            }
+        }
+        self.op(Op::Label(end));
+        self.live.push(result);
+        result
+    }
+
+    fn match_expr(&mut self, value: &'a hir::Expr, arms: &'a [hir::Arm]) -> Slot {
+        let value = self.value(value);
+        let result = self.slot();
+        let end = self.label();
+        let depth = self.live.len();
+        for arm in arms {
+            let next = self.label();
+            self.test(&arm.pattern, value, next);
+            self.bind(&arm.pattern, value);
+            if let Some(guard) = &arm.guard {
+                let holds = self.value(guard);
+                self.take(holds);
+                let (failed, passed) = (self.label(), self.label());
+                self.op(Op::Branch { condition: holds, otherwise: failed });
+                self.op(Op::Jump(passed));
+                self.op(Op::Label(failed));
+                self.drop_for_exit(depth);
+                self.op(Op::Jump(next));
+                self.op(Op::Label(passed));
+            }
+            self.branch(result, &arm.body, depth);
+            self.op(Op::Jump(end));
+            self.op(Op::Label(next));
+        }
+        // The arms cover every value.
+        self.op(Op::Unreachable);
+        self.op(Op::Label(end));
+        self.drop(value);
+        self.live.push(result);
+        result
+    }
+
+    fn loop_body(&mut self, body: &'a hir::Expr, next: Label, end: Label, result: Option<Slot>) {
+        let depth = self.live.len();
+        self.loops.push(Loop { next, end, result, depth });
+        let value = self.value(body);
+        self.drop(value);
+        self.loops.pop();
+    }
+
+    fn loop_expr(&mut self, body: &'a hir::Expr) -> Slot {
+        let result = self.slot();
+        let (next, end) = (self.label(), self.label());
+        self.op(Op::Label(next));
+        self.loop_body(body, next, end, Some(result));
+        self.op(Op::Jump(next));
+        self.op(Op::Label(end));
+        self.live.push(result);
+        result
+    }
+
+    fn while_loop(&mut self, condition: &'a Condition, body: &'a hir::Expr) -> Slot {
+        let (next, end) = (self.label(), self.label());
+        let depth = self.live.len();
+        self.op(Op::Label(next));
+        self.condition(condition, end);
+        // `break` and `continue` also drop the variables of the condition.
+        self.loops.push(Loop { next, end, result: None, depth });
+        let value = self.value(body);
+        self.drop(value);
+        self.loops.pop();
+        self.drop_to(depth);
+        self.op(Op::Jump(next));
+        self.op(Op::Label(end));
+        self.unit()
+    }
+
+    fn for_loop(
+        &mut self,
+        pattern: &'a hir::Pattern,
+        values: &'a hir::Expr,
+        is_custom: bool,
+        body: &'a hir::Expr,
+    ) -> Slot {
+        let values_type = &values.ty;
+        let values = self.value(values);
+        let iterator = if is_custom {
+            values
+        } else {
+            self.call(Callee::Helper(Helper::Iterate), vec![values])
+        };
+        let advance =
+            if is_custom { self.next_method(values_type) } else { Callee::Helper(Helper::Next) };
+        let (next, end, finished) = (self.label(), self.label(), self.label());
+        let depth = self.live.len();
+        self.op(Op::Label(next));
+        let address = self.address_of(iterator);
+        let item = self.call(advance, vec![address]);
+        self.op(Op::IsVariant { value: item, variant: SOME, otherwise: finished });
+        let value = self.fill(|to| Op::Field { to, record: item, index: 0 });
+        self.drop(item);
+        self.bind(pattern, value);
+        self.drop(value);
+        self.loops.push(Loop { next, end, result: None, depth });
+        let result = self.value(body);
+        self.drop(result);
+        self.loops.pop();
+        self.drop_to(depth);
+        self.op(Op::Jump(next));
+        self.op(Op::Label(finished));
+        self.op(Op::Drop { slot: item });
+        self.op(Op::Label(end));
+        self.drop(iterator);
+        self.unit()
+    }
+
+    /// The `next` method of a type that implements `Iterate`.
+    fn next_method(&self, ty: &Type) -> Callee {
+        let context = self.shared.context;
+        let prelude = context.program.find(PRELUDE).expect("the prelude is part of every program");
+        let items = &context.program.module(prelude).tree.items;
+        let is_iterate = |item: &ast::Item| matches!(&item.kind, ast::ItemKind::Trait(item) if &*item.name.text == "Iterate");
+        let index = items.iter().position(is_iterate).expect("the prelude declares `Iterate`");
+        let item = ItemId { module: prelude, index: index as u32 };
+        context.callee(&hir::Callee {
+            item,
+            method: Some(0),
+            type_args: Vec::new(),
+            implementer: Some(ty.clone()),
+        })
+    }
+}
+
+struct Place {
+    local: LocalId,
+    steps: Vec<Step>,
+}
+
+enum Step {
+    Field(u32),
+    Index(Slot),
+}
+
+// The words of `osso_runtime::value::Value`; a test keeps them equal.
+const UNIT: u64 = 0b10;
+const FALSE: u64 = (1 << 32) | 0b10;
+const TRUE: u64 = (1 << 32) | (1 << 2) | 0b10;
+/// The position of `Some` in `Option`.
+const SOME: u32 = 1;

@@ -27,7 +27,13 @@ impl Parser<'_> {
             Token::Minus | Token::Int | Token::Num | Token::Float => self.number_pattern()?,
             Token::Str => self.string_pattern(),
             Token::RawStr => self.literal_pattern(Literal::RawStr),
-            Token::Bytes => self.literal_pattern(Literal::Bytes),
+            Token::Bytes => {
+                let span = self.span();
+                if let Some(contents) = self.string_contents(span, 2) {
+                    self.check_escapes(contents, true);
+                }
+                self.literal_pattern(Literal::Bytes)
+            }
             Token::True => self.literal_pattern(Literal::Bool(true)),
             Token::False => self.literal_pattern(Literal::Bool(false)),
             Token::OpenParen => {
@@ -53,6 +59,9 @@ impl Parser<'_> {
                 Diagnostic::new("E0120", span, "a string pattern cannot have an interpolation")
                     .help("bind the value and compare it in a guard: `text if text == \"...\" =>`"),
             );
+        }
+        if let Some(contents) = self.string_contents(span, 1) {
+            self.check_escapes(contents, false);
         }
         PatternKind::String
     }

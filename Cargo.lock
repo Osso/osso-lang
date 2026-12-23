@@ -74,6 +74,7 @@ dependencies = [
 name = "osso"
 version = "0.1.0"
 dependencies = [
+ "osso-runtime",
  "serde_json",
  "toml",
 ]

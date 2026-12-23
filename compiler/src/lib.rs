@@ -7,6 +7,8 @@ pub mod format;
 pub mod hir;
 pub mod ir;
 pub mod lexer;
+pub mod literal;
+pub mod lower;
 pub mod parser;
 pub mod program;
 pub mod project;

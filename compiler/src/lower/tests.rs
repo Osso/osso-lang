@@ -1,0 +1,142 @@
+use super::{Context, FALSE, TRUE, UNIT, lower};
+use crate::analysis::analyze;
+use crate::ir::{Function, verify};
+use crate::program::{Program, Source};
+use crate::standard;
+use osso_runtime::value::Value;
+
+/// Lowers a whole program and checks the ownership in every function.
+fn lowered(source: &str) -> Vec<Function> {
+    let mut sources: Vec<_> = standard::sources().collect();
+    sources.push(Source { name: "app".into(), file: "app.osl".into(), text: source.into() });
+    let program = Program::parse(sources);
+    let analysis = analyze(&program).unwrap_or_else(|errors| {
+        let render = |(module, error): &(_, crate::diagnostic::Diagnostic)| {
+            let source = &program.module(*module).source;
+            error.render(&source.file, &source.text)
+        };
+        panic!("{}", errors.iter().map(render).collect::<String>())
+    });
+    let context = Context::new(&program, &analysis);
+    let functions: Vec<_> =
+        analysis.bodies.iter().flat_map(|(id, body)| lower(&context, *id, body)).collect();
+    for function in &functions {
+        if let Err(message) = verify(function) {
+            let code: Vec<_> =
+                function.code.iter().enumerate().map(|(i, op)| format!("{i:4} {op:?}")).collect();
+            panic!("{message}\n{}", code.join("\n"));
+        }
+    }
+    functions
+}
+
+#[test]
+fn the_words_are_those_of_the_runtime() {
+    // SAFETY: `Value` is a transparent `u64`, and these values have no object.
+    let word = |value: Value| unsafe { std::mem::transmute::<Value, u64>(value) };
+    assert_eq!(word(Value::UNIT), UNIT);
+    assert_eq!(word(Value::TRUE), TRUE);
+    assert_eq!(word(Value::FALSE), FALSE);
+}
+
+#[test]
+fn the_examples_own_their_values() {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    let mut count = 0;
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        // `json` needs std::json, which milestone 4 adds.
+        let is_ready = path.file_stem().is_some_and(|stem| stem != "json");
+        if is_ready && path.extension().is_some_and(|extension| extension == "osl") {
+            assert!(!lowered(&std::fs::read_to_string(&path).unwrap()).is_empty());
+            count += 1;
+        }
+    }
+    assert!(count >= 9, "found only {count} examples");
+}
+
+#[test]
+fn early_exits_drop_what_is_live() {
+    lowered(
+        "struct E {}
+        fn risky(a: str) -> str ! E { if a == \"\" { return Err(E {}); } a }
+        fn join(a: str, b: str) -> str { a + b }
+        fn all(xs: List<str>) -> str ! E {
+            let mut out = \"\";
+            for x in xs {
+                if x == \"skip\" { continue; }
+                if x == \"stop\" { break; }
+                out += join(risky(x)?, join(\"-\", risky(x)?));
+            }
+            Ok(out)
+        }",
+    );
+}
+
+#[test]
+fn loops_and_patterns_own_their_values() {
+    lowered(
+        "enum E { A(str), B(str), C { x: int, y: List<int> } }
+        fn text(e: E) -> str {
+            match e {
+                E::A(s) | E::B(s) if s != \"\" => s,
+                E::C { x: 1..=9, y } => \"{y}\",
+                E::C { x, .. } if x > 100 => return \"big\",
+                _ => \"other\",
+            }
+        }
+        fn first(xs: List<Option<int>>) -> int {
+            let mut rest = xs;
+            let found = loop {
+                let Some(last) = rest.pop() else { break -1; };
+                if let Some(n) = last { break n; }
+            };
+            while let Some(Some(n)) = rest.pop() {
+                if n == 3 { continue; }
+                if n == 4 { break; }
+            }
+            found
+        }
+        fn pairs(m: Map<str, (int, int)>) -> int {
+            let mut sum = 0;
+            for (_, (a, b)) in m { sum += a * b; }
+            sum
+        }",
+    );
+}
+
+#[test]
+fn closures_and_changes_own_their_values() {
+    lowered(
+        "struct P { xs: List<int>, m: Map<str, List<int>> }
+        fn change(mut p: P, k: str) { p.xs[0] = 5; p.m[k].push(p.xs.len()); p.m[k + \"2\"] = p.xs; p.xs[0] += 1; }
+        fn use_it() -> int {
+            let base = [1, 2];
+            let k = \"a\";
+            let add = (x: int) => { let inner = (y: int) => y + x + base.len(); inner(1) };
+            let mut p = P { xs: base, m: [k: [1]] };
+            change(mut p, k);
+            let q = P { ...p, xs: base.map(add) };
+            assert(q.xs != p.xs);
+            [1].map(double).fold(0, (a, b) => a + b)
+        }
+        pure fn limited(a: int, b: int = 2) -> int
+            requires a > 0 && b > 0
+            ensures result >= a || result == b
+        { if a > b { return a; } b }
+        fn double(n: int) -> int { n * 2 }
+        fn call() -> int { limited(b: 3, a: 1) + limited(1) }",
+    );
+}
+
+#[test]
+fn a_custom_iterator_is_called_by_address() {
+    lowered(
+        "struct Down: Iterate<int> { from: int, fn next(mut self) -> Option<int> {
+            if self.from == 0 { return None; }
+            self.from -= 1;
+            Some(self.from)
+        } }
+        fn sum() -> int { let mut sum = 0; for n in (Down { from: 3 }) { sum += n; } sum }",
+    );
+}

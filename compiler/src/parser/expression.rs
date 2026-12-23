@@ -2,6 +2,7 @@ use super::{Failed, Parse, Parser};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
+use crate::literal::decode;
 use crate::span::Span;
 
 fn binary_operator(token: Token) -> Option<(BinaryOp, u8)> {
@@ -354,7 +355,13 @@ impl Parser<'_> {
             Token::Num => self.literal(Literal::Num),
             Token::Float => self.literal(Literal::Float),
             Token::RawStr => self.literal(Literal::RawStr),
-            Token::Bytes => self.literal(Literal::Bytes),
+            Token::Bytes => {
+                let span = self.span();
+                if let Some(contents) = self.string_contents(span, 2) {
+                    self.check_escapes(contents, true);
+                }
+                self.literal(Literal::Bytes)
+            }
             Token::True => self.literal(Literal::Bool(true)),
             Token::False => self.literal(Literal::Bool(false)),
             Token::Str => {
@@ -415,9 +422,10 @@ impl Parser<'_> {
     /// Splits a string literal at its interpolations. The lexer already checked the nesting.
     fn string_parts(&mut self, literal: Span) -> Parse<Vec<StringPart>> {
         let bytes = self.source.as_bytes();
-        let end = (literal.end as usize).saturating_sub(1);
+        let Some(contents) = self.string_contents(literal, 1) else { return Ok(Vec::new()) };
+        let end = contents.end as usize;
         let mut parts = Vec::new();
-        let mut text_start = literal.start as usize + 1;
+        let mut text_start = contents.start as usize;
         let mut at = text_start;
         while at < end {
             match bytes[at] {
@@ -444,9 +452,34 @@ impl Parser<'_> {
                 _ => at += 1,
             }
         }
-        parts.push(StringPart::Text(Span::new(text_start, end.max(text_start))));
+        parts.push(StringPart::Text(Span::new(text_start, end)));
+        for part in &parts {
+            if let StringPart::Text(span) = part {
+                self.check_escapes(*span, false);
+            }
+        }
         parts.retain(|part| !matches!(part, StringPart::Text(span) if span.start == span.end));
         Ok(parts)
+    }
+
+    /// The text between the quotes, or `None` for a string without an end, which is already reported.
+    /// `open` is the length of the opening.
+    pub(super) fn string_contents(&self, literal: Span, open: u32) -> Option<Span> {
+        let text = literal.text(self.source);
+        let is_closed = text.len() > open as usize && text.ends_with('"');
+        is_closed.then(|| Span { start: literal.start + open, end: literal.end - 1 })
+    }
+
+    /// Reports escapes that do not exist, and text that is not UTF-8. Bytes can hold any value.
+    pub(super) fn check_escapes(&mut self, text: Span, is_bytes: bool) {
+        let problem = match decode(text.text(self.source), !is_bytes) {
+            Err(problem) => problem,
+            Ok(bytes) if !is_bytes && std::str::from_utf8(&bytes).is_err() => {
+                "the `\\x` escapes do not give valid text; write `\\u{...}`".to_string()
+            }
+            Ok(_) => return,
+        };
+        self.report(Diagnostic::new("E0004", text, problem));
     }
 
     /// The offset of the `}` that closes the interpolation opened at `open`.

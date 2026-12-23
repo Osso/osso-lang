@@ -29,9 +29,11 @@ pub enum FunctionId {
 #[derive(Debug)]
 pub struct Function {
     pub id: FunctionId,
-    /// Parameters are in the first slots. A closure has its captured values after them.
+    /// Parameters are in the first slots. A closure gets itself as its last parameter, and its
+    /// captured values are the fields of that parameter.
     pub params: u32,
-    pub captures: u32,
+    /// The `mut` parameters, which hold the address of the caller's variable.
+    pub address_params: Vec<Slot>,
     pub slots: u32,
     pub labels: u32,
     pub code: Vec<Op>,
@@ -74,7 +76,7 @@ pub enum Helper {
     Iterate,
     /// Takes the address of an iterator; gives an `Option`.
     Next,
-    /// The value for a contract failure: panics with the text.
+    /// Panics: a contract does not hold. The argument is its text.
     ContractFailed,
     /// Panics: the value of an `assert` is false. The arguments are the compared values, if any.
     AssertFailed,
@@ -139,7 +141,7 @@ pub enum Op {
         to: Slot,
         error: Slot,
     },
-    /// A copy of a field. The record stays in its slot.
+    /// A copy of a field, or of a captured value of a closure. The record stays in its slot.
     Field {
         to: Slot,
         record: Slot,
@@ -316,7 +318,10 @@ pub fn verify(function: &Function) -> Result<(), String> {
         Err(format!("{:?}, operation {at} {op:?}: {message}", function.id))
     };
     let mut start = vec![State::Empty; function.slots as usize];
-    start[..(function.params + function.captures) as usize].fill(State::Full);
+    start[..function.params as usize].fill(State::Full);
+    for slot in &function.address_params {
+        start[slot.0 as usize] = State::Address;
+    }
     let mut at_label: Vec<Option<Vec<State>>> = vec![None; function.labels as usize];
     let mut positions = vec![usize::MAX; function.labels as usize];
     for (index, op) in function.code.iter().enumerate() {
@@ -331,17 +336,34 @@ pub fn verify(function: &Function) -> Result<(), String> {
                 return fail(at, "the code runs past its end".into());
             };
             if let Op::Label(label) = op {
-                match &at_label[label.0 as usize] {
-                    Some(known) if *known == slots => break,
-                    Some(known) => {
-                        let slot = (0..slots.len()).find(|i| known[*i] != slots[*i]).unwrap_or(0);
-                        let states = (known[slot], slots[slot]);
-                        return fail(at, format!("%{slot} is {states:?} on two paths"));
-                    }
-                    None => at_label[label.0 as usize] = Some(slots.clone()),
+                let known = at_label[label.0 as usize].get_or_insert_with(Vec::new);
+                if *known == slots {
+                    break;
                 }
+                let is_first = known.is_empty();
+                for (index, slot) in slots.iter_mut().enumerate() {
+                    match known.get(index) {
+                        Some(State::Full) if *slot != State::Full => {}
+                        Some(state) if *state != State::Full && *slot == State::Full => {}
+                        // An address that only one path has cannot be used after the label.
+                        Some(state) if state != slot => {
+                            *slot = State::Empty;
+                            continue;
+                        }
+                        _ => continue,
+                    }
+                    return fail(at, format!("%{index} has a value on only one of two paths"));
+                }
+                if !is_first && *known == slots {
+                    break;
+                }
+                known.clone_from(&slots);
             }
             for slot in op.takes() {
+                // A call can also get addresses, which it does not take.
+                if slots[slot.0 as usize] == State::Address && matches!(op, Op::Call { .. }) {
+                    continue;
+                }
                 if slots[slot.0 as usize] != State::Full {
                     return fail(at, format!("{slot:?} has no value"));
                 }

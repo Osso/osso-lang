@@ -424,8 +424,20 @@ impl Collector<'_> {
                     self.report(Diagnostic::new("E0308", value.span, message).help(help));
                     return Type::Unknown;
                 }
+                self.check_error_types(&errors, ty.span);
                 Type::fallible(value_type, errors)
             }
+        }
+    }
+
+    /// `match` finds the member of a union from the type of the value, so it needs declared types.
+    fn check_error_types(&mut self, errors: &[Type], span: Span) {
+        let is_declared = |ty: &Type| matches!(ty, Type::Named(_) | Type::Union(_) | Type::Unknown);
+        let is_alone = matches!(errors, [Type::Param(_)]);
+        if !is_alone && !errors.iter().all(is_declared) {
+            let message = "every error of a union must be a struct or an enum";
+            let help = "wrap the value: `struct MyError { message: str }`";
+            self.report(Diagnostic::new("E0310", span, message).help(help));
         }
     }
 
@@ -836,6 +848,17 @@ mod tests {
         assert!(
             cycle.iter().all(|error| error.starts_with("E0305")) && !cycle.is_empty(),
             "{cycle:?}"
+        );
+    }
+
+    #[test]
+    fn errors_are_declared_types() {
+        let message = "E0310 every error of a union must be a struct or an enum";
+        assert_eq!(errors("struct A {} fn f() -> int ! A | (int, int) { 1 }"), [message]);
+        assert_eq!(errors("trait T {} fn f() -> int ! T { 1 }"), [message]);
+        assert_eq!(
+            errors("struct A {} fn f<E>(e: E) -> int ! E { 1 } fn g() -> int ! A { 1 }"),
+            [""; 0]
         );
     }
 

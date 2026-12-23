@@ -1,0 +1,124 @@
+//! The values of literals in the source.
+
+use crate::ast::Literal;
+use crate::ir::Constant;
+
+/// Decodes the text between the quotes. An interpolating string also has `{{` and `}}`.
+/// The lexer accepted the text, but not every escape; an unknown one is an error.
+pub fn decode(text: &str, interpolates: bool) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(character) = rest.chars().next() {
+        rest = &rest[character.len_utf8()..];
+        match character {
+            '\\' => rest = escape(rest, &mut out)?,
+            '{' | '}' if interpolates && rest.starts_with(character) => {
+                rest = &rest[1..];
+                out.push(character as u8);
+            }
+            _ => out.extend(character.encode_utf8(&mut [0; 4]).as_bytes()),
+        }
+    }
+    Ok(out)
+}
+
+/// Decodes one escape after its `\\` and returns the text after it.
+fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
+    let kind = text.chars().next().unwrap_or(' ');
+    let rest = &text[kind.len_utf8().min(text.len())..];
+    let simple = match kind {
+        'n' => b'\n',
+        'r' => b'\r',
+        't' => b'\t',
+        '0' => 0,
+        '\\' => b'\\',
+        '"' => b'"',
+        'x' => {
+            let digits = rest.get(..2).ok_or("`\\x` needs two hex digits")?;
+            let byte = u8::from_str_radix(digits, 16).map_err(|_| "`\\x` needs two hex digits")?;
+            out.push(byte);
+            return Ok(&rest[2..]);
+        }
+        'u' => {
+            let inner = rest.strip_prefix('{').and_then(|rest| rest.split_once('}'));
+            let (digits, rest) = inner.ok_or("write a character as `\\u{1f600}`")?;
+            let code = u32::from_str_radix(digits, 16).ok().and_then(char::from_u32);
+            let character = code.ok_or_else(|| format!("`{digits}` is not a character"))?;
+            out.extend(character.encode_utf8(&mut [0; 4]).as_bytes());
+            return Ok(rest);
+        }
+        _ => return Err(format!("there is no escape `\\{kind}`")),
+    };
+    out.push(simple);
+    Ok(rest)
+}
+
+/// The value of a literal that is not a bool. `text` is its source.
+pub fn constant(literal: Literal, text: &str) -> Constant {
+    match literal {
+        Literal::Int | Literal::Num => Constant::Number(plain_number(text).into()),
+        Literal::Float => {
+            let text = text.replace('_', "");
+            let value: f64 = text.trim_end_matches('f').parse().expect("the lexer checked it");
+            Constant::Float(value.to_bits())
+        }
+        Literal::RawStr => {
+            let text = text.trim_start_matches('r');
+            let marks = usize::from(text.starts_with('#')) + 1;
+            Constant::Str(text[marks..text.len() - marks].into())
+        }
+        Literal::Bytes => {
+            let bytes = decode(&text[2..text.len() - 1], false).expect("the checker checked it");
+            Constant::Bytes(bytes.into())
+        }
+        Literal::Bool(_) => unreachable!("a bool is a word"),
+    }
+}
+
+/// Decimal digits without `_`. A hex or binary number becomes decimal.
+fn plain_number(text: &str) -> String {
+    let text = text.replace('_', "");
+    let radix = match text.get(..2) {
+        Some("0x") => 16,
+        Some("0b") => 2,
+        _ => return text,
+    };
+    // The digits have no size limit, so this works digit by digit on a decimal number.
+    let mut decimal = vec![0u8];
+    for digit in text[2..].chars() {
+        let mut carry = digit.to_digit(radix).expect("the lexer checked it");
+        for place in &mut decimal {
+            let value = u32::from(*place) * radix + carry;
+            *place = (value % 10) as u8;
+            carry = value / 10;
+        }
+        while carry > 0 {
+            decimal.push((carry % 10) as u8);
+            carry /= 10;
+        }
+    }
+    decimal.iter().rev().map(|place| (b'0' + place) as char).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_give_their_characters() {
+        assert_eq!(decode(r#"a\n\"\x41\u{e9}{{b}}"#, true).unwrap(), "a\n\"Aé{b}".as_bytes());
+        assert_eq!(decode("{{", false).unwrap(), b"{{");
+        for wrong in [r"\q", r"\x4", r"\u{110000}", r"\u41", "\\"] {
+            assert!(decode(wrong, true).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn numbers_become_decimal() {
+        assert_eq!(plain_number("1_000.5"), "1000.5");
+        assert_eq!(plain_number("0xff"), "255");
+        assert_eq!(plain_number("0b1010"), "10");
+        assert_eq!(plain_number("0xffffffffffffffffffff"), "1208925819614629174706175");
+        assert_eq!(constant(Literal::RawStr, r##"r#"a"b"#"##), Constant::Str("a\"b".into()));
+    }
+}
