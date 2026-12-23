@@ -1,6 +1,6 @@
 # Tooling
 
-The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for build artifacts. `prove` is in [proofs.md](proofs.md). Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md). The command is `osso` until the user chooses a name.
+The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for build artifacts. `prove` is in [proofs.md](proofs.md). Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md). USER: the command is `osso`.
 
 ## What it must do
 

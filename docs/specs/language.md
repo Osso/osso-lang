@@ -1,6 +1,6 @@
 # Language
 
-The contract for syntax and semantics. `osso-lang` is a working name; the user has not chosen a name. Source is in `compiler/`. The formal grammar is in [grammar.md](grammar.md), the compiler contract in [compiler.md](compiler.md), the commands in [tooling.md](tooling.md), proofs in [proofs.md](proofs.md). The original request is [design-brief.md](../design-brief.md).
+The contract for syntax and semantics. USER: the language is Osso, and its files end with `.osl`. Source is in `compiler/`. The formal grammar is in [grammar.md](grammar.md), the compiler contract in [compiler.md](compiler.md), the commands in [tooling.md](tooling.md), proofs in [proofs.md](proofs.md). The original request is [design-brief.md](../design-brief.md).
 
 **Marks.** Each section or bullet carries one:
 

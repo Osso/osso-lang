@@ -1,4 +1,4 @@
-# osso-lang (working name)
+# Osso
 
 A statically typed language with Rust-like syntax, exact numbers, checked errors and no visible ownership. A one-line edit in a project of 50,000 lines builds in about 0.2 seconds. Only Linux on amd64 is supported.
 
