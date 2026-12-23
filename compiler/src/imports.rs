@@ -2,12 +2,17 @@
 //! possible meaning, sorts them, and removes `mut` from variables that never change.
 
 use crate::analysis::{Analysis, analyze_without_libraries};
-use crate::ast::{Module, Use};
+use crate::ast::{Module, Name, Use};
+use crate::diagnostic::Diagnostic;
 use crate::parser::{Parsed, parse};
 use crate::program::{ModuleId, Program, Source, TEST_SUFFIX};
 use crate::resolve::declared_name;
+use crate::span::Span;
 use crate::standard;
 use std::collections::{BTreeSet, HashSet};
+
+/// The code of `full_path_error`.
+const FULL_PATH: &str = "E0205";
 
 /// Changes the sources of one program. Sources with syntax errors stay as they are, and `mut` stays
 /// in a program with any error, because the code that changes the variable can be the wrong part.
@@ -165,7 +170,18 @@ fn add_missing(sources: &mut [Source]) -> bool {
     for (module, error) in errors {
         let name = &program.module(module).source.name;
         let Some(source) = sources.iter_mut().find(|source| source.name == *name) else { continue };
-        if !matches!(error.code, "E0300" | "E0400") || changed.contains(name) {
+        if changed.contains(name) {
+            continue;
+        }
+        if error.code == FULL_PATH {
+            let short = with_short_path(&source.text, &program.module(module).tree, error.span);
+            if let Some(short) = short {
+                source.text = short;
+                changed.insert(name.clone());
+            }
+            continue;
+        }
+        if !matches!(error.code, "E0300" | "E0400") {
             continue;
         }
         let word = error.span.text(&source.text);
@@ -197,6 +213,46 @@ fn add_missing(sources: &mut [Source]) -> bool {
         }
     }
     !changed.is_empty()
+}
+
+/// The error for the full name of a module outside `use`, such as `std::time::now()`.
+pub(crate) fn full_path_error(
+    program: &Program,
+    from: ModuleId,
+    path: &[Name],
+) -> Option<Diagnostic> {
+    let texts: Vec<&str> = path.iter().map(|name| &*name.text).collect();
+    let count =
+        (2..=path.len()).rev().find(|count| program.find(&texts[..*count].join("::")).is_some())?;
+    let (module, last) = (texts[..count].join("::"), texts[count - 1]);
+    let import = Import::Module(module.clone());
+    let write = format!("write `{last}` here");
+    let help = if import.is_in(&program.module(from).tree.uses) {
+        write
+    } else {
+        format!("add `{}` and {write}", import.line())
+    };
+    let span = path[0].span.to(path[count - 1].span);
+    let message = format!("the full name `{module}` is only for `use`");
+    Some(Diagnostic::new(FULL_PATH, span, message).help(help))
+}
+
+/// Writes the last name of a module in place of its full name, and imports it. Gives `None` if that
+/// name already means something else.
+fn with_short_path(text: &str, tree: &Module, span: Span) -> Option<String> {
+    let module = span.text(text);
+    let (_, last) = module.rsplit_once("::")?;
+    let import = Import::Module(module.to_string());
+    let mut short = text.to_string();
+    short.replace_range(span.start as usize..span.end as usize, last);
+    if import.is_in(&tree.uses) {
+        return Some(short);
+    }
+    let is_taken = tree.uses.iter().any(|import| match &import.names {
+        None => import.path.segments.last().is_some_and(|name| &*name.text == last),
+        Some(names) => names.iter().any(|name| &*name.text == last),
+    });
+    (!is_taken).then(|| with_import(&short, tree, &import))
 }
 
 /// The help for a name that no name in scope is like.
@@ -412,6 +468,17 @@ fn main() { show(load()); }\n";
             "use app::store::{User};\nfn main() { let user: User = load(); print(user.name); }\n";
         let expected = "use app::store::{User, load};\nfn main() { let user: User = load(); print(user.name); }\n";
         assert_eq!(fixed(&[("app", main), ("app::store", store)]), expected);
+    }
+
+    #[test]
+    fn full_module_names_become_short() {
+        let main =
+            "fn f(at: std::time::DateTime) -> str { std::time::utc(1).date() + at.date() }\n";
+        let short = "fn f(at: time::DateTime) -> str { time::utc(1).date() + at.date() }\n";
+        assert_eq!(fixed(&[("app", main)]), format!("use std::time;\n\n{short}"));
+        // `time` is another module here.
+        let other = format!("use app::time;\n\nfn g() {{ time::g(); }}\n{main}");
+        assert_eq!(fixed(&[("app", &other), ("app::time", "pub fn g() {}\n")]), other);
     }
 
     #[test]

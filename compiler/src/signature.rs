@@ -3,7 +3,7 @@
 use crate::ast::{self, ItemKind, Method, Name, PathType, TypeKind};
 use crate::diagnostic::Diagnostic;
 use crate::habits;
-use crate::imports::{import_help, possible_imports};
+use crate::imports::{full_path_error, import_help, possible_imports};
 use crate::program::{ModuleId, Program};
 use crate::resolve::{ItemId, Meaning, Resolved, closest};
 use crate::span::Span;
@@ -569,7 +569,10 @@ impl Collector<'_> {
         let first = &segments[0];
         let found = look_up(self.program, self.resolved, self.module, &first.text);
         let Some(meaning) = found else {
-            self.unknown_type(first);
+            match full_path_error(self.program, self.module, segments) {
+                Some(error) => self.report(error),
+                None => self.unknown_type(first),
+            }
             return None;
         };
         match (meaning, &segments[1..]) {

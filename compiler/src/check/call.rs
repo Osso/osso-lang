@@ -7,7 +7,7 @@ use crate::ast::{self, Name};
 use crate::diagnostic::Diagnostic;
 use crate::habits;
 use crate::hir::{self, Arg, Callee, Conversion, ExprKind};
-use crate::imports::import_help;
+use crate::imports::{full_path_error, import_help};
 use crate::literal;
 use crate::program::ModuleId;
 use crate::resolve::{ItemId, Meaning, closest};
@@ -115,6 +115,10 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let Some(Meaning::Module(module)) = module else {
+            if let Some(error) = full_path_error(self.shared.program, self.module, before) {
+                self.report(error);
+                return None;
+            }
             let span = before[0].span.to(before[before.len() - 1].span);
             let name = self.text(span);
             let message = format!("there is no type or module `{name}` here");
