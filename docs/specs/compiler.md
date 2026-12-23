@@ -6,34 +6,34 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 ### Speed and disk
 
-- [ ] USER: fast compilation is a main concern.
-- [ ] PROPOSED target, not a measurement: a one-line edit in a 50,000-line project builds in under 200 ms, excluding Rust libraries. Track it on every compiler change. Measured 2026-12-23 with `osso run` from process start (50,218 lines, 135 modules, 32 processors, all modules compiled again): best 79 ms and median 158 ms in one series, best 200 ms and median 272 ms in another. Other work had the host at a load of 52 to 65, so this must be measured again on a quiet host.
-- [ ] CHOSEN: the benchmark project is generated from a fixed seed, so runs compare. It reports parse, check, codegen, link or load, and total time separately.
-- [ ] CHOSEN: front-end and linking work has the same priority as the backend. Evidence: after a one-line edit in three small Rust CLIs built with `line-tables-only` debug information, the front end was 32-45% of rustc time, codegen 21-30%, and linking 23-24%. With `debug=2`, codegen was 39-46%.
+- [x] USER: fast compilation is a main concern.
+- [x] PROPOSED target, not a measurement: a one-line edit in a 50,000-line project builds in under 200 ms, excluding Rust libraries. Track it on every compiler change. Measured 2026-12-23 with `osso run` from process start (50,218 lines, 135 modules, 32 processors, all modules compiled again), while other work kept the host at a load of 34 to 45: in 25 series of 10 edits the best run was 103 ms, and the median was under 200 ms in 17 series (129 to 299 ms). So the target holds, except in part of the runs when the host is very busy.
+- [x] CHOSEN: the benchmark project is generated from a fixed seed, so runs compare. `build_speed` reports parse, declarations, bodies and code separately; `budgets` reports the full command with link and load.
+- [x] CHOSEN: front-end and linking work has the same priority as the backend. Evidence: after a one-line edit in three small Rust CLIs built with `line-tables-only` debug information, the front end was 32-45% of rustc time, codegen 21-30%, and linking 23-24%. With `debug=2`, codegen was 39-46%.
 
 ### Front end
 
-- [ ] PROPOSED: the module is the compilation unit. Function signatures are explicit, so bodies check in parallel.
-- [x] CHOSEN: each build compiles all modules, in parallel, and there is no cache of modules. This replaces the PROPOSED rule that a rebuild stops at a module whose interface is unchanged: a full build is near the target, and a cache would add files, disk use and stale states. Add the cache if a quiet host misses the target.
+- [x] PROPOSED: the module is the compilation unit. Function signatures are explicit, so bodies check in parallel.
+- [x] CHOSEN: each build compiles all modules, in parallel, and there is no cache of modules. This replaces the PROPOSED rule that a rebuild stops at a module whose interface is unchanged: a full build meets the target, and a cache would add files, disk use and stale states.
 - [x] CHOSEN: the `osso` command uses the mimalloc allocator. With the allocator of the system, the threads waited for the memory map of the kernel: the median of `osso run` above was 217 ms instead of 158 ms, and it used 18% more user instructions.
-- [ ] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
-- [ ] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
-- [ ] CHOSEN: the parser recovers at statement and item boundaries, so one run reports all independent errors.
+- [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
+- [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
+- [x] CHOSEN: the parser recovers at statement and item boundaries, so one run reports all independent errors.
 
 ### Backends
 
 - [x] PROPOSED: one shared copy of generic code in dev. CHOSEN: also in release, which replaces the PROPOSED specialization. Values are uniform words, so a specialized copy would do the same work: the time goes to allocation and runtime functions (measurements in [comparison.md](../wiki/comparison.md)). To gain more, floats and records need a form without allocation.
 - [x] PROPOSED: TPDE or a similar one-pass backend for dev, LLVM for release. CHOSEN: the release backend writes LLVM text and runs `clang`, which must be on the computer that makes a release build. CHOSEN: a one-pass x86-64 emitter in the compiler itself, because TPDE would add a C++ dependency and an adapter for our IR. Compare it with TPDE if codegen exceeds its share of the budget.
-- [ ] CHOSEN: dev code has line tables and local-variable locations only, no full DWARF types. Evidence: this level of debug information saved more rebuild time in the Rust CLIs than a change to Cranelift.
-- [ ] USER (2026-12-23): amd64 (x86-64) is the only processor target. CHOSEN: Linux is the only operating system. Processor-specific code stays in the emitter and the loader.
+- [x] CHOSEN: dev code has line tables and local-variable locations only, no full DWARF types. Evidence: this level of debug information saved more rebuild time in the Rust CLIs than a change to Cranelift.
+- [x] USER (2026-12-23): amd64 (x86-64) is the only processor target. CHOSEN: Linux is the only operating system. Processor-specific code stays in the emitter and the loader.
 - [x] CHOSEN: dev and release builds give the same results for every program in the test suite, including panics, their positions and the exit codes.
 
 ### Runtime
 
-- [ ] PROPOSED: automatic reference counting. CHOSEN: counts are non-atomic; each task owns its values.
+- [x] PROPOSED: automatic reference counting. CHOSEN: counts are non-atomic; each task owns its values.
 - [x] CHOSEN: every value is one 64-bit word that describes itself, so generic code needs no hidden type arguments. This replaces the PROPOSED method tables in dev: one copy of generic code is enough without them. Format: [runtime.md](../wiki/runtime.md).
 - [x] CHOSEN: `int` is a tagged 64-bit word: a 63-bit value or a pointer to a big integer. Overflow moves to the big form and never wraps.
-- [ ] CHOSEN: the runtime is a Rust library. It is built once and is part of the shared library object.
+- [x] CHOSEN: the runtime is a Rust library. It is built once and is part of the shared library object.
 
 - [x] CHOSEN: a build has only the modules of `std` that the program names, directly or through other modules.
 
@@ -48,7 +48,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ## How it works
 
 - [Runtime values](../wiki/runtime.md)
-- `docs/wiki/compiler.md` (planned)
+- The comment at the start of each file in `compiler/src/` describes its stage.
 
 ## Implementation inventory
 

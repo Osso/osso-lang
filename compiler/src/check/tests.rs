@@ -245,6 +245,14 @@ fn pure_functions_use_only_pure_functions() {
         ]
     );
     assert_eq!(errors("pure fn f() -> List<()> { [1].map(x => print(x)) }")[0][..5], *"E0430");
+    // A received function is as pure as its caller made it.
+    assert_eq!(
+        errors(
+            "pure fn f(g: fn(int) -> int) -> int { g(1) }
+            fn main() { f(x => { print(x); x }); }"
+        ),
+        NONE
+    );
 }
 
 #[test]

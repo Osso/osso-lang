@@ -7,7 +7,7 @@ Notation: `'x'` is a token, `[x]` is optional, `{x}` is zero or more, `|` is a c
 ## What it must do
 
 - [x] Every file in `examples/` parses.
-- [ ] Each rule in [Restrictions](#restrictions) has a diagnostic with a fix.
+- [x] Each rule in [Restrictions](#restrictions) has a diagnostic with a fix.
 
 ### Tokens
 
@@ -122,16 +122,16 @@ An `IDENT` that names a variant without fields in scope is a compile error with 
 
 ## Restrictions
 
-- [ ] `_` as an expression occurs exactly once in each pipe step, and never outside one. It cannot be inside a closure in the step.
-- [ ] Comparisons do not chain: `a < b < c` is an error.
-- [ ] There is no `as`, `&x`, `*x`, lifetime, `dyn`, `async`, `unsafe`, `macro!()` or `mod`. Each gives a diagnostic that names the replacement.
-- [ ] `x += 1` is a statement, not an expression.
-- [ ] A `let ... else` block must leave the enclosing block.
-- [ ] In an interpolation, a `"` starts a nested string.
+- [x] `_` as an expression occurs exactly once in each pipe step, and never outside one. It cannot be inside a closure in the step.
+- [x] Comparisons do not chain: `a < b < c` is an error.
+- [x] There is no `as`, `&x`, `*x`, lifetime, `dyn`, `async`, `unsafe`, `macro!()` or `mod`. Each gives a diagnostic that names the replacement.
+- [x] `x += 1` is a statement, not an expression.
+- [x] A `let ... else` block must leave the enclosing block.
+- [x] In an interpolation, a `"` starts a nested string.
 
 ## How it works
 
-- `docs/wiki/compiler.md` (planned)
+- `compiler/src/parser.rs`
 
 ## Implementation inventory
 
@@ -146,7 +146,7 @@ An `IDENT` that names a variant without fields in scope is a compile error with 
 
 ## Known gaps (current cycle)
 
-- [ ] `let ... else` blocks that do not leave the enclosing block, and variants without a qualified name in patterns, have no diagnostic yet. Both need the type checker.
+None known.
 
 ## Out of scope
 

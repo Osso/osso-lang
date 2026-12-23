@@ -259,6 +259,13 @@ impl Collector<'_> {
             let span = item.implemented.span;
             self.report(Diagnostic::new("E0306", span, message).help(help));
         }
+        if let Type::Named(named) = &target
+            && !self.program.module(named.item.module).source.name.starts_with("std::")
+        {
+            let message = "an `impl` is only for a type of `std`";
+            let help = "name the trait in the header of the type: `struct Type: Trait { ... }`, and move the methods there";
+            self.report(Diagnostic::new("E0307", item.target.span, message).help(help));
+        }
         let methods = self.methods(&item.methods, context, true);
         Signature::Impl { implemented, target, methods }
     }
@@ -868,7 +875,14 @@ mod tests {
         assert_eq!(errors(own), [""; 0]);
         assert_eq!(
             errors("struct A {}\nimpl Ord for A { pure fn compare(self, other: A) -> int { 0 } }"),
-            ["E0306 an `impl` belongs in the module that declares the trait"]
+            [
+                "E0306 an `impl` belongs in the module that declares the trait",
+                "E0307 an `impl` is only for a type of `std`"
+            ]
+        );
+        assert_eq!(
+            errors("trait T {}\nstruct A {}\nimpl T for A {}"),
+            ["E0307 an `impl` is only for a type of `std`"]
         );
     }
 

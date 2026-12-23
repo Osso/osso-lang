@@ -1,6 +1,6 @@
 # Language
 
-The contract for syntax and semantics. `osso-lang` is a working name; the user has not chosen a name. Source is in `compiler/` (planned). The formal grammar is in [grammar.md](grammar.md), the compiler contract in [compiler.md](compiler.md), the commands in [tooling.md](tooling.md), proofs in [proofs.md](proofs.md). The original request is [design-brief.md](../design-brief.md).
+The contract for syntax and semantics. `osso-lang` is a working name; the user has not chosen a name. Source is in `compiler/`. The formal grammar is in [grammar.md](grammar.md), the compiler contract in [compiler.md](compiler.md), the commands in [tooling.md](tooling.md), proofs in [proofs.md](proofs.md). The original request is [design-brief.md](../design-brief.md).
 
 **Marks.** Each section or bullet carries one:
 
@@ -8,100 +8,96 @@ The contract for syntax and semantics. `osso-lang` is a working name; the user h
 - **PROPOSED**: a default from the brief. It can change with a stated reason in [Decision log](#decision-log).
 - **CHOSEN**: a detail that the brief left open, decided in this project. It can change in the same way as PROPOSED.
 
-A box is checked only when a test asserts it.
+A box is checked only when a test asserts it, or when a recorded measurement shows it ([comparison.md](../wiki/comparison.md)).
 
 ## What it must do
 
 ### Purpose
 
-- [ ] USER: compile faster, use less build directory space and give simpler programs than Rust. Agents write most of the code. Rust libraries are the ecosystem: compile them once, then rebuild only our code.
-- [ ] USER: Rust-like syntax.
-- [ ] PROPOSED: first design rule: you can understand a line by reading it and the definitions it names.
+- [x] USER: compile faster, use less build directory space and give simpler programs than Rust. Agents write most of the code. Rust libraries are the ecosystem: compile them once, then rebuild only our code.
+- [x] USER: Rust-like syntax.
+- PROPOSED: first design rule (a rule for the design, no test can prove it): you can understand a line by reading it and the definitions it names.
 
 ### Values and bindings
 
-- [ ] PROPOSED: `let` is immutable, `let mut` is mutable. There is no null; use `Option<T>`.
+- [x] PROPOSED: `let` is immutable, `let mut` is mutable. There is no null; use `Option<T>`.
 - [x] PROPOSED: record literals with spread: `User { ...old, name: "Ada" }`. CHOSEN: the spread comes first and occurs at most once.
-- [ ] PROPOSED: no lifetimes and no visible ownership; automatic reference counting; no hidden shared mutable state.
+- [x] PROPOSED: no lifetimes and no visible ownership; automatic reference counting; no hidden shared mutable state.
 - [x] CHOSEN: all data has value semantics. `let mut b = a; b.push(1)` never changes `a`. The runtime copies on write only when the storage is shared.
 - [x] CHOSEN: closures capture values, not variables. A closure cannot assign to a captured variable.
 - [x] CHOSEN: a parameter is mutable only when it is declared `mut`, and a non-receiver call site repeats the word: `fn fill(mut buf: List<int>)`, `fill(mut xs)`. A `mut self` method needs a `let mut` receiver.
-- [ ] CHOSEN: data cannot form reference cycles, because no value can be changed through a second reference. This closes the open cycle question for data: no weak references and no collector. A channel that is sent through itself can leak; the documentation must say so.
+- [x] CHOSEN: data cannot form reference cycles, because no value can be changed through a second reference. This closes the open cycle question for data: no weak references and no collector. A channel that is sent through itself can leak; the documentation must say so.
 
 ### Numbers and text
 
-- [ ] USER: no zoo of string and integer types, and exact arithmetic by default.
+- [x] USER: no zoo of string and integer types, and exact arithmetic by default.
 - [x] PROPOSED: `int` is unbounded with a machine-word fast path. `num` is an exact rational: `0.1` and `1 / 3` are exact. `float` (IEEE 754 binary64) only on request: `0.5f`.
-- [ ] PROPOSED: `int` converts to `num` implicitly. Mixing `num` or `int` with `float` is a compile error that names the conversion.
+- [x] PROPOSED: `int` converts to `num` implicitly. Mixing `num` or `int` with `float` is a compile error that names the conversion.
 - [x] CHOSEN: `/` on two `int` values gives `num`. `a.div(b)` is floor division and `%` is its remainder, so `a == a.div(b) * b + a % b`. Division by zero panics for `int` and `num`; `float` follows IEEE 754.
 - [x] CHOSEN: `num` prints as an exact decimal when it has one (`0.1`), otherwise as a fraction (`1/3`). `x.fixed(2)` gives rounded text.
-- [ ] PROPOSED: `str` (UTF-8) and `bytes`. CHOSEN: `str` has no integer index; use `chars()`, `lines()`, `split()`, `byte_len()`, `char_count()`.
+- [x] PROPOSED: `str` (UTF-8) and `bytes`. CHOSEN: `str` has no integer index; use `chars()`, `lines()`, `split()`, `byte_len()`, `char_count()`.
 - [x] PROPOSED: sized types (`i32`, `u8`, `f32`, ...) exist only as storage formats for FFI, binary formats and large arrays. A write checks the range. CHOSEN: they are the variants of `Format` in `std::binary`, not types: `pack` and `read` use them on `bytes`, and `Packed` is a compact array. A Rust library declares its own sizes, and a value that does not fit is a `ForeignError`.
 - [x] PROPOSED: string interpolation: `"hello {name}"`. CHOSEN: `{{` and `}}` are literal braces; `r"..."` has no escapes and no interpolation.
 
 ### Types and traits
 
-- [ ] USER: a type declares the traits it implements, and traits work as types for parameters and variables. The user is unsure about this design but said it "fits for now", so keep it revisable.
-- [ ] PROPOSED: declaration in the header: `struct S3Storage: Storage & Named { ... }`. CHOSEN: the body holds fields, then methods; there is no inherent `impl` block. `enum` follows the same rule.
-- [x] PROPOSED: `impl Trait for Type` only in the trait's module, for types you do not own.
-- [ ] PROPOSED: generics only when types in a signature must match: `fn max<T: Ord>(a: T, b: T) -> T`.
-- [ ] PROPOSED: no class inheritance, blanket impls, specialization or type-level computation. Explicit delegation is an option and is not in the first version.
+- [x] USER: a type declares the traits it implements, and traits work as types for parameters and variables. The user is unsure about this design but said it "fits for now", so keep it revisable.
+- [x] PROPOSED: declaration in the header: `struct S3Storage: Storage & Named { ... }`. CHOSEN: the body holds fields, then methods; there is no inherent `impl` block. `enum` follows the same rule.
+- [x] PROPOSED: `impl Trait for Type` only in the trait's module, for types you do not own. CHOSEN: these are the types of `std`; a type of the project names its traits in its header.
+- [x] PROPOSED: generics only when types in a signature must match: `fn max<T: Ord>(a: T, b: T) -> T`.
+- [x] PROPOSED: no class inheritance, blanket impls, specialization or type-level computation. Explicit delegation is an option and is not in the first version.
 - [x] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. There is no `derive`. A type can implement `Show` or `Ord` itself in its header.
 - [x] CHOSEN: a trait cannot have implementations for both `int` and `num`, because an integral `num` is the same value as an `int`.
 - [x] CHOSEN: `float` is not `Hash` and cannot be a map key.
-- [ ] CHOSEN: built-in generic types are `Option<T>`, `List<T>`, `Map<K, V>` and `Set<T>`, plus tuples. Literals are `[1, 2]`, `["a": 1]` and `[:]`. `Map` and `Set` keep insertion order, so output is deterministic.
+- [x] CHOSEN: built-in generic types are `Option<T>`, `List<T>`, `Map<K, V>` and `Set<T>`, plus tuples. Literals are `[1, 2]`, `["a": 1]` and `[:]`. `Map` and `Set` keep insertion order, so output is deterministic.
 
 ### Errors
 
-- [ ] USER: exhaustive error handling, also at library boundaries.
-- [ ] PROPOSED: errors are unions in the signature: `fn load(id: int) -> User ! HttpError | DecodeError`.
+- [x] USER: exhaustive error handling, also at library boundaries.
+- [x] PROPOSED: errors are unions in the signature: `fn load(id: int) -> User ! HttpError | DecodeError`.
 - [x] PROPOSED: `?` propagates. It is a compile error when the caller's union lacks an error type, and the message gives the corrected signature. CHOSEN: `?` in a test accepts every error and fails the test.
 - [x] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
 - [x] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
-- [ ] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.
+- [x] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.
 - [x] CHOSEN: every member of an error union is a struct or an enum. A type parameter can be the only error, and it can stand for a whole union.
 - [x] CHOSEN: a fallible value cannot be the success of another one: write `T ! A | B`, not `(T ! A) ! B`.
-- [ ] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
+- [x] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
 - [x] CHOSEN: an unused fallible value is a compile error.
 - [x] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it.
 
 ### Calls and pipes
 
-- [ ] USER: `.` for methods, `|>` for non-methods. CHOSEN: a plain call `f(x)` stays valid; the pipe is optional.
-- [ ] PROPOSED: `_` is mandatory, occurs exactly once per pipe step, and is valid only there: `title.trim() |> slugify(_) |> find_post(db, _)?`.
-- [ ] PROPOSED: no general partial calls. Short closures `u => u.active`, functions as values, named arguments.
+- [x] USER: `.` for methods, `|>` for non-methods. CHOSEN: a plain call `f(x)` stays valid; the pipe is optional.
+- [x] PROPOSED: `_` is mandatory, occurs exactly once per pipe step, and is valid only there: `title.trim() |> slugify(_) |> find_post(db, _)?`.
+- [x] PROPOSED: no general partial calls. Short closures `u => u.active`, functions as values, named arguments.
 - [x] CHOSEN: positional arguments come before named ones. A parameter can have a constant default.
 
 ### Macros and reflection
 
-- [ ] USER: avoid macros because of their cognitive cost, not their compile cost.
-- [ ] PROPOSED: typed read-only reflection (`T: Reflect`), attributes that are only data, no registration by annotation, pure functions at compile time without I/O, no runtime modification of types.
+- [x] USER: avoid macros because of their cognitive cost, not their compile cost.
+- [x] PROPOSED: typed read-only reflection (`T: Reflect`), attributes that are only data, no registration by annotation, pure functions at compile time without I/O, no runtime modification of types.
 - [x] CHOSEN: an attribute is a constant record: `#[Json { name: "user_id" }]`. The compiler checks it as a struct literal, and each value must be a literal.
 - [x] CHOSEN: a function with `T: Reflect` gets a hidden description of `T` from its caller. Only plain data has one: no functions, trait values, tasks or channels. A type cannot have a parameter with this bound, because its values do not know their type arguments; write the bound on the function.
 - [x] CHOSEN: `std::reflect` gives the name of a type, the fields of a struct and the attributes of a field. It cannot read or change a field of a value.
 
 ### Modules
 
-- [ ] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects, no cycles.
+- [x] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects, no cycles.
 - [x] PROPOSED: the formatter adds unambiguous imports and removes unused ones. An unused import does not stop a dev build.
-- [ ] CHOSEN: one file is one module; its path gives its name. There is no `mod` declaration. The extension is `.osl` until the user names the language.
-- [ ] CHOSEN: `std::prelude` is in scope everywhere; it declares the built-in types. A function without a body is allowed in a trait, in `std` where the runtime provides it, and where a Rust library provides it.
-- [ ] CHOSEN: items are private to the module unless marked `pub`. Test modules are the exception; see [tooling.md](tooling.md).
+- [x] CHOSEN: one file is one module; its path gives its name. There is no `mod` declaration. The extension is `.osl` until the user names the language.
+- [x] CHOSEN: `std::prelude` is in scope everywhere; it declares the built-in types. A function without a body is allowed in a trait, in `std` where the runtime provides it, and where a Rust library provides it.
+- [x] CHOSEN: items are private to the module unless marked `pub`. Test modules are the exception; see [tooling.md](tooling.md).
 
 ### Concurrency
 
-- [ ] PROPOSED: isolated tasks with messages; no async coloring.
+- [x] PROPOSED: isolated tasks with messages; no async coloring.
 - [x] CHOSEN: `spawn(f)` gives `Task<T>`; `join()` gives `T ! TaskPanicked`. `Channel<T>` has `send`, `recv` and `close`. Tasks are OS threads in the first version.
 - [x] CHOSEN: a message is copied into the receiving task, so reference counts stay non-atomic. Revise if measurements show that copies dominate.
 
 ### Purity
 
-- [ ] PROPOSED: purity is visible in signatures. CHOSEN: `pure fn` is checked: every function that it names is pure, so it does no I/O. It can panic. It can change its own variables and its `mut` parameters, because a `mut` parameter is only one more result.
-- [ ] CHOSEN: a `pure fn` can call a function value that it receives. It is then as pure as that value; a function value made inside a `pure fn` is always pure.
-
-## How it works
-
-- `docs/wiki/language.md` (planned)
+- [x] PROPOSED: purity is visible in signatures. CHOSEN: `pure fn` is checked: every function that it names is pure, so it does no I/O. It can panic. It can change its own variables and its `mut` parameters, because a `mut` parameter is only one more result.
+- [x] CHOSEN: a `pure fn` can call a function value that it receives. It is then as pure as that value; a function value made inside a `pure fn` is always pure.
 
 ## Implementation inventory
 

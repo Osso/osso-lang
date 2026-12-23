@@ -123,6 +123,20 @@ fn main() { print(half(3)); }
 }
 
 #[test]
+fn check_gives_errors_as_json() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors-as-json.osl");
+    std::fs::write(&file, "fn main() {\n    let a: i32 = 5;\n}\n").unwrap();
+    let result = osso(&["check", "--json", file.to_str().unwrap()]);
+    let error: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(
+        (&error["code"], &error["line"], &error["column"]),
+        (&"E0300".into(), &2.into(), &12.into())
+    );
+    assert_eq!(error["fix"]["replacement"], "int");
+}
+
+#[test]
 fn eval_prints_the_value() {
     let eval = |expression: &str| {
         let result = osso(&["eval", expression]);
