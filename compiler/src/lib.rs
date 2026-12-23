@@ -5,6 +5,7 @@ pub mod diagnostic;
 pub mod exhaustive;
 pub mod format;
 pub mod hir;
+pub mod ir;
 pub mod lexer;
 pub mod parser;
 pub mod program;

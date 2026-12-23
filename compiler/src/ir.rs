@@ -1,0 +1,372 @@
+//! The intermediate form that every backend reads: simple operations on numbered slots.
+//!
+//! Ownership is explicit. A slot that holds a value owns one reference to it. `Copy` adds a
+//! reference, `Move` and all calls take the references of their operands, and `Drop` ends one.
+//! A panic ends the task and does not run any `Drop`.
+
+use crate::ast::BinaryOp;
+use crate::check::BodyId;
+use crate::resolve::ItemId;
+use crate::span::Span;
+use std::fmt;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Slot(pub u32);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Label(pub u32);
+
+/// Identifies compiled code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FunctionId {
+    Body(BodyId),
+    /// A closure in a body, by its position there.
+    Closure(BodyId, u32),
+    /// The default value of a parameter.
+    Default(BodyId, u32),
+}
+
+#[derive(Debug)]
+pub struct Function {
+    pub id: FunctionId,
+    /// Parameters are in the first slots. A closure has its captured values after them.
+    pub params: u32,
+    pub captures: u32,
+    pub slots: u32,
+    pub labels: u32,
+    pub code: Vec<Op>,
+    /// The position in the source from each operation on, for panic reports.
+    pub positions: Vec<(u32, Span)>,
+    /// The names of slots that hold variables, for panic reports.
+    pub names: Vec<(Slot, Box<str>)>,
+}
+
+/// A value that the program contains as text. The loader builds each one once.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Constant {
+    /// A number as the source writes it, without `_`.
+    Number(Box<str>),
+    Float(u64),
+    Str(Box<str>),
+    Bytes(Box<[u8]>),
+}
+
+/// A function of the runtime that is declared in `std` without a body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Native {
+    pub item: ItemId,
+    pub method: Option<u32>,
+}
+
+/// Functions that the language itself needs. All take ownership of their arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Helper {
+    /// Joins the texts of all arguments.
+    Interpolate,
+    List,
+    /// Keys and values alternate.
+    Map,
+    /// `start`, `end`, `inclusive`.
+    Range,
+    /// The item at an index, or a panic.
+    Index,
+    /// An iterator over a list, map, set or range.
+    Iterate,
+    /// Takes the address of an iterator; gives an `Option`.
+    Next,
+    /// The value for a contract failure: panics with the text.
+    ContractFailed,
+    /// Panics: the value of an `assert` is false. The arguments are the compared values, if any.
+    AssertFailed,
+}
+
+#[derive(Clone, Debug)]
+pub enum Callee {
+    Function(FunctionId),
+    Native(Native),
+    Helper(Helper),
+    /// The first argument is the function value.
+    Value,
+    /// Finds the method from the type of the first argument.
+    Trait {
+        item: ItemId,
+        method: u32,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum Op {
+    /// A small int or a value without data.
+    Word {
+        to: Slot,
+        word: u64,
+    },
+    /// A value without data of a declared type.
+    Tag {
+        to: Slot,
+        item: ItemId,
+        variant: u32,
+    },
+    Constant {
+        to: Slot,
+        constant: Constant,
+    },
+    /// The function as a value, with the captured values.
+    Closure {
+        to: Slot,
+        function: FunctionId,
+        captures: Vec<Slot>,
+    },
+    Copy {
+        to: Slot,
+        from: Slot,
+    },
+    Move {
+        to: Slot,
+        from: Slot,
+    },
+    Drop {
+        slot: Slot,
+    },
+    Record {
+        to: Slot,
+        item: Option<ItemId>,
+        variant: u32,
+        fields: Vec<Slot>,
+    },
+    /// The failure of a fallible value.
+    Err {
+        to: Slot,
+        error: Slot,
+    },
+    /// A copy of a field. The record stays in its slot.
+    Field {
+        to: Slot,
+        record: Slot,
+        index: u32,
+    },
+    Binary {
+        operator: BinaryOp,
+        to: Slot,
+        left: Slot,
+        right: Slot,
+    },
+    Negate {
+        to: Slot,
+        value: Slot,
+    },
+    Not {
+        to: Slot,
+        value: Slot,
+    },
+    Call {
+        to: Slot,
+        callee: Callee,
+        args: Vec<Slot>,
+    },
+    /// Addresses are not values: they are never copied or dropped.
+    AddressOf {
+        to: Slot,
+        slot: Slot,
+    },
+    /// The address of a field. A shared record is copied first.
+    FieldAddress {
+        to: Slot,
+        record: Slot,
+        index: u32,
+    },
+    /// The address of an item. `create` adds a missing map key.
+    ItemAddress {
+        to: Slot,
+        collection: Slot,
+        index: Slot,
+        create: bool,
+    },
+    Load {
+        to: Slot,
+        address: Slot,
+    },
+    /// Drops the old value.
+    Store {
+        address: Slot,
+        value: Slot,
+    },
+    Label(Label),
+    Jump(Label),
+    /// Tests a bool.
+    Branch {
+        condition: Slot,
+        otherwise: Label,
+    },
+    /// Continues when the value is this variant. The value stays in its slot.
+    IsVariant {
+        value: Slot,
+        variant: u32,
+        otherwise: Label,
+    },
+    /// Continues when the value has this declared type.
+    IsType {
+        value: Slot,
+        item: ItemId,
+        otherwise: Label,
+    },
+    /// Continues when the fallible value is a success.
+    IsOk {
+        value: Slot,
+        otherwise: Label,
+    },
+    Return {
+        value: Slot,
+    },
+    /// Reached only after a call that does not return.
+    Unreachable,
+}
+
+impl fmt::Debug for Slot {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        write!(out, "%{}", self.0)
+    }
+}
+
+impl fmt::Debug for Label {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        write!(out, "L{}", self.0)
+    }
+}
+
+impl Op {
+    /// The slots that this operation takes a value from.
+    pub fn takes(&self) -> Vec<Slot> {
+        match self {
+            Op::Closure { captures: slots, .. }
+            | Op::Record { fields: slots, .. }
+            | Op::Call { args: slots, .. } => slots.clone(),
+            Op::Move { from: slot, .. }
+            | Op::Drop { slot }
+            | Op::Err { error: slot, .. }
+            | Op::Negate { value: slot, .. }
+            | Op::Not { value: slot, .. }
+            | Op::Store { value: slot, .. }
+            | Op::Branch { condition: slot, .. }
+            | Op::ItemAddress { index: slot, .. }
+            | Op::Return { value: slot } => vec![*slot],
+            Op::Binary { left, right, .. } => vec![*left, *right],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The slot that this operation fills.
+    pub fn fills(&self) -> Option<Slot> {
+        match self {
+            Op::Word { to, .. }
+            | Op::Tag { to, .. }
+            | Op::Constant { to, .. }
+            | Op::Closure { to, .. }
+            | Op::Copy { to, .. }
+            | Op::Move { to, .. }
+            | Op::Record { to, .. }
+            | Op::Err { to, .. }
+            | Op::Field { to, .. }
+            | Op::Binary { to, .. }
+            | Op::Negate { to, .. }
+            | Op::Not { to, .. }
+            | Op::Call { to, .. }
+            | Op::AddressOf { to, .. }
+            | Op::FieldAddress { to, .. }
+            | Op::ItemAddress { to, .. }
+            | Op::Load { to, .. } => Some(*to),
+            _ => None,
+        }
+    }
+
+    /// Whether the slot that this operation fills holds an address instead of a value.
+    pub fn fills_address(&self) -> bool {
+        matches!(self, Op::AddressOf { .. } | Op::FieldAddress { .. } | Op::ItemAddress { .. })
+    }
+
+    /// The label that this operation can continue at.
+    pub fn target(&self) -> Option<Label> {
+        match self {
+            Op::Jump(label)
+            | Op::Branch { otherwise: label, .. }
+            | Op::IsVariant { otherwise: label, .. }
+            | Op::IsType { otherwise: label, .. }
+            | Op::IsOk { otherwise: label, .. } => Some(*label),
+            _ => None,
+        }
+    }
+
+    /// Whether the next operation can follow this one.
+    pub fn falls_through(&self) -> bool {
+        !matches!(self, Op::Jump(_) | Op::Return { .. } | Op::Unreachable)
+    }
+}
+
+/// Checks that every path fills a slot before it uses it, and drops or moves every value exactly
+/// once. This finds leaks and double frees in the lowering without running the program.
+pub fn verify(function: &Function) -> Result<(), String> {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum State {
+        Empty,
+        Full,
+        Address,
+    }
+    let fail = |at: usize, message: String| {
+        let op = function.code.get(at);
+        Err(format!("{:?}, operation {at} {op:?}: {message}", function.id))
+    };
+    let mut start = vec![State::Empty; function.slots as usize];
+    start[..(function.params + function.captures) as usize].fill(State::Full);
+    let mut at_label: Vec<Option<Vec<State>>> = vec![None; function.labels as usize];
+    let mut positions = vec![usize::MAX; function.labels as usize];
+    for (index, op) in function.code.iter().enumerate() {
+        if let Op::Label(label) = op {
+            positions[label.0 as usize] = index;
+        }
+    }
+    let mut work = vec![(0, start)];
+    while let Some((mut at, mut slots)) = work.pop() {
+        loop {
+            let Some(op) = function.code.get(at) else {
+                return fail(at, "the code runs past its end".into());
+            };
+            if let Op::Label(label) = op {
+                match &at_label[label.0 as usize] {
+                    Some(known) if *known == slots => break,
+                    Some(known) => {
+                        let slot = (0..slots.len()).find(|i| known[*i] != slots[*i]).unwrap_or(0);
+                        let states = (known[slot], slots[slot]);
+                        return fail(at, format!("%{slot} is {states:?} on two paths"));
+                    }
+                    None => at_label[label.0 as usize] = Some(slots.clone()),
+                }
+            }
+            for slot in op.takes() {
+                if slots[slot.0 as usize] != State::Full {
+                    return fail(at, format!("{slot:?} has no value"));
+                }
+                slots[slot.0 as usize] = State::Empty;
+            }
+            if let Some(slot) = op.fills() {
+                if slots[slot.0 as usize] == State::Full {
+                    return fail(at, format!("{slot:?} still has a value"));
+                }
+                slots[slot.0 as usize] =
+                    if op.fills_address() { State::Address } else { State::Full };
+            }
+            if let Op::Return { .. } = op
+                && let Some(slot) = slots.iter().position(|state| *state == State::Full)
+            {
+                return fail(at, format!("%{slot} is not dropped"));
+            }
+            if let Some(label) = op.target() {
+                work.push((positions[label.0 as usize], slots.clone()));
+            }
+            if !op.falls_through() {
+                break;
+            }
+            at += 1;
+        }
+    }
+    Ok(())
+}
