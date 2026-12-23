@@ -1,0 +1,5 @@
+["x: [\"a\", \"b\"]", "only x", "x: [\"a\", \"b\"]", "nothing", "nothing"]
+[4, 0]
+[true, false, false]
+[3, 0, 0]
+["large 7", "small", "small"]

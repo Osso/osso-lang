@@ -137,7 +137,6 @@ impl<'a> Parser<'a> {
             (_, "[") if self.ahead(1) == Token::CloseBracket => {
                 Some("write a list type: `List<T>`")
             }
-            ("&&", "let") => Some("write a second `if let` inside the first one"),
             ("pub", "#") => Some("attributes come before `pub`"),
             ("+", "+") => Some("write `n += 1`"),
             (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),

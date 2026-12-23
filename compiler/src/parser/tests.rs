@@ -101,6 +101,10 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("println!(\"x\");"), ["E0149"]);
     assert_eq!(body_codes("let a = (b += 1);"), ["E0100"]);
     assert_eq!(body_codes("unsafe { f(); }")[..1], ["E0150"]);
+    assert_eq!(body_codes("f(P { a: 1, ...p }.a);"), ["E0150"]);
+    assert_eq!(body_codes("if let Some(x) = a && x > 1 && (b || c) { f(); }"), [""; 0]);
+    assert_eq!(body_codes("if a || b && let Some(x) = c { f(); }"), ["E0157"]);
+    assert_eq!(body_codes("if let Some(x) = c || b { f(); }"), ["E0157"]);
     assert_eq!(body_codes("let a = &b;"), ["E0111"]);
     assert_eq!(body_codes("let a = b as c;"), ["E0144"]);
     assert_eq!(body_codes("let a = |x| x;"), ["E0140"]);

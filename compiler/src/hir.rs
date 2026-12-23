@@ -180,6 +180,7 @@ pub enum ExprKind {
 pub enum Condition {
     Value(Expr),
     Let { pattern: Pattern, value: Expr },
+    And(Box<Condition>, Box<Condition>),
 }
 
 #[derive(Debug)]
@@ -268,6 +269,10 @@ impl Condition {
             Condition::Let { pattern, value } => {
                 pattern.change_types(change);
                 value.change_types(change);
+            }
+            Condition::And(left, right) => {
+                left.change_types(change);
+                right.change_types(change);
             }
         }
     }

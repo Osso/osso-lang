@@ -105,6 +105,9 @@ enum Exit<T> {
 /// The ways through a part of the program. Exactly one is taken, or none after a panic.
 type Flows<T> = Vec<(State, Exit<T>)>;
 
+/// Evaluates what follows a condition that holds or does not hold.
+type Side<'s, S> = &'s mut dyn FnMut(&mut S, State, bool) -> Step<Flows<Term>>;
+
 const MAX_FLOWS: usize = 200;
 
 #[derive(Clone, Copy)]
@@ -865,32 +868,9 @@ impl<'a> Prover<'a> {
                     Some(otherwise) => this.eval(frame, otherwise, state),
                     None => one(state, unit.clone()),
                 };
-                match &**condition {
-                    Condition::Value(condition) => {
-                        self.decide(frame, condition, state, |this, state, holds| {
-                            if holds {
-                                this.eval(frame, then, state)
-                            } else {
-                                otherwise(this, state)
-                            }
-                        })
-                    }
-                    Condition::Let { pattern, value } => {
-                        let of = self.ty(frame, &value.ty);
-                        let flows = self.eval(frame, value, state)?;
-                        self.then(flows, |this, state, value| {
-                            let value = this.short(value, &of)?;
-                            let matches = this.matches(frame, pattern, &value)?;
-                            this.split(frame, &matches, state, |this, mut state, holds| {
-                                if !holds {
-                                    return otherwise(this, state);
-                                }
-                                this.bind(frame, pattern, &value, &mut state)?;
-                                this.eval(frame, then, state)
-                            })
-                        })
-                    }
-                }
+                self.hold(frame, condition, state, &mut |this, state, holds| {
+                    if holds { this.eval(frame, then, state) } else { otherwise(this, state) }
+                })
             }
             ExprKind::Match { value, arms } => {
                 let of = self.ty(frame, &value.ty);
@@ -953,6 +933,42 @@ impl<'a> Prover<'a> {
             _ => &frame.body.value.ty,
         };
         self.ty(frame, result)
+    }
+
+    /// Evaluates the condition of an `if` and then the side for each result, with its variables.
+    fn hold(
+        &mut self,
+        frame: Frame<'a>,
+        condition: &'a Condition,
+        state: State,
+        side: Side<'_, Self>,
+    ) -> Step<Flows<Term>> {
+        match condition {
+            Condition::Value(condition) => self.decide(frame, condition, state, side),
+            Condition::Let { pattern, value } => {
+                let of = self.ty(frame, &value.ty);
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |this, state, value| {
+                    let value = this.short(value, &of)?;
+                    let matches = this.matches(frame, pattern, &value)?;
+                    this.split(frame, &matches, state, |this, mut state, holds| {
+                        if holds {
+                            this.bind(frame, pattern, &value, &mut state)?;
+                        }
+                        side(this, state, holds)
+                    })
+                })
+            }
+            Condition::And(left, right) => {
+                self.hold(frame, left, state, &mut |this, state, holds| {
+                    if holds {
+                        this.hold(frame, right, state, side)
+                    } else {
+                        side(this, state, false)
+                    }
+                })
+            }
+        }
     }
 
     /// Evaluates a condition and then the side for each result.

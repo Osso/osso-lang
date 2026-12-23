@@ -1,0 +1,65 @@
+// `&&` joins `let` conditions with others. Each part sees the variables of the parts before it.
+
+fn pick(first: Option<str>, second: Option<List<str>>, limit: int) -> str {
+    if let Some(name) = first && let Some(items) = second && items.len() > limit && name != "" {
+        "{name}: {items}"
+    } else if limit > 1 && let Some(name) = first {
+        "only {name}"
+    } else {
+        "nothing"
+    }
+}
+
+fn sum_until(items: List<Option<int>>, stop: int) -> int {
+    let mut index = 0;
+    let mut sum = 0;
+    while let Some(item) = items.get(index) && let Some(value) = item && value != stop {
+        index += 1;
+        if value == 2 {
+            continue;
+        }
+        sum += value;
+    }
+    sum
+}
+
+fn both(a: bool, b: bool, c: Option<int>) -> bool {
+    if (a || b) && let Some(value) = c && (value > 1 || a) {
+        true
+    } else {
+        false
+    }
+}
+
+pure fn capped(value: Option<int>, limit: int) -> int
+    requires limit >= 0
+    ensures result >= 0 && result <= limit
+{
+    if let Some(value) = value && value >= 0 && value <= limit {
+        value
+    } else {
+        0
+    }
+}
+
+fn piped(text: str) -> str {
+    if let Some(number) = text.trim() |> int::parse(_) && number > 3 {
+        return "large {number}";
+    }
+    "small"
+}
+
+fn main() {
+    let items = ["a", "b"];
+    print([
+        pick(Some("x"), Some(items), 1),
+        pick(Some("x"), Some(items), 2),
+        pick(Some("x"), Some(items), 0),
+        pick(None, Some(items), 2),
+        pick(Some("y"), None, 1),
+    ]);
+    print([sum_until([Some(1), Some(2), Some(3), Some(9), Some(4)], 9), sum_until([None], 0)]);
+    print([both(false, true, Some(2)), both(false, true, Some(1)), both(true, false, None)]);
+    print([capped(Some(3), 5), capped(Some(7), 5), capped(None, 1)]);
+    print([piped(" 7 "), piped("2"), piped("x")]);
+}

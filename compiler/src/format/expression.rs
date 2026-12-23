@@ -227,7 +227,20 @@ impl Formatter<'_> {
     }
 
     fn condition(&mut self, condition: &Condition) -> Doc {
+        let mut rest = Vec::new();
+        let first = self.conditions(condition, &mut rest);
+        group(concat([first, indent_if_broken(concat(rest))]))
+    }
+
+    fn conditions(&mut self, condition: &Condition, rest: &mut Vec<Doc>) -> Doc {
         match condition {
+            Condition::And(left, right) => {
+                let first = self.conditions(left, rest);
+                rest.extend([Doc::Line, text("&& ")]);
+                let right = self.conditions(right, rest);
+                rest.push(right);
+                first
+            }
             Condition::Value(value) => self.expr(value),
             Condition::Let { pattern, value } => {
                 concat([text("let "), self.pattern(pattern), text(" = "), self.expr(value)])

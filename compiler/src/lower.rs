@@ -1138,6 +1138,18 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.bind(pattern, value);
                 self.drop(value);
             }
+            Condition::And(left, right) => {
+                let depth = self.live.len();
+                self.condition(left, failed);
+                let variables = self.live[depth..].to_vec();
+                let (no_match, matches) = (self.label(), self.label());
+                self.condition(right, no_match);
+                self.op(Op::Jump(matches));
+                self.op(Op::Label(no_match));
+                self.code.extend(variables.iter().rev().map(|slot| Op::Drop { slot: *slot }));
+                self.op(Op::Jump(failed));
+                self.op(Op::Label(matches));
+            }
         }
     }
 

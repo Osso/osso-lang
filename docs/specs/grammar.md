@@ -100,7 +100,8 @@ field_init = IDENT [ ':' expr ] ;                            (* 'name' means 'na
 
 block_expr = block | if | match | loop | while | for ;
 if       = 'if' cond block [ 'else' ( if | block ) ] ;
-cond     = head_expr | 'let' pattern '=' head_expr ;
+cond     = head_expr | part { '&&' part } ;
+part     = head_expr | 'let' pattern '=' head_expr ;          (* '&&' ends it; '||' needs parentheses *)
 match    = 'match' head_expr '{' { pattern [ 'if' head_expr ] '=>' ( expr ',' | block_expr [ ',' ] ) } '}' ;
 loop     = 'loop' block ;
 while    = 'while' cond block ;

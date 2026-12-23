@@ -783,6 +783,10 @@ impl<'a> Checker<'a> {
                 let pattern = self.pattern(pattern, &value.ty, false);
                 hir::Condition::Let { pattern, value }
             }
+            ast::Condition::And(left, right) => {
+                let left = Box::new(self.condition(left));
+                hir::Condition::And(left, Box::new(self.condition(right)))
+            }
         }
     }
 

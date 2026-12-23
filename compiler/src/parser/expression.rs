@@ -8,7 +8,7 @@ use crate::span::Span;
 fn binary_operator(token: Token) -> Option<(BinaryOp, u8)> {
     Some(match token {
         Token::OrOr => (BinaryOp::Or, 1),
-        Token::AndAnd => (BinaryOp::And, 2),
+        Token::AndAnd => (BinaryOp::And, AND),
         Token::EqEq => (BinaryOp::Eq, COMPARISON),
         Token::NotEq => (BinaryOp::NotEq, COMPARISON),
         Token::Less => (BinaryOp::Less, COMPARISON),
@@ -24,7 +24,13 @@ fn binary_operator(token: Token) -> Option<(BinaryOp, u8)> {
     })
 }
 
+const AND: u8 = 2;
 const COMPARISON: u8 = 3;
+
+/// Whether `value && other` keeps its meaning.
+fn joins_with_and(value: &Expr) -> bool {
+    !matches!(value.kind, ExprKind::Binary { operator: BinaryOp::Or, .. } | ExprKind::Range { .. })
+}
 
 fn assignment_operator(token: Token) -> Option<Option<BinaryOp>> {
     Some(match token {
@@ -64,14 +70,14 @@ impl Parser<'_> {
             }
             _ if self.at_closure() => self.closure()?,
             Token::Or | Token::OrOr => return self.rust_closure(),
-            _ => return self.pipe(),
+            _ => return self.pipe(0),
         };
         Ok(Expr { kind, span: self.since(start) })
     }
 
     /// The head of `if`, `while`, `match` and `for`, where `{` opens the body.
     pub(super) fn head_expr(&mut self) -> Parse<Expr> {
-        self.with_records(false, Self::pipe)
+        self.with_records(false, |parser| parser.pipe(0))
     }
 
     fn optional_value(&mut self) -> Parse<Option<Box<Expr>>> {
@@ -154,8 +160,9 @@ impl Parser<'_> {
         )
     }
 
-    fn pipe(&mut self) -> Parse<Expr> {
-        let mut value = self.range()?;
+    /// Operators of the level `minimum` and below end the value.
+    fn pipe(&mut self, minimum: u8) -> Parse<Expr> {
+        let mut value = self.range(minimum)?;
         while self.eat(Token::Pipe) {
             let step = self.pipe_step()?;
             let span = value.span.to(step.span);
@@ -192,11 +199,11 @@ impl Parser<'_> {
         Ok(step)
     }
 
-    fn range(&mut self) -> Parse<Expr> {
+    fn range(&mut self, minimum: u8) -> Parse<Expr> {
         let start = self.span();
         let first = match self.peek() {
             Token::Range | Token::RangeInclusive => None,
-            _ => Some(self.binary(0)?),
+            _ => Some(self.binary(minimum)?),
         };
         let inclusive = match self.peek() {
             Token::Range => false,
@@ -205,8 +212,11 @@ impl Parser<'_> {
             _ => return first.ok_or(Failed),
         };
         self.advance();
-        let end =
-            if starts_expression(self.peek()) { Some(Box::new(self.binary(0)?)) } else { None };
+        let end = if starts_expression(self.peek()) {
+            Some(Box::new(self.binary(minimum)?))
+        } else {
+            None
+        };
         if inclusive && end.is_none() {
             return self.unexpected("the end of the range");
         }
@@ -217,7 +227,8 @@ impl Parser<'_> {
     fn binary(&mut self, minimum: u8) -> Parse<Expr> {
         let mut left = self.unary()?;
         while let Some((operator, level)) = binary_operator(self.peek()) {
-            if level <= minimum {
+            // `&& let` belongs to a condition.
+            if level <= minimum || operator == BinaryOp::And && self.ahead(1) == Token::Let {
                 break;
             }
             self.advance();
@@ -581,10 +592,14 @@ impl Parser<'_> {
                     let message = "the spread comes first in a record";
                     let help = "write `Type { ...old, field: value }`";
                     let error = Diagnostic::new("E0150", parser.span(), message).help(help);
-                    return parser.fail(error);
+                    parser.report(error);
+                    parser.advance();
+                    parser.expr()?;
+                    return Ok(None);
                 }
-                parser.field_init()
+                parser.field_init().map(Some)
             })?;
+            let fields = fields.into_iter().flatten().collect();
             Ok(ExprKind::Record { path, spread, fields })
         })
     }
@@ -643,13 +658,45 @@ impl Parser<'_> {
         Ok((key, self.expr()?))
     }
 
+    /// Conditions with `let`, joined by `&&`, or one value.
     fn condition(&mut self) -> Parse<Condition> {
+        let mut all = if self.peek() == Token::Let {
+            self.condition_part()?
+        } else {
+            let first = self.head_expr()?;
+            if self.peek() == Token::AndAnd && !joins_with_and(&first) {
+                self.report_mixed_condition(first.span);
+            }
+            Condition::Value(first)
+        };
+        while self.eat(Token::AndAnd) {
+            all = Condition::And(Box::new(all), Box::new(self.condition_part()?));
+        }
+        if self.peek() == Token::OrOr {
+            self.report_mixed_condition(self.span());
+            return Err(Failed);
+        }
+        Ok(all)
+    }
+
+    fn condition_part(&mut self) -> Parse<Condition> {
         if !self.eat(Token::Let) {
-            return Ok(Condition::Value(self.head_expr()?));
+            return Ok(Condition::Value(self.condition_value()?));
         }
         let pattern = self.pattern()?;
         self.expect(Token::Eq)?;
-        Ok(Condition::Let { pattern, value: self.head_expr()? })
+        Ok(Condition::Let { pattern, value: self.condition_value()? })
+    }
+
+    /// The next `&&` starts another condition.
+    fn condition_value(&mut self) -> Parse<Expr> {
+        self.with_records(false, |parser| parser.pipe(AND))
+    }
+
+    fn report_mixed_condition(&mut self, span: Span) {
+        let message = "only `&&` joins a `let` with other conditions";
+        let help = "put `a || b` in parentheses, or use `match` for a choice of patterns";
+        self.report(Diagnostic::new("E0157", span, message).help(help));
     }
 
     fn if_expr(&mut self) -> Parse<ExprKind> {

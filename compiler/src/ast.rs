@@ -429,6 +429,7 @@ impl ExprKind {
 pub enum Condition {
     Value(Expr),
     Let { pattern: Pattern, value: Expr },
+    And(Box<Condition>, Box<Condition>),
 }
 
 #[derive(Debug)]
