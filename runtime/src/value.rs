@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use num_bigint::BigInt;
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 /// One word that describes itself.
 ///
@@ -66,6 +67,8 @@ pub enum Data {
         variant: u32,
         fields: Box<[Value]>,
     },
+    /// Something that several values and threads refer to.
+    Shared(Arc<dyn Shared>),
     /// The position of a `for` loop in a list or a range.
     Iterator(Iterator),
     /// The code address and the captured values.
@@ -73,6 +76,13 @@ pub enum Data {
         code: usize,
         captures: Box<[Value]>,
     },
+}
+
+/// A channel, a task or a foreign object. Copies of the value are the same object.
+pub trait Shared: Send + Sync {
+    fn as_any(&self) -> &dyn std::any::Any;
+    /// The word that `show` prints between `<` and `>`.
+    fn name(&self) -> &'static str;
 }
 
 #[derive(Clone)]
@@ -188,6 +198,39 @@ impl Value {
         Some(unsafe { &mut (*(self.0 as *mut Object)).data })
     }
 
+    /// A copy that shares no counted object with this value, so another thread can own it.
+    pub fn deep_copy(&self) -> Portable {
+        Portable(self.separate())
+    }
+
+    fn separate(&self) -> Value {
+        let Some(data) = self.data() else { return Value(self.0) };
+        let all = |values: &[Value]| values.iter().map(Value::separate).collect::<Vec<_>>();
+        Value::object(match data {
+            Data::List(items) => Data::List(all(items)),
+            Data::Map(entries) => {
+                Data::Map(entries.iter().map(|(k, v)| (k.separate(), v.separate())).collect())
+            }
+            Data::Set(items) => Data::Set(items.keys().map(|k| (k.separate(), ())).collect()),
+            Data::Record { ty, variant, fields } => {
+                Data::Record { ty: *ty, variant: *variant, fields: all(fields).into() }
+            }
+            Data::Closure { code, captures } => {
+                Data::Closure { code: *code, captures: all(captures).into() }
+            }
+            Data::Iterator(Iterator::Items(items)) => Data::Iterator(Iterator::Items(all(items))),
+            Data::Iterator(Iterator::Range(next, end)) => {
+                Data::Iterator(Iterator::Range(next.separate(), end.separate()))
+            }
+            Data::Big(_)
+            | Data::Ratio(_)
+            | Data::Float(_)
+            | Data::Str(_)
+            | Data::Bytes(_)
+            | Data::Shared(_) => data.clone(),
+        })
+    }
+
     pub fn is_true(&self) -> bool {
         self.0 == Value::TRUE.0
     }
@@ -213,7 +256,7 @@ impl Value {
             Some(Data::Map(_)) => TypeId::MAP,
             Some(Data::Set(_)) => TypeId::SET,
             Some(Data::Record { ty, .. }) => *ty,
-            Some(Data::Closure { .. } | Data::Iterator(_)) => TypeId::FUNCTION,
+            Some(Data::Closure { .. } | Data::Iterator(_) | Data::Shared(_)) => TypeId::FUNCTION,
         }
     }
 
@@ -241,6 +284,19 @@ impl Value {
             Some(Data::List(items)) => items,
             _ => unreachable!("the type checker allows only a list here"),
         }
+    }
+}
+
+/// A value that no other value shares an object with.
+pub struct Portable(Value);
+
+// SAFETY: only `deep_copy` makes a `Portable`, and all objects in it have a count of 1 that only
+// this value can reach. So the threads never change the same count.
+unsafe impl Send for Portable {}
+
+impl Portable {
+    pub fn into_value(self) -> Value {
+        self.0
     }
 }
 
@@ -308,6 +364,7 @@ impl PartialEq for Value {
             // The order of insertion does not matter for equality.
             (Data::Map(a), Data::Map(b)) => a == b,
             (Data::Set(a), Data::Set(b)) => a == b,
+            (Data::Shared(a), Data::Shared(b)) => Arc::ptr_eq(a, b),
             (
                 Data::Record { ty: a_type, variant: a_variant, fields: a },
                 Data::Record { ty: b_type, variant: b_variant, fields: b },
@@ -333,6 +390,7 @@ impl Hash for Value {
             Data::Map(entries) => entries.len().hash(state),
             Data::Set(items) => items.len().hash(state),
             Data::Record { ty, variant, fields } => (ty, variant, fields).hash(state),
+            Data::Shared(shared) => Arc::as_ptr(shared).cast::<()>().hash(state),
             Data::Float(_) | Data::Closure { .. } | Data::Iterator(_) => {
                 unreachable!("the type checker allows no float or function in a key")
             }

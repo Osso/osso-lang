@@ -24,6 +24,16 @@ Consequences:
 
 A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle.
 
+## Calls and panics
+
+- A caller puts the arguments at the bottom of its frame. They are the parameter slots of the called function, so nothing is copied. A runtime function gets a pointer to the same place.
+- `r15` points to the `Thread`: the stack limit and this thread's constants.
+- A panic is a Rust panic. One unwind rule covers all compiled code, because each frame keeps `rbp`.
+
+## Tasks
+
+A task is a thread. Reference counts are not atomic, so no counted object is shared: a message, the closure of `spawn` and the result of a task are deep copies. Channels and tasks are the exception; they are atomic references to one object. When `main` returns, the process ends and stops all tasks.
+
 ## Limits
 
 - A type that is `int` cannot be told from an integral `num` at run time. A trait that has different implementations for both cannot be called through a trait value; the compiler must reject that program.

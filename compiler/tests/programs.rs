@@ -1,0 +1,213 @@
+//! Runs whole programs with the installed command.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn osso(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_osso")).args(args).output().unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+/// Runs a program and returns its output, its messages and its exit code.
+fn run(name: &str, source: &str) -> (String, String, i32) {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let file = directory.join(format!("{name}.osl"));
+    std::fs::write(&file, source).unwrap();
+    let output = osso(&["run", file.to_str().unwrap()]);
+    let code = output.status.code().unwrap_or_else(|| panic!("{name} ended by {}", output.status));
+    (text(&output.stdout), text(&output.stderr), code)
+}
+
+/// Runs statements in `main` and returns the output of a successful program.
+fn output(name: &str, source: &str) -> String {
+    let (out, messages, code) = run(name, source);
+    assert_eq!((messages.as_str(), code), ("", 0), "{name}");
+    out
+}
+
+#[test]
+fn examples_give_their_expected_output() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+    let mut count = 0;
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        // `json` needs std::json, which milestone 4 adds.
+        let is_ready = path.file_stem().is_some_and(|stem| stem != "json");
+        if !is_ready || path.extension().is_none_or(|extension| extension != "osl") {
+            continue;
+        }
+        let result = osso(&["run", path.to_str().unwrap()]);
+        let expected = std::fs::read_to_string(path.with_extension("out")).unwrap();
+        assert_eq!(text(&result.stdout), expected, "{}", path.display());
+        assert_eq!((text(&result.stderr).as_str(), result.status.code()), ("", Some(0)));
+        count += 1;
+    }
+    assert!(count >= 9, "found only {count} examples");
+}
+
+#[test]
+fn eval_prints_the_value() {
+    let eval = |expression: &str| {
+        let result = osso(&["eval", expression]);
+        (text(&result.stdout), result.status.code().unwrap())
+    };
+    assert_eq!(eval("2.pow(100) / 3"), ("1267650600228229401496703205376/3\n".into(), 0));
+    assert_eq!(
+        eval(r#"["b": Some(1.5), "a": None]"#),
+        ("[\"b\": Some(1.5), \"a\": None]\n".into(), 0)
+    );
+    assert_eq!(eval("1 +").1, 2);
+    assert_eq!(eval("[1][3]").1, 101);
+}
+
+#[test]
+fn a_panic_ends_the_program_with_a_report() {
+    let failing = |name: &str, body: &str| run(name, &format!("fn main() {{ {body} }}"));
+    assert_eq!(
+        failing("p1", "let xs = [1]; print(xs[1]);"),
+        ("".into(), "panic: the index 1 is outside a list of length 1\n".into(), 101)
+    );
+    assert_eq!(
+        failing("p2", "print(1); print(1 / 0);"),
+        ("1\n".into(), "panic: division by zero\n".into(), 101)
+    );
+    let (_, message, code) = failing("p3", r#"let a = "x"; assert(a + "y" == "xz");"#);
+    assert_eq!(
+        (message.as_str(), code),
+        (
+            "panic: the assertion is false: assert(a + \"y\" == \"xz\")\n  left:  \"xy\"\n  right: \"xz\"\n",
+            101
+        )
+    );
+    let (_, message, code) =
+        run("p4", "fn down(n: int) -> int { 1 + down(n + 1) } fn main() { print(down(0)); }");
+    assert_eq!(
+        (message.as_str(), code),
+        ("panic: the stack is full; the recursion is too deep\n", 101)
+    );
+    let (_, message, code) =
+        run("p5", "pure fn f(n: int) -> int ensures result > n { n } fn main() { print(f(1)); }");
+    assert_eq!(
+        (message.as_str(), code),
+        ("panic: the contract does not hold: ensures result > n\n", 101)
+    );
+}
+
+#[test]
+fn an_error_from_main_gives_exit_code_1() {
+    let source = "struct Bad { why: str } fn main() -> () ! Bad { print(1); return Err(Bad { why: \"no\" }); }";
+    assert_eq!(run("e1", source), ("1\n".into(), "error: Bad { why: \"no\" }\n".into(), 1));
+}
+
+#[test]
+fn changes_do_not_reach_other_values() {
+    let source = "struct P { xs: List<int>, m: Map<str, List<int>> }
+        fn change(mut p: P) { p.xs[0] = 9; p.m[\"a\"].push(2); p.m[\"b\"] = p.xs; p.xs[0] += 1; }
+        fn main() {
+            let first = P { xs: [1], m: [\"a\": [1]] };
+            let mut second = first;
+            change(mut second);
+            let mut list = [first.xs, first.xs];
+            list[0].push(5);
+            print(first);
+            print(second);
+            print(list);
+        }";
+    let expected = "P { xs: [1], m: [\"a\": [1]] }
+P { xs: [10], m: [\"a\": [1, 2], \"b\": [9]] }
+[[1, 5], [1]]
+";
+    assert_eq!(output("c1", source), expected);
+}
+
+#[test]
+fn own_show_and_order_are_used_everywhere() {
+    let source = "struct Version: Show & Ord {
+            major: int,
+            minor: int,
+            pure fn show(self) -> str { \"v{self.major}.{self.minor}\" }
+            pure fn compare(self, other: Version) -> int {
+                if self.major == other.major { self.minor - other.minor } else { self.major - other.major }
+            }
+        }
+        fn main() {
+            let all = [Version { major: 1, minor: 10 }, Version { major: 1, minor: 9 }];
+            print(all);
+            print(all.sorted_by(v => v));
+            print(all[0] > all[1]);
+            print(Some(all[0]));
+        }";
+    assert_eq!(output("o1", source), "[v1.10, v1.9]\n[v1.9, v1.10]\ntrue\nSome(v1.10)\n");
+}
+
+#[test]
+fn control_flow_and_patterns() {
+    let source = "enum E { A(str), B(str), C { x: int, y: List<int> } }
+        fn text(e: E) -> str {
+            match e {
+                E::A(s) | E::B(s) if s != \"\" => s,
+                E::C { x: -3..=9, y } => \"small {y}\",
+                E::C { x, .. } if x > 100 => return \"big\",
+                E::C { .. } => \"middle\",
+                _ => \"empty\",
+            }
+        }
+        struct Down: Iterate<int> { from: int, fn next(mut self) -> Option<int> {
+            if self.from == 0 { return None; }
+            self.from -= 1;
+            Some(self.from)
+        } }
+        fn main() {
+            for e in [E::A(\"a\"), E::B(\"b\"), E::B(\"\"), E::C { x: 5, y: [1] }, E::C { x: 500, y: [] }, E::C { x: 50, y: [] }] {
+                print(text(e));
+            }
+            let mut seen = [];
+            for n in (Down { from: 6 }) {
+                if n == 4 { continue; }
+                if n == 1 { break; }
+                seen.push(n);
+            }
+            print(seen);
+            let mut rest = [Some(1), None, Some(3)];
+            while let Some(last) = rest.pop() {
+                let Some(n) = last else { continue; };
+                print(n);
+            }
+            print(loop { break 7; });
+        }";
+    let expected = "a\nb\nempty\nsmall [1]\nbig\nmiddle\n[5, 3, 2]\n3\n1\n7\n";
+    assert_eq!(output("f1", source), expected);
+}
+
+#[test]
+fn tasks_have_their_own_values() {
+    let source = "use std::task::{Channel, TaskPanicked, spawn};
+        fn main() {
+            let shared = [1, 2, 3];
+            let tasks = [10, 20, 30].map(n => spawn(() => shared.fold(n, (a, b) => a + b)));
+            for task in tasks {
+                match task.join() { Ok(sum) => print(sum), Err(_) => print(\"failed\"), }
+            }
+            let broken = spawn(() => shared[5]);
+            match broken.join() {
+                Ok(_) => print(\"no panic\"),
+                Err(e: TaskPanicked) => print(e.message),
+            }
+            let requests: Channel<(int, Channel<int>)> = Channel::new();
+            let server = spawn(() => {
+                while let Some((n, answer)) = requests.recv() { answer.send(n * n); }
+            });
+            for n in 1..=1000 {
+                let answer: Channel<int> = Channel::new();
+                requests.send((n, answer));
+                if answer.recv() != Some(n * n) { print(\"wrong\"); }
+            }
+            requests.close();
+            match server.join() { Ok(_) => print(\"served\"), Err(_) => print(\"failed\"), }
+        }";
+    let expected = "16\n26\n36\nthe index 5 is outside a list of length 3\nserved\n";
+    assert_eq!(output("t1", source), expected);
+}

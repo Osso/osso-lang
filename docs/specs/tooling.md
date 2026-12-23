@@ -6,11 +6,11 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### build, run, eval
 
-- [ ] PROPOSED: no separate interpreter. One in-memory loader connects module objects and the shared Rust libraries, and serves `run`, `eval` and `test`.
+- [x] PROPOSED: no separate interpreter. One in-memory loader connects module objects and the shared Rust libraries, and serves `run`, `eval` and `test`.
 - [ ] CHOSEN: `osso build` writes a dev executable; `osso build --release` uses LLVM. `osso run` loads in memory and writes no executable.
 - [ ] CHOSEN: `osso eval '<expression>'` prints the value. In a project, it can use the project's modules.
 - [ ] PROPOSED: dev panics print local values; production hides them.
-- [ ] CHOSEN: a program exits with 0 on success, 1 when `main` returns an error, and 101 on a panic. A compile error gives 2.
+- [x] CHOSEN: a program exits with 0 on success, 1 when `main` returns an error, and 101 on a panic. A compile error gives 2.
 
 ### test
 
@@ -49,17 +49,20 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 - `compiler/src/format.rs`, `compiler/src/format/`: the formatter
 - `compiler/src/commands/`: the `check` and `fmt` commands
+- `compiler/src/lower.rs`, `compiler/src/lower/`, `compiler/src/ir.rs`: the intermediate form
+- `compiler/src/machine.rs`, `compiler/src/load.rs`: machine code and the in-memory loader
 - `compiler/src/project.rs`: project layout and module names
 - `compiler/src/analysis.rs`: the order of the checks
 
 ## Tests asserting this spec
 
+- `compiler/tests/programs.rs`: `run`, `eval`, exit codes, whole programs
 - `compiler/src/project.rs` (test module): module names
 - `compiler/src/format/tests.rs`: style, stability, meaning and comments
 
 ## Known gaps (current cycle)
 
-- [ ] Only `check` and `fmt` exist. `fmt` does not add or remove imports yet.
+- [ ] `build`, `test` and `prove` do not exist. A panic report has no source position and no local values yet. `eval` cannot use the modules of a project yet. `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

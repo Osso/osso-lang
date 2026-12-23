@@ -4,4 +4,5 @@ pub mod code;
 pub mod native;
 pub mod number;
 pub mod operations;
+pub mod task;
 pub mod value;

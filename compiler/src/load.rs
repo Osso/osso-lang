@@ -140,7 +140,8 @@ impl<'a> Linker<'a> {
                 };
                 let number = TypeId::FIRST_DECLARED.0 + infos.len() as u32;
                 self.types.insert(item, TypeId(number));
-                infos.push(TypeInfo { name, is_enum, variants });
+                let module = self.program.module(module).source.name.clone();
+                infos.push(TypeInfo { module, name, is_enum, variants });
             }
         }
         infos
@@ -383,25 +384,30 @@ mod tests {
     use crate::standard;
 
     #[test]
-    fn the_runtime_has_every_function_of_the_prelude() {
+    fn the_runtime_has_every_function_of_std() {
         let program = Program::parse(standard::sources().collect());
         let analysis = analyze(&program).unwrap_or_else(|_| panic!("std has no errors"));
-        let prelude = program.find(PRELUDE).unwrap();
         let mut missing = Vec::new();
-        for index in 0..program.module(prelude).tree.items.len() as u32 {
-            let item = ItemId { module: prelude, index };
-            let mut check = |method: Option<u32>| {
-                let (module, name) = native_name(&program, &analysis, Native { item, method });
-                if native::find(&module, &name).is_none() {
-                    missing.push(name);
+        for module in program.ids() {
+            for index in 0..program.module(module).tree.items.len() as u32 {
+                let item = ItemId { module, index };
+                let mut check = |method: Option<u32>| {
+                    let (module, name) = native_name(&program, &analysis, Native { item, method });
+                    if native::find(&module, &name).is_none() {
+                        missing.push(name);
+                    }
+                };
+                match analysis.signatures.get(item) {
+                    Signature::Function(signature) if !signature.has_body => check(None),
+                    Signature::Type(signature) if signature.body != TypeBody::Trait => {
+                        for (index, method) in signature.methods.iter().enumerate() {
+                            if !method.has_body {
+                                check(Some(index as u32));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-            };
-            match analysis.signatures.get(item) {
-                Signature::Function(signature) if !signature.has_body => check(None),
-                Signature::Type(signature) if signature.body != TypeBody::Trait => {
-                    (0..signature.methods.len() as u32).for_each(|method| check(Some(method)));
-                }
-                _ => {}
             }
         }
         // The lowering replaces `assert` with its own report.

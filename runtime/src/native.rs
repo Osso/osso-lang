@@ -21,6 +21,10 @@ pub struct Args {
 }
 
 impl Args {
+    pub(crate) fn new(first: *mut u64, count: usize) -> Self {
+        Self { first, count }
+    }
+
     fn word(&self, index: usize) -> u64 {
         assert!(index < self.count, "the compiler passes every argument");
         // SAFETY: the caller passes `count` words from `first`.
@@ -28,7 +32,7 @@ impl Args {
     }
 
     /// Takes the argument at this position. Each function takes each value once.
-    fn value(&self, index: usize) -> Value {
+    pub(crate) fn value(&self, index: usize) -> Value {
         // SAFETY: the caller gives up its ownership of every value.
         unsafe { Value::from_word(self.word(index)) }
     }
@@ -54,11 +58,12 @@ macro_rules! native {
     ($work:expr) => {{
         extern "C-unwind" fn wrapper(first: *mut u64, count: usize) -> u64 {
             let work: fn(Args) -> Value = $work;
-            work(Args { first, count }).into_word()
+            work(Args::new(first, count)).into_word()
         }
         wrapper as Native
     }};
 }
+pub(crate) use native;
 
 fn changed() -> Value {
     Value::UNIT
@@ -202,6 +207,7 @@ fn item_at(collection: &Value, index: &Value) -> Value {
 pub fn find(module: &str, name: &str) -> Option<Native> {
     match module {
         "std::prelude" => prelude(name),
+        "std::task" => crate::task::find(name),
         _ => None,
     }
 }

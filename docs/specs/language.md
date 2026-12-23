@@ -21,9 +21,9 @@ A box is checked only when a test asserts it.
 ### Values and bindings
 
 - [ ] PROPOSED: `let` is immutable, `let mut` is mutable. There is no null; use `Option<T>`.
-- [ ] PROPOSED: record literals with spread: `User { ...old, name: "Ada" }`. CHOSEN: the spread comes first and occurs at most once.
+- [x] PROPOSED: record literals with spread: `User { ...old, name: "Ada" }`. CHOSEN: the spread comes first and occurs at most once.
 - [ ] PROPOSED: no lifetimes and no visible ownership; automatic reference counting; no hidden shared mutable state.
-- [ ] CHOSEN: all data has value semantics. `let mut b = a; b.push(1)` never changes `a`. The runtime copies on write only when the storage is shared.
+- [x] CHOSEN: all data has value semantics. `let mut b = a; b.push(1)` never changes `a`. The runtime copies on write only when the storage is shared.
 - [x] CHOSEN: closures capture values, not variables. A closure cannot assign to a captured variable.
 - [x] CHOSEN: a parameter is mutable only when it is declared `mut`, and a non-receiver call site repeats the word: `fn fill(mut buf: List<int>)`, `fill(mut xs)`. A `mut self` method needs a `let mut` receiver.
 - [ ] CHOSEN: data cannot form reference cycles, because no value can be changed through a second reference. This closes the open cycle question for data: no weak references and no collector. A channel that is sent through itself can leak; the documentation must say so.
@@ -31,13 +31,13 @@ A box is checked only when a test asserts it.
 ### Numbers and text
 
 - [ ] USER: no zoo of string and integer types, and exact arithmetic by default.
-- [ ] PROPOSED: `int` is unbounded with a machine-word fast path. `num` is an exact rational: `0.1` and `1 / 3` are exact. `float` (IEEE 754 binary64) only on request: `0.5f`.
+- [x] PROPOSED: `int` is unbounded with a machine-word fast path. `num` is an exact rational: `0.1` and `1 / 3` are exact. `float` (IEEE 754 binary64) only on request: `0.5f`.
 - [ ] PROPOSED: `int` converts to `num` implicitly. Mixing `num` or `int` with `float` is a compile error that names the conversion.
-- [ ] CHOSEN: `/` on two `int` values gives `num`. `a.div(b)` is floor division and `%` is its remainder, so `a == a.div(b) * b + a % b`. Division by zero panics for `int` and `num`; `float` follows IEEE 754.
-- [ ] CHOSEN: `num` prints as an exact decimal when it has one (`0.1`), otherwise as a fraction (`1/3`). `x.fixed(2)` gives rounded text.
+- [x] CHOSEN: `/` on two `int` values gives `num`. `a.div(b)` is floor division and `%` is its remainder, so `a == a.div(b) * b + a % b`. Division by zero panics for `int` and `num`; `float` follows IEEE 754.
+- [x] CHOSEN: `num` prints as an exact decimal when it has one (`0.1`), otherwise as a fraction (`1/3`). `x.fixed(2)` gives rounded text.
 - [ ] PROPOSED: `str` (UTF-8) and `bytes`. CHOSEN: `str` has no integer index; use `chars()`, `lines()`, `split()`, `byte_len()`, `char_count()`.
 - [ ] PROPOSED: sized types (`i32`, `u8`, `f32`, ...) exist only as storage formats for FFI, binary formats and large arrays. A write checks the range. CHOSEN: a read gives `int` or `float`; there is no arithmetic on sized types.
-- [ ] PROPOSED: string interpolation: `"hello {name}"`. CHOSEN: `{{` and `}}` are literal braces; `r"..."` has no escapes and no interpolation.
+- [x] PROPOSED: string interpolation: `"hello {name}"`. CHOSEN: `{{` and `}}` are literal braces; `r"..."` has no escapes and no interpolation.
 
 ### Types and traits
 
@@ -63,7 +63,7 @@ A box is checked only when a test asserts it.
 - [x] CHOSEN: a fallible value cannot be the success of another one: write `T ! A | B`, not `(T ! A) ! B`.
 - [ ] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
 - [x] CHOSEN: an unused fallible value is a compile error.
-- [ ] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it.
+- [x] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it.
 
 ### Calls and pipes
 
@@ -89,8 +89,8 @@ A box is checked only when a test asserts it.
 ### Concurrency
 
 - [ ] PROPOSED: isolated tasks with messages; no async coloring.
-- [ ] CHOSEN: `spawn(f)` gives `Task<T>`; `join()` gives `T ! TaskPanicked`. `Channel<T>` has `send`, `recv` and `close`. Tasks are OS threads in the first version.
-- [ ] CHOSEN: a message is copied into the receiving task, so reference counts stay non-atomic. Revise if measurements show that copies dominate.
+- [x] CHOSEN: `spawn(f)` gives `Task<T>`; `join()` gives `T ! TaskPanicked`. `Channel<T>` has `send`, `recv` and `close`. Tasks are OS threads in the first version.
+- [x] CHOSEN: a message is copied into the receiving task, so reference counts stay non-atomic. Revise if measurements show that copies dominate.
 
 ### Purity
 
@@ -113,6 +113,7 @@ A box is checked only when a test asserts it.
 ## Tests asserting this spec
 
 - `compiler/src/resolve.rs` (test module): imports, visibility, cycles
+- `compiler/tests/programs.rs`: the behavior of whole programs
 - `compiler/src/check/tests.rs`: bodies, conversions, errors, `match`, purity, mutation
 - `compiler/src/exhaustive.rs` (test module): pattern coverage
 - `compiler/src/signature.rs` (test module): declared types, traits, `impl` placement
@@ -121,7 +122,7 @@ A box is checked only when a test asserts it.
 
 - [ ] A generic call can still build a nested fallible type, for example `fn wrap<T>(value: T) -> T ! E` with a fallible `T`. It needs the same error.
 - [ ] `Map<K, V>` in a written type does not check that `K` is `Hash`; only a map literal does.
-- [ ] No compiler runs the examples yet, so their expected output is written by hand.
+- [ ] `examples/json.osl` needs `std::json` (milestone 4). All other examples run and give their expected output.
 
 ## Decision log
 

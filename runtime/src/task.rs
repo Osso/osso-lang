@@ -1,0 +1,145 @@
+//! Tasks and channels. A task is a thread with its own values; a message is a copy.
+
+use crate::code::{self, Panic, call_value, panic};
+use crate::native::{Args, Native, native};
+use crate::operations::type_named;
+use crate::value::{Data, Portable, Shared, TypeId, Value};
+use std::any::Any;
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+
+/// The stack of a task. The system gives memory only for used pages.
+const STACK: usize = 256 << 20;
+
+#[derive(Default)]
+struct Channel {
+    queue: Mutex<Queue>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Queue {
+    values: VecDeque<Portable>,
+    is_closed: bool,
+}
+
+impl Shared for Channel {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn name(&self) -> &'static str {
+        "channel"
+    }
+}
+
+struct Task {
+    /// `None` after `join`.
+    thread: Mutex<Option<JoinHandle<Portable>>>,
+}
+
+impl Shared for Task {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn name(&self) -> &'static str {
+        "task"
+    }
+}
+
+fn shared<T: 'static>(value: &Value) -> &T {
+    match value.data() {
+        Some(Data::Shared(shared)) => shared.as_any().downcast_ref(),
+        _ => None,
+    }
+    .expect("the type checker allows only this type here")
+}
+
+/// No code panics while it holds a lock, so a lock is never poisoned.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().expect("the lock is not poisoned")
+}
+
+fn send(channel: &Channel, value: &Value) {
+    let copy = value.deep_copy();
+    let mut queue = lock(&channel.queue);
+    if queue.is_closed {
+        drop(queue);
+        panic("the channel is closed, so `send` cannot add a value");
+    }
+    queue.values.push_back(copy);
+    channel.changed.notify_one();
+}
+
+fn receive(channel: &Channel) -> Option<Value> {
+    let mut queue = lock(&channel.queue);
+    loop {
+        if let Some(value) = queue.values.pop_front() {
+            return Some(value.into_value());
+        }
+        if queue.is_closed {
+            return None;
+        }
+        queue = channel.changed.wait(queue).expect("the lock is not poisoned");
+    }
+}
+
+fn close(channel: &Channel) {
+    lock(&channel.queue).is_closed = true;
+    channel.changed.notify_all();
+}
+
+fn spawn(work: &Value) -> Value {
+    let work = work.deep_copy();
+    let run = move || {
+        code::run(STACK - (64 << 10), || {
+            let work = work.into_value();
+            call_value(&work, Vec::new()).deep_copy()
+        })
+    };
+    let builder = std::thread::Builder::new().name("task".into()).stack_size(STACK);
+    match builder.spawn(run) {
+        Ok(thread) => {
+            Value::object(Data::Shared(Arc::new(Task { thread: Mutex::new(Some(thread)) })))
+        }
+        Err(error) => panic(format!("the system cannot start a task: {error}")),
+    }
+}
+
+fn join(task: &Task) -> Value {
+    let Some(thread) = lock(&task.thread).take() else { panic("the task is already joined") };
+    match thread.join() {
+        Ok(result) => result.into_value(),
+        Err(payload) => match payload.downcast::<Panic>() {
+            Ok(panic) => {
+                let ty = type_named("std::task", "TaskPanicked");
+                let error = Value::record(ty, 0, vec![Value::str(panic.message)]);
+                Value::record(TypeId::ERR, 0, vec![error])
+            }
+            // A bug of the runtime itself is not an error of the program.
+            Err(other) => std::panic::resume_unwind(other),
+        },
+    }
+}
+
+pub fn find(name: &str) -> Option<Native> {
+    Some(match name {
+        "spawn" => native!(|a| spawn(&a.value(0))),
+        "Task::join" => native!(|a| join(shared(&a.value(0)))),
+        "Channel::new" => {
+            native!(|_| Value::object(Data::Shared(Arc::new(Channel::default()))))
+        }
+        "Channel::send" => native!(|a| {
+            send(shared(&a.value(0)), &a.value(1));
+            Value::UNIT
+        }),
+        "Channel::recv" => native!(|a| Value::option(receive(shared(&a.value(0))))),
+        "Channel::close" => native!(|a| {
+            close(shared(&a.value(0)));
+            Value::UNIT
+        }),
+        _ => return None,
+    })
+}

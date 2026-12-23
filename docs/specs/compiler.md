@@ -50,7 +50,9 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ## Implementation inventory
 
 - `compiler/`: the compiler
-- `runtime/`: values, numbers, text
+- `compiler/src/machine.rs`: the dev backend
+- `compiler/src/load.rs`: the in-memory loader
+- `runtime/`: values, numbers, text, tasks, the functions of `std`, the border to compiled code
 
 The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it can load the Rust bindings directly).
 
@@ -61,7 +63,8 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 ## Known gaps (current cycle)
 
-- [ ] The front end is complete; there is no backend, loader or binding yet.
+- [ ] There is no LLVM backend, no binding and no cached rebuild yet.
+- [ ] A panic does not free the values of the frames that it leaves. This matters only for a long-running program with many panicking tasks.
 
 ## Prior evidence
 

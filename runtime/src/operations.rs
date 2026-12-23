@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 /// What the runtime needs to know about a declared type.
 #[derive(Clone, Debug)]
 pub struct TypeInfo {
+    pub module: String,
     pub name: String,
     pub is_enum: bool,
     /// One for a struct.
@@ -51,6 +52,14 @@ pub fn set_types(types: Vec<TypeInfo>) {
 fn type_info(ty: TypeId) -> Option<&'static TypeInfo> {
     let index = ty.0.checked_sub(TypeId::FIRST_DECLARED.0)?;
     TYPES.get()?.get(index as usize)
+}
+
+/// The number of a type that `std` declares and the runtime builds.
+pub fn type_named(module: &str, name: &str) -> TypeId {
+    let types = TYPES.get().expect("the loader sets the types");
+    let position = types.iter().position(|info| info.module == module && info.name == name);
+    let position = position.unwrap_or_else(|| panic!("std does not declare {module}::{name}"));
+    TypeId(TypeId::FIRST_DECLARED.0 + position as u32)
 }
 
 /// The text of a value on its own: a str has no quotes.
@@ -105,6 +114,7 @@ fn show_part(value: &Value, out: &mut String) {
         }
         Some(Data::Record { ty, variant, fields }) => show_record(*ty, *variant, fields, out),
         Some(Data::Closure { .. } | Data::Iterator(_)) => out.push_str("<function>"),
+        Some(Data::Shared(shared)) => out.push_str(&format!("<{}>", shared.name())),
     }
 }
 
@@ -242,11 +252,13 @@ mod tests {
             fields: fields.map(|names| names.iter().map(|name| name.to_string()).collect()),
         };
         let point = TypeInfo {
+            module: "app".into(),
             name: "Point".into(),
             is_enum: false,
             variants: vec![variant("Point", Some(&["x", "y"]))],
         };
         let tree = TypeInfo {
+            module: "app".into(),
             name: "Tree".into(),
             is_enum: true,
             variants: vec![variant("Leaf", None), variant("Node", None)],
