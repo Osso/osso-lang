@@ -14,6 +14,7 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{FromRawFd, IntoRawFd};
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// The stack of the main thread of a program. The system gives memory only for used pages.
 const STACK: usize = 1 << 30;
@@ -35,7 +36,7 @@ pub fn run(
 ) -> Result<Outcome, String> {
     system::set_args(args);
     let trace = image.trace;
-    start(image.header, &image.code, libraries, move |base, frames| trace.describe(base, frames))
+    start(image.header, &image.code, libraries, move || trace)
 }
 
 /// Runs a program that `osso build` wrote.
@@ -46,11 +47,8 @@ pub fn run_stored(image: Stored, args: Vec<String>) -> Result<Outcome, String> {
     if !image.object.is_empty() {
         libraries.extend(load_object(&image.object)?);
     }
-    start(image.header, &image.code, &libraries, move |base, frames| {
-        match postcard::from_bytes::<Trace>(&trace) {
-            Ok(trace) => trace.describe(base, frames),
-            Err(error) => format!("  the positions cannot be read: {error}\n"),
-        }
+    start(image.header, &image.code, &libraries, move || {
+        postcard::from_bytes(&trace).expect("the file of the program is complete")
     })
 }
 
@@ -58,7 +56,7 @@ pub fn run_stored(image: Stored, args: Vec<String>) -> Result<Outcome, String> {
 pub fn load(image: Image, libraries: &[&'static Library]) -> Result<Address, String> {
     system::set_args(Vec::new());
     let trace = image.trace;
-    prepare(image.header, &image.code, libraries, move |base, frames| trace.describe(base, frames))
+    prepare(image.header, &image.code, libraries, move || trace)
 }
 
 fn load_code(code: &[u8], natives: &[(String, String)]) -> Result<usize, String> {
@@ -173,10 +171,10 @@ fn start(
     header: Header,
     code: &[u8],
     libraries: &[&'static Library],
-    describe: impl Fn(usize, &[Frame]) -> String + Send + Sync + 'static,
+    trace: impl FnOnce() -> Trace + Send + Sync + 'static,
 ) -> Result<Outcome, String> {
     let main = header.main;
-    let address = prepare(header, code, libraries, describe)?;
+    let address = prepare(header, code, libraries, trace)?;
     Ok(run_function(address(main)))
 }
 
@@ -188,14 +186,18 @@ fn prepare(
     header: Header,
     code: &[u8],
     libraries: &[&'static Library],
-    describe: impl Fn(usize, &[Frame]) -> String + Send + Sync + 'static,
+    trace: impl FnOnce() -> Trace + Send + Sync + 'static,
 ) -> Result<Address, String> {
     let address: Address = if header.is_object {
         let object = Object::open(code, &header.natives)?;
         Box::new(move |index| object.code(index))
     } else {
         let base = load_code(code, &header.natives)?;
-        code::set_tracer(Box::new(move |frames| describe(base, frames)));
+        let trace: &'static LazyLock<Trace, _> = Box::leak(Box::new(LazyLock::new(trace)));
+        code::set_tracer(Box::new(move |frames| trace.describe(base, frames)));
+        code::set_owner(Box::new(move |address| {
+            address.checked_sub(base).map_or(&[], |offset| trace.owned(offset))
+        }));
         Box::new(move |offset| base + offset)
     };
     foreign::set_libraries(libraries);
@@ -293,9 +295,12 @@ impl Memory {
             [&(body.len() as u32).to_le_bytes()[..], &body].concat()
         };
         let mut common = vec![0, 0, 0, 0, 1];
-        common.extend(b"zR\0");
-        // Code alignment 1, data alignment -8, return address in column 16, absolute pointers.
-        common.extend([1, 0x78, 16, 1, 0]);
+        common.extend(b"zPR\0");
+        // Code alignment 1, data alignment -8, return address in column 16, and 10 bytes: the
+        // function that frees the values of a frame, and the form of its address and all others.
+        common.extend([1, 0x78, 16, 10, 0]);
+        common.extend((code::free_frame as *const () as u64).to_le_bytes());
+        common.push(0);
         // The caller's frame is at rbp + 16; rbp is 16 below it, the return address 8 below it.
         common.extend([0x0c, 6, 16, 0x80 | 6, 2, 0x80 | 16, 1]);
         let common = entry(common);

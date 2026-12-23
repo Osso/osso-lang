@@ -2,7 +2,7 @@
 
 use crate::check::BodyId;
 use crate::ir::FunctionId;
-use crate::machine::{Code, Place};
+use crate::machine::{Code, Owned, Place};
 use crate::program::Program;
 use crate::signature::{Signature, Signatures};
 use crate::span::line_column;
@@ -27,6 +27,7 @@ struct Region {
     /// Index into `files`.
     file: usize,
     places: Vec<Place>,
+    owned: Owned,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -53,6 +54,7 @@ impl Trace {
             name: function_name(code.id, body, signatures),
             file: body.item.module.0 as usize,
             places: std::mem::take(&mut code.places),
+            owned: std::mem::take(&mut code.owned),
         });
     }
 
@@ -77,11 +79,22 @@ impl Trace {
         out
     }
 
-    /// `offset` is after the call, so a position that is equal belongs to the next operation.
-    fn place(&self, offset: usize) -> Option<(&Region, &Place)> {
+    /// The slots of a frame that own a value, as offsets from its `rbp`.
+    pub fn owned(&self, offset: usize) -> &[i32] {
+        let Some((region, at)) = self.region(offset) else { return &[] };
+        region.owned.during(at)
+    }
+
+    /// The function at an offset of the image, and the offset in it.
+    fn region(&self, offset: usize) -> Option<(&Region, u32)> {
         let next = self.regions.partition_point(|region| region.start < offset);
         let region = self.regions[..next].last().filter(|region| offset <= region.end)?;
-        let at = (offset - region.start) as u32;
+        Some((region, (offset - region.start) as u32))
+    }
+
+    /// `offset` is after the call, so a position that is equal belongs to the next operation.
+    fn place(&self, offset: usize) -> Option<(&Region, &Place)> {
+        let (region, at) = self.region(offset)?;
         let next = region.places.partition_point(|place| place.at < at);
         Some((region, region.places[..next].last()?))
     }

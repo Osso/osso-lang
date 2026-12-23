@@ -120,6 +120,46 @@ pub fn set_tracer(tracer: Tracer) {
     assert!(TRACER.set(tracer).is_ok(), "the tracer is already set");
 }
 
+type Owner = Box<dyn Fn(usize) -> &'static [i32] + Send + Sync>;
+static OWNER: OnceLock<Owner> = OnceLock::new();
+
+/// Sets the function that gives the slots that own a value in the frame of a call, as offsets from
+/// `rbp`. It gets the address after the call. Call it once, before the program starts.
+pub fn set_owner(owner: Owner) {
+    assert!(OWNER.set(owner).is_ok(), "the owner of values is already set");
+}
+
+/// The unwinder calls this for each frame of compiled code that a panic leaves. It frees the values
+/// of the frame. The newer frames are already gone.
+///
+/// # Safety
+///
+/// `context` comes from the unwinder, for a frame of compiled code.
+pub unsafe extern "C" fn free_frame(
+    _version: i32,
+    actions: i32,
+    _class: u64,
+    _exception: *mut c_void,
+    context: *mut c_void,
+) -> i32 {
+    const CLEANUP: i32 = 2;
+    const CONTINUE: i32 = 8;
+    if actions & CLEANUP != 0
+        && let Some(owner) = OWNER.get()
+    {
+        // SAFETY: the unwinder gives a valid context. The compiler lists only slots that own a
+        // value during this call, and the frame ends without another use of them.
+        unsafe {
+            let base = _Unwind_GetGR(context, RBP);
+            for offset in owner(_Unwind_GetIP(context)) {
+                let slot = base.wrapping_add_signed(*offset as isize) as *const u64;
+                drop(Value::from_word(slot.read()));
+            }
+        }
+    }
+    CONTINUE
+}
+
 /// Ends the running task.
 pub fn panic(message: impl Into<String>) -> ! {
     end_task(message.into(), false)
@@ -234,22 +274,23 @@ pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
         constants: words.as_mut_ptr(),
         entries: Entry::addresses(),
     };
-    /// Restores the outer thread state, also after a panic.
-    struct Restore(*const Thread);
+    /// Restores the outer thread state and frees the constants, also after a panic.
+    struct Restore {
+        outer: *const Thread,
+        constants: *const [u64],
+    }
     impl Drop for Restore {
         fn drop(&mut self) {
-            THREAD.set(self.0);
+            THREAD.set(self.outer);
+            // SAFETY: the table lives longer than this, and owns each constant that it holds.
+            unsafe {
+                for word in (*self.constants).iter().filter(|word| **word != 0) {
+                    drop(Value::from_word(*word));
+                }
+            }
         }
     }
-    let result = {
-        let _restore = Restore(THREAD.replace(&raw const thread));
-        work()
-    };
-    for word in words {
-        if word != 0 {
-            // SAFETY: the table owns each constant that it holds.
-            drop(unsafe { Value::from_word(word) });
-        }
-    }
-    result
+    let _restore =
+        Restore { outer: THREAD.replace(&raw const thread), constants: &raw const *words };
+    work()
 }

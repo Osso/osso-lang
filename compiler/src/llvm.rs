@@ -7,7 +7,7 @@
 //!   uses for dev code and goes on to `fNa`. The 8 bytes before it have the distance to `fNa`.
 
 use crate::ast::BinaryOp;
-use crate::ir::{Callee, Function, FunctionId, Op, Slot};
+use crate::ir::{Callee, Function, FunctionId, Op, Ownership, Slot, Slots};
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use osso_runtime::code::Thread;
@@ -147,6 +147,8 @@ impl Module<'_> {
                 .unwrap();
         }
         out.push_str("declare ptr @llvm.frameaddress.p0(i32)\n");
+        // It runs the blocks that free values, and never stops a panic.
+        out.push_str("declare i32 @__gcc_personality_v0(...)\n");
         // The runtime counts references with plain additions too: a value belongs to one thread.
         out.push_str(
             "define internal void @retain(i64 %v) alwaysinline {
@@ -236,9 +238,16 @@ free:
         let params: String = (0..function.params).map(|param| format!(", i64 %a{param}")).collect();
         let program = origin.map(|origin| self.subprogram(origin));
         let debug = program.map_or(String::new(), |program| format!(" !dbg !{program}"));
-        writeln!(self.out, "define internal i64 @f{index}(ptr %t{params}) uwtable{debug} {{")
+        writeln!(self.out, "define internal i64 @f{index}(ptr %t{params}) uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
-        let mut writer = Writer { module: self, next: 0, location: String::new() };
+        let mut writer = Writer {
+            module: self,
+            next: 0,
+            location: String::new(),
+            current: String::new(),
+            pad: None,
+            pads: HashMap::new(),
+        };
         let place = program.zip(origin.map(|origin| origin.file));
         writer.locate(place, None);
         writer.body(function, place);
@@ -259,6 +268,12 @@ struct Writer<'a, 'm> {
     next: usize,
     /// The end of each instruction, with its source position.
     location: String,
+    /// The block that gets the next instruction.
+    current: String,
+    /// Where a panic of the current operation continues, if the frame owns values.
+    pad: Option<String>,
+    /// The blocks that free values, and those values. Many operations share one.
+    pads: HashMap<Slots, String>,
 }
 
 impl Writer<'_, '_> {
@@ -296,6 +311,44 @@ impl Writer<'_, '_> {
 
     fn start(&mut self, block: &str) {
         writeln!(self.module.out, "{block}:").unwrap();
+        self.current = block.to_string();
+    }
+
+    /// A call that a panic can pass through.
+    fn call_or_free(&mut self, call: &str) -> String {
+        let Some(pad) = &self.pad else { return self.value(&format!("call {call}")) };
+        let invoke = format!("invoke {call} to label %");
+        let end = format!(" unwind label %{pad}");
+        let next = self.block();
+        let result = self.value(&format!("{invoke}{next}{end}"));
+        self.start(&next);
+        result
+    }
+
+    /// The block that frees these values during a panic.
+    fn pad_for(&mut self, owned: &Slots) -> Option<String> {
+        owned.iter().next()?;
+        if !self.pads.contains_key(owned) {
+            let block = self.block();
+            self.pads.insert(owned.clone(), block);
+        }
+        self.pads.get(owned).cloned()
+    }
+
+    /// Writes the blocks of `pad_for`.
+    fn write_pads(&mut self) {
+        let mut pads: Vec<_> = std::mem::take(&mut self.pads).into_iter().collect();
+        // The same program gives the same text.
+        pads.sort_by(|(_, a), (_, b)| a.cmp(b));
+        for (owned, block) in pads {
+            self.start(&block);
+            let panic = self.value("landingpad { ptr, i32 } cleanup");
+            for slot in owned.iter() {
+                let value = self.load(slot);
+                self.line(&format!("call void @release(ptr %t, i64 {value})"));
+            }
+            self.line(&format!("resume {{ ptr, i32 }} {panic}"));
+        }
     }
 
     fn load(&mut self, slot: Slot) -> String {
@@ -314,7 +367,14 @@ impl Writer<'_, '_> {
             self.line(&format!("call void {function}({args})"));
             return String::new();
         }
-        self.value(&format!("call {result} {function}({args})"))
+        let call = format!("{result} {function}({args})");
+        // These only read or build values.
+        match entry {
+            Entry::Constant | Entry::CodeOf | Entry::FindMethod => {
+                self.value(&format!("call {call}"))
+            }
+            _ => self.call_or_free(&call),
+        }
     }
 
     fn number(&mut self, target: Target) -> u64 {
@@ -356,7 +416,9 @@ impl Writer<'_, '_> {
         for param in 0..function.params {
             self.store(Slot(param), &format!("%a{param}"));
         }
+        let mut ownership = Ownership::new(function);
         if function.code.iter().any(can_recurse) {
+            self.pad = self.pad_for(&ownership.owned);
             self.check_stack();
         }
         let mut positions = function.positions.iter().peekable();
@@ -364,10 +426,14 @@ impl Writer<'_, '_> {
             while let Some(position) = positions.next_if(|p| p.operation as usize == index) {
                 self.locate(place, Some(position.span));
             }
+            ownership.before(op);
+            self.pad = if op.can_panic() { self.pad_for(&ownership.owned) } else { None };
             self.operation(op);
+            ownership.after(op);
         }
         // The last block can be empty, after an operation that does not continue.
         self.line("unreachable");
+        self.write_pads();
     }
 
     fn check_stack(&mut self) {
@@ -378,7 +444,7 @@ impl Writer<'_, '_> {
         let is_full = self.value(&format!("icmp ult i64 {frame}, {limit}"));
         self.branch(&is_full, &full, &enough);
         self.start(&full);
-        self.entry(Entry::StackOverflow, "void", "");
+        self.entry(Entry::StackOverflow, "i64", "");
         self.line("unreachable");
         self.start(&enough);
     }
@@ -616,14 +682,14 @@ impl Writer<'_, '_> {
             Callee::Function(id) => {
                 let args: String = words.iter().map(|word| format!(", i64 {word}")).collect();
                 let index = self.module.ids[id];
-                self.value(&format!("call i64 @f{index}(ptr %t{args})"))
+                self.call_or_free(&format!("i64 @f{index}(ptr %t{args})"))
             }
             Callee::Native(native) => {
                 let index = self.number(Target::Native(*native));
                 let place = self.value(&format!("getelementptr ptr, ptr @{NATIVES}, i64 {index}"));
                 let function = self.value(&format!("load ptr, ptr {place}, !invariant.load !{{}}"));
                 let args = self.pass(&words);
-                self.value(&format!("call i64 {function}(ptr {args}, i64 {})", words.len()))
+                self.call_or_free(&format!("i64 {function}(ptr {args}, i64 {})", words.len()))
             }
             Callee::Foreign(native) => {
                 // The function itself is the first argument.
@@ -663,7 +729,7 @@ impl Writer<'_, '_> {
         let distance = self.value(&format!("load i64, ptr {place}, !invariant.load !{{}}"));
         let function = self.value(&format!("getelementptr i8, ptr {place}, i64 {distance}"));
         let args = self.pass(words);
-        self.value(&format!("call i64 {function}(ptr %t, ptr {args})"))
+        self.call_or_free(&format!("i64 {function}(ptr %t, ptr {args})"))
     }
 
     /// Small ints are handled here, everything else in the runtime.
@@ -698,6 +764,7 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&slow);
         let result = self.entry(entry, "i64", &slow_args);
+        let slow = self.current.clone();
         self.line(&format!("br label %{done}"));
         self.start(&done);
         self.value(&format!("phi i64 [ {fast}, %{end} ], [ {result}, %{slow} ]"))

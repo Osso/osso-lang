@@ -231,6 +231,15 @@ fn a_project_can_use_its_own_rust_library() {
     assert!(!errors.contains("building"), "{errors}");
     assert_eq!(files_in(&root.join(".osso/bindings")), 1);
 
+    write("src/main.osl", include_str!("panics/main.osl"));
+    check_drops(&osso(&["run", project]).0);
+    let program = root.with_file_name("bound-panics");
+    assert_eq!(osso(&["build", project, "-o", program.to_str().unwrap(), "--release"]).2, 0);
+    let ran = Command::new(&program).output().unwrap();
+    check_drops(&String::from_utf8(ran.stdout).unwrap());
+    std::fs::remove_file(program).unwrap();
+    write("src/main.osl", MAIN);
+
     // The programs have the library inside.
     let programs = ["bound-dev", "bound-release"].map(|name| root.with_file_name(name));
     let [dev, release] = programs.each_ref().map(|program| program.to_str().unwrap());
@@ -243,6 +252,23 @@ fn a_project_can_use_its_own_rust_library() {
         std::fs::remove_file(program).unwrap();
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Each task ends with a panic, and drops every counter that it made once.
+fn check_drops(output: &str) {
+    let (mut made, mut dropped, mut tasks) = (0, 0, 0);
+    for line in output.lines() {
+        match line {
+            "made" => made += 1,
+            "dropped" => dropped += 1,
+            _ => {
+                assert_eq!(line, format!("{tasks} panicked"));
+                assert_eq!((made, made > 0), (dropped, true), "task {tasks}");
+                (made, dropped, tasks) = (0, 0, tasks + 1);
+            }
+        }
+    }
+    assert_eq!(tasks, 23, "{output}");
 }
 
 fn files_in(directory: &Path) -> usize {

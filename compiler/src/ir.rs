@@ -257,11 +257,11 @@ impl fmt::Debug for Label {
 
 impl Op {
     /// The slots that this operation takes a value from.
-    pub fn takes(&self) -> Vec<Slot> {
-        match self {
+    pub fn takes(&self) -> impl Iterator<Item = Slot> {
+        let (many, one): (&[Slot], [Option<Slot>; 2]) = match self {
             Op::Closure { captures: slots, .. }
             | Op::Record { fields: slots, .. }
-            | Op::Call { args: slots, .. } => slots.clone(),
+            | Op::Call { args: slots, .. } => (slots, [None, None]),
             Op::Move { from: slot, .. }
             | Op::Drop { slot }
             | Op::Err { error: slot, .. }
@@ -270,10 +270,11 @@ impl Op {
             | Op::Store { value: slot, .. }
             | Op::Branch { condition: slot, .. }
             | Op::ItemAddress { index: slot, .. }
-            | Op::Return { value: slot } => vec![*slot],
-            Op::Binary { left, right, .. } => vec![*left, *right],
-            _ => Vec::new(),
-        }
+            | Op::Return { value: slot } => (&[], [Some(*slot), None]),
+            Op::Binary { left, right, .. } => (&[], [Some(*left), Some(*right)]),
+            _ => (&[], [None, None]),
+        };
+        many.iter().copied().chain(one.into_iter().flatten())
     }
 
     /// The slot that this operation fills.
@@ -319,9 +320,87 @@ impl Op {
         }
     }
 
+    /// Whether a panic can pass through this operation.
+    pub fn can_panic(&self) -> bool {
+        matches!(self, Op::Call { .. } | Op::Binary { .. } | Op::ItemAddress { .. })
+    }
+
     /// Whether the next operation can follow this one.
     pub fn falls_through(&self) -> bool {
         !matches!(self, Op::Jump(_) | Op::Return { .. } | Op::Unreachable)
+    }
+}
+
+/// A set of slots.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
+pub struct Slots(Vec<u64>);
+
+impl Slots {
+    fn new(count: u32) -> Self {
+        Self(vec![0; (count as usize).div_ceil(64)])
+    }
+
+    fn insert(&mut self, slot: Slot) {
+        self.0[slot.0 as usize / 64] |= 1 << (slot.0 % 64);
+    }
+
+    fn remove(&mut self, slot: Slot) {
+        self.0[slot.0 as usize / 64] &= !(1 << (slot.0 % 64));
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Slot> {
+        self.0.iter().zip(0..).flat_map(|(word, index)| {
+            // Each step removes the lowest bit.
+            let rest = std::iter::successors(Some(*word), |word| Some(word & word.wrapping_sub(1)));
+            rest.take_while(|word| *word != 0)
+                .map(move |word| Slot(index * 64 + word.trailing_zeros()))
+        })
+    }
+}
+
+/// Follows the code of a function in its order and knows which slots own a value. A panic frees
+/// these. It relies on what `verify` checks: all paths to a label agree.
+pub struct Ownership {
+    /// During an operation, this is without the values that the operation takes.
+    pub owned: Slots,
+    at_label: Vec<Option<Slots>>,
+    is_reached: bool,
+}
+
+impl Ownership {
+    pub fn new(function: &Function) -> Self {
+        let mut owned = Slots::new(function.slots);
+        (0..function.params).map(Slot).for_each(|slot| owned.insert(slot));
+        function.address_params.iter().for_each(|slot| owned.remove(*slot));
+        Self { owned, at_label: vec![None; function.labels as usize], is_reached: true }
+    }
+
+    pub fn before(&mut self, op: &Op) {
+        if let Op::Label(label) = op
+            && !self.is_reached
+        {
+            let known = self.at_label[label.0 as usize].take();
+            self.is_reached = known.is_some();
+            self.owned = known.unwrap_or_else(|| Slots(vec![0; self.owned.0.len()]));
+        }
+        op.takes().for_each(|slot| self.owned.remove(slot));
+    }
+
+    pub fn after(&mut self, op: &Op) {
+        if let Some(slot) = op.fills()
+            && !op.fills_address()
+        {
+            self.owned.insert(slot);
+        }
+        if let Some(label) = op.target()
+            && self.is_reached
+        {
+            let there = self.at_label[label.0 as usize].get_or_insert_with(|| self.owned.clone());
+            if let Op::IsItem { value, .. } = op {
+                there.remove(*value);
+            }
+        }
+        self.is_reached &= op.falls_through();
     }
 }
 

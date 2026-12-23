@@ -5,7 +5,9 @@
 //! where they are the parameter slots of the called function.
 
 use crate::ast::BinaryOp;
-use crate::ir::{Callee, Function, FunctionId, Helper, Label, Native, Op, Position, Slot};
+use crate::ir::{
+    Callee, Function, FunctionId, Helper, Label, Native, Op, Ownership, Position, Slot, Slots,
+};
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
@@ -48,6 +50,27 @@ pub struct Code {
     pub bytes: Vec<u8>,
     pub fixups: Vec<Fixup>,
     pub places: Vec<Place>,
+    pub owned: Owned,
+}
+
+/// The slots that own a value during the calls that can panic.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Owned {
+    /// Where the slots of a part of the code start and end in `offsets`. The part starts at the
+    /// first number and goes up to the next part.
+    parts: Vec<(u32, u32, u32)>,
+    /// From `rbp`.
+    offsets: Vec<i32>,
+}
+
+impl Owned {
+    /// `at` is after the call.
+    pub fn during(&self, at: u32) -> &[i32] {
+        let next = self.parts.partition_point(|part| part.0 < at);
+        self.parts[..next]
+            .last()
+            .map_or(&[], |part| &self.offsets[part.1 as usize..part.2 as usize])
+    }
 }
 
 /// The source position of the code from `at` on, for panic reports.
@@ -106,6 +129,8 @@ struct Emitter<'a> {
     /// 4-byte jump distances to fill in, and their labels.
     jumps: Vec<(usize, Label)>,
     places: Vec<Place>,
+    owned: Owned,
+    last_owned: Slots,
 }
 
 pub fn emit(function: &Function) -> Code {
@@ -116,9 +141,17 @@ pub fn emit(function: &Function) -> Code {
         labels: vec![None; function.labels as usize],
         jumps: Vec::new(),
         places: Vec::new(),
+        owned: Owned::default(),
+        last_owned: Slots::default(),
     };
     emitter.function();
-    Code { id: function.id, bytes: emitter.bytes, fixups: emitter.fixups, places: emitter.places }
+    Code {
+        id: function.id,
+        bytes: emitter.bytes,
+        fixups: emitter.fixups,
+        places: emitter.places,
+        owned: emitter.owned,
+    }
 }
 
 /// A runtime function with the calling convention of compiled code.
@@ -313,18 +346,38 @@ impl Emitter<'_> {
         self.memory(&[0x3b], Rsp as u8, R15, 0);
         let overflow = self.jump_if(When::Below);
         let mut positions = function.positions.iter().peekable();
+        let mut ownership = Ownership::new(function);
         for (index, op) in function.code.iter().enumerate() {
             while let Some(position) = positions.next_if(|p| p.operation as usize == index) {
                 self.place(position);
             }
+            ownership.before(op);
+            if op.can_panic() {
+                self.own(&ownership.owned);
+            }
             self.operation(op);
+            ownership.after(op);
         }
         self.arrive(overflow);
+        self.own(&Ownership::new(function).owned);
         self.call_entry(Entry::StackOverflow);
         for (at, label) in std::mem::take(&mut self.jumps) {
             let target = self.labels[label.0 as usize].expect("every label is in the code");
             let distance = target as i32 - (at as i32 + 4);
             self.bytes[at..at + 4].copy_from_slice(&distance.to_le_bytes());
+        }
+    }
+
+    fn own(&mut self, slots: &Slots) {
+        if self.last_owned != *slots {
+            let start = self.owned.offsets.len() as u32;
+            for slot in slots.iter() {
+                let offset = self.offset(slot);
+                self.owned.offsets.push(offset);
+            }
+            let end = self.owned.offsets.len() as u32;
+            self.owned.parts.push((self.bytes.len() as u32, start, end));
+            self.last_owned.clone_from(slots);
         }
     }
 

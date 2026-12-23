@@ -65,7 +65,8 @@ pub struct Connection {
     }
 
     /// Runs `work` as one change: all its statements stay, or none after an error. Other tasks must
-    /// not use the same connection until it ends. A panic in `work` leaves the change open.
+    /// not use the same connection until it ends. After a panic in `work`, the change stays
+    /// open until no task has the connection any more.
     pub fn transaction<T>(self, work: fn() -> T ! SqlError) -> T ! SqlError {
         self.execute_script("BEGIN IMMEDIATE")?;
         let result = work();

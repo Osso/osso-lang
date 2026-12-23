@@ -1,0 +1,226 @@
+use bound::counter::Counter;
+use std::task::spawn;
+
+struct Both {
+    first: Counter,
+    second: Counter,
+}
+
+enum Kind {
+    One(Counter),
+    Two { a: Counter, n: int },
+}
+
+trait Fails {
+    fn fail(self, n: int) -> int;
+
+    fn twice(self, n: int) -> int {
+        self.fail(n) + n
+    }
+}
+
+struct Holder: Fails {
+    c: Counter,
+
+    fn fail(self, n: int) -> int {
+        [n][self.c_len()]
+    }
+
+    fn c_len(self) -> int {
+        7
+    }
+}
+
+fn new() -> Counter ! ForeignError {
+    print("made");
+    Counter::new(1)
+}
+
+fn index(n: int) -> int {
+    [1, 2][n]
+}
+
+fn keep(c: Counter, n: int) -> Counter {
+    index(n);
+    c
+}
+
+fn change(mut all: List<Counter>, n: int) -> () ! ForeignError {
+    all.push(new()?);
+    index(n);
+    all.push(new()?);
+}
+
+fn deep(c: Counter, n: int) -> int ! ForeignError {
+    let own = new()?;
+    if n == 0 {
+        index(9)
+    } else {
+        deep(own, n - 1)? + deep(c, 0)?
+    }
+}
+
+fn failing(case: int) -> () ! ForeignError {
+    match case {
+        0 => {
+            let c = new()?;
+            index(5);
+            print(c.add([1])?);
+        }
+        1 => {
+            let all = [new()?, new()?, new()?];
+            let b = all;
+            index(5);
+            print(b.len() + all.len());
+        }
+        2 => {
+            let c = new()?;
+            let f = () => {
+                index(5);
+                c.add([1])
+            };
+            f()?;
+        }
+        3 => {
+            let c = new()?;
+            [1, 2, 3].map(n => {
+                let d = c;
+                index(n);
+                d
+            });
+        }
+        4 => {
+            let mut all = [new()?];
+            change(mut all, 5)?;
+        }
+        5 => {
+            let c = new()?;
+            keep(c, 5);
+        }
+        6 => {
+            let c = new()?;
+            keep(keep(c, 1), 7);
+        }
+        7 => {
+            for c in [new()?, new()?] {
+                index(3);
+                c.add([1])?;
+            }
+        }
+        8 => {
+            let b = Both { first: new()?, second: new()? };
+            match b {
+                Both { first, second } => {
+                    index(4);
+                    print(first == second);
+                }
+            }
+        }
+        9 => {
+            let k = Kind::Two { a: new()?, n: 3 };
+            match k {
+                Kind::One(c) => {
+                    c.add([1])?;
+                }
+                Kind::Two { a, n } => {
+                    index(n);
+                    a.add([1])?;
+                }
+            }
+        }
+        10 => {
+            deep(new()?, 4)?;
+        }
+        11 => {
+            let h: Fails = Holder { c: new()? };
+            h.twice(1);
+        }
+        12 => {
+            let b = Both { first: new()?, second: keep(new()?, 9) };
+            print(b.first == b.second);
+        }
+        13 => {
+            let m = ["a": new()?];
+            m["b"].add([1])?;
+        }
+        14 => {
+            let mut m = ["a": [new()?]];
+            m["b"][0] = new()?;
+        }
+        15 => {
+            let mut all = [new()?];
+            all[3] = new()?;
+        }
+        16 => {
+            let c = new()?;
+            let n = 1 / (index(0) - 1);
+            print((n, c));
+        }
+        17 => {
+            let c = Some(new()?);
+            if let Some(x) = c {
+                let t = (x, new()?, index(8));
+                print(t);
+            }
+        }
+        18 => {
+            let c = new()?;
+            let mut n = 0;
+            while true {
+                let d = [c, new()?];
+                n += 1;
+                if n == 3 {
+                    index(n);
+                }
+                d.len();
+            }
+        }
+        19 => {
+            let c = new()?;
+            let mut all = [3, 1, 2];
+            all = all.sorted_by(n => {
+                let d = c;
+                index(n)
+            });
+            print(c.add(all)?);
+        }
+        20 => {
+            let c = new()?;
+            let t = spawn(() => {
+                let own = c;
+                index(5);
+                own
+            });
+            match t.join() {
+                Ok(_) => print("joined"),
+                Err(_) => {
+                    index(6);
+                    c.add([1])?;
+                }
+            }
+        }
+        21 => {
+            let c = new()?;
+            assert(c.add([1])?.count == 5);
+        }
+        22 => {
+            let c = new()?;
+            let s = "{c.add([1])?.count} {index(6)}";
+            print(s);
+        }
+        _ => {}
+    }
+}
+
+fn main() {
+    for case in 0..23 {
+        let task = spawn(() => match failing(case) {
+            Ok(_) => "ended",
+            Err(_) => "error",
+        });
+        match task.join() {
+            Ok(end) => print("{case} {end}"),
+            Err(_) => print("{case} panicked"),
+        }
+    }
+}
