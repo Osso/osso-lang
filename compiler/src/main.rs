@@ -9,6 +9,7 @@ usage: osso <command>
   build [path] [-o <file>]  write an executable; a project puts it in .osso/dev/
   test [path] [--only <text>]
                             run the tests that changed since they passed
+                            `--release` makes `build` and `test` use LLVM
   eval '<expression>'       print the value of an expression
   check [--json] [path]     report the errors of a file or project; --json prints one per line
   fmt [--check] [path...]   format files; the default path is the current directory";

@@ -570,11 +570,17 @@ fn next_in_range(range: &mut Value) -> Value {
     let Some(Data::Record { fields, .. }) = range.data_mut() else {
         unreachable!("the type checker allows only a range here")
     };
-    if compare(&fields[0], &fields[1]) != Some(Ordering::Less) {
-        return Value::option(None);
+    let [next, end] = &mut **fields else { unreachable!("a range has a start and an end") };
+    Value::option(advance(next, end))
+}
+
+/// Takes the first int of a range.
+fn advance(next: &mut Value, end: &Value) -> Option<Value> {
+    if compare(next, end) != Some(Ordering::Less) {
+        return None;
     }
-    let next = number::add(&fields[0], &Value::int(1));
-    Value::some(std::mem::replace(&mut fields[0], next))
+    let after = number::add(next, &Value::int(1));
+    Some(std::mem::replace(next, after))
 }
 
 /// Functions that compiled code calls for the language itself.
@@ -632,18 +638,18 @@ pub mod helper {
         })
     }
 
+    /// The next item, or the word 0 at the end.
     pub fn next() -> Native {
-        native!(|a| match a.place(0).data_mut() {
-            Some(Data::Iterator(Iterator::Items(items))) => Value::option(items.pop()),
-            Some(Data::Iterator(Iterator::Range(next, end))) => {
-                if compare(next, end) != Some(Ordering::Less) {
-                    return Value::option(None);
-                }
-                let after = number::add(next, &Value::int(1));
-                Value::some(std::mem::replace(next, after))
-            }
-            _ => unreachable!("only `iterate` makes an iterator"),
-        })
+        extern "C-unwind" fn next(first: *mut u64, count: usize) -> u64 {
+            let args = Args::new(first, count);
+            let item = match args.place(0).data_mut() {
+                Some(Data::Iterator(Iterator::Items(items))) => items.pop(),
+                Some(Data::Iterator(Iterator::Range(next, end))) => advance(next, end),
+                _ => unreachable!("only `iterate` makes an iterator"),
+            };
+            item.map_or(0, Value::into_word)
+        }
+        next
     }
 
     /// The first argument has parameters, and the others are their types.

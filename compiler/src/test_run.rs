@@ -2,7 +2,7 @@
 //! its memory, so a test needs no file and no start of a program.
 
 use crate::link::Test;
-use crate::load::{Outcome, run_function};
+use crate::load::{Address, Outcome, run_function};
 use osso_runtime::effect::allow_only;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -33,9 +33,9 @@ struct Running {
 
 const PASSED: &str = "passed";
 
-/// Runs the tests with these indexes. `base` is the address of their code. This process must have
+/// Runs the tests with these indexes. `address` finds their code. This process must have
 /// only one thread, because a new process has only the thread that made it.
-pub fn run(tests: &[Test], indexes: &[usize], base: usize) -> io::Result<Vec<Failure>> {
+pub fn run(tests: &[Test], indexes: &[usize], address: &Address) -> io::Result<Vec<Failure>> {
     let parallel = std::thread::available_parallelism().map_or(1, |count| count.get());
     let mut waiting = indexes.iter();
     let mut running: Vec<Running> = Vec::new();
@@ -44,7 +44,7 @@ pub fn run(tests: &[Test], indexes: &[usize], base: usize) -> io::Result<Vec<Fai
         while running.len() < parallel
             && let Some(&test) = waiting.next()
         {
-            running.push(start(test, &tests[test], base)?);
+            running.push(start(test, &tests[test], address)?);
         }
         if running.is_empty() {
             break;
@@ -68,13 +68,13 @@ pub fn run(tests: &[Test], indexes: &[usize], base: usize) -> io::Result<Vec<Fai
     Ok(failures)
 }
 
-fn start(index: usize, test: &Test, base: usize) -> io::Result<Running> {
+fn start(index: usize, test: &Test, address: &Address) -> io::Result<Running> {
     let (report, output) = (memory_file()?, memory_file()?);
     // SAFETY: this process has one thread, so the copy has no locks that another thread holds.
     let process = unsafe { libc::fork() };
     match process {
         -1 => Err(io::Error::last_os_error()),
-        0 => run_in_child(test, base, report, &output),
+        0 => run_in_child(test, address, report, &output),
         _ => Ok(Running {
             test: index,
             process,
@@ -86,7 +86,7 @@ fn start(index: usize, test: &Test, base: usize) -> io::Result<Running> {
     }
 }
 
-fn run_in_child(test: &Test, base: usize, mut report: File, output: &File) -> ! {
+fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File) -> ! {
     // SAFETY: the calls have valid arguments. The group makes it possible to end all processes that
     // the test starts.
     unsafe {
@@ -95,7 +95,7 @@ fn run_in_child(test: &Test, base: usize, mut report: File, output: &File) -> ! 
         libc::dup2(output.as_raw_fd(), 2);
     }
     allow_only(test.uses.clone());
-    let reason = match run_function(base + test.offset) {
+    let reason = match run_function(address(test.offset)) {
         Outcome::Done => PASSED.to_string(),
         Outcome::Failed(error) => format!("error: {error}"),
         Outcome::Panicked(panic) => format!("{}\n{}", panic.message, panic.trace),

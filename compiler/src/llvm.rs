@@ -1,0 +1,739 @@
+//! The release backend: the same operations as `machine.rs`, as text for LLVM.
+//!
+//! A function `fN` gets the `Thread` and its arguments as values, so LLVM can put it into its
+//! callers. A function that the runtime or a function value can call also has:
+//! - `fNa`, which gets the `Thread` and the address of the arguments;
+//! - `fNe`, the code address that the program sees. It takes the form of call that `osso_runtime`
+//!   uses for dev code and goes on to `fNa`. The 8 bytes before it have the distance to `fNa`.
+
+use crate::ast::BinaryOp;
+use crate::ir::{Callee, Function, FunctionId, Op, Slot};
+use crate::machine::{Target, helper_entry, operation};
+use crate::span::Span;
+use osso_runtime::code::Thread;
+use osso_runtime::entry::Entry;
+use osso_runtime::value::{TypeId, Value};
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::mem::offset_of;
+
+/// The addresses of the code that the header names, in its order.
+pub const CODE: &str = "osso_code";
+/// One word for the address of each runtime function.
+pub const NATIVES: &str = "osso_natives";
+
+/// Names for panic reports.
+pub struct Origin {
+    /// Index of the source file.
+    pub file: usize,
+    pub name: String,
+}
+
+pub struct Program<'a> {
+    pub functions: &'a [Function],
+    /// For each function. A wrapper of a runtime function has none.
+    pub origins: Vec<Option<Origin>>,
+    /// Name and text of each source file.
+    pub files: Vec<(String, String)>,
+    /// The functions that the header names.
+    pub entries: Vec<FunctionId>,
+    pub natives: usize,
+}
+
+/// `number` gives the number of each target except a function.
+pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> String {
+    let ids = program.functions.iter().map(|function| function.id).zip(0..).collect();
+    let files = program.files.iter().map(|(_, text)| line_starts(text)).collect();
+    let mut module = Module { out: String::new(), debug: Debug::new(program), files, ids, number };
+    let mut addressed: Vec<usize> = program.entries.iter().map(|id| module.ids[id]).collect();
+    for function in program.functions {
+        for op in &function.code {
+            if let Op::Closure { function, .. } = op {
+                addressed.push(module.ids[function]);
+            }
+        }
+    }
+    let codes: Vec<_> =
+        addressed[..program.entries.len()].iter().map(|n| format!("ptr @f{n}e")).collect();
+    addressed.sort_unstable();
+    addressed.dedup();
+    module.head(program.natives, &codes, &addressed);
+    for (index, function) in program.functions.iter().enumerate() {
+        module.function(index, function, program.origins[index].as_ref());
+    }
+    for index in addressed {
+        module.entry(index, program.functions[index].params, program.origins[index].as_ref());
+    }
+    module.out + &module.debug.out
+}
+
+struct Module<'a> {
+    out: String,
+    debug: Debug,
+    /// The offsets at which the lines of each file start.
+    files: Vec<Vec<u32>>,
+    ids: HashMap<FunctionId, usize>,
+    number: &'a mut dyn FnMut(Target) -> u64,
+}
+
+fn line_starts(text: &str) -> Vec<u32> {
+    std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at as u32 + 1)).collect()
+}
+
+/// The metadata for the positions. With `LineTablesOnly`, LLVM would leave out the names of
+/// functions that contain no other function.
+struct Debug {
+    out: String,
+    next: usize,
+}
+
+impl Debug {
+    fn new(program: &Program) -> Self {
+        let mut debug = Self { out: String::new(), next: 0 };
+        for (name, _) in &program.files {
+            debug.add(&format!("!DIFile(filename: {}, directory: \"\")", quoted(name)));
+        }
+        let unit = debug.next + 1;
+        let signature = debug.add("!DISubroutineType(types: !{})");
+        debug.add(
+            "distinct !DICompileUnit(language: DW_LANG_C, file: !0, isOptimized: true, \
+             runtimeVersion: 0, emissionKind: FullDebug)",
+        );
+        assert_eq!((signature + 1, unit), (unit, program.files.len() + 1));
+        let version = debug.add("!{i32 2, !\"Debug Info Version\", i32 3}");
+        writeln!(debug.out, "!llvm.dbg.cu = !{{!{unit}}}\n!llvm.module.flags = !{{!{version}}}")
+            .unwrap();
+        debug
+    }
+
+    fn add(&mut self, text: &str) -> usize {
+        writeln!(self.out, "!{} = {text}", self.next).unwrap();
+        self.next += 1;
+        self.next - 1
+    }
+}
+
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for byte in text.bytes() {
+        match byte {
+            b'"' | b'\\' | 0..=31 | 127.. => write!(out, "\\{byte:02X}").unwrap(),
+            _ => out.push(byte.into()),
+        }
+    }
+    out + "\""
+}
+
+impl Module<'_> {
+    fn head(&mut self, natives: usize, codes: &[String], addressed: &[usize]) {
+        let out = &mut self.out;
+        out.push_str("target triple = \"x86_64-pc-linux-gnu\"\n");
+        writeln!(
+            out,
+            "@{NATIVES} = externally_initialized global [{natives} x ptr] zeroinitializer"
+        )
+        .unwrap();
+        writeln!(out, "@{CODE} = constant [{} x ptr] [{}]", codes.len(), codes.join(", ")).unwrap();
+        let used: Vec<_> = addressed.iter().map(|index| format!("ptr @f{index}a")).collect();
+        writeln!(
+            out,
+            "@llvm.compiler.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"",
+            used.len(),
+            used.join(", ")
+        )
+        .unwrap();
+        for name in ["sadd", "ssub", "smul"] {
+            writeln!(out, "declare {{ i64, i1 }} @llvm.{name}.with.overflow.i64(i64, i64)")
+                .unwrap();
+        }
+        out.push_str("declare ptr @llvm.frameaddress.p0(i32)\n");
+        // The runtime counts references with plain additions too: a value belongs to one thread.
+        out.push_str(
+            "define internal void @retain(i64 %v) alwaysinline {
+  %bits = and i64 %v, 3
+  %no = icmp ne i64 %bits, 0
+  br i1 %no, label %done, label %count
+count:
+  %p = inttoptr i64 %v to ptr
+  %old = load i64, ptr %p
+  %new = add i64 %old, 1
+  store i64 %new, ptr %p
+  br label %done
+done:
+  ret void
+}
+define internal void @release(ptr %t, i64 %v) alwaysinline {
+  %bits = and i64 %v, 3
+  %no = icmp ne i64 %bits, 0
+  br i1 %no, label %done, label %count
+count:
+  %p = inttoptr i64 %v to ptr
+  %old = load i64, ptr %p
+  %last = icmp eq i64 %old, 1
+  br i1 %last, label %free, label %less
+less:
+  %new = sub i64 %old, 1
+  store i64 %new, ptr %p
+  br label %done
+free:
+",
+        );
+        writeln!(out, "  {}", load_entry("%f", Entry::Free)).unwrap();
+        out.push_str("  call void %f(i64 %v)\n  br label %done\ndone:\n  ret void\n}\n");
+    }
+
+    /// LLVM forgets the positions of code that it puts into a function without a subprogram, so
+    /// `fNa` has one too. Its own position is line 0, which a report does not show.
+    fn entry(&mut self, index: usize, params: u32, origin: Option<&Origin>) {
+        let (mut debug, mut location) = (String::new(), String::new());
+        if let Some(origin) = origin {
+            let program = self.subprogram(origin);
+            let line = format!("!DILocation(line: 0, scope: !{program})");
+            debug = format!(" !dbg !{program}");
+            location = format!(", !dbg !{}", self.debug.add(&line));
+        }
+        let mut args = String::from("ptr %t");
+        writeln!(self.out, "define internal i64 @f{index}a(ptr %t, ptr %args) uwtable{debug} {{")
+            .unwrap();
+        for param in 0..params {
+            writeln!(self.out, "  %p{param} = getelementptr i64, ptr %args, i64 {param}").unwrap();
+            writeln!(self.out, "  %a{param} = load i64, ptr %p{param}").unwrap();
+            write!(args, ", i64 %a{param}").unwrap();
+        }
+        writeln!(self.out, "  %r = call i64 @f{index}({args}){location}\n  ret i64 %r\n}}")
+            .unwrap();
+        writeln!(self.out, "declare hidden void @f{index}e()").unwrap();
+        for line in [
+            ".text".into(),
+            ".p2align 4".into(),
+            ".skip 8".into(),
+            format!(".quad f{index}a - ."),
+            format!(".hidden f{index}e"),
+            format!(".globl f{index}e"),
+            format!("f{index}e:"),
+            "leaq 8(%rsp), %rsi".into(),
+            "movq %r15, %rdi".into(),
+            format!("jmp f{index}a"),
+        ] {
+            writeln!(self.out, "module asm \"{line}\"").unwrap();
+        }
+    }
+
+    /// Gives the number of the metadata for a function.
+    fn subprogram(&mut self, origin: &Origin) -> usize {
+        let unit = self.files.len() + 1;
+        self.debug.add(&format!(
+            "distinct !DISubprogram(name: {}, scope: !{file}, file: !{file}, line: 0, \
+             type: !{}, spFlags: DISPFlagDefinition | DISPFlagLocalToUnit | \
+             DISPFlagOptimized, unit: !{unit})",
+            quoted(&origin.name),
+            unit - 1,
+            file = origin.file
+        ))
+    }
+
+    fn function(&mut self, index: usize, function: &Function, origin: Option<&Origin>) {
+        let params: String = (0..function.params).map(|param| format!(", i64 %a{param}")).collect();
+        let program = origin.map(|origin| self.subprogram(origin));
+        let debug = program.map_or(String::new(), |program| format!(" !dbg !{program}"));
+        writeln!(self.out, "define internal i64 @f{index}(ptr %t{params}) uwtable{debug} {{")
+            .unwrap();
+        let mut writer = Writer { module: self, next: 0, location: String::new() };
+        let place = program.zip(origin.map(|origin| origin.file));
+        writer.locate(place, None);
+        writer.body(function, place);
+        self.out.push_str("}\n");
+    }
+}
+
+fn load_entry(to: &str, entry: Entry) -> String {
+    let offset = offset_of!(Thread, entries) + 8 * entry as usize;
+    format!(
+        "{to}p = getelementptr i8, ptr %t, i64 {offset}\n  {to} = load ptr, ptr {to}p, !invariant.load !{{}}"
+    )
+}
+
+/// Writes the instructions of one function.
+struct Writer<'a, 'm> {
+    module: &'a mut Module<'m>,
+    next: usize,
+    /// The end of each instruction, with its source position.
+    location: String,
+}
+
+impl Writer<'_, '_> {
+    fn locate(&mut self, place: Option<(usize, usize)>, span: Option<Span>) {
+        let Some((program, file)) = place else { return };
+        let (line, column) = span.map_or((0, 0), |span| {
+            let starts = &self.module.files[file];
+            let line = starts.partition_point(|start| *start <= span.start);
+            (line, span.start - starts[line - 1] + 1)
+        });
+        let text = format!("!DILocation(line: {line}, column: {column}, scope: !{program})");
+        self.location = format!(", !dbg !{}", self.module.debug.add(&text));
+    }
+
+    fn line(&mut self, text: &str) {
+        writeln!(self.module.out, "  {text}{}", self.location).unwrap();
+    }
+
+    /// An instruction with a result.
+    fn value(&mut self, text: &str) -> String {
+        let name = self.name();
+        self.line(&format!("{name} = {text}"));
+        name
+    }
+
+    fn name(&mut self) -> String {
+        self.next += 1;
+        format!("%v{}", self.next)
+    }
+
+    fn block(&mut self) -> String {
+        self.next += 1;
+        format!("b{}", self.next)
+    }
+
+    fn start(&mut self, block: &str) {
+        writeln!(self.module.out, "{block}:").unwrap();
+    }
+
+    fn load(&mut self, slot: Slot) -> String {
+        self.value(&format!("load i64, ptr %s{}", slot.0))
+    }
+
+    fn store(&mut self, slot: Slot, value: &str) {
+        self.line(&format!("store i64 {value}, ptr %s{}", slot.0));
+    }
+
+    fn entry(&mut self, entry: Entry, result: &str, args: &str) -> String {
+        let offset = offset_of!(Thread, entries) + 8 * entry as usize;
+        let place = self.value(&format!("getelementptr i8, ptr %t, i64 {offset}"));
+        let function = self.value(&format!("load ptr, ptr {place}, !invariant.load !{{}}"));
+        if result == "void" {
+            self.line(&format!("call void {function}({args})"));
+            return String::new();
+        }
+        self.value(&format!("call {result} {function}({args})"))
+    }
+
+    fn number(&mut self, target: Target) -> u64 {
+        (self.module.number)(target)
+    }
+
+    /// Continues at `then` when the condition is true.
+    fn branch(&mut self, condition: &str, then: &str, otherwise: &str) {
+        self.line(&format!("br i1 {condition}, label %{then}, label %{otherwise}"));
+    }
+
+    /// Puts words in the argument area and gives its address.
+    fn pass(&mut self, words: &[String]) -> String {
+        for (index, word) in words.iter().enumerate() {
+            let place = self.value(&format!("getelementptr i64, ptr %args, i64 {index}"));
+            self.line(&format!("store i64 {word}, ptr {place}"));
+        }
+        "%args".into()
+    }
+
+    fn load_all(&mut self, slots: &[Slot]) -> Vec<String> {
+        slots.iter().map(|slot| self.load(*slot)).collect()
+    }
+
+    /// The address of a copy of the word, for a runtime function that only reads it. The address of
+    /// the slot itself would keep the slot in memory.
+    fn borrowed(&mut self, word: &str) -> String {
+        self.line(&format!("store i64 {word}, ptr %borrowed"));
+        "%borrowed".into()
+    }
+
+    fn body(&mut self, function: &Function, place: Option<(usize, usize)>) {
+        let area = function.code.iter().map(outgoing).max().unwrap_or(0);
+        for slot in 0..function.slots {
+            self.line(&format!("%s{slot} = alloca i64"));
+        }
+        self.line("%borrowed = alloca i64");
+        self.line(&format!("%args = alloca [{area} x i64]"));
+        for param in 0..function.params {
+            self.store(Slot(param), &format!("%a{param}"));
+        }
+        if function.code.iter().any(can_recurse) {
+            self.check_stack();
+        }
+        let mut positions = function.positions.iter().peekable();
+        for (index, op) in function.code.iter().enumerate() {
+            while let Some(position) = positions.next_if(|p| p.operation as usize == index) {
+                self.locate(place, Some(position.span));
+            }
+            self.operation(op);
+        }
+        // The last block can be empty, after an operation that does not continue.
+        self.line("unreachable");
+    }
+
+    fn check_stack(&mut self) {
+        let (full, enough) = (self.block(), self.block());
+        let frame = self.value("call ptr @llvm.frameaddress.p0(i32 0)");
+        let frame = self.value(&format!("ptrtoint ptr {frame} to i64"));
+        let limit = self.value("load i64, ptr %t, !invariant.load !{}");
+        let is_full = self.value(&format!("icmp ult i64 {frame}, {limit}"));
+        self.branch(&is_full, &full, &enough);
+        self.start(&full);
+        self.entry(Entry::StackOverflow, "void", "");
+        self.line("unreachable");
+        self.start(&enough);
+    }
+
+    fn end_block(&mut self) {
+        let next = self.block();
+        self.start(&next);
+    }
+
+    fn operation(&mut self, op: &Op) {
+        match op {
+            Op::Word { to, word } => self.store(*to, &word.to_string()),
+            Op::Tag { to, item, variant } => {
+                let word = self.number(Target::Tag(*item, *variant));
+                self.store(*to, &word.to_string());
+            }
+            Op::Constant { to, constant } => {
+                let value = self.constant(Target::Constant(constant.clone()));
+                self.store(*to, &value);
+            }
+            Op::Shape { to, ty } => {
+                let value = self.constant(Target::Shape(ty.clone()));
+                self.store(*to, &value);
+            }
+            Op::Closure { to, function, captures } => {
+                let words = self.load_all(captures);
+                let args = self.pass(&words);
+                let code = self.module.ids[function];
+                let args = format!("ptr {args}, i64 {}, ptr @f{code}e", words.len());
+                let value = self.entry(Entry::Closure, "i64", &args);
+                self.store(*to, &value);
+            }
+            Op::Copy { to, from } => {
+                let value = self.load(*from);
+                self.line(&format!("call void @retain(i64 {value})"));
+                self.store(*to, &value);
+            }
+            Op::Move { to, from } => {
+                let value = self.load(*from);
+                self.store(*to, &value);
+            }
+            Op::Drop { slot } => {
+                let value = self.load(*slot);
+                self.line(&format!("call void @release(ptr %t, i64 {value})"));
+            }
+            Op::Record { to, item, variant, fields } => {
+                let ty =
+                    item.map_or(TypeId::TUPLE.0.into(), |item| self.number(Target::Type(item)));
+                self.record(*to, ty, *variant, fields);
+            }
+            Op::Err { to, error } => self.record(*to, TypeId::ERR.0.into(), 0, &[*error]),
+            Op::Field { to, record, index } => {
+                let record = self.load(*record);
+                let record = self.borrowed(&record);
+                let value = self.entry(Entry::Field, "i64", &format!("ptr {record}, i64 {index}"));
+                self.store(*to, &value);
+            }
+            Op::Binary { operator, to, left, right } => {
+                let (left, right) = (self.load(*left), self.load(*right));
+                let value = self.binary(*operator, &left, &right);
+                self.store(*to, &value);
+            }
+            Op::Negate { to, value } => {
+                let value = self.load(*value);
+                let value = self.entry(Entry::Negate, "i64", &format!("i64 {value}"));
+                self.store(*to, &value);
+            }
+            Op::Not { to, value } => {
+                let value = self.load(*value);
+                let value = self.value(&format!("xor i64 {value}, 4"));
+                self.store(*to, &value);
+            }
+            Op::Call { to, callee, args } => {
+                let words = self.load_all(args);
+                let value = self.call(callee, words);
+                self.store(*to, &value);
+            }
+            Op::AddressOf { to, slot } => {
+                let address = self.value(&format!("ptrtoint ptr %s{} to i64", slot.0));
+                self.store(*to, &address);
+            }
+            Op::FieldAddress { to, record, index } => {
+                let record = self.load(*record);
+                let args = format!("i64 {record}, i64 {index}");
+                let address = self.entry(Entry::FieldAddress, "i64", &args);
+                self.store(*to, &address);
+            }
+            Op::ItemAddress { to, collection, index, create } => {
+                let (collection, index) = (self.load(*collection), self.load(*index));
+                let args = format!("i64 {collection}, i64 {index}, i1 zeroext {create}");
+                let address = self.entry(Entry::ItemAddress, "i64", &args);
+                self.store(*to, &address);
+            }
+            Op::Load { to, address } => {
+                let address = self.pointer(*address);
+                let value = self.value(&format!("load i64, ptr {address}"));
+                self.line(&format!("call void @retain(i64 {value})"));
+                self.store(*to, &value);
+            }
+            Op::Store { address, value } => {
+                let address = self.pointer(*address);
+                let value = self.load(*value);
+                let old = self.value(&format!("load i64, ptr {address}"));
+                self.line(&format!("store i64 {value}, ptr {address}"));
+                self.line(&format!("call void @release(ptr %t, i64 {old})"));
+            }
+            Op::Label(label) => {
+                self.line(&format!("br label %L{}", label.0));
+                self.start(&format!("L{}", label.0));
+            }
+            Op::Jump(label) => {
+                self.line(&format!("br label %L{}", label.0));
+                self.end_block();
+            }
+            Op::Branch { condition, otherwise } => {
+                let value = self.load(*condition);
+                let is_true =
+                    self.value(&format!("icmp eq i64 {value}, {}", Value::TRUE.into_word()));
+                self.continue_if(&is_true, otherwise.0);
+            }
+            Op::IsVariant { value, variant, otherwise } => {
+                let value = self.load(*value);
+                let found = self.part_of_tag(&value, Entry::Variant, |writer, value| {
+                    let low = writer.value(&format!("trunc i64 {value} to i32"));
+                    writer.value(&format!("lshr i32 {low}, 2"))
+                });
+                let is_variant = self.value(&format!("icmp eq i32 {found}, {variant}"));
+                self.continue_if(&is_variant, otherwise.0);
+            }
+            Op::IsType { value, item, otherwise } => {
+                let ty = self.number(Target::Type(*item));
+                let value = self.load(*value);
+                let found = self.part_of_tag(&value, Entry::TypeOf, |writer, value| {
+                    let high = writer.value(&format!("lshr i64 {value}, 32"));
+                    writer.value(&format!("trunc i64 {high} to i32"))
+                });
+                let is_type = self.value(&format!("icmp eq i32 {found}, {ty}"));
+                self.continue_if(&is_type, otherwise.0);
+            }
+            Op::IsItem { value, otherwise } => {
+                let value = self.load(*value);
+                let is_item = self.value(&format!("icmp ne i64 {value}, 0"));
+                self.continue_if(&is_item, otherwise.0);
+            }
+            Op::IsOk { value, otherwise } => self.is_ok(*value, otherwise.0),
+            Op::Return { value } => {
+                let value = self.load(*value);
+                self.line(&format!("ret i64 {value}"));
+                self.end_block();
+            }
+            Op::Unreachable => {
+                self.line("unreachable");
+                self.end_block();
+            }
+        }
+    }
+
+    fn continue_if(&mut self, condition: &str, otherwise: u32) {
+        let next = self.block();
+        self.branch(condition, &next, &format!("L{otherwise}"));
+        self.start(&next);
+    }
+
+    fn pointer(&mut self, slot: Slot) -> String {
+        let address = self.load(slot);
+        self.value(&format!("inttoptr i64 {address} to ptr"))
+    }
+
+    /// A number from a value: `read` finds it in a value without data, the runtime in others.
+    fn part_of_tag(
+        &mut self,
+        value: &str,
+        entry: Entry,
+        read: impl FnOnce(&mut Self, &str) -> String,
+    ) -> String {
+        let (tag, other, done) = (self.block(), self.block(), self.block());
+        let bits = self.value(&format!("and i64 {value}, 3"));
+        let is_tag = self.value(&format!("icmp eq i64 {bits}, 2"));
+        self.branch(&is_tag, &tag, &other);
+        self.start(&tag);
+        let fast = read(self, value);
+        self.line(&format!("br label %{done}"));
+        self.start(&other);
+        let borrowed = self.borrowed(value);
+        let slow = self.entry(entry, "i32", &format!("ptr {borrowed}"));
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i32 [ {fast}, %{tag} ], [ {slow}, %{other} ]"))
+    }
+
+    /// Only an object can be a failure.
+    fn is_ok(&mut self, value: Slot, otherwise: u32) {
+        let (object, ok) = (self.block(), self.block());
+        let value = self.load(value);
+        let bits = self.value(&format!("and i64 {value}, 3"));
+        let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
+        self.branch(&is_object, &object, &ok);
+        self.start(&object);
+        let borrowed = self.borrowed(&value);
+        let is_err = self.entry(Entry::IsErr, "zeroext i1", &format!("ptr {borrowed}"));
+        self.branch(&is_err, &format!("L{otherwise}"), &ok);
+        self.start(&ok);
+    }
+
+    fn record(&mut self, to: Slot, ty: u64, variant: u32, fields: &[Slot]) {
+        let words = self.load_all(fields);
+        let args = self.pass(&words);
+        let args = format!("ptr {args}, i64 {}, i32 {ty}, i32 {variant}", words.len());
+        let value = self.entry(Entry::Record, "i64", &args);
+        self.store(to, &value);
+    }
+
+    /// A new reference to a constant.
+    fn constant(&mut self, target: Target) -> String {
+        let index = self.number(target);
+        let (first, known) = (self.block(), self.block());
+        let table = offset_of!(Thread, constants);
+        let table = self.value(&format!("getelementptr i8, ptr %t, i64 {table}"));
+        let table = self.value(&format!("load ptr, ptr {table}, !invariant.load !{{}}"));
+        let place = self.value(&format!("getelementptr i64, ptr {table}, i64 {index}"));
+        let word = self.value(&format!("load i64, ptr {place}"));
+        let is_missing = self.value(&format!("icmp eq i64 {word}, 0"));
+        self.branch(&is_missing, &first, &known);
+        self.start(&first);
+        self.entry(Entry::Constant, "i64", &format!("i64 {index}"));
+        self.line(&format!("br label %{known}"));
+        self.start(&known);
+        let value = self.value(&format!("load i64, ptr {place}"));
+        self.line(&format!("call void @retain(i64 {value})"));
+        value
+    }
+
+    fn call(&mut self, callee: &Callee, mut words: Vec<String>) -> String {
+        match callee {
+            Callee::Function(id) => {
+                let args: String = words.iter().map(|word| format!(", i64 {word}")).collect();
+                let index = self.module.ids[id];
+                self.value(&format!("call i64 @f{index}(ptr %t{args})"))
+            }
+            Callee::Native(native) => {
+                let index = self.number(Target::Native(*native));
+                let place = self.value(&format!("getelementptr ptr, ptr @{NATIVES}, i64 {index}"));
+                let function = self.value(&format!("load ptr, ptr {place}, !invariant.load !{{}}"));
+                let args = self.pass(&words);
+                self.value(&format!("call i64 {function}(ptr {args}, i64 {})", words.len()))
+            }
+            Callee::Foreign(native) => {
+                // The function itself is the first argument.
+                words.insert(0, self.constant(Target::Foreign(*native)));
+                self.call_with_area(Entry::Foreign, &words)
+            }
+            Callee::Helper(helper) => self.call_with_area(helper_entry(*helper), &words),
+            Callee::Value => {
+                let function = self.borrowed(&words[0]);
+                let code = self.entry(Entry::CodeOf, "ptr", &format!("ptr {function}"));
+                // The function value itself is the last argument.
+                words.rotate_left(1);
+                self.call_code(&code, &words)
+            }
+            Callee::Trait { item, method, by_address } => {
+                let number = self.number(Target::Method(*item, *method));
+                let receiver = if *by_address {
+                    self.value(&format!("inttoptr i64 {} to ptr", words[0]))
+                } else {
+                    self.borrowed(&words[0])
+                };
+                let args = format!("ptr {receiver}, i32 {number}");
+                let code = self.entry(Entry::FindMethod, "ptr", &args);
+                self.call_code(&code, &words)
+            }
+        }
+    }
+
+    fn call_with_area(&mut self, entry: Entry, words: &[String]) -> String {
+        let args = self.pass(words);
+        self.entry(entry, "i64", &format!("ptr {args}, i64 {}", words.len()))
+    }
+
+    /// Calls the `fNa` of a code address `fNe`.
+    fn call_code(&mut self, code: &str, words: &[String]) -> String {
+        let place = self.value(&format!("getelementptr i8, ptr {code}, i64 -8"));
+        let distance = self.value(&format!("load i64, ptr {place}, !invariant.load !{{}}"));
+        let function = self.value(&format!("getelementptr i8, ptr {place}, i64 {distance}"));
+        let args = self.pass(words);
+        self.value(&format!("call i64 {function}(ptr %t, ptr {args})"))
+    }
+
+    /// Small ints are handled here, everything else in the runtime.
+    fn binary(&mut self, operator: BinaryOp, left: &str, right: &str) -> String {
+        let entry = operation(operator);
+        let slow_args = format!("i64 {left}, i64 {right}");
+        let compare = match operator {
+            BinaryOp::Eq => "eq",
+            BinaryOp::NotEq => "ne",
+            BinaryOp::Less => "slt",
+            BinaryOp::LessEq => "sle",
+            BinaryOp::Greater => "sgt",
+            BinaryOp::GreaterEq => "sge",
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => "",
+            _ => return self.entry(entry, "i64", &slow_args),
+        };
+        let (small, slow, done) = (self.block(), self.block(), self.block());
+        let both = self.value(&format!("and i64 {left}, {right}"));
+        let both = self.value(&format!("trunc i64 {both} to i1"));
+        self.branch(&both, &small, &slow);
+        self.start(&small);
+        let fast = if compare.is_empty() {
+            self.arithmetic(operator, left, right, &slow)
+        } else {
+            let result = self.value(&format!("icmp {compare} i64 {left}, {right}"));
+            let (yes, no) = (Value::TRUE.into_word(), Value::FALSE.into_word());
+            self.value(&format!("select i1 {result}, i64 {yes}, i64 {no}"))
+        };
+        let end = self.block();
+        self.line(&format!("br label %{end}"));
+        self.start(&end);
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        let result = self.entry(entry, "i64", &slow_args);
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i64 [ {fast}, %{end} ], [ {result}, %{slow} ]"))
+    }
+
+    /// The word of a small int `n` is `2n + 1`.
+    fn arithmetic(&mut self, operator: BinaryOp, left: &str, right: &str, slow: &str) -> String {
+        let even = self.value(&format!("sub i64 {left}, 1"));
+        let (name, right) = match operator {
+            BinaryOp::Add => ("sadd", self.value(&format!("sub i64 {right}, 1"))),
+            BinaryOp::Sub => ("ssub", self.value(&format!("sub i64 {right}, 1"))),
+            _ => ("smul", self.value(&format!("ashr i64 {right}, 1"))),
+        };
+        let args = format!("i64 {even}, i64 {right}");
+        let pair =
+            self.value(&format!("call {{ i64, i1 }} @llvm.{name}.with.overflow.i64({args})"));
+        let overflows = self.value(&format!("extractvalue {{ i64, i1 }} {pair}, 1"));
+        let fits = self.block();
+        self.branch(&overflows, slow, &fits);
+        self.start(&fits);
+        let result = self.value(&format!("extractvalue {{ i64, i1 }} {pair}, 0"));
+        self.value(&format!("or i64 {result}, 1"))
+    }
+}
+
+/// The words that an operation puts in the argument area.
+fn outgoing(op: &Op) -> usize {
+    match op {
+        Op::Call { args, .. } => args.len() + 1,
+        Op::Record { fields: slots, .. } | Op::Closure { captures: slots, .. } => slots.len(),
+        Op::Err { .. } => 1,
+        _ => 0,
+    }
+}
+
+fn can_recurse(op: &Op) -> bool {
+    let Op::Call { callee, .. } = op else { return false };
+    matches!(callee, Callee::Function(_) | Callee::Value | Callee::Trait { .. })
+}

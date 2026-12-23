@@ -9,7 +9,7 @@ use osso::analysis::{Analysis, analyze};
 use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
 use osso::image::Image;
-use osso::link;
+use osso::link::{self, Mode};
 use osso::load::{self, Outcome};
 use osso::program::{ModuleId, Program, Source};
 use osso::project::Project;
@@ -30,6 +30,17 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
     eprintln!("{} error{}", errors.len(), if errors.len() == 1 { "" } else { "s" });
 }
 
+/// Takes `--release` and `--contracts` out of the arguments.
+fn take_mode<'a>(args: &[&'a str]) -> (Mode, Vec<&'a str>) {
+    let has = |option| args.contains(&option);
+    let mode = match has("--release") {
+        true => Mode::Release { contracts: has("--contracts") },
+        false => Mode::Dev,
+    };
+    let is_mode = |arg: &str| arg == "--release" || arg == "--contracts" && mode != Mode::Dev;
+    (mode, args.iter().copied().filter(|arg| !is_mode(arg)).collect())
+}
+
 /// Parses the files of a project with the modules of `std` that they need.
 fn parse(mut sources: Vec<Source>) -> Program {
     standard::add_needed(&mut sources);
@@ -43,10 +54,10 @@ struct Compiled {
 }
 
 /// Compiles a program that starts with `main` of a module. Prints the problems.
-fn compile(project: Project) -> Result<Compiled, ExitCode> {
+fn compile(project: Project, mode: Mode) -> Result<Compiled, ExitCode> {
     let name = project.name.clone();
     let (program, analysis, bindings) = analyze_project(project)?;
-    let image = link::build(&program, &analysis, &name).map_err(fail)?;
+    let image = link::build(&program, &analysis, &name, mode).map_err(fail)?;
     Ok(Compiled { image, bindings })
 }
 
@@ -71,7 +82,7 @@ fn fail(message: impl std::fmt::Display) -> ExitCode {
 /// Compiles and runs a program, and gives its exit code.
 fn execute(project: Project, args: &[&str]) -> ExitCode {
     let args = args.iter().map(|arg| arg.to_string()).collect();
-    match compile(project) {
+    match compile(project, Mode::Dev) {
         Ok(compiled) => exit_code(load::run(compiled.image, &compiled.bindings.libraries, args)),
         Err(code) => code,
     }

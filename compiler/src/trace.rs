@@ -14,7 +14,7 @@ use std::fmt::Write;
 use std::mem::ManuallyDrop;
 
 /// The calls that a report shows.
-const MAX_CALLS: usize = 10;
+pub const MAX_CALLS: usize = 10;
 /// The characters of a value that a report shows.
 const MAX_VALUE: usize = 200;
 
@@ -29,7 +29,7 @@ struct Region {
     places: Vec<Place>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Trace {
     /// In the order of the code.
     regions: Vec<Region>,
@@ -101,7 +101,7 @@ fn show_variables(frame: &Frame, place: &Place, out: &mut String) {
 }
 
 /// The body that the function comes from. A runtime function has none.
-fn body_of(id: FunctionId) -> Option<BodyId> {
+pub fn body_of(id: FunctionId) -> Option<BodyId> {
     match id {
         FunctionId::Body(body) | FunctionId::Closure(body, _) | FunctionId::Default(body, _) => {
             Some(body)
@@ -110,7 +110,7 @@ fn body_of(id: FunctionId) -> Option<BodyId> {
     }
 }
 
-fn function_name(id: FunctionId, body: BodyId, signatures: &Signatures) -> String {
+pub fn function_name(id: FunctionId, body: BodyId, signatures: &Signatures) -> String {
     let method = body.method.unwrap_or(0) as usize;
     let name = match signatures.get(body.item) {
         Signature::Function(signature) => signature.name.to_string(),

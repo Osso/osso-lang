@@ -17,6 +17,8 @@ use std::path::Path;
 /// Offsets are from the start of the code.
 #[derive(Serialize, Deserialize)]
 pub struct Header {
+    /// The code is a shared object from LLVM, and an offset is an index of its code table.
+    pub is_object: bool,
     pub main: usize,
     /// Module and path of each runtime function. The code starts with one word for each address.
     pub natives: Vec<(String, String)>,

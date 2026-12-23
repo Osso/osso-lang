@@ -5,7 +5,8 @@ use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
 use crate::foreign::path_in_module;
 use crate::image::{Header, Image};
-use crate::ir::{Callee, FunctionId, Native};
+use crate::ir::{Callee, Function, FunctionId, Native, Op};
+use crate::llvm::{self, Origin};
 use crate::lower::{Context, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
 use crate::program::{Program, TEST_SUFFIX, map_parallel};
@@ -14,7 +15,7 @@ use crate::reuse::keys;
 use crate::signature::{FunctionSignature, Signature, TypeBody, TypeSignature, VariantFields};
 use crate::span::line_column;
 use crate::standard::PRELUDE;
-use crate::trace::Trace;
+use crate::trace::{Trace, body_of, function_name};
 use crate::types::Type;
 use osso_runtime::code::Constant;
 use osso_runtime::effect::Effect;
@@ -23,14 +24,42 @@ use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
 use osso_runtime::reflect::{self, Shape};
 use osso_runtime::value::{TypeId, Value};
 use std::collections::HashMap;
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+/// How to make the code of a program.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// The fast backend.
+    Dev,
+    /// LLVM. Functions check their contracts only on request.
+    Release { contracts: bool },
+}
+
+impl Mode {
+    fn context<'a>(self, program: &'a Program, analysis: &'a Analysis) -> Context<'a> {
+        let mut context = Context::new(program, analysis);
+        context.contracts = self != Mode::Release { contracts: false };
+        context
+    }
+}
 
 /// Compiles a program that starts with `main` of the module `name`.
-pub fn build(program: &Program, analysis: &Analysis, name: &str) -> Result<Image, String> {
+pub fn build(
+    program: &Program,
+    analysis: &Analysis,
+    name: &str,
+    mode: Mode,
+) -> Result<Image, String> {
     let main = FunctionId::Body(find_main(program, analysis, name)?);
-    let context = Context::new(program, analysis);
-    let codes = compile(&context, analysis);
+    let context = mode.context(program, analysis);
+    let functions = lower_all(&context, analysis);
     let linker = Linker::new(program, analysis);
-    let (mut image, offsets) = linker.link(codes, &context.implementations(), &[main]);
+    let implementations = context.implementations();
+    let (mut image, offsets) = match mode {
+        Mode::Dev => linker.link(emit_all(&functions), &implementations, &[main]),
+        Mode::Release { .. } => linker.link_release(functions, &implementations, &[main])?,
+    };
     image.header.main = offsets[0];
     Ok(image)
 }
@@ -51,26 +80,38 @@ pub struct Test {
 }
 
 /// Compiles all tests of a program.
-pub fn build_tests(program: &Program, analysis: &Analysis) -> (Image, Vec<Test>) {
-    let context = Context::new(program, analysis);
-    let codes = compile(&context, analysis);
+pub fn build_tests(
+    program: &Program,
+    analysis: &Analysis,
+    mode: Mode,
+) -> Result<(Image, Vec<Test>), String> {
+    let context = mode.context(program, analysis);
+    let functions = lower_all(&context, analysis);
+    // The keys come from this code in both modes.
+    let codes = emit_all(&functions);
     let implementations = context.implementations();
     let mut tests = find_tests(program);
     let entries: Vec<_> = tests.iter().map(|(entry, _)| *entry).collect();
     let keys = keys(program, analysis, &codes, &implementations, &entries);
-    let (image, offsets) = Linker::new(program, analysis).link(codes, &implementations, &entries);
+    let linker = Linker::new(program, analysis);
+    let (image, offsets) = match mode {
+        Mode::Dev => linker.link(codes, &implementations, &entries),
+        Mode::Release { .. } => linker.link_release(functions, &implementations, &entries)?,
+    };
     for ((_, test), (key, offset)) in tests.iter_mut().zip(keys.into_iter().zip(offsets)) {
         test.key = key;
         test.offset = offset;
     }
-    (image, tests.into_iter().map(|(_, test)| test).collect())
+    Ok((image, tests.into_iter().map(|(_, test)| test).collect()))
 }
 
-fn compile(context: &Context, analysis: &Analysis) -> Vec<Code> {
-    let codes: Vec<Vec<Code>> = map_parallel(&analysis.bodies, |(id, body)| {
-        lower(context, *id, body).iter().map(emit).collect()
-    });
-    codes.into_iter().flatten().collect()
+fn lower_all(context: &Context, analysis: &Analysis) -> Vec<Function> {
+    let functions = map_parallel(&analysis.bodies, |(id, body)| lower(context, *id, body));
+    functions.into_iter().flatten().collect()
+}
+
+fn emit_all(functions: &[Function]) -> Vec<Code> {
+    map_parallel(functions, emit)
 }
 
 fn find_tests(program: &Program) -> Vec<(FunctionId, Test)> {
@@ -276,7 +317,7 @@ impl<'a> Linker<'a> {
         entries: &[FunctionId],
     ) -> (Image, Vec<usize>) {
         let types = self.number_types();
-        codes.extend(self.native_wrappers(implementations));
+        codes.extend(self.native_wrappers(implementations).iter().map(emit));
         for fixup in codes.iter().flat_map(|code| &code.fixups) {
             if let Target::Native(native) = fixup.target {
                 self.natives.number(native);
@@ -298,10 +339,65 @@ impl<'a> Linker<'a> {
                 self.fill(&mut bytes, start + fixup.at, fixup.target);
             }
         }
-        let (methods, hooks) = self.method_tables(implementations);
         let entries = entries.iter().map(|entry| self.offsets[entry]).collect();
+        (self.image(types, implementations, bytes, trace, false), entries)
+    }
+
+    /// As `link`, but LLVM makes the code: a shared object, whose table `llvm::CODE` has the
+    /// addresses that the header needs. So an offset in the header is an index of this table.
+    fn link_release(
+        mut self,
+        mut functions: Vec<Function>,
+        implementations: &[Implementation],
+        entries: &[FunctionId],
+    ) -> Result<(Image, Vec<usize>), String> {
+        let types = self.number_types();
+        functions.extend(self.native_wrappers(implementations));
+        for op in functions.iter().flat_map(|function| &function.code) {
+            if let Op::Call { callee: Callee::Native(native), .. } = op {
+                self.natives.number(*native);
+            }
+        }
+        let mut table = entries.to_vec();
+        for (_, _, _, callee) in implementations {
+            table.push(implementing_function(callee));
+        }
+        self.offsets = table.iter().copied().zip(0..).collect();
+        let source = |id| &self.program.module(id).source;
+        let origin = |function: &Function| {
+            let body = body_of(function.id)?;
+            let name = function_name(function.id, body, &self.analysis.signatures);
+            Some(Origin { file: body.item.module.0 as usize, name })
+        };
+        let program = llvm::Program {
+            origins: functions.iter().map(origin).collect(),
+            files: self
+                .program
+                .ids()
+                .map(|id| (source(id).file.clone(), source(id).text.clone()))
+                .collect(),
+            functions: &functions,
+            entries: table,
+            natives: self.natives.known.len(),
+        };
+        let text = llvm::generate(&program, &mut |target| self.word(target));
+        let code = compile_object(&text)?;
+        let trace = Trace::default();
+        Ok((self.image(types, implementations, code, trace, true), (0..entries.len()).collect()))
+    }
+
+    fn image(
+        mut self,
+        types: Vec<TypeInfo>,
+        implementations: &[Implementation],
+        code: Vec<u8>,
+        trace: Trace,
+        is_object: bool,
+    ) -> Image {
+        let (methods, hooks) = self.method_tables(implementations);
         let natives = self.natives.into_list().into_iter();
         let header = Header {
+            is_object,
             main: 0,
             natives: natives.map(|n| native_name(self.program, self.analysis, n)).collect(),
             types,
@@ -309,11 +405,11 @@ impl<'a> Linker<'a> {
             methods,
             hooks,
         };
-        (Image { header, code: bytes, trace }, entries)
+        Image { header, code, trace }
     }
 
     /// Trait methods that the runtime implements need code with the compiled convention.
-    fn native_wrappers(&self, implementations: &[Implementation]) -> Vec<Code> {
+    fn native_wrappers(&self, implementations: &[Implementation]) -> Vec<Function> {
         let mut natives = Vec::new();
         for (_, _, _, callee) in implementations {
             if let Callee::Native(native) = callee
@@ -322,19 +418,31 @@ impl<'a> Linker<'a> {
                 natives.push(*native);
             }
         }
-        let wrap = |native| emit(&native_wrapper(native, self.native_params(native)));
+        let wrap = |native| native_wrapper(native, self.native_params(native));
         natives.into_iter().map(wrap).collect()
     }
 
     fn fill(&mut self, bytes: &mut [u8], at: usize, target: Target) {
         let number = match target {
-            Target::Tag(item, variant) => {
-                let word = Value::tag(self.types[&item], variant).into_word();
-                bytes[at..at + 8].copy_from_slice(&word.to_le_bytes());
+            Target::Tag(..) => {
+                bytes[at..at + 8].copy_from_slice(&self.word(target).to_le_bytes());
                 return;
             }
             Target::Function(id) => distance(at, self.offsets[&id]),
             Target::Native(native) => distance(at, 8 * self.natives.number(native) as usize),
+            _ => self.word(target) as u32,
+        };
+        bytes[at..at + 4].copy_from_slice(&number.to_le_bytes());
+    }
+
+    /// The word of a tag, or the number of another target.
+    fn word(&mut self, target: Target) -> u64 {
+        let number = match target {
+            Target::Tag(item, variant) => {
+                return Value::tag(self.types[&item], variant).into_word();
+            }
+            Target::Function(_) => unreachable!("a function has an address and no number"),
+            Target::Native(native) => self.natives.number(native),
             Target::Type(item) => self.types[&item].0,
             Target::Constant(constant) => self.constants.number(constant),
             Target::Foreign(native) => {
@@ -347,7 +455,7 @@ impl<'a> Linker<'a> {
             }
             Target::Method(item, method) => self.methods.number((item, method)),
         };
-        bytes[at..at + 4].copy_from_slice(&number.to_le_bytes());
+        number.into()
     }
 
     fn declaration(&self, native: Native) -> Declaration {
@@ -379,11 +487,7 @@ impl<'a> Linker<'a> {
             let Type::Named(named) = implementer else { continue };
             let ty = self.types[&named.item];
             let number = self.methods.number((*item, *method));
-            let code = self.offsets[&match callee {
-                Callee::Function(id) => *id,
-                Callee::Native(native) => FunctionId::Native(*native),
-                _ => unreachable!("an implementation is a known function"),
-            }];
+            let code = self.offsets[&implementing_function(callee)];
             methods.insert((ty, number), code);
             // An integral num looks like an int.
             if ty == TypeId::RATIO {
@@ -409,6 +513,36 @@ impl<'a> Linker<'a> {
             _ => None,
         }
     }
+}
+
+fn implementing_function(callee: &Callee) -> FunctionId {
+    match callee {
+        Callee::Function(id) => *id,
+        Callee::Native(native) => FunctionId::Native(*native),
+        _ => unreachable!("an implementation is a known function"),
+    }
+}
+
+/// Runs `clang` on a program for LLVM and gives the shared object.
+fn compile_object(text: &str) -> Result<Vec<u8>, String> {
+    let output = std::env::temp_dir().join(format!("osso-{}.so", std::process::id()));
+    let fail = |error: std::io::Error| format!("a release build needs `clang` 23: {error}");
+    let mut clang = Command::new("clang")
+        .args(["-O2", "-shared", "-fPIC", "-nostdlib", "-x", "ir", "-", "-o"])
+        .arg(&output)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(fail)?;
+    // `clang` can stop before it reads everything. Its errors say why.
+    let _ = clang.stdin.take().expect("it is a pipe").write_all(text.as_bytes());
+    let result = clang.wait_with_output().map_err(fail)?;
+    let object = std::fs::read(&output);
+    let _ = std::fs::remove_file(&output);
+    if !result.status.success() {
+        return Err(format!("`clang` failed:\n{}", String::from_utf8_lossy(&result.stderr)));
+    }
+    object.map_err(|error| format!("{}: {error}", output.display()))
 }
 
 type Methods = HashMap<(TypeId, u32), usize>;

@@ -78,7 +78,7 @@ pub enum Helper {
     Index,
     /// An iterator over a list, map, set or range.
     Iterate,
-    /// Takes the address of an iterator; gives an `Option`.
+    /// The next item of the iterator at an address, or the word 0, which is not a value.
     Next,
     /// Panics: a contract does not hold. The argument is its text.
     /// Fills the parameters of a type description.
@@ -226,6 +226,11 @@ pub enum Op {
         item: ItemId,
         otherwise: Label,
     },
+    /// Continues when `Helper::Next` gave an item. At the label, the slot has no value.
+    IsItem {
+        value: Slot,
+        otherwise: Label,
+    },
     /// Continues when the fallible value is a success.
     IsOk {
         value: Slot,
@@ -308,6 +313,7 @@ impl Op {
             | Op::Branch { otherwise: label, .. }
             | Op::IsVariant { otherwise: label, .. }
             | Op::IsType { otherwise: label, .. }
+            | Op::IsItem { otherwise: label, .. }
             | Op::IsOk { otherwise: label, .. } => Some(*label),
             _ => None,
         }
@@ -397,7 +403,11 @@ pub fn verify(function: &Function) -> Result<(), String> {
                 return fail(at, format!("%{slot} is not dropped"));
             }
             if let Some(label) = op.target() {
-                work.push((positions[label.0 as usize], slots.clone()));
+                let mut there = slots.clone();
+                if let Op::IsItem { value, .. } = op {
+                    there[value.0 as usize] = State::Empty;
+                }
+                work.push((positions[label.0 as usize], there));
             }
             if !op.falls_through() {
                 break;

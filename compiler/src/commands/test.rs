@@ -1,6 +1,6 @@
-use super::{analyze_project, fail};
+use super::{analyze_project, fail, take_mode};
 use crate::FAILURE;
-use osso::link::{Test, build_tests};
+use osso::link::{Mode, Test, build_tests};
 use osso::load;
 use osso::project::{ARTIFACTS, load as load_project};
 use osso::test_run::{self, Failure};
@@ -13,17 +13,20 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub fn run(args: &[&str]) -> ExitCode {
-    let (path, only) = match args {
+    let (mode, args) = take_mode(args);
+    let (path, only) = match &args[..] {
         [] => (".", ""),
         ["--only", only] => (".", *only),
         [path] => (*path, ""),
         [path, "--only", only] => (*path, *only),
         _ => {
-            eprintln!("usage: osso test [file or project] [--only <text in module or name>]");
+            eprintln!(
+                "usage: osso test [file or project] [--only <text in module or name>] [--release [--contracts]]"
+            );
             return ExitCode::from(FAILURE);
         }
     };
-    match test(path, only) {
+    match test(path, only, mode) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(code) => code,
@@ -31,16 +34,16 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 /// Whether all tests passed.
-fn test(path: &str, only: &str) -> Result<bool, ExitCode> {
+fn test(path: &str, only: &str, mode: Mode) -> Result<bool, ExitCode> {
     let started = Instant::now();
     let mut project = load_project(Path::new(path)).map_err(fail)?;
     let root = project.root.clone();
     project.sources.append(&mut project.tests);
     let (program, analysis, bindings) = analyze_project(project)?;
-    let (image, tests) = build_tests(&program, &analysis);
+    let (image, tests) = build_tests(&program, &analysis, mode).map_err(fail)?;
     drop((program, analysis));
 
-    let passes = Passes::load(root.as_deref(), bindings.object.as_deref()).map_err(fail)?;
+    let passes = Passes::load(root.as_deref(), bindings.object.as_deref(), mode).map_err(fail)?;
     let is_wanted = |test: &Test| test.module.contains(only) || test.name.contains(only);
     let wanted: Vec<usize> = (0..tests.len()).filter(|index| is_wanted(&tests[*index])).collect();
     let is_known = |index: &usize| {
@@ -50,8 +53,8 @@ fn test(path: &str, only: &str) -> Result<bool, ExitCode> {
     let (reused, open): (Vec<usize>, Vec<usize>) = wanted.iter().partition(|index| is_known(index));
     let mut failures = Vec::new();
     if !open.is_empty() {
-        let base = load::load(image, &bindings.libraries).map_err(fail)?;
-        failures = test_run::run(&tests, &open, base).map_err(fail)?;
+        let address = load::load(image, &bindings.libraries).map_err(fail)?;
+        failures = test_run::run(&tests, &open, &address).map_err(fail)?;
     }
     failures.iter().for_each(|failure| show(&tests[failure.test], failure));
     let passed = open.len() - failures.len();
@@ -88,10 +91,10 @@ struct Passes {
 }
 
 impl Passes {
-    fn load(root: Option<&Path>, object: Option<&Path>) -> io::Result<Self> {
+    fn load(root: Option<&Path>, object: Option<&Path>, mode: Mode) -> io::Result<Self> {
         let command = std::fs::metadata("/proc/self/exe")?;
         let mut hasher = DefaultHasher::new();
-        (command.len(), command.mtime(), command.mtime_nsec(), object).hash(&mut hasher);
+        (command.len(), command.mtime(), command.mtime_nsec(), object, mode).hash(&mut hasher);
         let file = root.map(|root| root.join(ARTIFACTS).join("passes"));
         let known = match file.as_ref().map(std::fs::read) {
             Some(Ok(bytes)) => {

@@ -1,11 +1,15 @@
 //! Puts an image in memory, connects it to the runtime, and runs it.
 
 use crate::image::{Header, Image, Stored};
-use crate::trace::Trace;
+use crate::llvm;
+use crate::trace::{MAX_CALLS, Trace};
+use addr2line::gimli::{self, EndianSlice, LittleEndian};
+use object::{Object as _, ObjectSection};
 use osso_binding::Library;
 use osso_runtime::code::{self, Frame, Panic, Tables};
 use osso_runtime::operations::{set_hooks, set_types};
 use osso_runtime::{foreign, native, system};
+use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -50,25 +54,120 @@ pub fn run_stored(image: Stored, args: Vec<String>) -> Result<Outcome, String> {
     })
 }
 
-/// As `run`, but only makes the code ready. Returns its address for `run_function`.
-pub fn load(image: Image, libraries: &[&'static Library]) -> Result<usize, String> {
+/// As `run`, but only makes the code ready. Its functions are for `run_function`.
+pub fn load(image: Image, libraries: &[&'static Library]) -> Result<Address, String> {
     system::set_args(Vec::new());
     let trace = image.trace;
     prepare(image.header, &image.code, libraries, move |base, frames| trace.describe(base, frames))
 }
 
+fn load_code(code: &[u8], natives: &[(String, String)]) -> Result<usize, String> {
+    let memory = Memory::new(code.len())?;
+    memory.write(0, code);
+    for (index, name) in natives.iter().enumerate() {
+        memory.write(8 * index, &find_native(name)?.to_le_bytes());
+    }
+    memory.finish()?;
+    Ok(memory.address)
+}
+
+fn find_native((module, name): &(String, String)) -> Result<usize, String> {
+    let function = native::find(module, name);
+    let function = function.ok_or_else(|| format!("the runtime has no `{module}::{name}`"))?;
+    Ok(function as *const () as usize)
+}
+
+/// Code from LLVM.
+struct Object {
+    table: *const usize,
+}
+
+impl Object {
+    fn open(bytes: &[u8], natives: &[(String, String)]) -> Result<Self, String> {
+        let file = memory_file(bytes)?;
+        let name = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
+        let name = name.expect("the name has no zero");
+        // SAFETY: the names are C strings, and the object comes from `llvm::generate`, so it has
+        // both tables. The native table has one word for each function.
+        unsafe {
+            let object = libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+            if object.is_null() {
+                let error = CStr::from_ptr(libc::dlerror()).to_string_lossy().into_owned();
+                return Err(format!("the code cannot be loaded: {error}"));
+            }
+            let find = |name: &str| {
+                let name = CString::new(name).expect("the name has no zero");
+                libc::dlsym(object, name.as_ptr()).cast::<usize>()
+            };
+            let (table, addresses) = (find(llvm::CODE), find(llvm::NATIVES));
+            for (index, name) in natives.iter().enumerate() {
+                addresses.add(index).write(find_native(name)?);
+            }
+            let mut place: libc::Dl_info = std::mem::zeroed();
+            libc::dladdr(table.cast(), &raw mut place);
+            let (base, bytes) = (place.dli_fbase.addr(), bytes.to_vec());
+            code::set_tracer(Box::new(move |frames| {
+                describe_object(&bytes, base, frames)
+                    .unwrap_or_else(|error| format!("  the positions cannot be read: {error}\n"))
+            }));
+            Ok(Self { table })
+        }
+    }
+
+    fn code(&self, index: usize) -> usize {
+        // SAFETY: the compiler gives only indexes of the table.
+        unsafe { self.table.add(index).read() }
+    }
+}
+
+/// The calls of a panic, the newest first, with the calls that LLVM put into their callers.
+fn describe_object(object: &[u8], base: usize, frames: &[Frame]) -> Result<String, String> {
+    let object = object::File::parse(object).map_err(|error| error.to_string())?;
+    let section = |id: gimli::SectionId| {
+        let data = object.section_by_name(id.name()).and_then(|section| section.data().ok());
+        Ok::<_, gimli::Error>(EndianSlice::new(data.unwrap_or_default(), LittleEndian))
+    };
+    let context = gimli::Dwarf::load(section).and_then(addr2line::Context::from_dwarf);
+    let context = context.map_err(|error| error.to_string())?;
+    let mut lines = Vec::new();
+    for frame in frames {
+        // The address is after the call.
+        let Some(address) = frame.address.checked_sub(base + 1) else { continue };
+        let found = context.find_frames(address as u64).skip_all_loads();
+        let mut calls = found.map_err(|error| error.to_string())?;
+        while let Some(call) = calls.next().map_err(|error| error.to_string())? {
+            let (Some(name), Some(place)) = (call.function, call.location) else { continue };
+            let name = name.raw_name().map_err(|error| error.to_string())?;
+            // Code that the compiler added has no line.
+            let (Some(file), Some(line @ 1..)) = (place.file, place.line) else { continue };
+            let column = place.column.unwrap_or(0);
+            lines.push(format!("  at {file}:{line}:{column} in {name}\n"));
+        }
+    }
+    if lines.len() > MAX_CALLS {
+        lines.truncate(MAX_CALLS);
+        lines.push("  ...\n".into());
+    }
+    Ok(lines.concat())
+}
+
 /// Loads a shared object that is in the memory.
 fn load_object(object: &[u8]) -> Result<Vec<&'static Library>, String> {
+    let file = memory_file(object)?;
+    foreign::load(Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())))
+}
+
+fn memory_file(bytes: &[u8]) -> Result<File, String> {
     // SAFETY: the name is a C string, and the new descriptor belongs to the file alone.
     let mut file = unsafe {
-        let descriptor = libc::memfd_create(c"libraries".as_ptr(), libc::MFD_CLOEXEC);
+        let descriptor = libc::memfd_create(c"code".as_ptr(), libc::MFD_CLOEXEC);
         if descriptor < 0 {
-            return Err(format!("no memory for libraries: {}", io::Error::last_os_error()));
+            return Err(format!("no memory for code: {}", io::Error::last_os_error()));
         }
         File::from_raw_fd(descriptor)
     };
-    file.write_all(object).map_err(|error| format!("no memory for libraries: {error}"))?;
-    foreign::load(Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())))
+    file.write_all(bytes).map_err(|error| format!("no memory for code: {error}"))?;
+    Ok(file)
 }
 
 fn start(
@@ -78,33 +177,34 @@ fn start(
     describe: impl Fn(usize, &[Frame]) -> String + Send + Sync + 'static,
 ) -> Result<Outcome, String> {
     let main = header.main;
-    let base = prepare(header, code, libraries, describe)?;
-    Ok(run_function(base + main))
+    let address = prepare(header, code, libraries, describe)?;
+    Ok(run_function(address(main)))
 }
 
-/// Makes the code of an image ready to run and returns its address.
+/// Gives the address of a function from its offset in the header.
+pub type Address = Box<dyn Fn(usize) -> usize>;
+
+/// Makes the code of an image ready to run.
 fn prepare(
     header: Header,
     code: &[u8],
     libraries: &[&'static Library],
     describe: impl Fn(usize, &[Frame]) -> String + Send + Sync + 'static,
-) -> Result<usize, String> {
-    let memory = Memory::new(code.len())?;
-    memory.write(0, code);
-    for (index, (module, name)) in header.natives.iter().enumerate() {
-        let function = native::find(module, name)
-            .ok_or_else(|| format!("the runtime has no `{module}::{name}`"))?;
-        memory.write(8 * index, &(function as *const () as usize).to_le_bytes());
-    }
-    memory.finish()?;
-    let base = memory.address;
-    code::set_tracer(Box::new(move |frames| describe(base, frames)));
+) -> Result<Address, String> {
+    let address: Address = if header.is_object {
+        let object = Object::open(code, &header.natives)?;
+        Box::new(move |index| object.code(index))
+    } else {
+        let base = load_code(code, &header.natives)?;
+        code::set_tracer(Box::new(move |frames| describe(base, frames)));
+        Box::new(move |offset| base + offset)
+    };
     foreign::set_libraries(libraries);
     set_types(header.types);
-    set_hooks(header.hooks.into_iter().map(|(key, offset)| (key, base + offset)).collect());
-    let methods = header.methods.into_iter().map(|(key, offset)| (key, base + offset)).collect();
+    set_hooks(header.hooks.into_iter().map(|(key, offset)| (key, address(offset))).collect());
+    let methods = header.methods.into_iter().map(|(key, offset)| (key, address(offset))).collect();
     code::set_tables(Tables { constants: header.constants, methods });
-    Ok(base)
+    Ok(address)
 }
 
 /// Runs a function without parameters in a thread with a large stack.

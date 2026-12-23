@@ -4,8 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+addr2line = "0.27.1"
 libc = "0.2.192"
 mimalloc = "3.7.3"
+object = "0.41.1"
 osso-binding = { version = "0.1.0", path = "../binding" }
 osso-runtime = { path = "../runtime" }
 osso-std = { version = "0.1.0", path = "../std-bindings" }

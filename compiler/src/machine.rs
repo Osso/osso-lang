@@ -505,6 +505,13 @@ impl Emitter<'_> {
                 let jump = self.jump_if(When::NotZero);
                 self.go_to(jump, *otherwise);
             }
+            Op::IsItem { value, otherwise } => {
+                self.load_slot(Rax, *value);
+                // test rax, rax
+                self.bytes.extend([0x48, 0x85, 0xc0]);
+                let jump = self.jump_if(When::Zero);
+                self.go_to(jump, *otherwise);
+            }
             Op::IsOk { value, otherwise } => {
                 self.slot_address(Rdi, *value);
                 self.call_entry(Entry::IsErr);
@@ -680,7 +687,7 @@ impl Emitter<'_> {
     }
 }
 
-fn helper_entry(helper: Helper) -> Entry {
+pub fn helper_entry(helper: Helper) -> Entry {
     match helper {
         Helper::Interpolate => Entry::Interpolate,
         Helper::List => Entry::List,
@@ -695,7 +702,7 @@ fn helper_entry(helper: Helper) -> Entry {
     }
 }
 
-fn operation(operator: BinaryOp) -> Entry {
+pub fn operation(operator: BinaryOp) -> Entry {
     match operator {
         BinaryOp::Add => Entry::Add,
         BinaryOp::Sub => Entry::Subtract,

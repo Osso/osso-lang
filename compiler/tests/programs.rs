@@ -31,7 +31,18 @@ fn output(name: &str, source: &str) -> String {
     out
 }
 
-/// Runs every program of a directory and compares the output with its `.out` file.
+/// Makes a release executable, runs it, and deletes it.
+fn run_release(name: &str, file: &str, options: &[&str]) -> Output {
+    let program = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-release"));
+    let args = [&["build", file, "-o", program.to_str().unwrap(), "--release"], options].concat();
+    let built = osso(&args);
+    assert_eq!((text(&built.stderr).as_str(), built.status.code()), ("", Some(0)), "{name}");
+    let output = Command::new(&program).current_dir(env!("CARGO_TARGET_TMPDIR")).output().unwrap();
+    std::fs::remove_file(program).unwrap();
+    output
+}
+
+/// Runs every program of a directory in both modes and compares the output with its `.out` file.
 fn check_programs(directory: &str, least: usize) {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
     let mut count = 0;
@@ -40,11 +51,13 @@ fn check_programs(directory: &str, least: usize) {
         if path.extension().is_none_or(|extension| extension != "osl") {
             continue;
         }
-        let result = osso(&["run", path.to_str().unwrap()]);
+        let (file, name) = (path.to_str().unwrap(), path.file_stem().unwrap().to_str().unwrap());
         let expected = std::fs::read_to_string(path.with_extension("out")).unwrap();
-        assert_eq!(text(&result.stderr), "", "{}", path.display());
-        assert_eq!(text(&result.stdout), expected, "{}", path.display());
-        assert_eq!(result.status.code(), Some(0));
+        for result in [osso(&["run", file]), run_release(name, file, &["--contracts"])] {
+            assert_eq!(text(&result.stderr), "", "{file}");
+            assert_eq!(text(&result.stdout), expected, "{file}");
+            assert_eq!(result.status.code(), Some(0));
+        }
         count += 1;
     }
     assert!(count >= least, "found only {count} programs");
@@ -58,6 +71,55 @@ fn examples_give_their_expected_output() {
 #[test]
 fn programs_of_the_standard_library_give_their_expected_output() {
     check_programs("tests/programs", 5);
+}
+
+#[test]
+fn a_release_program_panics_like_a_dev_program() {
+    let programs = [
+        (
+            "release_index",
+            "fn inner(items: List<int>, at: int) -> int {
+    items[at]
+}
+fn outer(n: int) -> int { inner([1, 2], n) + 1 }
+fn main() { print(outer(1)); print(outer(5)); }
+",
+        ),
+        (
+            "release_recursion",
+            "fn deep(n: int) -> int { if n == 0 { 0 } else { deep(n + 1) + 1 } }
+fn main() { print(deep(1)); }
+",
+        ),
+        ("release_closure", "fn main() { print([1, 2].map(n => { assert(n < 2); n })); }\n"),
+        (
+            "release_contract",
+            "fn half(n: int) -> int
+    requires n % 2 == 0
+{ n.div(2) }
+fn main() { print(half(3)); }
+",
+        ),
+        (
+            "release_error",
+            "struct E { why: str }\nfn main() -> () ! E { return Err(E { why: \"no\" }); }\n",
+        ),
+    ];
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    for (name, source) in programs {
+        let (out, report, code) = run(name, source);
+        // Only a dev report has the variables.
+        let is_variable = |line: &&str| line.starts_with("       ");
+        let report: String =
+            report.split_inclusive('\n').filter(|line| !is_variable(line)).collect();
+        let file = directory.join(format!("{name}.osl"));
+        let release = run_release(name, file.to_str().unwrap(), &["--contracts"]);
+        assert_eq!(text(&release.stderr), report, "{name}");
+        assert_eq!((text(&release.stdout), release.status.code()), (out, Some(code)), "{name}");
+    }
+    let file = directory.join("release_contract.osl");
+    let unchecked = run_release("release_unchecked", file.to_str().unwrap(), &[]);
+    assert_eq!((text(&unchecked.stdout).as_str(), unchecked.status.code()), ("1\n", Some(0)));
 }
 
 #[test]

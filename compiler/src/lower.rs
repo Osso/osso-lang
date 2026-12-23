@@ -23,6 +23,8 @@ use std::collections::HashMap;
 
 /// Everything that lowering reads besides the body itself.
 pub struct Context<'a> {
+    /// Whether functions check their `requires` and `ensures`.
+    pub contracts: bool,
     program: &'a Program,
     signatures: &'a Signatures,
     implementations: Vec<ItemId>,
@@ -48,7 +50,14 @@ impl<'a> Context<'a> {
             })
             .filter(|item| matches!(analysis.signatures.get(*item), Signature::Impl { .. }))
             .collect();
-        Self { program, signatures: &analysis.signatures, implementations, assert, reflect }
+        Self {
+            contracts: true,
+            program,
+            signatures: &analysis.signatures,
+            implementations,
+            assert,
+            reflect,
+        }
     }
 
     fn methods(&self, item: ItemId) -> &'a [FunctionSignature] {
@@ -198,7 +207,7 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
         }
     }
     let params = body.params.len() as u32;
-    builder.finish(FunctionId::Body(id), params, address_params, &body.value, true);
+    builder.finish(FunctionId::Body(id), params, address_params, &body.value, context.contracts);
     shared.done
 }
 
@@ -1210,9 +1219,15 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.op(Op::Label(next));
         let address = self.address_of(iterator);
         let item = self.call(advance, vec![address]);
-        self.op(Op::IsVariant { value: item, variant: SOME, otherwise: finished });
-        let value = self.fill(|to| Op::Field { to, record: item, index: 0 });
-        self.drop(item);
+        let value = if is_custom {
+            self.op(Op::IsVariant { value: item, variant: SOME, otherwise: finished });
+            let value = self.fill(|to| Op::Field { to, record: item, index: 0 });
+            self.drop(item);
+            value
+        } else {
+            self.op(Op::IsItem { value: item, otherwise: finished });
+            item
+        };
         self.bind(pattern, value);
         self.drop(value);
         self.loops.push(Loop { next, end, result: None, depth });
@@ -1222,7 +1237,9 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.drop_to(depth);
         self.op(Op::Jump(next));
         self.op(Op::Label(finished));
-        self.op(Op::Drop { slot: item });
+        if is_custom {
+            self.op(Op::Drop { slot: item });
+        }
         self.op(Op::Label(end));
         self.drop(iterator);
         self.unit()

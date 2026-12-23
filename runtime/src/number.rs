@@ -101,6 +101,9 @@ pub fn divide(left: &Value, right: &Value) -> Option<Value> {
 
 /// The int quotient, rounded down.
 pub fn floor_divide(left: &Value, right: &Value) -> Option<Value> {
+    if let (Some(a), Some(b @ 1..)) = (left.as_small(), right.as_small()) {
+        return Some(Value::int(a.div_euclid(b)));
+    }
     let (a, b) = (to_big(left), to_big(right));
     (!b.is_zero()).then(|| Value::big(a.div_floor(&b)))
 }
@@ -108,6 +111,9 @@ pub fn floor_divide(left: &Value, right: &Value) -> Option<Value> {
 /// `%`: the remainder of `floor_divide`, so it has the sign of the divisor. For a float it has the
 /// sign of the dividend, as in IEEE 754 `fmod`.
 pub fn remainder(left: &Value, right: &Value) -> Option<Value> {
+    if let (Some(a), Some(b @ 1..)) = (left.as_small(), right.as_small()) {
+        return Some(Value::int(a.rem_euclid(b)));
+    }
     if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
         return Some(float(a % b));
     }

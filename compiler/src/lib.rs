@@ -12,6 +12,7 @@ pub mod ir;
 pub mod lexer;
 pub mod link;
 pub mod literal;
+pub mod llvm;
 pub mod load;
 pub mod lower;
 pub mod machine;

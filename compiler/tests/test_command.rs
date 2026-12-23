@@ -149,3 +149,26 @@ fn other_modules_cannot_use_tests_or_private_items() {
     assert!(message.contains("`hidden` is private in `app::store`"), "{message}");
     assert_eq!(code, 2);
 }
+
+#[test]
+fn release_tests_have_their_own_passes() {
+    let tests = "use app::store::double;
+test \"good\" { assert(double(2) == 4); }
+test \"bad\" { assert(double(2) == 5); }
+";
+    let files = [("main.osl", MAIN), ("store.osl", STORE), ("store.test.osl", tests)];
+    let project = Project::new("release_tested", &files);
+    let failure = "failed: app::store \"bad\" at src/store.test.osl:3
+  the assertion is false: assert(double(2) == 5)
+    left:  4
+    right: 5
+    at src/store.test.osl:3:14 in a test
+
+";
+    let expected = |counts: &str| (format!("{failure}{counts}"), 1);
+    let first = "1 passed, 1 failed, 0 unchanged since their last pass";
+    assert_eq!(project.test(&[]), expected(first));
+    assert_eq!(project.test(&["--release"]), expected(first));
+    let second = "0 passed, 1 failed, 1 unchanged since their last pass";
+    assert_eq!(project.test(&["--release"]), expected(second));
+}
