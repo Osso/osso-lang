@@ -557,10 +557,35 @@ impl Parser<'_> {
             let error = Diagnostic::new("E0150", path.span, "there is no unsafe code");
             return self.fail(error.help(help));
         }
-        if self.records_allowed && self.eat(Token::OpenBrace) {
-            return self.record(path);
+        let is_misplaced = !self.records_allowed && self.starts_record(&path);
+        if (self.records_allowed || is_misplaced) && self.eat(Token::OpenBrace) {
+            let start = path.span;
+            let record = self.record(path)?;
+            if is_misplaced {
+                let span = self.since(start);
+                let error =
+                    Diagnostic::new("E0158", span, "`{` starts the block here, not a record");
+                self.report(error.help("put the record in parentheses: `(Type { field: value })`"));
+            }
+            return Ok(record);
         }
         Ok(ExprKind::Path { path, type_args: self.turbofish()? })
+    }
+
+    /// Whether the braces after a path can only be a record, also where a block is expected.
+    fn starts_record(&self, path: &Path) -> bool {
+        if self.peek() != Token::OpenBrace {
+            return false;
+        }
+        // The arm `name: Type => ...` of a `match` looks the same, but nothing matches on a type.
+        let is_type = || {
+            path.span.text(self.source).contains(char::is_lowercase)
+                && path
+                    .segments
+                    .last()
+                    .is_some_and(|name| name.span.text(self.source).starts_with(char::is_uppercase))
+        };
+        self.ahead(1) == Token::Spread || (self.ahead(2) == Token::Colon && is_type())
     }
 
     /// Rust habit: `println!("...")`.
