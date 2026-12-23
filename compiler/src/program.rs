@@ -1,0 +1,90 @@
+//! The modules of a program and their parsed sources.
+
+use crate::ast::Module;
+use crate::diagnostic::Diagnostic;
+use crate::parser::parse;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ModuleId(pub u32);
+
+/// One source file. `name` is its absolute module path, such as `app::store`.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub name: String,
+    pub file: String,
+    pub text: String,
+}
+
+#[derive(Debug)]
+pub struct ParsedModule {
+    pub source: Source,
+    pub tree: Module,
+    pub errors: Vec<Diagnostic>,
+}
+
+#[derive(Debug)]
+pub struct Program {
+    /// Sorted by name, so ids do not depend on the order of the files.
+    modules: Vec<ParsedModule>,
+    by_name: HashMap<String, ModuleId>,
+}
+
+impl Program {
+    /// Parses all sources in parallel. Module names must be unique.
+    pub fn parse(mut sources: Vec<Source>) -> Self {
+        sources.sort_by(|a, b| a.name.cmp(&b.name));
+        let modules = map_parallel(&sources, |source| {
+            let parsed = parse(&source.text);
+            ParsedModule { source: source.clone(), tree: parsed.module, errors: parsed.errors }
+        });
+        let ids = (0..).map(ModuleId);
+        let by_name = modules.iter().map(|module| module.source.name.clone()).zip(ids).collect();
+        Self { modules, by_name }
+    }
+
+    pub fn module(&self, id: ModuleId) -> &ParsedModule {
+        &self.modules[id.0 as usize]
+    }
+
+    pub fn find(&self, name: &str) -> Option<ModuleId> {
+        self.by_name.get(name).copied()
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = ModuleId> + use<> {
+        (0..self.modules.len() as u32).map(ModuleId)
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.modules.iter().map(|module| module.source.name.as_str())
+    }
+}
+
+/// Applies `work` to every item on all processors and keeps the order.
+pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
+    let threads = threads.min(items.len());
+    if threads <= 1 {
+        return items.iter().map(work).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(Vec::with_capacity(items.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let mut local = Vec::new();
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(index) else { break };
+                    local.push((index, work(item)));
+                }
+                results.lock().unwrap().extend(local);
+            });
+        }
+    });
+    let mut results = results.into_inner().unwrap();
+    results.sort_unstable_by_key(|(index, _)| *index);
+    results.into_iter().map(|(_, result)| result).collect()
+}

@@ -1,0 +1,372 @@
+//! Module scopes: what each top-level name means, and the order of the modules.
+
+use crate::ast::{ItemKind, Name, Path, Use};
+use crate::diagnostic::Diagnostic;
+use crate::program::{ModuleId, Program};
+use crate::span::Span;
+use std::collections::HashMap;
+
+/// A top-level item: its module and its index in `Module::items`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ItemId {
+    pub module: ModuleId,
+    pub index: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meaning {
+    Module(ModuleId),
+    Item(ItemId),
+}
+
+#[derive(Debug, Default)]
+pub struct Scope {
+    names: HashMap<Box<str>, (Meaning, Span)>,
+}
+
+impl Scope {
+    pub fn get(&self, name: &str) -> Option<Meaning> {
+        self.names.get(name).map(|(meaning, _)| *meaning)
+    }
+}
+
+#[derive(Debug)]
+pub struct Resolved {
+    /// Indexed by module id.
+    pub scopes: Vec<Scope>,
+    /// Every module comes after the modules it imports. Modules in a cycle are left out.
+    pub order: Vec<ModuleId>,
+    pub errors: Vec<(ModuleId, Diagnostic)>,
+}
+
+pub fn resolve(program: &Program) -> Resolved {
+    let mut resolver = Resolver {
+        program,
+        items: program.ids().map(|_| HashMap::new()).collect(),
+        errors: Vec::new(),
+    };
+    for module in program.ids() {
+        resolver.declare_items(module);
+    }
+    let mut scopes = Vec::new();
+    let mut imports = Vec::new();
+    for module in program.ids() {
+        let (scope, targets) = resolver.scope(module);
+        scopes.push(scope);
+        imports.push(targets);
+    }
+    let order = resolver.order(&imports);
+    Resolved { scopes, order, errors: resolver.errors }
+}
+
+/// The name that an item declares. `impl` and `test` declare none.
+fn declared_name(kind: &ItemKind) -> Option<&Name> {
+    match kind {
+        ItemKind::Function(item) => Some(&item.name),
+        ItemKind::Struct(item) => Some(&item.name),
+        ItemKind::Enum(item) => Some(&item.name),
+        ItemKind::Trait(item) => Some(&item.name),
+        ItemKind::Const(item) => Some(&item.name),
+        ItemKind::Alias(item) => Some(&item.name),
+        ItemKind::Impl(_) | ItemKind::Test(_) => None,
+    }
+}
+
+struct Resolver<'a> {
+    program: &'a Program,
+    /// The items that each module declares.
+    items: Vec<HashMap<&'a str, u32>>,
+    errors: Vec<(ModuleId, Diagnostic)>,
+}
+
+/// An imported module and the position of the import.
+type Import = (ModuleId, Span);
+
+impl<'a> Resolver<'a> {
+    fn declare_items(&mut self, module: ModuleId) {
+        for (index, item) in self.program.module(module).tree.items.iter().enumerate() {
+            let Some(name) = declared_name(&item.kind) else { continue };
+            let declared = &mut self.items[module.0 as usize];
+            if declared.contains_key(&*name.text) {
+                self.duplicate(module, name);
+            } else {
+                declared.insert(&name.text, index as u32);
+            }
+        }
+    }
+
+    fn duplicate(&mut self, module: ModuleId, name: &Name) {
+        let message = format!("`{}` is already defined in this module", name.text);
+        let help = "rename one of them";
+        self.errors.push((module, Diagnostic::new("E0203", name.span, message).help(help)));
+    }
+
+    fn scope(&mut self, module: ModuleId) -> (Scope, Vec<Import>) {
+        let mut scope = Scope::default();
+        let program = self.program;
+        for (index, item) in program.module(module).tree.items.iter().enumerate() {
+            if let Some(name) = declared_name(&item.kind) {
+                let meaning = Meaning::Item(ItemId { module, index: index as u32 });
+                scope.names.entry(name.text.clone()).or_insert((meaning, name.span));
+            }
+        }
+        let mut imports = Vec::new();
+        for import in &program.module(module).tree.uses {
+            for (name, meaning) in self.import(module, import) {
+                let target = match meaning {
+                    Meaning::Module(target) => target,
+                    Meaning::Item(item) => item.module,
+                };
+                imports.push((target, import.span));
+                if scope.names.contains_key(&name.text) {
+                    self.duplicate(module, name);
+                } else {
+                    scope.names.insert(name.text.clone(), (meaning, name.span));
+                }
+            }
+        }
+        (scope, imports)
+    }
+
+    /// The names that one `use` adds. Unknown names are reported and left out.
+    fn import(&mut self, module: ModuleId, import: &'a Use) -> Vec<(&'a Name, Meaning)> {
+        let segments = &import.path.segments;
+        let result = match &import.names {
+            None => {
+                let last = segments.last().expect("a path has a segment");
+                self.path(&import.path, module).map(|meaning| vec![(last, meaning)])
+            }
+            Some(names) => self.module_named(&import.path, segments.len()).map(|target| {
+                let mut found = Vec::new();
+                for name in names {
+                    match self.member(target, name, module) {
+                        Ok(meaning) => found.push((name, meaning)),
+                        Err(error) => self.errors.push((module, error)),
+                    }
+                }
+                found
+            }),
+        };
+        result.unwrap_or_else(|error| {
+            self.errors.push((module, error));
+            Vec::new()
+        })
+    }
+
+    /// A full path is a module, or an item in a module.
+    fn path(&self, path: &Path, from: ModuleId) -> Result<Meaning, Diagnostic> {
+        let whole = self.module_named(path, path.segments.len());
+        let (last, before) = path.segments.split_last().expect("a path has a segment");
+        if whole.is_ok() || before.is_empty() {
+            return whole.map(Meaning::Module);
+        }
+        self.member(self.module_named(path, before.len())?, last, from)
+    }
+
+    /// The module that the first `length` segments name.
+    fn module_named(&self, path: &Path, length: usize) -> Result<ModuleId, Diagnostic> {
+        let segments = &path.segments[..length];
+        let name = segments.iter().map(|segment| &*segment.text).collect::<Vec<_>>().join("::");
+        self.program.find(&name).ok_or_else(|| {
+            let span = segments[0].span.to(segments[length - 1].span);
+            let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
+            match closest(&name, self.program.names()) {
+                Some(near) => error.fix(span, near),
+                None => error.help("paths are absolute and start with the project name or `std`"),
+            }
+        })
+    }
+
+    fn member(&self, module: ModuleId, name: &Name, from: ModuleId) -> Result<Meaning, Diagnostic> {
+        let parsed = self.program.module(module);
+        let module_name = &parsed.source.name;
+        let items = &self.items[module.0 as usize];
+        if let Some(&index) = items.get(&*name.text) {
+            if parsed.tree.items[index as usize].public || module == from {
+                return Ok(Meaning::Item(ItemId { module, index }));
+            }
+            let message = format!("`{}` is private in `{module_name}`", name.text);
+            let help = format!("write `pub` before its declaration in {}", parsed.source.file);
+            return Err(Diagnostic::new("E0202", name.span, message).help(help));
+        }
+        if let Some(child) = self.program.find(&format!("{module_name}::{}", name.text)) {
+            return Ok(Meaning::Module(child));
+        }
+        let message = format!("there is no `{}` in `{module_name}`", name.text);
+        let error = Diagnostic::new("E0201", name.span, message);
+        let public = items.iter().filter(|(_, index)| parsed.tree.items[**index as usize].public);
+        Err(match closest(&name.text, public.map(|(name, _)| *name)) {
+            Some(near) => error.fix(name.span, near),
+            None => error,
+        })
+    }
+
+    /// Orders the modules by their imports and reports each cycle once.
+    fn order(&mut self, imports: &[Vec<Import>]) -> Vec<ModuleId> {
+        let mut visit = Visit {
+            imports,
+            states: vec![State::New; imports.len()],
+            order: Vec::new(),
+            cycles: Vec::new(),
+        };
+        for module in self.program.ids() {
+            visit.module(module, &mut Vec::new());
+        }
+        let Visit { mut order, cycles, .. } = visit;
+        for (cycle, span) in cycles {
+            order.retain(|module| !cycle.contains(module));
+            let names = cycle.iter().chain(&cycle[..1]);
+            let names: Vec<_> =
+                names.map(|id| self.program.module(*id).source.name.as_str()).collect();
+            let message = format!("modules import each other: {}", names.join(" -> "));
+            let help = "move the shared items into a module that both import";
+            let last = *cycle.last().expect("a cycle has a module");
+            self.errors.push((last, Diagnostic::new("E0204", span, message).help(help)));
+        }
+        order
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    New,
+    Open,
+    Done,
+}
+
+struct Visit<'a> {
+    imports: &'a [Vec<Import>],
+    states: Vec<State>,
+    order: Vec<ModuleId>,
+    /// The modules of each cycle, and the import that closes it.
+    cycles: Vec<(Vec<ModuleId>, Span)>,
+}
+
+impl Visit<'_> {
+    fn module(&mut self, module: ModuleId, path: &mut Vec<ModuleId>) {
+        if self.states[module.0 as usize] != State::New {
+            return;
+        }
+        self.states[module.0 as usize] = State::Open;
+        path.push(module);
+        for &(target, span) in &self.imports[module.0 as usize] {
+            if self.states[target.0 as usize] == State::Open {
+                let start = path.iter().position(|open| *open == target).expect("it is open");
+                self.cycles.push((path[start..].to_vec(), span));
+            } else {
+                self.module(target, path);
+            }
+        }
+        path.pop();
+        self.states[module.0 as usize] = State::Done;
+        self.order.push(module);
+    }
+}
+
+/// The candidate that is most like `name`, if it is close enough to be a typing error.
+pub fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let limit = (name.chars().count() / 3).max(1);
+    candidates
+        .map(|candidate| (edit_distance(name, candidate), candidate))
+        .filter(|(distance, _)| *distance <= limit)
+        .min()
+        .map(|(_, candidate)| candidate)
+}
+
+/// The number of insertions, deletions, replacements and swaps of neighbours between two names.
+fn edit_distance(from: &str, to: &str) -> usize {
+    let from: Vec<char> = from.chars().collect();
+    let to: Vec<char> = to.chars().collect();
+    let mut table = vec![vec![0; to.len() + 1]; from.len() + 1];
+    table[0] = (0..=to.len()).collect();
+    for i in 1..=from.len() {
+        table[i][0] = i;
+        for j in 1..=to.len() {
+            let replace = table[i - 1][j - 1] + usize::from(from[i - 1] != to[j - 1]);
+            let mut best = replace.min(table[i - 1][j] + 1).min(table[i][j - 1] + 1);
+            if i > 1 && j > 1 && from[i - 1] == to[j - 2] && from[i - 2] == to[j - 1] {
+                best = best.min(table[i - 2][j - 2] + 1);
+            }
+            table[i][j] = best;
+        }
+    }
+    table[from.len()][to.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::Source;
+
+    fn program(modules: &[(&str, &str)]) -> Program {
+        let source = |(name, text): &(&str, &str)| Source {
+            name: name.to_string(),
+            file: format!("{name}.osl"),
+            text: text.to_string(),
+        };
+        let program = Program::parse(modules.iter().map(source).collect());
+        for id in program.ids() {
+            assert_eq!(program.module(id).errors, []);
+        }
+        program
+    }
+
+    /// Each error as `module code message`.
+    fn errors(modules: &[(&str, &str)]) -> Vec<String> {
+        let program = program(modules);
+        let describe = |(module, error): (ModuleId, Diagnostic)| {
+            format!("{} {} {}", program.module(module).source.name, error.code, error.message)
+        };
+        resolve(&program).errors.into_iter().map(describe).collect()
+    }
+
+    #[test]
+    fn imports_name_items_and_modules() {
+        let program = program(&[
+            ("app", "use app::store;\nuse app::store::{Item, load};\nfn main() {}"),
+            ("app::store", "pub struct Item {}\npub fn load() {}\nfn hidden() {}"),
+        ]);
+        let resolved = resolve(&program);
+        assert_eq!(resolved.errors, []);
+        let store = program.find("app::store").unwrap();
+        let scope = &resolved.scopes[program.find("app").unwrap().0 as usize];
+        assert_eq!(scope.get("store"), Some(Meaning::Module(store)));
+        assert_eq!(scope.get("load"), Some(Meaning::Item(ItemId { module: store, index: 1 })));
+        assert_eq!(scope.get("hidden"), None);
+        assert_eq!(resolved.order, [store, program.find("app").unwrap()]);
+    }
+
+    #[test]
+    fn wrong_imports_are_reported() {
+        let store = ("app::store", "pub fn load() {}\nfn hidden() {}");
+        assert_eq!(
+            errors(&[("app", "use app::stare;\nuse app::store::{hidden, laod, load};"), store]),
+            [
+                "app E0201 there is no `stare` in `app`",
+                "app E0202 `hidden` is private in `app::store`",
+                "app E0201 there is no `laod` in `app::store`",
+            ]
+        );
+        assert_eq!(errors(&[("app", "use other::x;")]), ["app E0200 there is no module `other`"]);
+        assert_eq!(
+            errors(&[("app", "use app::store::load;\nfn load() {}\nfn a() {}\nfn a() {}"), store]),
+            [
+                "app E0203 `a` is already defined in this module",
+                "app E0203 `load` is already defined in this module",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_misspelled_name_has_a_fix() {
+        let program = program(&[("a", "use b::laod;"), ("b", "pub fn load() {}")]);
+        let fix = resolve(&program).errors[0].1.fix.clone().unwrap();
+        assert_eq!(fix.replacement, "load");
+    }
+
+    #[test]
+    fn import_cycles_are_reported_once() {
+        let modules = [("a", "use b;"), ("b", "use c;"), ("c", "use a;"), ("d", "use a;")];
+        assert_eq!(errors(&modules), ["c E0204 modules import each other: a -> b -> c -> a"]);
+    }
+}
