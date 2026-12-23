@@ -242,7 +242,7 @@ impl<'a> Checker<'a> {
         if &*name.text == "Ok" {
             return PatternKind::Ok(Box::new(self.pattern(inner, value, mutable)));
         }
-        let error = Type::union(errors.to_vec());
+        let error = Type::union(self.members(errors));
         PatternKind::Err(Box::new(self.pattern(inner, &error, mutable)))
     }
 
@@ -473,7 +473,11 @@ impl<'a> Checker<'a> {
         let record = |fields: &[FieldSignature]| fields.iter().map(|f| one(&f.ty)).collect();
         match &signature.body {
             // The built-in types without fields have values that no pattern lists.
-            TypeBody::Struct(fields) if fields.is_empty() => Space::Open,
+            TypeBody::Struct(fields)
+                if fields.is_empty() && named.item.module == self.builtin().option.module =>
+            {
+                Space::Open
+            }
             TypeBody::Struct(fields) => {
                 Space::Product { name: signature.name.to_string(), fields: record(fields) }
             }

@@ -62,10 +62,11 @@ pub struct Connection {
         self.query::<T>(sql, params)?.first()
     }
 
-    /// Runs `work` as one change: all its statements stay, or none after an error. Other tasks must
+    /// Runs `work` as one change: all its statements stay, or none after an error, which can also be
+    /// an error of the program. Other tasks must
     /// not use the same connection until it ends. After a panic in `work`, the change stays
     /// open until no task has the connection any more.
-    pub fn transaction<T>(self, work: fn() -> T ! SqlError) -> T ! SqlError {
+    pub fn transaction<T, E>(self, work: fn() -> T ! E) -> T ! SqlError | E {
         self.execute_script("BEGIN IMMEDIATE")?;
         let result = work();
         let end = match result {

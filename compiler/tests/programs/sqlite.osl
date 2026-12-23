@@ -1,6 +1,8 @@
 use std::sqlite::{Connection, SqlError, Value};
 use std::task::spawn;
 
+struct Refused {}
+
 struct Book {
     title: str,
     year: Option<int>,
@@ -58,6 +60,14 @@ fn main() -> () ! SqlError {
                 db.execute("DELETE FROM books", ())?;
                 db.execute("DELETE FROM missing", ())
             })));
+    let own = db.transaction(() => {
+        db.execute("DELETE FROM books", ())?;
+        if true {
+            return Err(Refused {});
+        }
+        1
+    });
+    print(own);
     print(db.query::<str>("SELECT title FROM books", ())?);
     print(db.query::<bool>("SELECT 0 UNION SELECT 1", ())?);
     print(message(db.query::<bool>("SELECT 2 AS two", ())));

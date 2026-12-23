@@ -408,6 +408,8 @@ struct Checker<'a> {
     /// The value of each open pipe step.
     holes: Vec<LocalId>,
     pure: bool,
+    /// The variables that stand for all errors of the closures that are checked now.
+    open_errors: Vec<u32>,
     /// `?` in a test accepts every error, which fails the test.
     is_test: bool,
     /// The uses of constants in this body.
@@ -449,6 +451,7 @@ impl<'a> Checker<'a> {
             loops: Vec::new(),
             holes: Vec::new(),
             pure: false,
+            open_errors: Vec::new(),
             is_test: false,
             constants: Vec::new(),
             obligations: Vec::new(),
@@ -1019,7 +1022,32 @@ impl<'a> Checker<'a> {
     }
 
     fn widens(&mut self, from: &[Type], to: &[Type]) -> bool {
-        from.iter().all(|error| to.iter().any(|member| self.inference.unify(error, member)))
+        self.members(from).iter().all(|error| self.has_error(to, error))
+    }
+
+    fn members(&self, errors: &[Type]) -> Vec<Type> {
+        match self.inference.resolve(&Type::Union(errors.into())) {
+            Type::Union(members) => members.to_vec(),
+            single => vec![single],
+        }
+    }
+
+    fn has_error(&mut self, errors: &[Type], error: &Type) -> bool {
+        let members = self.members(errors);
+        let is_open = |ty: &&Type| matches!(ty, Type::Variable(_));
+        if members.iter().filter(|ty| !is_open(ty)).any(|ty| self.inference.unify(error, ty)) {
+            return true;
+        }
+        let open = errors.iter().find_map(|ty| self.inference.variable(ty, &self.open_errors));
+        match open {
+            Some(index) if *error == Type::Variable(index) => true,
+            Some(index) if self.open_errors.contains(&index) => {
+                self.inference.add_error(index, error);
+                true
+            }
+            Some(index) => self.inference.unify(error, &Type::Variable(index)),
+            None => false,
+        }
     }
 
     fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {

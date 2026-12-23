@@ -84,7 +84,7 @@ impl Parser<'_> {
     /// `x =>` or `(...) =>`. In a match arm the pattern is already consumed.
     fn at_closure(&self) -> bool {
         match self.peek() {
-            Token::Ident => self.ahead(1) == Token::FatArrow,
+            Token::Ident | Token::Underscore => self.ahead(1) == Token::FatArrow,
             Token::OpenParen => {
                 let mut depth = 0;
                 let mut distance = 0;
@@ -108,19 +108,42 @@ impl Parser<'_> {
     fn closure(&mut self) -> Parse<ExprKind> {
         let params = if self.eat(Token::OpenParen) {
             self.list(Token::CloseParen, |parser| {
-                let name = parser.name()?;
+                let name = parser.param_name()?;
                 let ty = if parser.eat(Token::Colon) { Some(parser.ty()?) } else { None };
                 Ok(ClosureParam { name, ty })
             })?
         } else {
-            vec![ClosureParam { name: self.name()?, ty: None }]
+            vec![ClosureParam { name: self.param_name()?, ty: None }]
         };
         self.expect(Token::FatArrow)?;
         // A hole belongs to the step itself, not to a function that runs later.
         let holes = self.holes.take();
-        let body = self.nested(Self::expr);
+        let body = self.nested(Self::value_only);
         self.holes = holes;
         Ok(ExprKind::Closure { params, body: Box::new(body?) })
+    }
+
+    /// `_` is a parameter that the closure does not use.
+    fn param_name(&mut self) -> Parse<Name> {
+        if self.peek() == Token::Underscore {
+            let span = self.advance();
+            return Ok(Name { text: "_".into(), span });
+        }
+        self.name()
+    }
+
+    /// The value of a closure or a match arm, where Rust also accepts an assignment.
+    fn value_only(&mut self) -> Parse<Expr> {
+        let value = self.expr()?;
+        if assignment_operator(self.peek()).is_some() {
+            self.advance();
+            let assigned = self.expr()?;
+            let span = value.span.to(assigned.span);
+            let text = span.text(self.source);
+            let error = Diagnostic::new("E0155", span, "an assignment has no value");
+            self.report(error.help(format!("write it in a block: `{{ {text}; }}`")));
+        }
+        Ok(value)
     }
 
     /// Rust habit: `|x| x + 1`.
@@ -212,7 +235,7 @@ impl Parser<'_> {
     fn check_comparison_chain(&mut self) {
         if matches!(binary_operator(self.peek()), Some((_, COMPARISON))) {
             let message = "comparisons do not chain";
-            let help = "join two comparisons with `&&`: `a < b && b < c`";
+            let help = "join two comparisons with `&&`: `a < b && b < c`, or put one in parentheses: `(a < b) == c`";
             self.report(Diagnostic::new("E0143", self.span(), message).help(help));
         }
     }
@@ -671,7 +694,8 @@ impl Parser<'_> {
         let guard = if self.eat(Token::If) { Some(self.head_expr()?) } else { None };
         self.expect(Token::FatArrow)?;
         // As in a statement, a block arm ends at its `}`.
-        let body = if self.peek() == Token::OpenBrace { self.primary()? } else { self.expr()? };
+        let body =
+            if self.peek() == Token::OpenBrace { self.primary()? } else { self.value_only()? };
         Ok(Arm { pattern, guard, body, span: self.since(start) })
     }
 

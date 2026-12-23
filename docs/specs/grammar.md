@@ -77,7 +77,8 @@ assign_op = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 place    = ( IDENT | 'self' ) { '.' IDENT | '.' INT | '[' expr ']' } ;
 
 expr     = closure | 'return' [ expr ] | 'break' [ expr ] | 'continue' | pipe ;
-closure  = ( IDENT | '(' list( IDENT [ ':' type ] ) ')' ) '=>' expr ;
+closure  = ( param | '(' list( param [ ':' type ] ) ')' ) '=>' expr ;
+param    = IDENT | '_' ;
 pipe     = range { '|>' postfix } ;
 range    = or [ ( '..' | '..=' ) [ or ] ] ;
 or       = and { '||' and } ;

@@ -1,0 +1,53 @@
+// A function that runs work which can fail adds its own error to those of the work.
+
+struct Busy {}
+
+struct Missing {
+    name: str,
+}
+
+struct Wrong {
+    value: int,
+}
+
+fn locked<T, E>(busy: bool, work: fn() -> T ! E) -> T ! Busy | E {
+    if busy {
+        return Err(Busy {});
+    }
+    work()?
+}
+
+fn find(name: str) -> int ! Missing {
+    if name == "" {
+        Err(Missing { name })
+    } else {
+        name.char_count()
+    }
+}
+
+/// The closure has two errors, and a closure in it has a third.
+fn all(name: str, busy: bool) -> int ! Busy | Missing | Wrong {
+    locked(false, () => {
+        let length = find(name)?;
+        if length > 3 {
+            return Err(Wrong { value: length });
+        }
+        locked(busy, () => find("{name}{name}")?)?
+    })?
+}
+
+fn without_errors(busy: bool) -> int ! Busy {
+    locked(busy, () => 7)?
+}
+
+fn main() {
+    print([all("ab", false), all("", false), all("abcd", false), all("ab", true)]);
+    print([without_errors(false), without_errors(true)]);
+    match locked(false, () => find("")?) {
+        Ok(length) => print(length),
+        Err(Busy {}) => print("busy"),
+        Err(Missing { name }) => print("missing `{name}`"),
+    }
+    print([1, 2].map(_ => 0));
+    print([1, 2].fold(5, (_, item) => item));
+}

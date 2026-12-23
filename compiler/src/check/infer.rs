@@ -46,6 +46,25 @@ impl Inference {
         }
     }
 
+    /// The variable at the end of a chain of variables, if it has no other type yet or is `open`.
+    pub fn variable(&self, ty: &Type, open: &[u32]) -> Option<u32> {
+        let mut ty = ty;
+        while let Type::Variable(index) = ty {
+            match &self.solutions[*index as usize] {
+                Some(solution) if !open.contains(index) => ty = solution,
+                _ => return Some(*index),
+            }
+        }
+        None
+    }
+
+    /// Adds an error to a variable that stands for all errors of a closure.
+    pub fn add_error(&mut self, index: u32, error: &Type) {
+        let solution = &mut self.solutions[index as usize];
+        let known = solution.take().into_iter().chain([error.clone()]);
+        *solution = Some(Type::union(known.collect()));
+    }
+
     /// Makes two types equal, or changes nothing and returns false.
     pub fn unify(&mut self, left: &Type, right: &Type) -> bool {
         let start = self.solved.len();

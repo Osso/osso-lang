@@ -1,0 +1,5 @@
+[4, Err(Missing { name: "" }), Err(Wrong { value: 4 }), Err(Busy {})]
+[7, Err(Busy {})]
+missing ``
+[0, 0]
+2

@@ -451,9 +451,10 @@ impl Collector<'_> {
 
     /// `match` finds the member of a union from the type of the value, so it needs declared types.
     fn check_error_types(&mut self, errors: &[Type], span: Span) {
-        let is_declared = |ty: &Type| matches!(ty, Type::Named(_) | Type::Union(_) | Type::Unknown);
-        let is_alone = matches!(errors, [Type::Param(_)]);
-        if !is_alone && !errors.iter().all(is_declared) {
+        let is_declared = |ty: &Type| {
+            matches!(ty, Type::Named(_) | Type::Union(_) | Type::Param(_) | Type::Unknown)
+        };
+        if !errors.iter().all(is_declared) {
             let message = "every error of a union must be a struct or an enum";
             let help = "wrap the value: `struct MyError { message: str }`";
             self.report(Diagnostic::new("E0310", span, message).help(help));

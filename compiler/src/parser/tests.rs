@@ -84,6 +84,8 @@ fn pipe_steps_need_exactly_one_hole() {
     assert_eq!(body_codes("a |> f;"), ["E0141"]);
     assert_eq!(body_codes("a |> f(_, _);"), ["E0142"]);
     assert_eq!(body_codes("f(_);"), ["E0147"]);
+    assert_eq!(body_codes("f(_ => 1);"), [""; 0]);
+    assert_eq!(body_codes("match a { 1 => x = 2, _ => f(y => x += y), }"), ["E0155", "E0155"]);
     assert_eq!(body_codes("a |> f(x => g(_));"), ["E0141", "E0147"]);
 }
 

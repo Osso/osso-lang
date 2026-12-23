@@ -620,14 +620,16 @@ impl<'a> Checker<'a> {
                 let message = format!("`?` needs a fallible value, found `{}`", self.show(&found));
                 let error = Diagnostic::new("E0418", span, message);
                 self.report(if self.is(&found, self.builtin().option) {
-                    error.help("give `None` an error first: `value.or_error(MyError { ... })?`")
+                    error.help(
+                        "return early with `let Some(x) = value else { return None; };`, or give `None` an error: `value.or_error(MyError { ... })?`",
+                    )
                 } else {
                     error.help("remove the `?`")
                 });
             }
             return self.invalid(span);
         };
-        let result = self.inference.resolve(&self.result.clone());
+        let result = self.inference.shallow(&self.result.clone());
         let (declared_value, declared) = match &result {
             Type::Fallible { value, errors } => (Type::clone(value), errors.to_vec()),
             other => (other.clone(), Vec::new()),
@@ -684,7 +686,16 @@ impl<'a> Checker<'a> {
             wanted.map_or_else(|| self.inference.fresh(), |(_, result)| Type::clone(&result));
         let outer_result = std::mem::replace(&mut self.result, result.clone());
         let outer_loops = std::mem::take(&mut self.loops);
+        let errors = self.open_errors_of(&result);
+        self.open_errors.extend(errors);
         let body = Box::new(self.expect(body, &result));
+        if let Some(errors) = errors {
+            self.open_errors.pop();
+            // A closure without errors: the variable stands for no error.
+            if self.inference.variable(&Type::Variable(errors), &[]).is_some() {
+                self.inference.unify(&Type::Variable(errors), &Type::Union([].into()));
+            }
+        }
         if let Type::Variable(_) = self.inference.shallow(&result) {
             self.inference.unify(&result, &body.ty);
         }
@@ -694,6 +705,12 @@ impl<'a> Checker<'a> {
         self.depth -= 1;
         let ty = Type::Function { params: types.into(), result: Arc::new(result) };
         (ExprKind::Closure { params: locals, body }, ty)
+    }
+
+    /// The variable for all errors of a closure with this result, such as `E` in `T ! E`.
+    fn open_errors_of(&self, result: &Type) -> Option<u32> {
+        let Type::Fallible { errors, .. } = self.inference.shallow(result) else { return None };
+        errors.iter().find_map(|error| self.inference.variable(error, &[]))
     }
 
     pub(super) fn block_as(&mut self, block: &'a ast::Block, ty: &Type) -> hir::Expr {
