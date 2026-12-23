@@ -1,0 +1,52 @@
+use std::task::spawn;
+
+const COUNT: int = 100_000;
+/// Each use would take milliseconds if it computed the value again.
+const SQUARES: List<int> = squares(COUNT);
+const NAMES: Map<str, int> = ["a": 1, "b": SQUARES[2]];
+const TITLE: str = "{COUNT} squares";
+const DEFAULT: Option<int> = None;
+
+pure fn squares(count: int) -> List<int> {
+    let mut all = [];
+    for n in 0..count {
+        all.push(n * n);
+    }
+    all
+}
+
+pure fn position(wanted: int) -> Option<int> {
+    let mut position = 0;
+    // The loop ends early and must not copy the list first.
+    for square in SQUARES {
+        if square == wanted {
+            return Some(position);
+        }
+        position += 1;
+    }
+    None
+}
+
+fn main() {
+    let mut sum = 0;
+    for n in 0..COUNT {
+        sum += SQUARES[n] + position((n % 4) * (n % 4)).unwrap_or(0);
+    }
+    print(sum);
+    let mut mine = SQUARES;
+    mine[0] = 7;
+    mine.push(1);
+    print((mine[0], mine.len(), SQUARES[0], SQUARES.len()));
+    print((NAMES["b"], TITLE, DEFAULT));
+    print(spawn(() => SQUARES[3] + NAMES["a"]).join());
+    let mut grown = [1, 2, 3];
+    for item in grown {
+        grown.push(item * 10);
+    }
+    for item in [grown, [9]] {
+        let mut item = item;
+        item[0] = 0;
+        print(item);
+    }
+    print(grown);
+}

@@ -91,6 +91,8 @@ pub trait Shared: Send + Sync {
 pub enum Iterator {
     /// The remaining items, the last one first.
     Items(Vec<Value>),
+    /// A list that something else also uses, and the position of the next item.
+    List(Value, usize),
     /// The next int and the end, which is not included.
     Range(Value, Value),
 }
@@ -204,6 +206,10 @@ impl Value {
         Some(unsafe { &mut (*(self.0 as *mut Object)).data })
     }
 
+    pub fn is_shared(&self) -> bool {
+        self.as_object().is_some_and(|object| object.count.get() > 1)
+    }
+
     /// A copy that shares no counted object with this value, so another thread can own it.
     pub fn deep_copy(&self) -> Portable {
         Portable(self.separate())
@@ -225,6 +231,9 @@ impl Value {
                 Data::Closure { code: *code, captures: all(captures).into() }
             }
             Data::Iterator(Iterator::Items(items)) => Data::Iterator(Iterator::Items(all(items))),
+            Data::Iterator(Iterator::List(list, next)) => {
+                Data::Iterator(Iterator::List(list.separate(), *next))
+            }
             Data::Iterator(Iterator::Range(next, end)) => {
                 Data::Iterator(Iterator::Range(next.separate(), end.separate()))
             }

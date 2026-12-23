@@ -11,7 +11,7 @@ use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
 use serde::{Deserialize, Serialize};
 use std::arch::naked_asm;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -31,6 +31,8 @@ pub struct Thread {
 const RESERVE: usize = 1024 * 1024;
 
 thread_local! {
+    /// The constants that need code for their value, by the address of that code.
+    static COMPUTED: RefCell<HashMap<usize, Value>> = RefCell::default();
     static THREAD: Cell<*const Thread> = const { Cell::new(std::ptr::null()) };
 }
 
@@ -92,6 +94,19 @@ pub(crate) fn constant(index: usize) -> u64 {
     // SAFETY: `run` made the table with one word for each constant, for this thread only.
     unsafe { *(*THREAD.get()).constants.add(index) = word };
     word
+}
+
+/// The value of a constant. `function` computes it at the first use on this thread.
+pub(crate) fn computed(function: &Value) -> Value {
+    let Some(Data::Closure { code, .. }) = function.data() else {
+        unreachable!("the lowering passes a function")
+    };
+    if let Some(known) = COMPUTED.with_borrow(|computed| computed.get(code).cloned()) {
+        return known;
+    }
+    let value = call_value(function, Vec::new());
+    COMPUTED.with_borrow_mut(|computed| computed.insert(*code, value.clone()));
+    value
 }
 
 /// What a panic carries.
@@ -282,6 +297,7 @@ pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
     impl Drop for Restore {
         fn drop(&mut self) {
             THREAD.set(self.outer);
+            drop(COMPUTED.take());
             // SAFETY: the table lives longer than this, and owns each constant that it holds.
             unsafe {
                 for word in (*self.constants).iter().filter(|word| **word != 0) {

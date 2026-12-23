@@ -69,6 +69,8 @@ pub struct Native {
 pub enum Helper {
     /// Joins the texts of all arguments.
     Interpolate,
+    /// The value of a constant. The argument is the function that computes it, once per thread.
+    Computed,
     List,
     /// Keys and values alternate.
     Map,
@@ -80,9 +82,9 @@ pub enum Helper {
     Iterate,
     /// The next item of the iterator at an address, or the word 0, which is not a value.
     Next,
-    /// Panics: a contract does not hold. The argument is its text.
     /// Fills the parameters of a type description.
     Shape,
+    /// Panics: a contract does not hold. The argument is its text.
     ContractFailed,
     /// Panics: the value of an `assert` is false. The arguments are the compared values, if any.
     AssertFailed,

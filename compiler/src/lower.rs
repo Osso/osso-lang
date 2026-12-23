@@ -169,6 +169,22 @@ impl<'a> Context<'a> {
             .unwrap_or_else(|| self.code(callee.item, callee.method))
     }
 
+    /// Whether the item is a constant that is more than a literal. Its value is kept.
+    fn is_computed(&self, item: ItemId) -> bool {
+        let item = &self.program.module(item.module).tree.items[item.index as usize];
+        match &item.kind {
+            ast::ItemKind::Const(constant) => {
+                let is_text = |part: &ast::StringPart| matches!(part, ast::StringPart::Text(_));
+                match &constant.value.kind {
+                    ast::ExprKind::Literal(_) => false,
+                    ast::ExprKind::String(parts) => !parts.iter().all(is_text),
+                    _ => true,
+                }
+            }
+            _ => false,
+        }
+    }
+
     pub fn signature(&self, callee: &hir::Callee) -> &'a FunctionSignature {
         match (self.signatures.get(callee.item), callee.method) {
             (Signature::Function(signature), _) => signature,
@@ -206,7 +222,13 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
             builder.live.push(slot);
         }
     }
-    let params = body.params.len() as u32;
+    let mut params = body.params.len() as u32;
+    if context.is_computed(id.item) {
+        // It is called as a function value, which is its own last argument.
+        let function = builder.slot();
+        builder.live.push(function);
+        params += 1;
+    }
     builder.finish(FunctionId::Body(id), params, address_params, &body.value, context.contracts);
     shared.done
 }
@@ -487,8 +509,13 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::String(parts) => self.string(parts),
             ExprKind::Local(local) => self.read(*local),
             ExprKind::Const(item) => {
-                let id = FunctionId::Body(BodyId { item: *item, method: None });
-                self.call(Callee::Function(id), Vec::new())
+                let function = FunctionId::Body(BodyId { item: *item, method: None });
+                if !self.shared.context.is_computed(*item) {
+                    return self.call(Callee::Function(function), Vec::new());
+                }
+                let captures = Vec::new();
+                let function = self.fill(|to| Op::Closure { to, function, captures });
+                self.call(Callee::Helper(Helper::Computed), vec![function])
             }
             ExprKind::Function(callee) => self.function_value(callee, &expr.ty),
             ExprKind::Struct { item, spread, fields } => {

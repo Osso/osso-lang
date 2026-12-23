@@ -7,20 +7,22 @@ use crate::value::{TypeId, Value};
 use regex::{Captures, Regex};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// More patterns than this come from data. Then the oldest compiled forms are not worth their
 /// memory.
 const KEPT: usize = 256;
 
 thread_local! {
-    static COMPILED: RefCell<HashMap<String, Regex>> = RefCell::default();
+    static COMPILED: RefCell<HashMap<String, Rc<Regex>>> = RefCell::default();
 }
 
-fn compile(pattern: &str) -> Result<Regex, String> {
+fn compile(pattern: &str) -> Result<Rc<Regex>, String> {
     if let Some(known) = COMPILED.with_borrow(|compiled| compiled.get(pattern).cloned()) {
         return Ok(known);
     }
-    let regex = Regex::new(pattern).map_err(|error| error.to_string())?;
+    // A copy of a `Regex` itself would start without the states that earlier searches found.
+    let regex = Rc::new(Regex::new(pattern).map_err(|error| error.to_string())?);
     COMPILED.with_borrow_mut(|compiled| {
         if compiled.len() == KEPT {
             compiled.clear();
@@ -30,7 +32,7 @@ fn compile(pattern: &str) -> Result<Regex, String> {
     Ok(regex)
 }
 
-fn compiled(pattern: &Value) -> Regex {
+fn compiled(pattern: &Value) -> Rc<Regex> {
     compile(pattern.as_str()).unwrap_or_else(|message| panic(message))
 }
 

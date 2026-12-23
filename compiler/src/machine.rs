@@ -743,6 +743,7 @@ impl Emitter<'_> {
 pub fn helper_entry(helper: Helper) -> Entry {
     match helper {
         Helper::Interpolate => Entry::Interpolate,
+        Helper::Computed => Entry::Computed,
         Helper::List => Entry::List,
         Helper::Map => Entry::Map,
         Helper::Range => Entry::Range,

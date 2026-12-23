@@ -3,7 +3,7 @@
 //! Each one takes its arguments from the caller. An argument that it changes is the address of the
 //! caller's variable.
 
-use crate::code::{break_contract, call_value, panic};
+use crate::code::{self, break_contract, call_value, panic};
 use crate::number;
 use crate::operations::{compare, show, show_quoted_value};
 use crate::reflect::Shape;
@@ -626,6 +626,10 @@ pub mod helper {
         native!(|a| Value::str(a.all().iter().map(show).collect::<String>()))
     }
 
+    pub fn computed() -> Native {
+        native!(|a| code::computed(&a.value(0)))
+    }
+
     pub fn list() -> Native {
         native!(|a| Value::list(a.all()))
     }
@@ -655,9 +659,17 @@ pub mod helper {
 
     pub fn iterate() -> Native {
         native!(|a| {
-            let values = a.value(0);
+            let mut values = a.value(0);
+            // A copy of all items would make a loop that ends early expensive.
+            if values.is_shared() && matches!(values.data(), Some(Data::List(_))) {
+                return Value::object(Data::Iterator(Iterator::List(values, 0)));
+            }
+            if let Some(Data::List(items)) = values.data_mut() {
+                let mut items = std::mem::take(items);
+                items.reverse();
+                return Value::object(Data::Iterator(Iterator::Items(items)));
+            }
             let mut items: Vec<Value> = match values.data() {
-                Some(Data::List(items)) => items.clone(),
                 Some(Data::Set(items)) => items.keys().cloned().collect(),
                 Some(Data::Map(entries)) => {
                     entries.iter().map(|(key, value)| pair(key.clone(), value.clone())).collect()
@@ -679,6 +691,10 @@ pub mod helper {
             let args = Args::new(first, count);
             let item = match args.place(0).data_mut() {
                 Some(Data::Iterator(Iterator::Items(items))) => items.pop(),
+                Some(Data::Iterator(Iterator::List(list, next))) => {
+                    *next += 1;
+                    list.as_list().get(*next - 1).cloned()
+                }
                 Some(Data::Iterator(Iterator::Range(next, end))) => advance(next, end),
                 _ => unreachable!("only `iterate` makes an iterator"),
             };
