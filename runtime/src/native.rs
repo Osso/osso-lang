@@ -280,6 +280,7 @@ fn prelude(name: &str) -> Option<Native> {
         ("str", _) => text(method)?,
         ("bytes", _) => byte_functions(method)?,
         ("Option", _) => option(method)?,
+        ("Fallible", _) => fallible(method)?,
         ("Range", "next") => native!(|a| next_in_range(a.place(0))),
         ("List", _) => list(method)?,
         ("Map", _) => map_functions(method)?,
@@ -473,6 +474,24 @@ fn option(method: &str) -> Option<Native> {
         "or_error" => native!(|a| {
             let (option, error) = (a.value(0), a.value(1));
             inner(&option).unwrap_or_else(|| Value::err(error))
+        }),
+        _ => return None,
+    })
+}
+
+fn fallible(method: &str) -> Option<Native> {
+    Some(match method {
+        "unwrap_or" => native!(|a| {
+            let (value, other) = (a.value(0), a.value(1));
+            if value.is_err() { other } else { value }
+        }),
+        "map_err" => native!(|a| {
+            let (value, change) = (a.value(0), a.value(1));
+            if value.is_err() {
+                Value::err(call_value(&change, vec![value.fields()[0].clone()]))
+            } else {
+                value
+            }
         }),
         _ => return None,
     })

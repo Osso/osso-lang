@@ -27,9 +27,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 13, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 14, "{report}");
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("13 passed, 0 failed") && code == 0, "{report}");
+    assert!(report.starts_with("14 passed, 0 failed") && code == 0, "{report}");
 }
 
 #[test]

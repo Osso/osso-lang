@@ -43,27 +43,18 @@ pub struct Connection {
     /// Runs one statement and gives the number of changed rows. `params` has the values for each
     /// `?` in `sql`: a tuple such as `(id, name)`, one value, or `()`.
     pub fn execute<P: Reflect>(self, sql: str, params: P) -> int ! SqlError {
-        match run(self, sql, values_of(params)) {
-            Ok(changed) => changed,
-            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
-        }
+        run(self, sql, values_of(params)).map_err(to_sql_error)?
     }
 
     /// Runs several statements without parameters.
     pub fn execute_script(self, sql: str) -> () ! SqlError {
-        match run_script(self, sql) {
-            Ok(_) => (),
-            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
-        }
+        run_script(self, sql).map_err(to_sql_error)?;
     }
 
     /// The rows of a query. A struct `T` takes the columns with the names of its fields, a tuple
     /// takes them in order, and another type takes the only column.
     pub fn query<T: Reflect, P: Reflect>(self, sql: str, params: P) -> List<T> ! SqlError {
-        match select(self, sql, values_of(params)) {
-            Ok(rows) => read_rows::<T>(rows),
-            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
-        }
+        read_rows::<T>(select(self, sql, values_of(params)).map_err(to_sql_error)?)
     }
 
     /// The first row of a query, if there is one.
@@ -88,11 +79,12 @@ pub struct Connection {
 
     /// The id of the last row that this connection added.
     pub fn last_id(self) -> int ! SqlError {
-        match last_id(self) {
-            Ok(id) => id,
-            Err(e: ForeignError) => return Err(SqlError { message: e.message }),
-        }
+        last_id(self).map_err(to_sql_error)?
     }
+}
+
+pure fn to_sql_error(error: ForeignError) -> SqlError {
+    SqlError { message: error.message }
 }
 
 enum Access {
@@ -102,10 +94,7 @@ enum Access {
 }
 
 fn connect(path: str, access: Access) -> Connection ! SqlError {
-    match open_file(path, access != Access::ReadOnly, access == Access::Create) {
-        Ok(connection) => connection,
-        Err(e: ForeignError) => return Err(SqlError { message: e.message }),
-    }
+    open_file(path, access != Access::ReadOnly, access == Access::Create).map_err(to_sql_error)?
 }
 
 /// The parts of a tuple, or one value, as values of a database.

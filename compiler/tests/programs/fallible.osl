@@ -1,0 +1,65 @@
+struct Missing {
+    name: str,
+}
+
+enum Bad {
+    Empty,
+    Long(int),
+}
+
+struct Failure: Show {
+    text: str,
+
+    pure fn show(self) -> str {
+        "failure: {self.text}"
+    }
+}
+
+fn load(name: str) -> str ! Missing | Bad {
+    if name == "" {
+        return Err(Bad::Empty);
+    }
+    if name == "none" {
+        return Err(Missing { name });
+    }
+    if name.char_count() > 5 {
+        return Err(Bad::Long(name.char_count()));
+    }
+    "text of {name}"
+}
+
+fn number(good: bool) -> int ! Missing {
+    if good {
+        7
+    } else {
+        return Err(Missing { name: "number" })
+    }
+}
+
+fn one(name: str) -> int ! Failure {
+    let text = load(name).map_err(error => Failure { text: match error {
+                Missing { name } => "no {name}",
+                Bad::Empty => "empty",
+                Bad::Long(length) => "{length} letters",
+            } })?;
+    text.char_count() + number(name == "a").map_err(e => Failure { text: "lost {e.name}" })?
+}
+
+fn main() {
+    for name in ["a", "b", "", "none", "too long"] {
+        print(load(name).unwrap_or("default"));
+        match one(name) {
+            Ok(count) => print(count),
+            Err(e: Failure) => print(e),
+        }
+    }
+    print(number(false).unwrap_or(1) + number(true).unwrap_or(1));
+    let half: num = number(false).unwrap_or(1) / 2;
+    print(half);
+    let kept: int ! Missing | Bad = number(false).map_err(e => Bad::Long(e.name.char_count()));
+    match kept {
+        Ok(value) => print(value),
+        Err(Bad::Long(length)) => print("{length} letters"),
+        Err(_) => print("another error"),
+    }
+}

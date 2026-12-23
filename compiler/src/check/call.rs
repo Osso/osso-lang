@@ -861,7 +861,11 @@ impl<'a> Checker<'a> {
             let hidden = named.item.module != self.module && !own.signature.public;
             return if hidden { from_traits().or(Some(own)) } else { Some(own) };
         }
-        if matches!(ty, Type::Variable(_) | Type::Unknown | Type::Fallible { .. }) {
+        if let Type::Fallible { value, errors } = ty {
+            let args = [Type::clone(value), Type::union(errors.to_vec())];
+            return in_type(self.builtin().fallible, &args, None);
+        }
+        if matches!(ty, Type::Variable(_) | Type::Unknown) {
             return None;
         }
         from_traits().or_else(|| in_type(self.builtin().show, &[], Some(ty.clone())))
@@ -885,11 +889,11 @@ impl<'a> Checker<'a> {
             "to_string" => error.fix(name.span, "show"),
             "len" if is_str => error.help("use `char_count()` or `byte_len()`"),
             "push_str" | "push" if is_str => error.help("add text with `text += \"more\"`"),
-            "unwrap" | "expect" => {
-                error.help("use `match`, `let ... else`, or `?` in a function that can fail")
-            }
+            "unwrap" | "expect" => error.help(
+                "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that can fail",
+            ),
             _ if matches!(ty, Type::Fallible { .. }) => {
-                error.help("handle the error with `match`, or pass it on with `?`")
+                error.help("first handle the error with `match`, `?` or `unwrap_or`")
             }
             _ => self.similar_method(error, ty, name),
         };

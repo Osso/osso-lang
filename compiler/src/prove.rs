@@ -1586,6 +1586,11 @@ impl<'a> Prover<'a> {
                 let is_some = self.is_variant(of, SOME as usize, a)?;
                 format!("(ite {is_some} {} {b})", self.field(of, SOME as usize, 0, a)?)
             }
+            "Fallible::unwrap_or" => {
+                let of = receiver.expect("a method");
+                let is_ok = self.is_variant(of, 0, a)?;
+                format!("(ite {is_ok} {} {b})", self.field(of, 0, 0, a)?)
+            }
             _ => return unknown(format!("`prove` does not know `{path}`")),
         })
     }

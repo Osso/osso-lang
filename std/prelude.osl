@@ -134,6 +134,15 @@ pub enum Option<T> {
     pub pure fn or_error<E>(self, error: E) -> T ! E;
 }
 
+/// The methods of each value that can be an error: `str ! IoError` has those of
+/// `Fallible<str, IoError>`.
+pub struct Fallible<T, E> {
+    /// The value, or `other` after any error.
+    pub pure fn unwrap_or(self, other: T) -> T;
+    /// The same value, or the error that `change` makes from the error.
+    pub pure fn map_err<F>(self, change: fn(E) -> F) -> T ! F;
+}
+
 /// Integers from `start` up to, but not including, `end`.
 pub struct Range: Iterate<int> {
     pub start: int,

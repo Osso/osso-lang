@@ -85,6 +85,7 @@ struct Builtin {
     str: ItemId,
     bytes: ItemId,
     option: ItemId,
+    fallible: ItemId,
     range: ItemId,
     list: ItemId,
     map: ItemId,
@@ -113,6 +114,7 @@ impl Builtin {
             str: item("str"),
             bytes: item("bytes"),
             option: item("Option"),
+            fallible: item("Fallible"),
             range: item("Range"),
             list: item("List"),
             map: item("Map"),
@@ -1024,7 +1026,7 @@ impl<'a> Checker<'a> {
         let is_exact = |ty| self.is(ty, builtin.int) || self.is(ty, builtin.num);
         let error = match (found, wanted) {
             (Type::Fallible { .. }, _) => {
-                error.help("handle the error with `match`, or pass it on with `?`")
+                error.help("handle the error with `match` or `unwrap_or`, or pass it on with `?`")
             }
             _ if self.is(found, builtin.option) => {
                 error.help("handle `None` with `match`, `let ... else` or `unwrap_or`")

@@ -152,4 +152,10 @@ pure fn passed(n: int) -> int ! Small | Large
     checked(n)? + 1
 }
 
+pure fn a_default_replaces_only_errors(n: int) -> int
+    ensures result == if n < 1 || n > 10 { 0 } else { n }
+{
+    checked(n).unwrap_or(0)
+}
+
 fn main() {}
