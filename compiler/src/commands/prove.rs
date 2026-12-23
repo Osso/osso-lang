@@ -7,6 +7,7 @@ use osso::project::load as load_project;
 use osso::prove::{Proof, Verdict, prove};
 use osso::test_run;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -47,10 +48,10 @@ fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
     let mut proofs: HashMap<BodyId, Proof> = HashMap::new();
     let mut open = wanted.clone();
     while let Some(body) = open.pop() {
-        if !proofs.contains_key(&body) {
+        if let Entry::Vacant(entry) = proofs.entry(body) {
             let proof = prove(&program, &analysis, body).map_err(fail)?;
             open.extend(&proof.uses);
-            proofs.insert(body, proof);
+            entry.insert(proof);
         }
     }
 
