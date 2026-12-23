@@ -32,8 +32,8 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ### fmt
 
 - [x] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment.
-- [ ] PROPOSED: `fmt` adds unambiguous imports and removes unused ones.
-- [ ] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change.
+- [x] PROPOSED: `fmt` adds unambiguous imports and removes unused ones. CHOSEN: an import is added when exactly one public item or module of the project and `std` has the unknown name, and the import makes no cycle. An import whose name is nowhere else in the code is removed.
+- [x] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change.
 
 ### Projects
 
@@ -51,7 +51,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ## Implementation inventory
 
-- `compiler/src/format.rs`, `compiler/src/format/`: the formatter
+- `compiler/src/format.rs`, `compiler/src/format/`, `compiler/src/imports.rs`: the formatter and its imports
 - `compiler/src/commands/`: the `check` and `fmt` commands
 - `compiler/src/lower.rs`, `compiler/src/lower/`, `compiler/src/ir.rs`: the intermediate form
 - `compiler/src/machine.rs`, `compiler/src/link.rs`, `compiler/src/image.rs`, `compiler/src/load.rs`: machine code, the program image, executables and the in-memory loader
@@ -69,7 +69,6 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ## Known gaps (current cycle)
 
 - [ ] The time limit of a test has no automatic test.
-- [ ] `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

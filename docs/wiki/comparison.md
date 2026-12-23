@@ -14,13 +14,13 @@ The two osso numbers belong to the two Rust columns, in the same order.
 
 | | Rust | osso |
 |---|---|---|
-| Code without tests, blank lines and comments | 2,120 lines, 59 KB | 1,847 lines, 59 KB, and 145 lines, 5 KB of Rust for the bindings |
+| Code without tests, blank lines and comments | 2,120 lines, 59 KB | 1,944 lines, 59 KB, and 145 lines, 5 KB of Rust for the bindings |
 | `calls -n 20000`, median | 235 ms release, 2,452 ms dev | 439 ms dev |
 | `block list`, median | 2.3 ms release, 3.6 ms dev | 8.8 ms dev |
 
 - **Behavior:** 60 of 64 checks gave the same result: output, exit codes, HTTP replies, socket replies, files with modes, and all tables. The other 4 are the time of day, the order of keys in one JSON value, and the text of two errors.
 - **Tests:** the port has the 18 tests of the Rust modules, and they pass.
-- **Code size:** there is no real gain. The port has fewer lines but as many bytes.
+- **Code size:** there is no real gain. The port has fewer lines but as many bytes. (Counted after `osso fmt`; an earlier count of 1,847 lines was of the unformatted port.)
 - **Not tested:** the real phone, adb, the Google services and the voicemail page.
 
 ## Release builds

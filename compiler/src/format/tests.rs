@@ -107,6 +107,19 @@ fn long_code_breaks_and_short_code_joins() {
 }
 
 #[test]
+fn the_last_part_of_a_line_breaks_first() {
+    let long = "a".repeat(85);
+    assert_eq!(
+        in_main(&format!("let x: List<str> = [{long}, b];")),
+        format!("let x: List<str> = [\n    {long},\n    b,\n];")
+    );
+    assert_eq!(
+        in_main(&format!("[1, 2].f({long}, b);")),
+        format!("[1, 2].f(\n    {long},\n    b,\n);")
+    );
+}
+
+#[test]
 fn a_closure_body_opens_on_the_line_of_its_call() {
     assert_eq!(
         in_main("let t = xs.map(x => { let y = x; y }).len();"),

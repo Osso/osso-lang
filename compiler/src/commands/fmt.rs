@@ -1,6 +1,9 @@
 use crate::FAILURE;
 use osso::format::format;
-use osso::project::collect_files;
+use osso::imports::fix_imports;
+use osso::program::Source;
+use osso::project::{self, Project, collect_files};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,8 +26,9 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
     }
     let mut changed = false;
+    let mut projects = Projects::default();
     for file in files {
-        match format_file(&file, check) {
+        match format_file(&file, check, &mut projects) {
             Ok(file_changed) => changed |= file_changed,
             Err(message) => {
                 eprintln!("{message}");
@@ -50,12 +54,13 @@ fn collect_sources(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 }
 
 /// Returns whether the file needs a change. Without `check`, it also writes the change.
-fn format_file(path: &Path, check: bool) -> Result<bool, String> {
+fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool, String> {
     let name = path.display().to_string();
     let source =
         std::fs::read_to_string(path).map_err(|error| format!("error: {name}: {error}"))?;
-    let formatted = format(&source).map_err(|errors| {
-        errors.iter().map(|error| error.render(&name, &source)).collect::<Vec<_>>().join("\n")
+    let fixed = projects.fixed(path).unwrap_or_else(|| source.clone());
+    let formatted = format(&fixed).map_err(|errors| {
+        errors.iter().map(|error| error.render(&name, &fixed)).collect::<Vec<_>>().join("\n")
     })?;
     if formatted == source {
         return Ok(false);
@@ -65,4 +70,44 @@ fn format_file(path: &Path, check: bool) -> Result<bool, String> {
         std::fs::write(path, formatted).map_err(|error| format!("error: {name}: {error}"))?;
     }
     Ok(true)
+}
+
+/// The sources of the projects around the files, with correct imports.
+#[derive(Default)]
+struct Projects {
+    known: HashMap<PathBuf, Vec<Source>>,
+}
+
+impl Projects {
+    /// The text of a file with correct imports. `None` when the file is no part of a program, for
+    /// example because its name cannot be a module name.
+    fn fixed(&mut self, path: &Path) -> Option<String> {
+        let path = path.canonicalize().ok()?;
+        let find = |sources: &[Source]| {
+            sources.iter().find(|source| Path::new(&source.file) == path).map(|s| s.text.clone())
+        };
+        if let Some(text) = self.known.values().find_map(|sources| find(sources)) {
+            return Some(text);
+        }
+        let around = project::load_around(path.parent()?).ok().flatten();
+        if let Some(project) = around
+            && let Some(root) = &project.root
+            && !self.known.contains_key(root)
+        {
+            let root = root.clone();
+            let sources = with_fixed_imports(project);
+            let text = find(&sources);
+            self.known.insert(root, sources);
+            if text.is_some() {
+                return text;
+            }
+        }
+        find(&with_fixed_imports(project::load(&path).ok()?))
+    }
+}
+
+fn with_fixed_imports(mut project: Project) -> Vec<Source> {
+    project.sources.append(&mut project.tests);
+    fix_imports(&mut project.sources);
+    project.sources
 }

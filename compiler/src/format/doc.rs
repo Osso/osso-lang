@@ -129,7 +129,10 @@ fn fits(first: Entry, rest: &[Entry], room: usize) -> bool {
             Doc::IfBroken(_) => {}
             Doc::Concat(docs) => stack.extend(docs.iter().rev().map(|doc| Entry { doc, ..entry })),
             Doc::Indent(doc) | Doc::IndentIfBroken(doc) => stack.push(Entry { doc, ..entry }),
-            Doc::Group { doc, broken, .. } => stack.push(Entry { doc, flat: !broken, ..entry }),
+            // A later group can break, and then its first line break ends the line.
+            Doc::Group { doc, broken, .. } => {
+                stack.push(Entry { doc, flat: entry.flat && !broken, ..entry });
+            }
         }
     }
     false

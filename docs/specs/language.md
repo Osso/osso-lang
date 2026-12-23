@@ -83,7 +83,7 @@ A box is checked only when a test asserts it.
 ### Modules
 
 - [ ] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects, no cycles.
-- [ ] PROPOSED: the formatter adds unambiguous imports and removes unused ones. An unused import does not stop a dev build.
+- [x] PROPOSED: the formatter adds unambiguous imports and removes unused ones. An unused import does not stop a dev build.
 - [ ] CHOSEN: one file is one module; its path gives its name. There is no `mod` declaration. The extension is `.osl` until the user names the language.
 - [ ] CHOSEN: `std::prelude` is in scope everywhere; it declares the built-in types. A function without a body is allowed in a trait, in `std` where the runtime provides it, and where a Rust library provides it.
 - [ ] CHOSEN: items are private to the module unless marked `pub`. Test modules are the exception; see [tooling.md](tooling.md).

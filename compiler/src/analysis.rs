@@ -23,6 +23,20 @@ pub fn analyze(
     program: &Program,
     interfaces: &[Interface],
 ) -> Result<Analysis, Vec<(ModuleId, Diagnostic)>> {
+    run_stages(program, |signatures| foreign::check(program, signatures, interfaces))
+}
+
+/// As `analyze`, but does not compare the declarations of Rust functions with the libraries.
+pub fn analyze_without_libraries(
+    program: &Program,
+) -> Result<Analysis, Vec<(ModuleId, Diagnostic)>> {
+    run_stages(program, |_| Vec::new())
+}
+
+fn run_stages(
+    program: &Program,
+    check_foreign: impl FnOnce(&Signatures) -> Vec<(ModuleId, Diagnostic)>,
+) -> Result<Analysis, Vec<(ModuleId, Diagnostic)>> {
     let syntax = program
         .ids()
         .flat_map(|id| program.module(id).errors.iter().map(move |error| (id, error.clone())));
@@ -31,7 +45,7 @@ pub fn analyze(
     fail_on(std::mem::take(&mut resolved.errors))?;
     let mut signatures = collect(program, &resolved);
     fail_on(std::mem::take(&mut signatures.errors))?;
-    fail_on(foreign::check(program, &signatures, interfaces))?;
+    fail_on(check_foreign(&signatures))?;
     let checked = check(program, &resolved, &signatures);
     fail_on(checked.errors)?;
     Ok(Analysis { resolved, signatures, bodies: checked.bodies, attributes: checked.attributes })

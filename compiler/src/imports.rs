@@ -1,0 +1,267 @@
+//! Fixes the imports of source files for `osso fmt`: removes those that nothing uses, and adds those
+//! that have only one possible meaning.
+
+use crate::analysis::analyze_without_libraries;
+use crate::ast::{Module, Use};
+use crate::parser::{Parsed, parse};
+use crate::program::{Program, Source, TEST_SUFFIX};
+use crate::resolve::declared_name;
+use crate::standard;
+use std::collections::HashSet;
+
+/// Changes the sources of one program. Sources with syntax errors stay as they are.
+pub fn fix_imports(sources: &mut [Source]) {
+    for source in sources.iter_mut() {
+        source.text = without_unused(&source.text);
+    }
+    // An error in a declaration hides those in bodies, and an import can reveal more names.
+    while add_missing(sources) {}
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The words of a source outside its imports and comments. Words in strings count, because a string
+/// can contain code.
+fn words<'a>(text: &'a str, parsed: &Parsed) -> HashSet<&'a str> {
+    let uses = parsed.module.uses.iter().map(|import| import.span);
+    let mut skipped: Vec<_> = uses.chain(parsed.comments.iter().copied()).collect();
+    skipped.sort_by_key(|span| span.start);
+    let mut words = HashSet::new();
+    let mut start = 0;
+    for span in skipped {
+        words.extend(text[start..(span.start as usize).max(start)].split(|c| !is_word(c)));
+        start = start.max(span.end as usize);
+    }
+    words.extend(text[start..].split(|c| !is_word(c)));
+    words
+}
+
+fn path_text(import: &Use) -> String {
+    import.path.segments.iter().map(|segment| &*segment.text).collect::<Vec<_>>().join("::")
+}
+
+fn without_unused(text: &str) -> String {
+    let parsed = parse(text);
+    if !parsed.errors.is_empty() {
+        return text.to_string();
+    }
+    let words = words(text, &parsed);
+    let mut result = text.to_string();
+    // From the end, so the earlier positions stay valid.
+    for import in parsed.module.uses.iter().rev() {
+        let span = import.span.start as usize..import.span.end as usize;
+        if text[span.clone()].contains("//") {
+            continue;
+        }
+        let is_used = |name: &str| words.contains(name);
+        let last = import.path.segments.last().expect("a path has a segment");
+        let kept: Vec<&str> = match &import.names {
+            None if is_used(&last.text) => continue,
+            None => Vec::new(),
+            Some(names) => names.iter().map(|name| &*name.text).filter(|n| is_used(n)).collect(),
+        };
+        if kept.is_empty() {
+            let line = result[span.end..].starts_with('\n');
+            result.replace_range(span.start..span.end + usize::from(line), "");
+        } else if import.names.as_ref().is_some_and(|names| names.len() != kept.len()) {
+            let new = format!("use {}::{{{}}};", path_text(import), kept.join(", "));
+            result.replace_range(span, &new);
+        }
+    }
+    result
+}
+
+/// Adds the first unknown name of each source that has only one meaning.
+fn add_missing(sources: &mut [Source]) -> bool {
+    let mut all = sources.to_vec();
+    standard::add_needed(&mut all);
+    let program = Program::parse(all);
+    let Err(errors) = analyze_without_libraries(&program) else { return false };
+    let library = Program::parse(standard::sources().collect());
+    let mut changed = HashSet::new();
+    for (module, error) in errors {
+        let name = &program.module(module).source.name;
+        let Some(source) = sources.iter_mut().find(|source| source.name == *name) else { continue };
+        if !matches!(error.code, "E0300" | "E0400") || changed.contains(name) {
+            continue;
+        }
+        let word = error.span.text(&source.text);
+        let is_module = source.text[error.span.end as usize..].starts_with("::");
+        if word.is_empty() || !word.chars().all(is_word) {
+            continue;
+        }
+        let mut found = declaring_modules(&program, word, is_module);
+        found.extend(declaring_modules(&library, word, is_module));
+        found.sort();
+        found.dedup();
+        if let [import] = &found[..]
+            && !leads_to(&program, import.module(), name)
+        {
+            source.text = with_import(&source.text, &program.module(module).tree, import);
+            changed.insert(name.clone());
+        }
+    }
+    !changed.is_empty()
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Import {
+    Module(String),
+    Item(String, String),
+}
+
+impl Import {
+    fn module(&self) -> &str {
+        let (Import::Module(module) | Import::Item(module, _)) = self;
+        module
+    }
+}
+
+/// The public items with this name, and also the modules if the program uses the name as one.
+fn declaring_modules(program: &Program, word: &str, is_module: bool) -> Vec<Import> {
+    let mut found = Vec::new();
+    for id in program.ids() {
+        let module = program.module(id);
+        let name = &module.source.name;
+        if name == standard::PRELUDE || name.ends_with(TEST_SUFFIX) {
+            continue;
+        }
+        let is_item = module.tree.items.iter().any(|item| {
+            item.public && declared_name(&item.kind).is_some_and(|name| &*name.text == word)
+        });
+        if is_item {
+            found.push(Import::Item(name.clone(), word.to_string()));
+        }
+        if is_module && name.rsplit_once("::").is_some_and(|(_, last)| last == word) {
+            found.push(Import::Module(name.clone()));
+        }
+    }
+    found
+}
+
+/// Whether `from` imports `to`, directly or through other modules. An import in the other direction
+/// would then make a cycle.
+fn leads_to(program: &Program, from: &str, to: &str) -> bool {
+    let mut open = vec![from.to_string()];
+    let mut seen = HashSet::new();
+    while let Some(name) = open.pop() {
+        if name == to {
+            return true;
+        }
+        let Some(id) = program.find(&name) else { continue };
+        if seen.insert(name) {
+            for import in &program.module(id).tree.uses {
+                let path = path_text(import);
+                // The path can end with an item.
+                open.extend(path.rsplit_once("::").map(|(module, _)| module.to_string()));
+                open.push(path);
+            }
+        }
+    }
+    false
+}
+
+/// The tree is that of the text.
+fn with_import(text: &str, tree: &Module, import: &Import) -> String {
+    let mut result = text.to_string();
+    let line = match import {
+        Import::Module(module) => format!("use {module};"),
+        Import::Item(module, item) => {
+            let same = |known: &&Use| known.names.is_some() && path_text(known) == *module;
+            if let Some(known) = tree.uses.iter().find(same)
+                && let Some(last) = known.names.as_ref().and_then(|names| names.last())
+            {
+                result.insert_str(last.span.end as usize, &format!(", {item}"));
+                return result;
+            }
+            format!("use {module}::{item};")
+        }
+    };
+    match tree.uses.last() {
+        Some(last) => result.insert_str(last.span.end as usize, &format!("\n{line}")),
+        None => result.insert_str(header_length(text), &format!("{line}\n\n")),
+    }
+    result
+}
+
+/// The length of the comments at the start that a blank line separates from the code.
+fn header_length(text: &str) -> usize {
+    let mut length = 0;
+    let mut header = 0;
+    for line in text.split_inclusive('\n') {
+        length += line.len();
+        if line.trim().is_empty() {
+            header = length;
+        } else if !line.starts_with("//") {
+            break;
+        }
+    }
+    header
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixed(sources: &[(&str, &str)]) -> String {
+        let source = |(name, text): &(&str, &str)| Source {
+            name: name.to_string(),
+            file: format!("{name}.osl"),
+            text: text.to_string(),
+        };
+        let mut sources: Vec<_> = sources.iter().map(source).collect();
+        fix_imports(&mut sources);
+        sources.remove(0).text
+    }
+
+    #[test]
+    fn unused_imports_go() {
+        let text = "use std::env;
+use std::fs;
+use std::time::{now, sleep};
+use std::json::to_json; // stays: a comment is not a use
+
+// env
+fn main() { fs::remove(\"{to_json(1)}\"); sleep(1); }
+";
+        let expected = "use std::fs;
+use std::time::{sleep};
+use std::json::to_json; // stays: a comment is not a use
+
+// env
+fn main() { fs::remove(\"{to_json(1)}\"); sleep(1); }
+";
+        assert_eq!(fixed(&[("app", text)]), expected);
+    }
+
+    #[test]
+    fn missing_imports_come() {
+        let store =
+            "pub struct User { name: str }\npub fn load() -> User { User { name: \"a\" } }\n";
+        let main = "// The program.\n\nfn show(user: User) { print(fs::exists(user.name)); }
+fn main() { show(load()); }\n";
+        let expected =
+            "// The program.\n\nuse app::store::User;\nuse std::fs;\nuse app::store::load;\n
+fn show(user: User) { print(fs::exists(user.name)); }
+fn main() { show(load()); }\n";
+        assert_eq!(fixed(&[("app", main), ("app::store", store)]), expected);
+        let main =
+            "use app::store::{User};\nfn main() { let user: User = load(); print(user.name); }\n";
+        let expected = "use app::store::{User, load};\nfn main() { let user: User = load(); print(user.name); }\n";
+        assert_eq!(fixed(&[("app", main), ("app::store", store)]), expected);
+    }
+
+    #[test]
+    fn a_doubtful_import_is_not_added() {
+        let main = "fn main() { print(load()); }\n";
+        let load = "pub fn load() -> int { 1 }\n";
+        assert_eq!(fixed(&[("app", main), ("app::a", load), ("app::b", load)]), main);
+        assert_eq!(fixed(&[("app", main), ("app::a", "fn load() -> int { 1 }\n")]), main);
+        // The other module imports this one.
+        let other = "use app::size;\npub fn load() -> int { size() }\n";
+        let main = "pub fn size() -> int { 1 }\nfn main() { print(load()); }\n";
+        assert_eq!(fixed(&[("app", main), ("app::a", other)]), main);
+    }
+}
