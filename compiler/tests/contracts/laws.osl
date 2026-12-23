@@ -158,4 +158,42 @@ pure fn a_default_replaces_only_errors(n: int) -> int
     checked(n).unwrap_or(0)
 }
 
+pure fn kept(items: List<int>, least: int) -> List<int>
+    ensures result.len() <= items.len()
+    ensures result.all(n => n >= least && items.contains(n))
+    ensures result.is_empty() == !items.any(n => n >= least)
+    ensures items.any(n => n < least) || result == items
+{
+    items.filter(n => n >= least)
+}
+
+pure fn changed(items: List<(int, str)>, by: int) -> List<int>
+    ensures result.len() == items.len()
+    ensures items.is_empty() || result[0] == items[0].0 + by
+    ensures !items.all(item => item.0 > 0) || result.all(n => n > by)
+{
+    items.map(item => item.0 + by)
+}
+
+pure fn found(items: List<int>, least: int) -> Option<int>
+    ensures match result {
+        Some(n) => n > least && items.contains(n),
+        None => items.all(n => n <= least),
+    }
+{
+    items.find(n => n > least)
+}
+
+pure fn mapped(value: Option<int>) -> Option<int>
+    ensures value.is_none() == result.is_none() && result != Some(1)
+{
+    value.map(n => if n > 0 { n + 1 } else { n })
+}
+
+pure fn nested(rows: List<List<int>>) -> bool
+    ensures result == !rows.any(row => row.any(n => n <= row.len()))
+{
+    rows.all(row => row.all(n => n > row.len()))
+}
+
 fn main() {}

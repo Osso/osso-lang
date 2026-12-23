@@ -11,6 +11,7 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 
 - Structs, enums, tuples and failures are SMT data types, one variant each. `List<T>` is `(Seq T)`.
 - The two sides of an `if` become one way again when each has one result. Without this, the number of ways would double at each `if`.
+- A closure for each item of a list is executed once, for an item at any index. Its value is a term that contains the name of this item, and `forall` over the indexes gives the facts about the result. So a part of such a term gets no name of its own: the name would mean one item, not each of them.
 - Z3 often cannot decide what a list has at an index after a change. So the prover remembers each change and resolves the index itself.
 - `mod` and `div` of SMT-LIB round in another way than `%` and `div` for a negative divisor; the terms correct this.
 

@@ -27,9 +27,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 14, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 19, "{report}");
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("14 passed, 0 failed") && code == 0, "{report}");
+    assert!(report.starts_with("19 passed, 0 failed") && code == 0, "{report}");
 }
 
 #[test]
@@ -133,6 +133,40 @@ disproved: disproved "first" at disproved.osl:15
 }
 
 #[test]
+fn a_closure_can_make_a_contract_wrong() {
+    let source = "pure fn index(items: List<int>) -> List<int>
+    ensures true
+{ items.map(n => items[n]) }
+pure fn same(items: List<int>) -> bool
+    ensures result
+{ items.all(a => items.all(b => a == b)) }
+pure fn kept(items: List<int>) -> List<int>
+    ensures result == items
+{ items.filter(n => n > 0) }
+pure fn small(n: int) -> int
+    ensures result <= n
+{ n - 1 }
+pure fn contract(items: List<int>) -> List<int>
+    ensures result == items
+{ items.map(n => small(n)) }
+fn main() {}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("closures.osl");
+    std::fs::write(file, source).unwrap();
+    let (report, code) = osso(&["prove", "--all", "closures.osl"]);
+    let verdicts: Vec<_> = report.lines().filter(|line| !line.starts_with(' ')).collect();
+    let expected = [
+        "disproved: closures \"index\" at closures.osl:2",
+        "disproved: closures \"same\" at closures.osl:5",
+        "disproved: closures \"kept\" at closures.osl:8",
+        "proved: closures \"small\" at closures.osl:11",
+        "unknown: closures \"contract\" at closures.osl:14",
+    ];
+    assert_eq!(verdicts, expected, "{report}");
+    assert_eq!(code, 1);
+}
+
+#[test]
 fn what_prove_does_not_know_is_unknown() {
     check(
         "unknown",
@@ -148,7 +182,7 @@ pure fn counted(n: int) -> int
 { count(n) }
 pure fn all(items: List<int>) -> bool
     ensures result
-{ items.all(n => n == n) }
+{ let same = (n: int) => n == n; items.all(same) }
 trait One {
     pure fn one(self) -> int
         ensures result == 1

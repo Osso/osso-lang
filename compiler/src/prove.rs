@@ -6,6 +6,7 @@
 //! with a contract uses only the contract, so the other function needs its own proof. Other
 //! functions become a part of their caller. What this file does not know gives `Unknown`.
 
+mod closures;
 mod solver;
 
 use crate::analysis::Analysis;
@@ -25,6 +26,7 @@ use crate::span::Span;
 use crate::standard::PRELUDE;
 use crate::trace::function_name;
 use crate::types::{Named, Type};
+use closures::Closure;
 use osso_runtime::code::Constant;
 use osso_runtime::number;
 use osso_runtime::operations::show;
@@ -64,6 +66,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         params: Vec::new(),
         stack: vec![id],
         assumes: false,
+        in_closure: false,
         uses: Vec::new(),
         trusts: Vec::new(),
     };
@@ -148,6 +151,9 @@ struct Prover<'a> {
     stack: Vec<BodyId>,
     /// In a contract that another proof establishes, so its conditions are facts.
     assumes: bool,
+    /// In a closure, whose terms contain the name of its item. A new name for a part of such a term
+    /// would mean one item, not each of them.
+    in_closure: bool,
     uses: Vec<BodyId>,
     trusts: Vec<String>,
 }
@@ -287,11 +293,29 @@ impl<'a> Prover<'a> {
         format!("`{}` at {}:{line}", span.text(frame.source), source.file)
     }
 
-    /// A new constant that can have any value.
-    fn symbol(&mut self, ty: &Type) -> Step<Term> {
-        let sort = self.sort(ty)?;
+    fn unused_name(&mut self) -> String {
         self.names += 1;
-        let name = format!("v{}", self.names);
+        format!("v{}", self.names)
+    }
+
+    fn trust(&mut self, path: &str) {
+        if !self.trusts.iter().any(|known| known == path) {
+            self.trusts.push(path.into());
+        }
+    }
+
+    /// A new constant for a value that a call gives.
+    fn symbol(&mut self, ty: &Type) -> Step<Term> {
+        if self.in_closure {
+            return unknown("a closure in it makes a call whose result `prove` knows only in part");
+        }
+        self.declare(ty)
+    }
+
+    /// A new constant that can have any value.
+    fn declare(&mut self, ty: &Type) -> Step<Term> {
+        let sort = self.sort(ty)?;
+        let name = self.unused_name();
         self.tell(&format!("(declare-const {name} {sort})"))?;
         Ok(name)
     }
@@ -302,9 +326,11 @@ impl<'a> Prover<'a> {
     }
 
     fn define(&mut self, term: Term, ty: &Type) -> Step<Term> {
+        if self.in_closure {
+            return Ok(term);
+        }
         let sort = self.sort(ty)?;
-        self.names += 1;
-        let name = format!("v{}", self.names);
+        let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
         Ok(name)
     }
@@ -1364,6 +1390,14 @@ impl<'a> Prover<'a> {
         if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
         }
+        if let (Callee::Native(native), Some(receiver), [arg]) = (&code, receiver, args)
+            && let ExprKind::Closure { params, body } = &arg.value.kind
+            && let [param] = params[..]
+        {
+            let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+            let closure = Closure { frame, param, body };
+            return self.call_with_closure(&path, receiver, closure, &ty, state);
+        }
         let exprs: Vec<_> = receiver.into_iter().chain(args.iter().map(|arg| &arg.value)).collect();
         let flows = self.eval_all(frame, &exprs, state)?;
         self.then(flows, |this, mut state, mut values| {
@@ -1382,9 +1416,7 @@ impl<'a> Prover<'a> {
                 let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
                 let value =
                     this.native(&path, &values, receiver.as_ref(), &ty, &mut state, site)?;
-                if !this.trusts.contains(&path) {
-                    this.trusts.push(path);
-                }
+                this.trust(&path);
                 return Ok(vec![(state, Exit::Value(this.short(value, &ty)?))]);
             }
             let Callee::Function(FunctionId::Body(id)) = code else {
