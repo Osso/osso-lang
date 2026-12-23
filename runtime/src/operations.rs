@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(show(&Value::object(Data::Float(2.0))), "2.0");
         assert_eq!(show(&Value::object(Data::Float(0.75))), "0.75");
         assert_eq!(show(&Value::object(Data::Bytes([b'a', 0, b'"'].into()))), r#"b"a\x00\"""#);
-        assert_eq!(show(&Value::object(Data::Map(Default::default()))), "[:]");
+        assert_eq!(show(&Value::map(Default::default())), "[:]");
     }
 
     #[test]

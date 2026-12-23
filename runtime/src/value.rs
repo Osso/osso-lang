@@ -51,7 +51,10 @@ pub struct Object {
     pub data: Data,
 }
 
+/// The layout is fixed, because compiled code reads fields directly; see `FIELDS`. Large data is in
+/// a `Box`, because the largest variant gives the size of every object.
 #[derive(Clone)]
+#[repr(u32)]
 pub enum Data {
     /// An int that does not fit in a small int.
     Big(BigInt),
@@ -61,8 +64,8 @@ pub enum Data {
     Str(Box<str>),
     Bytes(Box<[u8]>),
     List(Vec<Value>),
-    Map(IndexMap<Value, Value>),
-    Set(IndexMap<Value, ()>),
+    Map(Box<IndexMap<Value, Value>>),
+    Set(Box<IndexMap<Value, ()>>),
     /// A struct, tuple, variant or error with its fields.
     Record {
         ty: TypeId,
@@ -79,6 +82,10 @@ pub enum Data {
         captures: Box<[Value]>,
     },
 }
+
+/// The offset in an `Object` of the address of the fields of a record, or of the captured values of a
+/// closure: after the number of the variant, two more numbers or one address.
+pub const FIELDS: usize = std::mem::offset_of!(Object, data) + 16;
 
 /// A channel, a task or a foreign object. Copies of the value are the same object.
 pub trait Shared: Send + Sync {
@@ -140,6 +147,14 @@ impl Value {
 
     pub fn list(items: Vec<Value>) -> Self {
         Value::object(Data::List(items))
+    }
+
+    pub fn map(entries: IndexMap<Value, Value>) -> Self {
+        Value::object(Data::Map(Box::new(entries)))
+    }
+
+    pub fn set(items: IndexMap<Value, ()>) -> Self {
+        Value::object(Data::Set(Box::new(items)))
     }
 
     pub fn record(ty: TypeId, variant: u32, fields: Vec<Value>) -> Self {
@@ -217,13 +232,14 @@ impl Value {
 
     fn separate(&self) -> Value {
         let Some(data) = self.data() else { return Value(self.0) };
+        let portable = |(key, value): (&Value, &Value)| (key.separate(), value.separate());
         let all = |values: &[Value]| values.iter().map(Value::separate).collect::<Vec<_>>();
         Value::object(match data {
             Data::List(items) => Data::List(all(items)),
-            Data::Map(entries) => {
-                Data::Map(entries.iter().map(|(k, v)| (k.separate(), v.separate())).collect())
+            Data::Map(entries) => Data::Map(Box::new(entries.iter().map(portable).collect())),
+            Data::Set(items) => {
+                Data::Set(Box::new(items.keys().map(|item| (item.separate(), ())).collect()))
             }
-            Data::Set(items) => Data::Set(items.keys().map(|k| (k.separate(), ())).collect()),
             Data::Record { ty, variant, fields } => {
                 Data::Record { ty: *ty, variant: *variant, fields: all(fields).into() }
             }
@@ -435,6 +451,17 @@ mod tests {
     }
 
     #[test]
+    fn compiled_code_finds_the_fields() {
+        let closure = Data::Closure { code: 1, captures: Box::new([Value::int(7)]) };
+        for value in [Value::some(Value::int(7)), Value::object(closure)] {
+            // SAFETY: the test checks that this is the address of the fields.
+            let fields = unsafe { *((value.0 as usize + FIELDS) as *const *const Value) };
+            assert_eq!(fields, value.fields().as_ptr());
+        }
+        assert_eq!(size_of::<Object>(), 48);
+    }
+
+    #[test]
     fn a_change_does_not_reach_a_shared_value() {
         let first = Value::list(vec![Value::int(1)]);
         let mut second = first.clone();
@@ -467,7 +494,7 @@ mod tests {
     fn equal_maps_can_have_different_orders() {
         let map = |keys: [i64; 2]| {
             let entries = keys.map(|key| (Value::int(key), Value::str("v")));
-            Value::object(Data::Map(entries.into_iter().collect()))
+            Value::map(entries.into_iter().collect())
         };
         assert!(map([1, 2]) == map([2, 1]));
         assert!(map([1, 2]) != map([1, 3]));

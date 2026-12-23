@@ -12,7 +12,7 @@ use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use osso_runtime::code::Thread;
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{TypeId, Value};
+use osso_runtime::value::{FIELDS, TypeId, Value};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::mem::offset_of;
@@ -498,8 +498,12 @@ impl Writer<'_, '_> {
             Op::Err { to, error } => self.record(*to, TypeId::ERR.0.into(), 0, &[*error]),
             Op::Field { to, record, index } => {
                 let record = self.load(*record);
-                let record = self.borrowed(&record);
-                let value = self.entry(Entry::Field, "i64", &format!("ptr {record}, i64 {index}"));
+                let object = self.value(&format!("inttoptr i64 {record} to ptr"));
+                let place = self.value(&format!("getelementptr i8, ptr {object}, i64 {FIELDS}"));
+                let fields = self.value(&format!("load ptr, ptr {place}"));
+                let place = self.value(&format!("getelementptr i64, ptr {fields}, i64 {index}"));
+                let value = self.value(&format!("load i64, ptr {place}"));
+                self.line(&format!("call void @retain(i64 {value})"));
                 self.store(*to, &value);
             }
             Op::Binary { operator, to, left, right } => {

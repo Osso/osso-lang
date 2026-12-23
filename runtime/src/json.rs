@@ -524,7 +524,7 @@ impl<'a> Decoder<'a> {
                     entries.insert(Value::str(key), value);
                     Ok(())
                 })?;
-                (Any::Object, Value::object(Data::Map(entries)))
+                (Any::Object, Value::map(entries))
             }
         };
         Ok(Value::record(self.types.any, variant as u32, vec![value]))
@@ -569,7 +569,7 @@ impl<'a> Decoder<'a> {
             Shape::List(item) => self.list(shape, item, args).map(Value::list),
             Shape::Set(item) => {
                 let items = self.list(shape, item, args)?;
-                Ok(Value::object(Data::Set(items.into_iter().map(|item| (item, ())).collect())))
+                Ok(Value::set(items.into_iter().map(|item| (item, ())).collect()))
             }
             Shape::Bytes => {
                 let items = self.list(shape, &Shape::Int, args)?;
@@ -629,7 +629,7 @@ impl<'a> Decoder<'a> {
             entries.insert(key, value);
             Ok(())
         })?;
-        Ok(Value::object(Data::Map(entries)))
+        Ok(Value::map(entries))
     }
 
     fn tuple(&mut self, shapes: &[Shape], args: &[Shape]) -> Decoded<Vec<Value>> {

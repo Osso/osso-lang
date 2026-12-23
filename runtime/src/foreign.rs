@@ -188,7 +188,7 @@ impl Function {
             Shape::Map(entry) => {
                 let entries = (0..input.word())
                     .map(|_| (self.read(&entry.0, input), self.read(&entry.1, input)));
-                Value::object(Data::Map(entries.collect::<IndexMap<_, _>>()))
+                Value::map(entries.collect::<IndexMap<_, _>>())
             }
             Shape::Tuple(items) => {
                 let items = items.iter().map(|item| self.read(item, input)).collect();

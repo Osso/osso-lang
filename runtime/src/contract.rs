@@ -206,13 +206,13 @@ impl Source {
             Shape::List(item) => Value::list(self.items(item, next)?),
             Shape::Set(item) => {
                 let items = self.items(item, next)?;
-                Value::object(Data::Set(items.into_iter().map(|item| (item, ())).collect()))
+                Value::set(items.into_iter().map(|item| (item, ())).collect())
             }
             Shape::Map(entry) => {
                 let keys = self.items(&entry.0, next)?;
                 let entries: Option<_> =
                     keys.into_iter().map(|key| Some((key, self.value(&entry.1, next)?))).collect();
-                Value::object(Data::Map(entries?))
+                Value::map(entries?)
             }
             Shape::Tuple(items) => {
                 let fields =
@@ -270,13 +270,11 @@ fn smaller(shape: &Shape, value: &Value) -> Vec<Value> {
         }
         (Shape::Set(_), Some(Data::Set(items))) => {
             let items: Vec<_> = items.keys().map(|item| (item.clone(), ())).collect();
-            without_one(&items).map(|i| Value::object(Data::Set(i.into_iter().collect()))).collect()
+            without_one(&items).map(|i| Value::set(i.into_iter().collect())).collect()
         }
         (Shape::Map(_), Some(Data::Map(entries))) => {
             let entries: Vec<_> = entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-            without_one(&entries)
-                .map(|entries| Value::object(Data::Map(entries.into_iter().collect())))
-                .collect()
+            without_one(&entries).map(|entries| Value::map(entries.into_iter().collect())).collect()
         }
         (Shape::Tuple(shapes), Some(Data::Record { ty, fields, .. })) => {
             one_smaller(shapes, fields).map(|fields| Value::record(*ty, 0, fields)).collect()

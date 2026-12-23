@@ -13,6 +13,7 @@ use crate::span::Span;
 use crate::types::Type;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
+use osso_runtime::value::FIELDS;
 use serde::{Deserialize, Serialize};
 
 /// A number that only the linker knows.
@@ -483,9 +484,10 @@ impl Emitter<'_> {
                 self.record(*to, 1, 0);
             }
             Op::Field { to, record, index } => {
-                self.slot_address(Rdi, *record);
-                self.immediate(Rsi, (*index).into());
-                self.call_entry(Entry::Field);
+                self.load_slot(Rax, *record);
+                self.load(Rax, Rax, FIELDS as i32);
+                self.load(Rax, Rax, 8 * *index as i32);
+                self.retain(Rax);
                 self.store_slot(*to, Rax);
             }
             Op::Binary { operator, to, left, right } => self.binary(*operator, *to, *left, *right),

@@ -26,7 +26,6 @@ entries! {
     Free = operation::free,
     Closure = operation::closure,
     Negate = operation::negate,
-    Field = operation::field,
     FieldAddress = operation::field_address,
     ItemAddress = operation::item_address,
     Variant = operation::variant,

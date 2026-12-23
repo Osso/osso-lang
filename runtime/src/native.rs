@@ -589,7 +589,7 @@ fn set_functions(method: &str) -> Option<Native> {
     Some(match method {
         "from" => native!(|a| {
             let items = a.value(0).as_list().iter().map(|item| (item.clone(), ())).collect();
-            Value::object(Data::Set(items))
+            Value::set(items)
         }),
         "len" => native!(|a| len(set(&a.value(0)).len())),
         "has" => native!(|a| Value::bool(set(&a.value(0)).contains_key(&a.value(1)))),
@@ -642,7 +642,7 @@ pub mod helper {
             while let (Some(key), Some(value)) = (values.next(), values.next()) {
                 entries.insert(key, value);
             }
-            Value::object(Data::Map(entries))
+            Value::map(entries)
         })
     }
 
@@ -804,10 +804,6 @@ pub mod operation {
         crate::code::constant(index)
     }
 
-    pub extern "C-unwind" fn field(record: &Value, index: usize) -> Value {
-        record.fields()[index].clone()
-    }
-
     /// # Safety
     /// `record` is the address of a live variable, and `args` has `count` owned words.
     pub unsafe extern "C-unwind" fn field_address(record: &mut Value, index: usize) -> *mut Value {
@@ -935,7 +931,7 @@ mod tests {
         let map = || {
             let entries = [("b", 1), ("a", 2), ("c", 3)]
                 .map(|(key, value)| (Value::str(key), Value::int(value)));
-            Value::object(Data::Map(entries.into_iter().collect()))
+            Value::map(entries.into_iter().collect())
         };
         assert_eq!(show(&call("Map::keys", vec![map()])), r#"["b", "a", "c"]"#);
         assert_eq!(
