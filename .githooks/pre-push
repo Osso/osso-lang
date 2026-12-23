@@ -1,0 +1,5 @@
+#!/bin/sh
+# Checks all budgets, also the instructions, which CI cannot count.
+set -e
+cargo build --release --quiet
+cargo run --release --quiet --example budgets

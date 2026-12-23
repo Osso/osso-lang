@@ -1,5 +1,6 @@
 //! Fails when `osso` needs more work or disk than `bench/budgets.toml` allows. Build the command
-//! first: `cargo build --release`. It counts instructions with `perf`.
+//! first: `cargo build --release`. It counts instructions with `perf`. A computer without that
+//! counter, such as those of GitHub, needs `--without-instructions`.
 
 mod generated;
 
@@ -13,6 +14,7 @@ const EDITS: usize = 10;
 const EVENT: &str = "instructions:u";
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
+    let counts = !std::env::args().any(|argument| argument == "--without-instructions");
     let budgets: toml::Table = include_str!("../../bench/budgets.toml").parse()?;
     let budget = |name: &str| budgets[name].as_integer().expect("a budget is an integer") as u64;
     let target =
@@ -28,7 +30,11 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         project.command(&osso, "run")?;
         times.push(start.elapsed());
         project.edit(EDITS + edit)?;
-        instructions.push(project.count_instructions(&osso)?);
+        if counts {
+            instructions.push(project.count_instructions(&osso)?);
+        } else {
+            project.command(&osso, "run")?;
+        }
         project.edit(2 * EDITS + edit)?;
         project.command(&osso, "build")?;
         project.command(&osso, "test")?;
@@ -36,10 +42,12 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     times.sort();
     instructions.sort();
     println!("run after an edit: best {:.0?}, median {:.0?}", times[0], times[EDITS / 2]);
-    let results = [
-        ("run_instructions", instructions[EDITS / 2] / 1_000_000),
-        ("artifacts", size(&project.root.join(".osso"))? / 1024),
-    ];
+    let mut results = vec![("artifacts", size(&project.root.join(".osso"))? / 1024)];
+    if counts {
+        results.push(("run_instructions", instructions[EDITS / 2] / 1_000_000));
+    } else {
+        println!("instruction budget: not measured here");
+    }
     std::fs::remove_dir_all(&project.root)?;
     let mut code = ExitCode::SUCCESS;
     for (name, value) in results {
