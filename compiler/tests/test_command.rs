@@ -142,6 +142,22 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn a_changed_file_in_the_program_runs_its_tests_again() {
+    let tests = "test \"text\" { assert(TEXT != \"\"); }\ntest \"other\" { assert(1 == 1); }\n";
+    let main = "const TEXT: str = include_text(\"../data.txt\");\nfn main() { print(TEXT); }\n";
+    let tests = format!("use app::TEXT;\n{tests}");
+    let files = [("main.osl", main), ("main.test.osl", &tests), ("../data.txt", "one")];
+    let project = Project::new("included", &files);
+    assert_eq!(project.test(&[]).0, "2 passed, 0 failed, 0 unchanged since their last pass");
+    project.write("../data.txt", "two");
+    assert_eq!(project.test(&[]).0, "1 passed, 0 failed, 1 unchanged since their last pass");
+    std::fs::remove_file(project.root.join("data.txt")).unwrap();
+    let (message, code) = project.test(&[]);
+    assert!(message.contains("E0443") && message.contains("data.txt`: No such file"), "{message}");
+    assert_eq!(code, 2);
+}
+
+#[test]
 fn other_modules_cannot_use_tests_or_private_items() {
     let main = "use app::store::hidden;\nfn main() {}\n";
     let project = Project::new("private", &[("main.osl", main), ("store.osl", STORE)]);

@@ -61,7 +61,7 @@ Measured 2026-12-23 at a load of about 45, against a local server with fixed ans
 | 1 story (2 requests), release: processor time | 26 ms | 4 ms |
 
 - **Behavior:** 14 of 14 commands with valid arguments gave the same output and exit code, including failed items, `null`, broken HTML and Unicode. Four commands against the live API also gave the same output. The texts of errors and of `--help` differ.
-- **Negative numbers:** `feed -l -1` is an error in Rust. The port accepts it and prints nothing, because osso has no unsigned integer.
+- **Negative numbers:** osso has no unsigned integer. The port refuses `feed -l -1` with `#[AtLeast { value: 0 }]`, which was added for this.
 - **Parallel requests cost more:** each task is a thread, and requests at the same time do not share a connection. On the live API, a tree of comments took 2.4 s against 1.6 s (one run). The TLS connections are the probable reason; this was not measured apart.
 
 What the port changed: `str::from_code_point`, `int::parse_hex`, a help text for `if let ... && let ...`, and `osso fmt` imports private items into the tests of their module.
@@ -80,4 +80,4 @@ Measured 2026-12-24. This part reads references of scientific papers: about 30 r
 - **Speed:** osso needs 4.9 times the instructions. It was 8.8 times before four corrections: a constant is computed once, a regular expression keeps its search states, a loop does not copy a shared list, and compiled code reads fields without a call of the runtime. Most of the rest is one linear search through the 8,000 names, where each step changes several reference counts.
 - **Learning:** the agent saw one compile error in the whole port, and its message gave the fix. The port passed its first `osso check`.
 
-What the port changed: `str::words`, `#[OmitNone {}]` in JSON, and two corrections in `osso fmt`. `std::regex`, `str::find` and `str::slice` were made for it. Still missing: a file inside the program, as `include_str!` in Rust.
+What the port changed: `str::words`, `#[OmitNone {}]` in JSON, and two corrections in `osso fmt`. `std::regex`, `str::find` and `str::slice` were made for it. `include_text` came after it, for the 320 KB of names and numbers.

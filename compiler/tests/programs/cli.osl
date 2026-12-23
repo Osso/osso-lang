@@ -1,5 +1,5 @@
 use std::cli;
-use std::cli::{CliError, Default, Help, Required, Short};
+use std::cli::{AtLeast, CliError, Default, Help, Required, Short};
 
 enum Sort {
     New,
@@ -17,7 +17,9 @@ struct Global {
 enum Action {
     #[Help { text: "Show a list" }]
     Feed {
-        #[Help { text: "How many" }] #[Default { value: "25" }] #[Short { letter: "l" }] limit: int,
+        #[Help { text: "How many" }] #[Default { value: "25" }] #[Short { letter: "l" }] #[AtLeast {
+            value: 0,
+        }] limit: int,
         #[Default { value: "new" }] sort_by: Sort,
     },
     #[Help { text: "Text messages" }]
@@ -49,6 +51,8 @@ fn main() {
     try("");
     try("fed");
     try("feed --limit x");
+    try("feed --limit -1");
+    try("feed --limit 0");
     try("feed --limit");
     try("feed --sort-by old");
     try("feed --lim 1");

@@ -8,11 +8,13 @@ use crate::diagnostic::Diagnostic;
 use crate::habits;
 use crate::hir::{self, Arg, Callee, Conversion, ExprKind};
 use crate::imports::import_help;
+use crate::literal;
 use crate::program::ModuleId;
 use crate::resolve::{ItemId, Meaning, closest};
 use crate::signature::{FunctionSignature, Signature, TypeBody, VariantFields, look_up};
 use crate::span::Span;
 use crate::types::{Named, Type};
+use osso_runtime::code::Constant;
 
 /// What a path in an expression names.
 enum Target<'a> {
@@ -317,6 +319,9 @@ impl<'a> Checker<'a> {
                 self.constants.push((item, span));
                 (ExprKind::Const(item), ty.clone())
             }
+            Target::Function(item, _) if item == self.builtin().include_text => {
+                return self.included_text(&[], span);
+            }
             Target::Function(item, signature) => {
                 let args = self.function_arguments(signature, Vec::new(), type_args, span);
                 let callee = Callee { item, method: None, type_args: args, implementer: None };
@@ -415,6 +420,51 @@ impl<'a> Checker<'a> {
 
     // Calls
 
+    /// `include_text("data.txt")` is the text of the file.
+    fn included_text(&mut self, args: &'a [ast::Argument], span: Span) -> hir::Expr {
+        let path = match args {
+            [ast::Argument { name: None, value, .. }] => self.text_literal(value),
+            _ => None,
+        };
+        let Some(path) = path else {
+            let message = "`include_text` needs the path of a file as a text in quotes";
+            let help = "write it as `include_text(\"data.txt\")`";
+            self.report(Diagnostic::new("E0443", span, message).help(help));
+            return self.invalid(span);
+        };
+        let source = std::path::Path::new(&self.shared.program.module(self.module).source.file);
+        let file = source.with_file_name("").join(&*path);
+        match std::fs::read_to_string(&file) {
+            Ok(text) => {
+                let ty = self.plain(self.builtin().str);
+                hir::Expr { kind: ExprKind::Literal(Constant::Str(text.into())), ty, span }
+            }
+            Err(error) => {
+                let message = format!("cannot read `{}`: {error}", file.display());
+                let help = "the path starts from the directory of this source file, and the file \
+                            must be UTF-8 text";
+                self.report(Diagnostic::new("E0443", span, message).help(help));
+                self.invalid(span)
+            }
+        }
+    }
+
+    /// The value of a text without interpolation.
+    fn text_literal(&self, value: &ast::Expr) -> Option<Box<str>> {
+        let constant = match &value.kind {
+            ast::ExprKind::Literal(ast::Literal::RawStr) => {
+                literal::constant(ast::Literal::RawStr, self.text(value.span))
+            }
+            ast::ExprKind::String(parts) => match &parts[..] {
+                [ast::StringPart::Text(span)] => literal::string(self.text(*span)),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let Constant::Str(text) = constant else { return None };
+        Some(text)
+    }
+
     pub(super) fn call(
         &mut self,
         callee: &'a ast::Expr,
@@ -438,6 +488,9 @@ impl<'a> Checker<'a> {
             return self.invalid(span);
         };
         let (item, method, signature, outer) = match target {
+            Target::Function(item, _) if item == self.builtin().include_text => {
+                return self.included_text(args, span);
+            }
             Target::Function(item, signature) => (item, None, signature, Vec::new()),
             Target::Associated(item, index, signature) => {
                 let outer = self.associated_arguments(item, path, signature);

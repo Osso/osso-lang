@@ -1255,8 +1255,14 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.op(Op::IsItem { value: item, otherwise: finished });
             item
         };
-        self.bind(pattern, value);
-        self.drop(value);
+        if let hir::PatternKind::Binding(local) = pattern.kind {
+            let to = self.variable(local);
+            self.move_to(to, value);
+            self.live.push(to);
+        } else {
+            self.bind(pattern, value);
+            self.drop(value);
+        }
         self.loops.push(Loop { next, end, result: None, depth });
         let result = self.value(body);
         self.drop(result);

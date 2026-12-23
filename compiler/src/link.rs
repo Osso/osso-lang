@@ -727,7 +727,7 @@ mod tests {
                 _ => {}
             }
         }
-        // The lowering replaces `assert` with its own report.
-        assert_eq!(missing, ["assert"]);
+        // The checker replaces `include_text`, and the lowering `assert`.
+        assert_eq!(missing, ["include_text", "assert"]);
     }
 }

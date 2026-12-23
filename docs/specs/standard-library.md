@@ -53,6 +53,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro.
 - [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
+- [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
 
 ## Sources

@@ -16,6 +16,11 @@ pub struct Short {
     pub letter: str,
 }
 
+/// The smallest number that a field accepts: `#[AtLeast { value: 0 }]`.
+pub struct AtLeast {
+    pub value: num,
+}
+
 /// A `List` with this attribute needs at least one value.
 pub struct Required {}
 

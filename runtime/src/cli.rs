@@ -3,9 +3,10 @@
 use crate::code::{Constant, panic};
 use crate::native::{Native, native};
 use crate::number;
-use crate::operations::{VariantInfo, type_info, type_named};
+use crate::operations::{VariantInfo, compare, show, type_info, type_named};
 use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::value::{Data, TypeId, Value};
+use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fmt::Write;
 
@@ -16,6 +17,7 @@ struct Types {
     default: TypeId,
     short: TypeId,
     required: TypeId,
+    at_least: TypeId,
 }
 
 fn attribute(attributes: &'static [Attribute], ty: TypeId) -> Option<&'static str> {
@@ -62,6 +64,8 @@ struct Field {
     help: &'static str,
     default: Option<&'static str>,
     short: Option<&'static str>,
+    /// The smallest number.
+    least: Option<Value>,
 }
 
 /// One command: the program itself or a variant of an enum.
@@ -102,6 +106,7 @@ impl Types {
             default: find("Default"),
             short: find("Short"),
             required: find("Required"),
+            at_least: find("AtLeast"),
         }
     }
 
@@ -123,7 +128,9 @@ impl Types {
             };
             let help = attribute(attributes, self.help).unwrap_or_default();
             let short = attribute(attributes, self.short);
-            Field { name: kebab(name), shape, form, help, default, short }
+            let least = find_attribute(attributes, self.at_least);
+            let least = least.and_then(|attribute| attribute.fields.first()).map(Constant::value);
+            Field { name: kebab(name), shape, form, help, default, short, least }
         };
         parts.map(field).collect()
     }
@@ -355,6 +362,11 @@ fn read_value(field: &Field, text: &str) -> Result<Value, String> {
         _ => panic(format!("an argument of a program cannot be {}", shape.show())),
     };
     let is_option = matches!(field.shape, Shape::Option(_));
+    if let (Some(value), Some(least)) = (&value, &field.least)
+        && compare(value, least) == Some(Ordering::Less)
+    {
+        return Err(format!("`{}` must be at least {}, not `{text}`", field.name, show(least)));
+    }
     match value {
         Some(value) if is_option => Ok(Value::some(value)),
         Some(value) => Ok(value),

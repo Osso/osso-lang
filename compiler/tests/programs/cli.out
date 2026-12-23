@@ -6,6 +6,8 @@ Global { verbose: false, config: None, command: Action::Status }
 wrong: a command is missing
 wrong: there is no command `fed`
 wrong: `limit` must be a value of type int, not `x`
+wrong: `limit` must be at least 0, not `-1`
+Global { verbose: false, config: None, command: Action::Feed { limit: 0, sort_by: Sort::New } }
 wrong: the option `--limit` needs a value
 wrong: `sort-by` must be one of new, most-voted, not `old`
 wrong: there is no option `--lim`

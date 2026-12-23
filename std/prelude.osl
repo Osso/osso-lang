@@ -212,6 +212,10 @@ pub fn print_error(value: Show);
 /// Reports a bug and ends the task.
 pub pure fn panic(message: str) -> Never;
 
+/// The text of a file, which becomes part of the program. The compiler reads it, so `path` must be a
+/// text in quotes. It starts from the directory of this source file.
+pub pure fn include_text(path: str) -> str;
+
 /// Ends the task when `condition` is false. The report shows both sides of a comparison.
 pub pure fn assert(condition: bool);
 
