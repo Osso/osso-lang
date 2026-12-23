@@ -1,0 +1,79 @@
+// Programs that run at the same time as this one: their lines, their time and their end.
+
+use std::fs;
+use std::fs::IoError;
+use std::process::Command;
+use std::task::spawn;
+use std::time;
+
+pure fn shell(script: str) -> Command {
+    Command::new("sh", ["-c", script])
+}
+
+fn report(result: int ! IoError) {
+    match result {
+        Ok(code) => print("code {code}"),
+        Err(e: IoError) => print("{e.kind} {e.path}: {e.message}"),
+    }
+}
+
+fn main() -> () ! IoError {
+    // The lines come while the program runs: it waits for the file that the first line causes.
+    let directory = fs::create_temp_dir()?;
+    let script = r"echo ready; while [ ! -e go ]; do sleep 0.01; done; printf 'a\r\n\nb\377' >&2";
+    let process = Command { ...shell(script), directory: Some(directory) }.start()?;
+    for line in process {
+        print(line);
+        if line.text == "ready" {
+            fs::write_text("{directory}/go", "")?;
+        }
+    }
+    report(process.wait());
+    report(process.wait());
+    fs::remove_dir(directory)?;
+
+    // More input and output than a pipe can hold.
+    let big = "0123456789abcde\n".repeat(20000).to_bytes();
+    print(Command { ...Command::new("cat", []), input: big }.output()?.stdout == big);
+    print(Command { ...Command::new("true", []), input: big }.output()?.code);
+    let mut count = 0;
+    let cat = Command { ...Command::new("cat", []), input: big }.start()?;
+    for _ in cat {
+        count += 1;
+    }
+    print(count);
+    report(shell("yes | head -c 1000000; exit 4").start()?.wait());
+
+    // The program that `sh` started has the pipe too.
+    let start = time::now();
+    let slow = Command { ...shell("echo one; sleep 60; echo two"), timeout_seconds: Some(1) };
+    match slow.output() {
+        Ok(output) => print(output),
+        Err(e: IoError) => print(e),
+    }
+    report(slow.status());
+    let process = slow.start()?;
+    for line in process {
+        print(line.text);
+    }
+    report(process.wait());
+    let quick = Command { ...shell("exit 5"), timeout_seconds: Some(1) }.start()?;
+    for _ in quick {}
+    time::sleep(1.1);
+    report(quick.wait());
+
+    // Another task can stop a program.
+    let process = shell("sleep 60 & sleep 60; echo no").start()?;
+    let waiting = spawn(() => match process.wait() {
+        Ok(code) => code,
+        Err(_) => -1,
+    });
+    time::sleep(0.05);
+    process.stop();
+    print(waiting.join());
+    process.stop();
+    print(time::now() - start < 30);
+
+    report(Command { ...shell("pwd"), directory: Some("/no/such/directory") }.status());
+    report(Command { ...Command::new("no-such-program", []), directory: Some("/") }.status());
+}

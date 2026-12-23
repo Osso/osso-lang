@@ -1,0 +1,20 @@
+Line { text: "ready", is_error: false }
+Line { text: "a", is_error: true }
+Line { text: "", is_error: true }
+Line { text: "b�", is_error: true }
+code 0
+code 0
+true
+0
+20000
+code 4
+sh: it did not end in 1 seconds
+one
+IoErrorKind::TimedOut sh: it did not end in 1 seconds
+one
+IoErrorKind::TimedOut sh: it did not end in 1 seconds
+code 5
+137
+true
+IoErrorKind::NotFound /no/such/directory: No such file or directory (os error 2)
+IoErrorKind::NotFound no-such-program: No such file or directory (os error 2)

@@ -51,7 +51,7 @@ impl Shared for Task {
     }
 }
 
-fn shared<T: 'static>(value: &Value) -> &T {
+pub(crate) fn shared<T: 'static>(value: &Value) -> &T {
     match value.data() {
         Some(Data::Shared(shared)) => shared.as_any().downcast_ref(),
         _ => None,
@@ -60,7 +60,7 @@ fn shared<T: 'static>(value: &Value) -> &T {
 }
 
 /// No code panics while it holds a lock, so a lock is never poisoned.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("the lock is not poisoned")
 }
 

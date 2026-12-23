@@ -20,9 +20,12 @@ pub struct Command {
     pub directory: Option<str>,
     /// What the program reads from its standard input.
     pub input: bytes,
+    /// After this time, the program and the programs that it started are stopped, and the result is an
+    /// error of the kind `TimedOut`.
+    pub timeout_seconds: Option<num>,
 
     pub pure fn new(program: str, args: List<str>) -> Command {
-        Command { program, args, env: [], directory: None, input: b"" }
+        Command { program, args, env: [], directory: None, input: b"", timeout_seconds: None }
     }
 
     /// Runs the program to its end and keeps what it writes. An exit code other than 0 is not an
@@ -37,6 +40,29 @@ pub struct Command {
         let output = run(self, false)?;
         output.code
     }
+
+    /// Starts the program, to read its output while it runs.
+    pub fn start(self) -> Process ! IoError;
+}
+
+/// One line that a program wrote, without its end. Bytes that are not UTF-8 are replaced.
+pub struct Line {
+    pub text: str,
+    /// It comes from the standard error output.
+    pub is_error: bool,
+}
+
+/// A running program. `for line in process` reads its output. A copy is the same program, also in
+/// another task.
+pub struct Process: Iterate<Line> {
+    /// Waits for the next line. `None` means that the output has ended.
+    pub fn next(mut self) -> Option<Line>;
+
+    /// Waits for the end, without the rest of the output. Gives the exit code.
+    pub fn wait(self) -> int ! IoError;
+
+    /// Stops the program and the programs that it started. The exit code is then 137.
+    pub fn stop(self);
 }
 
 fn run(command: Command, capture: bool) -> Output ! IoError;

@@ -11,9 +11,7 @@ use std::fs;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,14 +21,16 @@ enum Kind {
     NotFound,
     PermissionDenied,
     AlreadyExists,
+    TimedOut,
     Other,
 }
 
-fn io_error(path: &str, error: &io::Error) -> Value {
+pub(crate) fn io_error(path: &str, error: &io::Error) -> Value {
     let kind = match error.kind() {
         ErrorKind::NotFound => Kind::NotFound,
         ErrorKind::PermissionDenied => Kind::PermissionDenied,
         ErrorKind::AlreadyExists => Kind::AlreadyExists,
+        ErrorKind::TimedOut => Kind::TimedOut,
         _ => Kind::Other,
     };
     let kind = Value::tag(type_named("std::fs", "IoErrorKind"), kind as u32);
@@ -38,7 +38,11 @@ fn io_error(path: &str, error: &io::Error) -> Value {
     Value::err(Value::record(type_named("std::fs", "IoError"), 0, fields))
 }
 
-fn result<T>(path: &str, result: io::Result<T>, value: impl FnOnce(T) -> Value) -> Value {
+pub(crate) fn result<T>(
+    path: &str,
+    result: io::Result<T>,
+    value: impl FnOnce(T) -> Value,
+) -> Value {
     result.map_or_else(|error| io_error(path, &error), value)
 }
 
@@ -46,14 +50,14 @@ fn done(path: &str, outcome: io::Result<()>) -> Value {
     result(path, outcome, |()| Value::UNIT)
 }
 
-fn data(value: &Value) -> &[u8] {
+pub(crate) fn data(value: &Value) -> &[u8] {
     match value.data() {
         Some(Data::Bytes(bytes)) => bytes,
         _ => unreachable!("the type checker allows only bytes here"),
     }
 }
 
-fn from_bytes(bytes: Vec<u8>) -> Value {
+pub(crate) fn from_bytes(bytes: Vec<u8>) -> Value {
     Value::object(Data::Bytes(bytes))
 }
 
@@ -289,64 +293,6 @@ pub fn find_io(name: &str) -> Option<Native> {
             let mut text = String::new();
             let read = io::stdin().lock().read_to_string(&mut text);
             result(INPUT, read.map(|_| text), Value::str)
-        }),
-        _ => return None,
-    })
-}
-
-/// Runs a `std::process::Command`.
-fn run(command: &Value, capture: bool) -> io::Result<Value> {
-    let [program, args, env, directory, input] = command.fields() else {
-        unreachable!("a `Command` has five fields")
-    };
-    let mut process = Command::new(program.as_str());
-    process.args(args.as_list().iter().map(Value::as_str));
-    process.envs(env.as_list().iter().map(|pair| {
-        let [name, value] = pair.fields() else { unreachable!("it is a pair") };
-        (name.as_str(), value.as_str())
-    }));
-    if let [directory] = directory.fields() {
-        process.current_dir(directory.as_str());
-    }
-    let input = data(input);
-    if capture {
-        process.stdout(Stdio::piped()).stderr(Stdio::piped());
-    }
-    if !input.is_empty() {
-        process.stdin(Stdio::piped());
-    } else if capture {
-        process.stdin(Stdio::null());
-    }
-    let mut child = process.spawn()?;
-    let stdin = child.stdin.take();
-    let output = std::thread::scope(|scope| {
-        if let Some(mut stdin) = stdin {
-            // A program can end before it reads everything, which is not an error.
-            scope.spawn(move || stdin.write_all(input));
-        }
-        child.wait_with_output()
-    })?;
-    let status = output.status;
-    let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
-    let ty = type_named("std::process", "Output");
-    let fields =
-        vec![Value::int(code.into()), from_bytes(output.stdout), from_bytes(output.stderr)];
-    Ok(Value::record(ty, 0, fields))
-}
-
-pub fn find_process(name: &str) -> Option<Native> {
-    Some(match name {
-        "run" => native!(Effect::Processes, |a| {
-            let (command, capture) = (a.value(0), a.value(1));
-            let output = run(&command, capture.is_true());
-            result(command.fields()[0].as_str(), output, |output| output)
-        }),
-        "exit" => native!(Effect::Processes, |a| {
-            let code = a.value(0);
-            match code.as_small().and_then(|code| u8::try_from(code).ok()) {
-                Some(code) => std::process::exit(code.into()),
-                None => panic(format!("{} is not an exit code from 0 to 255", show(&code))),
-            }
         }),
         _ => return None,
     })

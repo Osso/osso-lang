@@ -53,7 +53,7 @@ impl Args {
     }
 
     /// The variable whose address is at this position.
-    fn place<'variable>(&self, index: usize) -> &'variable mut Value {
+    pub(crate) fn place<'variable>(&self, index: usize) -> &'variable mut Value {
         // SAFETY: the compiler passes the address of a live variable, and no other code runs
         // that could use it during the call.
         unsafe { &mut *(self.word(index) as *mut Value) }
@@ -251,7 +251,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::env" => crate::system::find_env(name),
         "std::fs" => crate::system::find_fs(name),
         "std::io" => crate::system::find_io(name),
-        "std::process" => crate::system::find_process(name),
+        "std::process" => crate::process::find(name),
         "std::time" => crate::system::find_time(name),
         "std::regex" => crate::regex::find(name),
         "std::toml" => crate::toml::find(name),

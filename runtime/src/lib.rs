@@ -11,6 +11,7 @@ pub mod json;
 pub mod native;
 pub mod number;
 pub mod operations;
+mod process;
 pub mod reflect;
 mod regex;
 mod sqlite;

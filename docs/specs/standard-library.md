@@ -35,10 +35,14 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`; `fs::list_lossy` gives these names separately, so a program that walks a tree can report them and continue.
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
-- [x] CHOSEN: `IoError` has the path and one of four kinds, so a program can match "not found" without the text.
+- [x] CHOSEN: `IoError` has the path and one of five kinds, so a program can match "not found" without the text.
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
 - [x] CHOSEN: a closed standard output ends the program with exit code 0, as in `program | head`. Another failure to write to it is a panic. A failure to write to standard error is ignored.
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
+- [x] CHOSEN: `Command::start` gives a `Process`, and `for line in process` reads its output while it runs. Each line tells whether it is from the error output. The order of lines from the two outputs is not certain; a program that needs it writes both to one pipe, such as `sh -c "exec 2>&1; ..."`.
+- [x] CHOSEN: `timeout_seconds` includes the time to read the output. After it, the program and all programs that it started are stopped, and the result is an `IoError` of the kind `TimedOut`. A program that detached itself from its parent continues, but nothing waits for it.
+- [x] CHOSEN: a started program stays in the process group of its parent, so Ctrl-C stops both. When the parent ends in another way, the program continues.
+- [x] CHOSEN: when the directory of a `Command` is the cause of the error, `IoError` has the path of the directory, not of the program.
 - [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
 
 ### TOML (`std::toml`)
@@ -74,7 +78,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `toml.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `process.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `toml.rs`
 
 ## Verified By
 
