@@ -1,0 +1,39 @@
+const LIMIT: int = (3);
+
+fn numbered(n: int = (4)) -> int {
+    return (n);
+}
+
+fn name_of(n: int) -> str {
+    match n {
+        -0x10 => "minus sixteen",
+        (0) => "zero",
+        (1..=9) => "digit",
+        _ => "other",
+    }
+}
+
+fn kind_of(text: str) -> str {
+    match text {
+        "ab" => "joined",
+        ("a b") => "with a space",
+        r"a\b" => "with a backslash",
+        _ => "other",
+    }
+}
+
+fn main() {
+    print([(2), LIMIT, numbered(), (0x1f), (1_000)]);
+    print(((2.5), (1.5f), (b"a\x00"), (r"a\nb"), ("{(1)}")));
+    print([-16, 0, 7, 10].map(name_of));
+    print(["ab", "a b", "a\\b", "b"].map(kind_of));
+    print(match b"a b" {
+        b"ab" => 1,
+        (b"a b") => 2,
+        _ => 3,
+    });
+    print(match -1.5f {
+        -1.5f => true,
+        _ => false,
+    });
+}

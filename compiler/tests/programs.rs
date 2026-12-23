@@ -288,6 +288,10 @@ fn a_panic_ends_the_program_with_a_report() {
         failing("p3", r#"let a = "x"; assert(a + "y" == "xz");"#).1,
         "the assertion is false: assert(a + \"y\" == \"xz\")\n  left:  \"xy\"\n  right: \"xz\""
     );
+    assert_eq!(
+        failing("p7", "print(\"ab\".repeat(2.pow(60)));").1,
+        "there is no memory for a text of 2 bytes 1152921504606846976 times"
+    );
     let deep = "fn down(n: int) -> int { 1 + down(n + 1) } fn main() { print(down(0)); }";
     assert_eq!(panic_message("p4", deep).1, "the stack is full; the recursion is too deep");
     let contract = "pure fn f(n: int) -> int ensures result > n { n } fn main() { print(f(1)); }";

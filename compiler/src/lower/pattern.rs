@@ -2,10 +2,9 @@
 //! `bind` then declares the variables.
 
 use super::{Builder, FALSE, TRUE};
-use crate::ast::{BinaryOp, Literal};
+use crate::ast::BinaryOp;
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::{Constant, Label, Op, Slot};
-use crate::literal;
 use crate::types::Type;
 
 impl<'a> Builder<'_, 'a> {
@@ -13,28 +12,16 @@ impl<'a> Builder<'_, 'a> {
     pub(super) fn test(&mut self, pattern: &'a Pattern, value: Slot, failed: Label) {
         match &pattern.kind {
             PatternKind::Wildcard | PatternKind::Binding(_) => {}
-            PatternKind::Literal(Some(Literal::Bool(wanted))) => {
+            PatternKind::Literal(Constant::Bool(wanted)) => {
                 let variant = u32::from(*wanted);
                 self.op(Op::IsVariant { value, variant, otherwise: failed });
             }
-            PatternKind::Literal(literal) => {
-                let text = pattern.span.text(self.shared.source);
-                let constant = match literal {
-                    Some(literal) => literal::constant(*literal, &text.replace(' ', "")),
-                    None => {
-                        let text = &text[1..text.len() - 1];
-                        let bytes = literal::decode(text, true).expect("the checker checked it");
-                        let text = String::from_utf8(bytes).expect("the checker checked it");
-                        Constant::Str(text.into())
-                    }
-                };
-                self.compare(value, BinaryOp::Eq, constant, failed);
+            PatternKind::Literal(wanted) => {
+                self.compare(value, BinaryOp::Eq, wanted.clone(), failed);
             }
             PatternKind::Range { start, end } => {
                 for (operator, limit) in [(BinaryOp::GreaterEq, start), (BinaryOp::LessEq, end)] {
-                    let text = limit.text(self.shared.source).replace(' ', "");
-                    let constant = literal::constant(Literal::Int, &text);
-                    self.compare(value, operator, constant, failed);
+                    self.compare(value, operator, limit.clone(), failed);
                 }
             }
             PatternKind::Variant { variant, fields } => {

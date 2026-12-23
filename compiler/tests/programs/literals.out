@@ -1,0 +1,6 @@
+[2, 3, 4, 31, 1000]
+(2.5, 1.5, b"a\x00", "a\\nb", "1")
+["minus sixteen", "zero", "digit", "other"]
+["joined", "with a space", "with a backslash", "other"]
+2
+true

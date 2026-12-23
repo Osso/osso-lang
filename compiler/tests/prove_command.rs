@@ -149,6 +149,17 @@ pure fn counted(n: int) -> int
 pure fn all(items: List<int>) -> bool
     ensures result
 { items.all(n => n == n) }
+trait One {
+    pure fn one(self) -> int
+        ensures result == 1
+    { 2 }
+}
+pure fn call(get: fn(int) -> int) -> int
+    ensures result == 1
+{ get(0) }
+fn show(n: int)
+    requires n > 0
+{ print(n); }
 fn main() {}
 ",
         r#"unknown: unknown "never" at unknown.osl:2
@@ -159,9 +170,15 @@ unknown: unknown "counted" at unknown.osl:9
   `count` is recursive; give it an `ensures`
 unknown: unknown "all" at unknown.osl:12
   it uses a function as a value
+unknown: unknown "One::one" at unknown.osl:16
+  it is a method of a trait, for every type that implements it
+unknown: unknown "call" at unknown.osl:20
+  it has a parameter that is not plain data, such as a function or a trait value
+unknown: unknown "show" at unknown.osl:23
+  it is not a `pure fn`
 "#,
     );
     let (message, code) = osso(&["prove", "count", "unknown.osl"]);
-    assert!(message.starts_with("error: there is no function `count` that"), "{message}");
+    assert!(message.starts_with("error: there is no function `count` with"), "{message}");
     assert_eq!(code, 2);
 }

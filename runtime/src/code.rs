@@ -100,6 +100,8 @@ pub struct Panic {
     pub message: String,
     /// The calls that led to the panic, as text.
     pub trace: String,
+    /// The condition after `requires` is false.
+    pub is_requires: bool,
 }
 
 /// A frame on the stack: the address after its running call, and its `rbp`.
@@ -120,8 +122,18 @@ pub fn set_tracer(tracer: Tracer) {
 
 /// Ends the running task.
 pub fn panic(message: impl Into<String>) -> ! {
+    end_task(message.into(), false)
+}
+
+/// Ends the running task because of a contract. `condition` is its text, with the first word.
+pub fn break_contract(condition: &str) -> ! {
+    let message = format!("the contract does not hold: {condition}");
+    end_task(message, condition.starts_with("requires "))
+}
+
+fn end_task(message: String, is_requires: bool) -> ! {
     let trace = TRACER.get().map_or(String::new(), |tracer| tracer(&frames()));
-    std::panic::resume_unwind(Box::new(Panic { message: message.into(), trace }))
+    std::panic::resume_unwind(Box::new(Panic { message, trace, is_requires }))
 }
 
 /// Enough for the runtime's own frames and the newest calls of the program.

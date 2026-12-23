@@ -62,9 +62,13 @@ pub fn string(text: &str) -> Constant {
 /// The value of a literal. `text` is its source.
 pub fn constant(literal: Literal, text: &str) -> Constant {
     match literal {
-        Literal::Int | Literal::Num => Constant::Number(plain_number(text).into()),
+        // A pattern can have a `-`, also with a space after it.
+        Literal::Int | Literal::Num => Constant::Number(match text.strip_prefix('-') {
+            Some(text) => format!("-{}", plain_number(text.trim_start())).into(),
+            None => plain_number(text).into(),
+        }),
         Literal::Float => {
-            let text = text.replace('_', "");
+            let text = text.replace([' ', '_'], "");
             let value: f64 = text.trim_end_matches('f').parse().expect("the lexer checked it");
             Constant::Float(value.to_bits())
         }

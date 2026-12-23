@@ -361,6 +361,9 @@ impl Formatter<'_> {
 
     fn pattern(&mut self, pattern: &Pattern) -> Doc {
         match &pattern.kind {
+            PatternKind::Literal(Literal::Int | Literal::Num | Literal::Float) => {
+                text(pattern.span.text(self.source).replace(' ', ""))
+            }
             PatternKind::Wildcard | PatternKind::Literal(_) | PatternKind::String => {
                 self.source_text(pattern.span)
             }
@@ -442,6 +445,6 @@ fn opens_body(value: &Expr, only: bool) -> bool {
     match &value.kind {
         ExprKind::Closure { body, .. } => body.kind.is_block_like(),
         ExprKind::Record { .. } | ExprKind::List(_) | ExprKind::Map(_) => only,
-        _ => false,
+        kind => only && kind.is_block_like(),
     }
 }

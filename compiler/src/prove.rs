@@ -9,7 +9,7 @@
 mod solver;
 
 use crate::analysis::Analysis;
-use crate::ast::{BinaryOp, Literal};
+use crate::ast::BinaryOp;
 use crate::check::BodyId;
 use crate::foreign::path_in_module;
 use crate::hir::{
@@ -640,8 +640,8 @@ impl<'a> Prover<'a> {
         let ty = self.ty(frame, &expr.ty);
         let one = |state, value| Ok(vec![(state, Exit::Value(value))]);
         match &expr.kind {
-            ExprKind::Literal(literal) => {
-                let value = self.literal(*literal, expr.span.text(frame.source), &ty)?;
+            ExprKind::Literal(value) => {
+                let value = self.constant(value, &ty)?;
                 one(state, value)
             }
             ExprKind::String(parts) => match &parts[..] {
@@ -879,10 +879,6 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn literal(&self, literal: Literal, text: &str, ty: &Type) -> Step<Term> {
-        self.constant(&literal::constant(literal, text), ty)
-    }
-
     fn constant(&self, constant: &Constant, ty: &Type) -> Step<Term> {
         match constant {
             Constant::Bool(value) => Ok(value.to_string()),
@@ -1070,24 +1066,16 @@ impl<'a> Prover<'a> {
     /// Whether a value matches a pattern.
     fn matches(&mut self, frame: Frame<'a>, pattern: &'a Pattern, value: &str) -> Step<Term> {
         let ty = self.ty(frame, &pattern.ty);
-        let text = |span: Span| span.text(frame.source).replace(' ', "");
         let conditions = match &pattern.kind {
             PatternKind::Wildcard | PatternKind::Binding(_) => Vec::new(),
-            PatternKind::Literal(None) => {
-                let text = pattern.span.text(frame.source);
-                let text = literal::decode(&text[1..text.len() - 1], true);
-                let text = String::from_utf8(text.expect("the checker checked it"));
-                let text = text_term(&text.expect("the checker checked it"))?;
-                vec![format!("(= {value} {text})")]
-            }
-            PatternKind::Literal(Some(literal)) => {
-                let wanted = self.literal(*literal, &text(pattern.span), &ty)?;
+            PatternKind::Literal(wanted) => {
+                let wanted = self.constant(wanted, &ty)?;
                 let equal = if let Kind::Float = self.kind(&ty)? { "fp.eq" } else { "=" };
                 vec![format!("({equal} {value} {wanted})")]
             }
             PatternKind::Range { start, end } => {
-                let start = self.literal(Literal::Int, &text(*start), &ty)?;
-                let end = self.literal(Literal::Int, &text(*end), &ty)?;
+                let start = self.constant(start, &ty)?;
+                let end = self.constant(end, &ty)?;
                 vec![format!("(<= {start} {value} {end})")]
             }
             PatternKind::Variant { variant, fields } => {

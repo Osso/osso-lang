@@ -272,6 +272,15 @@ impl Collector<'_> {
         Signature::Impl { implemented, target, methods }
     }
 
+    /// A contract is checked in the body of its function, so without one nothing checks it.
+    fn reject_open_contract(&mut self, function: &ast::Function) {
+        if let (None, Some(contract)) = (&function.body, function.contracts.first()) {
+            let message = "a contract needs a function with a body";
+            let help = "write it on each function that has the body, or give this one a body";
+            self.report(Diagnostic::new("E0312", contract.condition.span, message).help(help));
+        }
+    }
+
     fn require_body(&mut self, function: &ast::Function) {
         let module = &self.program.module(self.module).source.name;
         if function.body.is_none() && !is_standard(module) {
@@ -376,6 +385,7 @@ impl Collector<'_> {
         let mut generics = outer.generics.to_vec();
         generics.extend(&function.generics);
         let context = Context { generics: &generics, ..outer };
+        self.reject_open_contract(function);
         self.unique("parameter", function.params.iter().map(|param| &param.name));
         let mut params = Vec::new();
         for param in &function.params {
@@ -861,6 +871,13 @@ mod tests {
             errors(&source.replace("Iterate<int>", "Iterate<str>")),
             ["E0304 `next` does not match its declaration in `Iterate`: the result type differs"]
         );
+    }
+
+    #[test]
+    fn a_contract_needs_a_body() {
+        let source = "trait T { pure fn f(self, n: int) -> int requires n > 0; }";
+        assert_eq!(errors(source), ["E0312 a contract needs a function with a body"]);
+        assert_eq!(errors(&source.replace(";", " { n }")), [""; 0]);
     }
 
     #[test]

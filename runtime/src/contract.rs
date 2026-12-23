@@ -4,7 +4,6 @@
 //! small: an `int` has no overflow, and a large number would only make loops long.
 
 use crate::code::{self, Panic};
-use crate::native::CONTRACT;
 use crate::number;
 use crate::operations::{show_quoted_value, type_info};
 use crate::reflect::Shape;
@@ -80,10 +79,8 @@ fn call(code: usize, args: &[Value]) -> Call {
         Err(payload) => payload,
     };
     let panic = *payload.downcast::<Panic>().unwrap_or_else(|other| resume_unwind(other));
-    let is_requires =
-        panic.message.strip_prefix(CONTRACT).is_some_and(|text| text.starts_with("requires "));
     let calls = panic.trace.lines().filter(|line| line.starts_with("  at ")).count();
-    if is_requires && calls <= 1 { Call::Rejected } else { Call::Panicked(panic) }
+    if panic.is_requires && calls <= 1 { Call::Rejected } else { Call::Panicked(panic) }
 }
 
 /// Makes the arguments smaller while the call still fails, and describes the failure.

@@ -4,6 +4,7 @@ use super::{Checker, LoopContext};
 use crate::ast::{self, BinaryOp, Literal};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, Conversion, ExprKind, LocalId, Part, Statement};
+use crate::literal;
 use crate::signature::{FieldSignature, TypeBody};
 use crate::span::Span;
 use crate::types::{Named, Type};
@@ -43,7 +44,10 @@ impl<'a> Checker<'a> {
         let span = expr.span;
         let (kind, ty) = match &expr.kind {
             E::Paren(inner) => return hir::Expr { span, ..self.infer(inner, want) },
-            E::Literal(literal) => (ExprKind::Literal(*literal), self.literal_type(*literal)),
+            E::Literal(literal) => {
+                let value = literal::constant(*literal, self.text(span));
+                (ExprKind::Literal(value), self.literal_type(*literal))
+            }
             E::String(parts) => (ExprKind::String(self.string_parts(parts)), self.str()),
             E::Hole => {
                 let Some(&hole) = self.holes.last() else { return self.invalid(span) };
@@ -133,7 +137,7 @@ impl<'a> Checker<'a> {
                 ast::StringPart::Value(value) => {
                     let value = self.infer(value, Want::Any);
                     self.reject_fallible(&value);
-                    Part::Value(value)
+                    Part::Value(Box::new(value))
                 }
             });
         }

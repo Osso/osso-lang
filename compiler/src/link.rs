@@ -4,7 +4,7 @@ use crate::analysis::Analysis;
 use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
 use crate::foreign::path_in_module;
-use crate::hir::LocalId;
+use crate::hir::{Body, LocalId};
 use crate::image::{Header, Image};
 use crate::ir::{Callee, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
@@ -85,6 +85,22 @@ pub struct Test {
     /// Changes with the code that the test can reach. A pass of a test without `uses` stays valid
     /// while this is the same.
     pub key: u64,
+}
+
+/// A function with `requires` or `ensures`.
+pub struct Contract {
+    pub module: String,
+    pub name: String,
+    /// File and line of the first condition.
+    pub place: String,
+    /// The parameters, or why the contract cannot be checked.
+    pub inputs: Result<Vec<Input>, &'static str>,
+    pub body: BodyId,
+}
+
+/// All contracts of the project.
+pub fn contracts(program: &Program, analysis: &Analysis) -> Vec<Contract> {
+    Linker::new(program, analysis).contracts().collect()
 }
 
 /// Compiles all tests of a program.
@@ -226,45 +242,67 @@ impl<'a> Linker<'a> {
         linker
     }
 
-    /// The functions whose contracts can be checked on generated arguments: pure functions of the
-    /// project without type parameters, if there is a way to make all arguments.
+    /// The contracts that can be checked on generated arguments.
     fn find_contracts(&self) -> Vec<Test> {
-        let mut found = Vec::new();
-        for (id, body) in &self.analysis.bodies {
-            let Some(condition) = body.requires.first().or(body.ensures.first()) else { continue };
-            let source = &self.program.module(id.item.module).source;
-            let signature = self.signature(*id);
-            let is_simple = signature.pure
-                && signature.outer_generics + signature.generics.len() == 0
-                && signature.receiver != Some(true)
-                && signature.params.iter().all(|param| !param.mutable);
-            if !is_simple || is_standard(&source.name) {
-                continue;
-            }
-            let input = |local: &LocalId| {
-                let local = &body.locals[local.0 as usize];
-                Input { name: local.name.to_string(), shape: self.shape(&local.ty) }
-            };
-            let inputs: Vec<_> = body.params.iter().map(input).collect();
-            if !inputs.iter().all(|input| can_generate(&input.shape, &|ty| self.shapes_in(ty))) {
-                continue;
-            }
-            let name = function_name(FunctionId::Body(*id), *id, &self.analysis.signatures);
-            let line = line_column(&source.text, condition.span.start).0;
-            let test = Test {
-                module: source.name.clone(),
-                name: format!("contract of {name}"),
-                place: format!("{}:{line}", source.file),
+        let test = |contract: Contract| {
+            Some(Test {
+                module: contract.module,
+                name: format!("contract of {}", contract.name),
+                place: contract.place,
                 uses: Vec::new(),
                 offset: 0,
-                inputs: Some(inputs),
+                inputs: Some(contract.inputs.ok()?),
                 example: None,
-                body: *id,
+                body: contract.body,
                 key: 0,
-            };
-            found.push(test);
+            })
+        };
+        self.contracts().filter_map(test).collect()
+    }
+
+    /// The functions of the project with a contract.
+    fn contracts(&self) -> impl Iterator<Item = Contract> {
+        self.analysis.bodies.iter().filter_map(|(id, body)| {
+            let condition = body.requires.first().or(body.ensures.first())?;
+            let source = &self.program.module(id.item.module).source;
+            let line = line_column(&source.text, condition.span.start).0;
+            (!is_standard(&source.name)).then(|| Contract {
+                module: source.name.clone(),
+                name: function_name(FunctionId::Body(*id), *id, &self.analysis.signatures),
+                place: format!("{}:{line}", source.file),
+                inputs: self.inputs(*id, body),
+                body: *id,
+            })
+        })
+    }
+
+    /// The parameters of a function, or why no input for it can be generated.
+    fn inputs(&self, id: BodyId, body: &Body) -> Result<Vec<Input>, &'static str> {
+        let signature = self.signature(id);
+        if !signature.pure {
+            return Err("it is not a `pure fn`");
         }
-        found
+        // The outer parameter of a trait is the type that implements it.
+        let items = &self.program.module(id.item.module).tree.items;
+        if matches!(items[id.item.index as usize].kind, ItemKind::Trait(_)) {
+            return Err("it is a method of a trait, for every type that implements it");
+        }
+        if signature.outer_generics + signature.generics.len() > 0 {
+            return Err("it has type parameters");
+        }
+        if signature.receiver == Some(true) || signature.params.iter().any(|param| param.mutable) {
+            return Err("it has a `mut` parameter");
+        }
+        let input = |local: &LocalId| {
+            let local = &body.locals[local.0 as usize];
+            Input { name: local.name.to_string(), shape: self.shape(&local.ty) }
+        };
+        let inputs: Vec<_> = body.params.iter().map(input).collect();
+        if inputs.iter().all(|input| can_generate(&input.shape, &|ty| self.shapes_in(ty))) {
+            Ok(inputs)
+        } else {
+            Err("it has a parameter that is not plain data, such as a function or a trait value")
+        }
     }
 
     fn signature(&self, id: BodyId) -> &FunctionSignature {

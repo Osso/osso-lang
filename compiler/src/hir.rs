@@ -1,6 +1,7 @@
 //! The typed tree of a function body. Every name is resolved and every conversion is explicit.
 
-use crate::ast::{BinaryOp, Literal};
+use crate::ast::BinaryOp;
+use crate::ir::Constant;
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::{Named, Type};
@@ -42,7 +43,7 @@ pub struct Expr {
 #[derive(Debug)]
 pub enum Part {
     Text(Span),
-    Value(Expr),
+    Value(Box<Expr>),
 }
 
 /// The function that a call or a function value names.
@@ -80,7 +81,7 @@ pub enum Conversion {
 #[derive(Debug)]
 pub enum ExprKind {
     /// The text is in the span.
-    Literal(Literal),
+    Literal(Constant),
     String(Vec<Part>),
     Local(LocalId),
     Const(ItemId),
@@ -203,11 +204,11 @@ pub struct Pattern {
 #[derive(Debug)]
 pub enum PatternKind {
     Wildcard,
-    /// The text, with an optional `-`, is in the span. `None` is a plain string.
-    Literal(Option<Literal>),
+    Literal(Constant),
+    /// Two ints; both ends belong to it.
     Range {
-        start: Span,
-        end: Span,
+        start: Constant,
+        end: Constant,
     },
     Binding(LocalId),
     Variant {

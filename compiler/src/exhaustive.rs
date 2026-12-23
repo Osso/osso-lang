@@ -3,6 +3,7 @@
 //! The algorithm is the usual one on a matrix of patterns: it takes the first column, tries each
 //! constructor of its type, and continues with the fields of that constructor.
 
+use crate::ir::Constant;
 use std::fmt;
 
 /// A pattern reduced to what decides whether it matches.
@@ -21,9 +22,9 @@ pub enum Constructor {
     /// The only constructor of a tuple or a struct.
     Product,
     /// A literal of a type with too many values to list. The text identifies the value.
-    Literal(String),
+    Literal(Constant),
     /// Inclusive bounds of an int range.
-    Range(String, String),
+    Range(Constant, Constant),
 }
 
 /// The constructors of a type. `T` identifies a type for the caller.
@@ -235,7 +236,7 @@ mod tests {
     }
 
     fn literal(text: &str) -> Shape {
-        Shape::Constructor(Constructor::Literal(text.into()), Vec::new())
+        Shape::Constructor(Constructor::Literal(Constant::Str(text.into())), Vec::new())
     }
 
     fn missing_text(rows: &[Shape], ty: char) -> Option<String> {

@@ -3,7 +3,7 @@
 //! Each one takes its arguments from the caller. An argument that it changes is the address of the
 //! caller's variable.
 
-use crate::code::{call_value, panic};
+use crate::code::{break_contract, call_value, panic};
 use crate::number;
 use crate::operations::{compare, show, show_quoted_value};
 use crate::reflect::Shape;
@@ -380,7 +380,7 @@ fn text(method: &str) -> Option<Native> {
         "replace" => native!(|a| {
             Value::str(a.value(0).as_str().replace(a.value(1).as_str(), a.value(2).as_str()))
         }),
-        "repeat" => native!(|a| Value::str(a.value(0).as_str().repeat(count_of(&a.value(1))))),
+        "repeat" => native!(|a| Value::str(repeat(a.value(0).as_str(), count_of(&a.value(1))))),
         "pad_start" => native!(|a| {
             let (text, width) = (a.value(0), a.value(1));
             Value::str(padding(&text, &width) + text.as_str())
@@ -396,9 +396,22 @@ fn text(method: &str) -> Option<Native> {
     })
 }
 
+fn repeat(text: &str, count: usize) -> String {
+    let mut result = String::new();
+    let size = text.len().checked_mul(count);
+    if size.is_none_or(|size| result.try_reserve_exact(size).is_err()) {
+        panic(format!("there is no memory for a text of {} bytes {count} times", text.len()));
+    }
+    // An empty text can have any count.
+    while result.len() < text.len() * count {
+        result.push_str(text);
+    }
+    result
+}
+
 /// The spaces that a text needs for a width in characters.
 fn padding(text: &Value, width: &Value) -> String {
-    " ".repeat(count_of(width).saturating_sub(text.as_str().chars().count()))
+    repeat(" ", count_of(width).saturating_sub(text.as_str().chars().count()))
 }
 
 fn byte_functions(method: &str) -> Option<Native> {
@@ -584,9 +597,6 @@ fn advance(next: &mut Value, end: &Value) -> Option<Value> {
     Some(std::mem::replace(next, after))
 }
 
-/// Starts the message of a broken contract. The condition follows, as the source writes it.
-pub const CONTRACT: &str = "the contract does not hold: ";
-
 /// Functions that compiled code calls for the language itself.
 pub mod helper {
     use super::*;
@@ -666,7 +676,7 @@ pub mod helper {
     }
 
     pub fn contract_failed() -> Native {
-        native!(|a| panic(format!("{CONTRACT}{}", a.value(0).as_str())))
+        native!(|a| break_contract(a.value(0).as_str()))
     }
 
     pub fn assert_failed() -> Native {

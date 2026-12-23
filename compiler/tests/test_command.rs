@@ -192,6 +192,9 @@ pure fn joined(items: List<str>) -> int
 pure fn rare(n: int) -> int
     requires n == 123456789
 { n }
+pure fn stops(n: int) -> int
+    ensures true
+{ panic(\"the contract does not hold: requires n > 0\"); }
 fn main() {}
 ";
     let project = Project::new("contracts", &[("main.osl", main)]);
@@ -220,7 +223,14 @@ failed: app "contract of joined" at src/main.osl:13
 not checked: app "contract of rare" at src/main.osl:16
   no generated input meets `requires`; write a test that calls the function
 
-1 passed, 3 failed, 0 unchanged since their last pass"#;
+failed: app "contract of stops" at src/main.osl:19
+  the contract does not hold: requires n > 0
+    with the input:
+      n = 0
+    at src/main.osl:20:3 in stops
+         n = 0
+
+1 passed, 4 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.to_string(), 1));
     // A release build has no contracts unless it asks for them.
     let nothing = "0 passed, 0 failed, 0 unchanged since their last pass";

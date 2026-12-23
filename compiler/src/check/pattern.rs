@@ -5,6 +5,8 @@ use crate::ast::{self, Name};
 use crate::diagnostic::Diagnostic;
 use crate::exhaustive::{Case, Constructor, Shape, Space, is_useful, missing};
 use crate::hir::{Pattern, PatternKind};
+use crate::ir::Constant;
+use crate::literal;
 use crate::resolve::{ItemId, closest};
 use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
@@ -36,17 +38,20 @@ impl<'a> Checker<'a> {
             P::Literal(literal) => {
                 let literal_type = self.literal_type(*literal);
                 self.literal_pattern(pattern.span, &literal_type, ty);
-                PatternKind::Literal(Some(*literal))
+                PatternKind::Literal(literal::constant(*literal, self.text(pattern.span)))
             }
             P::String => {
                 let str = self.str();
                 self.literal_pattern(pattern.span, &str, ty);
-                PatternKind::Literal(None)
+                let text = self.text(pattern.span);
+                PatternKind::Literal(literal::string(&text[1..text.len() - 1]))
             }
             P::Range { start, end } => {
                 let int = self.int();
                 self.literal_pattern(pattern.span, &int, ty);
-                PatternKind::Range { start: *start, end: *end }
+                let [start, end] =
+                    [start, end].map(|span| literal::constant(ast::Literal::Int, self.text(*span)));
+                PatternKind::Range { start, end }
             }
             P::Binding { name, ty: written } => {
                 if let Some(written) = written {
@@ -414,16 +419,12 @@ impl<'a> Checker<'a> {
             |index: usize, fields| Shape::Constructor(Constructor::Variant(index), fields);
         match &pattern.kind {
             PatternKind::Wildcard | PatternKind::Binding(_) => Shape::Any,
-            PatternKind::Literal(Some(ast::Literal::Bool(value))) => {
-                variant(usize::from(!value), Vec::new())
-            }
-            PatternKind::Literal(_) => {
-                let text = self.text(pattern.span).replace([' ', '_'], "");
-                Shape::Constructor(Constructor::Literal(text), Vec::new())
+            PatternKind::Literal(Constant::Bool(value)) => variant(usize::from(!value), Vec::new()),
+            PatternKind::Literal(value) => {
+                Shape::Constructor(Constructor::Literal(value.clone()), Vec::new())
             }
             PatternKind::Range { start, end } => {
-                let [start, end] = [start, end].map(|span| self.text(*span).to_string());
-                Shape::Constructor(Constructor::Range(start, end), Vec::new())
+                Shape::Constructor(Constructor::Range(start.clone(), end.clone()), Vec::new())
             }
             PatternKind::Variant { variant: index, fields } => {
                 variant(*index as usize, all(fields))

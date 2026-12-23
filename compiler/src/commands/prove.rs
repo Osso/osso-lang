@@ -1,7 +1,7 @@
 use super::{analyze_project, fail};
 use crate::FAILURE;
 use osso::check::BodyId;
-use osso::link::{Mode, Test, build_tests};
+use osso::link::{Contract, Mode, Test, build_tests, contracts};
 use osso::load;
 use osso::project::load as load_project;
 use osso::prove::{Proof, Verdict, prove};
@@ -33,17 +33,24 @@ fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
     let (program, analysis, bindings) = analyze_project(project)?;
     let (image, mut tests) = build_tests(&program, &analysis, Mode::Dev).map_err(fail)?;
     tests.retain(|test| test.inputs.is_some());
-    let is_wanted = |test: &&Test| {
-        let name = name(test);
-        function == "--all" || name == function || format!("{}::{name}", test.module) == function
+    let is_wanted = |module: &str, name: &str| {
+        function == "--all" || name == function || format!("{module}::{name}") == function
     };
-    let wanted: Vec<BodyId> = tests.iter().filter(is_wanted).map(|test| test.body).collect();
-    if wanted.is_empty() && function != "--all" {
+    let mut all = contracts(&program, &analysis);
+    all.retain(|contract| is_wanted(&contract.module, &contract.name));
+    if all.is_empty() && function != "--all" {
         return Err(fail(format!(
-            "there is no function `{function}` that `prove` can check; it must be `pure`, have \
-             `requires` or `ensures`, and have no type parameters and no `mut` parameters"
+            "there is no function `{function}` with `requires` or `ensures`"
         )));
     }
+    let wanted: Vec<BodyId> = all
+        .iter()
+        .filter(|contract| contract.inputs.is_ok())
+        .map(|contract| contract.body)
+        .collect();
+    let unknown =
+        all.iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
+    let unknown: Vec<(&Contract, &str)> = unknown.collect();
 
     let mut proofs: HashMap<BodyId, Proof> = HashMap::new();
     let mut open = wanted.clone();
@@ -75,7 +82,12 @@ fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
     let report = Report { tests: &tests, proofs: &proofs, disproved: &disproved };
     let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
     // Every function gets its lines, also after one that is not proved.
-    Ok(wanted.map(|test| report.show(test)).filter(|is_proved| !is_proved).count() == 0)
+    let failed = wanted.map(|test| report.show(test)).filter(|is_proved| !is_proved).count();
+    for (contract, reason) in &unknown {
+        println!("unknown: {} \"{}\" at {}", contract.module, contract.name, contract.place);
+        println!("  {reason}");
+    }
+    Ok(failed == 0 && unknown.is_empty())
 }
 
 fn name(test: &Test) -> &str {

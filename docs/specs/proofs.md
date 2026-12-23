@@ -17,6 +17,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] PROPOSED: each result lists the trusted assumptions of the Rust wrappers that it depends on. CHOSEN: a proof lists the runtime functions that it has a model of. A call of a Rust library gives `unknown`.
 - [x] PROPOSED: purity is visible in signatures, and panics and floats have exact definitions. CHOSEN: a proof also shows that the function does not panic when `requires` holds.
 - [x] CHOSEN: a call of a function with a contract uses only its contract, and `prove` proves that contract too. A recursive function needs a contract. The report then says that it assumes that every call ends and that the stack is large enough, because `prove` does not show this.
+- [x] CHOSEN: `prove` names every contract of the project. One that it cannot take, for example of a function that is not `pure`, is `unknown` with the reason.
+- [x] CHOSEN: a contract is checked in the body of its function, so a function without a body cannot have one. An implementation of a trait has its own contract, not that of the default method.
 - [x] CHOSEN: contradictory `requires` give `unknown`, not `proved`.
 
 ### What `prove` knows

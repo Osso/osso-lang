@@ -286,9 +286,8 @@ fn written_attributes(
 
 /// The value of a literal, also with a minus or as a num.
 fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
-    let text = expr.span.text(source);
     match &expr.kind {
-        ExprKind::Literal(literal) => Some(literal::constant(*literal, text)),
+        ExprKind::Literal(value) => Some(value.clone()),
         ExprKind::String(parts) => match &parts[..] {
             [] => Some(literal::string("")),
             [hir::Part::Text(span)] => Some(literal::string(span.text(source))),

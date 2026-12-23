@@ -5,7 +5,7 @@ mod pattern;
 mod tests;
 
 use crate::analysis::Analysis;
-use crate::ast::{self, BinaryOp, Literal};
+use crate::ast::{self, BinaryOp};
 use crate::check::BodyId;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, LocalId, Part, Statement};
@@ -480,10 +480,10 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     fn value_at(&mut self, expr: &'a hir::Expr) -> Slot {
         match &expr.kind {
-            ExprKind::Literal(Literal::Bool(value)) => self.word(if *value { TRUE } else { FALSE }),
-            ExprKind::Literal(literal) => {
-                self.literal(literal::constant(*literal, expr.span.text(self.shared.source)))
+            ExprKind::Literal(Constant::Bool(value)) => {
+                self.word(if *value { TRUE } else { FALSE })
             }
+            ExprKind::Literal(value) => self.literal(value.clone()),
             ExprKind::String(parts) => self.string(parts),
             ExprKind::Local(local) => self.read(*local),
             ExprKind::Const(item) => {
