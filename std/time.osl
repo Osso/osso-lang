@@ -21,12 +21,12 @@ pub struct DateTime {
 
     /// Such as `2026-01-31`.
     pub pure fn date(self) -> str {
-        "{digits(self.year, 4)}-{digits(self.month, 2)}-{digits(self.day, 2)}"
+        "{self.year.show().pad_start(4, "0")}-{two(self.month)}-{two(self.day)}"
     }
 
     /// Such as `09:05:00`.
     pub pure fn clock(self) -> str {
-        "{digits(self.hour, 2)}:{digits(self.minute, 2)}:{digits(self.second, 2)}"
+        "{two(self.hour)}:{two(self.minute)}:{two(self.second)}"
     }
 
     /// The seconds since the start of 1970 in UTC.
@@ -47,7 +47,6 @@ pub fn from_local(year: int, month: int, day: int, hour: int, minute: int, secon
 
 pure fn unix_seconds(time: DateTime) -> int;
 
-pure fn digits(value: int, width: int) -> str {
-    let text = value.show();
-    "0".repeat(width - text.byte_len()) + text
+pure fn two(value: int) -> str {
+    value.show().pad_start(2, "0")
 }

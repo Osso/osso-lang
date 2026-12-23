@@ -52,6 +52,20 @@ pure fn seven_more(x: int) -> int
     total(Place { x })
 }
 
+trait Greeter {
+    fn greet(self, name: str = "you") -> str;
+}
+
+struct Polite: Greeter {
+    fn greet(self, name: str = "all") -> str {
+        "Dear {name}"
+    }
+}
+
+fn greeting(greeter: Greeter) -> str {
+    greeter.greet()
+}
+
 fn main() -> () ! DecodeError {
     let settings = Settings { name: "a" };
     print(settings);
@@ -61,6 +75,7 @@ fn main() -> () ! DecodeError {
     print("{pair} {pair.count()} {Pair { first: Some("x") }}");
     print([Event::Start, Event::Move { y: 2 }, Event::Wait {}]);
     print(seven_more(1));
+    print([greeting(Polite {}), Polite {}.greet()]);
 
     print(json::decode::<Settings>(r#"{"name": "c", "note": null, "place": {"x": 5}}"#)?);
     print(json::decode::<List<Event>>(r#"["Start", {"Move": {"y": 3}}, {"Wait": {}}]"#)?);

@@ -380,7 +380,10 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("num", "fixed") => native!(|a| {
             let (value, digits) = (a.value(0), a.value(1));
             match digits.as_small().and_then(|digits| u32::try_from(digits).ok()) {
-                Some(places) => Value::str(number::fixed(&value, places)),
+                Some(places) => {
+                    let text = number::fixed(&value, places);
+                    Value::str(number::with_thousands(&text, a.value(2).as_str()))
+                }
                 None => panic(format!("{} is not a valid number of digits", show(&digits))),
             }
         }),
@@ -447,12 +450,12 @@ fn text(method: &str) -> Option<Native> {
         }),
         "repeat" => native!(|a| Value::str(repeat(a.value(0).as_str(), count_of(&a.value(1))))),
         "pad_start" => native!(|a| {
-            let (text, width) = (a.value(0), a.value(1));
-            Value::str(padding(&text, &width) + text.as_str())
+            let text = a.value(0);
+            Value::str(padding(&text, &a.value(1), &a.value(2)) + text.as_str())
         }),
         "pad_end" => native!(|a| {
-            let (text, width) = (a.value(0), a.value(1));
-            Value::str(text.as_str().to_string() + &padding(&text, &width))
+            let text = a.value(0);
+            Value::str(text.as_str().to_string() + &padding(&text, &a.value(1), &a.value(2)))
         }),
         "to_bytes" => {
             native!(|a| Value::object(Data::Bytes(a.value(0).as_str().as_bytes().into())))
@@ -475,8 +478,12 @@ fn repeat(text: &str, count: usize) -> String {
 }
 
 /// The spaces that a text needs for a width in characters.
-fn padding(text: &Value, width: &Value) -> String {
-    repeat(" ", count_of(width).saturating_sub(text.as_str().chars().count()))
+fn padding(text: &Value, width: &Value, fill: &Value) -> String {
+    let fill = fill.as_str();
+    if fill.chars().count() != 1 {
+        panic(format!("the text that fills must be one character, not {fill:?}"));
+    }
+    repeat(fill, count_of(width).saturating_sub(text.as_str().chars().count()))
 }
 
 fn byte_functions(method: &str) -> Option<Native> {

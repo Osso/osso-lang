@@ -121,13 +121,18 @@ impl<'a> Context<'a> {
         all
     }
 
+    /// Whether the body belongs to fields, or to a function that is declared without a body.
+    fn has_only_defaults(&self, id: BodyId) -> bool {
+        match (self.signatures.get(id.item), id.method) {
+            (Signature::Function(signature), _) => !signature.has_body,
+            (_, Some(method)) => !self.methods(id.item)[method as usize].has_body,
+            (Signature::Type(_), None) => true,
+            _ => false,
+        }
+    }
+
     fn code(&self, item: ItemId, method: Option<u32>) -> Callee {
-        let has_body = match (self.signatures.get(item), method) {
-            (Signature::Function(signature), _) => signature.has_body,
-            (_, Some(method)) => self.methods(item)[method as usize].has_body,
-            _ => true,
-        };
-        if has_body {
+        if !self.has_only_defaults(BodyId { item, method }) {
             Callee::Function(FunctionId::Body(BodyId { item, method }))
         } else {
             let native = Native { item, method };
@@ -212,7 +217,7 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
             builder.finish(function, body.shapes.len() as u32, Vec::new(), default, false);
         }
     }
-    if matches!((context.signatures.get(id.item), id.method), (Signature::Type(_), None)) {
+    if context.has_only_defaults(id) {
         return shared.done;
     }
     let mut builder = Builder::new(&mut shared, None);

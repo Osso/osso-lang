@@ -3,6 +3,7 @@ Settings { name: "b", retries: 0, level: Level::High, tags: ["3"], note: Some("n
 Pair { first: None, others: [] } 0 Pair { first: Some("x"), others: [] }
 [Event::Start, Event::Move { x: 1, y: 2 }, Event::Wait { seconds: 0.5 }]
 8
+["Dear you", "Dear all"]
 Settings { name: "c", retries: 6, level: Level::High, tags: ["3"], note: None, place: Place { x: 5, y: 7 } }
 [Event::Start, Event::Move { x: 1, y: 3 }, Event::Wait { seconds: 0.5 }]
 Pair { first: None, others: [] }

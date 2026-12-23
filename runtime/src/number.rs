@@ -279,6 +279,20 @@ pub fn fixed(value: &Value, places: u32) -> String {
     decimal_text(&digits, places as usize)
 }
 
+/// Puts the separator between groups of three digits before the point.
+pub fn with_thousands(text: &str, separator: &str) -> String {
+    let end = text.find('.').unwrap_or(text.len());
+    let start = usize::from(text.starts_with('-'));
+    let mut result = text[..start].to_string();
+    for (index, digit) in text[start..end].char_indices() {
+        if index > 0 && (end - start - index).is_multiple_of(3) {
+            result.push_str(separator);
+        }
+        result.push(digit);
+    }
+    result + &text[end..]
+}
+
 pub fn parse_int(text: &str) -> Option<Value> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     let valid = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());

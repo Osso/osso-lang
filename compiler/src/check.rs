@@ -16,8 +16,7 @@ use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
-    FieldSignature, FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature,
-    written_type,
+    FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature, written_type,
 };
 use crate::span::Span;
 use crate::standard::PRELUDE;
@@ -218,9 +217,9 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
         let (generics, methods) = match &item.kind {
             ItemKind::Function(function) => {
                 let Signature::Function(signature) = signature else { continue };
-                if function.body.is_some() {
-                    let checker = Checker::new(shared, module, &[], None);
-                    add(whole, checker.function(function, signature));
+                let checker = Checker::new(shared, module, &[], None);
+                if let Some(checked) = checker.function_or_defaults(function, signature) {
+                    add(whole, checked);
                 }
                 continue;
             }
@@ -255,25 +254,34 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
             _ => continue,
         };
         if let Signature::Type(ty) = signature {
-            let records = ty.body.records().concat();
-            if records.iter().any(|field| field.has_default) {
+            let types = ty.body.records().into_iter().flatten();
+            if types.clone().any(|field| field.has_default) {
                 let outer = Outer { generics, bounds, item: id, self_type: &self_type };
                 let checker = Checker::new(shared, module, &[], Some(&outer));
-                add(whole, checker.field_defaults(&item.kind, &records));
+                let fields = declared_fields(&item.kind);
+                let defaults = fields.into_iter().map(|field| field.default.as_ref());
+                add(whole, checker.only_defaults(defaults.zip(types.map(|field| &field.ty))));
             }
         }
         for (index, (method, signature)) in methods.iter().zip(signatures).enumerate() {
-            if method.function.body.is_some() {
-                let outer = Outer { generics, bounds, item: id, self_type: &self_type };
-                let checker = Checker::new(shared, module, &[], Some(&outer));
-                let id = BodyId { item: id, method: Some(index as u32) };
-                add(id, checker.function(&method.function, signature));
+            let outer = Outer { generics, bounds, item: id, self_type: &self_type };
+            let checker = Checker::new(shared, module, &[], Some(&outer));
+            if let Some(checked) = checker.function_or_defaults(&method.function, signature) {
+                add(BodyId { item: id, method: Some(index as u32) }, checked);
             }
         }
     }
     errors.extend(errors_of_uses);
     errors.extend(cycles(shared.program, &constants));
     (bodies, errors)
+}
+
+fn declared_fields(item: &ItemKind) -> Vec<&ast::Field> {
+    match item {
+        ItemKind::Struct(item) => item.fields.iter().collect(),
+        ItemKind::Enum(item) => item.variants.iter().flat_map(ast::Variant::fields).collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn unknown_effect(name: &Name) -> Option<Diagnostic> {
@@ -592,26 +600,32 @@ impl<'a> Checker<'a> {
         self.finish(Body::plain(value))
     }
 
-    /// A body with only the default values of the fields.
-    fn field_defaults(
+    /// A body with only the default values of fields or parameters.
+    fn only_defaults(
         mut self,
-        item: &'a ItemKind,
-        signatures: &[FieldSignature],
+        values: impl Iterator<Item = (Option<&'a ast::Expr>, &'a Type)>,
     ) -> (Body, Vec<Diagnostic>) {
         self.pure = true;
-        let fields: Vec<_> = match item {
-            ItemKind::Struct(item) => item.fields.iter().collect(),
-            ItemKind::Enum(item) => item.variants.iter().flat_map(ast::Variant::fields).collect(),
-            _ => unreachable!("only a struct or an enum has fields"),
-        };
-        let defaults = fields.iter().zip(signatures).map(|(field, signature)| {
-            field.default.as_ref().map(|value| self.expect(value, &signature.ty))
-        });
+        let defaults = values.map(|(value, ty)| value.map(|value| self.expect(value, ty)));
         let defaults = defaults.collect();
-        let span = Span::new(0, 0);
-        let unit =
-            hir::Expr { kind: ExprKind::Tuple(Vec::new()), ty: Type::Tuple([].into()), span };
+        let kind = ExprKind::Tuple(Vec::new());
+        let unit = hir::Expr { kind, ty: Type::unit(), span: Span::new(0, 0) };
         self.finish(Body { defaults, ..Body::plain(unit) })
+    }
+
+    /// A function without a body gives only its defaults.
+    fn function_or_defaults(
+        self,
+        function: &'a ast::Function,
+        signature: &'a FunctionSignature,
+    ) -> Option<(Body, Vec<Diagnostic>)> {
+        if function.body.is_some() {
+            return Some(self.function(function, signature));
+        }
+        let params = function.params.iter().zip(&signature.params);
+        let mut values = params.map(|(param, known)| (param.default.as_ref(), &known.ty));
+        let has_default = signature.params.iter().any(|param| param.has_default);
+        has_default.then(|| self.only_defaults(&mut values))
     }
 
     fn test(mut self, body: &'a ast::Block) -> (Body, Vec<Diagnostic>) {

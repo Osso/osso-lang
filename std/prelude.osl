@@ -56,7 +56,8 @@ pub struct num: Show & Ord & Hash {
     /// The nearest integer; a half rounds away from zero.
     pub pure fn round(self) -> int;
     /// Rounded decimal text with exactly `digits` digits after the point.
-    pub pure fn fixed(self, digits: int) -> str;
+    /// `1234.5.fixed(2, thousands: ",")` is `1,234.50`.
+    pub pure fn fixed(self, digits: int, thousands: str = "") -> str;
     pub pure fn numerator(self) -> int;
     pub pure fn denominator(self) -> int;
     pub pure fn to_float(self) -> float;
@@ -105,10 +106,10 @@ pub struct str: Show & Ord & Hash {
     pub pure fn strip_suffix(self, part: str) -> Option<str>;
     pub pure fn replace(self, old: str, new: str) -> str;
     pub pure fn repeat(self, count: int) -> str;
-    /// Spaces before the text, up to `width` characters.
-    pub pure fn pad_start(self, width: int) -> str;
-    /// Spaces after the text, up to `width` characters.
-    pub pure fn pad_end(self, width: int) -> str;
+    /// `fill`, which is one character, before the text, up to `width` characters.
+    pub pure fn pad_start(self, width: int, fill: str = " ") -> str;
+    /// `fill`, which is one character, after the text, up to `width` characters.
+    pub pure fn pad_end(self, width: int, fill: str = " ") -> str;
     pub pure fn to_bytes(self) -> bytes;
 }
 
