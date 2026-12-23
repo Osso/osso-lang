@@ -87,6 +87,11 @@ pub enum ExprKind {
     String(Vec<Part>),
     Local(LocalId),
     Const(ItemId),
+    /// The default value of a field, by its position among the fields of all variants.
+    Default {
+        item: ItemId,
+        index: u32,
+    },
     Function(Callee),
     Struct {
         item: ItemId,
@@ -291,6 +296,7 @@ impl Expr {
             ExprKind::Literal(_)
             | ExprKind::Local(_)
             | ExprKind::Const(_)
+            | ExprKind::Default { .. }
             | ExprKind::Continue
             | ExprKind::Invalid => {}
             ExprKind::Function(function) => callee(function, change),

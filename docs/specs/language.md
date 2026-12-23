@@ -46,6 +46,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] PROPOSED: `impl Trait for Type` only in the trait's module, for types you do not own. CHOSEN: these are the types of `std`; a type of the project names its traits in its header.
 - [x] PROPOSED: generics only when types in a signature must match: `fn max<T: Ord>(a: T, b: T) -> T`.
 - [x] PROPOSED: no class inheritance, blanket impls, specialization or type-level computation. Explicit delegation is an option and is not in the first version.
+- [x] CHOSEN: a field can have a default value: `retries: int = 3`. A literal can leave it out, and JSON, TOML and `std::cli` use it when the input has no value. It is a pure expression that is evaluated for each new value, and it cannot use other fields. A field without a default stays mandatory, so a new field is an error in each literal that needs a decision.
 - [x] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. There is no `derive`. A type can implement `Show` or `Ord` itself in its header.
 - [x] CHOSEN: a trait cannot have implementations for both `int` and `num`, because an integral `num` is the same value as an `int`.
 - [x] CHOSEN: `float` is not `Hash` and cannot be a map key.
@@ -132,6 +133,7 @@ None known.
 | 2026-12-23 | Copy messages between tasks | Non-atomic counts keep single-task code fast |
 | 2026-12-23 | `pure fn` can have `mut` parameters | The first rule forbade it, so pure code could not build a list with `push`. Value semantics makes such a parameter an extra result |
 | 2026-12-23 | Automatic structural equality and display | Removes `derive`, the most common macro in Rust programs |
+| 2026-12-23 | Fields can have default values | Real programs had two structs for one configuration file, and `std::cli` had defaults as unchecked text. Parameters already had defaults |
 
 ## Out of scope
 

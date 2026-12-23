@@ -212,6 +212,9 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
             builder.finish(function, body.shapes.len() as u32, Vec::new(), default, false);
         }
     }
+    if matches!((context.signatures.get(id.item), id.method), (Signature::Type(_), None)) {
+        return shared.done;
+    }
     let mut builder = Builder::new(&mut shared, None);
     let mut address_params = Vec::new();
     // Tests, constants and defaults have no parameters.
@@ -524,6 +527,10 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.call(Callee::Helper(Helper::Computed), vec![function])
             }
             ExprKind::Function(callee) => self.function_value(callee, &expr.ty),
+            ExprKind::Default { item, index } => {
+                let id = FunctionId::Default(BodyId { item: *item, method: None }, *index);
+                self.call(Callee::Function(id), Vec::new())
+            }
             ExprKind::Struct { item, spread, fields } => {
                 self.structure(*item, spread.as_deref(), fields)
             }

@@ -8,7 +8,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: `decode::<T>` reads directly into a type. Its error has the path of the wrong value, such as `items[2].name`, and the problem.
 - [x] CHOSEN: numbers are exact. An `int` accepts only an integer, but `2.0` is one. An exponent over 10,000 is an error, and a number that is too large for a `float` too.
-- [x] CHOSEN: a struct is an object. Unknown keys are skipped. A missing `Option` is `None`; another missing field is an error. `None` is written as `null`.
+- [x] CHOSEN: a struct is an object. Unknown keys are skipped. A missing field gets its default value, and without one a missing `Option` is `None`; another missing field is an error. `None` is written as `null`.
 - [x] CHOSEN: a variant without data is its name; a variant with data is `{"Name": data}`.
 - [x] CHOSEN: `#[Json { name: "..." }]` changes the key of a field or variant.
 - [x] CHOSEN: `1/3` has no exact JSON form and is written as the nearest float. A `float` that is infinite or NaN is a panic.
@@ -69,10 +69,10 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 ### Arguments (`std::cli`)
 
-- [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro. An option of the outer struct comes before the command, as the usage line shows: `tool [options] <command>`.
+- [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help` and `Short` are attributes, and a field with a default value is an option. The default of a `bool` can only be `false`. This needs no macro. An option of the outer struct comes before the command, as the usage line shows: `tool [options] <command>`.
 - [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
 - [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`. `AtMost` is the largest.
-- [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there. `#[Positional {}]` makes an `Option`, or a field with `Default`, a value in order that can be missing: `[url]`.
+- [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there. `#[Positional {}]` makes an `Option`, or a field with a default value, a value in order that can be missing: `[url]`.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
 
 ## Sources

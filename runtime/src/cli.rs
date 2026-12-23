@@ -3,7 +3,7 @@
 use crate::code::{Constant, panic};
 use crate::native::{Native, native};
 use crate::number;
-use crate::operations::{VariantInfo, compare, show, type_info, type_named};
+use crate::operations::{VariantInfo, compare, field_default, show, type_info, type_named};
 use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::value::{Data, TypeId, Value};
 use std::cmp::Ordering;
@@ -14,7 +14,6 @@ use std::fmt::Write;
 #[derive(Clone, Copy)]
 struct Types {
     help: TypeId,
-    default: TypeId,
     short: TypeId,
     required: TypeId,
     at_least: TypeId,
@@ -65,7 +64,7 @@ struct Field {
     shape: Shape,
     form: Form,
     help: &'static str,
-    default: Option<&'static str>,
+    default: Option<Value>,
     short: Option<&'static str>,
     /// The smallest number.
     least: Option<Value>,
@@ -108,7 +107,6 @@ impl Types {
         let find = |name| type_named("std::cli", name);
         Self {
             help: find("Help"),
-            default: find("Default"),
             short: find("Short"),
             required: find("Required"),
             at_least: find("AtLeast"),
@@ -118,12 +116,22 @@ impl Types {
         }
     }
 
-    fn fields(self, variant: &'static VariantInfo, args: &[Shape]) -> Vec<Field> {
-        let names = variant.fields.iter().flatten();
+    fn fields(self, ty: TypeId, index: u32, args: &[Shape]) -> Vec<Field> {
+        let variant = &type_info(ty).variants[index as usize];
+        let names = variant.fields.iter().flatten().enumerate();
         let parts = names.zip(&variant.shapes).zip(&variant.field_attributes);
-        let field = |((name, shape), attributes): ((&String, &Shape), &'static Vec<Attribute>)| {
+        let field = |(((position, name), shape), attributes): (
+            ((usize, &String), &Shape),
+            &'static Vec<Attribute>,
+        )| {
             let shape = shape.substitute(args);
-            let default = attribute(attributes, self.default);
+            let default = field_default(ty, index, position);
+            if shape == Shape::Bool && default == Some(Value::TRUE) {
+                panic(format!(
+                    "the option `--{}` makes the field true, so its default must be false",
+                    kebab(name)
+                ));
+            }
             let has = |ty| find_attribute(attributes, ty).is_some();
             let number = |ty| {
                 let attribute = find_attribute(attributes, ty)?;
@@ -132,10 +140,10 @@ impl Types {
             let form = match &shape {
                 Shape::Bool => Form::Flag,
                 _ if has(self.positional) => Form::Value,
-                _ if default.is_some() || has(self.named) => Form::Option,
-                Shape::Option(_) => Form::Option,
                 Shape::List(_) => Form::Rest { required: has(self.required) },
                 shape if is_command(shape) => Form::Command,
+                Shape::Option(_) => Form::Option,
+                _ if default.is_some() || has(self.named) => Form::Option,
                 _ => Form::Value,
             };
             let help = attribute(attributes, self.help).unwrap_or_default();
@@ -156,7 +164,7 @@ impl Types {
         };
         let info = type_info(*ty);
         if !info.is_enum {
-            let fields = self.fields(&info.variants[0], type_args);
+            let fields = self.fields(*ty, 0, type_args);
             let command = Command { path: path.into(), about: about.into(), fields };
             return Ok(Value::record(*ty, 0, self.read_fields(&command, args)?));
         }
@@ -181,7 +189,7 @@ impl Types {
                 panic(format!("the command `{word}` must have named fields or one type"))
             }
             _ => {
-                let fields = self.fields(variant, type_args);
+                let fields = self.fields(*ty, position as u32, type_args);
                 self.read_fields(&Command { path, about: about.into(), fields }, args)?
             }
         };
@@ -249,11 +257,12 @@ impl Types {
             (None, Form::Rest { required: true }) if rest.is_empty() => {
                 Err(wrong(format!("the argument `<{}...>` is missing", field.name)))
             }
+            (None, Form::Rest { .. }) if rest.is_empty() && field.default.is_some() => {
+                Ok(field.default.clone().unwrap())
+            }
             (None, Form::Rest { .. }) => Ok(Value::list(std::mem::take(&mut rest))),
-            (None, form @ (Form::Option | Form::Value)) => match field.default {
-                Some(text) => read_value(field, text).map_err(|message| {
-                    Problem::Wrong(format!("the `Default` in the program is wrong: {message}"))
-                }),
+            (None, form @ (Form::Option | Form::Value)) => match &field.default {
+                Some(value) => Ok(value.clone()),
                 None if matches!(field.shape, Shape::Option(_)) => Ok(Value::option(None)),
                 None if *form == Form::Value => {
                     Err(wrong(format!("the argument `<{}>` is missing", field.name)))
@@ -439,10 +448,23 @@ fn help_text(field: &Field) -> String {
             write!(text, " ({words} {})", show(limit)).unwrap();
         }
     }
-    if let Some(default) = field.default {
+    if let Some(default) = field.default.as_ref().and_then(default_text) {
         write!(text, " (default: {default})").unwrap();
     }
     text.trim_start().to_string()
+}
+
+/// The default as the user would write it. The text of `None`, a flag or a list would not help.
+fn default_text(value: &Value) -> Option<String> {
+    let value = match value.type_id() {
+        TypeId::OPTION => value.fields().first()?,
+        TypeId::BOOL | TypeId::LIST => return None,
+        _ => value,
+    };
+    Some(match value.as_tag() {
+        Some((ty, variant)) => kebab(&type_info(ty).variants[variant as usize].name),
+        None => show(value),
+    })
 }
 
 fn page(about: &str, usage: &str, sections: &[(&str, Vec<(String, String)>)]) -> String {

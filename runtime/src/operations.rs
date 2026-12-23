@@ -36,18 +36,30 @@ pub struct VariantInfo {
 pub enum Hook {
     Show,
     Compare,
+    /// The default value of a field.
+    Default {
+        variant: u32,
+        field: u32,
+    },
 }
 
 static TYPES: OnceLock<Vec<TypeInfo>> = OnceLock::new();
 static HOOKS: OnceLock<HashMap<(TypeId, Hook), usize>> = OnceLock::new();
 
-/// Sets the addresses of the types' own `show` and `compare` methods.
+/// Sets the addresses of the types' own `show` and `compare` methods, and of their defaults.
 pub fn set_hooks(hooks: HashMap<(TypeId, Hook), usize>) {
     assert!(HOOKS.set(hooks).is_ok(), "the hooks of the program are already set");
 }
 
 fn hook(value: &Value, hook: Hook) -> Option<usize> {
     HOOKS.get()?.get(&(value.record_type()?, hook)).copied()
+}
+
+/// The value of a field that has no other, or `None` when its declaration has no default.
+pub fn field_default(ty: TypeId, variant: u32, field: usize) -> Option<Value> {
+    let hook = Hook::Default { variant, field: field as u32 };
+    let code = HOOKS.get()?.get(&(ty, hook))?;
+    Some(call(*code, Vec::new()))
 }
 
 /// Sets the declared types of the program, from `TypeId::FIRST_DECLARED` on. Call it once, before

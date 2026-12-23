@@ -413,7 +413,10 @@ impl<'a> Checker<'a> {
         if self.pure && !signature.pure {
             let message =
                 format!("a pure function cannot use `{}`, which is not pure", signature.name);
-            let help = "remove `pure` here, or declare the other function as `pure fn`";
+            let help = format!(
+                "declare `{}` as `pure fn`, or call it in a function that is not `pure`",
+                signature.name
+            );
             self.report(Diagnostic::new("E0430", span, message).help(help));
         }
     }

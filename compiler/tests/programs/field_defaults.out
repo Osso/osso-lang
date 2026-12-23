@@ -1,0 +1,10 @@
+Settings { name: "a", retries: 6, level: Level::High, tags: ["3"], note: Some("none"), place: Place { x: 1, y: 7 } }
+Settings { name: "b", retries: 0, level: Level::High, tags: ["3"], note: Some("none"), place: Place { x: 2, y: 2 } }
+Pair { first: None, others: [] } 0 Pair { first: Some("x"), others: [] }
+[Event::Start, Event::Move { x: 1, y: 2 }, Event::Wait { seconds: 0.5 }]
+8
+Settings { name: "c", retries: 6, level: Level::High, tags: ["3"], note: None, place: Place { x: 5, y: 7 } }
+[Event::Start, Event::Move { x: 1, y: 3 }, Event::Wait { seconds: 0.5 }]
+Pair { first: None, others: [] }
+x: expected int, found nothing
+Settings { name: "d", retries: 6, level: Level::High, tags: [], note: Some("none"), place: Place { x: 1, y: 7 } }

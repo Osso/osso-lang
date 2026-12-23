@@ -6,11 +6,6 @@ pub struct Help {
     pub text: str,
 }
 
-/// Makes a field an option with this value when the option is missing.
-pub struct Default {
-    pub value: str,
-}
-
 /// One letter for an option: `-l` besides `--limit`.
 pub struct Short {
     pub letter: str,
@@ -29,7 +24,7 @@ pub struct AtMost {
 /// Makes a field an option that must be there: `--keep newest` instead of `newest`.
 pub struct Named {}
 
-/// Makes an `Option`, or a field with `Default`, a value in order: `[url]` instead of `--url <value>`.
+/// Makes an `Option`, or a field with a default, a value in order: `[url]` instead of `--url <value>`.
 pub struct Positional {}
 
 /// A `List` with this attribute needs at least one value.
@@ -44,7 +39,7 @@ pub enum CliError {
 
 /// Reads the arguments of the program. It ends the program after `--help` or wrong arguments.
 ///
-/// A field of the struct `T` is a value in order. A `bool`, an `Option` and a field with `Default`
+/// A field of the struct `T` is a value in order. A `bool`, an `Option` and a field with a default
 /// are options with the name of the field: `--max-depth 3`. A `List` takes all other values. An enum
 /// whose variants are only names is a value such as `most-voted`, also in an `Option`. An enum
 /// whose variants have data gives the commands: the variant `Sms(Sms)` is `sms`, with its own

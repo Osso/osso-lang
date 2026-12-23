@@ -485,6 +485,15 @@ impl Parser<'_> {
                 b'{' => {
                     parts.push(StringPart::Text(Span::new(text_start, at)));
                     let close = self.interpolation_end(at, end);
+                    if self.source[at + 1..close].trim().is_empty() {
+                        let span = Span::new(at, close + 1);
+                        let error =
+                            Diagnostic::new("E0159", span, "there is no value between the braces");
+                        self.report(error.help("write `{value}`, or `{{}}` for the text `{}`"));
+                        at = close + 1;
+                        text_start = at;
+                        continue;
+                    }
                     let value = self.embedded(Span::new(at + 1, close), Self::expr)?;
                     parts.push(StringPart::Value(value));
                     at = close + 1;

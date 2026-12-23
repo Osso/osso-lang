@@ -278,6 +278,9 @@ impl Formatter<'_> {
             }
         }
         docs.extend([self.name(&field.name), text(": "), self.ty(&field.ty)]);
+        if let Some(default) = &field.default {
+            docs.extend([text(" = "), self.expr(default)]);
+        }
         group(concat(docs))
     }
 

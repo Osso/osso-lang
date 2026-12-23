@@ -284,7 +284,18 @@ impl<'a> Checker<'a> {
             }
             Box::new(self.expect(value, &ty))
         });
-        let fields = self.record_values(name, declared, &args, fields, spread.is_some(), span);
+        let mut fields = self.record_values(name, declared, &args, fields, spread.is_some(), span);
+        if spread.is_none() {
+            let before = signature.body.records().into_iter().take(variant.unwrap_or(0));
+            let first = before.map(<[_]>::len).sum::<usize>();
+            for (index, field) in declared.iter().enumerate().filter(|(_, f)| f.has_default) {
+                if fields.iter().all(|(set, _)| *set != index as u32) {
+                    let kind = ExprKind::Default { item, index: (first + index) as u32 };
+                    let ty = field.ty.substitute(&args, None);
+                    fields.push((index as u32, hir::Expr { kind, ty, span }));
+                }
+            }
+        }
         let kind = match variant {
             None => ExprKind::Struct { item, spread, fields },
             Some(index) => ExprKind::Variant { item, variant: index as u32, fields },
@@ -322,7 +333,8 @@ impl<'a> Checker<'a> {
             values.push((index as u32, value));
         }
         let is_set = |field: &&FieldSignature| fields.iter().any(|set| set.name.text == field.name);
-        let missing: Vec<_> = declared.iter().filter(|field| !is_set(field)).collect();
+        let missing: Vec<_> =
+            declared.iter().filter(|field| !field.has_default && !is_set(field)).collect();
         if !has_spread && !missing.is_empty() {
             let names: Vec<_> = missing.iter().map(|field| format!("`{}`", field.name)).collect();
             let message = format!("`{name}` needs a value for {}", names.join(", "));

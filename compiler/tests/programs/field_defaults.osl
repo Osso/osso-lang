@@ -1,0 +1,76 @@
+// A field with a default value can be missing in a literal, in JSON and in TOML.
+
+use std::json;
+use std::json::DecodeError;
+use std::toml;
+
+const LIMIT: int = 3;
+
+enum Level {
+    Low,
+    High,
+}
+
+struct Settings {
+    name: str,
+    retries: int = LIMIT * 2,
+    level: Level = Level::High,
+    tags: List<str> = ["{LIMIT}"],
+    note: Option<str> = Some("none"),
+    place: Place = Place { x: 1 },
+}
+
+struct Place {
+    x: int,
+    y: int = 7,
+}
+
+struct Pair<T> {
+    first: Option<T> = None,
+    others: List<T> = [],
+
+    pure fn count(self) -> int {
+        self.others.len()
+    }
+}
+
+enum Event {
+    Start,
+    Move { x: int = 1, y: int },
+    Wait { seconds: num = 0.5 },
+}
+
+pure fn total(place: Place) -> int
+    ensures result == place.x + place.y
+{
+    place.x + place.y
+}
+
+pure fn seven_more(x: int) -> int
+    ensures result == x + 7
+{
+    total(Place { x })
+}
+
+fn main() -> () ! DecodeError {
+    let settings = Settings { name: "a" };
+    print(settings);
+    let changed = Settings { ...settings, retries: 0, place: Place { x: 2, y: 2 } };
+    print(Settings { ...changed, name: "b" });
+    let pair: Pair<int> = Pair {};
+    print("{pair} {pair.count()} {Pair { first: Some("x") }}");
+    print([Event::Start, Event::Move { y: 2 }, Event::Wait {}]);
+    print(seven_more(1));
+
+    print(json::decode::<Settings>(r#"{"name": "c", "note": null, "place": {"x": 5}}"#)?);
+    print(json::decode::<List<Event>>(r#"["Start", {"Move": {"y": 3}}, {"Wait": {}}]"#)?);
+    print(json::decode::<Pair<str>>(r"{}")?);
+    match json::decode::<Place>(r#"{"y": 1}"#) {
+        Ok(place) => print(place),
+        Err(e: DecodeError) => print(e),
+    }
+    match toml::decode::<Settings>("name = \"d\"\ntags = []\n[place]\nx = 1") {
+        Ok(settings) => print(settings),
+        Err(_) => print("wrong"),
+    }
+}

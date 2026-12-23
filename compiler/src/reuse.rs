@@ -239,6 +239,15 @@ impl Names<'_> {
             }
             Some(TypeBody::Trait) | None => {}
         }
+        // A decoder of the runtime can use the defaults.
+        if let Some(signature) = self.analysis.signatures.of_type(item) {
+            let body = BodyId { item, method: None };
+            let fields = signature.body.records().concat().into_iter().enumerate();
+            let defaults = fields.filter(|(_, field)| field.has_default);
+            uses.extend(
+                defaults.map(|(index, _)| Part::Function(FunctionId::Default(body, index as u32))),
+            );
+        }
         for (place, attribute) in &self.analysis.attributes {
             if place.item == item {
                 let name = self.item(attribute.item);

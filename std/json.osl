@@ -42,5 +42,6 @@ pub pure fn encode<T: Reflect>(value: T) -> str;
 /// The value with one field or item on each line.
 pub pure fn encode_pretty<T: Reflect>(value: T) -> str;
 
-/// Reads a value of type `T`. Unknown keys are skipped, except with `NoUnknownKeys`, and a missing `Option` is `None`.
+/// Reads a value of type `T`. Unknown keys are skipped, except with `NoUnknownKeys`, a missing field gets
+/// its default value, and a missing `Option` without one is `None`.
 pub pure fn decode<T: Reflect>(text: str) -> T ! DecodeError;

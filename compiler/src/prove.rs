@@ -705,6 +705,18 @@ impl<'a> Prover<'a> {
                 let inner = self.frame(id, &[])?;
                 self.inline(inner, HashMap::new(), state, &ty)
             }
+            ExprKind::Default { item, index } => {
+                let signature = self.analysis.signatures.of_type(*item).expect("it is a type");
+                if !signature.generics.is_empty() {
+                    return unknown("a default value of a generic type has no proof");
+                }
+                let owner = self.frame(BodyId { item: *item, method: None }, &[])?;
+                let value = owner.body.defaults[*index as usize].as_ref();
+                let start = State { path: state.path.clone(), locals: HashMap::new() };
+                let (next, value) =
+                    self.condition(owner, value.expect("it has a default"), start)?;
+                one(State { path: next.path, ..state }, value)
+            }
             ExprKind::Struct { spread, fields, .. } => {
                 let Kind::Data(variants) = self.kind(&ty)? else { unreachable!("it is a struct") };
                 let count = variants[0].len();

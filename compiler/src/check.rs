@@ -16,7 +16,8 @@ use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
-    FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature, written_type,
+    FieldSignature, FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature,
+    written_type,
 };
 use crate::span::Span;
 use crate::standard::PRELUDE;
@@ -253,6 +254,14 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
             Signature::Impl { target, methods, .. } => (methods, &[][..], target.clone()),
             _ => continue,
         };
+        if let Signature::Type(ty) = signature {
+            let records = ty.body.records().concat();
+            if records.iter().any(|field| field.has_default) {
+                let outer = Outer { generics, bounds, item: id, self_type: &self_type };
+                let checker = Checker::new(shared, module, &[], Some(&outer));
+                add(whole, checker.field_defaults(&item.kind, &records));
+            }
+        }
         for (index, (method, signature)) in methods.iter().zip(signatures).enumerate() {
             if method.function.body.is_some() {
                 let outer = Outer { generics, bounds, item: id, self_type: &self_type };
@@ -581,6 +590,28 @@ impl<'a> Checker<'a> {
         let value = self.expect(value, ty);
         uses.append(&mut self.constants);
         self.finish(Body::plain(value))
+    }
+
+    /// A body with only the default values of the fields.
+    fn field_defaults(
+        mut self,
+        item: &'a ItemKind,
+        signatures: &[FieldSignature],
+    ) -> (Body, Vec<Diagnostic>) {
+        self.pure = true;
+        let fields: Vec<_> = match item {
+            ItemKind::Struct(item) => item.fields.iter().collect(),
+            ItemKind::Enum(item) => item.variants.iter().flat_map(ast::Variant::fields).collect(),
+            _ => unreachable!("only a struct or an enum has fields"),
+        };
+        let defaults = fields.iter().zip(signatures).map(|(field, signature)| {
+            field.default.as_ref().map(|value| self.expect(value, &signature.ty))
+        });
+        let defaults = defaults.collect();
+        let span = Span::new(0, 0);
+        let unit =
+            hir::Expr { kind: ExprKind::Tuple(Vec::new()), ty: Type::Tuple([].into()), span };
+        self.finish(Body { defaults, ..Body::plain(unit) })
     }
 
     fn test(mut self, body: &'a ast::Block) -> (Body, Vec<Diagnostic>) {

@@ -45,6 +45,7 @@ pub struct FieldSignature {
     pub name: Box<str>,
     pub public: bool,
     pub ty: Type,
+    pub has_default: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +60,23 @@ pub enum TypeBody {
     Struct(Vec<FieldSignature>),
     Enum(Vec<(Box<str>, VariantFields)>),
     Trait,
+}
+
+impl TypeBody {
+    /// The named fields of the struct or of each variant.
+    pub fn records(&self) -> Vec<&[FieldSignature]> {
+        match self {
+            TypeBody::Struct(fields) => vec![fields],
+            TypeBody::Enum(variants) => variants
+                .iter()
+                .map(|(_, fields)| match fields {
+                    VariantFields::Record(fields) => &fields[..],
+                    _ => &[],
+                })
+                .collect(),
+            TypeBody::Trait => Vec::new(),
+        }
+    }
 }
 
 /// A struct, an enum or a trait.
@@ -333,6 +351,7 @@ impl Collector<'_> {
             name: field.name.text.clone(),
             public: field.public,
             ty: self.ty(&field.ty, context),
+            has_default: field.default.is_some(),
         };
         fields.iter().map(signature).collect()
     }

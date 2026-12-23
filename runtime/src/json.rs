@@ -3,7 +3,9 @@
 use crate::code::{Constant, panic};
 use crate::native::{Native, native};
 use crate::number;
-use crate::operations::{TypeInfo, VariantInfo, show, show_float, type_info, type_named};
+use crate::operations::{
+    TypeInfo, VariantInfo, field_default, show, show_float, type_info, type_named,
+};
 use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::value::{Data, TypeId, Value};
 use indexmap::IndexMap;
@@ -603,7 +605,7 @@ impl<'a> Decoder<'a> {
                     return self.variant(*ty, info, shape, &own);
                 }
                 self.expect_kind("object", shape)?;
-                let fields = self.fields(&info.variants[0], &own)?;
+                let fields = self.fields(*ty, 0, &own)?;
                 Ok(Value::record(*ty, 0, fields))
             }
             Shape::Opaque => unreachable!("the type checker allows only types with `Reflect`"),
@@ -655,7 +657,8 @@ impl<'a> Decoder<'a> {
     }
 
     /// The named fields of a struct or variant.
-    fn fields(&mut self, variant: &'static VariantInfo, args: &[Shape]) -> Decoded<Vec<Value>> {
+    fn fields(&mut self, ty: TypeId, index: u32, args: &[Shape]) -> Decoded<Vec<Value>> {
+        let variant = &type_info(ty).variants[index as usize];
         let keys: Vec<_> = self.types.field_keys(variant).collect();
         let is_strict = find_attribute(&variant.attributes, self.types.no_unknown_keys).is_some();
         let mut values: Vec<Option<Value>> = vec![None; keys.len()];
@@ -677,7 +680,7 @@ impl<'a> Decoder<'a> {
         };
         let mut fields = Vec::with_capacity(keys.len());
         for ((value, key), shape) in values.into_iter().zip(keys).zip(&variant.shapes) {
-            fields.push(match value {
+            fields.push(match value.or_else(|| field_default(ty, index, fields.len())) {
                 Some(value) => value,
                 None if is_option(shape) => Value::option(None),
                 None => {
@@ -746,7 +749,7 @@ impl<'a> Decoder<'a> {
             shapes if variant.fields.is_some() => {
                 self.expect_kind("object", &Shape::Declared(ty, args.to_vec()))?;
                 debug_assert_eq!(shapes.len(), variant.field_attributes.len());
-                self.fields(variant, args)?
+                self.fields(ty, index, args)?
             }
             [shape] => vec![self.value(shape, args)?],
             shapes => {

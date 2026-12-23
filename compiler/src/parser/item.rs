@@ -359,7 +359,8 @@ impl Parser<'_> {
         let name = self.name()?;
         self.expect(Token::Colon)?;
         let ty = self.ty()?;
-        Ok(Field { attributes, public, name, ty, span: self.since(start) })
+        let default = if self.eat(Token::Eq) { Some(self.expr()?) } else { None };
+        Ok(Field { attributes, public, name, ty, default, span: self.since(start) })
     }
 
     fn variant(&mut self) -> Parse<Variant> {

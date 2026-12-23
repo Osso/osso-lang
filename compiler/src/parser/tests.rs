@@ -107,6 +107,7 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("if let Some(x) = c || b { f(); }"), ["E0157"]);
     assert_eq!(body_codes("for x in P { ...p, a: 1 }.all() { f(); }"), ["E0158"]);
     assert_eq!(body_codes("if p == Point { a: 1 } { f(); }"), ["E0158"]);
+    assert_eq!(body_codes("f(\"a{}b{ }\");"), ["E0159", "E0159"]);
     assert_eq!(body_codes("match LIMIT { a: Point => f(), }"), [""; 0]);
     assert_eq!(body_codes("let a = &b;"), ["E0111"]);
     assert_eq!(body_codes("let a = b as c;"), ["E0144"]);

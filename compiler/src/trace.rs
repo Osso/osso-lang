@@ -127,6 +127,9 @@ pub fn function_name(id: FunctionId, body: BodyId, signatures: &Signatures) -> S
     let method = body.method.unwrap_or(0) as usize;
     let name = match signatures.get(body.item) {
         Signature::Function(signature) => signature.name.to_string(),
+        Signature::Type(signature) if body.method.is_none() => {
+            format!("the default of a field of {}", signature.name)
+        }
         Signature::Type(signature) => {
             format!("{}::{}", signature.name, signature.methods[method].name)
         }

@@ -124,6 +124,7 @@ pub struct Field {
     pub public: bool,
     pub name: Name,
     pub ty: Type,
+    pub default: Option<Expr>,
     pub span: Span,
 }
 
@@ -142,6 +143,15 @@ pub struct Variant {
     pub name: Name,
     pub data: VariantData,
     pub span: Span,
+}
+
+impl Variant {
+    pub fn fields(&self) -> &[Field] {
+        match &self.data {
+            VariantData::Record(fields) => fields,
+            _ => &[],
+        }
+    }
 }
 
 #[derive(Debug)]

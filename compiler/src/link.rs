@@ -476,6 +476,7 @@ impl<'a> Linker<'a> {
         for (_, _, _, callee) in implementations {
             table.push(implementing_function(callee));
         }
+        table.extend(self.field_defaults().into_iter().map(|(_, _, function)| function));
         self.offsets = table.iter().copied().zip(0..).collect();
         let source = |id| &self.program.module(id).source;
         let origin = |function: &Function| {
@@ -612,7 +613,30 @@ impl<'a> Linker<'a> {
                 hooks.insert((ty, hook), code);
             }
         }
+        for (ty, hook, function) in self.field_defaults() {
+            hooks.insert((ty, hook), self.offsets[&function]);
+        }
         (methods, hooks)
+    }
+
+    /// The defaults of the fields, which decoders of the runtime use.
+    fn field_defaults(&self) -> Vec<(TypeId, Hook, FunctionId)> {
+        let mut found = Vec::new();
+        for (item, ty) in &self.types {
+            let signature = self.analysis.signatures.of_type(*item).expect("it has a number");
+            let records = signature.body.records().into_iter().enumerate();
+            let fields = records.flat_map(|(variant, fields)| {
+                fields.iter().enumerate().map(move |(field, signature)| (variant, field, signature))
+            });
+            for (index, (variant, field, signature)) in fields.enumerate() {
+                if signature.has_default {
+                    let hook = Hook::Default { variant: variant as u32, field: field as u32 };
+                    let body = BodyId { item: *item, method: None };
+                    found.push((*ty, hook, FunctionId::Default(body, index as u32)));
+                }
+            }
+        }
+        found
     }
 
     fn hook(&self, item: ItemId) -> Option<Hook> {

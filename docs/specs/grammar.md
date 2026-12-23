@@ -44,7 +44,7 @@ generics = '<' list( IDENT [ ':' bounds ] ) '>' ;
 bounds   = path_type { '&' path_type } ;
 
 struct   = 'struct' IDENT [ generics ] [ ':' bounds ] '{' list(field) { method } '}' ;
-field    = { attr } [ 'pub' ] IDENT ':' type ;
+field    = { attr } [ 'pub' ] IDENT ':' type [ '=' expr ] ;
 enum     = 'enum' IDENT [ generics ] [ ':' bounds ] '{' list(variant) { method } '}' ;
 variant  = { attr } IDENT [ '(' list(type) ')' | '{' list(field) '}' ] ;
 trait    = 'trait' IDENT [ generics ] [ ':' bounds ] '{' { method } '}' ;

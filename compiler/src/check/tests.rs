@@ -271,7 +271,7 @@ fn pure_functions_use_only_pure_functions() {
     assert_eq!(
         errors("pure fn f() { print(1); }"),
         [
-            "E0430 a pure function cannot use `print`, which is not pure [remove `pure` here, or declare the other function as `pure fn`]"
+            "E0430 a pure function cannot use `print`, which is not pure [declare `print` as `pure fn`, or call it in a function that is not `pure`]"
         ]
     );
     assert_eq!(errors("pure fn f() -> List<()> { [1].map(x => print(x)) }")[0][..5], *"E0430");
@@ -331,6 +331,18 @@ fn named_and_default_arguments() {
         ["E0406 `f` takes 3 arguments, found 4 [the parameters are (a: int, b: int, c: str)]"]
     );
     assert_eq!(calling("f(1, a: 2)"), ["E0406 `a` already has a value"]);
+}
+
+#[test]
+fn fields_have_default_values() {
+    let start = "struct P { x: int, y: int = 2 } enum E { A { z: int = 1, w: int } }";
+    let with = |body: &str| errors(&format!("{start} fn f(p: P) {{ {body} }}"));
+    assert_eq!(with("P { x: 1 }; P { ...p, x: 1 }; E::A { w: 1 };"), NONE);
+    assert_eq!(with("P { y: 1 };"), ["E0416 `P` needs a value for `x` [add `x: ...`]"]);
+    assert_eq!(with("E::A {};"), ["E0416 `E::A` needs a value for `w` [add `w: ...`]"]);
+    assert_eq!(errors("struct Q { a: int = \"\" }"), ["E0401 expected `int`, found `str`"]);
+    assert_eq!(errors("struct Q { a: int, b: int = a }")[0][..5], *"E0400");
+    assert_eq!(errors("fn now() -> int { 1 } struct Q { a: int = now() }")[0][..5], *"E0430");
 }
 
 #[test]

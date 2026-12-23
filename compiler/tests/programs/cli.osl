@@ -1,5 +1,5 @@
 use std::cli;
-use std::cli::{AtLeast, AtMost, CliError, Default, Help, Named, Positional, Required, Short};
+use std::cli::{AtLeast, AtMost, CliError, Help, Named, Positional, Required, Short};
 
 enum Sort {
     New,
@@ -18,11 +18,10 @@ enum Action {
     #[Help { text: "Show a list" }]
     Feed {
         #[Help { text: "How many" }]
-        #[Default { value: "25" }]
         #[Short { letter: "l" }]
         #[AtLeast { value: 0 }]
-        limit: int,
-        #[Default { value: "new" }] sort_by: Sort,
+        limit: int = 25,
+        sort_by: Sort = Sort::New,
     },
     #[Help { text: "Text messages" }]
     Sms(Sms),
@@ -30,7 +29,7 @@ enum Action {
     Open {
         file: str,
         #[Positional] url: Option<str>,
-        #[Positional] #[Default { value: "3" }] count: int,
+        #[Positional] count: int = 3,
         text: Option<str>,
     },
     Keep {
