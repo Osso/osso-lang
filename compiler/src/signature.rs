@@ -128,6 +128,7 @@ pub fn collect(program: &Program, resolved: &Resolved) -> Signatures {
     let mut conformance = Vec::new();
     for module in program.ids() {
         conformance.extend(check_traits(program, &signatures, module));
+        conformance.extend(check_number_implementations(program, &signatures, module));
     }
     signatures.errors.extend(conformance);
     signatures
@@ -416,7 +417,14 @@ impl Collector<'_> {
             }
             TypeKind::Fallible { value, errors } => {
                 let errors = all(errors);
-                Type::fallible(self.ty_at(value, context, depth), errors)
+                let value_type = self.ty_at(value, context, depth);
+                if let Type::Fallible { .. } = value_type {
+                    let message = "a fallible value cannot be the success of another one";
+                    let help = "put all errors in one union: `T ! A | B`";
+                    self.report(Diagnostic::new("E0308", value.span, message).help(help));
+                    return Type::Unknown;
+                }
+                Type::fallible(value_type, errors)
             }
         }
     }
@@ -679,6 +687,40 @@ impl Conformance<'_> {
     }
 }
 
+/// An int and an integral num look the same at run time, so a trait value could not choose between
+/// two implementations.
+fn check_number_implementations(
+    program: &Program,
+    signatures: &Signatures,
+    module: ModuleId,
+) -> Vec<(ModuleId, Diagnostic)> {
+    let mut errors = Vec::new();
+    let mut seen: Vec<(&Named, &str)> = Vec::new();
+    for (index, item) in program.module(module).tree.items.iter().enumerate() {
+        let ItemKind::Impl(tree) = &item.kind else { continue };
+        let signature = signatures.get(ItemId { module, index: index as u32 });
+        let Signature::Impl { implemented, target: Type::Named(target), .. } = signature else {
+            continue;
+        };
+        if Some(target.item.module) != program.find(PRELUDE) {
+            continue;
+        }
+        let name = signatures.of_type(target.item).map_or("", |signature| &signature.name);
+        let other = match name {
+            "int" => "num",
+            "num" => "int",
+            _ => continue,
+        };
+        if seen.contains(&(implemented, other)) {
+            let message = "a trait cannot have implementations for both `int` and `num`";
+            let help = "keep the one for `num`; an int converts to it";
+            errors.push((module, Diagnostic::new("E0309", tree.target.span, message).help(help)));
+        }
+        seen.push((implemented, name));
+    }
+    errors
+}
+
 /// Traits with a structural implementation when the type does not write its own.
 fn is_automatic(name: &str) -> bool {
     matches!(name, "Show" | "Hash" | "Reflect")
@@ -794,6 +836,20 @@ mod tests {
         assert!(
             cycle.iter().all(|error| error.starts_with("E0305")) && !cycle.is_empty(),
             "{cycle:?}"
+        );
+    }
+
+    #[test]
+    fn types_that_the_runtime_cannot_tell_apart_are_errors() {
+        assert_eq!(
+            errors("struct A {} struct B {} fn f() -> (int ! A) ! B { 1 }"),
+            ["E0308 a fallible value cannot be the success of another one"]
+        );
+        let source = "trait T { fn t(self); } impl T for int { fn t(self) {} }";
+        assert_eq!(errors(source), [""; 0]);
+        assert_eq!(
+            errors(&format!("{source} impl T for num {{ fn t(self) {{}} }}")),
+            ["E0309 a trait cannot have implementations for both `int` and `num`"]
         );
     }
 

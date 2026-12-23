@@ -47,6 +47,7 @@ A box is checked only when a test asserts it.
 - [ ] PROPOSED: generics only when types in a signature must match: `fn max<T: Ord>(a: T, b: T) -> T`.
 - [ ] PROPOSED: no class inheritance, blanket impls, specialization or type-level computation. Explicit delegation is an option and is not in the first version.
 - [ ] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. There is no `derive`. A type can implement `Show` or `Ord` itself in its header.
+- [x] CHOSEN: a trait cannot have implementations for both `int` and `num`, because an integral `num` is the same value as an `int`.
 - [x] CHOSEN: `float` is not `Hash` and cannot be a map key.
 - [ ] CHOSEN: built-in generic types are `Option<T>`, `List<T>`, `Map<K, V>` and `Set<T>`, plus tuples. Literals are `[1, 2]`, `["a": 1]` and `[:]`. `Map` and `Set` keep insertion order, so output is deterministic.
 
@@ -58,6 +59,7 @@ A box is checked only when a test asserts it.
 - [x] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
 - [ ] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
 - [ ] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.
+- [x] CHOSEN: a fallible value cannot be the success of another one: write `T ! A | B`, not `(T ! A) ! B`.
 - [ ] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
 - [x] CHOSEN: an unused fallible value is a compile error.
 - [ ] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it.
@@ -116,6 +118,7 @@ A box is checked only when a test asserts it.
 
 ## Known gaps (current cycle)
 
+- [ ] A generic call can still build a nested fallible type, for example `fn wrap<T>(value: T) -> T ! E` with a fallible `T`. It needs the same error.
 - [ ] `Map<K, V>` in a written type does not check that `K` is `Hash`; only a map literal does.
 - [ ] No compiler runs the examples yet, so their expected output is written by hand.
 

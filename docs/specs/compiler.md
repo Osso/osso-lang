@@ -30,7 +30,8 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ### Runtime
 
 - [ ] PROPOSED: automatic reference counting. CHOSEN: counts are non-atomic; each task owns its values.
-- [ ] CHOSEN: `int` is a tagged 64-bit word: a 63-bit value or a pointer to a big integer. Overflow moves to the big form and never wraps.
+- [x] CHOSEN: every value is one 64-bit word that describes itself, so generic code needs no hidden type arguments. This replaces the PROPOSED method tables in dev: one copy of generic code is enough without them. Format: [runtime.md](../wiki/runtime.md).
+- [x] CHOSEN: `int` is a tagged 64-bit word: a 63-bit value or a pointer to a big integer. Overflow moves to the big form and never wraps.
 - [ ] CHOSEN: the runtime is a Rust library. It is built once and is part of the shared library object.
 
 ### Rust library bindings
@@ -43,19 +44,24 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 ## How it works
 
+- [Runtime values](../wiki/runtime.md)
 - `docs/wiki/compiler.md` (planned)
 
 ## Implementation inventory
 
-None yet. The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it can load the Rust bindings directly).
+- `compiler/`: the compiler
+- `runtime/`: values, numbers, text
+
+The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it can load the Rust bindings directly).
 
 ## Tests asserting this spec
 
-None yet.
+- Test modules in `runtime/src/`
+- `compiler/examples/front_end_speed.rs`: a measurement, not a test
 
 ## Known gaps (current cycle)
 
-- [ ] No code yet; work starts at milestone 2.
+- [ ] The front end is complete; there is no backend, loader or binding yet.
 
 ## Prior evidence
 
