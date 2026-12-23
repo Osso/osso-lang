@@ -56,6 +56,18 @@ pub fn broken_group(doc: Doc) -> Doc {
     Doc::Group { doc: Box::new(doc), broken: true, width: WIDTH }
 }
 
+/// The document without its possible line breaks. A group with a comment keeps them.
+pub fn on_one_line(doc: Doc) -> Doc {
+    match doc {
+        Doc::Line => text(" "),
+        Doc::SoftLine | Doc::IfBroken(_) => concat([]),
+        Doc::Concat(docs) => concat(docs.into_iter().map(on_one_line)),
+        Doc::Indent(doc) => indent(on_one_line(*doc)),
+        Doc::IndentIfBroken(doc) | Doc::Group { doc, broken: false, .. } => on_one_line(*doc),
+        other => other,
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Entry<'a> {
     doc: &'a Doc,

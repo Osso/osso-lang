@@ -1,4 +1,4 @@
-use super::doc::{Doc, concat, indent, text};
+use super::doc::{Doc, concat, indent, on_one_line, text};
 use super::{Formatter, join};
 use crate::ast::*;
 use crate::span::Span;
@@ -121,7 +121,10 @@ impl Formatter<'_> {
             self.parameters(function),
         ];
         if let Some(result) = &function.result {
-            docs.extend([text(" -> "), self.ty(result)]);
+            let result = self.ty(result);
+            // Broken parameters are easier to read than a broken result.
+            let result = if function.params.is_empty() { result } else { on_one_line(result) };
+            docs.extend([text(" -> "), result]);
         }
         for contract in &function.contracts {
             let word = match contract.kind {

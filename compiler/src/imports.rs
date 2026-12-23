@@ -66,7 +66,11 @@ fn without_unused(text: &str) -> String {
             let line = result[span.end..].starts_with('\n');
             result.replace_range(span.start..span.end + usize::from(line), "");
         } else if import.names.as_ref().is_some_and(|names| names.len() != kept.len()) {
-            let new = format!("use {}::{{{}}};", path_text(import), kept.join(", "));
+            let names = match &kept[..] {
+                [name] => name.to_string(),
+                names => format!("{{{}}}", names.join(", ")),
+            };
+            let new = format!("use {}::{names};", path_text(import));
             result.replace_range(span, &new);
         }
     }
@@ -258,7 +262,7 @@ use std::json::to_json; // stays: a comment is not a use
 fn main() { fs::remove(\"{to_json(1)}\"); sleep(1); }
 ";
         let expected = "use std::fs;
-use std::time::{sleep};
+use std::time::sleep;
 use std::json::to_json; // stays: a comment is not a use
 
 // env

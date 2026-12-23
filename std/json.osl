@@ -3,6 +3,10 @@ pub struct Json {
     pub name: str,
 }
 
+/// A field with this attribute is not in the JSON text when its value is `None`. Without it, the
+/// text has `null`.
+pub struct OmitNone {}
+
 /// The place of the wrong value, such as `items[2].name`, and the problem.
 pub struct DecodeError: Show {
     pub path: str,

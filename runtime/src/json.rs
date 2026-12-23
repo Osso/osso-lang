@@ -30,13 +30,14 @@ enum Any {
 #[derive(Clone, Copy)]
 struct Types {
     json: TypeId,
+    omit_none: TypeId,
     any: TypeId,
 }
 
 impl Types {
     fn find() -> Self {
         let find = |name| type_named("std::json", name);
-        Self { json: find("Json"), any: find("Value") }
+        Self { json: find("Json"), omit_none: find("OmitNone"), any: find("Value") }
     }
 
     /// The key of a field or variant: the name in its `Json` attribute, or its own name.
@@ -45,6 +46,12 @@ impl Types {
             Some([Constant::Str(name)]) => name,
             _ => name,
         }
+    }
+
+    /// Whether the attributes of a field keep this value out of the text.
+    fn omits(self, attributes: &'static [Attribute], value: &Value) -> bool {
+        let is_none = value.type_id() == TypeId::OPTION && value.fields().is_empty();
+        is_none && find_attribute(attributes, self.omit_none).is_some()
     }
 
     fn variant_key(self, variant: &'static VariantInfo) -> &'static str {
@@ -206,8 +213,11 @@ impl Encoder {
     }
 
     fn fields(&mut self, variant: &'static VariantInfo, fields: &[Value]) {
-        let keys: Vec<_> = self.types.field_keys(variant).collect();
-        self.items(('{', '}'), keys.into_iter().zip(fields), |encoder, (key, value)| {
+        let types = self.types;
+        let all = types.field_keys(variant).zip(&variant.field_attributes).zip(fields);
+        let written = all.filter(|((_, attributes), value)| !types.omits(attributes, value));
+        let fields: Vec<_> = written.map(|((key, _), value)| (key, value)).collect();
+        self.items(('{', '}'), fields.into_iter(), |encoder, (key, value)| {
             encoder.key(key);
             encoder.value(value);
         });

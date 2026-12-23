@@ -6,4 +6,6 @@ fn main() {
     }
     let name = ["Zoë", "Ünï"].join(" ");
     print("[{name.pad_start(9)}] [{name.pad_end(9)}] {name}");
+    print(" a  b\n\tc ".words());
+    print("".words());
 }

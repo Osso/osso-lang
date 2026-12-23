@@ -87,6 +87,8 @@ pub struct str: Show & Ord & Hash {
     pub pure fn chars(self) -> List<str>;
     pub pure fn lines(self) -> List<str>;
     pub pure fn split(self, separator: str) -> List<str>;
+    /// The parts between white space of any length. No part is empty.
+    pub pure fn words(self) -> List<str>;
     /// The position of the first `part`, in bytes.
     pub pure fn find(self, part: str) -> Option<int>;
     /// The text between two positions in bytes. It panics when a position is inside a character.
@@ -161,6 +163,7 @@ pub struct List<T> {
     pub pure fn any(self, matches: fn(T) -> bool) -> bool;
     pub pure fn all(self, matches: fn(T) -> bool) -> bool;
     pub pure fn fold<U>(self, start: U, combine: fn(U, T) -> U) -> U;
+    /// The items from the smallest key to the largest. Items with equal keys keep their order.
     pub pure fn sorted_by<K: Ord>(self, key: fn(T) -> K) -> List<T>;
     /// The items as text with `separator` between them.
     pub pure fn join(self, separator: str) -> str;

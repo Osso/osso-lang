@@ -32,6 +32,16 @@ fn in_main(body: &str) -> String {
 }
 
 #[test]
+fn long_parameters_break_before_the_result() {
+    let name = "a".repeat(60);
+    let source = format!("fn f({name}: int, b: int) -> Option<List<(int, str)>> {{ None }}\n");
+    let expected = format!(
+        "fn f(\n    {name}: int,\n    b: int,\n) -> Option<List<(int, str)>> {{\n    None\n}}\n"
+    );
+    assert_eq!(formatted(&source), expected);
+}
+
+#[test]
 fn examples_are_already_formatted() {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
     for entry in std::fs::read_dir(directory).unwrap() {

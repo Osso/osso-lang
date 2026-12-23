@@ -27,3 +27,5 @@ Map<str, Page<Shape>>
 [Some(1.5)]: List<Option<num>>
 Some(Json { name: "user-id" })
 None
+[{"b":null},{"a":1,"b":2}]
+Partial { a: None, b: None }

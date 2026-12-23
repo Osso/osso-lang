@@ -372,6 +372,7 @@ fn text(method: &str) -> Option<Native> {
             strings(text.as_str().split("").filter(|part| !part.is_empty()))
         }),
         "lines" => native!(|a| strings(a.value(0).as_str().lines())),
+        "words" => native!(|a| strings(a.value(0).as_str().split_whitespace())),
         "split" => native!(|a| {
             let (text, separator) = (a.value(0), a.value(1));
             if separator.as_str().is_empty() {

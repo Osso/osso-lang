@@ -1,5 +1,5 @@
 use std::json;
-use std::json::{DecodeError, Json, Value};
+use std::json::{DecodeError, Json, OmitNone, Value};
 use std::reflect;
 
 enum Shape {
@@ -36,6 +36,12 @@ fn describe<T: Reflect>(value: T, name: str = reflect::type_name::<T>()) -> str 
     "{value}: {name}"
 }
 
+struct Partial {
+    #[OmitNone]
+    a: Option<int>,
+    b: Option<int>,
+}
+
 fn main() -> () ! DecodeError {
     let shapes = [
         Shape::Empty,
@@ -64,6 +70,8 @@ fn main() -> () ! DecodeError {
     print(describe([Some(1.5)]));
     print(reflect::field_attribute::<Renamed, Json>("id"));
     print(reflect::field_attribute::<Renamed, Json>("name"));
+    print(json::encode([Partial { a: None, b: None }, Partial { a: Some(1), b: Some(2) }]));
+    print(json::decode::<Partial>("{{}}"));
 }
 
 struct Renamed {
