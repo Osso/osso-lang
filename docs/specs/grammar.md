@@ -128,6 +128,7 @@ An `IDENT` that names a variant without fields in scope is a compile error with 
 - [x] `x += 1` is a statement, not an expression.
 - [x] A `let ... else` block must leave the enclosing block.
 - [x] In an interpolation, a `"` starts a nested string.
+- [x] A string ends on its line. Only a raw string, `r"..."` or `r#"..."#`, can have several lines.
 
 ## How it works
 
