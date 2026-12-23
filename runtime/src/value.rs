@@ -1,0 +1,324 @@
+//! The representation of values and their reference counts.
+
+use indexmap::IndexMap;
+use num_bigint::BigInt;
+use std::cell::Cell;
+use std::hash::{Hash, Hasher};
+
+/// One word that describes itself.
+///
+/// - `...1`: a small int in the upper 63 bits.
+/// - `..10`: a value without data. The type is in the upper 32 bits, the variant in bits 2 to 31.
+/// - `..00`: a pointer to an `Object`.
+#[repr(transparent)]
+pub struct Value(u64);
+
+/// Identifies a type at run time. The compiler numbers the types of a program from
+/// `FIRST_DECLARED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TypeId(pub u32);
+
+impl TypeId {
+    pub const TUPLE: TypeId = TypeId(0);
+    pub const BOOL: TypeId = TypeId(1);
+    pub const OPTION: TypeId = TypeId(2);
+    /// The failure of a fallible value. A success is the plain value.
+    pub const ERR: TypeId = TypeId(3);
+    pub const FIRST_DECLARED: TypeId = TypeId(16);
+}
+
+pub const NONE: u32 = 0;
+pub const SOME: u32 = 1;
+
+pub struct Object {
+    count: Cell<usize>,
+    pub data: Data,
+}
+
+#[derive(Clone)]
+pub enum Data {
+    /// An int that does not fit in a small int.
+    Big(BigInt),
+    /// A num that is not an integer, in lowest terms with a positive denominator.
+    Ratio(Box<(BigInt, BigInt)>),
+    Float(f64),
+    Str(Box<str>),
+    Bytes(Box<[u8]>),
+    List(Vec<Value>),
+    Map(IndexMap<Value, Value>),
+    Set(IndexMap<Value, ()>),
+    /// A struct, tuple, variant or error with its fields.
+    Record {
+        ty: TypeId,
+        variant: u32,
+        fields: Box<[Value]>,
+    },
+    /// The code address and the captured values.
+    Closure {
+        code: usize,
+        captures: Box<[Value]>,
+    },
+}
+
+const SMALL_MIN: i64 = i64::MIN >> 1;
+const SMALL_MAX: i64 = i64::MAX >> 1;
+
+impl Value {
+    pub const UNIT: Value = Value::tag(TypeId::TUPLE, 0);
+    pub const FALSE: Value = Value::tag(TypeId::BOOL, 0);
+    pub const TRUE: Value = Value::tag(TypeId::BOOL, 1);
+
+    pub const fn tag(ty: TypeId, variant: u32) -> Self {
+        Value(((ty.0 as u64) << 32) | ((variant as u64) << 2) | 0b10)
+    }
+
+    pub fn bool(value: bool) -> Self {
+        if value { Value::TRUE } else { Value::FALSE }
+    }
+
+    /// The small form, or `None` when the number needs a big int.
+    pub fn small(value: i64) -> Option<Self> {
+        (SMALL_MIN..=SMALL_MAX).contains(&value).then_some(Value(((value << 1) | 1) as u64))
+    }
+
+    pub fn int(value: i64) -> Self {
+        Value::small(value).unwrap_or_else(|| Value::object(Data::Big(value.into())))
+    }
+
+    /// A big int only when the number does not fit in the small form, so equal ints look equal.
+    pub fn big(value: BigInt) -> Self {
+        match i64::try_from(&value).ok().and_then(Value::small) {
+            Some(small) => small,
+            None => Value::object(Data::Big(value)),
+        }
+    }
+
+    pub fn object(data: Data) -> Self {
+        Value(Box::into_raw(Box::new(Object { count: Cell::new(1), data })) as u64)
+    }
+
+    pub fn str(text: impl Into<Box<str>>) -> Self {
+        Value::object(Data::Str(text.into()))
+    }
+
+    pub fn list(items: Vec<Value>) -> Self {
+        Value::object(Data::List(items))
+    }
+
+    pub fn record(ty: TypeId, variant: u32, fields: Vec<Value>) -> Self {
+        if fields.is_empty() {
+            return Value::tag(ty, variant);
+        }
+        Value::object(Data::Record { ty, variant, fields: fields.into() })
+    }
+
+    pub fn some(value: Value) -> Self {
+        Value::record(TypeId::OPTION, SOME, vec![value])
+    }
+
+    pub fn option(value: Option<Value>) -> Self {
+        value.map_or(Value::tag(TypeId::OPTION, NONE), Value::some)
+    }
+
+    pub fn is_small(&self) -> bool {
+        self.0 & 1 == 1
+    }
+
+    pub fn as_small(&self) -> Option<i64> {
+        self.is_small().then_some(self.0 as i64 >> 1)
+    }
+
+    /// The type and variant of a value without data.
+    pub fn as_tag(&self) -> Option<(TypeId, u32)> {
+        (self.0 & 0b11 == 0b10).then_some((TypeId((self.0 >> 32) as u32), (self.0 as u32) >> 2))
+    }
+
+    fn as_object(&self) -> Option<&Object> {
+        // SAFETY: a word with clear low bits is a pointer from `object`, and this value keeps its
+        // reference count above zero.
+        (self.0 & 0b11 == 0).then(|| unsafe { &*(self.0 as *const Object) })
+    }
+
+    pub fn data(&self) -> Option<&Data> {
+        self.as_object().map(|object| &object.data)
+    }
+
+    /// Access for a change. A shared object is copied first, so no other value changes.
+    pub fn data_mut(&mut self) -> Option<&mut Data> {
+        let object = self.as_object()?;
+        if object.count.get() > 1 {
+            *self = Value::object(object.data.clone());
+        }
+        // SAFETY: the count is 1, so this value is the only reference to the object, and the
+        // exclusive borrow of the value covers the object.
+        Some(unsafe { &mut (*(self.0 as *mut Object)).data })
+    }
+
+    pub fn is_true(&self) -> bool {
+        self.0 == Value::TRUE.0
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self.data() {
+            Some(Data::Str(text)) => text,
+            _ => unreachable!("the type checker allows only str here"),
+        }
+    }
+
+    pub fn as_list(&self) -> &[Value] {
+        match self.data() {
+            Some(Data::List(items)) => items,
+            _ => unreachable!("the type checker allows only a list here"),
+        }
+    }
+}
+
+impl Clone for Value {
+    fn clone(&self) -> Self {
+        if let Some(object) = self.as_object() {
+            object.count.set(object.count.get() + 1);
+        }
+        Value(self.0)
+    }
+}
+
+impl Drop for Value {
+    fn drop(&mut self) {
+        let Some(object) = self.as_object() else { return };
+        let count = object.count.get() - 1;
+        object.count.set(count);
+        if count == 0 {
+            free(self.0 as *mut Object);
+        }
+    }
+}
+
+thread_local! {
+    /// Objects to free, while a `free` is running. A long chain of objects, such as a deep tree,
+    /// would otherwise need one stack frame for each link.
+    static PENDING: Cell<Option<Vec<*mut Object>>> = const { Cell::new(None) };
+}
+
+fn free(object: *mut Object) {
+    // An outer `free` on this thread takes the object from the queue.
+    if let Some(mut pending) = PENDING.take() {
+        pending.push(object);
+        PENDING.set(Some(pending));
+        return;
+    }
+    PENDING.set(Some(Vec::new()));
+    let mut next = Some(object);
+    while let Some(object) = next {
+        // SAFETY: the count reached zero, so nothing else refers to this pointer from `object`.
+        drop(unsafe { Box::from_raw(object) });
+        next = PENDING.take().and_then(|mut pending| {
+            let object = pending.pop();
+            PENDING.set(Some(pending));
+            object
+        });
+    }
+    PENDING.set(None);
+}
+
+/// Structural equality. A float follows IEEE 754, so NaN is not equal to itself.
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        // Equal words are equal, except that an object can contain a NaN.
+        let (Some(left), Some(right)) = (self.data(), other.data()) else {
+            return self.0 == other.0;
+        };
+        match (left, right) {
+            (Data::Big(a), Data::Big(b)) => a == b,
+            (Data::Ratio(a), Data::Ratio(b)) => a == b,
+            (Data::Float(a), Data::Float(b)) => a == b,
+            (Data::Str(a), Data::Str(b)) => a == b,
+            (Data::Bytes(a), Data::Bytes(b)) => a == b,
+            (Data::List(a), Data::List(b)) => a == b,
+            // The order of insertion does not matter for equality.
+            (Data::Map(a), Data::Map(b)) => a == b,
+            (Data::Set(a), Data::Set(b)) => a == b,
+            (
+                Data::Record { ty: a_type, variant: a_variant, fields: a },
+                Data::Record { ty: b_type, variant: b_variant, fields: b },
+            ) => a_type == b_type && a_variant == b_variant && a == b,
+            _ => false,
+        }
+    }
+}
+
+/// The type checker allows only keys without floats, so equality is total for them.
+impl Eq for Value {}
+
+impl Hash for Value {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Some(data) = self.data() else { return self.0.hash(state) };
+        match data {
+            Data::Big(value) => value.hash(state),
+            Data::Ratio(value) => value.hash(state),
+            Data::Str(text) => text.hash(state),
+            Data::Bytes(bytes) => bytes.hash(state),
+            Data::List(items) => items.hash(state),
+            // Equal maps can have different orders, so only the size counts.
+            Data::Map(entries) => entries.len().hash(state),
+            Data::Set(items) => items.len().hash(state),
+            Data::Record { ty, variant, fields } => (ty, variant, fields).hash(state),
+            Data::Float(_) | Data::Closure { .. } => {
+                unreachable!("the type checker allows no float or function in a key")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_ints_have_63_bits() {
+        for value in [0, 1, -1, SMALL_MAX, SMALL_MIN] {
+            assert_eq!(Value::int(value).as_small(), Some(value));
+        }
+        assert!(Value::small(SMALL_MAX + 1).is_none() && Value::small(SMALL_MIN - 1).is_none());
+        assert!(matches!(Value::int(i64::MAX).data(), Some(Data::Big(_))));
+        assert!(Value::big(BigInt::from(SMALL_MAX)).is_small());
+    }
+
+    #[test]
+    fn a_change_does_not_reach_a_shared_value() {
+        let first = Value::list(vec![Value::int(1)]);
+        let mut second = first.clone();
+        let Some(Data::List(items)) = second.data_mut() else { panic!("not a list") };
+        items.push(Value::int(2));
+        assert_eq!((first.as_list().len(), second.as_list().len()), (1, 2));
+        let address = second.0;
+        second.data_mut();
+        assert_eq!(second.0, address, "an unshared value is changed in place");
+    }
+
+    #[test]
+    fn a_long_chain_is_freed_without_recursion() {
+        let mut chain = Value::tag(TypeId::OPTION, NONE);
+        for _ in 0..1_000_000 {
+            chain = Value::some(chain);
+        }
+        drop(chain);
+    }
+
+    #[test]
+    fn tags_keep_type_and_variant() {
+        let value = Value::tag(TypeId(70_000), 12);
+        assert_eq!(value.as_tag(), Some((TypeId(70_000), 12)));
+        assert!(Value::TRUE.is_true() && !Value::FALSE.is_true());
+        assert!(Value::TRUE != Value::UNIT);
+    }
+
+    #[test]
+    fn equal_maps_can_have_different_orders() {
+        let map = |keys: [i64; 2]| {
+            let entries = keys.map(|key| (Value::int(key), Value::str("v")));
+            Value::object(Data::Map(entries.into_iter().collect()))
+        };
+        assert!(map([1, 2]) == map([2, 1]));
+        assert!(map([1, 2]) != map([1, 3]));
+    }
+}

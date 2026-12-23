@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["compiler"]
+members = ["compiler", "runtime"]
 
 [profile.dev.package."*"]
 debug = false

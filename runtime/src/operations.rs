@@ -1,0 +1,239 @@
+//! Operations that work on every value: text and order.
+
+use crate::number;
+use crate::value::{Data, TypeId, Value};
+use std::cmp::Ordering;
+use std::sync::OnceLock;
+
+/// What the runtime needs to know about a declared type.
+#[derive(Clone, Debug)]
+pub struct TypeInfo {
+    pub name: String,
+    pub is_enum: bool,
+    /// One for a struct.
+    pub variants: Vec<VariantInfo>,
+}
+
+#[derive(Clone, Debug)]
+pub struct VariantInfo {
+    pub name: String,
+    /// `None` when the fields have no names.
+    pub fields: Option<Vec<String>>,
+}
+
+static TYPES: OnceLock<Vec<TypeInfo>> = OnceLock::new();
+
+/// Sets the declared types of the program, from `TypeId::FIRST_DECLARED` on. Call it once, before
+/// the program starts.
+pub fn set_types(types: Vec<TypeInfo>) {
+    assert!(TYPES.set(types).is_ok(), "the types of the program are already set");
+}
+
+fn type_info(ty: TypeId) -> Option<&'static TypeInfo> {
+    let index = ty.0.checked_sub(TypeId::FIRST_DECLARED.0)?;
+    TYPES.get()?.get(index as usize)
+}
+
+/// The text of a value on its own: a str has no quotes.
+pub fn show(value: &Value) -> String {
+    match value.data() {
+        Some(Data::Str(text)) => text.to_string(),
+        _ => {
+            let mut out = String::new();
+            show_part(value, &mut out);
+            out
+        }
+    }
+}
+
+/// The text of a value inside another one: a str has quotes, so its limits are clear.
+fn show_part(value: &Value, out: &mut String) {
+    if let Some((ty, variant)) = value.as_tag() {
+        return show_record(ty, variant, &[], out);
+    }
+    match value.data() {
+        None | Some(Data::Big(_) | Data::Ratio(_)) => out.push_str(&number::show(value)),
+        Some(Data::Float(float)) => out.push_str(&show_float(*float)),
+        Some(Data::Str(text)) => show_quoted(text, out),
+        Some(Data::Bytes(bytes)) => {
+            out.push_str("b\"");
+            for byte in bytes.iter() {
+                match byte {
+                    b'"' | b'\\' => out.extend(['\\', *byte as char]),
+                    b' '..=b'~' => out.push(*byte as char),
+                    _ => out.push_str(&format!("\\x{byte:02x}")),
+                }
+            }
+            out.push('"');
+        }
+        Some(Data::List(items)) => show_items(("[", "]"), items.iter(), out),
+        Some(Data::Set(items)) => show_items(("Set[", "]"), items.keys(), out),
+        Some(Data::Map(entries)) if entries.is_empty() => out.push_str("[:]"),
+        Some(Data::Map(entries)) => {
+            out.push('[');
+            for (index, (key, value)) in entries.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                show_part(key, out);
+                out.push_str(": ");
+                show_part(value, out);
+            }
+            out.push(']');
+        }
+        Some(Data::Record { ty, variant, fields }) => show_record(*ty, *variant, fields, out),
+        Some(Data::Closure { .. }) => out.push_str("<function>"),
+    }
+}
+
+/// The shortest text that reads back as the same float. A whole float keeps `.0`.
+fn show_float(value: f64) -> String {
+    match value {
+        _ if value.is_nan() => "NaN".into(),
+        _ if value.is_infinite() => if value > 0.0 { "inf" } else { "-inf" }.into(),
+        _ => format!("{value:?}"),
+    }
+}
+
+fn show_quoted(text: &str, out: &mut String) {
+    out.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ if character.is_control() => out.push_str(&format!("\\u{{{:x}}}", character as u32)),
+            _ => out.push(character),
+        }
+    }
+    out.push('"');
+}
+
+fn show_items<'a>(
+    brackets: (&str, &str),
+    items: impl Iterator<Item = &'a Value>,
+    out: &mut String,
+) {
+    out.push_str(brackets.0);
+    for (index, item) in items.enumerate() {
+        if index > 0 {
+            out.push_str(", ");
+        }
+        show_part(item, out);
+    }
+    out.push_str(brackets.1);
+}
+
+fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut String) {
+    match ty {
+        TypeId::TUPLE => {
+            let close = if fields.len() == 1 { ",)" } else { ")" };
+            return show_items(("(", close), fields.iter(), out);
+        }
+        TypeId::BOOL => return out.push_str(if variant == 1 { "true" } else { "false" }),
+        TypeId::OPTION if fields.is_empty() => return out.push_str("None"),
+        TypeId::OPTION => return show_items(("Some(", ")"), fields.iter(), out),
+        TypeId::ERR => return show_items(("Err(", ")"), fields.iter(), out),
+        _ => {}
+    }
+    let info = type_info(ty).expect("the compiler registers every declared type");
+    let variant = &info.variants[variant as usize];
+    out.push_str(&info.name);
+    if info.is_enum {
+        out.push_str("::");
+        out.push_str(&variant.name);
+    }
+    match &variant.fields {
+        None if fields.is_empty() => {}
+        None => show_items(("(", ")"), fields.iter(), out),
+        Some(names) if names.is_empty() => out.push_str(" {}"),
+        Some(names) => {
+            out.push_str(" { ");
+            for (index, (name, value)) in names.iter().zip(fields).enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(name);
+                out.push_str(": ");
+                show_part(value, out);
+            }
+            out.push_str(" }");
+        }
+    }
+}
+
+/// The built-in order of numbers, text, bytes, bools and tuples of them.
+pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
+    if let (Some((_, a)), Some((_, b))) = (left.as_tag(), right.as_tag()) {
+        return Some(a.cmp(&b));
+    }
+    match (left.data(), right.data()) {
+        (Some(Data::Str(a)), Some(Data::Str(b))) => Some(a.cmp(b)),
+        (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => Some(a.cmp(b)),
+        (Some(Data::Record { fields: a, .. }), Some(Data::Record { fields: b, .. })) => {
+            for (a, b) in a.iter().zip(b) {
+                match compare(a, b) {
+                    Some(Ordering::Equal) => {}
+                    other => return other,
+                }
+            }
+            Some(Ordering::Equal)
+        }
+        _ => number::compare(left, right),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_show_as_the_language_writes_them() {
+        let text = || Value::str("a \"b\"\n");
+        assert_eq!(show(&text()), "a \"b\"\n");
+        assert_eq!(show(&Value::list(vec![text(), Value::int(-3)])), r#"["a \"b\"\n", -3]"#);
+        assert_eq!(show(&Value::option(None)), "None");
+        assert_eq!(show(&Value::some(Value::TRUE)), "Some(true)");
+        assert_eq!(show(&Value::UNIT), "()");
+        assert_eq!(show(&Value::record(TypeId::TUPLE, 0, vec![Value::int(1)])), "(1,)");
+        assert_eq!(show(&Value::object(Data::Float(2.0))), "2.0");
+        assert_eq!(show(&Value::object(Data::Float(0.75))), "0.75");
+        assert_eq!(show(&Value::object(Data::Bytes([b'a', 0, b'"'].into()))), r#"b"a\x00\"""#);
+        assert_eq!(show(&Value::object(Data::Map(Default::default()))), "[:]");
+    }
+
+    #[test]
+    fn declared_types_show_their_names() {
+        let variant = |name: &str, fields: Option<&[&str]>| VariantInfo {
+            name: name.into(),
+            fields: fields.map(|names| names.iter().map(|name| name.to_string()).collect()),
+        };
+        let point = TypeInfo {
+            name: "Point".into(),
+            is_enum: false,
+            variants: vec![variant("Point", Some(&["x", "y"]))],
+        };
+        let tree = TypeInfo {
+            name: "Tree".into(),
+            is_enum: true,
+            variants: vec![variant("Leaf", None), variant("Node", None)],
+        };
+        set_types(vec![point, tree]);
+        let first = TypeId::FIRST_DECLARED;
+        let second = TypeId(first.0 + 1);
+        let value = Value::record(first, 0, vec![Value::int(1), Value::str("b")]);
+        assert_eq!(show(&value), r#"Point { x: 1, y: "b" }"#);
+        assert_eq!(show(&Value::tag(second, 0)), "Tree::Leaf");
+        assert_eq!(show(&Value::record(second, 1, vec![Value::int(1)])), "Tree::Node(1)");
+    }
+
+    #[test]
+    fn tuples_compare_part_by_part() {
+        let pair = |a, b| Value::record(TypeId::TUPLE, 0, vec![Value::int(a), Value::str(b)]);
+        assert_eq!(compare(&pair(1, "b"), &pair(1, "a")), Some(Ordering::Greater));
+        assert_eq!(compare(&pair(1, "b"), &pair(2, "a")), Some(Ordering::Less));
+        assert_eq!(compare(&Value::FALSE, &Value::TRUE), Some(Ordering::Less));
+    }
+}

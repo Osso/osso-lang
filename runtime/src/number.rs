@@ -1,0 +1,409 @@
+//! Exact arithmetic. A num that is an integer has the form of an int, so the conversion from int to
+//! num does nothing.
+
+use crate::value::{Data, Value};
+use num_bigint::{BigInt, Sign};
+use num_integer::Integer;
+use num_traits::{One, Pow, Signed, ToPrimitive, Zero};
+use std::cmp::Ordering;
+
+/// Numerator and denominator. The denominator is positive.
+type Ratio = (BigInt, BigInt);
+
+pub fn to_big(value: &Value) -> BigInt {
+    match (value.as_small(), value.data()) {
+        (Some(small), _) => small.into(),
+        (_, Some(Data::Big(big))) => big.clone(),
+        _ => unreachable!("the type checker allows only an int here"),
+    }
+}
+
+fn to_ratio(value: &Value) -> Ratio {
+    match value.data() {
+        Some(Data::Ratio(ratio)) => (**ratio).clone(),
+        _ => (to_big(value), BigInt::one()),
+    }
+}
+
+/// The value in lowest terms. The denominator is not zero.
+fn from_ratio(numerator: BigInt, denominator: BigInt) -> Value {
+    let divisor = numerator.gcd(&denominator);
+    let sign = if denominator.is_negative() { -BigInt::one() } else { BigInt::one() };
+    let (numerator, denominator) = (numerator / &divisor * &sign, denominator / divisor * sign);
+    if denominator.is_one() {
+        return Value::big(numerator);
+    }
+    Value::object(Data::Ratio(Box::new((numerator, denominator))))
+}
+
+fn is_ratio(value: &Value) -> bool {
+    matches!(value.data(), Some(Data::Ratio(_)))
+}
+
+pub fn as_float(value: &Value) -> Option<f64> {
+    match value.data() {
+        Some(Data::Float(float)) => Some(*float),
+        _ => None,
+    }
+}
+
+fn float(value: f64) -> Value {
+    Value::object(Data::Float(value))
+}
+
+/// Applies the operation for the form of the operands, which have the same type.
+fn arithmetic(
+    left: &Value,
+    right: &Value,
+    small: impl Fn(i64, i64) -> Option<i64>,
+    big: impl Fn(BigInt, BigInt) -> BigInt,
+    ratio: impl Fn(Ratio, Ratio) -> Ratio,
+    floats: impl Fn(f64, f64) -> f64,
+) -> Value {
+    if let (Some(a), Some(b)) = (left.as_small(), right.as_small())
+        && let Some(result) = small(a, b)
+    {
+        return Value::int(result);
+    }
+    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
+        return float(floats(a, b));
+    }
+    if is_ratio(left) || is_ratio(right) {
+        let (numerator, denominator) = ratio(to_ratio(left), to_ratio(right));
+        return from_ratio(numerator, denominator);
+    }
+    Value::big(big(to_big(left), to_big(right)))
+}
+
+pub fn add(left: &Value, right: &Value) -> Value {
+    let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d + c * &b, b * d);
+    arithmetic(left, right, i64::checked_add, |a, b| a + b, ratio, |a, b| a + b)
+}
+
+pub fn subtract(left: &Value, right: &Value) -> Value {
+    let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d - c * &b, b * d);
+    arithmetic(left, right, i64::checked_sub, |a, b| a - b, ratio, |a, b| a - b)
+}
+
+pub fn multiply(left: &Value, right: &Value) -> Value {
+    let ratio = |(a, b): Ratio, (c, d): Ratio| (a * c, b * d);
+    arithmetic(left, right, i64::checked_mul, |a, b| a * b, ratio, |a, b| a * b)
+}
+
+/// `/`: exact for int and num. `None` is a division by zero.
+pub fn divide(left: &Value, right: &Value) -> Option<Value> {
+    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
+        return Some(float(a / b));
+    }
+    let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
+    (!c.is_zero()).then(|| from_ratio(a * d, b * c))
+}
+
+/// The int quotient, rounded down.
+pub fn floor_divide(left: &Value, right: &Value) -> Option<Value> {
+    let (a, b) = (to_big(left), to_big(right));
+    (!b.is_zero()).then(|| Value::big(a.div_floor(&b)))
+}
+
+/// `%`: the remainder of `floor_divide`, so it has the sign of the divisor. For a float it has the
+/// sign of the dividend, as in IEEE 754 `fmod`.
+pub fn remainder(left: &Value, right: &Value) -> Option<Value> {
+    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
+        return Some(float(a % b));
+    }
+    let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
+    let (left, right) = (a * &d, c * &b);
+    (!right.is_zero()).then(|| from_ratio(left.mod_floor(&right), b * d))
+}
+
+pub fn negate(value: &Value) -> Value {
+    match as_float(value) {
+        Some(value) => float(-value),
+        None => subtract(&Value::int(0), value),
+    }
+}
+
+/// `None` when a float is NaN.
+pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
+    if let (Some(a), Some(b)) = (left.as_small(), right.as_small()) {
+        return Some(a.cmp(&b));
+    }
+    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
+        return a.partial_cmp(&b);
+    }
+    let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
+    Some((a * d).cmp(&(c * b)))
+}
+
+/// `None` for a negative exponent, or one that is too large for any memory.
+pub fn power(base: &Value, exponent: &Value) -> Option<Value> {
+    let exponent = u32::try_from(exponent.as_small()?).ok()?;
+    Some(Value::big(to_big(base).pow(exponent)))
+}
+
+pub fn floor(value: &Value) -> Value {
+    let (numerator, denominator) = to_ratio(value);
+    Value::big(numerator.div_floor(&denominator))
+}
+
+pub fn ceil(value: &Value) -> Value {
+    let (numerator, denominator) = to_ratio(value);
+    Value::big(numerator.div_ceil(&denominator))
+}
+
+/// The nearest integer; a half rounds away from zero.
+pub fn round(value: &Value) -> Value {
+    Value::big(round_ratio(to_ratio(value)))
+}
+
+fn round_ratio((numerator, denominator): Ratio) -> BigInt {
+    let doubled: BigInt = numerator.abs() * 2 + &denominator;
+    let magnitude = doubled.div_floor(&(denominator * 2));
+    if numerator.is_negative() { -magnitude } else { magnitude }
+}
+
+pub fn numerator(value: &Value) -> Value {
+    Value::big(to_ratio(value).0)
+}
+
+pub fn denominator(value: &Value) -> Value {
+    Value::big(to_ratio(value).1)
+}
+
+/// Two bits below the last place of the smallest float, 2^-1074, to round correctly.
+const MAX_SHIFT: i64 = 1076;
+
+/// The nearest float; a tie goes to the even one.
+pub fn to_float(value: &Value) -> f64 {
+    let (numerator, denominator) = to_ratio(value);
+    // The quotient gets 56 or 57 bits, or fewer when the result is below the normal floats.
+    let shift = (56 + denominator.bits() as i64 - numerator.bits() as i64).min(MAX_SHIFT);
+    let (top, bottom) = if shift >= 0 {
+        (numerator.abs() << shift, denominator)
+    } else {
+        (numerator.abs(), denominator << -shift)
+    };
+    let (quotient, rest) = top.div_rem(&bottom);
+    let quotient = quotient.to_u64().expect("it has at most 57 bits");
+    // The last bit records that something was cut off, so a tie is a real tie.
+    let quotient = quotient | u64::from(!rest.is_zero());
+    let magnitude = if shift == MAX_SHIFT && quotient < 1 << 55 {
+        let rounds_up = quotient & 3 == 3 || quotient & 7 == 6;
+        f64::from_bits((quotient >> 2) + u64::from(rounds_up))
+    } else {
+        scale(quotient as f64, -shift)
+    };
+    if numerator.is_negative() { -magnitude } else { magnitude }
+}
+
+/// `value * 2^exponent`, in steps that are floats themselves.
+fn scale(mut value: f64, mut exponent: i64) -> f64 {
+    while exponent != 0 && value.is_finite() {
+        let step = exponent.clamp(-1000, 1000);
+        value *= 2f64.powi(step as i32);
+        exponent -= step;
+    }
+    value
+}
+
+/// The exact value, or `None` for NaN and the infinities.
+pub fn from_float(value: f64) -> Option<Value> {
+    if !value.is_finite() {
+        return None;
+    }
+    let bits = value.to_bits();
+    let raw_exponent = ((bits >> 52) & 0x7ff) as i64;
+    let fraction = bits & ((1 << 52) - 1);
+    let (mantissa, exponent) = if raw_exponent == 0 {
+        (fraction, -1074)
+    } else {
+        (fraction | 1 << 52, raw_exponent - 1075)
+    };
+    let sign = if value.is_sign_negative() { Sign::Minus } else { Sign::Plus };
+    let mantissa = BigInt::from_biguint(sign, mantissa.into());
+    Some(if exponent >= 0 {
+        Value::big(mantissa << exponent)
+    } else {
+        from_ratio(mantissa, BigInt::one() << -exponent)
+    })
+}
+
+/// An exact decimal when there is one, otherwise a fraction.
+pub fn show(value: &Value) -> String {
+    let (numerator, denominator) = to_ratio(value);
+    if denominator.is_one() {
+        return numerator.to_string();
+    }
+    match decimal_places(&denominator) {
+        Some(places) => {
+            let digits = numerator * BigInt::from(10).pow(places) / denominator;
+            decimal_text(&digits, places as usize)
+        }
+        None => format!("{numerator}/{denominator}"),
+    }
+}
+
+/// The number of digits after the point, when the denominator has only the factors 2 and 5.
+fn decimal_places(denominator: &BigInt) -> Option<u32> {
+    let mut rest = denominator.clone();
+    let mut count = |factor: u32| {
+        let mut count = 0u32;
+        while (&rest % factor).is_zero() {
+            rest /= factor;
+            count += 1;
+        }
+        count
+    };
+    let places = count(2).max(count(5));
+    rest.is_one().then_some(places)
+}
+
+/// `digits` as a decimal with `places` digits after the point.
+fn decimal_text(digits: &BigInt, places: usize) -> String {
+    let sign = if digits.is_negative() { "-" } else { "" };
+    let text = format!("{:0>width$}", digits.abs().to_string(), width = places + 1);
+    let (whole, fraction) = text.split_at(text.len() - places);
+    if places == 0 { format!("{sign}{whole}") } else { format!("{sign}{whole}.{fraction}") }
+}
+
+/// Rounded text with exactly `places` digits after the point.
+pub fn fixed(value: &Value, places: u32) -> String {
+    let (numerator, denominator) = to_ratio(value);
+    let digits = round_ratio((numerator * BigInt::from(10).pow(places), denominator));
+    decimal_text(&digits, places as usize)
+}
+
+pub fn parse_int(text: &str) -> Option<Value> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let valid = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());
+    if !valid { None } else { text.parse().ok().map(Value::big) }
+}
+
+/// Reads `12`, `-0.5`, `1e-3` or `1/3`.
+pub fn parse_num(text: &str) -> Option<Value> {
+    if let Some((numerator, denominator)) = text.split_once('/') {
+        let denominator = parse_int(denominator).filter(|value| !to_big(value).is_zero())?;
+        return divide(&parse_int(numerator)?, &denominator);
+    }
+    let (number, exponent) = match text.split_once(['e', 'E']) {
+        Some((number, exponent)) => (number, exponent.parse::<i32>().ok()?),
+        None => (text, 0),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    if number.contains('.') && !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if number.ends_with('.') {
+        return None;
+    }
+    let digits = to_big(&parse_int(&format!("{whole}{fraction}"))?);
+    parse_int(whole)?;
+    let exponent = exponent.checked_sub(i32::try_from(fraction.len()).ok()?)?;
+    let power = BigInt::from(10).pow(exponent.unsigned_abs());
+    Some(if exponent >= 0 { Value::big(digits * power) } else { from_ratio(digits, power) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn num(text: &str) -> Value {
+        parse_num(text).unwrap_or_else(|| panic!("{text} is not a num"))
+    }
+
+    #[test]
+    fn arithmetic_is_exact() {
+        assert_eq!(show(&add(&num("0.1"), &num("0.2"))), "0.3");
+        assert_eq!(show(&divide(&num("1"), &num("3")).unwrap()), "1/3");
+        assert_eq!(show(&add(&num("1/3"), &num("1/6"))), "0.5");
+        assert_eq!(show(&multiply(&num("-2/3"), &num("3/2"))), "-1");
+        assert!(multiply(&num("1/3"), &num("3")).is_small(), "an integer num has the int form");
+        assert!(divide(&num("1"), &num("0")).is_none());
+    }
+
+    #[test]
+    fn ints_grow_and_shrink() {
+        let big = add(&Value::int(i64::MAX >> 1), &Value::int(1));
+        assert_eq!(show(&big), "4611686018427387904");
+        assert!(subtract(&big, &Value::int(1)).is_small());
+        assert_eq!(
+            show(&power(&Value::int(2), &Value::int(100)).unwrap()),
+            "1267650600228229401496703205376"
+        );
+        assert_eq!(show(&negate(&Value::int(i64::MIN >> 1))), "4611686018427387904");
+    }
+
+    #[test]
+    fn division_rounds_down_and_the_remainder_fits() {
+        for a in -7..=7 {
+            for b in [-3, -2, 2, 3] {
+                let (left, right) = (Value::int(a), Value::int(b));
+                let quotient = floor_divide(&left, &right).unwrap();
+                let rest = remainder(&left, &right).unwrap();
+                assert_eq!(quotient.as_small().unwrap(), (a as f64 / b as f64).floor() as i64);
+                assert!(add(&multiply(&quotient, &right), &rest) == left);
+            }
+        }
+        assert_eq!(show(&remainder(&num("7.5"), &num("2")).unwrap()), "1.5");
+    }
+
+    #[test]
+    fn rounding_and_fixed_text() {
+        assert_eq!(fixed(&num("2/3"), 2), "0.67");
+        assert_eq!(fixed(&num("-0.005"), 2), "-0.01");
+        assert_eq!(fixed(&num("5"), 2), "5.00");
+        assert_eq!(fixed(&num("2.5"), 0), "3");
+        assert_eq!(show(&round(&num("-2.5"))), "-3");
+        assert_eq!(
+            (show(&floor(&num("-0.5"))), show(&ceil(&num("-0.5")))),
+            ("-1".into(), "0".into())
+        );
+    }
+
+    #[test]
+    fn text_reads_back() {
+        for text in ["0", "-12", "0.001", "-1/3", "123456789012345678901234567890.5"] {
+            assert_eq!(show(&num(text)), text);
+        }
+        assert_eq!(show(&num("1.5e3")), "1500");
+        assert_eq!(show(&num("25e-1")), "2.5");
+        for text in ["", "-", "1.", ".5", "1/0", "1/", "a", "1.-5", "+1", "1e", "--1"] {
+            assert!(parse_num(text).is_none(), "{text}");
+        }
+    }
+
+    #[test]
+    fn floats_convert_with_one_rounding() {
+        let cases = [
+            "0.1",
+            "1/3",
+            "2.5",
+            "123456789.123456789",
+            "1e300",
+            "1e-300",
+            "4.9e-324",
+            "2.2250738585072011e-308",
+            "9007199254740993",
+        ];
+        for text in cases {
+            let expected: f64 = match text.split_once('/') {
+                Some(_) => 1.0 / 3.0,
+                None => text.parse().unwrap(),
+            };
+            assert_eq!(to_float(&num(text)).to_bits(), expected.to_bits(), "{text}");
+        }
+        assert_eq!(to_float(&num("-0.1")), -0.1);
+        assert_eq!(show(&from_float(0.5).unwrap()), "0.5");
+        for value in [0.1, 5e-324, f64::MAX, -1.5] {
+            assert_eq!(to_float(&from_float(value).unwrap()), value);
+        }
+        assert!(from_float(f64::NAN).is_none());
+    }
+
+    #[test]
+    fn comparison_spans_the_forms() {
+        assert_eq!(compare(&num("1/3"), &num("0.333")), Some(Ordering::Greater));
+        assert_eq!(compare(&num("1"), &num("3/2")), Some(Ordering::Less));
+        assert_eq!(compare(&float(f64::NAN), &float(1.0)), None);
+    }
+}
