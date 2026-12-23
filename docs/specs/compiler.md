@@ -59,7 +59,7 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 ## Tests asserting this spec
 
 - Test modules in `runtime/src/`
-- `compiler/examples/front_end_speed.rs`: a measurement, not a test
+- `compiler/examples/build_speed.rs`: a measurement, not a test
 
 ## Known gaps (current cycle)
 

@@ -1,7 +1,10 @@
-//! Time of each front-end stage on a generated project of about 50,000 lines.
+//! Time of each stage up to machine code on a generated project of about 50,000 lines.
 
+use osso::analysis::Analysis;
 use osso::check::check;
-use osso::program::{Program, Source};
+use osso::lower::{Context, lower};
+use osso::machine::emit;
+use osso::program::{Program, Source, map_parallel};
 use osso::resolve::resolve;
 use osso::signature::collect;
 use osso::standard;
@@ -86,14 +89,27 @@ fn main() {
         let declared = start.elapsed();
         let checked = check(&program, &resolved, &signatures);
         let total = start.elapsed();
+        let mut resolved = resolved;
+        let mut signatures = signatures;
+        let errors = std::mem::take(&mut resolved.errors);
+        let signature_errors = std::mem::take(&mut signatures.errors);
+        let analysis = Analysis { resolved, signatures, bodies: checked.bodies };
+        let context = Context::new(&program, &analysis);
+        let sizes = map_parallel(&analysis.bodies, |(id, body)| {
+            lower(&context, *id, body).iter().map(|f| emit(f).bytes.len()).sum::<usize>()
+        });
+        let compiled = start.elapsed();
         for id in program.ids() {
             assert_eq!(program.module(id).errors, []);
         }
-        assert_eq!((resolved.errors, signatures.errors, checked.errors), (vec![], vec![], vec![]));
+        assert_eq!((errors, signature_errors, checked.errors), (vec![], vec![], vec![]));
         println!(
-            "round {round}: parse {parsed:.1?}, declarations {:.1?}, bodies {:.1?}, total {total:.1?}",
+            "round {round}: parse {parsed:.1?}, declarations {:.1?}, bodies {:.1?}, \
+             code {:.1?} ({} KiB), total {compiled:.1?}",
             declared - parsed,
-            total - declared
+            total - declared,
+            compiled - total,
+            sizes.iter().sum::<usize>() / 1024
         );
     }
 }
