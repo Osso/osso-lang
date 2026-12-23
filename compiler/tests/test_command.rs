@@ -55,12 +55,15 @@ fn failures_show_the_reason_and_the_output() {
     let tests = r#"use app::store::{double, hidden};
 use std::fs;
 use std::process;
+use std::process::Command;
 use std::task::spawn;
 test "good" { assert(double(2) == 4); }
 test "private" { print("seen"); assert(hidden().count == 8); }
 test "files" { print(fs::exists("/")); }
 test "declared" uses files { assert(fs::exists("/")); }
 test "exit" uses processes { process::exit(0); }
+test "signal" uses processes { Command::new("sh", ["-c", "kill -9 $PPID"]).status()?; }
+test "error" uses files { fs::read_text("missing")?; }
 test "task" { spawn(() => 1).join().unwrap(); }
 "#;
     let tests = tests.replace(
@@ -71,25 +74,31 @@ test "task" { spawn(() => 1).join().unwrap(); }
         "tested",
         &[("main.osl", MAIN), ("store.osl", STORE), ("store.test.osl", &tests)],
     );
-    let expected = r#"failed: app::store "private" at src/store.test.osl:6
+    let expected = r#"failed: app::store "private" at src/store.test.osl:7
   the assertion is false: assert(hidden().count == 8)
     left:  7
     right: 8
-    at src/store.test.osl:6:33 in a test
+    at src/store.test.osl:7:33 in a test
   output:
   seen
 
-failed: app::store "files" at src/store.test.osl:7
+failed: app::store "files" at src/store.test.osl:8
   the test uses files and does not declare it; write `test "..." uses files { ... }`
-    at src/store.test.osl:7:22 in a test
+    at src/store.test.osl:8:22 in a test
 
-failed: app::store "exit" at src/store.test.osl:9
+failed: app::store "exit" at src/store.test.osl:10
   the test ended the program with exit code 0
 
-3 passed, 3 failed, 0 unchanged since their last pass"#;
+failed: app::store "signal" at src/store.test.osl:11
+  signal 9 ended the test
+
+failed: app::store "error" at src/store.test.osl:12
+  error: IoError { kind: IoErrorKind::NotFound, path: "missing", message: "No such file or directory (os error 2)" }
+
+3 passed, 5 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.into(), 1));
     // Passes of tests with uses are not kept.
-    assert!(project.test(&[]).0.ends_with("1 passed, 3 failed, 2 unchanged since their last pass"));
+    assert!(project.test(&[]).0.ends_with("1 passed, 5 failed, 2 unchanged since their last pass"));
     let one = "0 passed, 0 failed, 1 unchanged since their last pass";
     assert_eq!(project.test(&["--only", "good"]), (one.into(), 0));
 }

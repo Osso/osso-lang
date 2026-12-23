@@ -617,7 +617,8 @@ impl<'a> Checker<'a> {
             Type::Fallible { value, errors } => (Type::clone(value), errors.to_vec()),
             other => (other.clone(), Vec::new()),
         };
-        if result != Type::Unknown && !self.widens(errors, &declared) {
+        let accepts_all = self.is_test && self.depth == 0;
+        if result != Type::Unknown && !accepts_all && !self.widens(errors, &declared) {
             let all = Type::fallible(declared_value, [&declared[..], errors].concat());
             let message = format!(
                 "`?` returns `{}`, which the result type `{}` does not have",

@@ -41,9 +41,9 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### Artifacts
 
-- [ ] PROPOSED: automatic size-limited cleanup of build artifacts. CHOSEN: all artifacts are in `.osso/`, with a default limit of 512 MiB; the least recently used go first.
+- [x] CHOSEN: all artifacts of a project are in `.osso/`: one executable, one object with its Rust libraries, and the passes of its tests. Each new one replaces the old one. This replaces the PROPOSED size-limited cleanup, because the directory does not grow with the number of builds.
 - [ ] CHOSEN: Rust library objects are in one cache per user, shared by all projects, with a separate reported size.
-- [ ] CHOSEN: CI fails when the edit-build time or the artifact size exceeds its budget in `bench/budgets.toml`.
+- [ ] CHOSEN: CI fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. The check exists (`cargo run --release --example budgets`); no CI runs it, because the repository has no remote.
 
 ## How it works
 
@@ -68,7 +68,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ## Known gaps (current cycle)
 
-- [ ] The time limit of a test and the end by a signal have no automatic test. `?` is not possible in a test.
+- [ ] The time limit of a test has no automatic test.
 - [ ] `build --release`, `test --release` and `prove` do not exist. `fmt` does not add or remove imports yet.
 
 ## Out of scope

@@ -347,6 +347,8 @@ struct Checker<'a> {
     /// The value of each open pipe step.
     holes: Vec<LocalId>,
     pure: bool,
+    /// `?` in a test accepts every error, which fails the test.
+    is_test: bool,
     obligations: Vec<Obligation>,
     errors: Vec<Diagnostic>,
 }
@@ -384,6 +386,7 @@ impl<'a> Checker<'a> {
             loops: Vec::new(),
             holes: Vec::new(),
             pure: false,
+            is_test: false,
             obligations: Vec::new(),
             errors: Vec::new(),
         }
@@ -508,6 +511,7 @@ impl<'a> Checker<'a> {
     }
 
     fn test(mut self, body: &'a ast::Block) -> (Body, Vec<Diagnostic>) {
+        self.is_test = true;
         let value = self.block_as(body, &Type::unit());
         self.finish(Body::plain(value))
     }

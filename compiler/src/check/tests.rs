@@ -304,6 +304,15 @@ fn tests_declare_known_uses() {
 }
 
 #[test]
+fn a_test_can_return_every_error() {
+    let fails = "struct E {}\nfn f() -> int ! E { 1 }\n";
+    assert_eq!(errors(&format!("{fails}test \"a\" {{ assert(f()? == 1); }}")), NONE);
+    let closure = errors(&format!("{fails}test \"a\" {{ let g: fn() -> int = () => f()?; g(); }}"));
+    assert_eq!(closure.len(), 1);
+    assert!(closure[0].starts_with("E0411"), "{closure:?}");
+}
+
+#[test]
 fn attributes_are_structs_of_literals() {
     let field = |attribute: &str| {
         errors(&format!(
