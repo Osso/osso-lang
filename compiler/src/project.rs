@@ -6,37 +6,42 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "osso.toml";
+/// The directory of a project for everything that `osso` writes.
+pub const ARTIFACTS: &str = ".osso";
 const EXTENSION: &str = "osl";
 
 #[derive(Debug)]
 pub struct Project {
     /// The name of the main module and the first part of all other module names.
     pub name: String,
+    /// The directory with the manifest. A single file has none.
+    pub root: Option<PathBuf>,
     /// The standard library and the files of the project.
     pub sources: Vec<Source>,
 }
 
 /// Loads one file as a program, or the project of a directory.
 pub fn load(path: &Path) -> Result<Project, String> {
-    let mut project =
-        if path.is_file() { load_file(path)? } else { load_project(&find_root(path)?)? };
-    project.sources.extend(standard::sources());
-    Ok(project)
+    if path.is_file() {
+        return load_file(path);
+    }
+    load_around(path)?.ok_or_else(|| {
+        format!("{}: there is no {MANIFEST} here or in a directory above", path.display())
+    })
+}
+
+/// Loads the project of a directory: the nearest one with a manifest, from `path` upwards.
+pub fn load_around(path: &Path) -> Result<Option<Project>, String> {
+    let start = path.canonicalize().map_err(|error| format!("{}: {error}", path.display()))?;
+    let root = start.ancestors().find(|directory| directory.join(MANIFEST).is_file());
+    root.map(load_project).transpose()
 }
 
 fn load_file(path: &Path) -> Result<Project, String> {
     let name = module_part(path)?;
     let source = read(path, name.clone())?;
-    Ok(Project { name, sources: vec![source] })
-}
-
-/// The nearest directory with a manifest, from `path` upwards.
-fn find_root(path: &Path) -> Result<PathBuf, String> {
-    let start = path.canonicalize().map_err(|error| format!("{}: {error}", path.display()))?;
-    let root = start.ancestors().find(|directory| directory.join(MANIFEST).is_file());
-    root.map(Path::to_path_buf).ok_or_else(|| {
-        format!("{}: there is no {MANIFEST} here or in a directory above", path.display())
-    })
+    let sources = standard::sources().chain([source]).collect();
+    Ok(Project { name, root: None, sources })
 }
 
 fn load_project(root: &Path) -> Result<Project, String> {
@@ -54,7 +59,7 @@ fn load_project(root: &Path) -> Result<Project, String> {
     let mut files = Vec::new();
     collect_files(&directory, &mut files)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
-    let mut sources = Vec::new();
+    let mut sources: Vec<Source> = standard::sources().collect();
     for file in files {
         let relative = file.strip_prefix(&directory).expect("the file is in the directory");
         sources.push(read(&file, module_name(&name, relative)?)?);
@@ -62,7 +67,7 @@ fn load_project(root: &Path) -> Result<Project, String> {
     if !sources.iter().any(|source| source.name == name) {
         return Err(format!("{}: the file main.{EXTENSION} is missing", directory.display()));
     }
-    Ok(Project { name, sources })
+    Ok(Project { name, root: Some(root.to_path_buf()), sources })
 }
 
 /// `main.osl` is the project itself, and `db/store.osl` is `project::db::store`.

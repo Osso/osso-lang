@@ -8,12 +8,14 @@ use crate::ast::BinaryOp;
 use crate::ir::{Callee, Function, FunctionId, Helper, Label, Native, Op, Position, Slot};
 use crate::resolve::ItemId;
 use crate::span::Span;
-use osso_runtime::code::Constant;
-use osso_runtime::native::{self, helper, operation};
+use osso_runtime::code::{Constant, Thread};
+use osso_runtime::entry::Entry;
+use serde::{Deserialize, Serialize};
 
-/// An address that only the loader knows.
+/// A number that only the linker knows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
+    /// The code of a function.
     Function(FunctionId),
     /// The type number of a declared type.
     Type(ItemId),
@@ -23,10 +25,12 @@ pub enum Target {
     Constant(Constant),
     /// The number of a trait method.
     Method(ItemId, u32),
+    /// The word that has the address of a runtime function.
     Native(Native),
 }
 
-/// Where a `Target` goes: an 8-byte immediate at this offset.
+/// Where a `Target` goes. A `Tag` has 8 bytes. The others have 4: a number, or for `Function` and
+/// `Native` the distance from the end of these bytes.
 #[derive(Clone, Debug)]
 pub struct Fixup {
     pub at: usize,
@@ -42,7 +46,7 @@ pub struct Code {
 }
 
 /// The source position of the code from `at` on, for panic reports.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Place {
     pub at: u32,
     pub span: Span,
@@ -112,35 +116,21 @@ pub fn emit(function: &Function) -> Code {
     Code { id: function.id, bytes: emitter.bytes, fixups: emitter.fixups, places: emitter.places }
 }
 
-/// Code with the calling convention of a compiled function that calls a runtime function.
-pub fn emit_native_wrapper(address: usize, count: usize) -> Vec<u8> {
-    let function = Function {
-        id: FunctionId::Body(crate::check::BodyId {
-            item: ItemId { module: crate::program::ModuleId(0), index: 0 },
-            method: None,
-        }),
-        params: 0,
+/// A runtime function with the calling convention of compiled code.
+pub fn native_wrapper(native: Native, params: u32) -> Function {
+    let args = (0..params).map(Slot).collect();
+    let result = Slot(params);
+    let call = Op::Call { to: result, callee: Callee::Native(native), args };
+    Function {
+        id: FunctionId::Native(native),
+        params,
         address_params: Vec::new(),
-        slots: 0,
+        slots: params + 1,
         labels: 0,
-        code: Vec::new(),
+        code: vec![call, Op::Return { value: result }],
         positions: Vec::new(),
         names: Vec::new(),
-    };
-    let mut emitter = Emitter {
-        function: &function,
-        bytes: Vec::new(),
-        fixups: Vec::new(),
-        labels: Vec::new(),
-        jumps: Vec::new(),
-        places: Vec::new(),
-    };
-    emitter.enter(0);
-    emitter.address(Rdi, Rbp, 16);
-    emitter.immediate(Rsi, count as u64);
-    emitter.call_address(address);
-    emitter.leave();
-    emitter.bytes
+    }
 }
 
 /// The most arguments that one operation puts in the outgoing area.
@@ -217,12 +207,17 @@ impl Emitter<'_> {
         self.bytes.extend(value.to_le_bytes());
     }
 
-    /// An immediate that the loader fills in.
-    fn target(&mut self, to: Register, target: Target) {
-        self.byte(0x48 | to as u8 >> 3);
-        self.byte(0xb8 | (to as u8 & 7));
+    /// Bytes that the linker fills in.
+    fn fixup(&mut self, target: Target) {
+        let size = if matches!(target, Target::Tag(..)) { 8 } else { 4 };
         self.fixups.push(Fixup { at: self.bytes.len(), target });
-        self.bytes.extend([0; 8]);
+        self.bytes.resize(self.bytes.len() + size, 0);
+    }
+
+    /// A number that the linker fills in, for one of the first 8 registers.
+    fn number(&mut self, to: Register, target: Target) {
+        self.byte(0xb8 | to as u8);
+        self.fixup(target);
     }
 
     /// `test al, 3` and the like: sets Zero when none of the bits is set.
@@ -261,9 +256,11 @@ impl Emitter<'_> {
         self.bytes.extend([0xff, 0xd0 | (register as u8 & 7)]);
     }
 
-    fn call_address(&mut self, address: usize) {
-        self.immediate(Rax, address as u64);
-        self.call_register(Rax);
+    fn call_entry(&mut self, entry: Entry) {
+        // call [r15 + offset]
+        self.bytes.extend([0x41, 0xff, 0x97]);
+        let offset = std::mem::offset_of!(Thread, entries) + 8 * entry as usize;
+        self.int32(offset as i32);
     }
 
     // Frames
@@ -317,7 +314,7 @@ impl Emitter<'_> {
             self.operation(op);
         }
         self.arrive(overflow);
-        self.call_address(operation::stack_overflow as *const () as usize);
+        self.call_entry(Entry::StackOverflow);
         for (at, label) in std::mem::take(&mut self.jumps) {
             let target = self.labels[label.0 as usize].expect("every label is in the code");
             let distance = target as i32 - (at as i32 + 4);
@@ -360,7 +357,7 @@ impl Emitter<'_> {
         self.memory(&[0xff], 1, Rdi, 0);
         let done = self.jump();
         self.arrive(last);
-        self.call_address(operation::free as *const () as usize);
+        self.call_entry(Entry::Free);
         self.arrive(done);
         self.arrive(no_pointer);
     }
@@ -382,7 +379,8 @@ impl Emitter<'_> {
                 self.store_slot(*to, Rax);
             }
             Op::Tag { to, item, variant } => {
-                self.target(Rax, Target::Tag(*item, *variant));
+                self.byte(0x48);
+                self.number(Rax, Target::Tag(*item, *variant));
                 self.store_slot(*to, Rax);
             }
             Op::Constant { to, constant } => self.constant(*to, constant),
@@ -390,8 +388,10 @@ impl Emitter<'_> {
                 self.pass(captures.iter().copied());
                 self.copy(Rdi, Rsp);
                 self.immediate(Rsi, captures.len() as u64);
-                self.target(Rdx, Target::Function(*function));
-                self.call_address(operation::closure as *const () as usize);
+                // lea rdx, [rip + distance]
+                self.bytes.extend([0x48, 0x8d, 0x15]);
+                self.fixup(Target::Function(*function));
+                self.call_entry(Entry::Closure);
                 self.store_slot(*to, Rax);
             }
             Op::Copy { to, from } => {
@@ -410,7 +410,7 @@ impl Emitter<'_> {
             Op::Record { to, item, variant, fields } => {
                 self.pass(fields.iter().copied());
                 match item {
-                    Some(item) => self.target(Rdx, Target::Type(*item)),
+                    Some(item) => self.number(Rdx, Target::Type(*item)),
                     None => self.immediate(Rdx, osso_runtime::value::TypeId::TUPLE.0.into()),
                 }
                 self.record(*to, fields.len(), *variant);
@@ -423,13 +423,13 @@ impl Emitter<'_> {
             Op::Field { to, record, index } => {
                 self.slot_address(Rdi, *record);
                 self.immediate(Rsi, (*index).into());
-                self.call_address(operation::field as *const () as usize);
+                self.call_entry(Entry::Field);
                 self.store_slot(*to, Rax);
             }
             Op::Binary { operator, to, left, right } => self.binary(*operator, *to, *left, *right),
             Op::Negate { to, value } => {
                 self.load_slot(Rdi, *value);
-                self.call_address(operation::negate as *const () as usize);
+                self.call_entry(Entry::Negate);
                 self.store_slot(*to, Rax);
             }
             Op::Not { to, value } => {
@@ -446,14 +446,14 @@ impl Emitter<'_> {
             Op::FieldAddress { to, record, index } => {
                 self.load_slot(Rdi, *record);
                 self.immediate(Rsi, (*index).into());
-                self.call_address(operation::field_address as *const () as usize);
+                self.call_entry(Entry::FieldAddress);
                 self.store_slot(*to, Rax);
             }
             Op::ItemAddress { to, collection, index, create } => {
                 self.load_slot(Rdi, *collection);
                 self.load_slot(Rsi, *index);
                 self.immediate(Rdx, u64::from(*create));
-                self.call_address(operation::item_address as *const () as usize);
+                self.call_entry(Entry::ItemAddress);
                 self.store_slot(*to, Rax);
             }
             Op::Load { to, address } => {
@@ -482,15 +482,15 @@ impl Emitter<'_> {
             }
             Op::IsVariant { value, variant, otherwise } => {
                 self.slot_address(Rdi, *value);
-                self.call_address(operation::variant as *const () as usize);
+                self.call_entry(Entry::Variant);
                 self.compare_eax(*variant as i32);
                 let jump = self.jump_if(When::NotZero);
                 self.go_to(jump, *otherwise);
             }
             Op::IsType { value, item, otherwise } => {
                 self.slot_address(Rdi, *value);
-                self.call_address(operation::type_of as *const () as usize);
-                self.target(Rcx, Target::Type(*item));
+                self.call_entry(Entry::TypeOf);
+                self.number(Rcx, Target::Type(*item));
                 // cmp eax, ecx
                 self.bytes.extend([0x39, 0xc8]);
                 let jump = self.jump_if(When::NotZero);
@@ -498,7 +498,7 @@ impl Emitter<'_> {
             }
             Op::IsOk { value, otherwise } => {
                 self.slot_address(Rdi, *value);
-                self.call_address(operation::is_err as *const () as usize);
+                self.call_entry(Entry::IsErr);
                 self.test_bits(Rax, 1);
                 let jump = self.jump_if(When::NotZero);
                 self.go_to(jump, *otherwise);
@@ -522,19 +522,19 @@ impl Emitter<'_> {
         self.copy(PARAMS[0], Rsp);
         self.immediate(PARAMS[1], count as u64);
         self.immediate(PARAMS[3], variant.into());
-        self.call_address(operation::record as *const () as usize);
+        self.call_entry(Entry::Record);
         self.store_slot(to, Rax);
     }
 
     fn constant(&mut self, to: Slot, constant: &Constant) {
-        self.target(Rdi, Target::Constant(constant.clone()));
+        self.number(Rdi, Target::Constant(constant.clone()));
         self.load(Rax, R15, 8);
         // mov rax, [rax + rdi*8]
         self.bytes.extend([0x48, 0x8b, 0x04, 0xf8]);
         // test rax, rax
         self.bytes.extend([0x48, 0x85, 0xc0]);
         let known = self.jump_if(When::NotZero);
-        self.call_address(operation::constant as *const () as usize);
+        self.call_entry(Entry::Constant);
         self.arrive(known);
         self.retain(Rax);
         self.store_slot(to, Rax);
@@ -544,22 +544,22 @@ impl Emitter<'_> {
         match callee {
             Callee::Function(id) => {
                 self.pass(args.iter().copied());
-                self.target(Rax, Target::Function(*id));
-                self.call_register(Rax);
+                self.byte(0xe8);
+                self.fixup(Target::Function(*id));
             }
             Callee::Native(native) => {
-                self.pass(args.iter().copied());
-                self.target(Rax, Target::Native(*native));
-                self.call_native(args.len());
+                self.pass_to_native(args);
+                // call [rip + distance]
+                self.bytes.extend([0xff, 0x15]);
+                self.fixup(Target::Native(*native));
             }
             Callee::Helper(helper) => {
-                self.pass(args.iter().copied());
-                self.immediate(Rax, helper_address(*helper) as *const () as u64);
-                self.call_native(args.len());
+                self.pass_to_native(args);
+                self.call_entry(helper_entry(*helper));
             }
             Callee::Value => {
                 self.slot_address(Rdi, args[0]);
-                self.call_address(operation::code_of as *const () as usize);
+                self.call_entry(Entry::CodeOf);
                 self.copy(R10, Rax);
                 // The function value itself is the last argument.
                 self.pass(args[1..].iter().chain(&args[..1]).copied());
@@ -571,8 +571,8 @@ impl Emitter<'_> {
                 } else {
                     self.slot_address(Rdi, args[0]);
                 }
-                self.target(Rsi, Target::Method(*item, *method));
-                self.call_address(operation::find_method as *const () as usize);
+                self.number(Rsi, Target::Method(*item, *method));
+                self.call_entry(Entry::FindMethod);
                 self.copy(R10, Rax);
                 self.pass(args.iter().copied());
                 self.call_register(R10);
@@ -581,11 +581,10 @@ impl Emitter<'_> {
         self.store_slot(to, Rax);
     }
 
-    /// The address is in `rax` and the arguments are in the outgoing area.
-    fn call_native(&mut self, count: usize) {
+    fn pass_to_native(&mut self, args: &[Slot]) {
+        self.pass(args.iter().copied());
         self.copy(Rdi, Rsp);
-        self.immediate(Rsi, count as u64);
-        self.call_register(Rax);
+        self.immediate(Rsi, args.len() as u64);
     }
 
     /// Small ints are handled here, everything else in the runtime.
@@ -593,7 +592,7 @@ impl Emitter<'_> {
         self.load_slot(Rdi, left);
         self.load_slot(Rsi, right);
         let fast = self.small_ints(operator);
-        self.call_address(operation_address(operator));
+        self.call_entry(operation(operator));
         if let Some(done) = fast {
             self.arrive(done);
         }
@@ -655,34 +654,33 @@ impl Emitter<'_> {
     }
 }
 
-fn helper_address(function: Helper) -> native::Native {
-    match function {
-        Helper::Interpolate => helper::interpolate(),
-        Helper::List => helper::list(),
-        Helper::Map => helper::map(),
-        Helper::Range => helper::range(),
-        Helper::Index => helper::index(),
-        Helper::Iterate => helper::iterate(),
-        Helper::Next => helper::next(),
-        Helper::ContractFailed => helper::contract_failed(),
-        Helper::AssertFailed => helper::assert_failed(),
+fn helper_entry(helper: Helper) -> Entry {
+    match helper {
+        Helper::Interpolate => Entry::Interpolate,
+        Helper::List => Entry::List,
+        Helper::Map => Entry::Map,
+        Helper::Range => Entry::Range,
+        Helper::Index => Entry::Index,
+        Helper::Iterate => Entry::Iterate,
+        Helper::Next => Entry::Next,
+        Helper::ContractFailed => Entry::ContractFailed,
+        Helper::AssertFailed => Entry::AssertFailed,
     }
 }
 
-fn operation_address(operator: BinaryOp) -> usize {
-    let function = match operator {
-        BinaryOp::Add => operation::add,
-        BinaryOp::Sub => operation::subtract,
-        BinaryOp::Mul => operation::multiply,
-        BinaryOp::Div => operation::divide,
-        BinaryOp::Rem => operation::remainder,
-        BinaryOp::Eq => operation::equal,
-        BinaryOp::NotEq => operation::not_equal,
-        BinaryOp::Less => operation::less,
-        BinaryOp::LessEq => operation::less_equal,
-        BinaryOp::Greater => operation::greater,
-        BinaryOp::GreaterEq => operation::greater_equal,
+fn operation(operator: BinaryOp) -> Entry {
+    match operator {
+        BinaryOp::Add => Entry::Add,
+        BinaryOp::Sub => Entry::Subtract,
+        BinaryOp::Mul => Entry::Multiply,
+        BinaryOp::Div => Entry::Divide,
+        BinaryOp::Rem => Entry::Remainder,
+        BinaryOp::Eq => Entry::Equal,
+        BinaryOp::NotEq => Entry::NotEqual,
+        BinaryOp::Less => Entry::Less,
+        BinaryOp::LessEq => Entry::LessEqual,
+        BinaryOp::Greater => Entry::Greater,
+        BinaryOp::GreaterEq => Entry::GreaterEqual,
         BinaryOp::And | BinaryOp::Or => unreachable!("the lowering makes branches from these"),
-    } as extern "C-unwind" fn(_, _) -> _;
-    function as *const () as usize
+    }
 }

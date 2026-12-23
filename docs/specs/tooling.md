@@ -7,8 +7,10 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ### build, run, eval
 
 - [x] PROPOSED: no separate interpreter. One in-memory loader connects module objects and the shared Rust libraries, and serves `run`, `eval` and `test`.
-- [ ] CHOSEN: `osso build` writes a dev executable; `osso build --release` uses LLVM. `osso run` loads in memory and writes no executable.
-- [ ] CHOSEN: `osso eval '<expression>'` prints the value. In a project, it can use the project's modules.
+- [x] CHOSEN: `osso build [path] [-o <file>]` writes a dev executable and prints its path. The default is `.osso/dev/<name>` for a project and `./<name>` for a single file. `osso run` loads in memory and writes no executable.
+- [x] CHOSEN: a dev executable is a copy of the `osso` command with the program at its end. It needs no linker and no `osso` installation, and it always has the runtime that its code was made for.
+- [ ] CHOSEN: `osso build --release` uses LLVM.
+- [x] CHOSEN: `osso eval '<expression>'` prints the value. In a project, it can use the public items of the project's modules: each module is imported under its last name, as in `store::load()`. A name that two modules have is not imported.
 - [ ] PROPOSED: dev panics print local values (done and tested); production hides them (no release build yet). CHOSEN: a report shows the newest 10 calls with their positions, and the variables of the newest one.
 - [x] CHOSEN: a program exits with 0 on success, 1 when `main` returns an error, and 101 on a panic. A compile error gives 2.
 
@@ -50,19 +52,19 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - `compiler/src/format.rs`, `compiler/src/format/`: the formatter
 - `compiler/src/commands/`: the `check` and `fmt` commands
 - `compiler/src/lower.rs`, `compiler/src/lower/`, `compiler/src/ir.rs`: the intermediate form
-- `compiler/src/machine.rs`, `compiler/src/load.rs`: machine code and the in-memory loader
+- `compiler/src/machine.rs`, `compiler/src/link.rs`, `compiler/src/image.rs`, `compiler/src/load.rs`: machine code, the program image, executables and the in-memory loader
 - `compiler/src/project.rs`: project layout and module names
 - `compiler/src/analysis.rs`: the order of the checks
 
 ## Tests asserting this spec
 
-- `compiler/tests/programs.rs`: `run`, `eval`, exit codes, whole programs
+- `compiler/tests/programs.rs`: `run`, `build`, `eval`, exit codes, whole programs
 - `compiler/src/project.rs` (test module): module names
 - `compiler/src/format/tests.rs`: style, stability, meaning and comments
 
 ## Known gaps (current cycle)
 
-- [ ] `build`, `test` and `prove` do not exist. `eval` cannot use the modules of a project yet. `fmt` does not add or remove imports yet.
+- [ ] `build --release`, `test` and `prove` do not exist. `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

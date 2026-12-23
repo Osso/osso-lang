@@ -1,4 +1,4 @@
-use super::execute;
+use super::{execute, fail};
 use crate::FAILURE;
 use osso::program::Program;
 use osso::project::load;
@@ -16,9 +16,6 @@ pub fn run(args: &[&str]) -> ExitCode {
     };
     match load(Path::new(path)) {
         Ok(project) => execute(&Program::parse(project.sources), &project.name),
-        Err(message) => {
-            eprintln!("error: {message}");
-            ExitCode::from(FAILURE)
-        }
+        Err(message) => fail(message),
     }
 }

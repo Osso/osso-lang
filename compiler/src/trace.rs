@@ -1,5 +1,6 @@
 //! Describes the calls of a panic: source positions and the values of variables.
 
+use crate::check::BodyId;
 use crate::ir::FunctionId;
 use crate::machine::{Code, Place};
 use crate::program::Program;
@@ -8,6 +9,7 @@ use crate::span::line_column;
 use osso_runtime::code::Frame;
 use osso_runtime::operations::show_quoted_value;
 use osso_runtime::value::Value;
+use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 use std::mem::ManuallyDrop;
 
@@ -16,6 +18,8 @@ const MAX_CALLS: usize = 10;
 /// The characters of a value that a report shows.
 const MAX_VALUE: usize = 200;
 
+/// The code of one function, as offsets in the image.
+#[derive(Serialize, Deserialize)]
 struct Region {
     start: usize,
     end: usize,
@@ -25,8 +29,9 @@ struct Region {
     places: Vec<Place>,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Trace {
-    /// In the order of the addresses.
+    /// In the order of the code.
     regions: Vec<Region>,
     /// Name and text of each source file.
     files: Vec<(String, String)>,
@@ -39,23 +44,24 @@ impl Trace {
         Self { regions: Vec::new(), files: files.collect() }
     }
 
-    /// Adds the code of a function. The addresses must increase.
+    /// Adds the code of a function, which comes after the code of the others.
     pub fn add(&mut self, code: &mut Code, start: usize, signatures: &Signatures) {
-        let (FunctionId::Body(body) | FunctionId::Closure(body, _) | FunctionId::Default(body, _)) =
-            code.id;
+        let Some(body) = body_of(code.id) else { return };
         self.regions.push(Region {
             start,
             end: start + code.bytes.len(),
-            name: function_name(code.id, signatures),
+            name: function_name(code.id, body, signatures),
             file: body.item.module.0 as usize,
             places: std::mem::take(&mut code.places),
         });
     }
 
-    /// The compiled frames, the newest first. Only the newest one shows its variables.
-    pub fn describe(&self, frames: &[Frame]) -> String {
+    /// The compiled frames, the newest first, with the image at address `base`. Only the newest one shows its variables.
+    pub fn describe(&self, base: usize, frames: &[Frame]) -> String {
         let mut out = String::new();
-        let calls = frames.iter().filter_map(|frame| Some((frame, self.place(frame)?)));
+        let calls = frames
+            .iter()
+            .filter_map(|frame| Some((frame, self.place(frame.address.checked_sub(base)?)?)));
         for (index, (frame, (region, place))) in calls.enumerate() {
             if index == MAX_CALLS {
                 out.push_str("  ...\n");
@@ -71,12 +77,12 @@ impl Trace {
         out
     }
 
-    fn place(&self, frame: &Frame) -> Option<(&Region, &Place)> {
-        let next = self.regions.partition_point(|region| region.start < frame.address);
-        let region = self.regions[..next].last().filter(|region| frame.address <= region.end)?;
-        // The address is after the call, so an equal position belongs to the next operation.
-        let offset = (frame.address - region.start) as u32;
-        let next = region.places.partition_point(|place| place.at < offset);
+    /// `offset` is after the call, so a position that is equal belongs to the next operation.
+    fn place(&self, offset: usize) -> Option<(&Region, &Place)> {
+        let next = self.regions.partition_point(|region| region.start < offset);
+        let region = self.regions[..next].last().filter(|region| offset <= region.end)?;
+        let at = (offset - region.start) as u32;
+        let next = region.places.partition_point(|place| place.at < at);
         Some((region, region.places[..next].last()?))
     }
 }
@@ -94,8 +100,17 @@ fn show_variables(frame: &Frame, place: &Place, out: &mut String) {
     }
 }
 
-fn function_name(id: FunctionId, signatures: &Signatures) -> String {
-    let (FunctionId::Body(body) | FunctionId::Closure(body, _) | FunctionId::Default(body, _)) = id;
+/// The body that the function comes from. A runtime function has none.
+fn body_of(id: FunctionId) -> Option<BodyId> {
+    match id {
+        FunctionId::Body(body) | FunctionId::Closure(body, _) | FunctionId::Default(body, _) => {
+            Some(body)
+        }
+        FunctionId::Native(_) => None,
+    }
+}
+
+fn function_name(id: FunctionId, body: BodyId, signatures: &Signatures) -> String {
     let method = body.method.unwrap_or(0) as usize;
     let name = match signatures.get(body.item) {
         Signature::Function(signature) => signature.name.to_string(),

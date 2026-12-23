@@ -3,12 +3,13 @@
 use crate::code::call;
 use crate::number;
 use crate::value::{Data, TypeId, Value};
+use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// What the runtime needs to know about a declared type.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TypeInfo {
     pub module: String,
     pub name: String,
@@ -17,7 +18,7 @@ pub struct TypeInfo {
     pub variants: Vec<VariantInfo>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VariantInfo {
     pub name: String,
     /// `None` when the fields have no names.
@@ -25,7 +26,7 @@ pub struct VariantInfo {
 }
 
 /// The code of a method that a type implements itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Hook {
     Show,
     Compare,

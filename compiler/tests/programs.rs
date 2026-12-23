@@ -71,6 +71,73 @@ fn panic_message(name: &str, source: &str) -> (String, String) {
     (out, message.strip_prefix("panic: ").unwrap().to_string())
 }
 
+/// Makes a project with two modules and returns its directory.
+fn project(name: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(root.join("src/db")).unwrap();
+    let write = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
+    write("osso.toml", &format!("name = \"{name}\"\n"));
+    let main = format!(
+        "use {name}::db::store;
+struct Down: Show {{ n: int, pure fn show(self) -> str {{ \"down {{self.n}}\" }} }}
+fn main() {{
+    print(Down {{ n: 2 }});
+    print(store::item([\"a\"], 0));
+    print(store::item([\"a\"], 7));
+}}
+"
+    );
+    write("src/main.osl", &main);
+    write(
+        "src/db/store.osl",
+        "pub fn item(items: List<str>, index: int) -> str {\n    items[index]\n}\n",
+    );
+    root
+}
+
+#[test]
+fn build_writes_a_program_that_runs_alone() {
+    let root = project("built");
+    let result = osso(&["build", root.to_str().unwrap()]);
+    assert_eq!(text(&result.stderr), "");
+    let program = root.join(".osso/dev/built");
+    assert_eq!(text(&result.stdout), format!("{}\n", program.display()));
+    let moved = root.with_file_name("moved");
+    std::fs::rename(program, &moved).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let ran = Command::new(&moved).output().unwrap();
+    std::fs::remove_file(moved).unwrap();
+    assert_eq!((text(&ran.stdout).as_str(), ran.status.code()), ("down 2\na\n", Some(101)));
+    let expected = format!(
+        "\
+panic: the index 7 is outside a list of length 1
+  at {root}/src/db/store.osl:2:5 in item
+       items = [\"a\"]
+       index = 7
+  at {root}/src/main.osl:6:11 in main
+",
+        root = root.display()
+    );
+    assert_eq!(text(&ran.stderr), expected);
+}
+
+#[test]
+fn eval_can_use_the_modules_of_the_project() {
+    let root = project("evaluated");
+    let eval = |expression: &str| {
+        let osso = Command::new(env!("CARGO_BIN_EXE_osso"))
+            .args(["eval", expression])
+            .current_dir(root.join("src"))
+            .output()
+            .unwrap();
+        (text(&osso.stdout), text(&osso.stderr))
+    };
+    assert_eq!(eval(r#"store::item(["x", "y"], 1)"#), ("y\n".into(), String::new()));
+    let (_, message) = eval("store::missing()");
+    assert!(message.contains("there is no public `missing`"), "{message}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_panic_ends_the_program_with_a_report() {
     let failing = |name: &str, body: &str| panic_message(name, &format!("fn main() {{ {body} }}"));

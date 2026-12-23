@@ -16,7 +16,9 @@ pub struct Value(u64);
 
 /// Identifies a type at run time. The compiler numbers the types of a program from
 /// `FIRST_DECLARED`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct TypeId(pub u32);
 
 impl TypeId {

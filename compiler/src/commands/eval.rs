@@ -1,7 +1,9 @@
-use super::execute;
+use super::{execute, fail};
 use crate::FAILURE;
 use osso::program::{Program, Source};
+use osso::project::load_around;
 use osso::standard;
+use std::path::Path;
 use std::process::ExitCode;
 
 const MODULE: &str = "eval";
@@ -11,9 +13,26 @@ pub fn run(args: &[&str]) -> ExitCode {
         eprintln!("usage: osso eval '<expression>'");
         return ExitCode::from(FAILURE);
     };
+    let mut sources = match load_around(Path::new(".")) {
+        Ok(Some(project)) => project.sources,
+        Ok(None) => standard::sources().collect(),
+        Err(message) => return fail(message),
+    };
+    if sources.iter().any(|source| source.name == MODULE) {
+        return fail(format!("a project with the name `{MODULE}` cannot use `osso eval`"));
+    }
     // The expression is on its own line, so an error shows only what the user wrote.
-    let text = format!("fn main() {{ print(\n{expression}\n); }}\n");
-    let source = Source { name: MODULE.into(), file: format!("<{MODULE}>"), text };
-    let sources = standard::sources().chain([source]).collect();
+    let imports = imports(&sources);
+    let text = format!("{imports}fn main() {{ print(\n{expression}\n); }}\n");
+    sources.push(Source { name: MODULE.into(), file: format!("<{MODULE}>"), text });
     execute(&Program::parse(sources), MODULE)
+}
+
+/// Imports each module under its last name. Names that two modules have are left out.
+fn imports(sources: &[Source]) -> String {
+    let last = |source: &Source| source.name.rsplit("::").next().unwrap_or_default().to_string();
+    let names: Vec<String> = sources.iter().map(last).collect();
+    let is_unique = |name: &String| names.iter().filter(|other| *other == name).count() == 1;
+    let unique = sources.iter().zip(&names).filter(|(_, name)| is_unique(name));
+    unique.map(|(source, _)| format!("use {}; ", source.name)).collect()
 }

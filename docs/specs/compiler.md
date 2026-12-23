@@ -51,6 +51,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 - `compiler/`: the compiler
 - `compiler/src/machine.rs`: the dev backend
+- `compiler/src/link.rs`, `compiler/src/image.rs`: the program image, which does not depend on its address
 - `compiler/src/load.rs`: the in-memory loader
 - `runtime/`: values, numbers, text, tasks, the functions of `std`, the border to compiled code
 

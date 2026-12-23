@@ -27,7 +27,8 @@ A change to an object with a count above 1 copies the object first (`Value::data
 ## Calls and panics
 
 - A caller puts the arguments at the bottom of its frame. They are the parameter slots of the called function, so nothing is copied. A runtime function gets a pointer to the same place.
-- `r15` points to the `Thread`: the stack limit and this thread's constants.
+- `r15` points to the `Thread`: the stack limit, this thread's constants, and the addresses of the runtime functions for the language itself (`Entry`).
+- Code does not depend on its address. Calls in the program are relative, and the image starts with one word for the address of each `std` function that it uses. The loader fills these words.
 - A panic is a Rust panic. One unwind rule covers all compiled code, because each frame keeps `rbp`.
 
 ## Tasks

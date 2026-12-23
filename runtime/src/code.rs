@@ -4,8 +4,10 @@
 //! Every frame keeps `rbp`, and `r15` points to the `Thread` of the running task. A panic is a Rust
 //! panic that unwinds through compiled frames; the values in those frames are not freed.
 
+use crate::entry::Entry;
 use crate::number;
 use crate::value::{Data, TypeId, Value};
+use serde::{Deserialize, Serialize};
 use std::arch::naked_asm;
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -19,6 +21,8 @@ pub struct Thread {
     pub stack_limit: usize,
     /// One word for each constant of the program; 0 until its first use on this thread.
     pub constants: *mut u64,
+    /// The function of each `Entry`.
+    pub entries: [usize; Entry::COUNT],
 }
 
 /// The stack that Rust functions of the runtime can use below the limit.
@@ -29,7 +33,7 @@ thread_local! {
 }
 
 /// A constant of the program. Each thread builds its own value, because counts are not atomic.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Constant {
     /// A number as the source writes it, without `_`.
     Number(Box<str>),
@@ -197,7 +201,11 @@ pub fn call_value(function: &Value, mut args: Vec<Value>) -> Value {
 pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
     let mut words = vec![0u64; tables().constants.len()];
     let here = std::ptr::from_ref(&words).addr();
-    let thread = Thread { stack_limit: here - stack + RESERVE, constants: words.as_mut_ptr() };
+    let thread = Thread {
+        stack_limit: here - stack + RESERVE,
+        constants: words.as_mut_ptr(),
+        entries: Entry::addresses(),
+    };
     /// Restores the outer thread state, also after a panic.
     struct Restore(*const Thread);
     impl Drop for Restore {

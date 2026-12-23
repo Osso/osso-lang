@@ -26,6 +26,8 @@ pub enum FunctionId {
     Closure(BodyId, u32),
     /// The default value of a parameter.
     Default(BodyId, u32),
+    /// A runtime function that is called as a trait method.
+    Native(Native),
 }
 
 #[derive(Debug)]

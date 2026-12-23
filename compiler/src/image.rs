@@ -1,0 +1,91 @@
+//! A compiled program that does not depend on its address.
+//!
+//! `osso build` writes a copy of the `osso` command with an image at its end. So the program has
+//! the runtime that its code was made for, and the command that starts sees the image and runs it.
+
+use crate::trace::Trace;
+use osso_runtime::code::Constant;
+use osso_runtime::operations::{Hook, TypeInfo};
+use osso_runtime::value::TypeId;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs::{File, Permissions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+/// Offsets are from the start of the code.
+#[derive(Serialize, Deserialize)]
+pub struct Header {
+    pub main: usize,
+    /// Module and path of each runtime function. The code starts with one word for each address.
+    pub natives: Vec<(String, String)>,
+    pub types: Vec<TypeInfo>,
+    pub constants: Vec<Constant>,
+    /// The code of each trait method for each type that implements the trait.
+    pub methods: HashMap<(TypeId, u32), usize>,
+    /// The code of the types' own `show` and `compare`.
+    pub hooks: HashMap<(TypeId, Hook), usize>,
+}
+
+pub struct Image {
+    pub header: Header,
+    pub code: Vec<u8>,
+    pub trace: Trace,
+}
+
+/// An image that was read from a file. The trace is decoded only for a panic.
+pub struct Stored {
+    pub header: Header,
+    pub code: Vec<u8>,
+    pub trace: Vec<u8>,
+}
+
+/// The last bytes of a file with an image, after the sizes of its three parts.
+const MARK: [u8; 8] = *b"ossoimg1";
+const END: usize = 4 * 8;
+
+const THIS_PROGRAM: &str = "/proc/self/exe";
+
+/// Writes a program that runs without the `osso` command.
+pub fn write_executable(image: &Image, path: &Path) -> io::Result<()> {
+    let header = postcard::to_stdvec(&image.header).map_err(io::Error::other)?;
+    let trace = postcard::to_stdvec(&image.trace).map_err(io::Error::other)?;
+    // The old program can still run, so a new file replaces it.
+    let new = path.with_added_extension("new");
+    let mut file = File::create(&new)?;
+    io::copy(&mut File::open(THIS_PROGRAM)?, &mut file)?;
+    let parts = [&header, &image.code, &trace];
+    for part in parts {
+        file.write_all(part)?;
+    }
+    for part in parts {
+        file.write_all(&(part.len() as u64).to_le_bytes())?;
+    }
+    file.write_all(&MARK)?;
+    file.set_permissions(Permissions::from_mode(0o755))?;
+    std::fs::rename(new, path)
+}
+
+/// The image at the end of the running program, if there is one.
+pub fn attached() -> io::Result<Option<Stored>> {
+    let mut file = File::open(THIS_PROGRAM)?;
+    file.seek(SeekFrom::End(-(END as i64)))?;
+    let mut end = [0; END];
+    file.read_exact(&mut end)?;
+    if end[END - 8..] != MARK {
+        return Ok(None);
+    }
+    let size = |index: usize| {
+        let bytes = end[8 * index..][..8].try_into().expect("the slice has 8 bytes");
+        u64::from_le_bytes(bytes) as usize
+    };
+    let (header, code, trace) = (size(0), size(1), size(2));
+    file.seek(SeekFrom::End(-((header + code + trace + END) as i64)))?;
+    let mut part = |size: usize| {
+        let mut bytes = vec![0; size];
+        file.read_exact(&mut bytes).map(|()| bytes)
+    };
+    let header = postcard::from_bytes(&part(header)?).map_err(io::Error::other)?;
+    Ok(Some(Stored { header, code: part(code)?, trace: part(trace)? }))
+}

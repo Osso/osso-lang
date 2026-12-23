@@ -10,3 +10,4 @@ num-integer = "0.1"
 num-traits = "0.2"
 # Maps that keep the order of insertion.
 indexmap = "2"
+serde = { version = "1.0.230", features = ["derive"] }
