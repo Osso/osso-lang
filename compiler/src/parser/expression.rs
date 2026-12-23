@@ -234,14 +234,18 @@ impl Parser<'_> {
     fn rust_reference(&mut self) -> Parse<Expr> {
         let star = self.peek() == Token::Star;
         let start = self.advance();
-        let mutable = !star && self.eat(Token::Mut);
-        let span = self.since(start);
-        let replacement = if mutable { "mut " } else { "" };
+        if !star {
+            self.eat(Token::Mut);
+        }
         let message =
             if star { "there is nothing to dereference" } else { "there are no references" };
+        self.report_reference(self.since(start), message, "");
+        self.unary()
+    }
+
+    fn report_reference(&mut self, span: Span, message: &str, replacement: &str) {
         let help = "values are shared automatically and copied only when changed";
         self.report(Diagnostic::new("E0111", span, message).help(help).fix(span, replacement));
-        self.unary()
     }
 
     fn postfix(&mut self) -> Parse<Expr> {
@@ -344,7 +348,15 @@ impl Parser<'_> {
             name = Some(self.name()?);
             self.advance();
         }
+        let start = self.span();
+        let is_reference = self.peek() == Token::And && self.ahead(1) == Token::Mut;
+        if is_reference {
+            self.advance();
+        }
         let mutable = self.eat(Token::Mut);
+        if is_reference {
+            self.report_reference(self.since(start), "there are no references", "mut ");
+        }
         Ok(Argument { name, mutable, value: self.expr()? })
     }
 

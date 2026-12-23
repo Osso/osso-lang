@@ -918,7 +918,7 @@ impl<'a> Checker<'a> {
     fn require_loop(&mut self, word: &str, span: Span) -> bool {
         if self.loops.is_empty() {
             let error = Diagnostic::new("E0429", span, format!("`{word}` is not in a loop"));
-            self.report(error.help("leave a function with `return`"));
+            self.report(error.help("it works only in the body of a `loop`, `while` or `for`"));
         }
         !self.loops.is_empty()
     }

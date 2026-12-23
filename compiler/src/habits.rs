@@ -28,7 +28,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "False" => "write `false`",
         "this" => "write `self`",
         "new" => "write `Type { field: value }`, or call a function such as `Type::new()`",
-        "len" => "write `value.len()`",
+        "len" => "write `value.len()`, or `text.char_count()` for a `str`",
         "range" => "write a range: `0..n`",
         "console" | "puts" | "echo" | "printf" => "write `print(value)`",
         "public" | "export" => "write `pub`",
@@ -37,7 +37,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
             "there is no async; write a plain `fn` and use `spawn` for concurrency"
         }
         "as" => "an imported name cannot change; a number has methods such as `to_float()`",
-        "in" => "test a member with `list.contains(value)`",
+        "in" => "test a member with `list.contains(value)`, or `has(value)` of a `Map` or `Set`",
         "+=" | "-=" | "*=" | "/=" | "%=" => {
             "an assignment is a statement, not a value; put it on its own line"
         }
@@ -126,6 +126,9 @@ mod tests {
             ("# note", "`//`"),
             ("let x = None;", "`let name: Option<int> = None;`"),
             ("print(1, 2);", "(value: Show)"),
+            ("continue;", "`loop`, `while` or `for`"),
+            ("print(str(1));", "`\"{value}\"`"),
+            ("if 1 in [1] {}", "`has(value)`"),
         ] {
             let found = errors(&format!("fn main() {{ {body} }}"));
             let help = found[0].help.as_deref().unwrap_or_default();
@@ -145,6 +148,11 @@ mod tests {
             "use json; fn f() -> str { json::encode(1) }",
             "fn f(count: int) -> int { cuont }",
             "enum E { A } fn f(e: E) { match e { A => {} } }",
+            "struct Tag {} #[Tag {}] pub test \"x\" {}",
+            "struct A { fn f(self) {}; fn g(self) {} }",
+            "fn f() -> int { let x = 1; let y = &mut x; y }",
+            "fn g(mut a: int) { a = 2; } fn f() { let mut x = 1; g(&mut x); }",
+            r"fn f() -> str { '\x41' }",
         ] {
             let mut text = source.to_string();
             // One error can hide another one.

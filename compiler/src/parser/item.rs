@@ -59,6 +59,7 @@ impl Parser<'_> {
     fn item(&mut self) -> Parse<Item> {
         let start = self.span();
         let attributes = self.attributes()?;
+        let public_at = self.span();
         let public = self.eat(Token::Pub);
         let kind = match self.peek() {
             Token::Fn | Token::Pure => {
@@ -77,7 +78,7 @@ impl Parser<'_> {
         };
         if public && matches!(kind, ItemKind::Impl(_) | ItemKind::Test(_)) {
             self.report(
-                Diagnostic::new("E0132", start, "`pub` has no meaning here").fix(start, ""),
+                Diagnostic::new("E0132", public_at, "`pub` has no meaning here").fix(public_at, ""),
             );
         }
         Ok(Item { attributes, public, kind, span: self.since(start) })
@@ -328,9 +329,14 @@ impl Parser<'_> {
             let start = self.span();
             if !self.at_method() {
                 if self.peek() == Token::Semicolon {
-                    let error = Diagnostic::new("E0100", self.span(), "expected `,`, found `;`");
                     let span = self.span();
-                    return self.fail(error.fix(span, ","));
+                    let (message, replacement) = if methods.is_empty() {
+                        ("a field ends with `,`, not `;`", ",")
+                    } else {
+                        ("a method needs no `;` after it", "")
+                    };
+                    let error = Diagnostic::new("E0100", span, message);
+                    return self.fail(error.fix(span, replacement));
                 }
                 return self.unexpected("a method or `}`");
             }

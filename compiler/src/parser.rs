@@ -130,6 +130,7 @@ impl<'a> Parser<'a> {
             (_, "[") if self.ahead(1) == Token::CloseBracket => {
                 Some("write a list type: `List<T>`")
             }
+            ("->", "!") => Some("write `-> Never`"),
             ("+", "+") => Some("write `n += 1`"),
             (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),
             (before, text) => habits::replacement(text).or_else(|| habits::replacement(before)),

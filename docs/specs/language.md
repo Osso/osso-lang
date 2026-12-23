@@ -118,6 +118,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Known gaps (current cycle)
 
+- [ ] A function without `self` of a generic type cannot be called when its signature does not name the type parameter (E0403), because the call has no place for the type.
 
 ## Decision log
 

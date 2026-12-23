@@ -164,12 +164,18 @@ impl Lexer<'_> {
 
     /// Rust habits: `'x'` and `'a`.
     fn rust_quote(&mut self, start: usize) {
-        let escape = usize::from(self.byte(0) == b'\\');
-        let mut after = self.rest()[escape..].chars();
-        if let (Some(character), Some('\'')) = (after.next(), after.next()) {
-            self.position += escape + character.len_utf8() + 1;
+        let rest = &self.source[self.position..];
+        // The character after a `\\` can be a `'`.
+        let first = rest.chars().take(1 + usize::from(rest.starts_with('\\')));
+        let first: usize = first.map(char::len_utf8).sum();
+        let length = match rest.get(..2) {
+            Some("\\x" | "\\u") => rest.lines().next().and_then(|line| line.find('\'')),
+            _ => rest[first..].starts_with('\'').then_some(first),
+        };
+        if let Some(length) = length {
+            self.position += length + 1;
             let span = Span::new(start, self.position);
-            let text = match &span.text(self.source)[1..1 + escape + character.len_utf8()] {
+            let text = match &rest[..length] {
                 "\"" => "\\\"",
                 "\\'" => "'",
                 "{" => "{{",
@@ -356,6 +362,10 @@ mod tests {
         assert_eq!(
             fixes(r#"'\n' '\'' '"' '{'"#),
             [r#""\n""#, r#""'""#, r#""\"""#, r#""{{""#].map(|text| ("E0004", text.into()))
+        );
+        assert_eq!(
+            fixes(r"'\x41' '\u{e9}'"),
+            [r#""\x41""#, r#""\u{e9}""#].map(|text| ("E0004", text.into()))
         );
         assert_eq!(fixes("x: &'a str"), [("E0005", String::new())]);
     }

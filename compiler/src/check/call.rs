@@ -140,7 +140,8 @@ impl<'a> Checker<'a> {
     /// `Type::Variant` or `Type::function`.
     fn type_member(&mut self, item: ItemId, name: &Name) -> Option<Target<'a>> {
         let signature = self.type_signature(item)?;
-        let mut names: Vec<&str> = signature.methods.iter().map(|method| &*method.name).collect();
+        let functions = signature.methods.iter().filter(|method| method.receiver.is_none());
+        let mut names: Vec<&str> = functions.map(|method| &*method.name).collect();
         if let TypeBody::Enum(variants) = &signature.body {
             if let Some(index) = variants.iter().position(|(variant, _)| *variant == name.text) {
                 return Some(Target::Variant(item, index));
@@ -431,7 +432,9 @@ impl<'a> Checker<'a> {
     fn type_call(&mut self, item: ItemId, path: &ast::Path, span: Span) -> hir::Expr {
         let name = self.text(path.span);
         let is_num = item == self.builtin().num || item == self.builtin().float;
-        let help = if is_num || item == self.builtin().int || item == self.builtin().str {
+        let help = if item == self.builtin().str {
+            "write the value in a text: `\"{value}\"`".to_string()
+        } else if is_num || item == self.builtin().int {
             "convert with a method, such as `x.to_float()`, `x.floor()` or `x.show()`".to_string()
         } else {
             format!("build a value with `{name} {{ field: value }}`")
@@ -734,7 +737,9 @@ impl<'a> Checker<'a> {
             Some(false) => {}
             None => {
                 let message = format!("`{}` has no `self` parameter", name.text);
-                let help = format!("call it as `{}::{}(...)`", self.show(&ty), name.text);
+                let shown = self.show(&ty);
+                let type_name = shown.split('<').next().unwrap_or(&shown);
+                let help = format!("call it as `{}::{}(...)`", type_name, name.text);
                 self.report(Diagnostic::new("E0432", name.span, message).help(help));
                 return self.invalid(span);
             }
