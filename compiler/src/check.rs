@@ -14,7 +14,7 @@ use crate::hir::{self, Body, Conversion, ExprKind, Local, LocalId};
 use crate::imports::import_help;
 use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
-use crate::resolve::{ItemId, Meaning, Resolved, closest};
+use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
     FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature, written_type,
 };
@@ -25,6 +25,7 @@ use expression::Want;
 use infer::{Inference, any_variable};
 use osso_runtime::code::Constant;
 use osso_runtime::effect::Effect;
+use std::collections::{HashMap, HashSet};
 
 /// Identifies a function body: a function, a method (by position), a constant or a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -147,10 +148,59 @@ fn find_implementations(program: &Program, signatures: &Signatures) -> Vec<ItemI
     found
 }
 
+/// Reports constants that need their own value. Modules do not import each other in a cycle, so all
+/// constants of such a cycle are in one module.
+fn cycles(program: &Program, constants: &[(ItemId, Vec<Use>)]) -> Vec<Diagnostic> {
+    let uses: HashMap<ItemId, &[Use]> =
+        constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
+    let mut reported = HashSet::new();
+    let mut errors = Vec::new();
+    for (first, _) in constants {
+        if let Some(path) = path_to_itself(&uses, *first)
+            && !reported.contains(first)
+        {
+            reported.extend(path.iter().map(|(item, _)| *item));
+            errors.push(cycle_error(program, &path));
+        }
+    }
+    errors
+}
+
+/// The uses that lead from a constant back to it. The first entry is the constant itself.
+fn path_to_itself(uses: &HashMap<ItemId, &[Use]>, first: ItemId) -> Option<Vec<Use>> {
+    let mut seen = HashSet::new();
+    let mut paths = vec![vec![(first, Span::new(0, 0))]];
+    while let Some(path) = paths.pop() {
+        let last = path[path.len() - 1].0;
+        for next in uses.get(&last).copied().unwrap_or_default() {
+            let path = [&path[..], &[*next]].concat();
+            if next.0 == first {
+                return Some(path);
+            }
+            if seen.insert(next.0) {
+                paths.push(path);
+            }
+        }
+    }
+    None
+}
+
+fn cycle_error(program: &Program, path: &[Use]) -> Diagnostic {
+    let name = |(item, _): &Use| {
+        let item = &program.module(item.module).tree.items[item.index as usize];
+        format!("`{}`", declared_name(&item.kind).expect("a constant has a name").text)
+    };
+    let names: Vec<_> = path.iter().map(name).collect();
+    let message = format!("{} needs {}", names[0], names[1..].join(", which needs "));
+    Diagnostic::new("E0442", path[1].1, message)
+        .help("write the value of one of them without the others")
+}
+
 fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<Diagnostic>) {
     let mut bodies = Vec::new();
     let mut errors = Vec::new();
     let mut errors_of_uses = Vec::new();
+    let mut constants = Vec::new();
     let tree = &shared.program.module(module).tree;
     let mut add = |id: BodyId, (body, new_errors): (Body, Vec<Diagnostic>)| {
         errors.extend(new_errors);
@@ -173,7 +223,9 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
                 let Signature::Const(ty) = signature else { continue };
                 let mut checker = Checker::new(shared, module, &[], None);
                 checker.pure = true;
-                add(whole, checker.constant(&constant.value, ty));
+                let mut uses = Vec::new();
+                add(whole, checker.constant(&constant.value, ty, &mut uses));
+                constants.push((id, uses));
                 continue;
             }
             ItemKind::Test(test) => {
@@ -207,6 +259,7 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
         }
     }
     errors.extend(errors_of_uses);
+    errors.extend(cycles(shared.program, &constants));
     (bodies, errors)
 }
 
@@ -320,6 +373,9 @@ struct Obligation {
     span: Span,
 }
 
+/// A use of a constant, and its place.
+type Use = (ItemId, Span);
+
 struct LoopContext {
     /// The type of the `break` values; `None` before the first `break`.
     result: Option<Type>,
@@ -350,6 +406,8 @@ struct Checker<'a> {
     pure: bool,
     /// `?` in a test accepts every error, which fails the test.
     is_test: bool,
+    /// The uses of constants in this body.
+    constants: Vec<Use>,
     obligations: Vec<Obligation>,
     errors: Vec<Diagnostic>,
 }
@@ -388,6 +446,7 @@ impl<'a> Checker<'a> {
             holes: Vec::new(),
             pure: false,
             is_test: false,
+            constants: Vec::new(),
             obligations: Vec::new(),
             errors: Vec::new(),
         }
@@ -506,8 +565,14 @@ impl<'a> Checker<'a> {
         (requires, result, ensures)
     }
 
-    fn constant(mut self, value: &'a ast::Expr, ty: &Type) -> (Body, Vec<Diagnostic>) {
+    fn constant(
+        mut self,
+        value: &'a ast::Expr,
+        ty: &Type,
+        uses: &mut Vec<Use>,
+    ) -> (Body, Vec<Diagnostic>) {
         let value = self.expect(value, ty);
+        uses.append(&mut self.constants);
         self.finish(Body::plain(value))
     }
 

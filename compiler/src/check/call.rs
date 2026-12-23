@@ -314,6 +314,7 @@ impl<'a> Checker<'a> {
                 let Signature::Const(ty) = self.shared.signatures.get(item) else {
                     return self.invalid(span);
                 };
+                self.constants.push((item, span));
                 (ExprKind::Const(item), ty.clone())
             }
             Target::Function(item, signature) => {

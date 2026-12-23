@@ -194,6 +194,20 @@ fn a_function_of_a_generic_type_can_ignore_its_parameter() {
 }
 
 #[test]
+fn constants_cannot_need_each_other() {
+    let found =
+        errors("const A: int = B + 1; const B: int = [C][0]; const C: int = A; const D: int = A;");
+    assert_eq!(
+        found,
+        [
+            "E0442 `A` needs `B`, which needs `C`, which needs `A` [write the value of one of them without the others]"
+        ]
+    );
+    assert_eq!(errors("const A: int = A;").len(), 1);
+    assert_eq!(errors("const A: int = B * B; const B: int = C + C; const C: int = 1;"), NONE);
+}
+
+#[test]
 fn await_is_a_name_and_a_rust_habit() {
     assert_eq!(errors("struct A { await: int } fn f(a: A) -> int { a.await }"), NONE);
     assert_eq!(codes("print(1.await);"), ["E0145"]);
