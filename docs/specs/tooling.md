@@ -9,9 +9,9 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] PROPOSED: no separate interpreter. One in-memory loader connects module objects and the shared Rust libraries, and serves `run`, `eval` and `test`.
 - [x] CHOSEN: `osso build [path] [-o <file>]` writes a dev executable and prints its path. The default is `.osso/dev/<name>` for a project and `./<name>` for a single file. `osso run [path] [-- <argument>...]` loads in memory and writes no executable.
 - [x] CHOSEN: a dev executable is a copy of the `osso` command with the program at its end. It needs no linker and no `osso` installation, and it always has the runtime that its code was made for.
-- [ ] CHOSEN: `osso build --release` uses LLVM.
+- [x] CHOSEN: `osso build --release [--contracts]` uses LLVM and writes `.osso/release/<name>` for a project.
 - [x] CHOSEN: `osso eval '<expression>'` prints the value. In a project, it can use the public items of the project's modules: each module is imported under its last name, as in `store::load()`. A name that two modules have is not imported.
-- [ ] PROPOSED: dev panics print local values (done and tested); production hides them (no release build yet). CHOSEN: a report shows the newest 10 calls with their positions, and the variables of the newest one.
+- [x] PROPOSED: dev panics print local values; production hides them. CHOSEN: a report shows the newest 10 calls with their positions, and the variables of the newest one.
 - [x] CHOSEN: a program exits with 0 on success, 1 when `main` returns an error, and 101 on a panic. A compile error gives 2.
 
 ### test
@@ -23,7 +23,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test at run time. The uses are `files`, `network`, `clock`, `processes`, `environment`, `input` and `libraries` (the project's Rust libraries); another name is E0441.
 - [x] CHOSEN: the dependencies of a test are the functions, types and trait implementations that it can reach. Line changes and code that it cannot reach do not count. A new `osso` command or Rust library runs all tests again. The passes of a project are in `.osso/passes`; a single file keeps none.
 - [x] CHOSEN: `osso test [path] [--only <text>]` prints only failures and the counts. It exits with 1 when a test fails.
-- [ ] PROPOSED: CI also tests the optimized build: `osso test --release`.
+- [ ] PROPOSED: CI also tests the optimized build: `osso test --release [--contracts]`. The command exists and keeps its own passes; no CI runs it.
 
 ### check
 
@@ -41,7 +41,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### Artifacts
 
-- [x] CHOSEN: all artifacts of a project are in `.osso/`: one executable, one object with its Rust libraries, and the passes of its tests. Each new one replaces the old one. This replaces the PROPOSED size-limited cleanup, because the directory does not grow with the number of builds.
+- [x] CHOSEN: all artifacts of a project are in `.osso/`: one executable for each of dev and release, one object with its Rust libraries, and the passes of its tests. Each new one replaces the old one. This replaces the PROPOSED size-limited cleanup, because the directory does not grow with the number of builds.
 - [ ] CHOSEN: Rust library objects are in one cache per user, shared by all projects, with a separate reported size.
 - [ ] CHOSEN: CI fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. The check exists (`cargo run --release --example budgets`); no CI runs it, because the repository has no remote.
 
@@ -69,7 +69,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ## Known gaps (current cycle)
 
 - [ ] The time limit of a test has no automatic test.
-- [ ] `build --release`, `test --release` and `prove` do not exist. `fmt` does not add or remove imports yet.
+- [ ] `prove` does not exist. `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

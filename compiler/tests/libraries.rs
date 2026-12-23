@@ -221,13 +221,17 @@ fn a_project_can_use_its_own_rust_library() {
     assert!(!errors.contains("building"), "{errors}");
     assert_eq!(files_in(&root.join(".osso/bindings")), 1);
 
-    // The program has the library inside.
-    let program = root.with_file_name("bound-program");
-    assert_eq!(osso(&["build", project, "-o", program.to_str().unwrap()]).2, 0);
+    // The programs have the library inside.
+    let programs = ["bound-dev", "bound-release"].map(|name| root.with_file_name(name));
+    let [dev, release] = programs.each_ref().map(|program| program.to_str().unwrap());
+    assert_eq!(osso(&["build", project, "-o", dev]).2, 0);
+    assert_eq!(osso(&["build", project, "-o", release, "--release"]).2, 0);
     std::fs::remove_dir_all(root.join(".osso")).unwrap();
-    let ran = Command::new(&program).output().unwrap();
-    assert_eq!(String::from_utf8(ran.stdout).unwrap(), OUTPUT);
-    std::fs::remove_file(program).unwrap();
+    for program in programs {
+        let ran = Command::new(&program).output().unwrap();
+        assert_eq!(String::from_utf8(ran.stdout).unwrap(), OUTPUT, "{}", program.display());
+        std::fs::remove_file(program).unwrap();
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 

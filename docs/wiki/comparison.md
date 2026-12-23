@@ -23,6 +23,21 @@ The two osso numbers belong to the two Rust columns, in the same order.
 - **Code size:** there is no real gain. The port has fewer lines but as many bytes.
 - **Not tested:** the real phone, adb, the Google services and the voicemail page.
 
+## Release builds
+
+Measured 2026-12-23 in user instructions, because the host was busy (load 40 to 50). The first four are small loops, not real programs.
+
+| Program | Dev | Release |
+|---|---|---|
+| `fib(35)` | 2,061 million | 1,210 million |
+| Sieve to 3,000,000 | 2,349 million | 1,893 million |
+| Float fields in a loop | 3,888 million | 3,861 million |
+| Generic function and closures on 2,000,000 ints | 4,956 million | 4,747 million |
+| `phone calls -n 20000` | 3,369 million | 3,365 million; Rust release 2,188 million |
+
+- **LLVM helps only code with calls and int arithmetic.** In the other programs the time goes to allocation, reference counts and runtime functions, which are the same in both modes.
+- A release build of `phone` takes 5.8 to 6.0 s. All its 18 tests pass in release.
+
 ## What the port changed in the language
 
 - Text padding, readable errors of `std`, `?` in tests, and an error parameter that can be a union.

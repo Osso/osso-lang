@@ -22,11 +22,11 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 ### Backends
 
-- [ ] PROPOSED: one shared copy of generic code with method tables in dev; specialization in release.
-- [ ] PROPOSED: TPDE or a similar one-pass backend for dev, LLVM for release. CHOSEN: a one-pass x86-64 emitter in the compiler itself, because TPDE would add a C++ dependency and an adapter for our IR. Compare it with TPDE if codegen exceeds its share of the budget.
+- [x] PROPOSED: one shared copy of generic code in dev. CHOSEN: also in release, which replaces the PROPOSED specialization. Values are uniform words, so a specialized copy would do the same work: the time goes to allocation and runtime functions (measurements in [comparison.md](../wiki/comparison.md)). To gain more, floats and records need a form without allocation.
+- [x] PROPOSED: TPDE or a similar one-pass backend for dev, LLVM for release. CHOSEN: the release backend writes LLVM text and runs `clang`, which must be on the computer that makes a release build. CHOSEN: a one-pass x86-64 emitter in the compiler itself, because TPDE would add a C++ dependency and an adapter for our IR. Compare it with TPDE if codegen exceeds its share of the budget.
 - [ ] CHOSEN: dev code has line tables and local-variable locations only, no full DWARF types. Evidence: this level of debug information saved more rebuild time in the Rust CLIs than a change to Cranelift.
 - [ ] USER (2026-12-23): amd64 (x86-64) is the only processor target. CHOSEN: Linux is the only operating system. Processor-specific code stays in the emitter and the loader.
-- [ ] CHOSEN: dev and release builds give the same results for every program in the test suite, including panics.
+- [x] CHOSEN: dev and release builds give the same results for every program in the test suite, including panics, their positions and the exit codes.
 
 ### Runtime
 
@@ -54,6 +54,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 - `compiler/`: the compiler
 - `compiler/src/machine.rs`: the dev backend
+- `compiler/src/llvm.rs`: the release backend
 - `compiler/src/link.rs`, `compiler/src/image.rs`: the program image, which does not depend on its address
 - `compiler/src/load.rs`: the in-memory loader
 - `binding/`: the crate that Rust libraries use; `compiler/src/bindings.rs`, `compiler/src/foreign.rs`, `runtime/src/foreign.rs`: build, check and call
@@ -65,11 +66,12 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 ## Tests asserting this spec
 
 - Test modules in `runtime/src/`
+- `compiler/tests/programs.rs`: every program in dev and release, panics in both
+- `compiler/tests/libraries.rs`: Rust libraries in both
 - `compiler/examples/build_speed.rs`: a measurement, not a test
 
 ## Known gaps (current cycle)
 
-- [ ] There is no LLVM backend.
 - [ ] A panic does not free the values of the frames that it leaves. This matters only for a long-running program with many panicking tasks.
 
 ## Prior evidence

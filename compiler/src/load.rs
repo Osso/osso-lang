@@ -12,7 +12,7 @@ use osso_runtime::{foreign, native, system};
 use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::{FromRawFd, IntoRawFd};
 use std::path::Path;
 
 /// The stack of the main thread of a program. The system gives memory only for used pages.
@@ -84,9 +84,7 @@ struct Object {
 
 impl Object {
     fn open(bytes: &[u8], natives: &[(String, String)]) -> Result<Self, String> {
-        let file = memory_file(bytes)?;
-        let name = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
-        let name = name.expect("the name has no zero");
+        let name = CString::new(memory_file(bytes)?).expect("the name has no zero");
         // SAFETY: the names are C strings, and the object comes from `llvm::generate`, so it has
         // both tables. The native table has one word for each function.
         unsafe {
@@ -153,11 +151,12 @@ fn describe_object(object: &[u8], base: usize, frames: &[Frame]) -> Result<Strin
 
 /// Loads a shared object that is in the memory.
 fn load_object(object: &[u8]) -> Result<Vec<&'static Library>, String> {
-    let file = memory_file(object)?;
-    foreign::load(Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())))
+    foreign::load(Path::new(&memory_file(object)?))
 }
 
-fn memory_file(bytes: &[u8]) -> Result<File, String> {
+/// Puts an object in a file in memory and returns its path. The file stays open: `dlopen` knows an
+/// object by its path, and a closed file would give its number, and so its path, to the next one.
+fn memory_file(bytes: &[u8]) -> Result<String, String> {
     // SAFETY: the name is a C string, and the new descriptor belongs to the file alone.
     let mut file = unsafe {
         let descriptor = libc::memfd_create(c"code".as_ptr(), libc::MFD_CLOEXEC);
@@ -167,7 +166,7 @@ fn memory_file(bytes: &[u8]) -> Result<File, String> {
         File::from_raw_fd(descriptor)
     };
     file.write_all(bytes).map_err(|error| format!("no memory for code: {error}"))?;
-    Ok(file)
+    Ok(format!("/proc/self/fd/{}", file.into_raw_fd()))
 }
 
 fn start(

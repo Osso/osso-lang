@@ -7,7 +7,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [ ] USER: the proof system is optional and used when needed; normal iteration skips it.
 - [ ] PROPOSED: functions can have `requires` and `ensures` contracts. CHOSEN: contract expressions must be pure; `result` names the return value in `ensures`.
 - [ ] PROPOSED: tests check contracts on generated inputs. CHOSEN: a failure prints the smallest input found and the seed.
-- [ ] CHOSEN: dev builds check contracts at run time; release builds do not, unless `--contracts` is given.
+- [x] CHOSEN: dev builds check contracts at run time; release builds do not, unless `--contracts` is given.
 - [ ] PROPOSED: `osso prove <function>` translates to an SMT solver and/or Lean. CHOSEN: start with SMT. `int` and `num` map to the solver's exact integers and reals, which avoids overflow reasoning.
 - [ ] CHOSEN: the result is `proved`, `disproved` with a counterexample, or `unknown` with the reason. `unknown` is never shown as success.
 - [ ] CHOSEN: a counterexample is run through the compiled function before it is reported.
@@ -21,11 +21,11 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 ## Implementation inventory
 
-None yet.
+- `compiler/src/lower.rs`: the checks at run time; `compiler/src/link.rs`: `Mode`
 
 ## Tests asserting this spec
 
-None yet.
+- `compiler/tests/programs.rs`: a broken contract in dev, and in release with and without `--contracts`
 
 ## Known gaps (current cycle)
 

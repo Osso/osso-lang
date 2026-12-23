@@ -31,6 +31,12 @@ A change to an object with a count above 1 copies the object first (`Value::data
 - Code does not depend on its address. Calls in the program are relative, and the image starts with one word for the address of each `std` function that it uses. The loader fills these words.
 - A panic is a Rust panic. One unwind rule covers all compiled code, because each frame keeps `rbp`.
 
+## Release code
+
+`llvm.rs` writes the same operations as LLVM text, and `clang` makes a shared object that the program loads from memory. Each function takes its arguments as values, so LLVM can put it into its callers. Code that the runtime or a function value calls has an entry in the dev form, with the distance to the direct form in the 8 bytes before it. Panic positions come from the line tables of the object.
+
+A `for` loop asks the runtime for the next item and gets the word 0 at the end. This word is not a value.
+
 ## Tasks
 
 A task is a thread. Reference counts are not atomic, so no counted object is shared: a message, the closure of `spawn` and the result of a task are deep copies. Channels and tasks are the exception; they are atomic references to one object. When `main` returns, the process ends and stops all tasks.
