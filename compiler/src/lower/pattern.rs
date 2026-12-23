@@ -74,6 +74,10 @@ impl<'a> Builder<'_, 'a> {
             if always_matches(field) {
                 continue;
             }
+            if let Some(parts) = self.parts.get(&record) {
+                self.test(field, parts[index], failed);
+                continue;
+            }
             let (no_match, end) = (self.label(), self.label());
             let part = self.fill(|to| Op::Field { to, record, index: index as u32 });
             self.test(field, part, no_match);
@@ -107,6 +111,10 @@ impl<'a> Builder<'_, 'a> {
     }
 
     fn bind_fields(&mut self, fields: &'a [Pattern], record: Slot) {
+        if let Some(parts) = self.parts.get(&record).cloned() {
+            fields.iter().zip(parts).for_each(|(field, part)| self.bind(field, part));
+            return;
+        }
         for (index, field) in fields.iter().enumerate() {
             let index = index as u32;
             if let PatternKind::Binding(local) = field.kind {
@@ -157,6 +165,15 @@ fn always_matches(pattern: &Pattern) -> bool {
     match &pattern.kind {
         PatternKind::Wildcard | PatternKind::Binding(_) => true,
         PatternKind::Product(fields) => fields.iter().all(always_matches),
+        _ => false,
+    }
+}
+
+/// Whether a variable of the pattern gets the whole value.
+pub(super) fn binds_whole(pattern: &Pattern) -> bool {
+    match &pattern.kind {
+        PatternKind::Binding(_) => true,
+        PatternKind::Or(choices) => choices.iter().any(binds_whole),
         _ => false,
     }
 }

@@ -278,6 +278,8 @@ struct Builder<'s, 'a> {
     span: Span,
     names: Vec<(Slot, Box<str>)>,
     variables: HashMap<LocalId, Slot>,
+    /// The slots of the items of a tuple that is not built.
+    parts: HashMap<Slot, Vec<Slot>>,
     /// Variables whose slot holds the address of the value.
     by_address: Vec<LocalId>,
     /// The slots that hold a value now, in the order in which they were filled.
@@ -302,6 +304,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             span: Span::new(0, 0),
             names: Vec::new(),
             variables: HashMap::new(),
+            parts: HashMap::new(),
             by_address: Vec::new(),
             live: Vec::new(),
             loops: Vec::new(),
@@ -1171,7 +1174,7 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     fn match_expr(&mut self, value: &'a hir::Expr, arms: &'a [hir::Arm]) -> Slot {
-        let value = self.value(value);
+        let value = self.matched_value(value, arms);
         let result = self.slot();
         let end = self.label();
         let depth = self.live.len();
@@ -1197,9 +1200,28 @@ impl<'s, 'a> Builder<'s, 'a> {
         // The arms cover every value.
         self.op(Op::Unreachable);
         self.op(Op::Label(end));
-        self.drop(value);
+        for slot in self.parts.remove(&value).unwrap_or_else(|| vec![value]).into_iter().rev() {
+            self.drop(slot);
+        }
         self.live.push(result);
         result
+    }
+
+    /// The value of a `match`. A tuple that only its patterns take apart is not built: its slot stays
+    /// empty, and `parts` has the slots of its items.
+    fn matched_value(&mut self, value: &'a hir::Expr, arms: &[hir::Arm]) -> Slot {
+        match &value.kind {
+            ExprKind::Tuple(items)
+                if !items.is_empty()
+                    && !arms.iter().any(|arm| pattern::binds_whole(&arm.pattern)) =>
+            {
+                let parts = items.iter().map(|item| self.value(item)).collect();
+                let slot = self.slot();
+                self.parts.insert(slot, parts);
+                slot
+            }
+            _ => self.value(value),
+        }
     }
 
     fn loop_body(&mut self, body: &'a hir::Expr, next: Label, end: Label, result: Option<Slot>) {

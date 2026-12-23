@@ -1,0 +1,10 @@
+eval x
+eval y
+eval z
+eval w
+["one or none: [1]", "x or y alone", "z with [1, 2]", "w"]
+["zero", "zero", "(1, 2)"]
+["a 2", "(3, \"b\") in"]
+bcd 3
+ef 2
+[5, -1]

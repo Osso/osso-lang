@@ -1,0 +1,54 @@
+// A `match` on a tuple expression does not build the tuple, but works as if it did.
+
+fn said(text: str) -> str {
+    print("eval {text}");
+    text
+}
+
+fn kind(a: str, b: Option<List<int>>) -> str {
+    match (said(a), b) {
+        ("x" | "y", None) => "x or y alone",
+        (name, Some(items)) if items.len() > 1 => "{name} with {items}",
+        (_, Some(items)) => "one or none: {items}",
+        (name, _) => name,
+    }
+}
+
+fn whole(a: int, b: int) -> str {
+    match (a, b) {
+        (0, _) | (_, 0) => "zero",
+        pair => "{pair}",
+    }
+}
+
+fn nested(a: int, b: (int, str)) -> str {
+    match (a, b, (a + 1, "in")) {
+        (1, (2, text), (two, _)) => "{text} {two}",
+        (_, pair, (_, word)) => "{pair} {word}",
+    }
+}
+
+fn early(items: List<str>) -> int {
+    for item in items {
+        match (item, item.byte_len()) {
+            ("stop", _) => return -1,
+            (_, 1) => continue,
+            (text, size) => {
+                print("{text} {size}");
+                if size == 2 {
+                    break;
+                }
+            }
+        }
+    }
+    match (items, 1) {
+        (all, one) => all.len() + one,
+    }
+}
+
+fn main() {
+    print([kind("x", Some([1])), kind("y", None), kind("z", Some([1, 2])), kind("w", None)]);
+    print([whole(0, 1), whole(1, 0), whole(1, 2)]);
+    print([nested(1, (2, "a")), nested(1, (3, "b"))]);
+    print([early(["a", "bcd", "ef", "stop"]), early(["g", "stop"])]);
+}

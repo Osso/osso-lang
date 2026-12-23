@@ -365,6 +365,13 @@ thread_local! {
 }
 
 fn free(object: *mut Object) {
+    // SAFETY: the count reached zero, so nothing else refers to `object`.
+    if let Data::Str(_) | Data::Bytes(_) | Data::Float(_) = unsafe { &(*object).data } {
+        // It holds no other values, so it needs no queue.
+        // SAFETY: as above.
+        drop(unsafe { Box::from_raw(object) });
+        return;
+    }
     // An outer `free` on this thread takes the object from the queue.
     if let Some(mut pending) = PENDING.take() {
         pending.push(object);
