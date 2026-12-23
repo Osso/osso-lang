@@ -126,6 +126,14 @@ fn no_line_is_wider_than_the_limit_when_it_can_break() {
 }
 
 #[test]
+fn methods_with_bodies_are_separated() {
+    assert_eq!(
+        formatted("trait T { fn a(self); fn b(self); fn c(self) {} fn d(self); }"),
+        "trait T {\n    fn a(self);\n    fn b(self);\n\n    fn c(self) {}\n\n    fn d(self);\n}\n"
+    );
+}
+
+#[test]
 fn types_keep_the_parentheses_that_matter() {
     let source = "type A = fn(int) -> (int, str) ! E | F;\ntype B = (fn() -> int) ! E;\n";
     assert_eq!(formatted(source), source);

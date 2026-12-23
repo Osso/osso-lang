@@ -105,14 +105,6 @@ impl Parser<'_> {
                     .help("move this function into the body of its `struct`, `enum` or `trait`"),
             );
         }
-        self.require_body(function);
-    }
-
-    fn require_body(&mut self, function: &Function) {
-        if function.body.is_none() {
-            let message = format!("function `{}` has no body", function.name.text);
-            self.report(Diagnostic::new("E0135", function.name.span, message));
-        }
     }
 
     fn attributes(&mut self) -> Parse<Vec<Attribute>> {
@@ -238,7 +230,7 @@ impl Parser<'_> {
         let traits = self.header_traits()?;
         self.expect(Token::OpenBrace)?;
         let fields = self.members(Self::field)?;
-        let methods = self.methods(true)?;
+        let methods = self.methods()?;
         Ok(Struct { name, generics, traits, fields, methods })
     }
 
@@ -249,7 +241,7 @@ impl Parser<'_> {
         let traits = self.header_traits()?;
         self.expect(Token::OpenBrace)?;
         let variants = self.members(Self::variant)?;
-        let methods = self.methods(true)?;
+        let methods = self.methods()?;
         Ok(Enum { name, generics, traits, variants, methods })
     }
 
@@ -259,7 +251,7 @@ impl Parser<'_> {
         let generics = self.generics()?;
         let parents = self.header_traits()?;
         self.expect(Token::OpenBrace)?;
-        let methods = self.methods(false)?;
+        let methods = self.methods()?;
         Ok(Trait { name, generics, parents, methods })
     }
 
@@ -277,7 +269,7 @@ impl Parser<'_> {
         self.expect(Token::For)?;
         let target = self.ty()?;
         self.expect(Token::OpenBrace)?;
-        let methods = self.methods(true)?;
+        let methods = self.methods()?;
         Ok(Impl { implemented, target, methods })
     }
 
@@ -325,7 +317,7 @@ impl Parser<'_> {
     }
 
     /// Methods up to and including `}`.
-    fn methods(&mut self, bodies_required: bool) -> Parse<Vec<Method>> {
+    fn methods(&mut self) -> Parse<Vec<Method>> {
         let mut methods = Vec::new();
         while self.peek() != Token::CloseBrace {
             let start = self.span();
@@ -335,9 +327,6 @@ impl Parser<'_> {
             let attributes = self.attributes()?;
             let public = self.eat(Token::Pub);
             let function = self.function()?;
-            if bodies_required {
-                self.require_body(&function);
-            }
             methods.push(Method { attributes, public, function, span: self.since(start) });
         }
         self.advance();

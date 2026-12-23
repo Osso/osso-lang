@@ -65,7 +65,7 @@ pub struct Function {
     pub params: Vec<Param>,
     pub result: Option<Type>,
     pub contracts: Vec<Contract>,
-    /// `None` only for a required trait method.
+    /// `None` for a required trait method, and in `std` for a function of the runtime.
     pub body: Option<Block>,
 }
 

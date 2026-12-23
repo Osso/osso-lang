@@ -80,6 +80,7 @@ A box is checked only when a test asserts it.
 - [ ] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects, no cycles.
 - [ ] PROPOSED: the formatter adds unambiguous imports and removes unused ones. An unused import does not stop a dev build.
 - [ ] CHOSEN: one file is one module; its path gives its name. There is no `mod` declaration. The extension is `.osl` until the user names the language.
+- [ ] CHOSEN: `std::prelude` is in scope everywhere; it declares the built-in types. A function without a body is allowed only in `std`, where the runtime provides it, and in a trait.
 - [ ] CHOSEN: items are private to the module unless marked `pub`. Test modules are the exception; see [tooling.md](tooling.md).
 
 ### Concurrency
@@ -98,6 +99,9 @@ A box is checked only when a test asserts it.
 
 ## Implementation inventory
 
+- `std/*.osl`: declarations of the built-in types and the standard library
+- `compiler/src/resolve.rs`: imports, visibility and module order
+- `compiler/src/standard.rs`: the embedded standard library
 - `examples/*.osl`: example programs; each `.out` file has the expected output.
 
 ## Tests asserting this spec

@@ -243,10 +243,14 @@ impl Formatter<'_> {
 
     /// Fields or variants, an empty line, then methods.
     fn type_body(&mut self, mut members: Vec<Doc>, methods: &[Method], end: u32) -> Doc {
+        // Declarations without a body can stand together.
+        let separate = |before: &Method, after: &Method| {
+            before.function.body.is_some() || after.function.body.is_some()
+        };
         let methods = self.lines(
             methods,
             |m| m.span,
-            |_, _| true,
+            separate,
             |formatter, method| {
                 let mut docs = formatter.prefix(&method.attributes, method.public);
                 docs.push(formatter.function(&method.function));
