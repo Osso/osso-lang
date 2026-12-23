@@ -456,9 +456,10 @@ pub struct Argument {
     pub value: Expr,
 }
 
+/// The pattern is a name, `_` or a tuple.
 #[derive(Debug)]
 pub struct ClosureParam {
-    pub name: Name,
+    pub pattern: Pattern,
     pub ty: Option<Type>,
 }
 

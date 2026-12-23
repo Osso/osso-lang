@@ -86,7 +86,7 @@ impl<'a> Checker<'a> {
             E::Method { value, name, type_args, args } => {
                 return self.method_call(value, name, type_args, args, span, want);
             }
-            E::Closure { params, body } => self.closure(params, body, want),
+            E::Closure { params, body } => self.closure(params, body, span, want),
             E::Block(block) => return self.block(block, want),
             E::If { condition, then, otherwise } => {
                 return self.if_expr(condition, then, otherwise.as_deref(), span, want);
@@ -664,38 +664,27 @@ impl<'a> Checker<'a> {
         &mut self,
         params: &'a [ast::ClosureParam],
         body: &'a ast::Expr,
+        span: Span,
         want: Want,
     ) -> (ExprKind, Type) {
         let wanted = match want.plain(self) {
-            Some(Type::Function { params: wanted, result }) if wanted.len() == params.len() => {
-                Some((wanted, result))
-            }
+            Some(Type::Function { params: wanted, result }) => Some((wanted, result)),
             _ => None,
+        };
+        // After a wrong count, the closure still has the wanted type, so there is one error.
+        let hints = match &wanted {
+            Some((wanted, _)) if wanted.len() != params.len() => {
+                self.wrong_parameter_count(params, wanted, span)
+            }
+            Some((wanted, _)) => wanted.to_vec(),
+            None => params.iter().map(|_| self.inference.fresh()).collect(),
         };
         self.depth += 1;
         self.scopes.push(Vec::new());
-        let mut types = Vec::new();
-        let mut locals = Vec::new();
-        for (index, param) in params.iter().enumerate() {
-            let hint = wanted.as_ref().map(|(params, _)| params[index].clone());
-            let ty = match (&param.ty, hint) {
-                (Some(written), hint) => {
-                    let ty = self.written(written);
-                    if let Some(hint) = hint
-                        && !self.inference.unify(&ty, &hint)
-                    {
-                        self.mismatch(&ty, &hint, written.span);
-                    }
-                    ty
-                }
-                (None, Some(hint)) => self.inference.shallow(&hint),
-                (None, None) => self.inference.fresh(),
-            };
-            locals.push(self.declare(&param.name.text, ty.clone(), false, param.name.span));
-            types.push(ty);
-        }
-        let result =
-            wanted.map_or_else(|| self.inference.fresh(), |(_, result)| Type::clone(&result));
+        let (locals, types, parts) = self.closure_params(params, hints);
+        let result = wanted
+            .as_ref()
+            .map_or_else(|| self.inference.fresh(), |(_, result)| Type::clone(result));
         let outer_result = std::mem::replace(&mut self.result, result.clone());
         let outer_loops = std::mem::take(&mut self.loops);
         let errors = self.open_errors_of(&result);
@@ -715,8 +704,101 @@ impl<'a> Checker<'a> {
         self.result = outer_result;
         self.scopes.pop();
         self.depth -= 1;
-        let ty = Type::Function { params: types.into(), result: Arc::new(result) };
+        let params = match wanted {
+            Some((wanted, _)) if wanted.len() != types.len() => wanted,
+            _ => types.into(),
+        };
+        let ty = Type::Function { params, result: Arc::new(result) };
+        if parts.is_empty() {
+            return (ExprKind::Closure { params: locals, body }, ty);
+        }
+        let (body_type, span) = (body.ty.clone(), body.span);
+        let kind = ExprKind::Block { statements: parts, value: Some(body) };
+        let body = Box::new(hir::Expr { kind, ty: body_type, span });
         (ExprKind::Closure { params: locals, body }, ty)
+    }
+
+    /// Declares the parameters. The statements take tuples apart.
+    fn closure_params(
+        &mut self,
+        params: &'a [ast::ClosureParam],
+        hints: Vec<Type>,
+    ) -> (Vec<LocalId>, Vec<Type>, Vec<Statement>) {
+        let mut types = Vec::new();
+        let mut locals = Vec::new();
+        let mut tuples = Vec::new();
+        for (param, hint) in params.iter().zip(hints) {
+            let ty = match &param.ty {
+                Some(written) => {
+                    let ty = self.written(written);
+                    if !self.inference.unify(&ty, &hint) {
+                        self.mismatch(&ty, &hint, written.span);
+                    }
+                    ty
+                }
+                None => self.inference.shallow(&hint),
+            };
+            let span = param.pattern.span;
+            let name = match &param.pattern.kind {
+                ast::PatternKind::Binding { name, .. } => &*name.text,
+                _ => "_",
+            };
+            let local = self.declare(name, ty.clone(), false, span);
+            if let ast::PatternKind::Group(_) = param.pattern.kind {
+                tuples.push((&param.pattern, local));
+            }
+            locals.push(local);
+            types.push(ty);
+        }
+        let parts = tuples.into_iter().map(|(pattern, local)| self.take_apart(pattern, local));
+        let parts = parts.collect();
+        (locals, types, parts)
+    }
+
+    /// `((a, b)) => ...` is a closure with a hidden parameter that starts with `let (a, b) = ...`.
+    fn take_apart(&mut self, pattern: &'a ast::Pattern, local: LocalId) -> Statement {
+        let ty = self.locals[local.0 as usize].ty.clone();
+        let value = hir::Expr { kind: ExprKind::Local(local), ty: ty.clone(), span: pattern.span };
+        let pattern = self.pattern(pattern, &ty, false);
+        self.check_always_matches(&pattern);
+        Statement::Let { pattern, value, otherwise: None }
+    }
+
+    /// Reports the wrong count and gives the most likely types of the parameters.
+    fn wrong_parameter_count(
+        &mut self,
+        params: &'a [ast::ClosureParam],
+        wanted: &[Type],
+        closure: Span,
+    ) -> Vec<Type> {
+        let plural = |count: usize| if count == 1 { "" } else { "s" };
+        let (found, count) = (params.len(), wanted.len());
+        let types: Vec<_> = wanted.iter().map(|ty| format!("`{}`", self.show(ty))).collect();
+        let message = format!(
+            "this closure has {found} parameter{}, but gets {count} value{}{}{}",
+            plural(found),
+            plural(count),
+            if types.is_empty() { "" } else { ": " },
+            types.join(", ")
+        );
+        let unknown = vec![Type::Unknown; found];
+        let (Some(first), Some(last)) = (params.first(), params.last()) else {
+            self.report(Diagnostic::new("E0406", closure, message));
+            return unknown;
+        };
+        let end = last.ty.as_ref().map_or(last.pattern.span, |ty| ty.span);
+        let span = first.pattern.span.to(end);
+        let error = Diagnostic::new("E0406", span, message);
+        let single = wanted.first().map(|ty| self.inference.shallow(ty));
+        if let (1, Some(Type::Tuple(parts))) = (count, single)
+            && parts.len() == found
+            && params.iter().all(|param| param.ty.is_none())
+        {
+            self.report(error.fix(span, format!("({})", span.text(self.source))));
+            return parts.to_vec();
+        }
+        self.report(error);
+        unknown
     }
 
     /// The variable for all errors of a closure with this result, such as `E` in `T ! E`.

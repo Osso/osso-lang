@@ -338,7 +338,15 @@ impl<'a> Checker<'a> {
             return self.pattern_kind(&items[0], ty, mutable);
         }
         let types: Vec<_> = items.iter().map(|_| self.inference.fresh()).collect();
-        self.same_type(&Type::Tuple(types.clone().into()), ty, span);
+        let tuple = Type::Tuple(types.clone().into());
+        if !self.inference.unify(&tuple, ty) {
+            self.mismatch(&tuple, ty, span);
+            // The names exist, so the code that uses them has no more errors.
+            for item in items {
+                self.pattern(item, &Type::Unknown, mutable);
+            }
+            return PatternKind::Wildcard;
+        }
         let pairs = items.iter().zip(&types);
         PatternKind::Product(pairs.map(|(item, ty)| self.pattern(item, ty, mutable)).collect())
     }

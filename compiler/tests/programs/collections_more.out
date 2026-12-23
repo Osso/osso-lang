@@ -5,6 +5,9 @@
 [Some("fig"), Some("apple")]
 [None, None, Some(3)]
 [("b", 1), ("a", 2)]
+["b1", "a2"]
+27
+12
 [[1, 4, 9], []]
 [None, Some("a�--b----")]
 [b"a\xff", b"b", b"", b""]

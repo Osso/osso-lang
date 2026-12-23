@@ -705,7 +705,15 @@ impl<'a> Checker<'a> {
             }
             positions.push(position);
         }
-        self.check_argument_count(signature, args, &positions, span);
+        if !self.check_argument_count(signature, args, &positions, span) {
+            // It is not clear which parameter each value belongs to.
+            let plain =
+                |arg: &&ast::Argument| !matches!(arg.value.kind, ast::ExprKind::Closure { .. });
+            for arg in args.iter().filter(plain) {
+                self.infer(&arg.value, Want::Any);
+            }
+            return Vec::new();
+        }
         let mut values: Vec<Option<Arg>> = args.iter().map(|_| None).collect();
         // The other arguments decide the types that closures receive.
         for closures in [false, true] {
@@ -745,7 +753,7 @@ impl<'a> Checker<'a> {
         args: &[ast::Argument],
         positions: &[Option<usize>],
         span: Span,
-    ) {
+    ) -> bool {
         let positional = args.iter().filter(|arg| arg.name.is_none()).count();
         if positional > signature.params.len() {
             let count = signature.params.len();
@@ -756,7 +764,7 @@ impl<'a> Checker<'a> {
                 params.map(|p| format!("{}: {}", p.name, self.show(&p.ty))).collect();
             let help = format!("the parameters are ({})", names.join(", "));
             self.report(Diagnostic::new("E0406", span, message).help(help));
-            return;
+            return false;
         }
         let missing: Vec<_> = signature
             .params
@@ -769,6 +777,7 @@ impl<'a> Checker<'a> {
             let message = format!("`{}` also needs {}", signature.name, missing.join(", "));
             self.report(Diagnostic::new("E0406", span, message));
         }
+        missing.is_empty()
     }
 
     fn argument(&mut self, arg: &'a ast::Argument, ty: &Type, mutable: bool) -> hir::Expr {

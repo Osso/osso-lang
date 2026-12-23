@@ -17,6 +17,11 @@ fn main() {
     let none: List<int> = [];
     print([none.max_by(n => n), none.min_by(n => n), [3, 9, 4].max_by(n => -n)]);
     print(["b": 1, "a": 2].entries());
+    print(["b": 1, "a": 2].entries().map(((name, count)) => "{name}{count}"));
+    let pairs = [(1, (2, 3)), (4, (5, 6))];
+    print(pairs.fold(0, (sum, (a, (_, c))) => sum + a * c));
+    let area = ((width, height): (int, int)) => width * height;
+    print(area((3, 4)));
     print([(1..4).map(n => n * n), (4..1).map(n => n)]);
 
     let data = b"a\xff--b----";

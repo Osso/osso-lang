@@ -78,7 +78,7 @@ place    = ( IDENT | 'self' ) { '.' IDENT | '.' INT | '[' expr ']' } ;
 
 expr     = closure | 'return' [ expr ] | 'break' [ expr ] | 'continue' | pipe ;
 closure  = ( param | '(' list( param [ ':' type ] ) ')' ) '=>' expr ;
-param    = IDENT | '_' ;
+param    = IDENT | '_' | '(' list(pattern) ')' ;
 pipe     = range { '|>' postfix } ;
 range    = or [ ( '..' | '..=' ) [ or ] ] ;
 or       = and { '||' and } ;

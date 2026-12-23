@@ -346,6 +346,24 @@ fn fields_have_default_values() {
 }
 
 #[test]
+fn closures_take_tuples_apart() {
+    let start = "let m = [\"a\": 1]; ";
+    let with = |body: &str| body_errors(&format!("{start}{body}"));
+    assert_eq!(with("m.entries().map(((k, v)) => k.byte_len() + v);"), NONE);
+    assert_eq!(with("m.entries().fold(0, (sum, (_, v)) => sum + v);"), NONE);
+    assert_eq!(
+        with("m.entries().map((k, v) => k.byte_len() + v).len();"),
+        ["E0406 this closure has 2 parameters, but gets 1 value: `(str, int)` <(k, v)>"]
+    );
+    assert_eq!(
+        with("[1].fold(0, x => x.y);"),
+        ["E0406 this closure has 1 parameter, but gets 2 values: `int`, `int`"]
+    );
+    assert_eq!(with("[1].map(((a, b)) => a.x + b);"), ["E0401 expected `int`, found `(_, _)`"]);
+    assert_eq!(codes("[Some(1)].map(((a, 1)) => a);"), ["E0401"]);
+}
+
+#[test]
 fn one_mistake_gives_one_error() {
     assert_eq!(
         body_errors("let a = missing(1); let b = a + 1; print(b.name); for x in b {}").len(),

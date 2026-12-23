@@ -114,12 +114,12 @@ impl Parser<'_> {
     fn closure(&mut self) -> Parse<ExprKind> {
         let params = if self.eat(Token::OpenParen) {
             self.list(Token::CloseParen, |parser| {
-                let name = parser.param_name()?;
+                let pattern = parser.closure_pattern()?;
                 let ty = if parser.eat(Token::Colon) { Some(parser.ty()?) } else { None };
-                Ok(ClosureParam { name, ty })
+                Ok(ClosureParam { pattern, ty })
             })?
         } else {
-            vec![ClosureParam { name: self.param_name()?, ty: None }]
+            vec![ClosureParam { pattern: self.closure_pattern()?, ty: None }]
         };
         self.expect(Token::FatArrow)?;
         // A hole belongs to the step itself, not to a function that runs later.
@@ -129,13 +129,17 @@ impl Parser<'_> {
         Ok(ExprKind::Closure { params, body: Box::new(body?) })
     }
 
-    /// `_` is a parameter that the closure does not use.
-    fn param_name(&mut self) -> Parse<Name> {
-        if self.peek() == Token::Underscore {
-            let span = self.advance();
-            return Ok(Name { text: "_".into(), span });
+    /// A name, `_` for a parameter that the closure does not use, or a tuple with its parts.
+    fn closure_pattern(&mut self) -> Parse<Pattern> {
+        match self.peek() {
+            Token::OpenParen => self.pattern(),
+            Token::Underscore => Ok(Pattern { kind: PatternKind::Wildcard, span: self.advance() }),
+            _ => {
+                let name = self.name()?;
+                let span = name.span;
+                Ok(Pattern { kind: PatternKind::Binding { name, ty: None }, span })
+            }
         }
-        self.name()
     }
 
     /// The value of a closure or a match arm, where Rust also accepts an assignment.

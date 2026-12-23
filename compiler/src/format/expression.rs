@@ -213,11 +213,15 @@ impl Formatter<'_> {
 
     fn closure(&mut self, params: &[ClosureParam], body: &Expr) -> Doc {
         let params = match params {
-            [ClosureParam { name, ty: None }] => self.name(name),
+            [ClosureParam { pattern, ty: None }]
+                if !matches!(pattern.kind, PatternKind::Group(_)) =>
+            {
+                self.pattern(pattern)
+            }
             _ => {
                 let docs = params.iter().map(|param| match &param.ty {
-                    None => self.name(&param.name),
-                    Some(ty) => concat([text(format!("{}: ", param.name.text)), self.ty(ty)]),
+                    None => self.pattern(&param.pattern),
+                    Some(ty) => concat([self.pattern(&param.pattern), text(": "), self.ty(ty)]),
                 });
                 let docs = docs.collect();
                 concat([text("("), join(docs, ", "), text(")")])
