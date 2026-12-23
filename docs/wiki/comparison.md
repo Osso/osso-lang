@@ -65,3 +65,19 @@ Measured 2026-12-23 at a load of about 45, against a local server with fixed ans
 - **Parallel requests cost more:** each task is a thread, and requests at the same time do not share a connection. On the live API, a tree of comments took 2.4 s against 1.6 s (one run). The TLS connections are the probable reason; this was not measured apart.
 
 What the port changed: `str::from_code_point`, `int::parse_hex`, a help text for `if let ... && let ...`, and `osso fmt` imports private items into the tests of their module.
+
+# Comparison with Rust: the text part of `refextract`
+
+Measured 2026-12-24. This part reads references of scientific papers: about 30 regular expressions, a list of 8,000 journal names, scanning by position. No files, network or database. An agent that did not know the language wrote the port from the documents. The port is not in this repository.
+
+| | Rust | osso |
+|---|---|---|
+| Code without tests, blank lines and comments | 1,530 lines, 50.6 KB | 1,064 lines, 37.1 KB |
+| 20,000 lines, release: instructions | 24,151 million | 139,092 million |
+| The same: processor time, one run | 4.2 s | 23.8 s |
+
+- **Behavior:** 95 different lines and the 20,000 lines gave identical text. The agent also compared 56,466 generated lines: equal, except 111 lines where the Rust program panics.
+- **Speed:** osso needs 5.8 times the instructions. It was 8.8 times before three corrections: a constant is computed once, a regular expression keeps its search states, and a loop does not copy a shared list. Most of the rest is one linear search through the 8,000 names: a record is two allocations, and each field access is a call of the runtime.
+- **Learning:** the agent saw one compile error in the whole port, and its message gave the fix. The port passed its first `osso check`.
+
+What the port changed: `str::words`, `#[OmitNone {}]` in JSON, and two corrections in `osso fmt`. `std::regex`, `str::find` and `str::slice` were made for it. Still missing: a file inside the program, as `include_str!` in Rust.
