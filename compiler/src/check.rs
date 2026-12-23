@@ -649,9 +649,13 @@ impl<'a> Checker<'a> {
         let mut unsolved: Option<Span> = None;
         let mut limited = Vec::new();
         body.change_types(&mut |ty, span| {
-            *ty = self.inference.resolve(ty);
+            // Most types are complete, and a copy of them costs more than this test.
+            let has_variable = any_variable(ty, &|_| true);
+            if has_variable {
+                *ty = self.inference.resolve(ty);
+            }
             self.limited_types(ty, span, &mut limited);
-            if any_variable(ty, &|_| true) && unsolved.is_none() {
+            if has_variable && any_variable(ty, &|_| true) && unsolved.is_none() {
                 unsolved = Some(span);
             }
         });

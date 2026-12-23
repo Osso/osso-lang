@@ -141,7 +141,10 @@ impl Lexer<'_> {
     }
 
     fn symbol(&mut self, start: usize) {
-        let found = SYMBOLS.iter().find(|(text, _)| self.rest().starts_with(text));
+        // Most symbols differ in the first byte, which is much cheaper to compare than a text.
+        let first = self.byte(0);
+        let is_here = |text: &str| text.as_bytes()[0] == first && self.rest().starts_with(text);
+        let found = SYMBOLS.iter().find(|(text, _)| is_here(text));
         if let Some(&(text, token)) = found {
             self.position += text.len();
             self.push(token, start);

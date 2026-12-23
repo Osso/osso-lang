@@ -15,6 +15,7 @@ use osso::load::{self, Outcome};
 use osso::program::{ModuleId, Program, Source};
 use osso::project::Project;
 use osso::standard;
+use std::mem::ManuallyDrop;
 use std::process::ExitCode;
 
 use crate::FAILURE;
@@ -58,6 +59,8 @@ struct Compiled {
 fn compile(project: Project, mode: Mode) -> Result<Compiled, ExitCode> {
     let name = project.name.clone();
     let (program, analysis, bindings) = analyze_project(project)?;
+    // Not freed: that is a tenth of the work for a large project, and the process ends with the run.
+    let (program, analysis) = (ManuallyDrop::new(program), ManuallyDrop::new(analysis));
     let image = link::build(&program, &analysis, &name, mode).map_err(fail)?;
     Ok(Compiled { image, bindings })
 }
