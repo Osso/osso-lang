@@ -148,7 +148,34 @@ impl Lexer<'_> {
         }
         let character = self.rest().chars().next().unwrap();
         self.position += character.len_utf8();
+        if character == '\'' {
+            return self.rust_quote(start);
+        }
         self.error("E0001", start, format!("unexpected character `{character}`"));
+    }
+
+    /// Rust habits: `'x'` and `'a`.
+    fn rust_quote(&mut self, start: usize) {
+        let escape = usize::from(self.byte(0) == b'\\');
+        let mut after = self.rest()[escape..].chars();
+        if let (Some(character), Some('\'')) = (after.next(), after.next()) {
+            self.position += escape + character.len_utf8() + 1;
+            let span = Span::new(start, self.position);
+            let text = match &span.text(self.source)[1..1 + escape + character.len_utf8()] {
+                "\"" => "\\\"",
+                "\\'" => "'",
+                "{" => "{{",
+                "}" => "}}",
+                text => text,
+            };
+            let error = Diagnostic::new("E0004", span, "a text has double quotes");
+            self.out.errors.push(error.fix(span, format!("\"{text}\"")));
+            return self.push(Token::Str, start);
+        }
+        self.skip_while(is_word);
+        let span = Span::new(start, self.position);
+        let error = Diagnostic::new("E0005", span, "there are no lifetimes");
+        self.out.errors.push(error.help("values have no references; remove it").fix(span, ""));
     }
 
     fn error(&mut self, code: &'static str, start: usize, message: impl Into<String>) {
@@ -309,6 +336,20 @@ mod tests {
         let codes: Vec<_> = lexed.errors.iter().map(|e| e.code).collect();
         assert_eq!(codes, ["E0002", "E0001", "E0003"]);
         assert_eq!(lexed.lexemes[lexed.lexemes.len() - 2].token, Token::Ident);
+    }
+
+    #[test]
+    fn rust_quotes_name_the_replacement() {
+        let fixes = |source: &str| {
+            let errors = lex(source).errors.into_iter();
+            errors.map(|e| (e.code, e.fix.expect("it has a fix").replacement)).collect::<Vec<_>>()
+        };
+        assert_eq!(fixes("f('x', 'é')"), [("E0004", "\"x\"".into()), ("E0004", "\"é\"".into())]);
+        assert_eq!(
+            fixes(r#"'\n' '\'' '"' '{'"#),
+            [r#""\n""#, r#""'""#, r#""\"""#, r#""{{""#].map(|text| ("E0004", text.into()))
+        );
+        assert_eq!(fixes("x: &'a str"), [("E0005", String::new())]);
     }
 
     #[test]

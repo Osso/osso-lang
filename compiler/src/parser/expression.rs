@@ -509,6 +509,11 @@ impl Parser<'_> {
         if self.peek() == Token::Not && self.ahead(1) != Token::Eq {
             return self.rust_macro(&path);
         }
+        if self.peek() == Token::OpenBrace && path.span.text(self.source) == "unsafe" {
+            let help = "remove `unsafe`; code that needs it belongs in a Rust library";
+            let error = Diagnostic::new("E0150", path.span, "there is no unsafe code");
+            return self.fail(error.help(help));
+        }
         if self.records_allowed && self.eat(Token::OpenBrace) {
             return self.record(path);
         }

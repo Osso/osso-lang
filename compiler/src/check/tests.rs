@@ -128,7 +128,15 @@ fn a_match_covers_every_value() {
 #[test]
 fn a_variant_name_is_not_a_variable() {
     let source = "enum E { X, Y } fn f(e: E) { match e { X => {} } }";
-    assert_eq!(errors(source), ["E0420 `X` is a variant; a variable cannot have its name <E::X>"]);
+    assert_eq!(errors(source), ["E0420 `X` is a variant of `E`, not a name here <E::X>"]);
+    let source = "enum E { X(int), Y } fn f(e: E) { match e { X(_) => {} E::Y => {} } }";
+    assert_eq!(errors(source), ["E0420 `X` is a variant of `E`, not a name here <E::X>"]);
+    assert_eq!(
+        body_errors("let a = null;"),
+        [
+            "E0400 there is no `null` here [a value that can be missing is an `Option<T>`; write `None`]"
+        ]
+    );
 }
 
 #[test]

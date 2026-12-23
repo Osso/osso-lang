@@ -100,11 +100,14 @@ impl<'a> Parser<'a> {
 
     fn unexpected<T>(&mut self, wanted: &str) -> Parse<T> {
         let found = self.peek().describe();
-        self.fail(Diagnostic::new(
-            "E0100",
-            self.span(),
-            format!("expected {wanted}, found {found}"),
-        ))
+        let error =
+            Diagnostic::new("E0100", self.span(), format!("expected {wanted}, found {found}"));
+        let is_assignment = ["+=", "-=", "*=", "/=", "%="].contains(&self.text());
+        self.fail(if is_assignment {
+            error.help("an assignment is a statement, not a value; put it on its own line")
+        } else {
+            error
+        })
     }
 
     fn expect(&mut self, token: Token) -> Parse<Span> {

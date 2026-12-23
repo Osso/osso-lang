@@ -804,8 +804,13 @@ impl<'a> Checker<'a> {
             heads.push((pattern, guard));
             bodies.push(body);
         }
-        // Without this, one wrong pattern gives a second error about missing values.
-        if self.inference.shallow(&value.ty) != Type::Unknown {
+        // One wrong pattern must not give a second error about the arms.
+        let is_wrong = self.errors.iter().any(|error| {
+            heads
+                .iter()
+                .any(|(p, _)| p.span.start <= error.span.start && error.span.end <= p.span.end)
+        });
+        if !is_wrong && self.inference.shallow(&value.ty) != Type::Unknown {
             let rows: Vec<_> = heads.iter().map(|(p, guard)| (p, guard.is_some())).collect();
             self.check_arms(&rows, &value.ty, value.span);
         }

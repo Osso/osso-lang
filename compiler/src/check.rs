@@ -870,6 +870,9 @@ impl<'a> Checker<'a> {
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
         let error = match near {
+            _ if ["null", "nil", "undefined"].contains(&&*name.text) => {
+                error.help("a value that can be missing is an `Option<T>`; write `None`")
+            }
             Some(near) => error.fix(name.span, near),
             None => error.help("declare it, or import it with `use`"),
         };

@@ -57,6 +57,12 @@ impl<'a> Checker<'a> {
                 }
                 PatternKind::Binding(self.declare(&name.text, ty.clone(), mutable, name.span))
             }
+            P::Path(path) | P::Tuple { path, .. } | P::Record { path, .. }
+                if self.is_unqualified_variant(path, ty) =>
+            {
+                self.reject_variant_name(&path.segments[0], ty);
+                PatternKind::Wildcard
+            }
             P::Path(path) => self.path_pattern(path, ty, Fields::None, pattern.span, mutable),
             P::Tuple { path, fields } => {
                 self.path_pattern(path, ty, Fields::Tuple(fields), pattern.span, mutable)
@@ -83,14 +89,25 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The enum that has a variant with this name, if the value has an enum type.
+    fn enum_with(&self, name: &Name, ty: &Type) -> Option<&'a str> {
+        let Type::Named(named) = ty else { return None };
+        let signature = self.type_signature(named.item)?;
+        let TypeBody::Enum(variants) = &signature.body else { return None };
+        variants.iter().any(|(variant, _)| *variant == name.text).then_some(&*signature.name)
+    }
+
+    /// `Some` and `None` need no `Option::`.
+    fn is_unqualified_variant(&self, path: &ast::Path, ty: &Type) -> bool {
+        let [name] = &path.segments[..] else { return false };
+        !self.is(ty, self.builtin().option) && self.enum_with(name, ty).is_some()
+    }
+
     /// `Leaf` alone would be a new variable that matches everything.
     fn reject_variant_name(&mut self, name: &Name, ty: &Type) {
-        let Type::Named(named) = ty else { return };
-        let Some(signature) = self.type_signature(named.item) else { return };
-        let TypeBody::Enum(variants) = &signature.body else { return };
-        if variants.iter().any(|(variant, _)| *variant == name.text) {
-            let message = format!("`{}` is a variant; a variable cannot have its name", name.text);
-            let full = format!("{}::{}", signature.name, name.text);
+        if let Some(declared) = self.enum_with(name, ty) {
+            let message = format!("`{0}` is a variant of `{declared}`, not a name here", name.text);
+            let full = format!("{declared}::{}", name.text);
             self.report(Diagnostic::new("E0420", name.span, message).fix(name.span, full));
         }
     }
