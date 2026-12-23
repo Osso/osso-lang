@@ -1,0 +1,167 @@
+//! `osso prove` with the solver `z3`, which must be installed.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn osso(args: &[&str]) -> (String, i32) {
+    let output = Command::new(env!("CARGO_BIN_EXE_osso"))
+        .args(args)
+        .current_dir(env!("CARGO_TARGET_TMPDIR"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    (text, output.status.code().unwrap())
+}
+
+/// Checks what `prove` says about the functions of a program.
+fn check(name: &str, source: &str, expected: &str) {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    std::fs::write(&file, source).unwrap();
+    assert_eq!(osso(&["prove", "--all", &format!("{name}.osl")]), (expected.to_string(), 1));
+}
+
+/// If a model of a runtime function is wrong, one of the two finds it.
+#[test]
+fn the_models_of_the_runtime_agree_with_generated_inputs() {
+    let laws = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/contracts/laws.osl");
+    let laws = laws.to_str().unwrap();
+    let (report, code) = osso(&["prove", "--all", laws]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 13, "{report}");
+    let (report, code) = osso(&["test", laws]);
+    assert!(report.starts_with("13 passed, 0 failed") && code == 0, "{report}");
+}
+
+#[test]
+fn a_proof_names_what_it_uses() {
+    check(
+        "proved",
+        "pure fn sum_to(n: int) -> int
+    requires n >= 0
+    ensures result * 2 == n * (n + 1)
+{ if n == 0 { 0 } else { sum_to(n - 1) + n } }
+pure fn half_sum(n: int) -> int
+    requires n > 0
+    ensures result <= sum_to(n)
+{ sum_to(n).div(2) }
+pure fn swap(items: List<int>, i: int, j: int) -> List<int>
+    requires i >= 0 && i < items.len() && j >= 0 && j < items.len()
+    ensures result.len() == items.len() && result[i] == items[j] && result[j] == items[i]
+{
+    let mut all = items;
+    all[i] = items[j];
+    all[j] = items[i];
+    all
+}
+pure fn weak(n: int) -> int
+    ensures result >= 0
+{ if n < 0 { 0 } else { n } }
+pure fn uses_weak(n: int) -> int
+    ensures result == n || n < 0
+{ weak(n) }
+fn main() {}
+",
+        r#"proved: proved "sum_to" at proved.osl:2
+  with the contracts of: sum_to
+  assumes: every call ends, and the stack is large enough
+proved: proved "half_sum" at proved.osl:6
+  with the contracts of: sum_to
+  assumes: every call ends, and the stack is large enough
+  trusts the runtime functions: int::div
+proved: proved "swap" at proved.osl:10
+  trusts the runtime functions: List::len
+proved: proved "weak" at proved.osl:19
+unknown: proved "uses_weak" at proved.osl:22
+  the solver found the input 0, but the function works with it; a contract that it uses says too little
+"#,
+    );
+}
+
+#[test]
+fn a_counterexample_is_run() {
+    check(
+        "disproved",
+        "pure fn far(n: int) -> int
+    ensures result != 700000
+{ n + 1 }
+pure fn half(n: int) -> int
+    requires n % 2 == 0
+{ n.div(2) }
+pure fn caller(n: int) -> int
+    requires n > 1000000
+{ half(n) }
+pure fn after(n: int) -> int
+    requires n > 1000000
+    ensures result > 0
+{ caller(n) }
+pure fn first(items: List<str>) -> str
+    ensures true
+{ items[0] }
+fn main() {}
+",
+        r#"disproved: disproved "far" at disproved.osl:2
+  the contract does not hold: ensures result != 700000
+    with the input:
+      n = 699999
+    at disproved.osl:2:13 in far
+         n = 699999
+proved: disproved "half" at disproved.osl:5
+  trusts the runtime functions: int::div
+disproved: disproved "caller" at disproved.osl:8
+  the contract does not hold: requires n % 2 == 0
+    with the input:
+      n = 1000001
+    at disproved.osl:5:14 in half
+         n = 1000001
+    at disproved.osl:9:3 in caller
+disproved: disproved "after" at disproved.osl:11
+  the contract does not hold: requires n % 2 == 0
+    with the input:
+      n = 1000001
+    at disproved.osl:5:14 in half
+         n = 1000001
+    at disproved.osl:9:3 in caller
+    at disproved.osl:13:3 in after
+disproved: disproved "first" at disproved.osl:15
+  the index 0 is outside a list of length 0
+    with the input:
+      items = []
+    at disproved.osl:16:3 in first
+         items = []
+"#,
+    );
+}
+
+#[test]
+fn what_prove_does_not_know_is_unknown() {
+    check(
+        "unknown",
+        "pure fn never(n: int) -> int
+    requires n > 1 && n < 1
+{ n }
+pure fn looped(n: int) -> int
+    ensures result >= 0
+{ let mut s = 0; for i in 0..n { s += i; } s }
+pure fn count(n: int) -> int { if n <= 0 { 0 } else { count(n - 1) } }
+pure fn counted(n: int) -> int
+    ensures result == 0
+{ count(n) }
+pure fn all(items: List<int>) -> bool
+    ensures result
+{ items.all(n => n == n) }
+fn main() {}
+",
+        r#"unknown: unknown "never" at unknown.osl:2
+  no input meets `requires`
+unknown: unknown "looped" at unknown.osl:5
+  it has a loop; `prove` knows only recursion with a contract
+unknown: unknown "counted" at unknown.osl:9
+  `count` is recursive; give it an `ensures`
+unknown: unknown "all" at unknown.osl:12
+  it uses a function as a value
+"#,
+    );
+    let (message, code) = osso(&["prove", "count", "unknown.osl"]);
+    assert!(message.starts_with("error: there is no function `count` that"), "{message}");
+    assert_eq!(code, 2);
+}

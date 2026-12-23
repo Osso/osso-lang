@@ -78,6 +78,10 @@ pub struct Test {
     pub offset: usize,
     /// The parameters of a function whose contract is checked. A written test has none.
     pub inputs: Option<Vec<Input>>,
+    /// Arguments from `prove` to try instead of generated ones.
+    pub example: Option<Vec<String>>,
+    /// The body of the test or function.
+    pub body: BodyId,
     /// Changes with the code that the test can reach. A pass of a test without `uses` stays valid
     /// while this is the same.
     pub key: u64,
@@ -99,17 +103,17 @@ pub fn build_tests(
     if context.contracts {
         tests.extend(linker.find_contracts());
     }
-    let entries: Vec<_> = tests.iter().map(|(entry, _)| *entry).collect();
+    let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
     let keys = keys(program, analysis, &codes, &implementations, &entries);
     let (image, offsets) = match mode {
         Mode::Dev => linker.link(codes, &implementations, &entries),
         Mode::Release { .. } => linker.link_release(functions, &implementations, &entries)?,
     };
-    for ((_, test), (key, offset)) in tests.iter_mut().zip(keys.into_iter().zip(offsets)) {
+    for (test, (key, offset)) in tests.iter_mut().zip(keys.into_iter().zip(offsets)) {
         test.key = key;
         test.offset = offset;
     }
-    Ok((image, tests.into_iter().map(|(_, test)| test).collect()))
+    Ok((image, tests))
 }
 
 fn lower_all(context: &Context, analysis: &Analysis) -> Vec<Function> {
@@ -121,7 +125,7 @@ fn emit_all(functions: &[Function]) -> Vec<Code> {
     map_parallel(functions, emit)
 }
 
-fn find_tests(program: &Program) -> Vec<(FunctionId, Test)> {
+fn find_tests(program: &Program) -> Vec<Test> {
     let mut tests = Vec::new();
     for module in program.ids() {
         let source = &program.module(module).source;
@@ -137,9 +141,11 @@ fn find_tests(program: &Program) -> Vec<(FunctionId, Test)> {
                 uses: test.uses.iter().filter_map(|name| Effect::named(&name.text)).collect(),
                 offset: 0,
                 inputs: None,
+                example: None,
+                body: BodyId { item, method: None },
                 key: 0,
             };
-            tests.push((FunctionId::Body(BodyId { item, method: None }), test));
+            tests.push(test);
         }
     }
     tests
@@ -222,7 +228,7 @@ impl<'a> Linker<'a> {
 
     /// The functions whose contracts can be checked on generated arguments: pure functions of the
     /// project without type parameters, if there is a way to make all arguments.
-    fn find_contracts(&self) -> Vec<(FunctionId, Test)> {
+    fn find_contracts(&self) -> Vec<Test> {
         let mut found = Vec::new();
         for (id, body) in &self.analysis.bodies {
             let Some(condition) = body.requires.first().or(body.ensures.first()) else { continue };
@@ -243,8 +249,7 @@ impl<'a> Linker<'a> {
             if !inputs.iter().all(|input| can_generate(&input.shape, &|ty| self.shapes_in(ty))) {
                 continue;
             }
-            let function = FunctionId::Body(*id);
-            let name = function_name(function, *id, &self.analysis.signatures);
+            let name = function_name(FunctionId::Body(*id), *id, &self.analysis.signatures);
             let line = line_column(&source.text, condition.span.start).0;
             let test = Test {
                 module: source.name.clone(),
@@ -253,9 +258,11 @@ impl<'a> Linker<'a> {
                 uses: Vec::new(),
                 offset: 0,
                 inputs: Some(inputs),
+                example: None,
+                body: *id,
                 key: 0,
             };
-            found.push((function, test));
+            found.push(test);
         }
         found
     }

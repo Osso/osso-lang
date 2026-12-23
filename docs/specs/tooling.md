@@ -69,7 +69,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ## Known gaps (current cycle)
 
 - [ ] The time limit of a test has no automatic test.
-- [ ] `prove` does not exist. `fmt` does not add or remove imports yet.
+- [ ] `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

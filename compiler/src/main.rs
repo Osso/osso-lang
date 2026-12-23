@@ -10,6 +10,7 @@ usage: osso <command>
   test [path] [--only <text>]
                             run the tests that changed since they passed
                             `--release` makes `build` and `test` use LLVM
+  prove <function> [path]   prove the contract of a function; `--all` takes every contract
   eval '<expression>'       print the value of an expression
   check [--json] [path]     report the errors of a file or project; --json prints one per line
   fmt [--check] [path...]   format files; the default path is the current directory";
@@ -48,6 +49,7 @@ fn command(args: &[String]) -> ExitCode {
         ["run", ref rest @ ..] => commands::run::run(rest),
         ["build", ref rest @ ..] => commands::build::run(rest),
         ["test", ref rest @ ..] => commands::test::run(rest),
+        ["prove", ref rest @ ..] => commands::prove::run(rest),
         ["eval", ref rest @ ..] => commands::eval::run(rest),
         ["check", ref rest @ ..] => commands::check::run(rest),
         ["fmt", ref rest @ ..] => commands::fmt::run(rest),

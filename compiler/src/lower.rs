@@ -29,7 +29,7 @@ pub struct Context<'a> {
     signatures: &'a Signatures,
     implementations: Vec<ItemId>,
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
-    assert: ItemId,
+    pub assert: ItemId,
     reflect: ItemId,
 }
 
@@ -135,7 +135,7 @@ impl<'a> Context<'a> {
     }
 
     /// The code of a call. A trait method of a known type is found now, others at run time.
-    fn callee(&self, callee: &hir::Callee) -> Callee {
+    pub fn callee(&self, callee: &hir::Callee) -> Callee {
         let (Some(implementer), Some(method)) = (&callee.implementer, callee.method) else {
             return self.code(callee.item, callee.method);
         };
@@ -169,7 +169,7 @@ impl<'a> Context<'a> {
             .unwrap_or_else(|| self.code(callee.item, callee.method))
     }
 
-    fn signature(&self, callee: &hir::Callee) -> &'a FunctionSignature {
+    pub fn signature(&self, callee: &hir::Callee) -> &'a FunctionSignature {
         match (self.signatures.get(callee.item), callee.method) {
             (Signature::Function(signature), _) => signature,
             (_, Some(method)) => &self.methods(callee.item)[method as usize],

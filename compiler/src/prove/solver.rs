@@ -1,0 +1,289 @@
+//! The connection to Z3, and the values that it finds.
+
+use osso_runtime::number;
+use osso_runtime::operations::type_info;
+use osso_runtime::reflect::Shape;
+use osso_runtime::value::{Data, TypeId, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+pub enum Answer {
+    /// Nothing meets the assertions.
+    Impossible,
+    Possible,
+    Unknown,
+}
+
+pub struct Solver {
+    process: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+/// For one question, in milliseconds.
+const TIMEOUT: u32 = 10_000;
+/// Z3 prints this after each answer.
+const END: &str = "end of answer";
+
+impl Solver {
+    pub fn start() -> Result<Self, String> {
+        let mut process = Command::new("z3")
+            .arg("-in")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("`osso prove` needs the solver `z3`: {error}"))?;
+        let input = process.stdin.take().expect("it is a pipe");
+        let output = BufReader::new(process.stdout.take().expect("it is a pipe"));
+        let mut solver = Self { process, input, output };
+        solver.tell(&format!("(set-option :timeout {TIMEOUT})"))?;
+        // Without `let` in the values of a model.
+        solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
+        Ok(solver)
+    }
+
+    pub fn tell(&mut self, command: &str) -> Result<(), String> {
+        writeln!(self.input, "{command}").map_err(|error| format!("z3 stopped: {error}"))
+    }
+
+    fn ask(&mut self, command: &str) -> Result<String, String> {
+        self.tell(&format!("{command}(echo \"{END}\")"))?;
+        let mut answer = String::new();
+        loop {
+            let mut line = String::new();
+            let count = self.output.read_line(&mut line).map_err(|error| error.to_string())?;
+            if count == 0 {
+                return Err(format!("z3 stopped: {answer}"));
+            }
+            if line.trim_end() == END {
+                break;
+            }
+            answer += &line;
+        }
+        // An error in a command can come before the answer.
+        if answer.contains("(error ") { Err(format!("z3: {}", answer.trim())) } else { Ok(answer) }
+    }
+
+    /// Whether something meets all assertions.
+    pub fn check(&mut self) -> Result<Answer, String> {
+        match self.ask("(check-sat)")?.trim() {
+            "sat" => Ok(Answer::Possible),
+            "unsat" => Ok(Answer::Impossible),
+            _ => Ok(Answer::Unknown),
+        }
+    }
+
+    /// The value of a constant after `Answer::Possible`, as Z3 writes it.
+    pub fn value(&mut self, constant: &str) -> Result<String, String> {
+        let answer = self.ask(&format!("(get-value ({constant}))"))?;
+        let inner = answer.trim().strip_prefix("((").and_then(|text| text.strip_suffix("))"));
+        let value = inner.and_then(|text| text.strip_prefix(constant));
+        value.map(|text| text.trim().to_string()).ok_or(format!("z3: {answer}"))
+    }
+}
+
+impl Drop for Solver {
+    fn drop(&mut self) {
+        // It can still work on a question. An error means that it ended already.
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+/// An expression of SMT-LIB.
+enum Term {
+    Word(String),
+    Text(String),
+    List(Vec<Term>),
+}
+
+fn parse(text: &str) -> Option<Term> {
+    let mut open = vec![Vec::new()];
+    let mut rest = text.trim_start();
+    while let Some(first) = rest.chars().next() {
+        match first {
+            '(' => {
+                open.push(Vec::new());
+                rest = &rest[1..];
+            }
+            ')' => {
+                let list = Term::List(open.pop()?);
+                open.last_mut()?.push(list);
+                rest = &rest[1..];
+            }
+            '"' => {
+                let (text, after) = parse_text(&rest[1..])?;
+                open.last_mut()?.push(Term::Text(text));
+                rest = after;
+            }
+            _ => {
+                let end = rest.find(|c: char| c.is_whitespace() || "()".contains(c));
+                let (word, after) = rest.split_at(end.unwrap_or(rest.len()));
+                open.last_mut()?.push(Term::Word(word.to_string()));
+                rest = after;
+            }
+        }
+        rest = rest.trim_start();
+    }
+    let mut all = open.pop()?;
+    (open.is_empty() && all.len() == 1).then(|| all.remove(0))
+}
+
+/// The text after a first `"`, and what follows it. `""` stands for `"`.
+fn parse_text(mut rest: &str) -> Option<(String, &str)> {
+    let mut text = String::new();
+    loop {
+        if let Some(after) = rest.strip_prefix("\"\"") {
+            text.push('"');
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('"') {
+            return Some((text, after));
+        } else if let Some(after) = rest.strip_prefix("\\u{") {
+            let (code, after) = after.split_once('}')?;
+            text.push(char::from_u32(u32::from_str_radix(code, 16).ok()?)?);
+            rest = after;
+        } else {
+            let next = rest.chars().next()?;
+            text.push(next);
+            rest = &rest[next.len_utf8()..];
+        }
+    }
+}
+
+/// Reads a value of this type. `None` when Z3 describes it in a form that has no exact value here,
+/// such as an irrational number. The types of the program must be set.
+pub fn read_value(shape: &Shape, text: &str) -> Option<Value> {
+    build(shape, &parse(text)?)
+}
+
+fn build(shape: &Shape, term: &Term) -> Option<Value> {
+    match (shape, term) {
+        (Shape::Bool, Term::Word(word)) => Some(Value::bool(word == "true")),
+        (Shape::Int | Shape::Num, _) => build_number(term),
+        (Shape::Float, _) => build_float(term).map(|number| Value::object(Data::Float(number))),
+        (Shape::Str, Term::Text(text)) => Some(Value::str(text.clone())),
+        (Shape::List(item), _) => {
+            let mut items = Vec::new();
+            build_items(item, term, &mut items)?;
+            Some(Value::list(items))
+        }
+        (Shape::Option(item), _) => {
+            build_data(term, |_| Some((TypeId::OPTION, vec![(**item).clone()])))
+        }
+        (Shape::Tuple(items), _) => build_data(term, |_| Some((TypeId::TUPLE, items.clone()))),
+        (Shape::Declared(ty, args), _) => build_data(term, |variant| {
+            let shapes = &type_info(*ty).variants.get(variant)?.shapes;
+            Some((*ty, shapes.iter().map(|shape| shape.substitute(args)).collect()))
+        }),
+        _ => None,
+    }
+}
+
+/// `constructor` or `(constructor field ...)`. The name of a constructor ends with `_` and the
+/// variant. `shapes` gives the type and the fields of a variant.
+fn build_data(
+    term: &Term,
+    shapes: impl Fn(usize) -> Option<(TypeId, Vec<Shape>)>,
+) -> Option<Value> {
+    let (name, fields) = match term {
+        Term::Word(name) => (name, &[][..]),
+        Term::List(terms) => match &terms[..] {
+            [Term::Word(name), fields @ ..] => (name, fields),
+            _ => return None,
+        },
+        Term::Text(_) => return None,
+    };
+    let variant = name.rsplit_once('_')?.1.parse().ok()?;
+    let (ty, shapes) = shapes(variant)?;
+    let fields: Option<Vec<_>> =
+        shapes.iter().zip(fields).map(|(shape, field)| build(shape, field)).collect();
+    Some(Value::record(ty, variant as u32, fields?))
+}
+
+/// `(as seq.empty ...)`, `(seq.unit x)` or `(seq.++ a b ...)`.
+fn build_items(item: &Shape, term: &Term, items: &mut Vec<Value>) -> Option<()> {
+    let Term::List(terms) = term else { return None };
+    match &terms[..] {
+        [Term::Word(word), Term::Word(empty), _] if word == "as" && empty == "seq.empty" => {}
+        [Term::Word(word), value] if word == "seq.unit" => items.push(build(item, value)?),
+        [Term::Word(word), parts @ ..] if word == "seq.++" => {
+            for part in parts {
+                build_items(item, part, items)?;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+fn build_number(term: &Term) -> Option<Value> {
+    match term {
+        Term::Word(word) => number::parse_num(word),
+        Term::Text(_) => None,
+        Term::List(terms) => match &terms[..] {
+            [Term::Word(word), value] if word == "-" => Some(number::negate(&build_number(value)?)),
+            [Term::Word(word), a, b] if word == "/" => {
+                number::divide(&build_number(a)?, &build_number(b)?)
+            }
+            _ => None,
+        },
+    }
+}
+
+/// `(fp sign exponent digits)` or a special value such as `(_ NaN 11 53)`.
+fn build_float(term: &Term) -> Option<f64> {
+    let Term::List(terms) = term else { return None };
+    let words: Option<Vec<&str>> = terms
+        .iter()
+        .map(|term| match term {
+            Term::Word(word) => Some(&**word),
+            _ => None,
+        })
+        .collect();
+    match words?[..] {
+        ["_", "NaN", ..] => Some(f64::NAN),
+        ["_", "+oo", ..] => Some(f64::INFINITY),
+        ["_", "-oo", ..] => Some(f64::NEG_INFINITY),
+        ["_", "+zero", ..] => Some(0.0),
+        ["_", "-zero", ..] => Some(-0.0),
+        ["fp", sign, exponent, digits] => {
+            let bits = |text: &str| match text.split_at_checked(2)? {
+                ("#b", digits) => u64::from_str_radix(digits, 2).ok(),
+                ("#x", digits) => u64::from_str_radix(digits, 16).ok(),
+                _ => None,
+            };
+            Some(f64::from_bits(bits(sign)? << 63 | bits(exponent)? << 52 | bits(digits)?))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use osso_runtime::operations::show_quoted_value;
+
+    #[test]
+    fn values_of_a_model() {
+        let read = |shape: &Shape, text: &str| {
+            read_value(shape, text).map(|value| show_quoted_value(&value))
+        };
+        let list = |item| Shape::List(Box::new(item));
+        assert_eq!(read(&Shape::Int, "(- 5)").unwrap(), "-5");
+        assert_eq!(read(&Shape::Num, "(- (/ 1.0 3.0))").unwrap(), "-1/3");
+        assert_eq!(read(&Shape::Num, "2.0").unwrap(), "2");
+        assert_eq!(read(&Shape::Num, "(root-obj (+ (^ x 2) (- 2)) 2)"), None);
+        assert_eq!(read(&Shape::Str, r#""a""\u{e9}(""#).unwrap(), r#""a\"é(""#);
+        assert_eq!(read(&list(Shape::Int), "(as seq.empty (Seq Int))").unwrap(), "[]");
+        let items = "(seq.++ (seq.unit 1) (seq.unit (- 2)) (seq.unit 3))";
+        assert_eq!(read(&list(Shape::Int), items).unwrap(), "[1, -2, 3]");
+        let one = "(fp #b0 #b01111111111 #x0000000000000)";
+        assert_eq!(
+            read(&Shape::Float, one).unwrap(),
+            show_quoted_value(&Value::object(Data::Float(1.0)))
+        );
+        let pair = Shape::Tuple(vec![Shape::Bool, Shape::Option(Box::new(Shape::Int))]);
+        assert_eq!(read(&pair, "(D0_0 true (D1_1 7))").unwrap(), "(true, Some(7))");
+        assert_eq!(read(&pair, "(D0_0 false D1_0)").unwrap(), "(false, None)");
+    }
+}

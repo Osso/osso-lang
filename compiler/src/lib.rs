@@ -19,6 +19,7 @@ pub mod machine;
 pub mod parser;
 pub mod program;
 pub mod project;
+pub mod prove;
 pub mod resolve;
 pub mod reuse;
 pub mod signature;

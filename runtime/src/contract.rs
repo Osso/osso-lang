@@ -43,7 +43,8 @@ pub fn check(code: usize, inputs: &[Input]) -> Checked {
     for case in 0..MOST {
         let mut source =
             Source { state: case as u64, size: (case / INPUTS_PER_SIZE).min(MAX_SIZE) };
-        let args = inputs.iter().map(|input| source.value(&input.shape, 0)).collect();
+        let args: Option<Vec<Value>> =
+            inputs.iter().map(|input| source.value(&input.shape, 0)).collect();
         let Some(args) = args else { continue };
         match call(code, &args) {
             Call::Rejected => {}
@@ -57,6 +58,14 @@ pub fn check(code: usize, inputs: &[Input]) -> Checked {
     if accepted == 0 { Checked::Unmet } else { Checked::Holds }
 }
 
+/// Calls the function with one input. Gives the failure, if there is one.
+pub fn check_input(code: usize, inputs: &[Input], args: Vec<Value>) -> Option<String> {
+    match call(code, &args) {
+        Call::Panicked(panic) => Some(smallest(code, inputs, args, panic)),
+        Call::Returned | Call::Rejected => None,
+    }
+}
+
 enum Call {
     Returned,
     /// The arguments do not meet the `requires` of the function itself.
@@ -64,8 +73,8 @@ enum Call {
     Panicked(Panic),
 }
 
-fn call(code: usize, args: &Vec<Value>) -> Call {
-    let args = args.clone();
+fn call(code: usize, args: &[Value]) -> Call {
+    let args = args.to_vec();
     let payload = match catch_unwind(AssertUnwindSafe(|| drop(code::call(code, args)))) {
         Ok(()) => return Call::Returned,
         Err(payload) => payload,
@@ -87,12 +96,7 @@ fn smallest(code: usize, inputs: &[Input], mut args: Vec<Value>, mut panic: Pani
         .iter()
         .zip(&args)
         .map(|(input, value)| format!("\n    {} = {}", input.name, show_quoted_value(value)));
-    format!(
-        "{}\n  with the generated input:{}\n{}",
-        panic.message,
-        shown.collect::<String>(),
-        panic.trace
-    )
+    format!("{}\n  with the input:{}\n{}", panic.message, shown.collect::<String>(), panic.trace)
 }
 
 fn smaller_failure(

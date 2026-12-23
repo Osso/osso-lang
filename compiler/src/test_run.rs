@@ -3,6 +3,7 @@
 
 use crate::link::Test;
 use crate::load::{Address, Outcome, in_main_thread, run_function};
+use crate::prove::read_value;
 use osso_runtime::contract::{self, Checked, Input};
 use osso_runtime::effect::allow_only;
 use std::fs::File;
@@ -102,7 +103,7 @@ fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File)
     allow_only(test.uses.clone());
     let code = address(test.offset);
     let reason = match &test.inputs {
-        Some(inputs) => check_contract(code, inputs),
+        Some(inputs) => check_contract(code, inputs, test.example.as_deref()),
         None => match run_function(code) {
             Outcome::Done => PASSED.to_string(),
             Outcome::Failed(error) => format!("error: {error}"),
@@ -115,8 +116,14 @@ fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File)
     unsafe { libc::_exit(i32::from(written.is_err())) }
 }
 
-fn check_contract(code: usize, inputs: &[Input]) -> String {
-    match in_main_thread(|| contract::check(code, inputs)) {
+fn check_contract(code: usize, inputs: &[Input], example: Option<&[String]>) -> String {
+    let check = || {
+        let Some(example) = example else { return contract::check(code, inputs) };
+        let args = inputs.iter().zip(example).map(|(input, text)| read_value(&input.shape, text));
+        let Some(args) = args.collect() else { return Checked::Unmet };
+        contract::check_input(code, inputs, args).map_or(Checked::Holds, Checked::Broken)
+    };
+    match in_main_thread(check) {
         Ok(Checked::Holds) => PASSED.to_string(),
         Ok(Checked::Unmet) => UNMET.to_string(),
         Ok(Checked::Broken(reason)) => reason,

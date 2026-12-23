@@ -2,6 +2,7 @@ pub mod build;
 pub mod check;
 pub mod eval;
 pub mod fmt;
+pub mod prove;
 pub mod run;
 pub mod test;
 

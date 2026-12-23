@@ -4,36 +4,49 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 ## What it must do
 
-- [ ] USER: the proof system is optional and used when needed; normal iteration skips it.
-- [ ] PROPOSED: functions can have `requires` and `ensures` contracts. CHOSEN: contract expressions must be pure; `result` names the return value in `ensures`.
+- [x] USER: the proof system is optional and used when needed; normal iteration skips it.
+- [x] PROPOSED: functions can have `requires` and `ensures` contracts. CHOSEN: contract expressions must be pure; `result` names the return value in `ensures`.
 - [x] PROPOSED: tests check contracts on generated inputs. CHOSEN: `osso test` calls each `pure` function of the project that has a contract with up to 500 inputs that meet its `requires`. Any panic is a failure, also a broken `requires` of a function that it calls. A failure prints the smallest input found. The inputs are the same in each run, so there is no seed to print; this replaces the printed seed.
 - [x] CHOSEN: when no generated input meets `requires`, the report says `not checked`. This is not a pass and does not change the exit code.
 - [x] CHOSEN: numbers are between -100 and 100, because an `int` never overflows and large numbers make loops long. A function is left out when it is not `pure`, has type parameters or `mut` parameters, or takes a function, a trait value or a range. A struct gets any values in its fields, so its rules must be in `requires`.
 - [x] CHOSEN: dev builds check contracts at run time; release builds do not, unless `--contracts` is given.
-- [ ] PROPOSED: `osso prove <function>` translates to an SMT solver and/or Lean. CHOSEN: start with SMT. `int` and `num` map to the solver's exact integers and reals, which avoids overflow reasoning.
-- [ ] CHOSEN: the result is `proved`, `disproved` with a counterexample, or `unknown` with the reason. `unknown` is never shown as success.
-- [ ] CHOSEN: a counterexample is run through the compiled function before it is reported.
-- [ ] PROPOSED: unproved builds stay memory-safe. No optimization can use an unproved contract as a fact.
-- [ ] PROPOSED: each result lists the trusted assumptions of the Rust wrappers that it depends on.
-- [ ] PROPOSED: purity is visible in signatures, and panics and floats have exact definitions. CHOSEN: a proof also shows that the function does not panic when `requires` holds.
+- [x] PROPOSED: `osso prove <function>` translates to an SMT solver and/or Lean. CHOSEN: SMT, with the installed command `z3`. `int` and `num` are the solver's exact integers and reals, which avoids overflow reasoning. `osso prove --all` takes every contract. The exit code is 0 only when all are proved.
+- [x] CHOSEN: the result is `proved`, `disproved` with a counterexample, or `unknown` with the reason. `unknown` is never shown as success.
+- [x] CHOSEN: a counterexample is run through the compiled function before it is reported, and made smaller. If the function works with it, the result is `unknown`.
+- [x] PROPOSED: unproved builds stay memory-safe. No optimization uses a contract as a fact, proved or not.
+- [x] PROPOSED: each result lists the trusted assumptions of the Rust wrappers that it depends on. CHOSEN: a proof lists the runtime functions that it has a model of. A call of a Rust library gives `unknown`.
+- [x] PROPOSED: purity is visible in signatures, and panics and floats have exact definitions. CHOSEN: a proof also shows that the function does not panic when `requires` holds.
+- [x] CHOSEN: a call of a function with a contract uses only its contract, and `prove` proves that contract too. A recursive function needs a contract. The report then says that it assumes that every call ends and that the stack is large enough, because `prove` does not show this.
+- [x] CHOSEN: contradictory `requires` give `unknown`, not `proved`.
+
+### What `prove` knows
+
+| Part | Known | `unknown` |
+|---|---|---|
+| Types | `bool`, `int`, `num`, `float`, `str`, `List`, `Option`, tuples, structs, enums, errors and unions | maps, sets, bytes, ranges, functions and traits as values, type parameters of the proved function |
+| Control | `if`, `match` with all patterns and guards, `let`-`else`, `?`, `return`, assignment to fields and items, recursion with a contract | `for`, `while`, `loop` |
+| Operators | all on `int` and `num`; `+ - * /` and comparison on `float`; `+` and `==` on text and lists | `%` on `float`, order of text, `==` on data that contains a float, values inside a text |
+| Runtime functions | `div abs min max floor ceil is_nan`, `is_empty char_count contains starts_with ends_with`, `len get first last take skip push` of lists, `is_some is_none unwrap_or` | all others |
 
 ## How it works
 
-- `docs/wiki/proofs.md` (planned)
+- [Proofs](../wiki/proofs.md)
 
 ## Implementation inventory
 
 - `compiler/src/lower.rs`: the checks at run time; `compiler/src/link.rs`: `Mode` and the functions to check
 - `runtime/src/contract.rs`: generated inputs
+- `compiler/src/prove.rs`, `compiler/src/prove/solver.rs`, `compiler/src/commands/prove.rs`: `prove`
 
 ## Tests asserting this spec
 
 - `compiler/tests/programs.rs`: a broken contract in dev, and in release with and without `--contracts`
 - `compiler/tests/test_command.rs`: generated inputs
+- `compiler/tests/prove_command.rs`: all three results; the models of the runtime functions against generated inputs
 
 ## Known gaps (current cycle)
 
-- [ ] `prove` does not exist. The solver Z3 4.16.0 is installed on the development host.
+- [ ] Loops need invariants, and the language has no form for them.
 
 ## Out of scope
 

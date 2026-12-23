@@ -1,0 +1,167 @@
+use super::{analyze_project, fail};
+use crate::FAILURE;
+use osso::check::BodyId;
+use osso::link::{Mode, Test, build_tests};
+use osso::load;
+use osso::project::load as load_project;
+use osso::prove::{Proof, Verdict, prove};
+use osso::test_run;
+use std::collections::HashMap;
+use std::path::Path;
+use std::process::ExitCode;
+
+pub fn run(args: &[&str]) -> ExitCode {
+    let (function, path) = match args {
+        [function] => (*function, "."),
+        [function, path] => (*function, *path),
+        _ => {
+            eprintln!("usage: osso prove <function or --all> [file or project]");
+            return ExitCode::from(FAILURE);
+        }
+    };
+    match prove_functions(function, path) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(code) => code,
+    }
+}
+
+/// Whether all contracts are proved.
+fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
+    let project = load_project(Path::new(path)).map_err(fail)?;
+    let (program, analysis, bindings) = analyze_project(project)?;
+    let (image, mut tests) = build_tests(&program, &analysis, Mode::Dev).map_err(fail)?;
+    tests.retain(|test| test.inputs.is_some());
+    let is_wanted = |test: &&Test| {
+        let name = name(test);
+        function == "--all" || name == function || format!("{}::{name}", test.module) == function
+    };
+    let wanted: Vec<BodyId> = tests.iter().filter(is_wanted).map(|test| test.body).collect();
+    if wanted.is_empty() && function != "--all" {
+        return Err(fail(format!(
+            "there is no function `{function}` that `prove` can check; it must be `pure`, have \
+             `requires` or `ensures`, and have no type parameters and no `mut` parameters"
+        )));
+    }
+
+    let mut proofs: HashMap<BodyId, Proof> = HashMap::new();
+    let mut open = wanted.clone();
+    while let Some(body) = open.pop() {
+        if !proofs.contains_key(&body) {
+            let proof = prove(&program, &analysis, body).map_err(fail)?;
+            open.extend(&proof.uses);
+            proofs.insert(body, proof);
+        }
+    }
+
+    let mut examples = Vec::new();
+    for (index, test) in tests.iter_mut().enumerate() {
+        if let Some(Proof { verdict: Verdict::Example(values), .. }) = proofs.get(&test.body) {
+            test.example = Some(values.clone());
+            examples.push(index);
+        }
+    }
+    let mut disproved = HashMap::new();
+    if !examples.is_empty() {
+        let address = load::load(image, &bindings.libraries).map_err(fail)?;
+        for failure in test_run::run(&tests, &examples, &address).map_err(fail)? {
+            if !failure.is_unmet {
+                disproved.insert(tests[failure.test].body, failure.reason);
+            }
+        }
+    }
+
+    let report = Report { tests: &tests, proofs: &proofs, disproved: &disproved };
+    let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
+    // Every function gets its lines, also after one that is not proved.
+    Ok(wanted.map(|test| report.show(test)).filter(|is_proved| !is_proved).count() == 0)
+}
+
+fn name(test: &Test) -> &str {
+    test.name.trim_start_matches("contract of ")
+}
+
+struct Report<'a> {
+    tests: &'a [Test],
+    proofs: &'a HashMap<BodyId, Proof>,
+    /// How the function fails with the example from the solver.
+    disproved: &'a HashMap<BodyId, String>,
+}
+
+impl Report<'_> {
+    /// Prints the result for a function and gives whether it is proved.
+    fn show(&self, test: &Test) -> bool {
+        let title = |result: &str| {
+            println!("{result}: {} \"{}\" at {}", test.module, name(test), test.place);
+        };
+        if let Some(reason) = self.disproved.get(&test.body) {
+            title("disproved");
+            reason.trim_end().lines().for_each(|line| println!("  {line}"));
+            return false;
+        }
+        let used = self.used(test.body);
+        for body in std::iter::once(&test.body).chain(&used) {
+            if let Some(reason) = self.problem(*body) {
+                title("unknown");
+                if *body == test.body {
+                    println!("  {reason}");
+                } else {
+                    println!("  it uses the contract of `{}`: {reason}", self.name_of(*body));
+                }
+                return false;
+            }
+        }
+        title("proved");
+        if !used.is_empty() {
+            let names: Vec<_> = used.iter().map(|body| self.name_of(*body)).collect();
+            println!("  with the contracts of: {}", names.join(", "));
+            println!("  assumes: every call ends, and the stack is large enough");
+        }
+        let mut trusts: Vec<_> = std::iter::once(&test.body)
+            .chain(&used)
+            .flat_map(|body| &self.proofs[body].trusts)
+            .map(String::as_str)
+            .collect();
+        trusts.sort_unstable();
+        trusts.dedup();
+        if !trusts.is_empty() {
+            println!("  trusts the runtime functions: {}", trusts.join(", "));
+        }
+        true
+    }
+
+    /// All functions whose contracts the proof needs, also through other proofs.
+    fn used(&self, body: BodyId) -> Vec<BodyId> {
+        let mut used = self.proofs[&body].uses.clone();
+        let mut next = 0;
+        while let Some(body) = used.get(next) {
+            next += 1;
+            for body in &self.proofs[body].uses {
+                if !used.contains(body) {
+                    used.push(*body);
+                }
+            }
+        }
+        used
+    }
+
+    /// Why the contract of a function is not proved by its own code.
+    fn problem(&self, body: BodyId) -> Option<String> {
+        match &self.proofs[&body].verdict {
+            Verdict::Holds => None,
+            Verdict::Unknown(reason) => Some(reason.clone()),
+            Verdict::Example(_) if self.disproved.contains_key(&body) => {
+                Some("it is disproved".into())
+            }
+            Verdict::Example(values) => Some(format!(
+                "the solver found the input {}, but the function works with it; a contract that \
+                 it uses says too little",
+                values.join(", ")
+            )),
+        }
+    }
+
+    fn name_of(&self, body: BodyId) -> &str {
+        self.tests.iter().find(|test| test.body == body).map_or("a function", name)
+    }
+}

@@ -1,0 +1,17 @@
+# Proofs
+
+How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
+
+1. **Execute.** `compiler/src/prove.rs` runs the typed tree of a function on symbols. Each value is a term of SMT-LIB, and each way through the function has a list of facts.
+2. **Ask.** At each place that can panic, and at each `ensures`, it asks Z3 for values that meet the facts and break the condition. No values: the condition becomes a fact. Values: a possible counterexample.
+3. **Call.** A function without a contract becomes a part of its caller. For a function with a contract, the caller must meet `requires` and then knows only `ensures`. This makes recursion an induction, so it assumes that the calls end.
+4. **Check the example.** The values become arguments of the compiled function. Only a real panic gives `disproved`.
+
+## Terms
+
+- Structs, enums, tuples and failures are SMT data types, one variant each. `List<T>` is `(Seq T)`.
+- The two sides of an `if` become one way again when each has one result. Without this, the number of ways would double at each `if`.
+- Z3 often cannot decide what a list has at an index after a change. So the prover remembers each change and resolves the index itself.
+- `mod` and `div` of SMT-LIB round in another way than `%` and `div` for a negative divisor; the terms correct this.
+
+A wrong model of a runtime function could make a false proof. `compiler/tests/contracts/laws.osl` uses every model, and its contracts are also checked on generated inputs.

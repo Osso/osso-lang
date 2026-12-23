@@ -1,0 +1,155 @@
+// Each function uses functions of the runtime that `prove` has a model of. `prove` must prove all
+// contracts, and the generated inputs of `osso test` must agree.
+
+pure fn remainder(a: int, b: int) -> int
+    requires b != 0
+    ensures if b > 0 {
+        result >= 0 && result < b
+    } else {
+        result <= 0 && result > b
+    }
+    ensures a == a.div(b) * b + result
+{
+    a % b
+}
+
+pure fn constants() -> bool
+    ensures result
+{
+    -7 % 2 == 1
+        && 7 % -2 == -1
+        && (-7).div(2) == -4
+        && 7.div(-2) == -4
+        && (-7).div(-2) == 3
+        && -7.5 % 2 == 0.5
+        && 1 / 3 * 3 == 1
+        && (-2.5).floor() == -3
+        && (-2.5).ceil() == -2
+        && (-2.5).abs() == 2.5
+        && 1.5.min(2) == 1.5
+        && 1.5.max(2) == 2
+}
+
+pure fn num_remainder(a: num, b: num) -> num
+    requires b > 0
+    ensures result >= 0 && result < b
+{
+    a % b
+}
+
+pure fn rounded(a: num) -> int
+    ensures result >= a && result - 1 < a && result == -(-a).floor()
+{
+    a.ceil()
+}
+
+pure fn limits(a: int, b: int) -> int
+    ensures (a.min(b) == a || a.min(b) == b) && result >= a && result >= b
+    ensures a.abs() == a || a.abs() == -a
+{
+    a.max(b)
+}
+
+pure fn text(a: str, b: str) -> str
+    ensures result.starts_with(a) && result.ends_with(b) && result.contains(b)
+    ensures result.char_count() == a.char_count() + b.char_count()
+    ensures result.is_empty() == (a == "" && b == "")
+{
+    a + b
+}
+
+pure fn parts(items: List<int>, count: int) -> List<int>
+    ensures result == items
+    ensures items.take(-1) == [] && items.skip(-1) == items && items.skip(items.len()) == []
+    ensures count < 0 || count > items.len() || items.take(count).len() == count
+{
+    items.take(count) + items.skip(count)
+}
+
+pure fn ends(items: List<int>) -> bool
+    ensures result
+{
+    let mut longer = items;
+    longer.push(4);
+    longer.last() == Some(4)
+        && longer.contains(4)
+        && longer.get(-1) == None
+        && longer.get(items.len()) == Some(4)
+        && longer.get(longer.len()).is_none()
+        && longer.first().is_some()
+        && longer[items.len()] == 4
+        && !longer.is_empty()
+        && items.first().unwrap_or(longer[0]) == longer[0]
+}
+
+pure fn floats(a: float) -> bool
+    ensures result
+{
+    a.is_nan() || a.abs() >= 0f && a == a && -a <= a.abs()
+}
+
+pure fn replaced(items: List<(int, str)>, index: int) -> List<(int, str)>
+    requires index >= 0 && index < items.len()
+    ensures result.len() == items.len() && result[index].0 == 5 && result[index].1 == items[index].1
+{
+    let mut all = items;
+    all[index].0 = 5;
+    all
+}
+
+enum Tree {
+    Leaf,
+    Node(Tree2),
+}
+
+struct Tree2 {
+    left: int,
+    inner: Option<int>,
+}
+
+pure fn choice(tree: Tree) -> int
+    ensures result >= 0 || tree != Tree::Leaf
+{
+    match tree {
+        Tree::Leaf => 0,
+        Tree::Node(Tree2 { left: 1 | 2, inner: Some(n) }) if n > 3 => n,
+        Tree::Node(Tree2 { left: 3..=9, inner: _ }) => 1,
+        Tree::Node(t) => t.left,
+    }
+}
+
+struct Small {
+    n: int,
+}
+
+struct Large {
+    n: int,
+    by: int,
+}
+
+pure fn checked(n: int) -> int ! Small | Large
+    ensures match result {
+        Ok(value) => value == n && n >= 1 && n <= 10,
+        Err(Small { n: m }) => m == n && m < 1,
+        Err(Large { n: m, by }) => m == n && m - by == 10 && by > 0,
+    }
+{
+    if n < 1 {
+        return Err(Small { n });
+    }
+    if n > 10 {
+        return Err(Large { n, by: n - 10 });
+    }
+    n
+}
+
+pure fn passed(n: int) -> int ! Small | Large
+    ensures match result {
+        Ok(value) => value > 1,
+        Err(_) => n < 1 || n > 10,
+    }
+{
+    checked(n)? + 1
+}
+
+fn main() {}

@@ -1,0 +1,1621 @@
+//! Proves contracts: runs a function on symbols instead of values and asks Z3 whether a panic is
+//! possible.
+//!
+//! Every value is a term of SMT-LIB. An `int` is an exact integer and a `num` an exact real, as in
+//! the language. A panic is possible when Z3 finds values that lead to it. A call of a function
+//! with a contract uses only the contract, so the other function needs its own proof. Other
+//! functions become a part of their caller. What this file does not know gives `Unknown`.
+
+mod solver;
+
+use crate::analysis::Analysis;
+use crate::ast::{BinaryOp, Literal};
+use crate::check::BodyId;
+use crate::foreign::path_in_module;
+use crate::hir::{
+    self, Arg, Body, Condition, Conversion, Expr, ExprKind, LocalId, Pattern, PatternKind,
+    Statement,
+};
+use crate::ir::{Callee, FunctionId};
+use crate::literal;
+use crate::lower::Context;
+use crate::program::Program;
+use crate::signature::{Signature, TypeBody, VariantFields};
+use crate::span::Span;
+use crate::standard::PRELUDE;
+use crate::trace::function_name;
+use crate::types::{Named, Type};
+use osso_runtime::code::Constant;
+use osso_runtime::number;
+use osso_runtime::operations::show;
+use osso_runtime::value::{NONE, SOME};
+pub use solver::read_value;
+use solver::{Answer, Solver};
+use std::collections::HashMap;
+
+pub enum Verdict {
+    /// Holds if the contracts of the functions in `Proof::uses` hold.
+    Holds,
+    /// Z3 found these arguments, in its own notation. They can be wrong when a contract that the
+    /// function uses says too little.
+    Example(Vec<String>),
+    Unknown(String),
+}
+
+pub struct Proof {
+    pub verdict: Verdict,
+    /// Functions whose contracts the proof uses. The function itself is here if it is recursive.
+    pub uses: Vec<BodyId>,
+    /// Runtime functions whose documented behavior the proof uses.
+    pub trusts: Vec<String>,
+}
+
+pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof, String> {
+    let mut prover = Prover {
+        program,
+        analysis,
+        context: Context::new(program, analysis),
+        solver: Solver::start()?,
+        sorts: Vec::new(),
+        open: 0,
+        pending: Vec::new(),
+        names: 0,
+        updates: HashMap::new(),
+        params: Vec::new(),
+        stack: vec![id],
+        assumes: false,
+        uses: Vec::new(),
+        trusts: Vec::new(),
+    };
+    let verdict = match prover.function(id) {
+        Ok(()) => Verdict::Holds,
+        Err(verdict) => verdict,
+    };
+    Ok(Proof { verdict, uses: prover.uses, trusts: prover.trusts })
+}
+
+type Term = String;
+/// The error ends the proof.
+type Step<T> = Result<T, Verdict>;
+
+fn unknown<T>(reason: impl Into<String>) -> Step<T> {
+    Err(Verdict::Unknown(reason.into()))
+}
+
+/// What is known at a point of the program.
+#[derive(Clone)]
+struct State {
+    /// All these hold here.
+    path: Vec<Term>,
+    locals: HashMap<LocalId, Term>,
+}
+
+enum Exit<T> {
+    Value(T),
+    /// The function returns.
+    Return(Term),
+}
+
+/// The ways through a part of the program. Exactly one is taken, or none after a panic.
+type Flows<T> = Vec<(State, Exit<T>)>;
+
+const MAX_FLOWS: usize = 200;
+
+#[derive(Clone, Copy)]
+struct Frame<'a> {
+    id: BodyId,
+    body: &'a Body,
+    source: &'a str,
+    /// The types for the type parameters.
+    types: &'a [Type],
+}
+
+/// A place in the source, for a message.
+#[derive(Clone, Copy)]
+struct Site<'a> {
+    frame: Frame<'a>,
+    span: Span,
+}
+
+/// How SMT-LIB sees a type.
+enum Kind {
+    Bool,
+    Int,
+    Num,
+    Float,
+    Str,
+    List(Type),
+    /// The types of the fields of each variant.
+    Data(Vec<Vec<Type>>),
+}
+
+struct Prover<'a> {
+    program: &'a Program,
+    analysis: &'a Analysis,
+    context: Context<'a>,
+    solver: Solver,
+    /// The names of the sorts for types with data.
+    sorts: Vec<(Type, String)>,
+    /// The nesting of the sorts that are being declared.
+    open: usize,
+    /// Declarations that can refer to each other.
+    pending: Vec<(String, String)>,
+    names: usize,
+    /// For a list that is a copy with one new item: the old list, the index and the item.
+    updates: HashMap<Term, (Term, Term, Term)>,
+    params: Vec<Term>,
+    /// The functions that are being executed.
+    stack: Vec<BodyId>,
+    /// In a contract that another proof establishes, so its conditions are facts.
+    assumes: bool,
+    uses: Vec<BodyId>,
+    trusts: Vec<String>,
+}
+
+fn all(terms: &[Term]) -> Term {
+    match terms {
+        [] => "true".into(),
+        [one] => one.clone(),
+        _ => format!("(and {})", terms.join(" ")),
+    }
+}
+
+fn number_term(text: &str, is_num: bool) -> Term {
+    let value = show(&number::parse_num(text).expect("the lexer checked the number"));
+    let (sign, digits) = value.strip_prefix('-').map_or(("", &*value), |digits| ("-", digits));
+    let term = match digits.split_once('/') {
+        Some((top, bottom)) => format!("(/ {top}.0 {bottom}.0)"),
+        // The language can show an exact decimal.
+        None if is_num && !digits.contains('.') => format!("{digits}.0"),
+        None => digits.to_string(),
+    };
+    if sign.is_empty() { term } else { format!("(- {term})") }
+}
+
+fn text_term(text: &str) -> Step<Term> {
+    let mut term = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => term.push_str("\"\""),
+            ' '..='~' if c != '\\' => term.push(c),
+            // Z3 has no larger characters.
+            _ if c as u32 > 0x2ffff => return unknown(format!("the solver has no character {c}")),
+            _ => term += &format!("\\u{{{:x}}}", c as u32),
+        }
+    }
+    Ok(term + "\"")
+}
+
+fn float_term(bits: u64) -> Term {
+    let (exponent, digits) = (bits >> 52 & 0x7ff, bits & ((1 << 52) - 1));
+    format!("(fp #b{} #b{exponent:011b} #b{digits:052b})", bits >> 63)
+}
+
+impl<'a> Prover<'a> {
+    fn function(&mut self, id: BodyId) -> Step<()> {
+        let frame = self.frame(id, &[])?;
+        let mut state = State { path: Vec::new(), locals: HashMap::new() };
+        for param in &frame.body.params {
+            let value = self.symbol(&frame.body.locals[param.0 as usize].ty)?;
+            self.params.push(value.clone());
+            state.locals.insert(*param, value);
+        }
+        for condition in &frame.body.requires {
+            let (next, holds) = self.condition(frame, condition, state)?;
+            state = next;
+            state.path.push(holds);
+        }
+        match self.ask(&state.path)? {
+            Answer::Impossible => return unknown("no input meets `requires`"),
+            Answer::Possible => self.tell("(pop)")?,
+            Answer::Unknown => {}
+        }
+        for (mut state, exit) in self.eval(frame, &frame.body.value, state)? {
+            let (Exit::Value(value) | Exit::Return(value)) = exit;
+            if let Some(result) = frame.body.result {
+                state.locals.insert(result, value);
+            }
+            for condition in &frame.body.ensures {
+                let (next, holds) = self.condition(frame, condition, state)?;
+                state = next;
+                self.require(&mut state, holds, Site { frame, span: condition.span })?;
+            }
+        }
+        Ok(())
+    }
+
+    fn frame(&self, id: BodyId, types: &'a [Type]) -> Step<Frame<'a>> {
+        let body = self.analysis.bodies.iter().find(|(body, _)| *body == id);
+        let Some((_, body)) = body else { return unknown("a function has no body") };
+        let source = &self.program.module(id.item.module).source.text;
+        Ok(Frame { id, body, source, types })
+    }
+
+    fn name_of(&self, id: BodyId) -> String {
+        function_name(FunctionId::Body(id), id, &self.analysis.signatures)
+    }
+
+    // Z3
+
+    fn tell(&mut self, command: &str) -> Step<()> {
+        self.solver.tell(command).map_err(Verdict::Unknown)
+    }
+
+    fn ask(&mut self, facts: &[Term]) -> Step<Answer> {
+        self.tell("(push)")?;
+        for fact in facts {
+            self.tell(&format!("(assert {fact})"))?;
+        }
+        let answer = self.solver.check().map_err(Verdict::Unknown)?;
+        if let Answer::Possible = answer {
+            // The caller can still read the values, and ends the question itself.
+            return Ok(answer);
+        }
+        self.tell("(pop)")?;
+        Ok(answer)
+    }
+
+    /// A panic follows when `goal` is false. After this, `goal` is a fact.
+    fn require(&mut self, state: &mut State, goal: Term, site: Site) -> Step<()> {
+        if goal == "true" {
+            return Ok(());
+        }
+        if !self.assumes {
+            let mut facts = state.path.clone();
+            facts.push(format!("(not {goal})"));
+            match self.ask(&facts)? {
+                Answer::Impossible => {}
+                Answer::Possible => {
+                    let params = self.params.clone();
+                    let values = params.iter().map(|param| self.solver.value(param));
+                    let values = values.collect::<Result<_, _>>().map_err(Verdict::Unknown)?;
+                    return Err(Verdict::Example(values));
+                }
+                Answer::Unknown => {
+                    let place = self.place_text(site);
+                    return unknown(format!("the solver cannot decide {place}"));
+                }
+            }
+        }
+        state.path.push(goal);
+        Ok(())
+    }
+
+    fn place_text(&self, Site { frame, span }: Site) -> String {
+        let source = &self.program.module(frame.id.item.module).source;
+        let line = crate::span::line_column(&source.text, span.start).0;
+        format!("`{}` at {}:{line}", span.text(frame.source), source.file)
+    }
+
+    /// A new constant that can have any value.
+    fn symbol(&mut self, ty: &Type) -> Step<Term> {
+        let sort = self.sort(ty)?;
+        self.names += 1;
+        let name = format!("v{}", self.names);
+        self.tell(&format!("(declare-const {name} {sort})"))?;
+        Ok(name)
+    }
+
+    /// Gives a long term a name, because the program can use the value many times.
+    fn short(&mut self, term: Term, ty: &Type) -> Step<Term> {
+        if term.len() < 40 { Ok(term) } else { self.define(term, ty) }
+    }
+
+    fn define(&mut self, term: Term, ty: &Type) -> Step<Term> {
+        let sort = self.sort(ty)?;
+        self.names += 1;
+        let name = format!("v{}", self.names);
+        self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        Ok(name)
+    }
+
+    // Lists
+
+    /// Z3 often cannot decide what a changed list has at an index, so this looks at the change.
+    fn item(&self, list: &str, index: &str) -> Term {
+        match self.updates.get(list) {
+            Some((_, changed, item)) if changed == index => item.clone(),
+            Some((old, changed, item)) => {
+                format!("(ite (= {index} {changed}) {item} {})", self.item(old, index))
+            }
+            None => format!("(seq.nth {list} {index})"),
+        }
+    }
+
+    fn length(&self, list: &str) -> Term {
+        match self.updates.get(list) {
+            Some((old, ..)) => self.length(old),
+            None => format!("(seq.len {list})"),
+        }
+    }
+
+    fn has_index(&self, list: &str, index: &str) -> Term {
+        format!("(and (<= 0 {index}) (< {index} {}))", self.length(list))
+    }
+
+    // Types
+
+    fn kind(&self, ty: &Type) -> Step<Kind> {
+        let named = match ty {
+            Type::Tuple(items) => return Ok(Kind::Data(vec![items.to_vec()])),
+            Type::Fallible { value, errors } => {
+                let errors = errors.iter().map(|error| vec![error.clone()]);
+                return Ok(Kind::Data(
+                    std::iter::once(vec![(**value).clone()]).chain(errors).collect(),
+                ));
+            }
+            Type::Union(members) => {
+                return Ok(Kind::Data(members.iter().map(|member| vec![member.clone()]).collect()));
+            }
+            Type::Named(named) => named,
+            Type::Param(_) => return unknown("the function has type parameters"),
+            Type::Function { .. } => return unknown("it uses a function as a value"),
+            _ => return unknown("it uses a value of a trait type"),
+        };
+        let signature = self.analysis.signatures.of_type(named.item).expect("it is a type");
+        if self.program.module(named.item.module).source.name == PRELUDE {
+            match &*signature.name {
+                "bool" => return Ok(Kind::Bool),
+                "int" => return Ok(Kind::Int),
+                "num" => return Ok(Kind::Num),
+                "float" => return Ok(Kind::Float),
+                "str" => return Ok(Kind::Str),
+                "List" => return Ok(Kind::List(named.args[0].clone())),
+                "Option" => {}
+                name => return unknown(format!("it uses `{name}`, which `prove` does not know")),
+            }
+        }
+        let field = |ty: &Type| ty.substitute(&named.args, None);
+        Ok(Kind::Data(match &signature.body {
+            TypeBody::Struct(fields) => vec![fields.iter().map(|f| field(&f.ty)).collect()],
+            TypeBody::Enum(variants) => variants
+                .iter()
+                .map(|(_, fields)| match fields {
+                    VariantFields::Unit => Vec::new(),
+                    VariantFields::Tuple(types) => types.iter().map(field).collect(),
+                    VariantFields::Record(fields) => fields.iter().map(|f| field(&f.ty)).collect(),
+                })
+                .collect(),
+            TypeBody::Trait => return unknown("it uses a value of a trait type"),
+        }))
+    }
+
+    fn sort(&mut self, ty: &Type) -> Step<String> {
+        let variants = match self.kind(ty)? {
+            Kind::Bool => return Ok("Bool".into()),
+            Kind::Int => return Ok("Int".into()),
+            Kind::Num => return Ok("Real".into()),
+            Kind::Float => return Ok("Float64".into()),
+            Kind::Str => return Ok("String".into()),
+            Kind::List(item) => return Ok(format!("(Seq {})", self.sort(&item)?)),
+            Kind::Data(variants) => variants,
+        };
+        if let Some((_, name)) = self.sorts.iter().find(|(known, _)| known == ty) {
+            return Ok(name.clone());
+        }
+        // A generic type can contain itself with larger arguments, without an end.
+        if self.sorts.len() == MAX_FLOWS {
+            return unknown("it uses too many types");
+        }
+        let name = format!("D{}", self.sorts.len());
+        self.sorts.push((ty.clone(), name.clone()));
+        self.open += 1;
+        let mut constructors = String::new();
+        for (variant, fields) in variants.iter().enumerate() {
+            constructors += &format!("({name}_{variant}");
+            for (index, field) in fields.iter().enumerate() {
+                constructors += &format!(" (f{name}_{variant}_{index} {})", self.sort(field)?);
+            }
+            constructors.push(')');
+        }
+        self.pending.push((name.clone(), constructors));
+        self.open -= 1;
+        if self.open == 0 {
+            let pending = std::mem::take(&mut self.pending);
+            let names: String = pending.iter().map(|(name, _)| format!("({name} 0)")).collect();
+            let bodies: String = pending.iter().map(|(_, body)| format!("({body})")).collect();
+            self.tell(&format!("(declare-datatypes ({names}) ({bodies}))"))?;
+        }
+        Ok(name)
+    }
+
+    /// Builds a value of a type with data.
+    fn data(&mut self, ty: &Type, variant: usize, fields: &[Term]) -> Step<Term> {
+        let name = self.sort(ty)?;
+        Ok(if fields.is_empty() {
+            format!("{name}_{variant}")
+        } else {
+            format!("({name}_{variant} {})", fields.join(" "))
+        })
+    }
+
+    fn is_variant(&mut self, ty: &Type, variant: usize, value: &str) -> Step<Term> {
+        let name = self.sort(ty)?;
+        Ok(format!("((_ is {name}_{variant}) {value})"))
+    }
+
+    fn field(&mut self, ty: &Type, variant: usize, index: usize, value: &str) -> Step<Term> {
+        let name = self.sort(ty)?;
+        Ok(format!("(f{name}_{variant}_{index} {value})"))
+    }
+
+    /// Changes a fallible or union value to a type with more errors. The variants of both types
+    /// hold one value each.
+    fn widen(&mut self, value: &str, from: &Type, to: &Type) -> Step<Term> {
+        if from == to {
+            return Ok(value.to_string());
+        }
+        let (Kind::Data(old), Kind::Data(new)) = (self.kind(from)?, self.kind(to)?) else {
+            return unknown("it converts a value in a way that `prove` does not know");
+        };
+        let first_error = usize::from(matches!(from, Type::Fallible { .. }));
+        let mut result: Option<Term> = None;
+        for (variant, fields) in old.iter().enumerate().rev() {
+            let target = if variant < first_error {
+                Some(0)
+            } else {
+                new.iter().skip(first_error).position(|new| new == fields).map(|i| i + first_error)
+            };
+            let Some(target) = target.filter(|target| new[*target] == *fields) else {
+                return unknown("it converts a value in a way that `prove` does not know");
+            };
+            let inner = self.field(from, variant, 0, value)?;
+            let changed = self.data(to, target, &[inner])?;
+            result = Some(match result {
+                None => changed,
+                Some(rest) => {
+                    format!("(ite {} {changed} {rest})", self.is_variant(from, variant, value)?)
+                }
+            });
+        }
+        result.map_or_else(|| unknown("an error type has no members"), Ok)
+    }
+
+    /// The error in a failure: the single error, or a union.
+    fn error_of(&mut self, value: &str, fallible: &Type) -> Step<Term> {
+        let Type::Fallible { errors, .. } = fallible else { unreachable!("it is fallible") };
+        if errors.len() == 1 {
+            return self.field(fallible, 1, 0, value);
+        }
+        let union = Type::Union(errors.clone());
+        let mut result: Option<Term> = None;
+        for member in (0..errors.len()).rev() {
+            let inner = self.field(fallible, member + 1, 0, value)?;
+            let changed = self.data(&union, member, &[inner])?;
+            result = Some(match result {
+                None => changed,
+                Some(rest) => {
+                    format!(
+                        "(ite {} {changed} {rest})",
+                        self.is_variant(fallible, member + 1, value)?
+                    )
+                }
+            });
+        }
+        Ok(result.expect("a union has members"))
+    }
+
+    fn failure(&mut self, error: &str, from: &Type, to: &Type) -> Step<Term> {
+        let Type::Fallible { errors, .. } = to else { unreachable!("it is fallible") };
+        if let Some(position) = errors.iter().position(|member| member == from) {
+            return self.data(to, position + 1, &[error.to_string()]);
+        }
+        let Type::Union(members) = from else { return unknown("an error has an unknown type") };
+        let mut result = None;
+        for (member, ty) in members.iter().enumerate() {
+            let inner = self.field(from, member, 0, error)?;
+            let changed = self.failure(&inner, ty, to)?;
+            result = Some(match result {
+                None => changed,
+                Some(rest) => {
+                    format!("(ite {} {changed} {rest})", self.is_variant(from, member, error)?)
+                }
+            });
+        }
+        Ok(result.expect("a union has members"))
+    }
+
+    // Flows
+
+    /// Continues each way that has a value.
+    fn then<T, U>(
+        &mut self,
+        flows: Flows<T>,
+        mut next: impl FnMut(&mut Self, State, T) -> Step<Flows<U>>,
+    ) -> Step<Flows<U>> {
+        let mut result = Vec::new();
+        for (state, exit) in flows {
+            match exit {
+                Exit::Value(value) => result.extend(next(self, state, value)?),
+                Exit::Return(value) => result.push((state, Exit::Return(value))),
+            }
+        }
+        if result.len() > MAX_FLOWS {
+            return unknown("the function has too many paths");
+        }
+        Ok(result)
+    }
+
+    fn eval_all(
+        &mut self,
+        frame: Frame<'a>,
+        exprs: &[&'a Expr],
+        state: State,
+    ) -> Step<Flows<Vec<Term>>> {
+        let mut flows = vec![(state, Exit::Value(Vec::new()))];
+        for expr in exprs {
+            flows = self.then(flows, |this, state, values: Vec<Term>| {
+                let next = this.eval(frame, expr, state)?;
+                this.then(next, |_, state, value| {
+                    let values = values.iter().cloned().chain([value]).collect();
+                    Ok(vec![(state, Exit::Value(values))])
+                })
+            })?;
+        }
+        Ok(flows)
+    }
+
+    /// A condition of a contract. It has one way through it.
+    fn condition(&mut self, frame: Frame<'a>, expr: &'a Expr, state: State) -> Step<(State, Term)> {
+        let start = state.clone();
+        let flows = self.eval(frame, expr, state)?;
+        match self.join(&start, flows, &expr.ty)?.pop() {
+            Some((state, Exit::Value(value))) => Ok((state, value)),
+            _ => unknown("a contract always panics"),
+        }
+    }
+
+    /// Makes one way of all ways, for a part that changed no variable of `start`. A `return` in it
+    /// counts as its value.
+    fn join(&mut self, start: &State, flows: Flows<Term>, ty: &Type) -> Step<Flows<Term>> {
+        let known = start.path.len();
+        let mut ways = Vec::new();
+        let mut result: Option<Term> = None;
+        for (state, exit) in flows.into_iter().rev() {
+            let (Exit::Value(value) | Exit::Return(value)) = exit;
+            let way = all(&state.path[known..]);
+            result = Some(match result {
+                None => value,
+                Some(rest) => format!("(ite {way} {value} {rest})"),
+            });
+            ways.push(way);
+        }
+        let Some(result) = result else { return Ok(Vec::new()) };
+        let mut state = start.clone();
+        state.path.push(if ways.len() == 1 {
+            ways.remove(0)
+        } else {
+            format!("(or {})", ways.join(" "))
+        });
+        Ok(vec![(state, Exit::Value(self.short(result, ty)?))])
+    }
+
+    /// Makes one way of the two sides of a decision if each side has at most one, with its value.
+    fn merge(
+        &mut self,
+        start: &State,
+        condition: &str,
+        mut yes: Flows<Term>,
+        mut no: Flows<Term>,
+        frame: Frame,
+    ) -> Step<Flows<Term>> {
+        let one = |flows: &Flows<Term>| matches!(flows[..], [(_, Exit::Value(_))]);
+        if !one(&yes) || !one(&no) {
+            yes.append(&mut no);
+            return Ok(yes);
+        }
+        let (Some((left, Exit::Value(a))), Some((right, Exit::Value(b)))) = (yes.pop(), no.pop())
+        else {
+            unreachable!("both have a value")
+        };
+        let known = start.path.len();
+        let mut state = start.clone();
+        // The first new fact of each side is the condition itself.
+        for (side, way) in [(condition.to_string(), &left), (format!("(not {condition})"), &right)]
+        {
+            if way.path.len() > known + 1 {
+                state.path.push(format!("(=> {side} {})", all(&way.path[known + 1..])));
+            }
+        }
+        for (local, value) in &mut state.locals {
+            let (a, b) = (&left.locals[local], &right.locals[local]);
+            if a == b {
+                value.clone_from(a);
+            } else {
+                let ty = self.ty(frame, &frame.body.locals[local.0 as usize].ty);
+                *value = self.short(format!("(ite {condition} {a} {b})"), &ty)?;
+            }
+        }
+        let value = if a == b { a } else { format!("(ite {condition} {a} {b})") };
+        Ok(vec![(state, Exit::Value(value))])
+    }
+
+    // Expressions
+
+    fn ty(&self, frame: Frame, ty: &Type) -> Type {
+        ty.substitute(frame.types, None)
+    }
+
+    fn eval(&mut self, frame: Frame<'a>, expr: &'a Expr, state: State) -> Step<Flows<Term>> {
+        let ty = self.ty(frame, &expr.ty);
+        let one = |state, value| Ok(vec![(state, Exit::Value(value))]);
+        match &expr.kind {
+            ExprKind::Literal(literal) => {
+                let value = self.literal(*literal, expr.span.text(frame.source), &ty)?;
+                one(state, value)
+            }
+            ExprKind::String(parts) => match &parts[..] {
+                [] => one(state, "\"\"".into()),
+                [hir::Part::Text(span)] => {
+                    let text = literal::decode(span.text(frame.source), true);
+                    let text = String::from_utf8(text.expect("the checker checked it"));
+                    one(state, text_term(&text.expect("the checker checked it"))?)
+                }
+                _ => unknown("it puts values into a text"),
+            },
+            ExprKind::Local(local) => {
+                let value = state.locals[local].clone();
+                one(state, value)
+            }
+            ExprKind::Const(item) => {
+                let id = BodyId { item: *item, method: None };
+                let inner = self.frame(id, &[])?;
+                self.inline(inner, HashMap::new(), state, &ty)
+            }
+            ExprKind::Struct { spread, fields, .. } => {
+                let Kind::Data(variants) = self.kind(&ty)? else { unreachable!("it is a struct") };
+                let count = variants[0].len();
+                let given: Vec<_> =
+                    fields.iter().map(|(_, value)| value).chain(spread.as_deref()).collect();
+                let flows = self.eval_all(frame, &given, state)?;
+                self.then(flows, |this, state, values| {
+                    let mut all = Vec::new();
+                    for index in 0..count {
+                        let position = fields.iter().position(|(i, _)| *i as usize == index);
+                        all.push(match position {
+                            Some(position) => values[position].clone(),
+                            None => this.field(&ty, 0, index, values.last().expect("a spread"))?,
+                        });
+                    }
+                    one(state, this.data(&ty, 0, &all)?)
+                })
+            }
+            ExprKind::Variant { variant, fields, .. } => {
+                let mut fields: Vec<_> = fields.iter().collect();
+                fields.sort_by_key(|(index, _)| *index);
+                let fields: Vec<_> = fields.into_iter().map(|(_, value)| value).collect();
+                self.build(frame, &ty, *variant as usize, &fields, state)
+            }
+            ExprKind::Tuple(items) => {
+                self.build(frame, &ty, 0, &items.iter().collect::<Vec<_>>(), state)
+            }
+            ExprKind::Ok(value) => self.build(frame, &ty, 0, &[value], state),
+            ExprKind::Err(error) => {
+                let from = self.ty(frame, &error.ty);
+                let flows = self.eval(frame, error, state)?;
+                self.then(flows, |this, state, error| one(state, this.failure(&error, &from, &ty)?))
+            }
+            ExprKind::List(items) => {
+                let flows = self.eval_all(frame, &items.iter().collect::<Vec<_>>(), state)?;
+                let sort = self.sort(&ty)?;
+                self.then(flows, |_, state, values| {
+                    let units: Vec<_> = values.iter().map(|v| format!("(seq.unit {v})")).collect();
+                    one(
+                        state,
+                        match &units[..] {
+                            [] => format!("(as seq.empty {sort})"),
+                            [unit] => unit.clone(),
+                            _ => format!("(seq.++ {})", units.join(" ")),
+                        },
+                    )
+                })
+            }
+            ExprKind::Not(value) => {
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |_, state, value| one(state, format!("(not {value})")))
+            }
+            ExprKind::Negate(value) => {
+                let operator = if let Kind::Float = self.kind(&ty)? { "fp.neg" } else { "-" };
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |_, state, value| one(state, format!("({operator} {value})")))
+            }
+            ExprKind::Binary { operator: BinaryOp::And, left, right } => {
+                self.decide(frame, left, state, |this, state, holds| {
+                    if holds { this.eval(frame, right, state) } else { one(state, "false".into()) }
+                })
+            }
+            ExprKind::Binary { operator: BinaryOp::Or, left, right } => {
+                self.decide(frame, left, state, |this, state, holds| {
+                    if holds { one(state, "true".into()) } else { this.eval(frame, right, state) }
+                })
+            }
+            ExprKind::Binary { operator, left, right } => {
+                let operands = self.ty(frame, &left.ty);
+                let flows = self.eval_all(frame, &[left, right], state)?;
+                self.then(flows, |this, mut state, values| {
+                    let (a, b) = (&values[0], &values[1]);
+                    let value = this.binary(
+                        *operator,
+                        a,
+                        b,
+                        &operands,
+                        &mut state,
+                        Site { frame, span: expr.span },
+                    )?;
+                    one(state, this.short(value, &ty)?)
+                })
+            }
+            ExprKind::Field { value, index } => {
+                let of = self.ty(frame, &value.ty);
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |this, state, value| {
+                    one(state, this.field(&of, 0, *index as usize, &value)?)
+                })
+            }
+            ExprKind::Index { value, index } => {
+                let of = self.ty(frame, &value.ty);
+                let Kind::List(_) = self.kind(&of)? else { return unknown("it uses a map") };
+                let flows = self.eval_all(frame, &[value, index], state)?;
+                self.then(flows, |this, mut state, values| {
+                    let (list, index) = (&values[0], &values[1]);
+                    let inside = this.has_index(list, index);
+                    this.require(&mut state, inside, Site { frame, span: expr.span })?;
+                    one(state, this.item(list, index))
+                })
+            }
+            ExprKind::Convert { conversion, value } => {
+                let from = self.ty(frame, &value.ty);
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |this, state, value| {
+                    let value = match conversion {
+                        Conversion::IntToNum => format!("(to_real {value})"),
+                        Conversion::ToOk => this.data(&ty, 0, &[value])?,
+                        Conversion::Widen => this.widen(&value, &from, &ty)?,
+                        Conversion::ToTrait => return unknown("it uses a value of a trait type"),
+                    };
+                    one(state, value)
+                })
+            }
+            ExprKind::Try(value) => {
+                let from = self.ty(frame, &value.ty);
+                let result = self.result_type(frame);
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |this, state, value| {
+                    let value = this.short(value, &from)?;
+                    let is_ok = this.is_variant(&from, 0, &value)?;
+                    let (mut good, mut bad) = (state.clone(), state);
+                    good.path.push(is_ok.clone());
+                    bad.path.push(format!("(not {is_ok})"));
+                    let Type::Fallible { errors, .. } = &from else {
+                        unreachable!("it is fallible")
+                    };
+                    let error_type = match &errors[..] {
+                        [error] => error.clone(),
+                        _ => Type::Union(errors.clone()),
+                    };
+                    let error = this.error_of(&value, &from)?;
+                    let failure = this.failure(&error, &error_type, &result)?;
+                    let inner = this.field(&from, 0, 0, &value)?;
+                    Ok(vec![(good, Exit::Value(inner)), (bad, Exit::Return(failure))])
+                })
+            }
+            ExprKind::Return(value) => {
+                let flows = match value {
+                    Some(value) => self.eval(frame, value, state)?,
+                    None => vec![(state, Exit::Value(self.data(&Type::unit(), 0, &[])?))],
+                };
+                self.then(flows, |_, state, value| Ok(vec![(state, Exit::Return(value))]))
+            }
+            ExprKind::Block { statements, value } => {
+                let mut flows = vec![(state, Exit::Value(()))];
+                for statement in statements {
+                    flows = self
+                        .then(flows, |this, state, ()| this.statement(frame, statement, state))?;
+                }
+                let unit =
+                    if value.is_none() { self.data(&Type::unit(), 0, &[])? } else { Term::new() };
+                self.then(flows, |this, state, ()| match value {
+                    Some(value) => this.eval(frame, value, state),
+                    None => one(state, unit.clone()),
+                })
+            }
+            ExprKind::If { condition, then, otherwise } => {
+                let unit = self.data(&Type::unit(), 0, &[])?;
+                let otherwise = |this: &mut Self, state| match otherwise {
+                    Some(otherwise) => this.eval(frame, otherwise, state),
+                    None => one(state, unit.clone()),
+                };
+                match &**condition {
+                    Condition::Value(condition) => {
+                        self.decide(frame, condition, state, |this, state, holds| {
+                            if holds {
+                                this.eval(frame, then, state)
+                            } else {
+                                otherwise(this, state)
+                            }
+                        })
+                    }
+                    Condition::Let { pattern, value } => {
+                        let of = self.ty(frame, &value.ty);
+                        let flows = self.eval(frame, value, state)?;
+                        self.then(flows, |this, state, value| {
+                            let value = this.short(value, &of)?;
+                            let matches = this.matches(frame, pattern, &value)?;
+                            this.split(frame, &matches, state, |this, mut state, holds| {
+                                if !holds {
+                                    return otherwise(this, state);
+                                }
+                                this.bind(frame, pattern, &value, &mut state)?;
+                                this.eval(frame, then, state)
+                            })
+                        })
+                    }
+                }
+            }
+            ExprKind::Match { value, arms } => {
+                let of = self.ty(frame, &value.ty);
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |this, state, value| {
+                    let value = this.short(value, &of)?;
+                    this.arms(frame, arms, &value, state)
+                })
+            }
+            ExprKind::Call { callee, receiver, args } => {
+                self.call(frame, callee, receiver.as_deref(), args, expr, state)
+            }
+            ExprKind::Loop(_)
+            | ExprKind::While { .. }
+            | ExprKind::For { .. }
+            | ExprKind::Break(_)
+            | ExprKind::Continue => {
+                unknown("it has a loop; `prove` knows only recursion with a contract")
+            }
+            ExprKind::Function(_) | ExprKind::Closure { .. } | ExprKind::CallValue { .. } => {
+                unknown("it uses a function as a value")
+            }
+            ExprKind::Map(_) => unknown("it uses a map"),
+            ExprKind::Range { .. } => unknown("it uses a range"),
+            ExprKind::Invalid => unreachable!("the program has no errors"),
+        }
+    }
+
+    fn literal(&self, literal: Literal, text: &str, ty: &Type) -> Step<Term> {
+        self.constant(&literal::constant(literal, text), ty)
+    }
+
+    fn constant(&self, constant: &Constant, ty: &Type) -> Step<Term> {
+        match constant {
+            Constant::Bool(value) => Ok(value.to_string()),
+            Constant::Number(text) => Ok(number_term(text, matches!(self.kind(ty)?, Kind::Num))),
+            Constant::Float(bits) => Ok(float_term(*bits)),
+            Constant::Str(text) => text_term(text),
+            _ => unknown("it uses bytes"),
+        }
+    }
+
+    fn build(
+        &mut self,
+        frame: Frame<'a>,
+        ty: &Type,
+        variant: usize,
+        fields: &[&'a Expr],
+        state: State,
+    ) -> Step<Flows<Term>> {
+        let flows = self.eval_all(frame, fields, state)?;
+        self.then(flows, |this, state, values| {
+            Ok(vec![(state, Exit::Value(this.data(ty, variant, &values)?))])
+        })
+    }
+
+    /// The type of the values that the function returns.
+    fn result_type(&self, frame: Frame) -> Type {
+        let method = frame.id.method.unwrap_or(0) as usize;
+        let result = match self.analysis.signatures.get(frame.id.item) {
+            Signature::Function(signature) => &signature.result,
+            Signature::Type(signature) => &signature.methods[method].result,
+            Signature::Impl { methods, .. } => &methods[method].result,
+            _ => &frame.body.value.ty,
+        };
+        self.ty(frame, result)
+    }
+
+    /// Evaluates a condition and then the side for each result.
+    fn decide(
+        &mut self,
+        frame: Frame<'a>,
+        condition: &'a Expr,
+        state: State,
+        mut side: impl FnMut(&mut Self, State, bool) -> Step<Flows<Term>>,
+    ) -> Step<Flows<Term>> {
+        let flows = self.eval(frame, condition, state)?;
+        self.then(flows, |this, state, holds| {
+            let holds = this.short(holds, &condition.ty)?;
+            this.split(frame, &holds, state, &mut side)
+        })
+    }
+
+    fn split(
+        &mut self,
+        frame: Frame<'a>,
+        condition: &str,
+        state: State,
+        mut side: impl FnMut(&mut Self, State, bool) -> Step<Flows<Term>>,
+    ) -> Step<Flows<Term>> {
+        if condition == "true" || condition == "false" {
+            return side(self, state, condition == "true");
+        }
+        let (mut yes, mut no) = (state.clone(), state.clone());
+        yes.path.push(condition.to_string());
+        no.path.push(format!("(not {condition})"));
+        let yes = side(self, yes, true)?;
+        let no = side(self, no, false)?;
+        self.merge(&state, condition, yes, no, frame)
+    }
+
+    /// The first arm that matches gives the value.
+    fn arms(
+        &mut self,
+        frame: Frame<'a>,
+        arms: &'a [hir::Arm],
+        value: &str,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        // The checker found that the arms cover all values.
+        let Some((arm, rest)) = arms.split_first() else { return Ok(Vec::new()) };
+        let matches = self.matches(frame, &arm.pattern, value)?;
+        self.split(frame, &matches, state, |this, mut state, holds| {
+            if !holds {
+                return this.arms(frame, rest, value, state);
+            }
+            this.bind(frame, &arm.pattern, value, &mut state)?;
+            match &arm.guard {
+                None => this.eval(frame, &arm.body, state),
+                Some(guard) => this.decide(frame, guard, state, |this, state, holds| {
+                    if holds {
+                        this.eval(frame, &arm.body, state)
+                    } else {
+                        this.arms(frame, rest, value, state)
+                    }
+                }),
+            }
+        })
+    }
+
+    fn binary(
+        &mut self,
+        operator: BinaryOp,
+        a: &str,
+        b: &str,
+        ty: &Type,
+        state: &mut State,
+        site: Site,
+    ) -> Step<Term> {
+        let kind = self.kind(ty)?;
+        let name = match (operator, &kind) {
+            (BinaryOp::Eq | BinaryOp::NotEq, _) => {
+                let equal = if let Kind::Float = kind {
+                    format!("(fp.eq {a} {b})")
+                } else if self.has_float(ty, &mut Vec::new())? {
+                    return unknown("it compares values that contain a float");
+                } else {
+                    format!("(= {a} {b})")
+                };
+                return Ok(if operator == BinaryOp::Eq { equal } else { format!("(not {equal})") });
+            }
+            (BinaryOp::Add, Kind::Str) => "str.++",
+            (BinaryOp::Add, Kind::List(_)) => "seq.++",
+            (BinaryOp::Add, Kind::Int | Kind::Num) => "+",
+            (BinaryOp::Sub, Kind::Int | Kind::Num) => "-",
+            (BinaryOp::Mul, Kind::Int | Kind::Num) => "*",
+            (BinaryOp::Add, Kind::Float) => "fp.add RNE",
+            (BinaryOp::Sub, Kind::Float) => "fp.sub RNE",
+            (BinaryOp::Mul, Kind::Float) => "fp.mul RNE",
+            (BinaryOp::Div, Kind::Float) => "fp.div RNE",
+            (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
+                let is_int = matches!(kind, Kind::Int);
+                let zero = if is_int { "0" } else { "0.0" };
+                self.require(state, format!("(not (= {b} {zero}))"), site)?;
+                return Ok(match (operator, is_int) {
+                    (BinaryOp::Rem, true) => floor_remainder(a, b),
+                    (BinaryOp::Rem, false) => {
+                        format!("(- {a} (* {b} (to_real (to_int (/ {a} {b})))))")
+                    }
+                    (_, true) => format!("(/ (to_real {a}) (to_real {b}))"),
+                    (_, false) => format!("(/ {a} {b})"),
+                });
+            }
+            (BinaryOp::Less, Kind::Int | Kind::Num) => "<",
+            (BinaryOp::LessEq, Kind::Int | Kind::Num) => "<=",
+            (BinaryOp::Greater, Kind::Int | Kind::Num) => ">",
+            (BinaryOp::GreaterEq, Kind::Int | Kind::Num) => ">=",
+            (BinaryOp::Less, Kind::Float) => "fp.lt",
+            (BinaryOp::LessEq, Kind::Float) => "fp.leq",
+            (BinaryOp::Greater, Kind::Float) => "fp.gt",
+            (BinaryOp::GreaterEq, Kind::Float) => "fp.geq",
+            _ => {
+                return unknown(format!(
+                    "`prove` does not know `{}`",
+                    site.span.text(site.frame.source)
+                ));
+            }
+        };
+        Ok(format!("({name} {a} {b})"))
+    }
+
+    fn has_float(&self, ty: &Type, seen: &mut Vec<Type>) -> Step<bool> {
+        if seen.contains(ty) {
+            return Ok(false);
+        }
+        if seen.len() == MAX_FLOWS {
+            return unknown("it uses too many types");
+        }
+        seen.push(ty.clone());
+        match self.kind(ty)? {
+            Kind::Float => Ok(true),
+            Kind::List(item) => self.has_float(&item, seen),
+            Kind::Data(variants) => {
+                for field in variants.iter().flatten() {
+                    if self.has_float(field, seen)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    // Patterns
+
+    /// Whether a value matches a pattern.
+    fn matches(&mut self, frame: Frame<'a>, pattern: &'a Pattern, value: &str) -> Step<Term> {
+        let ty = self.ty(frame, &pattern.ty);
+        let text = |span: Span| span.text(frame.source).replace(' ', "");
+        let conditions = match &pattern.kind {
+            PatternKind::Wildcard | PatternKind::Binding(_) => Vec::new(),
+            PatternKind::Literal(None) => {
+                let text = pattern.span.text(frame.source);
+                let text = literal::decode(&text[1..text.len() - 1], true);
+                let text = String::from_utf8(text.expect("the checker checked it"));
+                let text = text_term(&text.expect("the checker checked it"))?;
+                vec![format!("(= {value} {text})")]
+            }
+            PatternKind::Literal(Some(literal)) => {
+                let wanted = self.literal(*literal, &text(pattern.span), &ty)?;
+                let equal = if let Kind::Float = self.kind(&ty)? { "fp.eq" } else { "=" };
+                vec![format!("({equal} {value} {wanted})")]
+            }
+            PatternKind::Range { start, end } => {
+                let start = self.literal(Literal::Int, &text(*start), &ty)?;
+                let end = self.literal(Literal::Int, &text(*end), &ty)?;
+                vec![format!("(<= {start} {value} {end})")]
+            }
+            PatternKind::Variant { variant, fields } => {
+                let variant = *variant as usize;
+                let mut all = vec![self.is_variant(&ty, variant, value)?];
+                all.extend(self.match_fields(frame, &ty, variant, fields, value)?);
+                all
+            }
+            PatternKind::Product(fields) => self.match_fields(frame, &ty, 0, fields, value)?,
+            PatternKind::Ok(inner) => {
+                let field = self.field(&ty, 0, 0, value)?;
+                vec![self.is_variant(&ty, 0, value)?, self.matches(frame, inner, &field)?]
+            }
+            PatternKind::Err(inner) => {
+                let error = self.error_of(value, &ty)?;
+                let is_ok = self.is_variant(&ty, 0, value)?;
+                vec![format!("(not {is_ok})"), self.matches(frame, inner, &error)?]
+            }
+            PatternKind::Member { member, pattern } => {
+                let member = *member as usize;
+                let field = self.field(&ty, member, 0, value)?;
+                vec![self.is_variant(&ty, member, value)?, self.matches(frame, pattern, &field)?]
+            }
+            PatternKind::Or(choices) => {
+                let choices: Step<Vec<_>> =
+                    choices.iter().map(|choice| self.matches(frame, choice, value)).collect();
+                let choices = choices?;
+                if choices.iter().any(|choice| choice == "true") {
+                    Vec::new()
+                } else {
+                    vec![format!("(or {})", choices.join(" "))]
+                }
+            }
+        };
+        Ok(all(&conditions.into_iter().filter(|c| c != "true").collect::<Vec<_>>()))
+    }
+
+    fn match_fields(
+        &mut self,
+        frame: Frame<'a>,
+        ty: &Type,
+        variant: usize,
+        fields: &'a [Pattern],
+        value: &str,
+    ) -> Step<Vec<Term>> {
+        let mut conditions = Vec::new();
+        for (index, pattern) in fields.iter().enumerate() {
+            let field = self.field(ty, variant, index, value)?;
+            conditions.push(self.matches(frame, pattern, &field)?);
+        }
+        Ok(conditions)
+    }
+
+    /// Declares the variables of a pattern that matches.
+    fn bind(
+        &mut self,
+        frame: Frame<'a>,
+        pattern: &'a Pattern,
+        value: &str,
+        state: &mut State,
+    ) -> Step<()> {
+        let ty = self.ty(frame, &pattern.ty);
+        let (variant, fields) = match &pattern.kind {
+            PatternKind::Wildcard | PatternKind::Literal(_) | PatternKind::Range { .. } => {
+                return Ok(());
+            }
+            PatternKind::Binding(local) => {
+                let value = self.short(value.to_string(), &ty)?;
+                state.locals.insert(*local, value);
+                return Ok(());
+            }
+            PatternKind::Err(inner) => {
+                let error = self.error_of(value, &ty)?;
+                return self.bind(frame, inner, &error, state);
+            }
+            PatternKind::Or(choices) => return self.bind_choice(frame, choices, value, state),
+            PatternKind::Variant { variant, fields } => (*variant as usize, &fields[..]),
+            PatternKind::Product(fields) => (0, &fields[..]),
+            PatternKind::Ok(inner) => (0, std::slice::from_ref(&**inner)),
+            PatternKind::Member { member, pattern } => {
+                (*member as usize, std::slice::from_ref(&**pattern))
+            }
+        };
+        for (index, pattern) in fields.iter().enumerate() {
+            let field = self.field(&ty, variant, index, value)?;
+            self.bind(frame, pattern, &field, state)?;
+        }
+        Ok(())
+    }
+
+    /// Every choice has the same variables. The first one that matches gives their values.
+    fn bind_choice(
+        &mut self,
+        frame: Frame<'a>,
+        choices: &'a [Pattern],
+        value: &str,
+        state: &mut State,
+    ) -> Step<()> {
+        let Some((choice, rest)) = choices.split_first() else { return Ok(()) };
+        let mut first = state.clone();
+        self.bind(frame, choice, value, &mut first)?;
+        if rest.is_empty() {
+            *state = first;
+            return Ok(());
+        }
+        self.bind_choice(frame, rest, value, state)?;
+        let matches = self.matches(frame, choice, value)?;
+        for (local, other) in &mut state.locals {
+            let own = &first.locals[local];
+            if own != other {
+                *other = format!("(ite {matches} {own} {other})");
+            }
+        }
+        Ok(())
+    }
+
+    // Statements
+
+    fn statement(
+        &mut self,
+        frame: Frame<'a>,
+        statement: &'a Statement,
+        state: State,
+    ) -> Step<Flows<()>> {
+        match statement {
+            Statement::Expr(value) => {
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |_, state, _| Ok(vec![(state, Exit::Value(()))]))
+            }
+            Statement::Let { pattern, value, otherwise } => {
+                let ty = self.ty(frame, &value.ty);
+                let flows = self.eval(frame, value, state)?;
+                self.then(flows, |this, mut state, value| {
+                    let value = this.short(value, &ty)?;
+                    let mut flows = Vec::new();
+                    if let Some(otherwise) = otherwise {
+                        let matches = this.matches(frame, pattern, &value)?;
+                        let mut other = state.clone();
+                        other.path.push(format!("(not {matches})"));
+                        // This part always leaves the function.
+                        for (state, exit) in this.eval(frame, otherwise, other)? {
+                            if let Exit::Return(value) = exit {
+                                flows.push((state, Exit::Return(value)));
+                            }
+                        }
+                        state.path.push(matches);
+                    }
+                    this.bind(frame, pattern, &value, &mut state)?;
+                    flows.push((state, Exit::Value(())));
+                    Ok(flows)
+                })
+            }
+            Statement::Assign { place, operator, value } => {
+                let mut parts = Vec::new();
+                indexes(place, &mut parts);
+                parts.push(value);
+                let ty = self.ty(frame, &place.ty);
+                let flows = self.eval_all(frame, &parts, state)?;
+                self.then(flows, |this, mut state, mut values| {
+                    let mut value = values.pop().expect("the value is the last part");
+                    if let Some(operator) = operator {
+                        let old = this.read(frame, place, &values, &mut state)?;
+                        let site = Site { frame, span: place.span };
+                        value = this.binary(*operator, &old, &value, &ty, &mut state, site)?;
+                    }
+                    this.write(frame, place, &values, value, &mut state)?;
+                    Ok(vec![(state, Exit::Value(()))])
+                })
+            }
+        }
+    }
+
+    /// The value of a place. `indexes` has the values of the indexes in it, the outer one last.
+    fn read(
+        &mut self,
+        frame: Frame<'a>,
+        place: &'a Expr,
+        indexes: &[Term],
+        state: &mut State,
+    ) -> Step<Term> {
+        match &place.kind {
+            ExprKind::Local(local) => Ok(state.locals[local].clone()),
+            ExprKind::Field { value, index } => {
+                let of = self.ty(frame, &value.ty);
+                let value = self.read(frame, value, indexes, state)?;
+                self.field(&of, 0, *index as usize, &value)
+            }
+            ExprKind::Index { value, .. } => {
+                let of = self.ty(frame, &value.ty);
+                let Kind::List(_) = self.kind(&of)? else { return unknown("it uses a map") };
+                let (index, rest) = indexes.split_last().expect("each index has a value");
+                let list = self.read(frame, value, rest, state)?;
+                let inside = self.has_index(&list, index);
+                self.require(state, inside, Site { frame, span: place.span })?;
+                Ok(self.item(&list, index))
+            }
+            _ => unreachable!("the checker allows only variables and their parts"),
+        }
+    }
+
+    fn write(
+        &mut self,
+        frame: Frame<'a>,
+        place: &'a Expr,
+        indexes: &[Term],
+        new: Term,
+        state: &mut State,
+    ) -> Step<()> {
+        let ty = self.ty(frame, &place.ty);
+        let new = self.short(new, &ty)?;
+        match &place.kind {
+            ExprKind::Local(local) => {
+                state.locals.insert(*local, new);
+                Ok(())
+            }
+            ExprKind::Field { value, index } => {
+                let of = self.ty(frame, &value.ty);
+                let old = self.read(frame, value, indexes, state)?;
+                let Kind::Data(variants) = self.kind(&of)? else { unreachable!("it has fields") };
+                let mut fields = Vec::new();
+                for position in 0..variants[0].len() {
+                    fields.push(if position == *index as usize {
+                        new.clone()
+                    } else {
+                        self.field(&of, 0, position, &old)?
+                    });
+                }
+                let whole = self.data(&of, 0, &fields)?;
+                self.write(frame, value, indexes, whole, state)
+            }
+            ExprKind::Index { value, .. } => {
+                let of = self.ty(frame, &value.ty);
+                let Kind::List(_) = self.kind(&of)? else { return unknown("it uses a map") };
+                let (index, rest) = indexes.split_last().expect("each index has a value");
+                let list = self.read(frame, value, rest, state)?;
+                let inside = self.has_index(&list, index);
+                self.require(state, inside, Site { frame, span: place.span })?;
+                let whole = format!(
+                    "(seq.++ (seq.extract {list} 0 {index}) (seq.unit {new}) \
+                     (seq.extract {list} (+ {index} 1) (seq.len {list})))"
+                );
+                let whole = self.define(whole, &of)?;
+                self.updates.insert(whole.clone(), (list, index.clone(), new));
+                self.write(frame, value, rest, whole, state)
+            }
+            _ => unreachable!("the checker allows only variables and their parts"),
+        }
+    }
+
+    // Calls
+
+    fn call(
+        &mut self,
+        frame: Frame<'a>,
+        callee: &'a hir::Callee,
+        receiver: Option<&'a Expr>,
+        args: &'a [Arg],
+        expr: &'a Expr,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        let site = Site { frame, span: expr.span };
+        if callee.item == self.context.assert {
+            let unit = self.data(&Type::unit(), 0, &[])?;
+            let flows = self.eval(frame, &args[0].value, state)?;
+            return self.then(flows, |this, mut state, holds| {
+                this.require(&mut state, holds, site)?;
+                Ok(vec![(state, Exit::Value(unit.clone()))])
+            });
+        }
+        // The callee with the types of this call.
+        let change = |ty: &Type| ty.substitute(frame.types, None);
+        let callee = hir::Callee {
+            item: callee.item,
+            method: callee.method,
+            type_args: callee.type_args.iter().map(change).collect(),
+            implementer: callee.implementer.as_ref().map(change),
+        };
+        let signature = self.context.signature(&callee);
+        let ty = self.ty(frame, &expr.ty);
+        let code = self.context.callee(&callee);
+        if let (Callee::Native(native), Some(true)) = (&code, signature.receiver) {
+            let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+            let place = receiver.expect("a method has a receiver");
+            return self.change_list(frame, &path, place, args, state);
+        }
+        if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
+            return unknown(format!("it calls `{}`, which changes its argument", signature.name));
+        }
+        let exprs: Vec<_> = receiver.into_iter().chain(args.iter().map(|arg| &arg.value)).collect();
+        let flows = self.eval_all(frame, &exprs, state)?;
+        self.then(flows, |this, mut state, mut values| {
+            let first = receiver.map(|_| values.remove(0));
+            let mut all: Vec<Option<Term>> = vec![None; signature.params.len()];
+            for (arg, value) in args.iter().zip(values) {
+                all[arg.param as usize] = Some(value);
+            }
+            if let Callee::Native(native) = &code {
+                let path = path_in_module(&this.analysis.signatures, native.item, native.method);
+                let values: Vec<_> = first.into_iter().chain(all.into_iter().flatten()).collect();
+                if path == "panic" {
+                    this.require(&mut state, "false".into(), site)?;
+                    return Ok(Vec::new());
+                }
+                let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
+                let value =
+                    this.native(&path, &values, receiver.as_ref(), &ty, &mut state, site)?;
+                if !this.trusts.contains(&path) {
+                    this.trusts.push(path);
+                }
+                return Ok(vec![(state, Exit::Value(this.short(value, &ty)?))]);
+            }
+            let Callee::Function(FunctionId::Body(id)) = code else {
+                return unknown(format!(
+                    "it calls `{}` through a trait or a library",
+                    signature.name
+                ));
+            };
+            let types = this.method_types(&callee, id);
+            // A proof is short, so the few lists stay until the end of the process.
+            let inner = this.frame(id, Vec::leak(types))?;
+            let mut locals = HashMap::new();
+            let defaults =
+                this.frame(BodyId { item: callee.item, method: callee.method }, inner.types);
+            for (index, value) in all.into_iter().enumerate() {
+                let value = match value {
+                    Some(value) => value,
+                    None => {
+                        let owner = match &defaults {
+                            Ok(owner) => *owner,
+                            Err(_) => return unknown("a default value has no body"),
+                        };
+                        let value = owner.body.defaults[index].as_ref().expect("it has a default");
+                        let start = State { path: state.path.clone(), locals: HashMap::new() };
+                        let (next, value) = this.condition(owner, value, start)?;
+                        state.path = next.path;
+                        value
+                    }
+                };
+                let position = index + usize::from(first.is_some());
+                locals.insert(inner.body.params[position], value);
+            }
+            if let Some(first) = first {
+                locals.insert(inner.body.params[0], first);
+            }
+            for (local, value) in &mut locals {
+                let ty = this.ty(inner, &inner.body.locals[local.0 as usize].ty);
+                *value = this.short(std::mem::take(value), &ty)?;
+            }
+            if inner.body.requires.is_empty() && inner.body.ensures.is_empty() {
+                this.inline(inner, locals, state, &ty)
+            } else {
+                this.use_contract(inner, locals, state, &ty, site)
+            }
+        })
+    }
+
+    /// The types for the parameters of the body that a call runs. A method of a type gets the
+    /// arguments of the type itself.
+    fn method_types(&self, callee: &hir::Callee, id: BodyId) -> Vec<Type> {
+        match &callee.implementer {
+            Some(Type::Named(Named { args, .. })) if id.item != callee.item => args.to_vec(),
+            _ => callee.type_args.clone(),
+        }
+    }
+
+    fn inline(
+        &mut self,
+        frame: Frame<'a>,
+        locals: HashMap<LocalId, Term>,
+        state: State,
+        ty: &Type,
+    ) -> Step<Flows<Term>> {
+        if self.stack.contains(&frame.id) {
+            let name = self.name_of(frame.id);
+            return unknown(format!("`{name}` is recursive; give it an `ensures`"));
+        }
+        self.stack.push(frame.id);
+        let start = State { path: state.path, locals };
+        let flows = self.eval(frame, &frame.body.value, start.clone())?;
+        self.stack.pop();
+        let mut flows = self.join(&start, flows, ty)?;
+        for (inner, _) in &mut flows {
+            inner.locals.clone_from(&state.locals);
+        }
+        Ok(flows)
+    }
+
+    /// Requires what the callee requires, and knows about the result only what it ensures.
+    fn use_contract(
+        &mut self,
+        inner: Frame<'a>,
+        locals: HashMap<LocalId, Term>,
+        state: State,
+        ty: &Type,
+        site: Site,
+    ) -> Step<Flows<Term>> {
+        if !self.uses.contains(&inner.id) {
+            self.uses.push(inner.id);
+        }
+        let mut callee = State { path: state.path, locals };
+        for condition in &inner.body.requires {
+            let (next, holds) = self.condition(inner, condition, callee)?;
+            callee = next;
+            self.require(&mut callee, holds, site)?;
+        }
+        let result = self.symbol(ty)?;
+        if let Some(local) = inner.body.result {
+            callee.locals.insert(local, result.clone());
+        }
+        let outer = std::mem::replace(&mut self.assumes, true);
+        for condition in &inner.body.ensures {
+            let (next, holds) = self.condition(inner, condition, callee)?;
+            callee = next;
+            callee.path.push(holds);
+        }
+        self.assumes = outer;
+        Ok(vec![(State { path: callee.path, locals: state.locals }, Exit::Value(result))])
+    }
+
+    /// `push` on a list, the only change of a value by the runtime that `prove` knows.
+    fn change_list(
+        &mut self,
+        frame: Frame<'a>,
+        path: &str,
+        place: &'a Expr,
+        args: &'a [Arg],
+        state: State,
+    ) -> Step<Flows<Term>> {
+        if path != "List::push" {
+            return unknown(format!("`prove` does not know `{path}`"));
+        }
+        let mut parts = Vec::new();
+        indexes(place, &mut parts);
+        parts.push(&args[0].value);
+        let unit = self.data(&Type::unit(), 0, &[])?;
+        let flows = self.eval_all(frame, &parts, state)?;
+        self.then(flows, |this, mut state, mut values| {
+            let item = values.pop().expect("the item is the last part");
+            let list = this.read(frame, place, &values, &mut state)?;
+            let list = format!("(seq.++ {list} (seq.unit {item}))");
+            this.write(frame, place, &values, list, &mut state)?;
+            Ok(vec![(state, Exit::Value(unit.clone()))])
+        })
+    }
+
+    /// What a runtime function gives.
+    fn native(
+        &mut self,
+        path: &str,
+        values: &[Term],
+        receiver: Option<&Type>,
+        ty: &Type,
+        state: &mut State,
+        site: Site,
+    ) -> Step<Term> {
+        let a = values.first().map_or("", |value| value);
+        let b = values.get(1).map_or("", |value| value);
+        let some = |this: &mut Self, value: Term| this.data(ty, SOME as usize, &[value]);
+        Ok(match path {
+            "int::div" => {
+                self.require(state, format!("(not (= {b} 0))"), site)?;
+                format!(
+                    "(ite (and (< {b} 0) (not (= (mod {a} {b}) 0))) (- (div {a} {b}) 1) (div {a} {b}))"
+                )
+            }
+            "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
+            "float::abs" => format!("(fp.abs {a})"),
+            "float::is_nan" => format!("(fp.isNaN {a})"),
+            "int::min" | "num::min" => format!("(ite (< {b} {a}) {b} {a})"),
+            "int::max" | "num::max" => format!("(ite (> {b} {a}) {b} {a})"),
+            "num::floor" => format!("(to_int {a})"),
+            "num::ceil" => format!("(- (to_int (- {a})))"),
+            "str::is_empty" => format!("(= {a} \"\")"),
+            "str::char_count" => format!("(str.len {a})"),
+            "str::contains" => format!("(str.contains {a} {b})"),
+            "str::starts_with" => format!("(str.prefixof {b} {a})"),
+            "str::ends_with" => format!("(str.suffixof {b} {a})"),
+            "List::len" => self.length(a),
+            "List::is_empty" => format!("(= (seq.len {a}) 0)"),
+            "List::contains"
+                if !self.has_float(receiver.expect("a method"), &mut Vec::new())? =>
+            {
+                format!("(seq.contains {a} (seq.unit {b}))")
+            }
+            "List::get" | "List::first" | "List::last" => {
+                let index = match path {
+                    "List::get" => b.to_string(),
+                    "List::first" => "0".into(),
+                    _ => format!("(- (seq.len {a}) 1)"),
+                };
+                let item = self.item(a, &index);
+                let found = some(self, item)?;
+                let none = self.data(ty, NONE as usize, &[])?;
+                format!("(ite {} {found} {none})", self.has_index(a, &index))
+            }
+            // A count outside the list means all items or none.
+            "List::take" => format!("(seq.extract {a} 0 {b})"),
+            "List::skip" => {
+                let count = format!("(ite (< {b} 0) 0 {b})");
+                format!("(seq.extract {a} {count} (seq.len {a}))")
+            }
+            "Option::is_some" | "Option::is_none" => {
+                let variant = if path == "Option::is_some" { SOME } else { NONE };
+                self.is_variant(receiver.expect("a method"), variant as usize, a)?
+            }
+            "Option::unwrap_or" => {
+                let of = receiver.expect("a method");
+                let is_some = self.is_variant(of, SOME as usize, a)?;
+                format!("(ite {is_some} {} {b})", self.field(of, SOME as usize, 0, a)?)
+            }
+            _ => return unknown(format!("`prove` does not know `{path}`")),
+        })
+    }
+}
+
+/// The index expressions in a place, the outer one last.
+fn indexes<'a>(place: &'a Expr, found: &mut Vec<&'a Expr>) {
+    match &place.kind {
+        ExprKind::Field { value, .. } => indexes(value, found),
+        ExprKind::Index { value, index } => {
+            indexes(value, found);
+            found.push(index);
+        }
+        _ => {}
+    }
+}
+
+/// `mod` of SMT-LIB is never negative, but `%` has the sign of the divisor.
+fn floor_remainder(a: &str, b: &str) -> Term {
+    format!("(ite (and (< {b} 0) (not (= (mod {a} {b}) 0))) (+ (mod {a} {b}) {b}) (mod {a} {b}))")
+}
