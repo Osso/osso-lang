@@ -1,3 +1,4 @@
+use super::report;
 use crate::FAILURE;
 use osso::analysis::analyze;
 use osso::diagnostic::Diagnostic;
@@ -28,16 +29,12 @@ pub fn run(args: &[&str]) -> ExitCode {
     };
     let program = Program::parse(project.sources);
     let Err(errors) = analyze(&program) else { return ExitCode::SUCCESS };
-    for (module, error) in &errors {
-        let source = &program.module(*module).source;
-        if as_json {
-            println!("{}", to_json(source, error));
-        } else {
-            eprintln!("{}", error.render(&source.file, &source.text));
+    if as_json {
+        for (module, error) in &errors {
+            println!("{}", to_json(&program.module(*module).source, error));
         }
-    }
-    if !as_json {
-        eprintln!("{} error{}", errors.len(), if errors.len() == 1 { "" } else { "s" });
+    } else {
+        report(&program, &errors);
     }
     ExitCode::from(FAILURE)
 }

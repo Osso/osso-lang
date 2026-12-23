@@ -12,10 +12,10 @@ use crate::ir::{Callee, Constant, Function, FunctionId, Helper, Label, Native, O
 use crate::literal;
 use crate::program::Program;
 use crate::resolve::{ItemId, Meaning};
-use crate::signature::{FunctionSignature, Signature, Signatures};
+use crate::signature::{FunctionSignature, Signature, Signatures, TypeBody};
 use crate::span::Span;
 use crate::standard::PRELUDE;
-use crate::types::Type;
+use crate::types::{Named, Type};
 use std::collections::HashMap;
 
 /// Everything that lowering reads besides the body itself.
@@ -53,6 +53,56 @@ impl<'a> Context<'a> {
         }
     }
 
+    /// The code of every method of a trait for every type that implements it.
+    pub fn implementations(&self) -> Vec<(ItemId, u32, Type, Callee)> {
+        let mut found = Vec::new();
+        let mut add = |implemented: &Named, implementer: &Type| {
+            for index in 0..self.methods(implemented.item).len() as u32 {
+                let callee = hir::Callee {
+                    item: implemented.item,
+                    method: Some(index),
+                    type_args: Vec::new(),
+                    implementer: Some(implementer.clone()),
+                };
+                let code = self.callee(&callee);
+                found.push((implemented.item, index, implementer.clone(), code));
+            }
+        };
+        for module in self.program.ids() {
+            for index in 0..self.program.module(module).tree.items.len() as u32 {
+                let item = ItemId { module, index };
+                match self.signatures.get(item) {
+                    Signature::Type(signature) if signature.body != TypeBody::Trait => {
+                        let ty = Type::Named(Named { item, args: [].into() });
+                        let traits = self.with_parents(&signature.traits);
+                        traits.iter().for_each(|implemented| add(implemented, &ty));
+                    }
+                    Signature::Impl { implemented, target, .. } => {
+                        let traits = self.with_parents(std::slice::from_ref(implemented));
+                        traits.iter().for_each(|implemented| add(implemented, target));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
+
+    fn with_parents(&self, traits: &[Named]) -> Vec<Named> {
+        let mut all = traits.to_vec();
+        let mut next = 0;
+        while let Some(named) = all.get(next) {
+            next += 1;
+            let Some(signature) = self.signatures.of_type(named.item) else { continue };
+            for parent in &signature.traits {
+                if !all.iter().any(|known| known.item == parent.item) {
+                    all.push(parent.clone());
+                }
+            }
+        }
+        all
+    }
+
     fn code(&self, item: ItemId, method: Option<u32>) -> Callee {
         let has_body = match (self.signatures.get(item), method) {
             (Signature::Function(signature), _) => signature.has_body,
@@ -76,7 +126,11 @@ impl<'a> Context<'a> {
             Type::Tuple(_) | Type::Function { .. } | Type::Union(_) => {
                 return self.code(callee.item, callee.method);
             }
-            _ => return Callee::Trait { item: callee.item, method },
+            _ => {
+                let receiver = self.methods(callee.item)[method as usize].receiver;
+                let by_address = receiver == Some(true);
+                return Callee::Trait { item: callee.item, method, by_address };
+            }
         };
         let name = &self.methods(callee.item)[method as usize].name;
         let position = |item: ItemId| {

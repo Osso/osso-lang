@@ -4,6 +4,8 @@
 //! reference, `Move` and all calls take the references of their operands, and `Drop` ends one.
 //! A panic ends the task and does not run any `Drop`.
 
+pub use osso_runtime::code::Constant;
+
 use crate::ast::BinaryOp;
 use crate::check::BodyId;
 use crate::resolve::ItemId;
@@ -43,16 +45,6 @@ pub struct Function {
     pub names: Vec<(Slot, Box<str>)>,
 }
 
-/// A value that the program contains as text. The loader builds each one once.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Constant {
-    /// A number as the source writes it, without `_`.
-    Number(Box<str>),
-    Float(u64),
-    Str(Box<str>),
-    Bytes(Box<[u8]>),
-}
-
 /// A function of the runtime that is declared in `std` without a body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Native {
@@ -89,10 +81,11 @@ pub enum Callee {
     Helper(Helper),
     /// The first argument is the function value.
     Value,
-    /// Finds the method from the type of the first argument.
+    /// Finds the method from the type of the first argument, which is an address for `mut self`.
     Trait {
         item: ItemId,
         method: u32,
+        by_address: bool,
     },
 }
 

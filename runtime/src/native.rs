@@ -659,7 +659,17 @@ pub mod operation {
     }
 
     pub extern "C-unwind" fn type_of(value: &Value) -> u32 {
-        value.record_type().map_or(u32::MAX, |ty| ty.0)
+        value.type_id().0
+    }
+
+    /// The code of a trait method for the type of this value.
+    pub extern "C-unwind" fn find_method(value: &Value, method: u32) -> usize {
+        crate::code::method(value.type_id(), method)
+    }
+
+    /// Builds a constant on its first use in this thread, and keeps it.
+    pub extern "C-unwind" fn constant(index: usize) -> u64 {
+        crate::code::constant(index)
     }
 
     pub extern "C-unwind" fn field(record: &Value, index: usize) -> Value {

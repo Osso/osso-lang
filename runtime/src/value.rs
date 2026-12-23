@@ -25,6 +25,16 @@ impl TypeId {
     pub const RANGE: TypeId = TypeId(4);
     /// The failure of a fallible value. A success is the plain value.
     pub const ERR: TypeId = TypeId(3);
+    /// An int, or a num that is an integer.
+    pub const INT: TypeId = TypeId(5);
+    pub const RATIO: TypeId = TypeId(6);
+    pub const FLOAT: TypeId = TypeId(7);
+    pub const STR: TypeId = TypeId(8);
+    pub const BYTES: TypeId = TypeId(9);
+    pub const LIST: TypeId = TypeId(10);
+    pub const MAP: TypeId = TypeId(11);
+    pub const SET: TypeId = TypeId(12);
+    pub const FUNCTION: TypeId = TypeId(13);
     pub const FIRST_DECLARED: TypeId = TypeId(16);
 }
 
@@ -187,6 +197,23 @@ impl Value {
         match self.data() {
             Some(Data::Record { ty, .. }) => Some(*ty),
             _ => self.as_tag().map(|(ty, _)| ty),
+        }
+    }
+
+    /// The type of any value.
+    pub fn type_id(&self) -> TypeId {
+        match self.data() {
+            None => self.as_tag().map_or(TypeId::INT, |(ty, _)| ty),
+            Some(Data::Big(_)) => TypeId::INT,
+            Some(Data::Ratio(_)) => TypeId::RATIO,
+            Some(Data::Float(_)) => TypeId::FLOAT,
+            Some(Data::Str(_)) => TypeId::STR,
+            Some(Data::Bytes(_)) => TypeId::BYTES,
+            Some(Data::List(_)) => TypeId::LIST,
+            Some(Data::Map(_)) => TypeId::MAP,
+            Some(Data::Set(_)) => TypeId::SET,
+            Some(Data::Record { ty, .. }) => *ty,
+            Some(Data::Closure { .. } | Data::Iterator(_)) => TypeId::FUNCTION,
         }
     }
 

@@ -1,0 +1,657 @@
+//! The dev backend: one pass from the intermediate form to amd64 code.
+//!
+//! Every slot has a place in the frame, and each operation loads what it needs into registers.
+//! `rbp` is the frame, `r15` the `Thread` of the runtime. Arguments go to the bottom of the frame,
+//! where they are the parameter slots of the called function.
+
+use crate::ast::BinaryOp;
+use crate::ir::{Callee, Function, FunctionId, Helper, Label, Native, Op, Slot};
+use crate::resolve::ItemId;
+use osso_runtime::code::Constant;
+use osso_runtime::native::{self, helper, operation};
+
+/// An address that only the loader knows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    Function(FunctionId),
+    /// The type number of a declared type.
+    Type(ItemId),
+    /// The variant without data of a declared type, as a word.
+    Tag(ItemId, u32),
+    /// The number of a constant.
+    Constant(Constant),
+    /// The number of a trait method.
+    Method(ItemId, u32),
+    Native(Native),
+}
+
+/// Where a `Target` goes: an 8-byte immediate at this offset.
+#[derive(Clone, Debug)]
+pub struct Fixup {
+    pub at: usize,
+    pub target: Target,
+}
+
+#[derive(Debug)]
+pub struct Code {
+    pub id: FunctionId,
+    pub bytes: Vec<u8>,
+    pub fixups: Vec<Fixup>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+enum Register {
+    Rax = 0,
+    Rcx = 1,
+    Rdx = 2,
+    Rsp = 4,
+    Rbp = 5,
+    Rsi = 6,
+    Rdi = 7,
+    R10 = 10,
+    R15 = 15,
+}
+use Register::*;
+
+/// Condition codes of `jcc` and `setcc`.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum When {
+    Overflow = 0,
+    Below = 2,
+    Zero = 4,
+    NotZero = 5,
+    Less = 12,
+    GreaterEq = 13,
+    LessEq = 14,
+    Greater = 15,
+}
+
+/// The parameter registers of Rust functions.
+const PARAMS: [Register; 4] = [Rdi, Rsi, Rdx, Rcx];
+
+// `Value::FALSE`; `Value::TRUE` is 4 more.
+const FALSE: u64 = (1 << 32) | 0b10;
+
+/// A forward jump inside one operation.
+#[must_use]
+struct Jump(usize);
+
+struct Emitter<'a> {
+    function: &'a Function,
+    bytes: Vec<u8>,
+    fixups: Vec<Fixup>,
+    labels: Vec<Option<usize>>,
+    /// 4-byte jump distances to fill in, and their labels.
+    jumps: Vec<(usize, Label)>,
+}
+
+pub fn emit(function: &Function) -> Code {
+    let mut emitter = Emitter {
+        function,
+        bytes: Vec::with_capacity(function.code.len() * 24),
+        fixups: Vec::new(),
+        labels: vec![None; function.labels as usize],
+        jumps: Vec::new(),
+    };
+    emitter.function();
+    Code { id: function.id, bytes: emitter.bytes, fixups: emitter.fixups }
+}
+
+/// Code with the calling convention of a compiled function that calls a runtime function.
+pub fn emit_native_wrapper(address: usize, count: usize) -> Vec<u8> {
+    let function = Function {
+        id: FunctionId::Body(crate::check::BodyId {
+            item: ItemId { module: crate::program::ModuleId(0), index: 0 },
+            method: None,
+        }),
+        params: 0,
+        address_params: Vec::new(),
+        slots: 0,
+        labels: 0,
+        code: Vec::new(),
+        positions: Vec::new(),
+        names: Vec::new(),
+    };
+    let mut emitter = Emitter {
+        function: &function,
+        bytes: Vec::new(),
+        fixups: Vec::new(),
+        labels: Vec::new(),
+        jumps: Vec::new(),
+    };
+    emitter.enter(0);
+    emitter.address(Rdi, Rbp, 16);
+    emitter.immediate(Rsi, count as u64);
+    emitter.call_address(address);
+    emitter.leave();
+    emitter.bytes
+}
+
+/// The most arguments that one operation puts in the outgoing area.
+fn outgoing(function: &Function) -> usize {
+    let count = |op: &Op| match op {
+        Op::Call { args: slots, .. }
+        | Op::Record { fields: slots, .. }
+        | Op::Closure { captures: slots, .. } => slots.len(),
+        Op::Err { .. } => 1,
+        _ => 0,
+    };
+    function.code.iter().map(count).max().unwrap_or(0)
+}
+
+impl Emitter<'_> {
+    // Encoding
+
+    fn byte(&mut self, byte: u8) {
+        self.bytes.push(byte);
+    }
+
+    fn int32(&mut self, value: i32) {
+        self.bytes.extend(value.to_le_bytes());
+    }
+
+    /// A 64-bit instruction with a register and a memory operand `[base + offset]`.
+    fn memory(&mut self, opcode: &[u8], register: u8, base: Register, offset: i32) {
+        let (register_high, base_high) = (register >> 3, base as u8 >> 3);
+        self.byte(0x48 | register_high << 2 | base_high);
+        self.bytes.extend(opcode);
+        self.byte(0b10 << 6 | (register & 7) << 3 | (base as u8 & 7));
+        if base == Rsp {
+            self.byte(0x24);
+        }
+        self.int32(offset);
+    }
+
+    /// A 64-bit instruction on two registers.
+    fn registers(&mut self, opcode: &[u8], register: u8, other: Register) {
+        self.byte(0x48 | (register >> 3) << 2 | other as u8 >> 3);
+        self.bytes.extend(opcode);
+        self.byte(0b11 << 6 | (register & 7) << 3 | (other as u8 & 7));
+    }
+
+    fn load(&mut self, to: Register, base: Register, offset: i32) {
+        self.memory(&[0x8b], to as u8, base, offset);
+    }
+
+    fn store(&mut self, base: Register, offset: i32, from: Register) {
+        self.memory(&[0x89], from as u8, base, offset);
+    }
+
+    fn address(&mut self, to: Register, base: Register, offset: i32) {
+        self.memory(&[0x8d], to as u8, base, offset);
+    }
+
+    fn copy(&mut self, to: Register, from: Register) {
+        self.registers(&[0x89], from as u8, to);
+    }
+
+    fn immediate(&mut self, to: Register, value: u64) {
+        let high = to as u8 >> 3;
+        if let Ok(value) = u32::try_from(value) {
+            // `mov r32, imm32` also clears the upper half.
+            if high != 0 {
+                self.byte(0x41);
+            }
+            self.byte(0xb8 | (to as u8 & 7));
+            self.bytes.extend(value.to_le_bytes());
+            return;
+        }
+        self.byte(0x48 | high);
+        self.byte(0xb8 | (to as u8 & 7));
+        self.bytes.extend(value.to_le_bytes());
+    }
+
+    /// An immediate that the loader fills in.
+    fn target(&mut self, to: Register, target: Target) {
+        self.byte(0x48 | to as u8 >> 3);
+        self.byte(0xb8 | (to as u8 & 7));
+        self.fixups.push(Fixup { at: self.bytes.len(), target });
+        self.bytes.extend([0; 8]);
+    }
+
+    /// `test al, 3` and the like: sets Zero when none of the bits is set.
+    fn test_bits(&mut self, register: Register, bits: u8) {
+        self.byte(0x40 | register as u8 >> 3);
+        self.bytes.extend([0xf6, 0b11 << 6 | (register as u8 & 7), bits]);
+    }
+
+    fn jump_if(&mut self, when: When) -> Jump {
+        self.bytes.extend([0x0f, 0x80 | when as u8]);
+        self.int32(0);
+        Jump(self.bytes.len())
+    }
+
+    fn jump(&mut self) -> Jump {
+        self.byte(0xe9);
+        self.int32(0);
+        Jump(self.bytes.len())
+    }
+
+    /// Makes a forward jump arrive here.
+    fn arrive(&mut self, jump: Jump) {
+        let distance = (self.bytes.len() - jump.0) as i32;
+        self.bytes[jump.0 - 4..jump.0].copy_from_slice(&distance.to_le_bytes());
+    }
+
+    /// Makes a jump go to a label of the function.
+    fn go_to(&mut self, jump: Jump, label: Label) {
+        self.jumps.push((jump.0 - 4, label));
+    }
+
+    fn call_register(&mut self, register: Register) {
+        if register as u8 >= 8 {
+            self.byte(0x41);
+        }
+        self.bytes.extend([0xff, 0xd0 | (register as u8 & 7)]);
+    }
+
+    fn call_address(&mut self, address: usize) {
+        self.immediate(Rax, address as u64);
+        self.call_register(Rax);
+    }
+
+    // Frames
+
+    fn enter(&mut self, size: usize) {
+        self.byte(0x55);
+        self.copy(Rbp, Rsp);
+        if size > 0 {
+            // sub rsp, imm32
+            self.bytes.extend([0x48, 0x81, 0xec]);
+            self.int32(size as i32);
+        }
+    }
+
+    fn leave(&mut self) {
+        self.bytes.extend([0xc9, 0xc3]);
+    }
+
+    fn offset(&self, slot: Slot) -> i32 {
+        let (slot, params) = (slot.0 as i32, self.function.params as i32);
+        if slot < params { 16 + 8 * slot } else { -8 * (slot - params + 1) }
+    }
+
+    fn load_slot(&mut self, to: Register, slot: Slot) {
+        let offset = self.offset(slot);
+        self.load(to, Rbp, offset);
+    }
+
+    fn store_slot(&mut self, slot: Slot, from: Register) {
+        let offset = self.offset(slot);
+        self.store(Rbp, offset, from);
+    }
+
+    fn slot_address(&mut self, to: Register, slot: Slot) {
+        let offset = self.offset(slot);
+        self.address(to, Rbp, offset);
+    }
+
+    fn function(&mut self) {
+        let function = self.function;
+        let words = (function.slots - function.params) as usize + outgoing(function);
+        self.enter((words * 8).next_multiple_of(16));
+        // cmp rsp, [r15 + stack_limit]
+        self.memory(&[0x3b], Rsp as u8, R15, 0);
+        let overflow = self.jump_if(When::Below);
+        for op in &function.code {
+            self.operation(op);
+        }
+        self.arrive(overflow);
+        self.call_address(operation::stack_overflow as *const () as usize);
+        for (at, label) in std::mem::take(&mut self.jumps) {
+            let target = self.labels[label.0 as usize].expect("every label is in the code");
+            let distance = target as i32 - (at as i32 + 4);
+            self.bytes[at..at + 4].copy_from_slice(&distance.to_le_bytes());
+        }
+    }
+
+    // Reference counts
+
+    /// Adds a reference to the value in this register. Words without a pointer have no count.
+    fn retain(&mut self, register: Register) {
+        self.test_bits(register, 3);
+        let skip = self.jump_if(When::NotZero);
+        // inc qword [register]
+        self.memory(&[0xff], 0, register, 0);
+        self.arrive(skip);
+    }
+
+    /// Ends the reference in `rdi`.
+    fn release(&mut self) {
+        self.test_bits(Rdi, 3);
+        let no_pointer = self.jump_if(When::NotZero);
+        // cmp qword [rdi], 1
+        self.bytes.extend([0x48, 0x83, 0x3f, 1]);
+        let last = self.jump_if(When::Zero);
+        // dec qword [rdi]
+        self.memory(&[0xff], 1, Rdi, 0);
+        let done = self.jump();
+        self.arrive(last);
+        self.call_address(operation::free as *const () as usize);
+        self.arrive(done);
+        self.arrive(no_pointer);
+    }
+
+    // Operations
+
+    /// Copies slots to the outgoing area.
+    fn pass(&mut self, slots: impl Iterator<Item = Slot>) {
+        for (index, slot) in slots.enumerate() {
+            self.load_slot(Rax, slot);
+            self.store(Rsp, 8 * index as i32, Rax);
+        }
+    }
+
+    fn operation(&mut self, op: &Op) {
+        match op {
+            Op::Word { to, word } => {
+                self.immediate(Rax, *word);
+                self.store_slot(*to, Rax);
+            }
+            Op::Tag { to, item, variant } => {
+                self.target(Rax, Target::Tag(*item, *variant));
+                self.store_slot(*to, Rax);
+            }
+            Op::Constant { to, constant } => self.constant(*to, constant),
+            Op::Closure { to, function, captures } => {
+                self.pass(captures.iter().copied());
+                self.copy(Rdi, Rsp);
+                self.immediate(Rsi, captures.len() as u64);
+                self.target(Rdx, Target::Function(*function));
+                self.call_address(operation::closure as *const () as usize);
+                self.store_slot(*to, Rax);
+            }
+            Op::Copy { to, from } => {
+                self.load_slot(Rax, *from);
+                self.retain(Rax);
+                self.store_slot(*to, Rax);
+            }
+            Op::Move { to, from } => {
+                self.load_slot(Rax, *from);
+                self.store_slot(*to, Rax);
+            }
+            Op::Drop { slot } => {
+                self.load_slot(Rdi, *slot);
+                self.release();
+            }
+            Op::Record { to, item, variant, fields } => {
+                self.pass(fields.iter().copied());
+                match item {
+                    Some(item) => self.target(Rdx, Target::Type(*item)),
+                    None => self.immediate(Rdx, osso_runtime::value::TypeId::TUPLE.0.into()),
+                }
+                self.record(*to, fields.len(), *variant);
+            }
+            Op::Err { to, error } => {
+                self.pass(std::iter::once(*error));
+                self.immediate(Rdx, osso_runtime::value::TypeId::ERR.0.into());
+                self.record(*to, 1, 0);
+            }
+            Op::Field { to, record, index } => {
+                self.slot_address(Rdi, *record);
+                self.immediate(Rsi, (*index).into());
+                self.call_address(operation::field as *const () as usize);
+                self.store_slot(*to, Rax);
+            }
+            Op::Binary { operator, to, left, right } => self.binary(*operator, *to, *left, *right),
+            Op::Negate { to, value } => {
+                self.load_slot(Rdi, *value);
+                self.call_address(operation::negate as *const () as usize);
+                self.store_slot(*to, Rax);
+            }
+            Op::Not { to, value } => {
+                self.load_slot(Rax, *value);
+                // xor rax, 4 changes `false` to `true` and back.
+                self.bytes.extend([0x48, 0x83, 0xf0, 4]);
+                self.store_slot(*to, Rax);
+            }
+            Op::Call { to, callee, args } => self.call(*to, callee, args),
+            Op::AddressOf { to, slot } => {
+                self.slot_address(Rax, *slot);
+                self.store_slot(*to, Rax);
+            }
+            Op::FieldAddress { to, record, index } => {
+                self.load_slot(Rdi, *record);
+                self.immediate(Rsi, (*index).into());
+                self.call_address(operation::field_address as *const () as usize);
+                self.store_slot(*to, Rax);
+            }
+            Op::ItemAddress { to, collection, index, create } => {
+                self.load_slot(Rdi, *collection);
+                self.load_slot(Rsi, *index);
+                self.immediate(Rdx, u64::from(*create));
+                self.call_address(operation::item_address as *const () as usize);
+                self.store_slot(*to, Rax);
+            }
+            Op::Load { to, address } => {
+                self.load_slot(Rax, *address);
+                self.load(Rax, Rax, 0);
+                self.retain(Rax);
+                self.store_slot(*to, Rax);
+            }
+            Op::Store { address, value } => {
+                self.load_slot(Rax, *address);
+                self.load_slot(Rcx, *value);
+                self.load(Rdi, Rax, 0);
+                self.store(Rax, 0, Rcx);
+                self.release();
+            }
+            Op::Label(label) => self.labels[label.0 as usize] = Some(self.bytes.len()),
+            Op::Jump(label) => {
+                let jump = self.jump();
+                self.go_to(jump, *label);
+            }
+            Op::Branch { condition, otherwise } => {
+                self.load_slot(Rax, *condition);
+                self.test_bits(Rax, 4);
+                let jump = self.jump_if(When::Zero);
+                self.go_to(jump, *otherwise);
+            }
+            Op::IsVariant { value, variant, otherwise } => {
+                self.slot_address(Rdi, *value);
+                self.call_address(operation::variant as *const () as usize);
+                self.compare_eax(*variant as i32);
+                let jump = self.jump_if(When::NotZero);
+                self.go_to(jump, *otherwise);
+            }
+            Op::IsType { value, item, otherwise } => {
+                self.slot_address(Rdi, *value);
+                self.call_address(operation::type_of as *const () as usize);
+                self.target(Rcx, Target::Type(*item));
+                // cmp eax, ecx
+                self.bytes.extend([0x39, 0xc8]);
+                let jump = self.jump_if(When::NotZero);
+                self.go_to(jump, *otherwise);
+            }
+            Op::IsOk { value, otherwise } => {
+                self.slot_address(Rdi, *value);
+                self.call_address(operation::is_err as *const () as usize);
+                self.test_bits(Rax, 1);
+                let jump = self.jump_if(When::NotZero);
+                self.go_to(jump, *otherwise);
+            }
+            Op::Return { value } => {
+                self.load_slot(Rax, *value);
+                self.leave();
+            }
+            // ud2
+            Op::Unreachable => self.bytes.extend([0x0f, 0x0b]),
+        }
+    }
+
+    fn compare_eax(&mut self, value: i32) {
+        self.byte(0x3d);
+        self.int32(value);
+    }
+
+    /// The type number is already in the third parameter register.
+    fn record(&mut self, to: Slot, count: usize, variant: u32) {
+        self.copy(PARAMS[0], Rsp);
+        self.immediate(PARAMS[1], count as u64);
+        self.immediate(PARAMS[3], variant.into());
+        self.call_address(operation::record as *const () as usize);
+        self.store_slot(to, Rax);
+    }
+
+    fn constant(&mut self, to: Slot, constant: &Constant) {
+        self.target(Rdi, Target::Constant(constant.clone()));
+        self.load(Rax, R15, 8);
+        // mov rax, [rax + rdi*8]
+        self.bytes.extend([0x48, 0x8b, 0x04, 0xf8]);
+        // test rax, rax
+        self.bytes.extend([0x48, 0x85, 0xc0]);
+        let known = self.jump_if(When::NotZero);
+        self.call_address(operation::constant as *const () as usize);
+        self.arrive(known);
+        self.retain(Rax);
+        self.store_slot(to, Rax);
+    }
+
+    fn call(&mut self, to: Slot, callee: &Callee, args: &[Slot]) {
+        match callee {
+            Callee::Function(id) => {
+                self.pass(args.iter().copied());
+                self.target(Rax, Target::Function(*id));
+                self.call_register(Rax);
+            }
+            Callee::Native(native) => {
+                self.pass(args.iter().copied());
+                self.target(Rax, Target::Native(*native));
+                self.call_native(args.len());
+            }
+            Callee::Helper(helper) => {
+                self.pass(args.iter().copied());
+                self.immediate(Rax, helper_address(*helper) as *const () as u64);
+                self.call_native(args.len());
+            }
+            Callee::Value => {
+                self.slot_address(Rdi, args[0]);
+                self.call_address(operation::code_of as *const () as usize);
+                self.copy(R10, Rax);
+                // The function value itself is the last argument.
+                self.pass(args[1..].iter().chain(&args[..1]).copied());
+                self.call_register(R10);
+            }
+            Callee::Trait { item, method, by_address } => {
+                if *by_address {
+                    self.load_slot(Rdi, args[0]);
+                } else {
+                    self.slot_address(Rdi, args[0]);
+                }
+                self.target(Rsi, Target::Method(*item, *method));
+                self.call_address(operation::find_method as *const () as usize);
+                self.copy(R10, Rax);
+                self.pass(args.iter().copied());
+                self.call_register(R10);
+            }
+        }
+        self.store_slot(to, Rax);
+    }
+
+    /// The address is in `rax` and the arguments are in the outgoing area.
+    fn call_native(&mut self, count: usize) {
+        self.copy(Rdi, Rsp);
+        self.immediate(Rsi, count as u64);
+        self.call_register(Rax);
+    }
+
+    /// Small ints are handled here, everything else in the runtime.
+    fn binary(&mut self, operator: BinaryOp, to: Slot, left: Slot, right: Slot) {
+        self.load_slot(Rdi, left);
+        self.load_slot(Rsi, right);
+        let fast = self.small_ints(operator);
+        self.call_address(operation_address(operator));
+        if let Some(done) = fast {
+            self.arrive(done);
+        }
+        self.store_slot(to, Rax);
+    }
+
+    /// Computes into `rax` when both `rdi` and `rsi` are small ints. The code after this handles
+    /// the other cases.
+    fn small_ints(&mut self, operator: BinaryOp) -> Option<Jump> {
+        // The low bit of the `and` is set only when both are small ints.
+        self.copy(Rdx, Rdi);
+        self.registers(&[0x21], Rsi as u8, Rdx);
+        let mut slow = Vec::new();
+        let compare = match operator {
+            BinaryOp::Div | BinaryOp::Rem | BinaryOp::And | BinaryOp::Or => return None,
+            BinaryOp::Eq => Some(When::Zero),
+            BinaryOp::NotEq => Some(When::NotZero),
+            BinaryOp::Less => Some(When::Less),
+            BinaryOp::LessEq => Some(When::LessEq),
+            BinaryOp::Greater => Some(When::Greater),
+            BinaryOp::GreaterEq => Some(When::GreaterEq),
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => None,
+        };
+        self.test_bits(Rdx, 1);
+        slow.push(self.jump_if(When::Zero));
+        if let Some(when) = compare {
+            // cmp rdi, rsi
+            self.registers(&[0x39], Rsi as u8, Rdi);
+            // setcc cl; movzx ecx, cl
+            self.bytes.extend([0x0f, 0x90 | when as u8, 0xc1, 0x0f, 0xb6, 0xc9]);
+            self.immediate(Rax, FALSE);
+            // lea rax, [rax + rcx*4]
+            self.bytes.extend([0x48, 0x8d, 0x04, 0x88]);
+        } else {
+            self.copy(Rax, Rdi);
+            match operator {
+                // (2a + 1) - 1 + (2b + 1)
+                BinaryOp::Add => {
+                    self.bytes.extend([0x48, 0xff, 0xc8]);
+                    self.registers(&[0x01], Rsi as u8, Rax);
+                }
+                // (2a + 1) - (2b + 1), then the low bit
+                BinaryOp::Sub => self.registers(&[0x29], Rsi as u8, Rax),
+                // (2a) * b, then the low bit
+                _ => {
+                    self.bytes.extend([0x48, 0xff, 0xc8]);
+                    self.copy(Rcx, Rsi);
+                    self.bytes.extend([0x48, 0xd1, 0xf9]);
+                    self.registers(&[0x0f, 0xaf], Rax as u8, Rcx);
+                }
+            }
+            slow.push(self.jump_if(When::Overflow));
+            // or rax, 1
+            self.bytes.extend([0x48, 0x83, 0xc8, 1]);
+        }
+        let done = self.jump();
+        slow.into_iter().for_each(|jump| self.arrive(jump));
+        Some(done)
+    }
+}
+
+fn helper_address(function: Helper) -> native::Native {
+    match function {
+        Helper::Interpolate => helper::interpolate(),
+        Helper::List => helper::list(),
+        Helper::Map => helper::map(),
+        Helper::Range => helper::range(),
+        Helper::Index => helper::index(),
+        Helper::Iterate => helper::iterate(),
+        Helper::Next => helper::next(),
+        Helper::ContractFailed => helper::contract_failed(),
+        Helper::AssertFailed => helper::assert_failed(),
+    }
+}
+
+fn operation_address(operator: BinaryOp) -> usize {
+    let function = match operator {
+        BinaryOp::Add => operation::add,
+        BinaryOp::Sub => operation::subtract,
+        BinaryOp::Mul => operation::multiply,
+        BinaryOp::Div => operation::divide,
+        BinaryOp::Rem => operation::remainder,
+        BinaryOp::Eq => operation::equal,
+        BinaryOp::NotEq => operation::not_equal,
+        BinaryOp::Less => operation::less,
+        BinaryOp::LessEq => operation::less_equal,
+        BinaryOp::Greater => operation::greater,
+        BinaryOp::GreaterEq => operation::greater_equal,
+        BinaryOp::And | BinaryOp::Or => unreachable!("the lowering makes branches from these"),
+    } as extern "C-unwind" fn(_, _) -> _;
+    function as *const () as usize
+}

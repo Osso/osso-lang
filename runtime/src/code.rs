@@ -4,9 +4,12 @@
 //! Every frame keeps `rbp`, and `r15` points to the `Thread` of the running task. A panic is a Rust
 //! panic that unwinds through compiled frames; the values in those frames are not freed.
 
-use crate::value::{Data, Value};
+use crate::number;
+use crate::value::{Data, TypeId, Value};
 use std::arch::naked_asm;
 use std::cell::Cell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// Compiled code reads these fields at fixed offsets.
 #[repr(C)]
@@ -22,6 +25,52 @@ const RESERVE: usize = 256 * 1024;
 
 thread_local! {
     static THREAD: Cell<*const Thread> = const { Cell::new(std::ptr::null()) };
+}
+
+/// A constant of the program. Each thread builds its own value, because counts are not atomic.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Constant {
+    /// A number as the source writes it, without `_`.
+    Number(Box<str>),
+    Float(u64),
+    Str(Box<str>),
+    Bytes(Box<[u8]>),
+}
+
+/// What compiled code finds by number.
+#[derive(Default)]
+pub struct Tables {
+    pub constants: Vec<Constant>,
+    /// The code of each trait method for each type that implements the trait.
+    pub methods: HashMap<(TypeId, u32), usize>,
+}
+
+static TABLES: OnceLock<Tables> = OnceLock::new();
+
+/// Sets the tables of the program. Call it once, before the program starts.
+pub fn set_tables(tables: Tables) {
+    assert!(TABLES.set(tables).is_ok(), "the tables of the program are already set");
+}
+
+fn tables() -> &'static Tables {
+    TABLES.get().expect("the loader sets the tables")
+}
+
+pub(crate) fn method(ty: TypeId, method: u32) -> usize {
+    *tables().methods.get(&(ty, method)).expect("the type checker found the implementation")
+}
+
+pub(crate) fn constant(index: usize) -> u64 {
+    let value = match &tables().constants[index] {
+        Constant::Number(text) => number::parse_num(text).expect("the lexer checked the number"),
+        Constant::Float(bits) => Value::object(Data::Float(f64::from_bits(*bits))),
+        Constant::Str(text) => Value::str(text.clone()),
+        Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.clone())),
+    };
+    let word = value.into_word();
+    // SAFETY: `run` made the table with one word for each constant, for this thread only.
+    unsafe { *(*THREAD.get()).constants.add(index) = word };
+    word
 }
 
 /// What a panic carries. The report is already complete.
@@ -91,10 +140,10 @@ pub fn call_value(function: &Value, mut args: Vec<Value>) -> Value {
     call(*code, args)
 }
 
-/// Runs `work` with this thread prepared for compiled code. `constants` is the number of constants
-/// of the program, and `stack` the usable size of this thread's stack below this call.
-pub fn run<T>(constants: usize, stack: usize, work: impl FnOnce() -> T) -> T {
-    let mut words = vec![0u64; constants];
+/// Runs `work` with this thread prepared for compiled code. `stack` is the usable size of this
+/// thread's stack below this call.
+pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
+    let mut words = vec![0u64; tables().constants.len()];
     let here = std::ptr::from_ref(&words).addr();
     let thread = Thread { stack_limit: here - stack + RESERVE, constants: words.as_mut_ptr() };
     /// Restores the outer thread state, also after a panic.
