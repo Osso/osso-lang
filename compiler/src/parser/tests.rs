@@ -153,7 +153,7 @@ fn wrong_escapes_are_reported() {
     assert_eq!(body_codes(r#"match a { "\q" => 1, _ => 2 }"#), ["E0004"]);
     assert_eq!(body_codes(r#"print("\u{e9} \\ {a}"); print(b"\xff");"#), [""; 0]);
     for open in ["print(\"é", "print(b\"é", "print(\"", "match a { \"é", "print(\"\\"] {
-        assert_eq!(codes(&format!("fn main() {{ {open}"))[0], "E0003", "{open}");
+        assert_eq!(codes(&format!("fn main() {{ {open}\n b\"; }}")), ["E0003"], "{open}");
     }
 }
 

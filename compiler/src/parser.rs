@@ -21,6 +21,10 @@ pub fn parse(source: &str) -> Parsed {
     let mut parser = Parser::new(source, lexed.lexemes, lexed.errors);
     let module = parser.module();
     parser.errors.sort_by_key(|error| error.span.start);
+    // After a string without an end, text and code change places, so later errors say nothing.
+    if let Some(open) = parser.errors.iter().position(|error| error.code == "E0003") {
+        parser.errors.truncate(open + 1);
+    }
     Parsed { module, comments: lexed.comments, errors: parser.errors }
 }
 

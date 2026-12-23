@@ -262,7 +262,7 @@ impl Lexer<'_> {
                 let help = if token == Token::Str && has_brace {
                     "`{` starts an expression in a string; for a brace, write `{{` or a raw string `r#\"...\"#`"
                 } else {
-                    "write `\"` at its end; only a raw string `r\"...\"` can have several lines"
+                    "write `\"` at its end, and `\\n` for a line break; only a raw string `r\"...\"` can have several lines"
                 };
                 error.help = Some(help.into());
             }
@@ -284,7 +284,7 @@ fn string_end(source: &str, open: usize, interpolates: bool) -> Option<usize> {
     while at < bytes.len() {
         match bytes[at] {
             b'\n' => return None,
-            b'\\' if depth == 0 => at += 1,
+            b'\\' if depth == 0 && bytes.get(at + 1) != Some(&b'\n') => at += 1,
             b'"' if depth == 0 => return Some(at + 1),
             b'"' => {
                 at = string_end(source, at, true)?;
