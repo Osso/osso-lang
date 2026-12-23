@@ -24,8 +24,8 @@ A box is checked only when a test asserts it.
 - [ ] PROPOSED: record literals with spread: `User { ...old, name: "Ada" }`. CHOSEN: the spread comes first and occurs at most once.
 - [ ] PROPOSED: no lifetimes and no visible ownership; automatic reference counting; no hidden shared mutable state.
 - [ ] CHOSEN: all data has value semantics. `let mut b = a; b.push(1)` never changes `a`. The runtime copies on write only when the storage is shared.
-- [ ] CHOSEN: closures capture values, not variables. A closure cannot assign to a captured variable.
-- [ ] CHOSEN: a parameter is mutable only when it is declared `mut`, and a non-receiver call site repeats the word: `fn fill(mut buf: List<int>)`, `fill(mut xs)`. A `mut self` method needs a `let mut` receiver.
+- [x] CHOSEN: closures capture values, not variables. A closure cannot assign to a captured variable.
+- [x] CHOSEN: a parameter is mutable only when it is declared `mut`, and a non-receiver call site repeats the word: `fn fill(mut buf: List<int>)`, `fill(mut xs)`. A `mut self` method needs a `let mut` receiver.
 - [ ] CHOSEN: data cannot form reference cycles, because no value can be changed through a second reference. This closes the open cycle question for data: no weak references and no collector. A channel that is sent through itself can leak; the documentation must say so.
 
 ### Numbers and text
@@ -47,19 +47,19 @@ A box is checked only when a test asserts it.
 - [ ] PROPOSED: generics only when types in a signature must match: `fn max<T: Ord>(a: T, b: T) -> T`.
 - [ ] PROPOSED: no class inheritance, blanket impls, specialization or type-level computation. Explicit delegation is an option and is not in the first version.
 - [ ] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. There is no `derive`. A type can implement `Show` or `Ord` itself in its header.
-- [ ] CHOSEN: `float` is not `Hash` and cannot be a map key.
+- [x] CHOSEN: `float` is not `Hash` and cannot be a map key.
 - [ ] CHOSEN: built-in generic types are `Option<T>`, `List<T>`, `Map<K, V>` and `Set<T>`, plus tuples. Literals are `[1, 2]`, `["a": 1]` and `[:]`. `Map` and `Set` keep insertion order, so output is deterministic.
 
 ### Errors
 
 - [ ] USER: exhaustive error handling, also at library boundaries.
 - [ ] PROPOSED: errors are unions in the signature: `fn load(id: int) -> User ! HttpError | DecodeError`.
-- [ ] PROPOSED: `?` propagates. It is a compile error when the caller's union lacks an error type, and the message gives the corrected signature.
-- [ ] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
+- [x] PROPOSED: `?` propagates. It is a compile error when the caller's union lacks an error type, and the message gives the corrected signature.
+- [x] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
 - [ ] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
 - [ ] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.
 - [ ] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
-- [ ] CHOSEN: an unused fallible value is a compile error.
+- [x] CHOSEN: an unused fallible value is a compile error.
 - [ ] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it.
 
 ### Calls and pipes
@@ -67,7 +67,7 @@ A box is checked only when a test asserts it.
 - [ ] USER: `.` for methods, `|>` for non-methods. CHOSEN: a plain call `f(x)` stays valid; the pipe is optional.
 - [ ] PROPOSED: `_` is mandatory, occurs exactly once per pipe step, and is valid only there: `title.trim() |> slugify(_) |> find_post(db, _)?`.
 - [ ] PROPOSED: no general partial calls. Short closures `u => u.active`, functions as values, named arguments.
-- [ ] CHOSEN: positional arguments come before named ones. A parameter can have a constant default.
+- [x] CHOSEN: positional arguments come before named ones. A parameter can have a constant default.
 
 ### Macros and reflection
 
@@ -103,16 +103,20 @@ A box is checked only when a test asserts it.
 - `std/*.osl`: declarations of the built-in types and the standard library
 - `compiler/src/resolve.rs`: imports, visibility and module order
 - `compiler/src/types.rs`, `compiler/src/signature.rs`: declared types and trait checks
+- `compiler/src/check.rs`, `compiler/src/check/`, `compiler/src/exhaustive.rs`, `compiler/src/hir.rs`: the type checker and its typed tree
 - `compiler/src/standard.rs`: the embedded standard library
 - `examples/*.osl`: example programs; each `.out` file has the expected output.
 
 ## Tests asserting this spec
 
 - `compiler/src/resolve.rs` (test module): imports, visibility, cycles
+- `compiler/src/check/tests.rs`: bodies, conversions, errors, `match`, purity, mutation
+- `compiler/src/exhaustive.rs` (test module): pattern coverage
 - `compiler/src/signature.rs` (test module): declared types, traits, `impl` placement
 
 ## Known gaps (current cycle)
 
+- [ ] `Map<K, V>` in a written type does not check that `K` is `Hash`; only a map literal does.
 - [ ] No compiler runs the examples yet, so their expected output is written by hand.
 
 ## Decision log

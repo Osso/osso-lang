@@ -1,5 +1,6 @@
 use crate::FAILURE;
 use osso::format::format;
+use osso::project::collect_files;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -38,25 +39,13 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-/// Adds the file itself, or all `.osl` files below a directory, in a stable order.
+/// Adds the file itself, or all source files below a directory.
 fn collect_sources(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
-    if !path.is_dir() {
-        path.metadata()?;
-        files.push(path.to_path_buf());
-        return Ok(());
+    if path.is_dir() {
+        return collect_files(path, files);
     }
-    let mut entries: Vec<_> =
-        path.read_dir()?.map(|entry| Ok(entry?.path())).collect::<io::Result<_>>()?;
-    entries.sort();
-    for entry in entries {
-        let hidden = entry.file_name().is_some_and(|name| name.as_encoded_bytes()[0] == b'.');
-        // A link to a directory could lead back here.
-        let is_directory = entry.is_dir() && !entry.is_symlink();
-        let is_source = entry.is_file() && entry.extension().is_some_and(|e| e == "osl");
-        if !hidden && (is_directory || is_source) {
-            collect_sources(&entry, files)?;
-        }
-    }
+    path.metadata()?;
+    files.push(path.to_path_buf());
     Ok(())
 }
 

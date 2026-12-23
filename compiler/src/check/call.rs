@@ -208,17 +208,16 @@ impl<'a> Checker<'a> {
     /// Uses the wanted type to solve type variables early. A difference is reported later.
     pub(super) fn guide(&mut self, ty: &Type, want: Want) {
         let Want::Type(wanted) = want else { return };
-        let wanted = self.inference.shallow(wanted);
-        match (&wanted, ty) {
-            (Type::Fallible { .. }, Type::Fallible { .. }) => self.inference.unify(ty, &wanted),
+        match (self.inference.shallow(wanted), ty) {
             // The value converts to the trait later, so the trait must not become its own type.
-            (Type::Traits(_), Type::Variable(_)) => return,
-            (Type::Fallible { value, .. }, _) => {
-                let value = Type::clone(value);
-                return self.guide(ty, Want::Type(&value));
+            (Type::Traits(_), Type::Variable(_)) => {}
+            (Type::Fallible { value, .. }, _) if !matches!(ty, Type::Fallible { .. }) => {
+                self.guide(ty, Want::Type(&value));
             }
-            _ => self.inference.unify(ty, &wanted),
-        };
+            (wanted, _) => {
+                self.inference.unify(ty, &wanted);
+            }
+        }
     }
 
     pub(super) fn name_value(&mut self, name: &'a Name) -> hir::Expr {

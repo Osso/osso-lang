@@ -21,11 +21,19 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [ ] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test.
 - [ ] PROPOSED: CI also tests the optimized build: `osso test --release`.
 
+### check
+
+- [ ] CHOSEN: `osso check [file or project]` reports all errors without a build. `--json` prints one object per line with byte offsets and the fix, for agents. It is not in the brief; `build` reports the same errors.
+
 ### fmt
 
 - [x] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment.
 - [ ] PROPOSED: `fmt` adds unambiguous imports and removes unused ones.
 - [ ] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change.
+
+### Projects
+
+- [ ] CHOSEN: a project is a directory with `osso.toml`, which has `name = "app"`. `src/main.osl` is the module `app`, and `src/db/store.osl` is `app::db::store`. A single file is also a program.
 
 ### Artifacts
 
@@ -40,15 +48,18 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ## Implementation inventory
 
 - `compiler/src/format.rs`, `compiler/src/format/`: the formatter
-- `compiler/src/commands/fmt.rs`: the `fmt` command
+- `compiler/src/commands/`: the `check` and `fmt` commands
+- `compiler/src/project.rs`: project layout and module names
+- `compiler/src/analysis.rs`: the order of the checks
 
 ## Tests asserting this spec
 
+- `compiler/src/project.rs` (test module): module names
 - `compiler/src/format/tests.rs`: style, stability, meaning and comments
 
 ## Known gaps (current cycle)
 
-- [ ] Only `fmt` exists. It does not add or remove imports yet, because that needs name resolution.
+- [ ] Only `check` and `fmt` exist. `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

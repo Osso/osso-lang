@@ -507,9 +507,10 @@ impl<'a> Checker<'a> {
                 .bounds
                 .get(*index as usize)
                 .map_or(Vec::new(), |generic| self.with_parents(&generic.bounds)),
-            Type::SelfType => {
-                self.self_trait.as_ref().map_or(Vec::new(), |own| self.with_parents(&[own.clone()]))
-            }
+            Type::SelfType => self
+                .self_trait
+                .as_ref()
+                .map_or(Vec::new(), |own| self.with_parents(std::slice::from_ref(own))),
             _ => Vec::new(),
         }
     }

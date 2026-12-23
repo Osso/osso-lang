@@ -1,3 +1,4 @@
+pub mod analysis;
 pub mod ast;
 pub mod check;
 pub mod diagnostic;
@@ -7,6 +8,7 @@ pub mod hir;
 pub mod lexer;
 pub mod parser;
 pub mod program;
+pub mod project;
 pub mod resolve;
 pub mod signature;
 pub mod span;
