@@ -1,4 +1,5 @@
 use crate::diagnostic::Diagnostic;
+use crate::literal::radix;
 use crate::span::Span;
 
 macro_rules! tokens {
@@ -198,8 +199,7 @@ impl Lexer<'_> {
     }
 
     fn number(&mut self, start: usize) {
-        if self.byte(0) == b'0' && matches!(self.byte(1), b'x' | b'b') {
-            let radix = if self.byte(1) == b'x' { 16 } else { 2 };
+        if let Some(radix) = radix(&self.source[start..]) {
             self.position += 2;
             self.skip_while(is_word);
             let digits = &self.source[start + 2..self.position];
@@ -314,7 +314,7 @@ mod tests {
     fn a_dot_belongs_to_a_number_only_before_a_digit() {
         use Token::*;
         assert_eq!(
-            texts("0..10 1.max 2.5e-3 0.5f 0xff_f"),
+            texts("0..10 1.max 2.5e-3 0.5f 0xff_f 0o17"),
             [
                 (Int, "0"),
                 (Range, ".."),
@@ -325,6 +325,7 @@ mod tests {
                 (Num, "2.5e-3"),
                 (Float, "0.5f"),
                 (Int, "0xff_f"),
+                (Int, "0o17"),
                 (End, ""),
             ]
         );

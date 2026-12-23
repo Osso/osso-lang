@@ -13,7 +13,7 @@ Notation: `'x'` is a token, `[x]` is optional, `{x}` is zero or more, `|` is a c
 
 ```ebnf
 IDENT    = ( letter | '_' ) { letter | digit | '_' } ;      (* ASCII; '_' alone is the hole *)
-INT      = digit { digit | '_' } | '0x' hex { hex | '_' } | '0b' bit { bit | '_' } ;
+INT      = digit { digit | '_' } | '0x' hex { hex | '_' } | '0o' octal { octal | '_' } | '0b' bit { bit | '_' } ;
 NUM      = digits '.' digits [ exp ] | digits exp ;          (* exact: 0.1, 1e3 *)
 FLOAT    = ( digits | NUM ) 'f' ;                            (* 0.5f, 2f *)
 STR      = '"' { char | escape | '{{' | '}}' | '{' expr '}' } '"' ;

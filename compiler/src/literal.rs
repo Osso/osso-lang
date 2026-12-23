@@ -89,14 +89,20 @@ pub fn constant(literal: Literal, text: &str) -> Constant {
     }
 }
 
-/// Decimal digits without `_`. A hex or binary number becomes decimal.
+/// The base of a number that starts with `0x`, `0o` or `0b`.
+pub fn radix(number: &str) -> Option<u32> {
+    match number.get(..2) {
+        Some("0x") => Some(16),
+        Some("0o") => Some(8),
+        Some("0b") => Some(2),
+        _ => None,
+    }
+}
+
+/// Decimal digits without `_`. A number with another base becomes decimal.
 fn plain_number(text: &str) -> String {
     let text = text.replace('_', "");
-    let radix = match text.get(..2) {
-        Some("0x") => 16,
-        Some("0b") => 2,
-        _ => return text,
-    };
+    let Some(radix) = radix(&text) else { return text };
     // The digits have no size limit, so this works digit by digit on a decimal number.
     let mut decimal = vec![0u8];
     for digit in text[2..].chars() {
@@ -132,6 +138,7 @@ mod tests {
         assert_eq!(plain_number("1_000.5"), "1000.5");
         assert_eq!(plain_number("0xff"), "255");
         assert_eq!(plain_number("0b1010"), "10");
+        assert_eq!(plain_number("0o600"), "384");
         assert_eq!(plain_number("0xffffffffffffffffffff"), "1208925819614629174706175");
         assert_eq!(constant(Literal::RawStr, r##"r#"a"b"#"##), Constant::Str("a\"b".into()));
     }

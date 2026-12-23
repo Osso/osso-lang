@@ -10,7 +10,7 @@ fn main() -> () ! IoError {
     let file = fs::join(directory, "a/note.txt");
     fs::write_text(file, "one\n")?;
     fs::append_text(file, "two\n")?;
-    fs::set_mode(file, 0b110000000)?;
+    fs::set_mode(file, 0o600)?;
     print(fs::read_text(file)?.lines());
     print(fs::list(fs::join(directory, "a"))?);
     print("{fs::parent("a/b")} {fs::file_name("a/b.c")} {fs::parent("/")} {fs::join("a", "/b")}");
