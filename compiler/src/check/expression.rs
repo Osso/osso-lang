@@ -1,0 +1,1002 @@
+//! Expressions and statements.
+
+use super::{Checker, LoopContext};
+use crate::ast::{self, BinaryOp, Literal};
+use crate::diagnostic::Diagnostic;
+use crate::hir::{self, Conversion, ExprKind, LocalId, Part, Statement};
+use crate::signature::{FieldSignature, TypeBody};
+use crate::span::Span;
+use crate::types::{Named, Type};
+use std::sync::Arc;
+
+/// What the surrounding code does with a value.
+#[derive(Clone, Copy)]
+pub(super) enum Want<'t> {
+    Any,
+    /// The value is not used, so branches can have different types.
+    Discard,
+    /// The value is converted to this type.
+    Type(&'t Type),
+}
+
+impl Want<'_> {
+    /// The wanted type of a plain value, also when the place needs a fallible one.
+    fn plain(self, checker: &Checker) -> Option<Type> {
+        let Want::Type(ty) = self else { return None };
+        match checker.inference.shallow(ty) {
+            Type::Fallible { value, .. } => Some(checker.inference.shallow(&value)),
+            ty => Some(ty),
+        }
+    }
+}
+
+impl<'a> Checker<'a> {
+    pub(super) fn expect(&mut self, expr: &'a ast::Expr, ty: &Type) -> hir::Expr {
+        let value = self.infer(expr, Want::Type(ty));
+        self.coerce(value, ty)
+    }
+
+    /// Checks an expression. The caller converts the result; `want` only guides the inference,
+    /// except that branches and elements are already converted.
+    pub(super) fn infer(&mut self, expr: &'a ast::Expr, want: Want) -> hir::Expr {
+        use ast::ExprKind as E;
+        let span = expr.span;
+        let (kind, ty) = match &expr.kind {
+            E::Paren(inner) => return hir::Expr { span, ..self.infer(inner, want) },
+            E::Literal(literal) => (ExprKind::Literal(*literal), self.literal_type(*literal)),
+            E::String(parts) => (ExprKind::String(self.string_parts(parts)), self.str()),
+            E::Hole => {
+                let Some(&hole) = self.holes.last() else { return self.invalid(span) };
+                (ExprKind::Local(hole), self.local_type(hole))
+            }
+            E::Path { path, type_args } => return self.path_value(path, type_args, want),
+            E::Record { path, spread, fields } => {
+                return self.record(path, spread.as_deref(), fields, span, want);
+            }
+            E::Tuple(items) => self.tuple(items, want),
+            E::List(items) => self.list(items, want),
+            E::Map(entries) => self.map(entries, want, span),
+            E::Unary { operator, operand } => return self.unary(*operator, operand, span),
+            E::Binary { operator, left, right } => {
+                return self.binary(*operator, left, right, span);
+            }
+            E::Range { start, end, inclusive } => {
+                let (Some(start), Some(end)) = (start, end) else {
+                    let message = "a range needs a start and an end";
+                    let help = "write both, for example `0..items.len()`";
+                    self.report(Diagnostic::new("E0413", span, message).help(help));
+                    return self.invalid(span);
+                };
+                let int = self.int();
+                let start = Box::new(self.expect(start, &int));
+                let end = Box::new(self.expect(end, &int));
+                let kind = ExprKind::Range { start, end, inclusive: *inclusive };
+                (kind, self.plain(self.builtin().range))
+            }
+            E::Pipe { value, step } => return self.pipe(value, step, span, want),
+            E::Try(value) => return self.try_value(value, span),
+            E::Field { value, name } => return self.field(value, name, span),
+            E::TupleField { value, index } => return self.tuple_field(value, *index, span),
+            E::Index { value, index } => return self.index(value, index, span),
+            E::Call { callee, args } => return self.call(callee, args, span, want),
+            E::Method { value, name, type_args, args } => {
+                return self.method_call(value, name, type_args, args, span, want);
+            }
+            E::Closure { params, body } => self.closure(params, body, want),
+            E::Block(block) => return self.block(block, want),
+            E::If { condition, then, otherwise } => {
+                return self.if_expr(condition, then, otherwise.as_deref(), span, want);
+            }
+            E::Match { value, arms } => return self.match_expr(value, arms, span, want),
+            E::Loop(body) => {
+                self.loops.push(LoopContext { result: None, has_value: true });
+                let body = Box::new(self.block(body, Want::Discard));
+                let result = self.loops.pop().expect("the loop is open").result;
+                (ExprKind::Loop(body), result.unwrap_or_else(|| self.never()))
+            }
+            E::While { condition, body } => self.scoped(|checker| {
+                let condition = Box::new(checker.condition(condition));
+                let body = Box::new(checker.loop_body(body));
+                (ExprKind::While { condition, body }, Type::unit())
+            }),
+            E::For { pattern, values, body } => self.for_loop(pattern, values, body),
+            E::Return(value) => (self.return_value(value.as_deref(), span), self.never()),
+            E::Break(value) => (self.break_value(value.as_deref(), span), self.never()),
+            E::Continue => {
+                self.require_loop("continue", span);
+                (ExprKind::Continue, self.never())
+            }
+        };
+        hir::Expr { kind, ty, span }
+    }
+
+    pub(super) fn local_type(&self, local: LocalId) -> Type {
+        self.locals[local.0 as usize].ty.clone()
+    }
+
+    pub(super) fn literal_type(&self, literal: Literal) -> Type {
+        match literal {
+            Literal::Int => self.int(),
+            Literal::Num => self.num(),
+            Literal::Float => self.plain(self.builtin().float),
+            Literal::RawStr => self.str(),
+            Literal::Bytes => self.plain(self.builtin().bytes),
+            Literal::Bool(_) => self.bool(),
+        }
+    }
+
+    fn string_parts(&mut self, parts: &'a [ast::StringPart]) -> Vec<Part> {
+        let mut result = Vec::new();
+        for part in parts {
+            result.push(match part {
+                ast::StringPart::Text(span) => Part::Text(*span),
+                ast::StringPart::Value(value) => {
+                    let value = self.infer(value, Want::Any);
+                    self.reject_fallible(&value);
+                    Part::Value(value)
+                }
+            });
+        }
+        result
+    }
+
+    /// A failure must not disappear.
+    fn reject_fallible(&mut self, value: &hir::Expr) {
+        let ty = self.inference.shallow(&value.ty);
+        if let Type::Fallible { errors, .. } = &ty {
+            let message =
+                format!("the error `{}` is not handled", self.show(&Type::union(errors.to_vec())));
+            let help = "handle it with `match`, or pass it on with `?`";
+            self.report(Diagnostic::new("E0410", value.span, message).help(help));
+        }
+    }
+
+    // Collections
+
+    fn tuple(&mut self, items: &'a [ast::Expr], want: Want) -> (ExprKind, Type) {
+        let wanted = match want.plain(self) {
+            Some(Type::Tuple(wanted)) if wanted.len() == items.len() => Some(wanted),
+            _ => None,
+        };
+        let mut values = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            values.push(match &wanted {
+                Some(wanted) => self.expect(item, &wanted[index]),
+                None => self.infer(item, Want::Any),
+            });
+        }
+        let types = values.iter().zip(0..).map(|(value, index): (&hir::Expr, usize)| {
+            wanted.as_ref().map_or(value.ty.clone(), |wanted| wanted[index].clone())
+        });
+        let types = types.collect();
+        (ExprKind::Tuple(values), Type::Tuple(types))
+    }
+
+    /// The arguments of a wanted `List<T>` or `Map<K, V>`.
+    fn wanted_args(&self, want: Want, item: crate::resolve::ItemId) -> Option<Arc<[Type]>> {
+        match want.plain(self) {
+            Some(Type::Named(named)) if named.item == item => Some(named.args),
+            _ => None,
+        }
+    }
+
+    fn list(&mut self, items: &'a [ast::Expr], want: Want) -> (ExprKind, Type) {
+        let list = self.builtin().list;
+        let wanted = self.wanted_args(want, list).map(|args| args[0].clone());
+        let (values, item) = self.elements(items.iter().collect(), wanted);
+        (ExprKind::List(values), self.generic(list, vec![item]))
+    }
+
+    fn map(
+        &mut self,
+        entries: &'a [(ast::Expr, ast::Expr)],
+        want: Want,
+        span: Span,
+    ) -> (ExprKind, Type) {
+        let builtin = self.builtin();
+        let wanted = self.wanted_args(want, builtin.map);
+        let part = |index: usize| wanted.as_ref().map(|args| args[index].clone());
+        let (keys, key) = self.elements(entries.iter().map(|(key, _)| key).collect(), part(0));
+        let (values, value) =
+            self.elements(entries.iter().map(|(_, value)| value).collect(), part(1));
+        self.require(&key, Named { item: builtin.hash, args: [].into() }, span);
+        let entries = keys.into_iter().zip(values).collect();
+        (ExprKind::Map(entries), self.generic(builtin.map, vec![key, value]))
+    }
+
+    /// Values of one type: the wanted type, or the type that fits all of them.
+    fn elements(
+        &mut self,
+        items: Vec<&'a ast::Expr>,
+        wanted: Option<Type>,
+    ) -> (Vec<hir::Expr>, Type) {
+        if let Some(wanted) = wanted {
+            let values = items.into_iter().map(|item| self.expect(item, &wanted)).collect();
+            return (values, wanted);
+        }
+        let values: Vec<_> = items.into_iter().map(|item| self.infer(item, Want::Any)).collect();
+        let ty = self.common_type(&values);
+        let ty = if self.is_never(&ty) { self.inference.fresh() } else { ty };
+        (values.into_iter().map(|value| self.coerce(value, &ty)).collect(), ty)
+    }
+
+    /// `num` when int and num are mixed, else the first type that has values.
+    fn common_type(&self, values: &[hir::Expr]) -> Type {
+        let num = values.iter().find(|value| self.is(&value.ty, self.builtin().num));
+        let first = values.iter().find(|value| !self.is_never(&value.ty));
+        let is_int = first.is_some_and(|value| self.is(&value.ty, self.builtin().int));
+        let chosen = if is_int { num.or(first) } else { first };
+        chosen.map_or_else(|| self.never(), |value| value.ty.clone())
+    }
+
+    // Records
+
+    fn record(
+        &mut self,
+        path: &'a ast::Path,
+        spread: Option<&'a ast::Expr>,
+        fields: &'a [ast::FieldInit],
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let Some((item, variant)) = self.variant_or_struct(path) else {
+            fields.iter().filter_map(|field| field.value.as_ref()).for_each(|value| {
+                self.infer(value, Want::Any);
+            });
+            return self.invalid(span);
+        };
+        let signature = self.type_signature(item).expect("the path names a type");
+        let args = self.type_arguments(item, path);
+        let ty = self.generic(item, args.clone());
+        self.guide(&ty, want);
+        let name = path.span.text(self.source);
+        let declared = match (&signature.body, variant) {
+            (TypeBody::Struct(declared), _) => {
+                self.check_field_access(item, declared, fields.iter().map(|field| &field.name));
+                declared
+            }
+            (TypeBody::Enum(variants), Some(index)) => match &variants[index].1 {
+                crate::signature::VariantFields::Record(declared) => declared,
+                other => {
+                    let form = super::pattern::variant_form(name, other);
+                    let message = format!("this variant has no named fields; write `{form}`");
+                    self.report(Diagnostic::new("E0422", span, message));
+                    return self.invalid(span);
+                }
+            },
+            _ => return self.invalid(span),
+        };
+        let spread = spread.map(|value| {
+            if variant.is_some() {
+                let message = "a spread works only for a struct";
+                self.report(Diagnostic::new("E0414", value.span, message));
+            }
+            Box::new(self.expect(value, &ty))
+        });
+        let fields = self.record_values(name, declared, &args, fields, spread.is_some(), span);
+        let kind = match variant {
+            None => ExprKind::Struct { item, spread, fields },
+            Some(index) => ExprKind::Variant { item, variant: index as u32, fields },
+        };
+        hir::Expr { kind, ty, span }
+    }
+
+    fn record_values(
+        &mut self,
+        name: &str,
+        declared: &[FieldSignature],
+        args: &[Type],
+        fields: &'a [ast::FieldInit],
+        has_spread: bool,
+        span: Span,
+    ) -> Vec<(u32, hir::Expr)> {
+        let mut values: Vec<(u32, hir::Expr)> = Vec::new();
+        for field in fields {
+            let Some(index) = declared.iter().position(|d| d.name == field.name.text) else {
+                self.unknown_field(&field.name, declared);
+                continue;
+            };
+            if values.iter().any(|(set, _)| *set == index as u32) {
+                let message = format!("the field `{}` is already set", field.name.text);
+                self.report(Diagnostic::new("E0415", field.name.span, message));
+            }
+            let ty = declared[index].ty.substitute(args, None);
+            let value = match &field.value {
+                Some(value) => self.expect(value, &ty),
+                None => {
+                    let value = self.name_value(&field.name);
+                    self.coerce(value, &ty)
+                }
+            };
+            values.push((index as u32, value));
+        }
+        let is_set = |field: &&FieldSignature| fields.iter().any(|set| set.name.text == field.name);
+        let missing: Vec<_> = declared.iter().filter(|field| !is_set(field)).collect();
+        if !has_spread && !missing.is_empty() {
+            let names: Vec<_> = missing.iter().map(|field| format!("`{}`", field.name)).collect();
+            let message = format!("`{name}` needs a value for {}", names.join(", "));
+            self.report(Diagnostic::new("E0416", span, message));
+        }
+        values
+    }
+
+    /// Reports private fields of a type from another module.
+    pub(super) fn check_field_access<'n>(
+        &mut self,
+        item: crate::resolve::ItemId,
+        declared: &[FieldSignature],
+        names: impl Iterator<Item = &'n ast::Name>,
+    ) {
+        if item.module == self.module {
+            return;
+        }
+        for name in names {
+            if declared.iter().any(|field| field.name == name.text && !field.public) {
+                let message = format!("the field `{}` is private", name.text);
+                let help = "write `pub` before its declaration, or use a method of the type";
+                self.report(Diagnostic::new("E0202", name.span, message).help(help));
+            }
+        }
+    }
+
+    // Operators
+
+    fn unary(&mut self, operator: ast::UnaryOp, operand: &'a ast::Expr, span: Span) -> hir::Expr {
+        if operator == ast::UnaryOp::Not {
+            let bool = self.bool();
+            let value = Box::new(self.expect(operand, &bool));
+            return hir::Expr { kind: ExprKind::Not(value), ty: bool, span };
+        }
+        let value = self.infer(operand, Want::Any);
+        let ty = self.inference.shallow(&value.ty);
+        if ty != Type::Unknown && !self.is_number(&ty) {
+            let message = format!("`-` needs a number, found `{}`", self.show(&ty));
+            self.report(Diagnostic::new("E0412", span, message));
+            return self.invalid(span);
+        }
+        hir::Expr { kind: ExprKind::Negate(Box::new(value)), ty, span }
+    }
+
+    fn is_number(&self, ty: &Type) -> bool {
+        let builtin = self.builtin();
+        [builtin.int, builtin.num, builtin.float].iter().any(|item| self.is(ty, *item))
+    }
+
+    fn binary(
+        &mut self,
+        operator: BinaryOp,
+        left: &'a ast::Expr,
+        right: &'a ast::Expr,
+        span: Span,
+    ) -> hir::Expr {
+        if let BinaryOp::And | BinaryOp::Or = operator {
+            let bool = self.bool();
+            let left = Box::new(self.expect(left, &bool));
+            let right = Box::new(self.expect(right, &bool));
+            return hir::Expr { kind: ExprKind::Binary { operator, left, right }, ty: bool, span };
+        }
+        let left = self.infer(left, Want::Any);
+        let right = self.infer(right, Want::Any);
+        let Some((left, right, ty)) = self.operands(operator, left, right, span) else {
+            return self.invalid(span);
+        };
+        let kind = ExprKind::Binary { operator, left: Box::new(left), right: Box::new(right) };
+        hir::Expr { kind, ty, span }
+    }
+
+    /// Gives both operands one type, and returns the type of the result.
+    fn operands(
+        &mut self,
+        operator: BinaryOp,
+        left: hir::Expr,
+        right: hir::Expr,
+        span: Span,
+    ) -> Option<(hir::Expr, hir::Expr, Type)> {
+        let (int, num) = (self.builtin().int, self.builtin().num);
+        // `/` on two int values is exact, so both become num.
+        let divides = operator == BinaryOp::Div;
+        let promote = |checker: &Self, value: hir::Expr, other: &Type| {
+            let exact = checker.is(other, num) || (divides && checker.is(other, int));
+            if checker.is(&value.ty, int) && exact {
+                let num = checker.num();
+                return checker.convert(Conversion::IntToNum, value, num);
+            }
+            value
+        };
+        let types = (left.ty.clone(), right.ty.clone());
+        let left = promote(self, left, &types.1);
+        let right = promote(self, right, &types.0);
+        let (a, b) = (self.inference.shallow(&left.ty), self.inference.shallow(&right.ty));
+        if a == Type::Unknown || b == Type::Unknown {
+            return None;
+        }
+        if !self.inference.unify(&a, &b) {
+            self.operand_mismatch(operator, &a, &b, span);
+            return None;
+        }
+        let ty = self.inference.resolve(&a);
+        if let Type::Variable(_) = ty {
+            let message =
+                format!("the types of the operands of `{}` are not known", operator.text());
+            let help = "write the type of a closure parameter: `(a: int, b: int) => a + b`";
+            self.report(Diagnostic::new("E0403", span, message).help(help));
+            return None;
+        }
+        let result = self.operator_result(operator, &ty, span)?;
+        Some((left, right, result))
+    }
+
+    fn operator_result(&mut self, operator: BinaryOp, ty: &Type, span: Span) -> Option<Type> {
+        let builtin = self.builtin();
+        let supported = match operator {
+            BinaryOp::Eq | BinaryOp::NotEq => {
+                if !matches!(ty, Type::Function { .. }) {
+                    return Some(self.bool());
+                }
+                false
+            }
+            BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
+                if !self.is(ty, builtin.float) {
+                    self.require(ty, Named { item: builtin.ord, args: [].into() }, span);
+                }
+                return Some(self.bool());
+            }
+            BinaryOp::Add => {
+                let joined = [builtin.str, builtin.bytes, builtin.list];
+                self.is_number(ty) || joined.iter().any(|item| self.is(ty, *item))
+            }
+            _ => self.is_number(ty),
+        };
+        if supported {
+            return Some(ty.clone());
+        }
+        let message = format!("`{}` does not work on `{}`", operator.text(), self.show(ty));
+        let error = Diagnostic::new("E0412", span, message);
+        self.report(match ty {
+            Type::Fallible { .. } => error.help("handle the error first, for example with `?`"),
+            _ => error.help("call a method instead"),
+        });
+        None
+    }
+
+    fn operand_mismatch(&mut self, operator: BinaryOp, left: &Type, right: &Type, span: Span) {
+        let (left_text, right_text) = (self.show(left), self.show(right));
+        let message =
+            format!("`{}` cannot combine `{left_text}` and `{right_text}`", operator.text());
+        let error = Diagnostic::new("E0412", span, message);
+        let float = self.builtin().float;
+        let has_float = self.is(left, float) || self.is(right, float);
+        let error = if has_float && self.is_number(left) && self.is_number(right) {
+            error.help("convert the exact number with `to_float()`, or write a float such as `2f`")
+        } else if self.is(left, self.builtin().str) || self.is(right, self.builtin().str) {
+            error.help("build text with an interpolation: `\"{first}{second}\"`")
+        } else {
+            error.help("convert one side to the type of the other")
+        };
+        self.report(error);
+    }
+
+    // Access
+
+    fn field(&mut self, value: &'a ast::Expr, name: &'a ast::Name, span: Span) -> hir::Expr {
+        let value = self.infer(value, Want::Any);
+        let ty = self.inference.shallow(&value.ty);
+        if ty == Type::Unknown {
+            return self.invalid(span);
+        }
+        if let Type::Named(named) = &ty
+            && let Some(signature) = self.type_signature(named.item)
+            && let TypeBody::Struct(fields) = &signature.body
+        {
+            if let Some(index) = fields.iter().position(|field| field.name == name.text) {
+                self.check_field_access(named.item, fields, std::iter::once(name));
+                let ty = fields[index].ty.substitute(&named.args, None);
+                let kind = ExprKind::Field { value: Box::new(value), index: index as u32 };
+                return hir::Expr { kind, ty, span };
+            }
+            if signature.method(&name.text).is_none() && !fields.is_empty() {
+                self.unknown_field(name, fields);
+                return self.invalid(span);
+            }
+        }
+        let message = format!("`{}` has no field `{}`", self.show(&ty), name.text);
+        let error = Diagnostic::new("E0405", name.span, message);
+        let error = match (&ty, self.find_method(&ty, &name.text)) {
+            (_, Some(_)) => {
+                let end = name.span.end as usize;
+                error.fix(Span::new(end, end), "()")
+            }
+            (Type::Fallible { .. }, _) => {
+                error.help("handle the error first, for example with `?`")
+            }
+            (Type::Variable(_), _) => {
+                error.help("write the type of the value where it is declared")
+            }
+            _ => error,
+        };
+        self.report(error);
+        self.invalid(span)
+    }
+
+    fn tuple_field(&mut self, value: &'a ast::Expr, index: Span, span: Span) -> hir::Expr {
+        let value = self.infer(value, Want::Any);
+        let ty = self.inference.shallow(&value.ty);
+        let position: Option<usize> = self.text(index).parse().ok();
+        if let Type::Tuple(items) = &ty
+            && let Some(position) = position
+            && let Some(item) = items.get(position)
+        {
+            let ty = item.clone();
+            let kind = ExprKind::Field { value: Box::new(value), index: position as u32 };
+            return hir::Expr { kind, ty, span };
+        }
+        if ty != Type::Unknown {
+            let message = format!("`{}` has no part `{}`", self.show(&ty), self.text(index));
+            self.report(Diagnostic::new("E0405", index, message));
+        }
+        self.invalid(span)
+    }
+
+    fn index(&mut self, value: &'a ast::Expr, index: &'a ast::Expr, span: Span) -> hir::Expr {
+        let value = self.infer(value, Want::Any);
+        let ty = self.inference.shallow(&value.ty);
+        let builtin = self.builtin();
+        let (key, item) = match &ty {
+            Type::Named(named) if named.item == builtin.list => (self.int(), named.args[0].clone()),
+            Type::Named(named) if named.item == builtin.map => {
+                (named.args[0].clone(), named.args[1].clone())
+            }
+            Type::Named(named) if named.item == builtin.bytes => (self.int(), self.int()),
+            _ => {
+                self.infer(index, Want::Any);
+                if ty != Type::Unknown {
+                    let message = format!("`{}` has no `[index]`", self.show(&ty));
+                    let error = Diagnostic::new("E0417", span, message);
+                    self.report(if self.is(&ty, builtin.str) {
+                        error.help("use `chars()`, `split()` or `lines()`")
+                    } else {
+                        error
+                    });
+                }
+                return self.invalid(span);
+            }
+        };
+        let index = Box::new(self.expect(index, &key));
+        hir::Expr { kind: ExprKind::Index { value: Box::new(value), index }, ty: item, span }
+    }
+
+    // Control flow
+
+    /// The value goes into a hidden local, so it is evaluated before the rest of the step.
+    fn pipe(
+        &mut self,
+        value: &'a ast::Expr,
+        step: &'a ast::Expr,
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        self.scoped(|checker| {
+            let value = checker.infer(value, Want::Any);
+            let local = checker.declare("_", value.ty.clone(), false, value.span);
+            checker.holes.push(local);
+            let step = checker.infer(step, want);
+            checker.holes.pop();
+            let kind = hir::PatternKind::Binding(local);
+            let pattern = hir::Pattern { kind, ty: value.ty.clone(), span: value.span };
+            let ty = step.ty.clone();
+            let statements = vec![Statement::Let { pattern, value, otherwise: None }];
+            let kind = ExprKind::Block { statements, value: Some(Box::new(step)) };
+            hir::Expr { kind, ty, span }
+        })
+    }
+
+    fn try_value(&mut self, value: &'a ast::Expr, span: Span) -> hir::Expr {
+        let value = self.infer(value, Want::Any);
+        let found = self.inference.resolve(&value.ty);
+        let Type::Fallible { value: ok, errors } = &found else {
+            if found != Type::Unknown {
+                let message = format!("`?` needs a fallible value, found `{}`", self.show(&found));
+                let error = Diagnostic::new("E0418", span, message);
+                self.report(if self.is(&found, self.builtin().option) {
+                    error.help("give `None` an error first: `value.or_error(MyError { ... })?`")
+                } else {
+                    error.help("remove the `?`")
+                });
+            }
+            return self.invalid(span);
+        };
+        let result = self.inference.resolve(&self.result.clone());
+        let (declared_value, declared) = match &result {
+            Type::Fallible { value, errors } => (Type::clone(value), errors.to_vec()),
+            other => (other.clone(), Vec::new()),
+        };
+        if result != Type::Unknown && !self.widens(errors, &declared) {
+            let all = Type::fallible(declared_value, [&declared[..], errors].concat());
+            let message = format!(
+                "`?` returns `{}`, which the result type `{}` does not have",
+                self.show(&Type::union(errors.to_vec())),
+                self.show(&result)
+            );
+            let help = format!("declare the result as `{}`, or handle the error", self.show(&all));
+            self.report(Diagnostic::new("E0411", span, message).help(help));
+        }
+        hir::Expr { ty: Type::clone(ok), kind: ExprKind::Try(Box::new(value)), span }
+    }
+
+    fn closure(
+        &mut self,
+        params: &'a [ast::ClosureParam],
+        body: &'a ast::Expr,
+        want: Want,
+    ) -> (ExprKind, Type) {
+        let wanted = match want.plain(self) {
+            Some(Type::Function { params: wanted, result }) if wanted.len() == params.len() => {
+                Some((wanted, result))
+            }
+            _ => None,
+        };
+        self.depth += 1;
+        self.scopes.push(Vec::new());
+        let mut types = Vec::new();
+        let mut locals = Vec::new();
+        for (index, param) in params.iter().enumerate() {
+            let hint = wanted.as_ref().map(|(params, _)| params[index].clone());
+            let ty = match (&param.ty, hint) {
+                (Some(written), hint) => {
+                    let ty = self.written(written);
+                    if let Some(hint) = hint
+                        && !self.inference.unify(&ty, &hint)
+                    {
+                        self.mismatch(&ty, &hint, written.span);
+                    }
+                    ty
+                }
+                (None, Some(hint)) => self.inference.shallow(&hint),
+                (None, None) => self.inference.fresh(),
+            };
+            locals.push(self.declare(&param.name.text, ty.clone(), false, param.name.span));
+            types.push(ty);
+        }
+        let result =
+            wanted.map_or_else(|| self.inference.fresh(), |(_, result)| Type::clone(&result));
+        let outer_result = std::mem::replace(&mut self.result, result.clone());
+        let outer_loops = std::mem::take(&mut self.loops);
+        let body = Box::new(self.expect(body, &result));
+        if let Type::Variable(_) = self.inference.shallow(&result) {
+            self.inference.unify(&result, &body.ty);
+        }
+        self.loops = outer_loops;
+        self.result = outer_result;
+        self.scopes.pop();
+        self.depth -= 1;
+        let ty = Type::Function { params: types.into(), result: Arc::new(result) };
+        (ExprKind::Closure { params: locals, body }, ty)
+    }
+
+    pub(super) fn block_as(&mut self, block: &'a ast::Block, ty: &Type) -> hir::Expr {
+        let value = self.block(block, Want::Type(ty));
+        self.coerce(value, ty)
+    }
+
+    fn block(&mut self, block: &'a ast::Block, want: Want) -> hir::Expr {
+        self.scoped(|checker| {
+            let mut statements = Vec::new();
+            let mut ends = false;
+            for statement in &block.statements {
+                let (statement, never) = checker.statement(statement);
+                statements.push(statement);
+                ends |= never;
+            }
+            let value = block.value.as_deref().map(|value| Box::new(checker.branch(value, want)));
+            let ty = match &value {
+                _ if ends => checker.never(),
+                Some(value) => value.ty.clone(),
+                None => Type::unit(),
+            };
+            // The end of the block is where a missing value belongs.
+            let end = block.span.end as usize;
+            let span = if value.is_none() { Span::new(end - 1, end) } else { block.span };
+            hir::Expr { kind: ExprKind::Block { statements, value }, ty, span }
+        })
+    }
+
+    /// One of several ways to the same place.
+    fn branch(&mut self, expr: &'a ast::Expr, want: Want) -> hir::Expr {
+        match want {
+            Want::Any => self.infer(expr, want),
+            Want::Type(ty) => self.expect(expr, ty),
+            Want::Discard => {
+                let value = self.infer(expr, want);
+                self.reject_fallible(&value);
+                value
+            }
+        }
+    }
+
+    /// The type of an `if` or `match`, and its branches converted to it.
+    fn join(&mut self, branches: Vec<hir::Expr>, want: Want) -> (Vec<hir::Expr>, Type) {
+        if branches.iter().all(|branch| self.is_never(&branch.ty)) {
+            return (branches, self.never());
+        }
+        match want {
+            Want::Discard => (branches, Type::unit()),
+            // A block branch without a value is not converted yet.
+            Want::Type(ty) => {
+                let ty = ty.clone();
+                (branches.into_iter().map(|branch| self.coerce(branch, &ty)).collect(), ty)
+            }
+            Want::Any => {
+                let ty = self.common_type(&branches);
+                (branches.into_iter().map(|branch| self.coerce(branch, &ty)).collect(), ty)
+            }
+        }
+    }
+
+    fn condition(&mut self, condition: &'a ast::Condition) -> hir::Condition {
+        match condition {
+            ast::Condition::Value(value) => {
+                let bool = self.bool();
+                hir::Condition::Value(self.expect(value, &bool))
+            }
+            ast::Condition::Let { pattern, value } => {
+                let value = self.infer(value, Want::Any);
+                let pattern = self.pattern(pattern, &value.ty, false);
+                hir::Condition::Let { pattern, value }
+            }
+        }
+    }
+
+    fn if_expr(
+        &mut self,
+        condition: &'a ast::Condition,
+        then: &'a ast::Block,
+        otherwise: Option<&'a ast::Expr>,
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let unit = Type::unit();
+        // Without `else`, the `if` has no value.
+        let want = match (otherwise, want) {
+            (None, Want::Any | Want::Type(_)) => Want::Type(&unit),
+            _ => want,
+        };
+        let (condition, then) = self.scoped(|checker| {
+            let condition = Box::new(checker.condition(condition));
+            (condition, checker.block(then, want))
+        });
+        let Some(otherwise) = otherwise else {
+            let then = if let Want::Discard = want { then } else { self.coerce(then, &unit) };
+            let kind = ExprKind::If { condition, then: Box::new(then), otherwise: None };
+            return hir::Expr { kind, ty: unit, span };
+        };
+        let otherwise = self.infer(otherwise, want);
+        let (mut branches, ty) = self.join(vec![then, otherwise], want);
+        let otherwise = branches.pop().map(Box::new);
+        let then = Box::new(branches.pop().expect("there are two branches"));
+        hir::Expr { kind: ExprKind::If { condition, then, otherwise }, ty, span }
+    }
+
+    fn match_expr(
+        &mut self,
+        value: &'a ast::Expr,
+        arms: &'a [ast::Arm],
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let value = self.infer(value, Want::Any);
+        let mut heads = Vec::new();
+        let mut bodies = Vec::new();
+        for arm in arms {
+            let (pattern, guard, body) = self.scoped(|checker| {
+                let pattern = checker.pattern(&arm.pattern, &value.ty, false);
+                let bool = checker.bool();
+                let guard = arm.guard.as_ref().map(|guard| checker.expect(guard, &bool));
+                (pattern, guard, checker.branch(&arm.body, want))
+            });
+            heads.push((pattern, guard));
+            bodies.push(body);
+        }
+        // Without this, one wrong pattern gives a second error about missing values.
+        if self.inference.shallow(&value.ty) != Type::Unknown {
+            let rows: Vec<_> = heads.iter().map(|(p, guard)| (p, guard.is_some())).collect();
+            self.check_arms(&rows, &value.ty, value.span);
+        }
+        let (bodies, ty) = self.join(bodies, want);
+        let arms = heads.into_iter().zip(bodies);
+        let arms = arms.map(|((pattern, guard), body)| hir::Arm { pattern, guard, body }).collect();
+        hir::Expr { kind: ExprKind::Match { value: Box::new(value), arms }, ty, span }
+    }
+
+    fn loop_body(&mut self, body: &'a ast::Block) -> hir::Expr {
+        self.loops.push(LoopContext { result: None, has_value: false });
+        let body = self.block(body, Want::Discard);
+        self.loops.pop();
+        body
+    }
+
+    fn for_loop(
+        &mut self,
+        pattern: &'a ast::Pattern,
+        values: &'a ast::Expr,
+        body: &'a ast::Block,
+    ) -> (ExprKind, Type) {
+        let values = self.infer(values, Want::Any);
+        let ty = self.inference.resolve(&values.ty);
+        let builtin = self.builtin();
+        let mut iterate = None;
+        let item = match &ty {
+            Type::Named(named) if [builtin.list, builtin.set].contains(&named.item) => {
+                named.args[0].clone()
+            }
+            Type::Named(named) if named.item == builtin.map => Type::Tuple(named.args.clone()),
+            Type::Named(named) if named.item == builtin.range => self.int(),
+            Type::Unknown => Type::Unknown,
+            _ => {
+                iterate = self.declared_traits(&ty).into_iter().find(|t| t.item == builtin.iterate);
+                iterate.as_ref().map(|found| found.args[0].clone()).unwrap_or_else(|| {
+                    let message = format!("`for` cannot read the values of `{}`", self.show(&ty));
+                    let help =
+                        "use a `List`, `Map`, `Set`, range, or a type that implements `Iterate`";
+                    self.report(Diagnostic::new("E0419", values.span, message).help(help));
+                    Type::Unknown
+                })
+            }
+        };
+        self.scoped(|checker| {
+            let pattern = checker.pattern(pattern, &item, false);
+            checker.check_always_matches(&pattern);
+            let body = Box::new(checker.loop_body(body));
+            (ExprKind::For { pattern, values: Box::new(values), iterate, body }, Type::unit())
+        })
+    }
+
+    fn return_value(&mut self, value: Option<&'a ast::Expr>, span: Span) -> ExprKind {
+        let result = self.result.clone();
+        let value = match value {
+            Some(value) => self.expect(value, &result),
+            None => {
+                let unit = hir::Expr { kind: ExprKind::Tuple(Vec::new()), ty: Type::unit(), span };
+                self.coerce(unit, &result)
+            }
+        };
+        ExprKind::Return(Some(Box::new(value)))
+    }
+
+    fn break_value(&mut self, value: Option<&'a ast::Expr>, span: Span) -> ExprKind {
+        if !self.require_loop("break", span) {
+            return ExprKind::Invalid;
+        }
+        let context = self.loops.last().expect("a loop is open");
+        let (has_value, known) = (context.has_value, context.result.clone());
+        let Some(value) = value else {
+            if has_value {
+                let known = known.unwrap_or_else(Type::unit);
+                if !self.inference.unify(&known, &Type::unit()) {
+                    self.mismatch(&Type::unit(), &known, span);
+                }
+                self.loops.last_mut().expect("a loop is open").result = Some(known);
+            }
+            return ExprKind::Break(None);
+        };
+        if !has_value {
+            let message = "only `loop` can give a value with `break`";
+            self.report(Diagnostic::new("E0428", span, message));
+            return ExprKind::Invalid;
+        }
+        let value = match &known {
+            Some(known) => self.expect(value, known),
+            None => self.infer(value, Want::Any),
+        };
+        let result = known.unwrap_or_else(|| value.ty.clone());
+        self.loops.last_mut().expect("a loop is open").result = Some(result);
+        ExprKind::Break(Some(Box::new(value)))
+    }
+
+    fn require_loop(&mut self, word: &str, span: Span) -> bool {
+        if self.loops.is_empty() {
+            self.report(Diagnostic::new("E0429", span, format!("`{word}` is not in a loop")));
+        }
+        !self.loops.is_empty()
+    }
+
+    // Statements
+
+    /// Also returns whether the code after the statement cannot be reached.
+    fn statement(&mut self, statement: &'a ast::Statement) -> (Statement, bool) {
+        match &statement.kind {
+            ast::StatementKind::Let { mutable, pattern, ty, value, otherwise } => {
+                let value = match ty {
+                    Some(ty) => {
+                        let ty = self.written(ty);
+                        let value = self.expect(value, &ty);
+                        hir::Expr { ty, ..value }
+                    }
+                    None => self.infer(value, Want::Any),
+                };
+                let otherwise = otherwise.as_ref().map(|block| self.leaving_block(block));
+                let ty = value.ty.clone();
+                let never = self.is_never(&ty);
+                let pattern = self.pattern(pattern, &ty, *mutable);
+                if otherwise.is_none() {
+                    self.check_always_matches(&pattern);
+                }
+                (Statement::Let { pattern, value, otherwise }, never)
+            }
+            ast::StatementKind::Assign { place, operator, value } => {
+                (self.assign(place, *operator, value, statement.span), false)
+            }
+            ast::StatementKind::Expr { value, .. } => {
+                let value = self.branch(value, Want::Discard);
+                let never = self.is_never(&value.ty);
+                (Statement::Expr(value), never)
+            }
+        }
+    }
+
+    fn leaving_block(&mut self, block: &'a ast::Block) -> hir::Expr {
+        let value = self.block(block, Want::Discard);
+        if !self.is_never(&value.ty) {
+            let message = "the `else` block must leave the code around it";
+            let help = "end it with `return`, `break`, `continue` or `panic(...)`";
+            self.report(Diagnostic::new("E0431", block.span, message).help(help));
+        }
+        value
+    }
+
+    fn assign(
+        &mut self,
+        place: &'a ast::Expr,
+        operator: Option<BinaryOp>,
+        value: &'a ast::Expr,
+        span: Span,
+    ) -> Statement {
+        let place = self.infer(place, Want::Any);
+        self.check_mutable(&place);
+        let ty = place.ty.clone();
+        let Some(op) = operator else {
+            let value = self.expect(value, &ty);
+            return Statement::Assign { place, operator, value };
+        };
+        // Only the types matter here; the place is evaluated once.
+        let left = hir::Expr { kind: ExprKind::Invalid, ty: ty.clone(), span: place.span };
+        let value = self.infer(value, Want::Any);
+        let Some((_, value, result)) = self.operands(op, left, value, span) else {
+            let value = self.invalid(span);
+            return Statement::Assign { place, operator, value };
+        };
+        if !self.inference.unify(&result, &ty) {
+            self.mismatch(&result, &ty, span);
+        }
+        Statement::Assign { place, operator, value }
+    }
+
+    /// Reports a place that cannot change: an immutable or captured variable, or a temporary.
+    pub(super) fn check_mutable(&mut self, place: &hir::Expr) {
+        let mut root = place;
+        while let ExprKind::Field { value, .. } | ExprKind::Index { value, .. } = &root.kind {
+            root = value;
+        }
+        let local = match root.kind {
+            ExprKind::Local(local) => local,
+            ExprKind::Invalid => return,
+            _ => {
+                let message = "this value is temporary, so a change to it would be lost";
+                let help = "store it in a `let mut` variable first";
+                self.report(Diagnostic::new("E0408", place.span, message).help(help));
+                return;
+            }
+        };
+        let declared = &self.locals[local.0 as usize];
+        let (name, declared_at) = (declared.name.clone(), declared.span);
+        if self.depths[local.0 as usize] < self.depth {
+            let message = format!("a closure cannot change `{name}`, because it has its own copy");
+            let help = "return the new value from the closure, or use a `for` loop";
+            self.report(Diagnostic::new("E0409", place.span, message).help(help));
+        } else if !declared.mutable {
+            let start = declared_at.start as usize;
+            let message = format!("`{name}` is not mutable");
+            let error = Diagnostic::new("E0408", place.span, message);
+            self.report(error.fix(Span::new(start, start), "mut "));
+        }
+    }
+}

@@ -1,0 +1,518 @@
+//! Patterns: their types, their variables, and whether a `match` covers every value.
+
+use super::Checker;
+use crate::ast::{self, Name};
+use crate::diagnostic::Diagnostic;
+use crate::exhaustive::{Case, Constructor, Shape, Space, is_useful, missing};
+use crate::hir::{Pattern, PatternKind};
+use crate::resolve::{ItemId, closest};
+use crate::signature::{FieldSignature, TypeBody, VariantFields};
+use crate::span::Span;
+use crate::types::{Named, Type};
+
+impl<'a> Checker<'a> {
+    /// Checks a pattern against the type of the value and declares its variables.
+    pub(super) fn pattern(
+        &mut self,
+        pattern: &'a ast::Pattern,
+        ty: &Type,
+        mutable: bool,
+    ) -> Pattern {
+        let ty = self.inference.shallow(ty);
+        let kind = self.pattern_kind(pattern, &ty, mutable);
+        Pattern { kind, ty, span: pattern.span }
+    }
+
+    fn pattern_kind(&mut self, pattern: &'a ast::Pattern, ty: &Type, mutable: bool) -> PatternKind {
+        use ast::PatternKind as P;
+        // A type pattern or a path chooses one member of a union.
+        if let Type::Union(members) = ty
+            && let Some(kind) = self.member_pattern(pattern, members, mutable)
+        {
+            return kind;
+        }
+        match &pattern.kind {
+            P::Wildcard => PatternKind::Wildcard,
+            P::Literal(literal) => {
+                let literal_type = self.literal_type(*literal);
+                self.literal_pattern(pattern.span, &literal_type, ty);
+                PatternKind::Literal(Some(*literal))
+            }
+            P::String => {
+                let str = self.str();
+                self.literal_pattern(pattern.span, &str, ty);
+                PatternKind::Literal(None)
+            }
+            P::Range { start, end } => {
+                let int = self.int();
+                self.literal_pattern(pattern.span, &int, ty);
+                PatternKind::Range { start: *start, end: *end }
+            }
+            P::Binding { name, ty: written } => {
+                if let Some(written) = written {
+                    let written = self.written(written);
+                    self.same_type(&written, ty, pattern.span);
+                } else {
+                    self.reject_variant_name(name, ty);
+                }
+                PatternKind::Binding(self.declare(&name.text, ty.clone(), mutable, name.span))
+            }
+            P::Path(path) => self.path_pattern(path, ty, Fields::None, pattern.span, mutable),
+            P::Tuple { path, fields } => {
+                self.path_pattern(path, ty, Fields::Tuple(fields), pattern.span, mutable)
+            }
+            P::Record { path, fields, rest } => {
+                self.path_pattern(path, ty, Fields::Record(fields, *rest), pattern.span, mutable)
+            }
+            P::Group(items) => self.group_pattern(items, ty, pattern.span, mutable),
+            P::Or(choices) => self.or_pattern(choices, ty, mutable),
+        }
+    }
+
+    fn literal_pattern(&mut self, span: Span, literal: &Type, ty: &Type) {
+        // An int literal can match a num.
+        let is_number = self.is(literal, self.builtin().int) && self.is(ty, self.builtin().num);
+        if !is_number {
+            self.same_type(literal, ty, span);
+        }
+    }
+
+    fn same_type(&mut self, found: &Type, wanted: &Type, span: Span) {
+        if !self.inference.unify(found, wanted) {
+            self.mismatch(found, wanted, span);
+        }
+    }
+
+    /// `Leaf` alone would be a new variable that matches everything.
+    fn reject_variant_name(&mut self, name: &Name, ty: &Type) {
+        let Type::Named(named) = ty else { return };
+        let Some(signature) = self.type_signature(named.item) else { return };
+        let TypeBody::Enum(variants) = &signature.body else { return };
+        if variants.iter().any(|(variant, _)| *variant == name.text) {
+            let message = format!("`{}` is a variant; a variable cannot have its name", name.text);
+            let full = format!("{}::{}", signature.name, name.text);
+            self.report(Diagnostic::new("E0420", name.span, message).fix(name.span, full));
+        }
+    }
+
+    fn member_pattern(
+        &mut self,
+        pattern: &'a ast::Pattern,
+        members: &[Type],
+        mutable: bool,
+    ) -> Option<PatternKind> {
+        use ast::PatternKind as P;
+        let member = match &pattern.kind {
+            P::Binding { ty: Some(written), .. } => {
+                let written = self.written(written);
+                if written == Type::Unknown {
+                    return Some(PatternKind::Wildcard);
+                }
+                members.iter().position(|member| self.inference.unify(member, &written))
+            }
+            P::Path(path) | P::Tuple { path, .. } | P::Record { path, .. } => {
+                let item = self.pattern_type(path)?;
+                members.iter().position(|m| matches!(m, Type::Named(named) if named.item == item))
+            }
+            _ => return None,
+        };
+        let Some(member) = member else {
+            let union = self.show(&Type::Union(members.into()));
+            let message = format!("this pattern is not one of the errors `{union}`");
+            self.report(Diagnostic::new("E0421", pattern.span, message));
+            return Some(PatternKind::Wildcard);
+        };
+        let inner = self.pattern(pattern, &members[member], mutable);
+        Some(PatternKind::Member { member: member as u32, pattern: Box::new(inner) })
+    }
+
+    /// The enum or struct that a pattern path names.
+    fn pattern_type(&mut self, path: &'a ast::Path) -> Option<ItemId> {
+        if let Some(item) = self.type_at(&path.segments) {
+            return Some(item);
+        }
+        let (_, before) = path.segments.split_last()?;
+        if before.is_empty() { None } else { self.type_at(before) }
+    }
+
+    fn path_pattern(
+        &mut self,
+        path: &'a ast::Path,
+        ty: &Type,
+        fields: Fields<'a>,
+        span: Span,
+        mutable: bool,
+    ) -> PatternKind {
+        if let [name] = &path.segments[..]
+            && let "Ok" | "Err" = &*name.text
+        {
+            return self.result_pattern(name, ty, fields, mutable);
+        }
+        let Some((item, variant)) = self.variant_or_struct(path) else {
+            self.declare_all(&fields, mutable);
+            return PatternKind::Wildcard;
+        };
+        let signature = self.type_signature(item).expect("the path names a type");
+        let args: Vec<_> = signature.generics.iter().map(|_| self.inference.fresh()).collect();
+        self.same_type(&self.generic(item, args.clone()), ty, span);
+        let name = path.span.text(self.source);
+        match (&signature.body, variant) {
+            (TypeBody::Struct(declared), _) => {
+                let Fields::Record(patterns, rest) = fields else {
+                    let help = format!("write `{name} {{ field, .. }}`");
+                    let message = "a struct pattern needs its fields in braces";
+                    self.report(Diagnostic::new("E0422", span, message).help(help));
+                    return PatternKind::Wildcard;
+                };
+                self.check_field_access(item, declared, patterns.iter().map(|field| &field.name));
+                let fields = self.record_fields(declared, &args, patterns, rest, span, mutable);
+                PatternKind::Product(fields)
+            }
+            (TypeBody::Enum(variants), Some(index)) => {
+                let fields = match (&variants[index].1, fields) {
+                    (VariantFields::Unit, Fields::None) => Vec::new(),
+                    (VariantFields::Tuple(types), Fields::Tuple(patterns))
+                        if types.len() == patterns.len() =>
+                    {
+                        let types: Vec<_> =
+                            types.iter().map(|ty| ty.substitute(&args, None)).collect();
+                        let pairs = patterns.iter().zip(&types);
+                        pairs.map(|(pattern, ty)| self.pattern(pattern, ty, mutable)).collect()
+                    }
+                    (VariantFields::Record(declared), Fields::Record(patterns, rest)) => {
+                        self.record_fields(declared, &args, patterns, rest, span, mutable)
+                    }
+                    (expected, fields) => {
+                        let form = variant_form(name, expected);
+                        let message = format!("the pattern does not have the form of `{form}`");
+                        self.report(Diagnostic::new("E0422", span, message));
+                        self.declare_all(&fields, mutable);
+                        return PatternKind::Wildcard;
+                    }
+                };
+                PatternKind::Variant { variant: index as u32, fields }
+            }
+            _ => PatternKind::Wildcard,
+        }
+    }
+
+    fn result_pattern(
+        &mut self,
+        name: &Name,
+        ty: &Type,
+        fields: Fields<'a>,
+        mutable: bool,
+    ) -> PatternKind {
+        let Type::Fallible { value, errors } = ty else {
+            if *ty != Type::Unknown {
+                let message =
+                    format!("`{}` matches a fallible value, not `{}`", name.text, self.show(ty));
+                self.report(Diagnostic::new("E0423", name.span, message));
+            }
+            self.declare_all(&fields, mutable);
+            return PatternKind::Wildcard;
+        };
+        let Fields::Tuple([inner]) = fields else {
+            let message = format!("`{}` has one value: `{}(value)`", name.text, name.text);
+            self.report(Diagnostic::new("E0422", name.span, message));
+            return PatternKind::Wildcard;
+        };
+        if &*name.text == "Ok" {
+            return PatternKind::Ok(Box::new(self.pattern(inner, value, mutable)));
+        }
+        let error = Type::union(errors.to_vec());
+        PatternKind::Err(Box::new(self.pattern(inner, &error, mutable)))
+    }
+
+    /// Declares the variables of a wrong pattern, so their uses are not errors too.
+    fn declare_all(&mut self, fields: &Fields<'a>, mutable: bool) {
+        let unknown = Type::Unknown;
+        match fields {
+            Fields::None => {}
+            Fields::Tuple(patterns) => {
+                for pattern in *patterns {
+                    self.pattern(pattern, &unknown, mutable);
+                }
+            }
+            Fields::Record(patterns, _) => {
+                for field in *patterns {
+                    match &field.pattern {
+                        Some(pattern) => {
+                            self.pattern(pattern, &unknown, mutable);
+                        }
+                        None => {
+                            self.declare(&field.name.text, Type::Unknown, mutable, field.name.span);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn record_fields(
+        &mut self,
+        declared: &[FieldSignature],
+        args: &[Type],
+        patterns: &'a [ast::FieldPattern],
+        rest: bool,
+        span: Span,
+        mutable: bool,
+    ) -> Vec<Pattern> {
+        for field in patterns {
+            if !declared.iter().any(|declared| declared.name == field.name.text) {
+                self.unknown_field(&field.name, declared);
+            }
+        }
+        let mut result = Vec::new();
+        let mut omitted = Vec::new();
+        for field in declared {
+            let ty = field.ty.substitute(args, None);
+            let Some(found) = patterns.iter().find(|found| found.name.text == field.name) else {
+                omitted.push(format!("`{}`", field.name));
+                result.push(Pattern { kind: PatternKind::Wildcard, ty, span });
+                continue;
+            };
+            result.push(match &found.pattern {
+                Some(pattern) => self.pattern(pattern, &ty, mutable),
+                None => {
+                    let name = &found.name;
+                    let local = self.declare(&name.text, ty.clone(), mutable, name.span);
+                    Pattern { kind: PatternKind::Binding(local), ty, span: name.span }
+                }
+            });
+        }
+        if !rest && !omitted.is_empty() {
+            let message = format!("the pattern does not name {}", omitted.join(", "));
+            let help = "name every field, or end the pattern with `..`";
+            self.report(Diagnostic::new("E0424", span, message).help(help));
+        }
+        result
+    }
+
+    pub(super) fn unknown_field(&mut self, name: &Name, declared: &[FieldSignature]) {
+        let message = format!("there is no field `{}`", name.text);
+        let error = Diagnostic::new("E0405", name.span, message);
+        let error = match closest(&name.text, declared.iter().map(|field| &*field.name)) {
+            Some(near) => error.fix(name.span, near),
+            None => {
+                let names: Vec<_> =
+                    declared.iter().map(|field| format!("`{}`", field.name)).collect();
+                error.help(format!("the fields are {}", names.join(", ")))
+            }
+        };
+        self.report(error);
+    }
+
+    fn group_pattern(
+        &mut self,
+        items: &'a [ast::Pattern],
+        ty: &Type,
+        span: Span,
+        mutable: bool,
+    ) -> PatternKind {
+        let is_grouping =
+            items.len() == 1 && !self.text(span).trim_end_matches(')').trim_end().ends_with(',');
+        if is_grouping {
+            return self.pattern_kind(&items[0], ty, mutable);
+        }
+        let types: Vec<_> = items.iter().map(|_| self.inference.fresh()).collect();
+        self.same_type(&Type::Tuple(types.clone().into()), ty, span);
+        let pairs = items.iter().zip(&types);
+        PatternKind::Product(pairs.map(|(item, ty)| self.pattern(item, ty, mutable)).collect())
+    }
+
+    /// Every choice declares the same variables, and they share the locals of the first choice.
+    fn or_pattern(&mut self, choices: &'a [ast::Pattern], ty: &Type, mutable: bool) -> PatternKind {
+        let mut patterns = Vec::new();
+        let mut first: Option<Vec<_>> = None;
+        for choice in choices {
+            self.scopes.push(Vec::new());
+            let mut pattern = self.pattern(choice, ty, mutable);
+            let mut names = self.scopes.pop().expect("the scope is open");
+            names.sort_by(|(a, _), (b, _)| a.cmp(b));
+            let Some(expected) = &first else {
+                first = Some(names);
+                patterns.push(pattern);
+                continue;
+            };
+            let same = names.iter().map(|(name, _)| name).eq(expected.iter().map(|(name, _)| name));
+            if !same {
+                let message = "all choices of a pattern must have the same variables";
+                self.report(Diagnostic::new("E0425", choice.span, message));
+            }
+            for ((_, own), (_, shared)) in names.iter().zip(expected) {
+                let types = [own, shared].map(|id| self.locals[id.0 as usize].ty.clone());
+                self.same_type(&types[0], &types[1], choice.span);
+                rename(&mut pattern, *own, *shared);
+            }
+            patterns.push(pattern);
+        }
+        let names = first.unwrap_or_default();
+        self.scopes.last_mut().expect("a scope is open").extend(names);
+        PatternKind::Or(patterns)
+    }
+
+    // Exhaustiveness
+
+    /// Reports values that no arm covers, and arms that cannot match.
+    pub(super) fn check_arms(&mut self, arms: &[(&Pattern, bool)], ty: &Type, span: Span) {
+        let ty = self.inference.resolve(ty);
+        let space = |ty: &Type| self.space(ty);
+        let mut rows = Vec::new();
+        let mut unused = Vec::new();
+        for (pattern, guarded) in arms {
+            let row = self.shape(pattern);
+            if !is_useful(&rows, &row, &ty, &space) {
+                unused.push(pattern.span);
+            }
+            if !guarded {
+                rows.push(row);
+            }
+        }
+        let gap = missing(&rows, &ty, &space);
+        for span in unused {
+            let message = "this arm never matches, because earlier arms cover it";
+            self.report(Diagnostic::new("E0427", span, message).help("remove it"));
+        }
+        if let Some(gap) = gap {
+            let message = format!("the match does not cover `{gap}`");
+            let help = format!("add an arm: `{gap} => ...,`");
+            self.report(Diagnostic::new("E0426", span, message).help(help));
+        }
+    }
+
+    /// Reports a `let` or `for` pattern that some value does not match.
+    pub(super) fn check_always_matches(&mut self, pattern: &Pattern) {
+        let ty = self.inference.resolve(&pattern.ty);
+        if let Some(gap) = missing(&[self.shape(pattern)], &ty, &|ty| self.space(ty)) {
+            let message = format!("this pattern does not match `{gap}`");
+            let help = "add `else { ... }` to a `let`, or use `match`";
+            self.report(Diagnostic::new("E0426", pattern.span, message).help(help));
+        }
+    }
+
+    fn shape(&self, pattern: &Pattern) -> Shape {
+        let all = |patterns: &[Pattern]| patterns.iter().map(|p| self.shape(p)).collect::<Vec<_>>();
+        let variant =
+            |index: usize, fields| Shape::Constructor(Constructor::Variant(index), fields);
+        match &pattern.kind {
+            PatternKind::Wildcard | PatternKind::Binding(_) => Shape::Any,
+            PatternKind::Literal(Some(ast::Literal::Bool(value))) => {
+                variant(usize::from(!value), Vec::new())
+            }
+            PatternKind::Literal(_) => {
+                let text = self.text(pattern.span).replace([' ', '_'], "");
+                Shape::Constructor(Constructor::Literal(text), Vec::new())
+            }
+            PatternKind::Range { start, end } => {
+                let [start, end] = [start, end].map(|span| self.text(*span).to_string());
+                Shape::Constructor(Constructor::Range(start, end), Vec::new())
+            }
+            PatternKind::Variant { variant: index, fields } => {
+                variant(*index as usize, all(fields))
+            }
+            PatternKind::Product(fields) => Shape::Constructor(Constructor::Product, all(fields)),
+            PatternKind::Ok(inner) => variant(0, vec![self.shape(inner)]),
+            PatternKind::Err(inner) => variant(1, vec![self.shape(inner)]),
+            PatternKind::Member { member, pattern } => {
+                variant(*member as usize, vec![self.shape(pattern)])
+            }
+            PatternKind::Or(choices) => Shape::Or(all(choices)),
+        }
+    }
+
+    fn space(&self, ty: &Type) -> Space<Type> {
+        let named = match ty {
+            Type::Tuple(items) => {
+                return Space::Product { name: String::new(), fields: items.to_vec() };
+            }
+            Type::Fallible { value, errors } => {
+                let error = Type::union(errors.to_vec());
+                let case =
+                    |name: &str, field: Type| Case { name: name.into(), fields: vec![field] };
+                return Space::Sum(vec![case("Ok", Type::clone(value)), case("Err", error)]);
+            }
+            Type::Union(members) => {
+                let case = |member: &Type| Case {
+                    name: format!("e: {}", self.show(member)),
+                    fields: vec![member.clone()],
+                };
+                return Space::Sum(members.iter().map(case).collect());
+            }
+            Type::Named(named) => named,
+            _ => return Space::Open,
+        };
+        if named.item == self.builtin().bool {
+            let case = |name: &str| Case { name: name.into(), fields: Vec::new() };
+            return Space::Sum(vec![case("true"), case("false")]);
+        }
+        self.declared_space(named)
+    }
+
+    fn declared_space(&self, named: &Named) -> Space<Type> {
+        let Some(signature) = self.type_signature(named.item) else { return Space::Open };
+        let one = |ty: &Type| ty.substitute(&named.args, None);
+        let record = |fields: &[FieldSignature]| fields.iter().map(|f| one(&f.ty)).collect();
+        match &signature.body {
+            // The built-in types without fields have values that no pattern lists.
+            TypeBody::Struct(fields) if fields.is_empty() => Space::Open,
+            TypeBody::Struct(fields) => {
+                Space::Product { name: signature.name.to_string(), fields: record(fields) }
+            }
+            TypeBody::Enum(variants) => {
+                let prefix = if named.item == self.builtin().option {
+                    String::new()
+                } else {
+                    format!("{}::", signature.name)
+                };
+                let case = |(name, fields): &(Box<str>, VariantFields)| Case {
+                    name: format!("{prefix}{name}"),
+                    fields: match fields {
+                        VariantFields::Unit => Vec::new(),
+                        VariantFields::Tuple(types) => types.iter().map(one).collect(),
+                        VariantFields::Record(fields) => record(fields),
+                    },
+                };
+                Space::Sum(variants.iter().map(case).collect())
+            }
+            TypeBody::Trait => Space::Open,
+        }
+    }
+}
+
+/// The fields as a pattern writes them.
+enum Fields<'a> {
+    None,
+    Tuple(&'a [ast::Pattern]),
+    /// `true` when the pattern ends with `..`.
+    Record(&'a [ast::FieldPattern], bool),
+}
+
+/// An example of the pattern that a variant needs.
+pub(super) fn variant_form(name: &str, fields: &VariantFields) -> String {
+    match fields {
+        VariantFields::Unit => name.to_string(),
+        VariantFields::Tuple(types) => format!("{name}({})", vec!["_"; types.len()].join(", ")),
+        VariantFields::Record(fields) => {
+            let fields: Vec<_> = fields.iter().map(|field| &*field.name).collect();
+            format!("{name} {{ {} }}", fields.join(", "))
+        }
+    }
+}
+
+fn rename(pattern: &mut Pattern, from: crate::hir::LocalId, to: crate::hir::LocalId) {
+    match &mut pattern.kind {
+        PatternKind::Binding(local) if *local == from => *local = to,
+        PatternKind::Variant { fields, .. }
+        | PatternKind::Product(fields)
+        | PatternKind::Or(fields) => {
+            fields.iter_mut().for_each(|field| rename(field, from, to));
+        }
+        PatternKind::Ok(inner)
+        | PatternKind::Err(inner)
+        | PatternKind::Member { pattern: inner, .. } => {
+            rename(inner, from, to);
+        }
+        _ => {}
+    }
+}

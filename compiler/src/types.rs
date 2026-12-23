@@ -27,6 +27,8 @@ pub enum Type {
         value: Arc<Type>,
         errors: Arc<[Type]>,
     },
+    /// One of several error values, as `Err(e)` binds it. It has at least two members.
+    Union(Arc<[Type]>),
     /// A generic parameter. Those of a type come first, then those of its method.
     Param(u32),
     /// `Self` in a trait.
@@ -42,11 +44,14 @@ impl Type {
         Type::Tuple(Arc::new([]))
     }
 
-    /// Orders `errors` and removes duplicates, so equal unions are equal types.
-    pub fn fallible(value: Type, mut errors: Vec<Type>) -> Self {
-        errors.sort_by_cached_key(|error| format!("{error:?}"));
-        errors.dedup();
-        Type::Fallible { value: Arc::new(value), errors: errors.into() }
+    pub fn fallible(value: Type, errors: Vec<Type>) -> Self {
+        Type::Fallible { value: Arc::new(value), errors: union_members(errors).into() }
+    }
+
+    /// The type of an error value from this union: the only member, or a `Union`.
+    pub fn union(errors: Vec<Type>) -> Self {
+        let mut members = union_members(errors);
+        if members.len() == 1 { members.remove(0) } else { Type::Union(members.into()) }
     }
 
     pub fn traits(mut traits: Vec<Named>) -> Self {
@@ -69,11 +74,26 @@ impl Type {
                 Type::Function { params: all(params).into(), result: Arc::new(one(result)) }
             }
             Type::Fallible { value, errors } => Type::fallible(one(value), all(errors)),
+            Type::Union(members) => Type::union(all(members)),
             Type::Param(index) => args.get(*index as usize).unwrap_or(self).clone(),
             Type::SelfType => self_type.unwrap_or(self).clone(),
             Type::Variable(_) | Type::Unknown => self.clone(),
         }
     }
+}
+
+/// Flattens and orders the members and removes duplicates, so equal unions are equal types.
+fn union_members(errors: Vec<Type>) -> Vec<Type> {
+    let mut members = Vec::new();
+    for error in errors {
+        match error {
+            Type::Union(inner) => members.extend(inner.iter().cloned()),
+            _ => members.push(error),
+        }
+    }
+    members.sort_by_cached_key(|member| format!("{member:?}"));
+    members.dedup();
+    members
 }
 
 impl Named {

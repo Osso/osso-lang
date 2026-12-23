@@ -1,0 +1,788 @@
+//! Names with a path, calls and methods.
+
+use super::Checker;
+use super::expression::Want;
+use crate::ast::{self, Name};
+use crate::diagnostic::Diagnostic;
+use crate::hir::{self, Arg, Callee, Conversion, ExprKind};
+use crate::program::ModuleId;
+use crate::resolve::{ItemId, Meaning, closest};
+use crate::signature::{FunctionSignature, Signature, TypeBody, VariantFields, look_up};
+use crate::span::Span;
+use crate::types::{Named, Type};
+
+/// What a path in an expression names.
+enum Target<'a> {
+    Local(hir::LocalId),
+    Const(ItemId),
+    Function(ItemId, &'a FunctionSignature),
+    /// A function of a type that has no receiver, by its position.
+    Associated(ItemId, usize, &'a FunctionSignature),
+    Type(ItemId),
+    Variant(ItemId, usize),
+}
+
+/// A method and how to reach it.
+pub(super) struct Method<'a> {
+    callee: Callee,
+    signature: &'a FunctionSignature,
+}
+
+impl<'a> Checker<'a> {
+    // Paths
+
+    /// The struct, enum or trait that the segments name, without a report.
+    pub(super) fn type_at(&self, segments: &[Name]) -> Option<ItemId> {
+        let meaning = match segments {
+            [name] if &*name.text == "Self" => return self.self_item(),
+            [name] => self.meaning(&name.text)?,
+            [module, name] => match self.meaning(&module.text)? {
+                Meaning::Module(module) => self.public_item(module, &name.text)?,
+                Meaning::Item(_) => return None,
+            },
+            _ => return None,
+        };
+        let Meaning::Item(item) = meaning else { return None };
+        self.aliased(item)
+    }
+
+    /// The type behind an alias, or the type itself.
+    fn aliased(&self, item: ItemId) -> Option<ItemId> {
+        match self.shared.signatures.get(item) {
+            Signature::Type(_) => Some(item),
+            Signature::Alias(Type::Named(named), _) => Some(named.item),
+            _ => None,
+        }
+    }
+
+    fn self_item(&self) -> Option<ItemId> {
+        match self.self_type? {
+            Type::Named(named) => Some(named.item),
+            _ => None,
+        }
+    }
+
+    fn meaning(&self, name: &str) -> Option<Meaning> {
+        look_up(self.shared.program, self.shared.resolved, self.module, name)
+    }
+
+    fn public_item(&self, module: ModuleId, name: &str) -> Option<Meaning> {
+        let meaning = self.shared.resolved.scopes[module.0 as usize].get(name)?;
+        let Meaning::Item(item) = meaning else { return None };
+        let declaration = &self.shared.program.module(item.module).tree.items[item.index as usize];
+        (item.module == module && declaration.public).then_some(meaning)
+    }
+
+    /// Resolves a path and reports a name that does not exist.
+    fn target(&mut self, path: &ast::Path) -> Option<Target<'a>> {
+        let (last, before) = path.segments.split_last().expect("a path has a segment");
+        if before.is_empty() {
+            if let Some(local) = self.local(&last.text) {
+                return Some(Target::Local(local));
+            }
+            if let "Some" | "None" = &*last.text {
+                return Some(Target::Variant(
+                    self.builtin().option,
+                    usize::from(&*last.text == "Some"),
+                ));
+            }
+            if let Some(item) = self.type_at(&path.segments) {
+                return Some(Target::Type(item));
+            }
+            return match self.meaning(&last.text) {
+                Some(Meaning::Item(item)) => self.item_target(item),
+                Some(Meaning::Module(_)) => {
+                    let message = format!("`{}` is a module, not a value", last.text);
+                    self.report(Diagnostic::new("E0400", last.span, message));
+                    None
+                }
+                None => {
+                    self.unknown_name(last);
+                    None
+                }
+            };
+        }
+        if let Some(item) = self.type_at(before) {
+            return self.type_member(item, last);
+        }
+        let module = match before {
+            [module] => self.meaning(&module.text),
+            _ => None,
+        };
+        let Some(Meaning::Module(module)) = module else {
+            let span = before[0].span.to(before[before.len() - 1].span);
+            let name = self.text(span);
+            let message = format!("there is no type or module `{name}` here");
+            self.report(Diagnostic::new("E0400", span, message).help("import it with `use`"));
+            return None;
+        };
+        if let Some(Meaning::Item(item)) = self.public_item(module, &last.text) {
+            return self.aliased(item).map(Target::Type).or_else(|| self.item_target(item));
+        }
+        let module = &self.shared.program.module(module).source.name;
+        let message = format!("there is no public `{}` in `{module}`", last.text);
+        self.report(Diagnostic::new("E0201", last.span, message));
+        None
+    }
+
+    fn item_target(&self, item: ItemId) -> Option<Target<'a>> {
+        match self.shared.signatures.get(item) {
+            Signature::Function(signature) => Some(Target::Function(item, signature)),
+            Signature::Const(_) => Some(Target::Const(item)),
+            _ => None,
+        }
+    }
+
+    /// `Type::Variant` or `Type::function`.
+    fn type_member(&mut self, item: ItemId, name: &Name) -> Option<Target<'a>> {
+        let signature = self.type_signature(item)?;
+        let mut names: Vec<&str> = signature.methods.iter().map(|method| &*method.name).collect();
+        if let TypeBody::Enum(variants) = &signature.body {
+            if let Some(index) = variants.iter().position(|(variant, _)| *variant == name.text) {
+                return Some(Target::Variant(item, index));
+            }
+            names.extend(variants.iter().map(|(name, _)| &**name));
+        }
+        if let Some(index) = signature.methods.iter().position(|m| m.name == name.text) {
+            let method = &signature.methods[index];
+            if method.receiver.is_some() {
+                let message = format!("`{}` is a method; call it on a value", name.text);
+                let help = format!(
+                    "write `value.{}(...)`, or a closure `v => v.{}()`",
+                    name.text, name.text
+                );
+                self.report(Diagnostic::new("E0432", name.span, message).help(help));
+                return None;
+            }
+            self.check_method_access(item, method, name);
+            return Some(Target::Associated(item, index, method));
+        }
+        let message = format!("`{}` has no `{}`", signature.name, name.text);
+        let error = Diagnostic::new("E0404", name.span, message);
+        self.report(match closest(&name.text, names.into_iter()) {
+            Some(near) => error.fix(name.span, near),
+            None => error,
+        });
+        None
+    }
+
+    fn check_method_access(&mut self, item: ItemId, method: &FunctionSignature, name: &Name) {
+        if item.module != self.module && !method.public {
+            let message = format!("`{}` is private", name.text);
+            let help = "write `pub` before its declaration";
+            self.report(Diagnostic::new("E0202", name.span, message).help(help));
+        }
+    }
+
+    /// The struct, or the enum and variant position, that a record or pattern names.
+    pub(super) fn variant_or_struct(
+        &mut self,
+        path: &ast::Path,
+    ) -> Option<(ItemId, Option<usize>)> {
+        match self.target(path)? {
+            Target::Variant(item, index) => Some((item, Some(index))),
+            Target::Type(item)
+                if matches!(self.type_signature(item)?.body, TypeBody::Struct(_)) =>
+            {
+                Some((item, None))
+            }
+            _ => {
+                let message = format!("`{}` is not a struct or a variant", self.text(path.span));
+                self.report(Diagnostic::new("E0422", path.span, message));
+                None
+            }
+        }
+    }
+
+    /// `Self` keeps the parameters of the type; any other name gets new variables.
+    pub(super) fn type_arguments(&mut self, item: ItemId, path: &ast::Path) -> Vec<Type> {
+        if &*path.segments[0].text == "Self"
+            && let Some(Type::Named(named)) = self.self_type
+        {
+            return named.args.to_vec();
+        }
+        let count = self.type_signature(item).map_or(0, |signature| signature.generics.len());
+        (0..count).map(|_| self.inference.fresh()).collect()
+    }
+
+    /// Uses the wanted type to solve type variables early. A difference is reported later.
+    pub(super) fn guide(&mut self, ty: &Type, want: Want) {
+        let Want::Type(wanted) = want else { return };
+        let wanted = self.inference.shallow(wanted);
+        match (&wanted, ty) {
+            (Type::Fallible { .. }, Type::Fallible { .. }) => self.inference.unify(ty, &wanted),
+            // The value converts to the trait later, so the trait must not become its own type.
+            (Type::Traits(_), Type::Variable(_)) => return,
+            (Type::Fallible { value, .. }, _) => {
+                let value = Type::clone(value);
+                return self.guide(ty, Want::Type(&value));
+            }
+            _ => self.inference.unify(ty, &wanted),
+        };
+    }
+
+    pub(super) fn name_value(&mut self, name: &'a Name) -> hir::Expr {
+        let path = ast::Path { segments: vec![name.clone()], span: name.span };
+        match self.target(&path) {
+            Some(target) => self.target_value(target, &path, &[], Want::Any),
+            None => self.invalid(name.span),
+        }
+    }
+
+    pub(super) fn path_value(
+        &mut self,
+        path: &'a ast::Path,
+        type_args: &'a [ast::Type],
+        want: Want,
+    ) -> hir::Expr {
+        if let [name] = &path.segments[..]
+            && let "Ok" | "Err" = &*name.text
+        {
+            let message = format!("`{}` needs a value: `{}(value)`", name.text, name.text);
+            self.report(Diagnostic::new("E0422", name.span, message));
+            return self.invalid(path.span);
+        }
+        match self.target(path) {
+            Some(target) => self.target_value(target, path, type_args, want),
+            None => self.invalid(path.span),
+        }
+    }
+
+    fn target_value(
+        &mut self,
+        target: Target<'a>,
+        path: &ast::Path,
+        type_args: &'a [ast::Type],
+        want: Want,
+    ) -> hir::Expr {
+        let span = path.span;
+        let (kind, ty) = match target {
+            Target::Local(local) => (ExprKind::Local(local), self.local_type(local)),
+            Target::Const(item) => {
+                let Signature::Const(ty) = self.shared.signatures.get(item) else {
+                    return self.invalid(span);
+                };
+                (ExprKind::Const(item), ty.clone())
+            }
+            Target::Function(item, signature) => {
+                let args = self.function_arguments(signature, Vec::new(), type_args, span);
+                let callee = Callee { item, method: None, type_args: args, implementer: None };
+                self.function_value(callee, signature, span)
+            }
+            Target::Associated(item, index, signature) => {
+                let outer = self.type_arguments(item, path);
+                let args = self.function_arguments(signature, outer, type_args, span);
+                let method = Some(index as u32);
+                let callee = Callee { item, method, type_args: args, implementer: None };
+                self.function_value(callee, signature, span)
+            }
+            Target::Variant(item, index) => {
+                let signature = self.type_signature(item).expect("the path names an enum");
+                let TypeBody::Enum(variants) = &signature.body else { return self.invalid(span) };
+                if variants[index].1 != VariantFields::Unit {
+                    let name = self.text(span);
+                    let form = super::pattern::variant_form(name, &variants[index].1);
+                    let message = format!("this variant has values: `{form}`");
+                    self.report(Diagnostic::new("E0422", span, message));
+                    return self.invalid(span);
+                }
+                let args = self.type_arguments(item, path);
+                let ty = self.generic(item, args);
+                self.guide(&ty, want);
+                (ExprKind::Variant { item, variant: index as u32, fields: Vec::new() }, ty)
+            }
+            Target::Type(_) => {
+                let message = format!("`{}` is a type, not a value", self.text(span));
+                let help = "build a value with `Type { field: value }`";
+                self.report(Diagnostic::new("E0400", span, message).help(help));
+                return self.invalid(span);
+            }
+        };
+        hir::Expr { kind, ty, span }
+    }
+
+    fn function_value(
+        &mut self,
+        callee: Callee,
+        signature: &FunctionSignature,
+        span: Span,
+    ) -> (ExprKind, Type) {
+        self.check_purity(signature, span);
+        if signature.params.iter().any(|param| param.mutable) {
+            let message = "a function with a `mut` parameter cannot be a value";
+            self.report(Diagnostic::new("E0433", span, message).help("call it from a closure"));
+        }
+        let one = |ty: &Type| ty.substitute(&callee.type_args, None);
+        let params = signature.params.iter().map(|param| one(&param.ty)).collect();
+        let ty = Type::Function { params, result: one(&signature.result).into() };
+        (ExprKind::Function(callee), ty)
+    }
+
+    /// The type arguments of a function: `outer` for its type, then its own.
+    fn function_arguments(
+        &mut self,
+        signature: &FunctionSignature,
+        outer: Vec<Type>,
+        written: &'a [ast::Type],
+        span: Span,
+    ) -> Vec<Type> {
+        let mut args = outer;
+        if !written.is_empty() && written.len() != signature.generics.len() {
+            let (expected, found) = (signature.generics.len(), written.len());
+            let message =
+                format!("`{}` takes {expected} type arguments, found {found}", signature.name);
+            self.report(Diagnostic::new("E0301", span, message));
+        }
+        for index in 0..signature.generics.len() {
+            args.push(match written.get(index) {
+                Some(ty) => self.written(ty),
+                None => self.inference.fresh(),
+            });
+        }
+        for (index, generic) in signature.generics.iter().enumerate() {
+            let ty = args[signature.outer_generics + index].clone();
+            for bound in &generic.bounds {
+                self.require(&ty, bound.substitute(&args, None), span);
+            }
+        }
+        args
+    }
+
+    fn check_purity(&mut self, signature: &FunctionSignature, span: Span) {
+        if self.pure && !signature.pure {
+            let message =
+                format!("a pure function cannot use `{}`, which is not pure", signature.name);
+            let help = "remove `pure` here, or declare the other function as `pure fn`";
+            self.report(Diagnostic::new("E0430", span, message).help(help));
+        }
+    }
+
+    // Calls
+
+    pub(super) fn call(
+        &mut self,
+        callee: &'a ast::Expr,
+        args: &'a [ast::Argument],
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let ast::ExprKind::Path { path, type_args } = &callee.kind else {
+            let callee = self.infer(callee, Want::Any);
+            return self.call_value(callee, args, span);
+        };
+        if let [name] = &path.segments[..]
+            && let "Ok" | "Err" = &*name.text
+        {
+            return self.result_value(name, args, span, want);
+        }
+        let Some(target) = self.target(path) else {
+            args.iter().for_each(|arg| {
+                self.infer(&arg.value, Want::Any);
+            });
+            return self.invalid(span);
+        };
+        let (item, method, signature, outer) = match target {
+            Target::Function(item, signature) => (item, None, signature, Vec::new()),
+            Target::Associated(item, index, signature) => {
+                (item, Some(index as u32), signature, self.type_arguments(item, path))
+            }
+            Target::Variant(item, index) => {
+                return self.variant_call(path, item, index, args, span, want);
+            }
+            Target::Type(item) => return self.type_call(item, path, span),
+            other => {
+                let callee = self.target_value(other, path, type_args, Want::Any);
+                return self.call_value(callee, args, span);
+            }
+        };
+        self.check_purity(signature, path.span);
+        let type_args = self.function_arguments(signature, outer, type_args, path.span);
+        let callee = Callee { item, method, type_args, implementer: None };
+        self.finish_call(callee, signature, None, args, span, want)
+    }
+
+    fn type_call(&mut self, item: ItemId, path: &ast::Path, span: Span) -> hir::Expr {
+        let name = self.text(path.span);
+        let is_num = item == self.builtin().num || item == self.builtin().float;
+        let help = if is_num || item == self.builtin().int || item == self.builtin().str {
+            "convert with a method, such as `x.to_float()`, `x.floor()` or `x.show()`".to_string()
+        } else {
+            format!("build a value with `{name} {{ field: value }}`")
+        };
+        let message = format!("`{name}` is a type, not a function");
+        self.report(Diagnostic::new("E0400", path.span, message).help(help));
+        self.invalid(span)
+    }
+
+    /// `Ok(value)` or `Err(error)`.
+    fn result_value(
+        &mut self,
+        name: &Name,
+        args: &'a [ast::Argument],
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let [arg] = args else {
+            let message = format!("`{}` takes one value", name.text);
+            self.report(Diagnostic::new("E0406", span, message));
+            return self.invalid(span);
+        };
+        let wanted = match want {
+            Want::Type(ty) => match self.inference.shallow(ty) {
+                Type::Fallible { value, errors } => Some((Type::clone(&value), errors.to_vec())),
+                _ => None,
+            },
+            _ => None,
+        };
+        if &*name.text == "Ok" {
+            let (value, errors) = match wanted {
+                Some((ty, errors)) => (self.expect(&arg.value, &ty), errors),
+                None => (self.infer(&arg.value, Want::Any), Vec::new()),
+            };
+            let ty = Type::Fallible { value: value.ty.clone().into(), errors: errors.into() };
+            return hir::Expr { kind: ExprKind::Ok(Box::new(value)), ty, span };
+        }
+        let error = self.infer(&arg.value, Want::Any);
+        let error_type = self.inference.resolve(&error.ty);
+        if error_type == Type::Unknown {
+            return self.invalid(span);
+        }
+        let members = match &error_type {
+            Type::Union(members) => members.to_vec(),
+            single => vec![single.clone()],
+        };
+        let Some((value, errors)) = wanted else {
+            let ty = Type::fallible(self.inference.fresh(), members);
+            return hir::Expr { kind: ExprKind::Err(Box::new(error)), ty, span };
+        };
+        if !self.widens(&members, &errors) {
+            let all = Type::fallible(value.clone(), [&errors[..], &members].concat());
+            let (error_text, all_text) = (self.show(&error_type), self.show(&all));
+            let message = format!("the result type does not have the error `{error_text}`");
+            let help = format!("declare the result as `{all_text}`");
+            self.report(Diagnostic::new("E0411", span, message).help(help));
+        }
+        let ty = Type::Fallible { value: value.into(), errors: errors.into() };
+        hir::Expr { kind: ExprKind::Err(Box::new(error)), ty, span }
+    }
+
+    fn variant_call(
+        &mut self,
+        path: &ast::Path,
+        item: ItemId,
+        index: usize,
+        args: &'a [ast::Argument],
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let signature = self.type_signature(item).expect("the path names an enum");
+        let TypeBody::Enum(variants) = &signature.body else { return self.invalid(span) };
+        let types = match &variants[index].1 {
+            VariantFields::Tuple(types) if types.len() == args.len() => types,
+            other => {
+                let form = super::pattern::variant_form(self.text(path.span), other);
+                let message = format!("this variant has the form `{form}`");
+                self.report(Diagnostic::new("E0422", span, message));
+                return self.invalid(span);
+            }
+        };
+        let type_args = self.type_arguments(item, path);
+        let ty = self.generic(item, type_args.clone());
+        self.guide(&ty, want);
+        let mut fields = Vec::new();
+        for (position, (arg, field)) in args.iter().zip(types).enumerate() {
+            if let Some(name) = &arg.name {
+                let message = "the values of this variant have no names";
+                self.report(Diagnostic::new("E0406", name.span, message));
+            }
+            let field = field.substitute(&type_args, None);
+            fields.push((position as u32, self.expect(&arg.value, &field)));
+        }
+        hir::Expr { kind: ExprKind::Variant { item, variant: index as u32, fields }, ty, span }
+    }
+
+    fn call_value(
+        &mut self,
+        callee: hir::Expr,
+        args: &'a [ast::Argument],
+        span: Span,
+    ) -> hir::Expr {
+        let ty = self.inference.shallow(&callee.ty);
+        let Type::Function { params, result } = &ty else {
+            args.iter().for_each(|arg| {
+                self.infer(&arg.value, Want::Any);
+            });
+            if ty != Type::Unknown {
+                let message = format!("`{}` cannot be called", self.show(&ty));
+                self.report(Diagnostic::new("E0434", callee.span, message));
+            }
+            return self.invalid(span);
+        };
+        if params.len() != args.len() {
+            let message =
+                format!("this function takes {} arguments, found {}", params.len(), args.len());
+            self.report(Diagnostic::new("E0406", span, message));
+            return self.invalid(span);
+        }
+        let mut values = Vec::new();
+        for (arg, param) in args.iter().zip(params.iter()) {
+            if arg.name.is_some() || arg.mutable {
+                let message = "a function value has only plain positional parameters";
+                self.report(Diagnostic::new("E0406", arg.value.span, message));
+            }
+            values.push(self.expect(&arg.value, param));
+        }
+        let kind = ExprKind::CallValue { callee: Box::new(callee), args: values };
+        hir::Expr { kind, ty: Type::clone(result), span }
+    }
+
+    fn finish_call(
+        &mut self,
+        callee: Callee,
+        signature: &'a FunctionSignature,
+        receiver: Option<hir::Expr>,
+        args: &'a [ast::Argument],
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let one = |ty: &Type| ty.substitute(&callee.type_args, callee.implementer.as_ref());
+        let result = one(&signature.result);
+        let params: Vec<_> = signature.params.iter().map(|param| one(&param.ty)).collect();
+        self.guide(&result, want);
+        let args = self.arguments(signature, &params, args, span);
+        let receiver = receiver.map(Box::new);
+        hir::Expr { kind: ExprKind::Call { callee, receiver, args }, ty: result, span }
+    }
+
+    fn arguments(
+        &mut self,
+        signature: &'a FunctionSignature,
+        params: &[Type],
+        args: &'a [ast::Argument],
+        span: Span,
+    ) -> Vec<Arg> {
+        let mut positions = Vec::new();
+        for (index, arg) in args.iter().enumerate() {
+            let position = match &arg.name {
+                None => (index < params.len()).then_some(index),
+                Some(name) => {
+                    let found = signature.params.iter().position(|param| param.name == name.text);
+                    if found.is_none() {
+                        self.unknown_parameter(signature, name);
+                    }
+                    found
+                }
+            };
+            if let Some(position) = position
+                && positions.contains(&Some(position))
+            {
+                let message = format!("`{}` already has a value", signature.params[position].name);
+                self.report(Diagnostic::new("E0406", arg.value.span, message));
+            }
+            positions.push(position);
+        }
+        self.check_argument_count(signature, args, &positions, span);
+        let mut values: Vec<Option<Arg>> = args.iter().map(|_| None).collect();
+        // The other arguments decide the types that closures receive.
+        for closures in [false, true] {
+            for (index, arg) in args.iter().enumerate() {
+                if matches!(arg.value.kind, ast::ExprKind::Closure { .. }) != closures {
+                    continue;
+                }
+                values[index] = match positions[index] {
+                    Some(position) => {
+                        let mutable = signature.params[position].mutable;
+                        let value = self.argument(arg, &params[position], mutable);
+                        Some(Arg { param: position as u32, mutable, value })
+                    }
+                    None => {
+                        self.infer(&arg.value, Want::Any);
+                        None
+                    }
+                };
+            }
+        }
+        values.into_iter().flatten().collect()
+    }
+
+    fn unknown_parameter(&mut self, signature: &FunctionSignature, name: &Name) {
+        let message = format!("`{}` has no parameter `{}`", signature.name, name.text);
+        let error = Diagnostic::new("E0406", name.span, message);
+        let names = signature.params.iter().map(|param| &*param.name);
+        self.report(match closest(&name.text, names) {
+            Some(near) => error.fix(name.span, near),
+            None => error,
+        });
+    }
+
+    fn check_argument_count(
+        &mut self,
+        signature: &FunctionSignature,
+        args: &[ast::Argument],
+        positions: &[Option<usize>],
+        span: Span,
+    ) {
+        let positional = args.iter().filter(|arg| arg.name.is_none()).count();
+        if positional > signature.params.len() {
+            let count = signature.params.len();
+            let message =
+                format!("`{}` takes {count} arguments, found {positional}", signature.name);
+            self.report(Diagnostic::new("E0406", span, message));
+            return;
+        }
+        let missing: Vec<_> = signature
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(index, param)| !param.has_default && !positions.contains(&Some(*index)))
+            .map(|(_, param)| format!("`{}: {}`", param.name, self.show(&param.ty)))
+            .collect();
+        if !missing.is_empty() {
+            let message = format!("`{}` also needs {}", signature.name, missing.join(", "));
+            self.report(Diagnostic::new("E0406", span, message));
+        }
+    }
+
+    fn argument(&mut self, arg: &'a ast::Argument, ty: &Type, mutable: bool) -> hir::Expr {
+        let start = arg.value.span.start as usize;
+        if mutable && !arg.mutable {
+            let message = "the function changes this argument, so the call must say `mut`";
+            let error = Diagnostic::new("E0407", arg.value.span, message);
+            self.report(error.fix(Span::new(start, start), "mut "));
+        }
+        if !mutable {
+            if arg.mutable {
+                let message = "the function does not change this argument; remove `mut`";
+                self.report(Diagnostic::new("E0407", arg.value.span, message));
+            }
+            return self.expect(&arg.value, ty);
+        }
+        // The new value goes back to the place, so a conversion is not possible.
+        let value = self.infer(&arg.value, Want::Type(ty));
+        if !self.inference.unify(&value.ty, ty) {
+            self.mismatch(&value.ty.clone(), ty, value.span);
+        }
+        self.check_mutable(&value);
+        value
+    }
+
+    // Methods
+
+    pub(super) fn method_call(
+        &mut self,
+        value: &'a ast::Expr,
+        name: &'a Name,
+        type_args: &'a [ast::Type],
+        args: &'a [ast::Argument],
+        span: Span,
+        want: Want,
+    ) -> hir::Expr {
+        let mut receiver = self.infer(value, Want::Any);
+        let mut ty = self.inference.resolve(&receiver.ty);
+        let mut found = self.find_method(&ty, &name.text);
+        if found.is_none() && self.is(&ty, self.builtin().int) {
+            let num = self.num();
+            found = self.find_method(&num, &name.text);
+            if found.is_some() {
+                receiver = self.convert(Conversion::IntToNum, receiver, num.clone());
+                ty = num;
+            }
+        }
+        let Some(Method { mut callee, signature }) = found else {
+            args.iter().for_each(|arg| {
+                self.infer(&arg.value, Want::Any);
+            });
+            if ty != Type::Unknown {
+                self.unknown_method(&receiver, &ty, name, span);
+            }
+            return self.invalid(span);
+        };
+        if callee.implementer.is_none() {
+            self.check_method_access(callee.item, signature, name);
+        }
+        match signature.receiver {
+            Some(true) => self.check_mutable(&receiver),
+            Some(false) => {}
+            None => {
+                let message = format!("`{}` has no `self` parameter", name.text);
+                let help = format!("call it as `{}::{}(...)`", self.show(&ty), name.text);
+                self.report(Diagnostic::new("E0432", name.span, message).help(help));
+                return self.invalid(span);
+            }
+        }
+        self.check_purity(signature, name.span);
+        callee.type_args =
+            self.function_arguments(signature, callee.type_args, type_args, name.span);
+        self.finish_call(callee, signature, Some(receiver), args, span, want)
+    }
+
+    pub(super) fn find_method(&self, ty: &Type, name: &str) -> Option<Method<'a>> {
+        let in_type = |item: ItemId, args: &[Type], implementer: Option<Type>| {
+            let signature = self.type_signature(item)?;
+            let index = signature.methods.iter().position(|method| &*method.name == name)?;
+            let type_args = args.to_vec();
+            let callee = Callee { item, method: Some(index as u32), type_args, implementer };
+            Some(Method { callee, signature: &signature.methods[index] })
+        };
+        let traits = self.declared_traits(ty);
+        let from_traits =
+            || traits.iter().find_map(|named| in_type(named.item, &named.args, Some(ty.clone())));
+        if let Type::Named(named) = ty
+            && let Some(own) = in_type(named.item, &named.args, None)
+        {
+            // A method of a trait is as public as the trait.
+            let hidden = named.item.module != self.module && !own.signature.public;
+            return if hidden { from_traits().or(Some(own)) } else { Some(own) };
+        }
+        if matches!(ty, Type::Variable(_) | Type::Unknown | Type::Fallible { .. }) {
+            return None;
+        }
+        from_traits().or_else(|| in_type(self.builtin().show, &[], Some(ty.clone())))
+    }
+
+    fn unknown_method(&mut self, receiver: &hir::Expr, ty: &Type, name: &Name, span: Span) {
+        let ty_text = self.show(ty);
+        if let Type::Variable(_) = ty {
+            let message = format!("the type of the value is not known, so `{}` is not", name.text);
+            let help = "write the type where the value is declared";
+            self.report(Diagnostic::new("E0403", name.span, message).help(help));
+            return;
+        }
+        let message = format!("`{ty_text}` has no method `{}`", name.text);
+        let error = Diagnostic::new("E0404", name.span, message);
+        let call = Span { start: receiver.span.end, end: span.end };
+        let is_str = self.is(ty, self.builtin().str);
+        let error = match &*name.text {
+            "clone" | "to_owned" | "iter" | "into_iter" | "collect" | "into" | "as_str"
+            | "as_ref" => error.help("values need no copy, borrow or iterator call").fix(call, ""),
+            "to_string" => error.fix(name.span, "show"),
+            "len" if is_str => error.help("use `char_count()` or `byte_len()`"),
+            "push_str" | "push" if is_str => error.help("add text with `text += \"more\"`"),
+            "unwrap" | "expect" => {
+                error.help("use `match`, `let ... else`, or `?` in a function that can fail")
+            }
+            _ if matches!(ty, Type::Fallible { .. }) => {
+                error.help("handle the error with `match`, or pass it on with `?`")
+            }
+            _ => self.similar_method(error, ty, name),
+        };
+        self.report(error);
+    }
+
+    fn similar_method(&self, error: Diagnostic, ty: &Type, name: &Name) -> Diagnostic {
+        let Type::Named(Named { item, .. }) = ty else { return error };
+        let Some(signature) = self.type_signature(*item) else { return error };
+        if let TypeBody::Struct(fields) = &signature.body
+            && fields.iter().any(|field| field.name == name.text)
+        {
+            return error.help(format!(
+                "to call the function in the field, write `(value.{})(...)`",
+                name.text
+            ));
+        }
+        match closest(&name.text, signature.methods.iter().map(|method| &*method.name)) {
+            Some(near) => error.fix(name.span, near),
+            None => error,
+        }
+    }
+}

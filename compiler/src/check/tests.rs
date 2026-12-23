@@ -1,0 +1,266 @@
+use super::check;
+use crate::program::{Program, Source};
+use crate::resolve::resolve;
+use crate::signature::collect;
+use crate::standard;
+
+fn check_all(modules: &[(&str, &str)]) -> Vec<String> {
+    let mut sources: Vec<_> = standard::sources().collect();
+    sources.extend(modules.iter().map(|(name, text)| Source {
+        name: name.to_string(),
+        file: format!("{name}.osl"),
+        text: text.to_string(),
+    }));
+    let program = Program::parse(sources);
+    for id in program.ids() {
+        assert_eq!(program.module(id).errors, [], "{}", program.module(id).source.name);
+    }
+    let resolved = resolve(&program);
+    assert_eq!(resolved.errors, []);
+    let signatures = collect(&program, &resolved);
+    assert_eq!(signatures.errors, []);
+    let checked = check(&program, &resolved, &signatures);
+    let describe = |error: &crate::diagnostic::Diagnostic| {
+        let help = error.help.as_ref().map(|help| format!(" [{help}]")).unwrap_or_default();
+        let fix =
+            error.fix.as_ref().map(|fix| format!(" <{}>", fix.replacement)).unwrap_or_default();
+        format!("{} {}{help}{fix}", error.code, error.message)
+    };
+    checked.errors.iter().map(|(_, error)| describe(error)).collect()
+}
+
+fn errors(source: &str) -> Vec<String> {
+    check_all(&[("app", source)])
+}
+
+fn body_errors(body: &str) -> Vec<String> {
+    errors(&format!("fn main() {{ {body} }}"))
+}
+
+fn codes(body: &str) -> Vec<String> {
+    body_errors(body).iter().map(|error| error[..5].to_string()).collect()
+}
+
+const NONE: [&str; 0] = [];
+
+#[test]
+fn the_examples_are_correct() {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    let mut count = 0;
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        // `json` needs std::json, which milestone 4 adds.
+        let is_ready = path.file_stem().is_some_and(|stem| stem != "json");
+        if is_ready && path.extension().is_some_and(|extension| extension == "osl") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(errors(&source), NONE, "{}", path.display());
+            count += 1;
+        }
+    }
+    assert!(count >= 9, "found only {count} examples");
+}
+
+#[test]
+fn numbers_convert_only_where_it_is_exact() {
+    assert_eq!(
+        body_errors("let a: num = 1; let b = 1 + 0.5; let c: num = 1 / 2; let d = [1, 0.5];"),
+        NONE
+    );
+    assert_eq!(
+        body_errors("let a: int = 1 / 2;"),
+        [
+            "E0401 expected `int`, found `num` [use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division]"
+        ]
+    );
+    assert_eq!(
+        body_errors("let a = 0.5f + 1;"),
+        [
+            "E0412 `+` cannot combine `float` and `int` [convert the exact number with `to_float()`, or write a float such as `2f`]"
+        ]
+    );
+    assert_eq!(codes("let mut a = 1; a /= 2;"), ["E0401"]);
+}
+
+#[test]
+fn errors_cannot_be_ignored() {
+    let start =
+        "struct A {} struct B {} fn a() -> int ! A { 1 } fn b() -> int ! B { return Err(B {}); }";
+    assert_eq!(errors(&format!("{start} fn c() -> int ! A | B {{ a()? + b()? }}")), NONE);
+    assert_eq!(
+        errors(&format!("{start} fn c() -> int ! A {{ a()? + b()? }}")),
+        [
+            "E0411 `?` returns `B`, which the result type `int ! A` does not have [declare the result as `int ! A | B`, or handle the error]"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{start} fn c() {{ a(); }}")),
+        ["E0410 the error `A` is not handled [handle it with `match`, or pass it on with `?`]"]
+    );
+    assert_eq!(
+        errors(&format!("{start} fn c() -> int ! A | B {{ a() }}")),
+        NONE,
+        "a result with fewer errors fits"
+    );
+}
+
+#[test]
+fn a_match_covers_every_value() {
+    let start = "enum E { X, Y(int) } struct S { a: int } fn f() -> bool ! E | S { true }";
+    let matching = |arms: &str| errors(&format!("{start} fn c() {{ match f() {{ {arms} }} }}"));
+    assert_eq!(
+        matching("Ok(_) => {} Err(E::X) => {} Err(E::Y(n)) => print(n), Err(s: S) => print(s.a),"),
+        NONE
+    );
+    assert_eq!(matching("Ok(_) => {} Err(_) => {}"), NONE);
+    assert_eq!(
+        matching("Ok(true) => {} Err(E::X) => {} Err(s: S) => {}"),
+        ["E0426 the match does not cover `Ok(false)` [add an arm: `Ok(false) => ...,`]"]
+    );
+    assert_eq!(
+        matching("Ok(_) => {} Err(E::X) => {} Err(s: S) => {}"),
+        ["E0426 the match does not cover `Err(E::Y(_))` [add an arm: `Err(E::Y(_)) => ...,`]"]
+    );
+    assert_eq!(
+        matching("Ok(_) => {} Err(e: E) => {}"),
+        ["E0426 the match does not cover `Err(e: S)` [add an arm: `Err(e: S) => ...,`]"]
+    );
+    assert_eq!(matching("Ok(_) => {} Err(_) => {} Err(E::X) => {}")[0][..5], *"E0427");
+}
+
+#[test]
+fn a_variant_name_is_not_a_variable() {
+    let source = "enum E { X, Y } fn f(e: E) { match e { X => {} } }";
+    assert_eq!(errors(source), ["E0420 `X` is a variant; a variable cannot have its name <E::X>"]);
+}
+
+#[test]
+fn only_mutable_variables_change() {
+    assert_eq!(body_errors("let mut a = [1]; a.push(2); a[0] = 3;"), NONE);
+    assert_eq!(body_errors("let a = [1]; a.push(2);"), ["E0408 `a` is not mutable <mut >"]);
+    assert_eq!(codes("let mut n = 0; [1].map(x => { n += x; x });"), ["E0409"]);
+    assert_eq!(codes("[1].push(2);"), ["E0408"]);
+    let start = "fn add(mut xs: List<int>) { xs.push(1); }";
+    assert_eq!(errors(&format!("{start} fn f() {{ let mut a = [0]; add(mut a); }}")), NONE);
+    assert_eq!(
+        errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
+        ["E0407 the function changes this argument, so the call must say `mut` <mut >"]
+    );
+}
+
+#[test]
+fn generic_calls_infer_their_types() {
+    assert_eq!(
+        body_errors(
+            "let a = [3, 1].map(x => \"{x}\").filter(s => s.is_empty()); let b: List<str> = a;"
+        ),
+        NONE
+    );
+    assert_eq!(body_errors("let mut a = []; a.push(1); let b: List<int> = a;"), NONE);
+    assert_eq!(codes("let a = [];"), ["E0403"]);
+    assert_eq!(
+        errors(
+            "struct P {} fn top<T: Ord>(a: T, b: T) -> T { if a > b { a } else { b } } fn f() { top(P {}, P {}); }"
+        ),
+        [
+            "E0402 `P` does not implement `Ord` [name the trait in the header of the type: `struct Type: Ord`]"
+        ]
+    );
+    assert_eq!(
+        errors("fn top<T>(a: T, b: T) -> bool { a > b }"),
+        ["E0402 `T` does not implement `Ord` [add the bound: `T: Ord`]"]
+    );
+}
+
+#[test]
+fn a_value_becomes_a_trait_value() {
+    let start = "trait Named { fn name(self) -> str; } struct A: Named { fn name(self) -> str { \"a\" } } struct B {}";
+    assert_eq!(
+        errors(&format!(
+            "{start} fn f(n: Named) -> str {{ n.name() }} fn g() {{ print(f(A {{}})); }}"
+        )),
+        NONE
+    );
+    assert_eq!(
+        errors(&format!("{start} fn f(n: Named) {{}} fn g() {{ f(B {{}}); }}"))[0][..5],
+        *"E0402"
+    );
+}
+
+#[test]
+fn map_keys_can_be_hashed() {
+    assert_eq!(body_errors("let m = [(1, \"a\"): 0.5f];"), NONE);
+    assert_eq!(codes("let m = [0.5f: 1];"), ["E0402"]);
+    assert_eq!(
+        errors("struct K { x: float } fn f() { let m = [K { x: 1f }: 1]; }")[0][..5],
+        *"E0402"
+    );
+}
+
+#[test]
+fn pure_functions_use_only_pure_functions() {
+    assert_eq!(
+        errors("pure fn f(n: int) -> List<int> { let mut a = []; a.push(n); a.map(x => x + 1) }"),
+        NONE
+    );
+    assert_eq!(
+        errors("pure fn f() { print(1); }"),
+        [
+            "E0430 a pure function cannot use `print`, which is not pure [remove `pure` here, or declare the other function as `pure fn`]"
+        ]
+    );
+    assert_eq!(errors("pure fn f() -> List<()> { [1].map(x => print(x)) }")[0][..5], *"E0430");
+}
+
+#[test]
+fn rust_methods_name_the_replacement() {
+    assert_eq!(
+        body_errors("let a = [1].iter();"),
+        [
+            "E0404 `List<int>` has no method `iter` [values need no copy, borrow or iterator call] <>"
+        ]
+    );
+    assert_eq!(
+        body_errors("let a = 1.to_string();"),
+        ["E0404 `int` has no method `to_string` <show>"]
+    );
+    assert_eq!(
+        body_errors("let a = [1].pusch(2);"),
+        ["E0404 `List<int>` has no method `pusch` <push>"]
+    );
+}
+
+#[test]
+fn private_parts_stay_in_their_module() {
+    let store = (
+        "store",
+        "pub struct Item { pub name: str, id: int, fn hidden(self) {} }
+        pub fn item() -> Item { Item { name: \"a\", id: 1 } }",
+    );
+    let using =
+        |body: &str| check_all(&[store, ("app", &format!("use store;\nfn f() {{ {body} }}"))]);
+    assert_eq!(using("print(store::item().name);"), NONE);
+    assert_eq!(
+        using("print(store::item().id);")[0],
+        "E0202 the field `id` is private [write `pub` before its declaration, or use a method of the type]"
+    );
+    assert_eq!(using("store::item().hidden();")[0][..5], *"E0202");
+}
+
+#[test]
+fn named_and_default_arguments() {
+    let start = "fn f(a: int, b: int = 2, c: str = \"x\") {}";
+    let calling = |call: &str| errors(&format!("{start} fn g() {{ {call}; }}"));
+    assert_eq!(calling("f(1); f(1, 2); f(1, c: \"y\"); f(b: 1, a: 2)"), NONE);
+    assert_eq!(calling("f(b: 1)"), ["E0406 `f` also needs `a: int`"]);
+    assert_eq!(calling("f(1, 2, \"\", 4)"), ["E0406 `f` takes 3 arguments, found 4"]);
+    assert_eq!(calling("f(1, a: 2)"), ["E0406 `a` already has a value"]);
+}
+
+#[test]
+fn one_mistake_gives_one_error() {
+    assert_eq!(
+        body_errors("let a = missing(1); let b = a + 1; print(b.name); for x in b {}").len(),
+        1
+    );
+    assert_eq!(codes("let a: str = 5; print(a.lower());"), ["E0401"]);
+}

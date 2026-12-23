@@ -1,0 +1,746 @@
+//! Checks function bodies and builds their typed trees.
+
+mod call;
+mod expression;
+mod infer;
+mod pattern;
+#[cfg(test)]
+mod tests;
+
+use crate::ast::{self, ItemKind, Name};
+use crate::diagnostic::Diagnostic;
+use crate::hir::{self, Body, Conversion, ExprKind, Local, LocalId};
+use crate::program::{ModuleId, Program, map_parallel};
+use crate::resolve::{ItemId, Meaning, Resolved, closest};
+use crate::signature::{
+    FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature, written_type,
+};
+use crate::span::Span;
+use crate::standard::PRELUDE;
+use crate::types::{Named, Type};
+use infer::{Inference, any_variable};
+
+/// Identifies a function body: a function, a method (by position), a constant or a test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BodyId {
+    pub item: ItemId,
+    pub method: Option<u32>,
+}
+
+pub struct Checked {
+    pub bodies: Vec<(BodyId, Body)>,
+    pub errors: Vec<(ModuleId, Diagnostic)>,
+}
+
+/// Checks all bodies in parallel. The result does not depend on the number of processors.
+pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) -> Checked {
+    let builtin = Builtin::find(program, resolved);
+    let implementations = find_implementations(program, signatures);
+    let shared = Shared { program, resolved, signatures, builtin, implementations };
+    let modules: Vec<_> = program.ids().collect();
+    let results = map_parallel(&modules, |module| check_module(&shared, *module));
+    let mut checked = Checked { bodies: Vec::new(), errors: Vec::new() };
+    for (module, (bodies, mut errors)) in modules.into_iter().zip(results) {
+        checked.bodies.extend(bodies);
+        errors.sort_by_key(|error| error.span.start);
+        checked.errors.extend(errors.into_iter().map(|error| (module, error)));
+    }
+    checked
+}
+
+/// The items of the prelude that the language itself uses.
+#[derive(Clone, Copy)]
+struct Builtin {
+    bool: ItemId,
+    int: ItemId,
+    num: ItemId,
+    float: ItemId,
+    str: ItemId,
+    bytes: ItemId,
+    option: ItemId,
+    range: ItemId,
+    list: ItemId,
+    map: ItemId,
+    set: ItemId,
+    never: ItemId,
+    show: ItemId,
+    ord: ItemId,
+    hash: ItemId,
+    reflect: ItemId,
+    iterate: ItemId,
+}
+
+impl Builtin {
+    fn find(program: &Program, resolved: &Resolved) -> Self {
+        let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
+        let item = |name: &str| match resolved.scopes[prelude.0 as usize].get(name) {
+            Some(Meaning::Item(item)) => item,
+            _ => panic!("the prelude declares `{name}`"),
+        };
+        Self {
+            bool: item("bool"),
+            int: item("int"),
+            num: item("num"),
+            float: item("float"),
+            str: item("str"),
+            bytes: item("bytes"),
+            option: item("Option"),
+            range: item("Range"),
+            list: item("List"),
+            map: item("Map"),
+            set: item("Set"),
+            never: item("Never"),
+            show: item("Show"),
+            ord: item("Ord"),
+            hash: item("Hash"),
+            reflect: item("Reflect"),
+            iterate: item("Iterate"),
+        }
+    }
+}
+
+struct Shared<'a> {
+    program: &'a Program,
+    resolved: &'a Resolved,
+    signatures: &'a Signatures,
+    builtin: Builtin,
+    /// All `impl Trait for Type` items.
+    implementations: Vec<ItemId>,
+}
+
+fn find_implementations(program: &Program, signatures: &Signatures) -> Vec<ItemId> {
+    let mut found = Vec::new();
+    for module in program.ids() {
+        for index in 0..program.module(module).tree.items.len() as u32 {
+            let item = ItemId { module, index };
+            if matches!(signatures.get(item), Signature::Impl { .. }) {
+                found.push(item);
+            }
+        }
+    }
+    found
+}
+
+fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<Diagnostic>) {
+    let mut bodies = Vec::new();
+    let mut errors = Vec::new();
+    let tree = &shared.program.module(module).tree;
+    let mut add = |id: BodyId, (body, new_errors): (Body, Vec<Diagnostic>)| {
+        errors.extend(new_errors);
+        bodies.push((id, body));
+    };
+    for (index, item) in tree.items.iter().enumerate() {
+        let id = ItemId { module, index: index as u32 };
+        let whole = BodyId { item: id, method: None };
+        let signature = shared.signatures.get(id);
+        let (generics, methods) = match &item.kind {
+            ItemKind::Function(function) => {
+                let Signature::Function(signature) = signature else { continue };
+                if function.body.is_some() {
+                    let checker = Checker::new(shared, module, &[], None);
+                    add(whole, checker.function(function, signature));
+                }
+                continue;
+            }
+            ItemKind::Const(constant) => {
+                let Signature::Const(ty) = signature else { continue };
+                let mut checker = Checker::new(shared, module, &[], None);
+                checker.pure = true;
+                add(whole, checker.constant(&constant.value, ty));
+                continue;
+            }
+            ItemKind::Test(test) => {
+                add(whole, Checker::new(shared, module, &[], None).test(&test.body));
+                continue;
+            }
+            ItemKind::Alias(_) => continue,
+            ItemKind::Struct(item) => (&item.generics[..], &item.methods),
+            ItemKind::Enum(item) => (&item.generics[..], &item.methods),
+            ItemKind::Trait(item) => (&item.generics[..], &item.methods),
+            ItemKind::Impl(item) => (&[][..], &item.methods),
+        };
+        let (signatures, bounds, self_type) = match signature {
+            Signature::Type(ty) => {
+                let is_trait = matches!(item.kind, ItemKind::Trait(_));
+                let args = (0..generics.len() as u32).map(Type::Param).collect();
+                let named = Type::Named(Named { item: id, args });
+                (&ty.methods, &ty.generics[..], if is_trait { Type::SelfType } else { named })
+            }
+            Signature::Impl { target, methods, .. } => (methods, &[][..], target.clone()),
+            _ => continue,
+        };
+        for (index, (method, signature)) in methods.iter().zip(signatures).enumerate() {
+            if method.function.body.is_some() {
+                let outer = Outer { generics, bounds, item: id, self_type: &self_type };
+                let checker = Checker::new(shared, module, &[], Some(&outer));
+                let id = BodyId { item: id, method: Some(index as u32) };
+                add(id, checker.function(&method.function, signature));
+            }
+        }
+    }
+    (bodies, errors)
+}
+
+/// The type or trait around a method.
+struct Outer<'a> {
+    generics: &'a [ast::Generic],
+    bounds: &'a [GenericSignature],
+    item: ItemId,
+    self_type: &'a Type,
+}
+
+/// A type that must implement a trait, checked when inference is complete.
+struct Obligation {
+    ty: Type,
+    implemented: Named,
+    span: Span,
+}
+
+struct LoopContext {
+    /// The type of the `break` values; `None` before the first `break`.
+    result: Option<Type>,
+    /// Only `loop` gives a value.
+    has_value: bool,
+}
+
+struct Checker<'a> {
+    shared: &'a Shared<'a>,
+    module: ModuleId,
+    source: &'a str,
+    generics: Vec<&'a ast::Generic>,
+    bounds: Vec<GenericSignature>,
+    self_type: Option<&'a Type>,
+    /// The trait whose default method this is.
+    self_trait: Option<Named>,
+    inference: Inference,
+    locals: Vec<Local>,
+    /// The closure depth at which each local is declared.
+    depths: Vec<usize>,
+    depth: usize,
+    scopes: Vec<Vec<(Box<str>, LocalId)>>,
+    /// The declared result of the function, or the result of the closure around this point.
+    result: Type,
+    loops: Vec<LoopContext>,
+    /// The value of each open pipe step.
+    holes: Vec<LocalId>,
+    pure: bool,
+    obligations: Vec<Obligation>,
+    errors: Vec<Diagnostic>,
+}
+
+impl<'a> Checker<'a> {
+    fn new(
+        shared: &'a Shared<'a>,
+        module: ModuleId,
+        generics: &'a [ast::Generic],
+        outer: Option<&Outer<'a>>,
+    ) -> Self {
+        let is_trait = outer.is_some_and(|outer| *outer.self_type == Type::SelfType);
+        let self_trait = outer.filter(|_| is_trait).map(|outer| Named {
+            item: outer.item,
+            args: (0..outer.generics.len() as u32).map(Type::Param).collect(),
+        });
+        Self {
+            shared,
+            module,
+            source: &shared.program.module(module).source.text,
+            generics: outer
+                .map_or(&[][..], |outer| outer.generics)
+                .iter()
+                .chain(generics)
+                .collect(),
+            bounds: outer.map_or(Vec::new(), |outer| outer.bounds.to_vec()),
+            self_type: outer.map(|outer| outer.self_type),
+            self_trait,
+            inference: Inference::default(),
+            locals: Vec::new(),
+            depths: Vec::new(),
+            depth: 0,
+            scopes: vec![Vec::new()],
+            result: Type::unit(),
+            loops: Vec::new(),
+            holes: Vec::new(),
+            pure: false,
+            obligations: Vec::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    fn function(
+        mut self,
+        function: &'a ast::Function,
+        signature: &FunctionSignature,
+    ) -> (Body, Vec<Diagnostic>) {
+        self.generics.extend(&function.generics);
+        self.bounds.extend(signature.generics.iter().cloned());
+        self.pure = signature.pure;
+        self.result = signature.result.clone();
+        let mut params = Vec::new();
+        if let Some(receiver) = &function.receiver {
+            let ty = self.self_type.cloned().unwrap_or(Type::Unknown);
+            params.push(self.declare("self", ty, receiver.mutable, receiver.span));
+        }
+        let mut defaults = Vec::new();
+        for (param, signature) in function.params.iter().zip(&signature.params) {
+            // A default cannot use other parameters, because the caller evaluates it.
+            let default = param.default.as_ref().map(|value| {
+                let scopes = std::mem::replace(&mut self.scopes, vec![Vec::new()]);
+                let value = self.expect(value, &signature.ty);
+                self.scopes = scopes;
+                value
+            });
+            defaults.push(default);
+        }
+        for (param, signature) in function.params.iter().zip(&signature.params) {
+            let name = &param.name;
+            params.push(self.declare(&name.text, signature.ty.clone(), param.mutable, name.span));
+        }
+        let (requires, result, ensures) = self.contracts(function);
+        let body = function.body.as_ref().expect("only functions with a body are checked");
+        let result_type = self.result.clone();
+        let value = self.block_as(body, &result_type);
+        self.finish(Body { locals: Vec::new(), params, defaults, requires, result, ensures, value })
+    }
+
+    fn contracts(
+        &mut self,
+        function: &'a ast::Function,
+    ) -> (Vec<hir::Expr>, Option<LocalId>, Vec<hir::Expr>) {
+        let pure = std::mem::replace(&mut self.pure, true);
+        let bool = self.bool();
+        let mut requires = Vec::new();
+        let mut ensures = Vec::new();
+        self.scopes.push(Vec::new());
+        for contract in &function.contracts {
+            if contract.kind == ast::ContractKind::Requires {
+                requires.push(self.expect(&contract.condition, &bool));
+            }
+        }
+        let result = self.declare("result", self.result.clone(), false, function.name.span);
+        for contract in &function.contracts {
+            if contract.kind == ast::ContractKind::Ensures {
+                ensures.push(self.expect(&contract.condition, &bool));
+            }
+        }
+        self.scopes.pop();
+        self.pure = pure;
+        let result = (!ensures.is_empty()).then_some(result);
+        (requires, result, ensures)
+    }
+
+    fn constant(mut self, value: &'a ast::Expr, ty: &Type) -> (Body, Vec<Diagnostic>) {
+        let value = self.expect(value, ty);
+        self.finish(Body::plain(value))
+    }
+
+    fn test(mut self, body: &'a ast::Block) -> (Body, Vec<Diagnostic>) {
+        let value = self.block_as(body, &Type::unit());
+        self.finish(Body::plain(value))
+    }
+
+    /// Checks the postponed trait requirements and removes all type variables.
+    fn finish(mut self, mut body: Body) -> (Body, Vec<Diagnostic>) {
+        for obligation in std::mem::take(&mut self.obligations) {
+            let ty = self.inference.resolve(&obligation.ty);
+            let implemented = Type::Traits([obligation.implemented].into());
+            let Type::Traits(implemented) = self.inference.resolve(&implemented) else { continue };
+            // An unsolved type is reported below.
+            if !any_variable(&ty, &|_| true) && !self.implements(&ty, &implemented[0]) {
+                self.missing_trait(&ty, &implemented[0], obligation.span);
+            }
+        }
+        body.locals = std::mem::take(&mut self.locals);
+        let mut unsolved: Option<Span> = None;
+        body.change_types(&mut |ty, span| {
+            *ty = self.inference.resolve(ty);
+            if any_variable(ty, &|_| true) && unsolved.is_none() {
+                unsolved = Some(span);
+            }
+        });
+        // An unsolved type is often a result of another error.
+        if let Some(span) = unsolved
+            && self.errors.is_empty()
+        {
+            let message = "the type of this value is not known";
+            let help = "write the type: `let name: List<int> = [];`";
+            self.errors.push(Diagnostic::new("E0403", span, message).help(help));
+        }
+        (body, self.errors)
+    }
+
+    fn report(&mut self, diagnostic: Diagnostic) {
+        self.errors.push(diagnostic);
+    }
+
+    fn text(&self, span: Span) -> &'a str {
+        span.text(self.source)
+    }
+
+    // Types
+
+    fn builtin(&self) -> &'a Builtin {
+        &self.shared.builtin
+    }
+
+    fn plain(&self, item: ItemId) -> Type {
+        Type::Named(Named { item, args: [].into() })
+    }
+
+    fn bool(&self) -> Type {
+        self.plain(self.builtin().bool)
+    }
+
+    fn int(&self) -> Type {
+        self.plain(self.builtin().int)
+    }
+
+    fn num(&self) -> Type {
+        self.plain(self.builtin().num)
+    }
+
+    fn str(&self) -> Type {
+        self.plain(self.builtin().str)
+    }
+
+    fn never(&self) -> Type {
+        self.plain(self.builtin().never)
+    }
+
+    fn generic(&self, item: ItemId, args: Vec<Type>) -> Type {
+        Type::Named(Named { item, args: args.into() })
+    }
+
+    fn is(&self, ty: &Type, item: ItemId) -> bool {
+        matches!(self.inference.shallow(ty), Type::Named(named) if named.item == item)
+    }
+
+    fn is_never(&self, ty: &Type) -> bool {
+        self.is(ty, self.builtin().never)
+    }
+
+    fn written(&mut self, ty: &ast::Type) -> Type {
+        let Shared { program, resolved, .. } = self.shared;
+        let (ty, errors) =
+            written_type(program, resolved, self.module, ty, &self.generics, self.self_type);
+        self.errors.extend(errors);
+        ty
+    }
+
+    fn type_signature(&self, item: ItemId) -> Option<&'a TypeSignature> {
+        self.shared.signatures.of_type(item)
+    }
+
+    /// The type as the user writes it.
+    fn show(&self, ty: &Type) -> String {
+        let list = |types: &[Type], separator: &str| {
+            types.iter().map(|ty| self.show(ty)).collect::<Vec<_>>().join(separator)
+        };
+        match self.inference.resolve(ty) {
+            Type::Named(named) => self.show_named(&named),
+            Type::Traits(traits) => {
+                traits.iter().map(|named| self.show_named(named)).collect::<Vec<_>>().join(" & ")
+            }
+            Type::Tuple(items) if items.len() == 1 => format!("({},)", self.show(&items[0])),
+            Type::Tuple(items) => format!("({})", list(&items, ", ")),
+            Type::Function { params, result } => {
+                format!("fn({}) -> {}", list(&params, ", "), self.show(&result))
+            }
+            Type::Fallible { value, errors } => {
+                format!("{} ! {}", self.show(&value), list(&errors, " | "))
+            }
+            Type::Union(members) => list(&members, " | "),
+            Type::Param(index) => {
+                self.generics.get(index as usize).map_or("_".into(), |g| g.name.text.to_string())
+            }
+            Type::SelfType => "Self".into(),
+            Type::Variable(_) | Type::Unknown => "_".into(),
+        }
+    }
+
+    fn show_named(&self, named: &Named) -> String {
+        let name = self.type_signature(named.item).map_or("_", |signature| &signature.name);
+        if named.args.is_empty() {
+            return name.to_string();
+        }
+        let args: Vec<_> = named.args.iter().map(|arg| self.show(arg)).collect();
+        format!("{name}<{}>", args.join(", "))
+    }
+
+    // Traits
+
+    /// All traits that a declaration gives, with the parents of each trait.
+    fn with_parents(&self, traits: &[Named]) -> Vec<Named> {
+        let mut all = traits.to_vec();
+        let mut next = 0;
+        while next < all.len() {
+            let named = all[next].clone();
+            next += 1;
+            let Some(signature) = self.type_signature(named.item) else { continue };
+            for parent in &signature.traits {
+                let parent = parent.substitute(&named.args, None);
+                if !all.contains(&parent) {
+                    all.push(parent);
+                }
+            }
+        }
+        all
+    }
+
+    /// The traits that a type declares. Automatic traits are not in the list.
+    fn declared_traits(&self, ty: &Type) -> Vec<Named> {
+        match ty {
+            Type::Named(named) => {
+                let Some(signature) = self.type_signature(named.item) else { return Vec::new() };
+                let own = signature.traits.iter().map(|t| t.substitute(&named.args, Some(ty)));
+                let foreign = self.shared.implementations.iter().filter_map(|item| {
+                    match self.shared.signatures.get(*item) {
+                        Signature::Impl { implemented, target, .. } if target == ty => {
+                            Some(implemented.clone())
+                        }
+                        _ => None,
+                    }
+                });
+                self.with_parents(&own.chain(foreign).collect::<Vec<_>>())
+            }
+            Type::Traits(traits) => self.with_parents(traits),
+            Type::Param(index) => self
+                .bounds
+                .get(*index as usize)
+                .map_or(Vec::new(), |generic| self.with_parents(&generic.bounds)),
+            Type::SelfType => {
+                self.self_trait.as_ref().map_or(Vec::new(), |own| self.with_parents(&[own.clone()]))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn implements(&self, ty: &Type, wanted: &Named) -> bool {
+        let builtin = self.builtin();
+        if *ty == Type::Unknown || self.is_never(ty) || self.declared_traits(ty).contains(wanted) {
+            return true;
+        }
+        let all = |types: &[Type]| types.iter().all(|ty| self.implements(ty, wanted));
+        if [builtin.show, builtin.reflect].contains(&wanted.item) {
+            return true;
+        }
+        if wanted.item == builtin.ord {
+            return matches!(ty, Type::Tuple(items) if all(items));
+        }
+        wanted.item == builtin.hash && self.is_hashable(ty, wanted, &mut Vec::new())
+    }
+
+    /// Every part can be hashed. `open` holds the types around this one, for recursive types.
+    fn is_hashable(&self, ty: &Type, hash: &Named, open: &mut Vec<Type>) -> bool {
+        use crate::signature::{TypeBody, VariantFields};
+        if open.contains(ty) {
+            return true;
+        }
+        let named = match ty {
+            Type::Tuple(items) | Type::Union(items) => {
+                return items.iter().all(|item| self.is_hashable(item, hash, open));
+            }
+            Type::Named(named) => named,
+            _ => return self.declared_traits(ty).contains(hash),
+        };
+        let builtin = self.builtin();
+        if named.item == builtin.float {
+            return false;
+        }
+        if [builtin.list, builtin.map, builtin.set].contains(&named.item) {
+            return named.args.iter().all(|arg| self.is_hashable(arg, hash, open));
+        }
+        let Some(signature) = self.type_signature(named.item) else { return true };
+        if self.declared_traits(ty).contains(hash) {
+            return true;
+        }
+        let mut parts: Vec<&Type> = Vec::new();
+        match &signature.body {
+            TypeBody::Struct(fields) => parts.extend(fields.iter().map(|field| &field.ty)),
+            TypeBody::Trait => {}
+            TypeBody::Enum(variants) => {
+                for (_, fields) in variants {
+                    match fields {
+                        VariantFields::Unit => {}
+                        VariantFields::Tuple(types) => parts.extend(types),
+                        VariantFields::Record(fields) => {
+                            parts.extend(fields.iter().map(|field| &field.ty));
+                        }
+                    }
+                }
+            }
+        }
+        open.push(ty.clone());
+        let result = parts
+            .into_iter()
+            .all(|part| self.is_hashable(&part.substitute(&named.args, Some(ty)), hash, open));
+        open.pop();
+        result
+    }
+
+    fn missing_trait(&mut self, ty: &Type, wanted: &Named, span: Span) {
+        let (ty_text, trait_text) = (self.show(ty), self.show_named(wanted));
+        let message = format!("`{ty_text}` does not implement `{trait_text}`");
+        let help = match ty {
+            Type::Param(_) => format!("add the bound: `{ty_text}: {trait_text}`"),
+            _ if wanted.item == self.builtin().hash => {
+                "a map key cannot contain a `float` or a function".into()
+            }
+            _ => format!("name the trait in the header of the type: `struct Type: {trait_text}`"),
+        };
+        self.report(Diagnostic::new("E0402", span, message).help(help));
+    }
+
+    fn require(&mut self, ty: &Type, implemented: Named, span: Span) {
+        self.obligations.push(Obligation { ty: ty.clone(), implemented, span });
+    }
+
+    // Names
+
+    fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
+        let id = LocalId(self.locals.len() as u32);
+        self.locals.push(Local { name: name.into(), ty, mutable, span });
+        self.depths.push(self.depth);
+        self.scopes.last_mut().expect("a scope is open").push((name.into(), id));
+        id
+    }
+
+    fn local(&self, name: &str) -> Option<LocalId> {
+        let names = self.scopes.iter().rev().flat_map(|scope| scope.iter().rev());
+        names.into_iter().find(|(found, _)| &**found == name).map(|(_, id)| *id)
+    }
+
+    fn scoped<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        self.scopes.push(Vec::new());
+        let result = work(self);
+        self.scopes.pop();
+        result
+    }
+
+    fn unknown_name(&mut self, name: &Name) {
+        let Shared { program, resolved, .. } = self.shared;
+        let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
+        let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
+        let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
+        let near = closest(&name.text, locals.chain(scopes.into_iter().flat_map(|s| s.names())));
+        let error =
+            Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
+        let error = match near {
+            Some(near) => error.fix(name.span, near),
+            None => error.help("declare it, or import it with `use`"),
+        };
+        self.report(error);
+    }
+
+    // Conversions
+
+    fn invalid(&self, span: Span) -> hir::Expr {
+        hir::Expr { kind: ExprKind::Invalid, ty: Type::Unknown, span }
+    }
+
+    fn convert(&self, conversion: Conversion, value: hir::Expr, ty: Type) -> hir::Expr {
+        let span = value.span;
+        hir::Expr { kind: ExprKind::Convert { conversion, value: Box::new(value) }, ty, span }
+    }
+
+    /// Converts a value to the type that its place needs, or reports the difference.
+    fn coerce(&mut self, value: hir::Expr, wanted: &Type) -> hir::Expr {
+        let found = self.inference.shallow(&value.ty);
+        let target = self.inference.shallow(wanted);
+        if found == Type::Unknown || target == Type::Unknown || self.is_never(&found) {
+            return value;
+        }
+        match (&found, &target) {
+            (_, Type::Named(_))
+                if self.is(&found, self.builtin().int) && self.is(&target, self.builtin().num) =>
+            {
+                return self.convert(Conversion::IntToNum, value, target);
+            }
+            (Type::Variable(_), _) => {}
+            (Type::Fallible { value: from, errors }, Type::Fallible { value: to, errors: all }) => {
+                let from = self.inference.resolve(from);
+                if self.inference.unify(&from, to) && self.widens(errors, all) {
+                    let same = errors.len() == all.len();
+                    return if same {
+                        value
+                    } else {
+                        self.convert(Conversion::Widen, value, target)
+                    };
+                }
+            }
+            (_, Type::Fallible { value: inner, .. }) => {
+                let inner = inner.clone();
+                let value = self.coerce(value, &inner);
+                return self.convert(Conversion::ToOk, value, target);
+            }
+            (Type::Union(from), Type::Union(to)) if self.widens(from, to) => {
+                let same = from.len() == to.len();
+                return if same { value } else { self.convert(Conversion::Widen, value, target) };
+            }
+            (_, Type::Union(to)) if self.widens(std::slice::from_ref(&found), to) => {
+                return self.convert(Conversion::Widen, value, target);
+            }
+            (_, Type::Traits(wanted_traits)) if found != target => {
+                let found = self.inference.resolve(&found);
+                let missing: Vec<_> =
+                    wanted_traits.iter().filter(|t| !self.implements(&found, t)).cloned().collect();
+                for wanted in &missing {
+                    self.missing_trait(&found, wanted, value.span);
+                }
+                return self.convert(Conversion::ToTrait, value, target);
+            }
+            _ => {}
+        }
+        if self.inference.unify(&found, &target) {
+            return value;
+        }
+        self.mismatch(&found, &target, value.span);
+        self.invalid(value.span)
+    }
+
+    fn widens(&mut self, from: &[Type], to: &[Type]) -> bool {
+        from.iter().all(|error| to.iter().any(|member| self.inference.unify(error, member)))
+    }
+
+    fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {
+        let message = format!("expected `{}`, found `{}`", self.show(wanted), self.show(found));
+        let builtin = self.builtin();
+        let error = Diagnostic::new("E0401", span, message);
+        let is_exact = |ty| self.is(ty, builtin.int) || self.is(ty, builtin.num);
+        let error = match (found, wanted) {
+            (Type::Fallible { .. }, _) => {
+                error.help("handle the error with `match`, or pass it on with `?`")
+            }
+            _ if self.is(found, builtin.option) => {
+                error.help("handle `None` with `match`, `let ... else` or `unwrap_or`")
+            }
+            _ if self.is(found, builtin.num) && self.is(wanted, builtin.int) => {
+                error.help("use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division")
+            }
+            _ if is_exact(found) && self.is(wanted, builtin.float) => {
+                error.help("convert with `to_float()`, or write a float such as `0.5f`")
+            }
+            _ if self.is(wanted, builtin.str) => {
+                error.help("put the value in a string: `\"{value}\"`")
+            }
+            _ if *found == Type::unit() => {
+                error.help("the last line of the block has a `;`, or the block has no value")
+            }
+            _ => error,
+        };
+        self.report(error);
+    }
+}
+
+impl Body {
+    fn plain(value: hir::Expr) -> Self {
+        Self {
+            locals: Vec::new(),
+            params: Vec::new(),
+            defaults: Vec::new(),
+            requires: Vec::new(),
+            result: None,
+            ensures: Vec::new(),
+            value,
+        }
+    }
+}

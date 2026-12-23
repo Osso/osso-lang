@@ -55,8 +55,12 @@ pub enum Missing {
 impl fmt::Display for Missing {
     fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
         let Missing::Built { name, fields } = self else { return out.write_str("_") };
+        // A case named `e: Type` stands for its only field, so a known field replaces it.
+        if name.starts_with("e: ") && fields[0] != Missing::Any {
+            return fields[0].fmt(out);
+        }
         out.write_str(name)?;
-        if fields.is_empty() {
+        if fields.is_empty() || name.starts_with("e: ") {
             return Ok(());
         }
         let fields: Vec<_> = fields.iter().map(Missing::to_string).collect();

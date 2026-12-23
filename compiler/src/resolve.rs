@@ -28,6 +28,10 @@ impl Scope {
     pub fn get(&self, name: &str) -> Option<Meaning> {
         self.names.get(name).map(|(meaning, _)| *meaning)
     }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.keys().map(|name| &**name)
+    }
 }
 
 #[derive(Debug)]

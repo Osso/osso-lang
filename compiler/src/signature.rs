@@ -144,6 +144,20 @@ pub fn look_up(
     scope(module).get(name).or_else(|| scope(program.find(PRELUDE)?).get(name))
 }
 
+/// Resolves a type that is written in a body.
+pub fn written_type(
+    program: &Program,
+    resolved: &Resolved,
+    module: ModuleId,
+    ty: &ast::Type,
+    generics: &[&ast::Generic],
+    self_type: Option<&Type>,
+) -> (Type, Vec<Diagnostic>) {
+    let mut collector = Collector { program, resolved, module, errors: Vec::new() };
+    let ty = collector.ty(ty, Context { generics, self_type });
+    (ty, collector.errors)
+}
+
 struct Collector<'a> {
     program: &'a Program,
     resolved: &'a Resolved,
