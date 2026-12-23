@@ -323,9 +323,8 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     /// Drops the same values on a path that leaves. The code after it still has them.
     fn drop_for_exit(&mut self, depth: usize) {
-        for slot in self.live[depth..].to_vec().into_iter().rev() {
-            self.op(Op::Drop { slot });
-        }
+        let live = self.live[depth..].iter().rev();
+        self.code.extend(live.map(|slot| Op::Drop { slot: *slot }));
     }
 
     fn constant(&mut self, constant: Constant) -> Slot {

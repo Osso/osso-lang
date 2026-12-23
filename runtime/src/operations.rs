@@ -1,8 +1,10 @@
 //! Operations that work on every value: text and order.
 
+use crate::code::call;
 use crate::number;
 use crate::value::{Data, TypeId, Value};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// What the runtime needs to know about a declared type.
@@ -21,7 +23,24 @@ pub struct VariantInfo {
     pub fields: Option<Vec<String>>,
 }
 
+/// The code of a method that a type implements itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Hook {
+    Show,
+    Compare,
+}
+
 static TYPES: OnceLock<Vec<TypeInfo>> = OnceLock::new();
+static HOOKS: OnceLock<HashMap<(TypeId, Hook), usize>> = OnceLock::new();
+
+/// Sets the addresses of the types' own `show` and `compare` methods.
+pub fn set_hooks(hooks: HashMap<(TypeId, Hook), usize>) {
+    assert!(HOOKS.set(hooks).is_ok(), "the hooks of the program are already set");
+}
+
+fn hook(value: &Value, hook: Hook) -> Option<usize> {
+    HOOKS.get()?.get(&(value.record_type()?, hook)).copied()
+}
 
 /// Sets the declared types of the program, from `TypeId::FIRST_DECLARED` on. Call it once, before
 /// the program starts.
@@ -48,6 +67,9 @@ pub fn show(value: &Value) -> String {
 
 /// The text of a value inside another one: a str has quotes, so its limits are clear.
 fn show_part(value: &Value, out: &mut String) {
+    if let Some(code) = hook(value, Hook::Show) {
+        return out.push_str(call(code, vec![value.clone()]).as_str());
+    }
     if let Some((ty, variant)) = value.as_tag() {
         return show_record(ty, variant, &[], out);
     }
@@ -82,7 +104,7 @@ fn show_part(value: &Value, out: &mut String) {
             out.push(']');
         }
         Some(Data::Record { ty, variant, fields }) => show_record(*ty, *variant, fields, out),
-        Some(Data::Closure { .. }) => out.push_str("<function>"),
+        Some(Data::Closure { .. } | Data::Iterator(_)) => out.push_str("<function>"),
     }
 }
 
@@ -135,6 +157,11 @@ fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut String) {
         TypeId::BOOL => return out.push_str(if variant == 1 { "true" } else { "false" }),
         TypeId::OPTION if fields.is_empty() => return out.push_str("None"),
         TypeId::OPTION => return show_items(("Some(", ")"), fields.iter(), out),
+        TypeId::RANGE => {
+            show_part(&fields[0], out);
+            out.push_str("..");
+            return show_part(&fields[1], out);
+        }
         TypeId::ERR => return show_items(("Err(", ")"), fields.iter(), out),
         _ => {}
     }
@@ -166,6 +193,10 @@ fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut String) {
 
 /// The built-in order of numbers, text, bytes, bools and tuples of them.
 pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
+    if let Some(code) = hook(left, Hook::Compare) {
+        let order = call(code, vec![left.clone(), right.clone()]);
+        return number::compare(&order, &Value::int(0));
+    }
     if let (Some((_, a)), Some((_, b))) = (left.as_tag(), right.as_tag()) {
         return Some(a.cmp(&b));
     }

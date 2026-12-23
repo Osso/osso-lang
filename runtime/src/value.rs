@@ -22,6 +22,7 @@ impl TypeId {
     pub const TUPLE: TypeId = TypeId(0);
     pub const BOOL: TypeId = TypeId(1);
     pub const OPTION: TypeId = TypeId(2);
+    pub const RANGE: TypeId = TypeId(4);
     /// The failure of a fallible value. A success is the plain value.
     pub const ERR: TypeId = TypeId(3);
     pub const FIRST_DECLARED: TypeId = TypeId(16);
@@ -30,6 +31,8 @@ impl TypeId {
 pub const NONE: u32 = 0;
 pub const SOME: u32 = 1;
 
+/// Compiled code changes the count directly, so it stays at offset 0.
+#[repr(C)]
 pub struct Object {
     count: Cell<usize>,
     pub data: Data,
@@ -53,11 +56,21 @@ pub enum Data {
         variant: u32,
         fields: Box<[Value]>,
     },
+    /// The position of a `for` loop in a list or a range.
+    Iterator(Iterator),
     /// The code address and the captured values.
     Closure {
         code: usize,
         captures: Box<[Value]>,
     },
+}
+
+#[derive(Clone)]
+pub enum Iterator {
+    /// The remaining items, the last one first.
+    Items(Vec<Value>),
+    /// The next int and the end, which is not included.
+    Range(Value, Value),
 }
 
 const SMALL_MIN: i64 = i64::MIN >> 1;
@@ -120,6 +133,17 @@ impl Value {
         value.map_or(Value::tag(TypeId::OPTION, NONE), Value::some)
     }
 
+    /// Gives up ownership; compiled code or `from_word` continues with it.
+    pub fn into_word(self) -> u64 {
+        std::mem::ManuallyDrop::new(self).0
+    }
+
+    /// # Safety
+    /// The word comes from `into_word`, or from compiled code that gives up its ownership.
+    pub unsafe fn from_word(word: u64) -> Self {
+        Value(word)
+    }
+
     pub fn is_small(&self) -> bool {
         self.0 & 1 == 1
     }
@@ -156,6 +180,26 @@ impl Value {
 
     pub fn is_true(&self) -> bool {
         self.0 == Value::TRUE.0
+    }
+
+    /// The type of a record or a value without data.
+    pub fn record_type(&self) -> Option<TypeId> {
+        match self.data() {
+            Some(Data::Record { ty, .. }) => Some(*ty),
+            _ => self.as_tag().map(|(ty, _)| ty),
+        }
+    }
+
+    pub fn is_err(&self) -> bool {
+        self.record_type() == Some(TypeId::ERR)
+    }
+
+    /// The fields of a record, or the captured values of a closure.
+    pub fn fields(&self) -> &[Value] {
+        match self.data() {
+            Some(Data::Record { fields, .. } | Data::Closure { captures: fields, .. }) => fields,
+            _ => &[],
+        }
     }
 
     pub fn as_str(&self) -> &str {
@@ -262,7 +306,7 @@ impl Hash for Value {
             Data::Map(entries) => entries.len().hash(state),
             Data::Set(items) => items.len().hash(state),
             Data::Record { ty, variant, fields } => (ty, variant, fields).hash(state),
-            Data::Float(_) | Data::Closure { .. } => {
+            Data::Float(_) | Data::Closure { .. } | Data::Iterator(_) => {
                 unreachable!("the type checker allows no float or function in a key")
             }
         }

@@ -1,0 +1,809 @@
+//! The functions that `std` declares without a body, and the helpers of the language.
+//!
+//! Each one takes its arguments from the caller. An argument that it changes is the address of the
+//! caller's variable.
+
+use crate::code::{call_value, panic};
+use crate::number;
+use crate::operations::{compare, show};
+use crate::value::{Data, Iterator, TypeId, Value};
+use indexmap::IndexMap;
+use std::cmp::Ordering;
+use std::io::Write;
+
+/// Compiled code passes the address of the first argument and their number.
+pub type Native = extern "C-unwind" fn(*mut u64, usize) -> u64;
+
+/// The arguments of one call.
+pub struct Args {
+    first: *mut u64,
+    count: usize,
+}
+
+impl Args {
+    fn word(&self, index: usize) -> u64 {
+        assert!(index < self.count, "the compiler passes every argument");
+        // SAFETY: the caller passes `count` words from `first`.
+        unsafe { *self.first.add(index) }
+    }
+
+    /// Takes the argument at this position. Each function takes each value once.
+    fn value(&self, index: usize) -> Value {
+        // SAFETY: the caller gives up its ownership of every value.
+        unsafe { Value::from_word(self.word(index)) }
+    }
+
+    /// The variable whose address is at this position.
+    #[allow(
+        clippy::mut_from_ref,
+        reason = "the reference is to the caller's variable, not to self"
+    )]
+    fn place(&self, index: usize) -> &mut Value {
+        // SAFETY: the compiler passes the address of a live variable, and no other code runs
+        // that could use it during the call.
+        unsafe { &mut *(self.word(index) as *mut Value) }
+    }
+
+    fn all(&self) -> Vec<Value> {
+        (0..self.count).map(|index| self.value(index)).collect()
+    }
+}
+
+/// Wraps a function on `Args` in the form that compiled code calls.
+macro_rules! native {
+    ($work:expr) => {{
+        extern "C-unwind" fn wrapper(first: *mut u64, count: usize) -> u64 {
+            let work: fn(Args) -> Value = $work;
+            work(Args { first, count }).into_word()
+        }
+        wrapper as Native
+    }};
+}
+
+fn changed() -> Value {
+    Value::UNIT
+}
+
+fn index_of(value: &Value) -> Option<usize> {
+    value.as_small().and_then(|index| usize::try_from(index).ok())
+}
+
+/// A count from the program: a negative one is 0, and a huge one is the maximum.
+fn count_of(value: &Value) -> usize {
+    match value.as_small() {
+        Some(count) => usize::try_from(count).unwrap_or(0),
+        None if compare(value, &Value::int(0)) == Some(Ordering::Less) => 0,
+        None => usize::MAX,
+    }
+}
+
+fn list_mut(value: &mut Value) -> &mut Vec<Value> {
+    match value.data_mut() {
+        Some(Data::List(items)) => items,
+        _ => unreachable!("the type checker allows only a list here"),
+    }
+}
+
+fn map(value: &Value) -> &IndexMap<Value, Value> {
+    match value.data() {
+        Some(Data::Map(entries)) => entries,
+        _ => unreachable!("the type checker allows only a map here"),
+    }
+}
+
+fn map_mut(value: &mut Value) -> &mut IndexMap<Value, Value> {
+    match value.data_mut() {
+        Some(Data::Map(entries)) => entries,
+        _ => unreachable!("the type checker allows only a map here"),
+    }
+}
+
+fn set(value: &Value) -> &IndexMap<Value, ()> {
+    match value.data() {
+        Some(Data::Set(items)) => items,
+        _ => unreachable!("the type checker allows only a set here"),
+    }
+}
+
+fn set_mut(value: &mut Value) -> &mut IndexMap<Value, ()> {
+    match value.data_mut() {
+        Some(Data::Set(items)) => items,
+        _ => unreachable!("the type checker allows only a set here"),
+    }
+}
+
+fn bytes(value: &Value) -> &[u8] {
+    match value.data() {
+        Some(Data::Bytes(bytes)) => bytes,
+        _ => unreachable!("the type checker allows only bytes here"),
+    }
+}
+
+fn float(value: &Value) -> f64 {
+    number::as_float(value).expect("the type checker allows only a float here")
+}
+
+fn len(count: usize) -> Value {
+    Value::int(count as i64)
+}
+
+fn strings<'a>(parts: impl std::iter::Iterator<Item = &'a str>) -> Value {
+    Value::list(parts.map(Value::str).collect())
+}
+
+fn pair(first: Value, second: Value) -> Value {
+    Value::record(TypeId::TUPLE, 0, vec![first, second])
+}
+
+fn order(left: &Value, right: &Value) -> Value {
+    Value::int(compare(left, right).map_or(0, |order| order as i64))
+}
+
+/// The start and end of a range inside a sequence, or a panic.
+fn limits(range: &Value, length: usize) -> std::ops::Range<usize> {
+    let [start, end] = range.fields() else { unreachable!("a range has two fields") };
+    match (index_of(start), index_of(end)) {
+        (Some(start), Some(end)) if start <= end && end <= length => start..end,
+        _ => panic(format!("the range {} is outside a length of {length}", show(range))),
+    }
+}
+
+fn slice(list: Value, range: std::ops::Range<usize>) -> Value {
+    Value::list(list.as_list()[range].to_vec())
+}
+
+fn is_true(function: &Value, item: &Value) -> bool {
+    call_value(function, vec![item.clone()]).is_true()
+}
+
+fn sorted_by(list: &Value, key: &Value) -> Value {
+    let keys =
+        list.as_list().iter().map(|item| (call_value(key, vec![item.clone()]), item.clone()));
+    let mut keyed: Vec<_> = keys.collect();
+    keyed.sort_by(|(a, _), (b, _)| compare(a, b).unwrap_or(Ordering::Equal));
+    Value::list(keyed.into_iter().map(|(_, item)| item).collect())
+}
+
+fn write_line(mut out: impl Write, value: &Value) {
+    let text = show(value) + "\n";
+    // A closed pipe, as in `program | head`, is not a bug of the program.
+    if let Err(error) = out.write_all(text.as_bytes())
+        && error.kind() == std::io::ErrorKind::BrokenPipe
+    {
+        std::process::exit(0);
+    }
+}
+
+fn missing_item(collection: &Value, index: &Value) -> ! {
+    match collection.data() {
+        Some(Data::Map(_)) => {
+            let shown = show(&Value::list(vec![index.clone()]));
+            panic(format!("the map has no key {}", &shown[1..shown.len() - 1]))
+        }
+        Some(Data::List(items)) => {
+            panic(format!("the index {} is outside a list of length {}", show(index), items.len()))
+        }
+        _ => panic(format!("the index {} is outside the bytes", show(index))),
+    }
+}
+
+fn item_at(collection: &Value, index: &Value) -> Value {
+    let found = match collection.data() {
+        Some(Data::Map(entries)) => entries.get(index).cloned(),
+        Some(Data::List(items)) => index_of(index).and_then(|index| items.get(index)).cloned(),
+        _ => {
+            index_of(index).and_then(|i| bytes(collection).get(i)).map(|b| Value::int((*b).into()))
+        }
+    };
+    found.unwrap_or_else(|| missing_item(collection, index))
+}
+
+/// Finds a function of `std` by its path, such as `List::push`.
+pub fn find(module: &str, name: &str) -> Option<Native> {
+    match module {
+        "std::prelude" => prelude(name),
+        _ => None,
+    }
+}
+
+fn prelude(name: &str) -> Option<Native> {
+    let (ty, method) = name.split_once("::").unwrap_or(("", name));
+    Some(match (ty, method) {
+        ("", "print") => native!(|a| {
+            write_line(std::io::stdout().lock(), &a.value(0));
+            Value::UNIT
+        }),
+        ("", "print_error") => native!(|a| {
+            write_line(std::io::stderr().lock(), &a.value(0));
+            Value::UNIT
+        }),
+        ("", "panic") => native!(|a| panic(a.value(0).as_str())),
+        (_, "show") => native!(|a| Value::str(show(&a.value(0)))),
+        (_, "compare") => native!(|a| order(&a.value(0), &a.value(1))),
+        ("int" | "num" | "float", _) => numbers(ty, method)?,
+        ("str", _) => text(method)?,
+        ("bytes", _) => byte_functions(method)?,
+        ("Option", _) => option(method)?,
+        ("Range", "next") => native!(|a| next_in_range(a.place(0))),
+        ("List", _) => list(method)?,
+        ("Map", _) => map_functions(method)?,
+        ("Set", _) => set_functions(method)?,
+        _ => return None,
+    })
+}
+
+fn numbers(ty: &str, method: &str) -> Option<Native> {
+    fn pick(a: Args, wanted: Ordering) -> Value {
+        let (left, right) = (a.value(0), a.value(1));
+        if compare(&right, &left) == Some(wanted) { right } else { left }
+    }
+    fn abs(value: Value) -> Value {
+        if compare(&value, &Value::int(0)) == Some(Ordering::Less) {
+            number::negate(&value)
+        } else {
+            value
+        }
+    }
+    Some(match (ty, method) {
+        ("float", "abs") => native!(|a| Value::object(Data::Float(float(&a.value(0)).abs()))),
+        ("float", "sqrt") => native!(|a| Value::object(Data::Float(float(&a.value(0)).sqrt()))),
+        ("float", "is_nan") => native!(|a| Value::bool(float(&a.value(0)).is_nan())),
+        ("float", "to_num") => native!(|a| Value::option(number::from_float(float(&a.value(0))))),
+        ("float", "parse") => native!(|a| {
+            let parsed = a.value(0).as_str().parse().ok();
+            Value::option(parsed.map(|float| Value::object(Data::Float(float))))
+        }),
+        ("int", "parse") => native!(|a| Value::option(number::parse_int(a.value(0).as_str()))),
+        ("num", "parse") => native!(|a| Value::option(number::parse_num(a.value(0).as_str()))),
+        (_, "abs") => native!(|a| abs(a.value(0))),
+        (_, "min") => native!(|a| pick(a, Ordering::Less)),
+        (_, "max") => native!(|a| pick(a, Ordering::Greater)),
+        (_, "to_float") => {
+            native!(|a| Value::object(Data::Float(number::to_float(&a.value(0)))))
+        }
+        ("int", "div") => native!(|a| {
+            let quotient = number::floor_divide(&a.value(0), &a.value(1));
+            quotient.unwrap_or_else(|| panic("division by zero"))
+        }),
+        ("int", "pow") => native!(|a| {
+            let (base, exponent) = (a.value(0), a.value(1));
+            number::power(&base, &exponent)
+                .unwrap_or_else(|| panic(format!("{} is not a valid exponent", show(&exponent))))
+        }),
+        ("num", "floor") => native!(|a| number::floor(&a.value(0))),
+        ("num", "ceil") => native!(|a| number::ceil(&a.value(0))),
+        ("num", "round") => native!(|a| number::round(&a.value(0))),
+        ("num", "numerator") => native!(|a| number::numerator(&a.value(0))),
+        ("num", "denominator") => native!(|a| number::denominator(&a.value(0))),
+        ("num", "fixed") => native!(|a| {
+            let (value, digits) = (a.value(0), a.value(1));
+            match digits.as_small().and_then(|digits| u32::try_from(digits).ok()) {
+                Some(places) => Value::str(number::fixed(&value, places)),
+                None => panic(format!("{} is not a valid number of digits", show(&digits))),
+            }
+        }),
+        _ => return None,
+    })
+}
+
+fn text(method: &str) -> Option<Native> {
+    Some(match method {
+        "is_empty" => native!(|a| Value::bool(a.value(0).as_str().is_empty())),
+        "byte_len" => native!(|a| len(a.value(0).as_str().len())),
+        "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
+        "chars" => native!(|a| {
+            let text = a.value(0);
+            strings(text.as_str().split("").filter(|part| !part.is_empty()))
+        }),
+        "lines" => native!(|a| strings(a.value(0).as_str().lines())),
+        "split" => native!(|a| {
+            let (text, separator) = (a.value(0), a.value(1));
+            if separator.as_str().is_empty() {
+                panic("`split` needs a separator that is not empty; use `chars()`");
+            }
+            strings(text.as_str().split(separator.as_str()))
+        }),
+        "split_once" => native!(|a| {
+            let (text, separator) = (a.value(0), a.value(1));
+            let parts = text.as_str().split_once(separator.as_str());
+            Value::option(parts.map(|(first, second)| pair(Value::str(first), Value::str(second))))
+        }),
+        "trim" => native!(|a| Value::str(a.value(0).as_str().trim())),
+        "lower" => native!(|a| Value::str(a.value(0).as_str().to_lowercase())),
+        "upper" => native!(|a| Value::str(a.value(0).as_str().to_uppercase())),
+        "contains" => native!(|a| Value::bool(a.value(0).as_str().contains(a.value(1).as_str()))),
+        "starts_with" => {
+            native!(|a| Value::bool(a.value(0).as_str().starts_with(a.value(1).as_str())))
+        }
+        "ends_with" => native!(|a| Value::bool(a.value(0).as_str().ends_with(a.value(1).as_str()))),
+        "strip_prefix" => native!(|a| {
+            Value::option(a.value(0).as_str().strip_prefix(a.value(1).as_str()).map(Value::str))
+        }),
+        "strip_suffix" => native!(|a| {
+            Value::option(a.value(0).as_str().strip_suffix(a.value(1).as_str()).map(Value::str))
+        }),
+        "replace" => native!(|a| {
+            Value::str(a.value(0).as_str().replace(a.value(1).as_str(), a.value(2).as_str()))
+        }),
+        "repeat" => native!(|a| Value::str(a.value(0).as_str().repeat(count_of(&a.value(1))))),
+        "to_bytes" => {
+            native!(|a| Value::object(Data::Bytes(a.value(0).as_str().as_bytes().into())))
+        }
+        _ => return None,
+    })
+}
+
+fn byte_functions(method: &str) -> Option<Native> {
+    Some(match method {
+        "len" => native!(|a| len(bytes(&a.value(0)).len())),
+        "get" => native!(|a| {
+            let found = index_of(&a.value(1)).and_then(|i| bytes(&a.value(0)).get(i).copied());
+            Value::option(found.map(|byte| Value::int(byte.into())))
+        }),
+        "slice" => native!(|a| {
+            let (all, range) = (a.value(0), a.value(1));
+            let part = &bytes(&all)[limits(&range, bytes(&all).len())];
+            Value::object(Data::Bytes(part.into()))
+        }),
+        "to_str" => {
+            native!(|a| Value::option(std::str::from_utf8(bytes(&a.value(0))).ok().map(Value::str)))
+        }
+        _ => return None,
+    })
+}
+
+fn option(method: &str) -> Option<Native> {
+    fn inner(value: &Value) -> Option<Value> {
+        value.fields().first().cloned()
+    }
+    Some(match method {
+        "is_some" => native!(|a| Value::bool(inner(&a.value(0)).is_some())),
+        "is_none" => native!(|a| Value::bool(inner(&a.value(0)).is_none())),
+        "unwrap_or" => native!(|a| {
+            let (option, other) = (a.value(0), a.value(1));
+            inner(&option).unwrap_or(other)
+        }),
+        "map" => native!(|a| {
+            let (option, change) = (a.value(0), a.value(1));
+            Value::option(inner(&option).map(|value| call_value(&change, vec![value])))
+        }),
+        "or_error" => native!(|a| {
+            let (option, error) = (a.value(0), a.value(1));
+            inner(&option).unwrap_or_else(|| Value::record(TypeId::ERR, 0, vec![error]))
+        }),
+        _ => return None,
+    })
+}
+
+fn list(method: &str) -> Option<Native> {
+    Some(match method {
+        "len" => native!(|a| len(a.value(0).as_list().len())),
+        "is_empty" => native!(|a| Value::bool(a.value(0).as_list().is_empty())),
+        "get" => native!(|a| {
+            let (list, index) = (a.value(0), a.value(1));
+            Value::option(index_of(&index).and_then(|index| list.as_list().get(index)).cloned())
+        }),
+        "first" => native!(|a| Value::option(a.value(0).as_list().first().cloned())),
+        "last" => native!(|a| Value::option(a.value(0).as_list().last().cloned())),
+        "slice" => native!(|a| {
+            let (list, range) = (a.value(0), a.value(1));
+            let range = limits(&range, list.as_list().len());
+            slice(list, range)
+        }),
+        "take" => native!(|a| {
+            let (list, count) = (a.value(0), a.value(1));
+            let end = count_of(&count).min(list.as_list().len());
+            slice(list, 0..end)
+        }),
+        "skip" => native!(|a| {
+            let (list, count) = (a.value(0), a.value(1));
+            let length = list.as_list().len();
+            slice(list, count_of(&count).min(length)..length)
+        }),
+        "reversed" => {
+            native!(|a| Value::list(a.value(0).as_list().iter().rev().cloned().collect()))
+        }
+        "contains" => native!(|a| Value::bool(a.value(0).as_list().contains(&a.value(1)))),
+        "push" => native!(|a| {
+            list_mut(a.place(0)).push(a.value(1));
+            changed()
+        }),
+        "pop" => native!(|a| Value::option(list_mut(a.place(0)).pop())),
+        "insert" => native!(|a| {
+            let (index, value) = (a.value(1), a.value(2));
+            let items = list_mut(a.place(0));
+            match index_of(&index).filter(|index| *index <= items.len()) {
+                Some(index) => items.insert(index, value),
+                None => missing_item(a.place(0), &index),
+            }
+            changed()
+        }),
+        "remove" => native!(|a| {
+            let index = a.value(1);
+            let items = list_mut(a.place(0));
+            match index_of(&index).filter(|index| *index < items.len()) {
+                Some(index) => items.remove(index),
+                None => missing_item(a.place(0), &index),
+            }
+        }),
+        "map" => native!(|a| {
+            let (list, change) = (a.value(0), a.value(1));
+            let items = list.as_list().iter().map(|item| call_value(&change, vec![item.clone()]));
+            Value::list(items.collect())
+        }),
+        "filter" => native!(|a| {
+            let (list, keep) = (a.value(0), a.value(1));
+            Value::list(
+                list.as_list().iter().filter(|item| is_true(&keep, item)).cloned().collect(),
+            )
+        }),
+        "find" => native!(|a| {
+            let (list, matches) = (a.value(0), a.value(1));
+            Value::option(list.as_list().iter().find(|item| is_true(&matches, item)).cloned())
+        }),
+        "any" => native!(|a| {
+            let (list, matches) = (a.value(0), a.value(1));
+            Value::bool(list.as_list().iter().any(|item| is_true(&matches, item)))
+        }),
+        "all" => native!(|a| {
+            let (list, matches) = (a.value(0), a.value(1));
+            Value::bool(list.as_list().iter().all(|item| is_true(&matches, item)))
+        }),
+        "fold" => native!(|a| {
+            let (list, start, combine) = (a.value(0), a.value(1), a.value(2));
+            let items = list.as_list().iter();
+            items.fold(start, |sum, item| call_value(&combine, vec![sum, item.clone()]))
+        }),
+        "sorted_by" => native!(|a| sorted_by(&a.value(0), &a.value(1))),
+        "join" => native!(|a| {
+            let (list, separator) = (a.value(0), a.value(1));
+            let parts: Vec<_> = list.as_list().iter().map(show).collect();
+            Value::str(parts.join(separator.as_str()))
+        }),
+        _ => return None,
+    })
+}
+
+fn map_functions(method: &str) -> Option<Native> {
+    Some(match method {
+        "len" => native!(|a| len(map(&a.value(0)).len())),
+        "is_empty" => native!(|a| Value::bool(map(&a.value(0)).is_empty())),
+        "get" => native!(|a| Value::option(map(&a.value(0)).get(&a.value(1)).cloned())),
+        "has" => native!(|a| Value::bool(map(&a.value(0)).contains_key(&a.value(1)))),
+        "keys" => native!(|a| Value::list(map(&a.value(0)).keys().cloned().collect())),
+        "values" => native!(|a| Value::list(map(&a.value(0)).values().cloned().collect())),
+        "insert" => native!(|a| {
+            let (key, value) = (a.value(1), a.value(2));
+            Value::option(map_mut(a.place(0)).insert(key, value))
+        }),
+        // The other entries keep their order.
+        "remove" => native!(|a| Value::option(map_mut(a.place(0)).shift_remove(&a.value(1)))),
+        _ => return None,
+    })
+}
+
+fn set_functions(method: &str) -> Option<Native> {
+    Some(match method {
+        "from" => native!(|a| {
+            let items = a.value(0).as_list().iter().map(|item| (item.clone(), ())).collect();
+            Value::object(Data::Set(items))
+        }),
+        "len" => native!(|a| len(set(&a.value(0)).len())),
+        "has" => native!(|a| Value::bool(set(&a.value(0)).contains_key(&a.value(1)))),
+        "values" => native!(|a| Value::list(set(&a.value(0)).keys().cloned().collect())),
+        "insert" => native!(|a| Value::bool(set_mut(a.place(0)).insert(a.value(1), ()).is_none())),
+        "remove" => {
+            native!(|a| Value::bool(set_mut(a.place(0)).shift_remove(&a.value(1)).is_some()))
+        }
+        _ => return None,
+    })
+}
+
+fn next_in_range(range: &mut Value) -> Value {
+    let Some(Data::Record { fields, .. }) = range.data_mut() else {
+        unreachable!("the type checker allows only a range here")
+    };
+    if compare(&fields[0], &fields[1]) != Some(Ordering::Less) {
+        return Value::option(None);
+    }
+    let next = number::add(&fields[0], &Value::int(1));
+    Value::some(std::mem::replace(&mut fields[0], next))
+}
+
+/// Functions that compiled code calls for the language itself.
+pub mod helper {
+    use super::*;
+
+    pub fn interpolate() -> Native {
+        native!(|a| Value::str(a.all().iter().map(show).collect::<String>()))
+    }
+
+    pub fn list() -> Native {
+        native!(|a| Value::list(a.all()))
+    }
+
+    pub fn map() -> Native {
+        native!(|a| {
+            let mut entries = IndexMap::new();
+            let mut values = a.all().into_iter();
+            while let (Some(key), Some(value)) = (values.next(), values.next()) {
+                entries.insert(key, value);
+            }
+            Value::object(Data::Map(entries))
+        })
+    }
+
+    pub fn range() -> Native {
+        native!(|a| {
+            let (start, end, inclusive) = (a.value(0), a.value(1), a.value(2));
+            let end = if inclusive.is_true() { number::add(&end, &Value::int(1)) } else { end };
+            Value::record(TypeId::RANGE, 0, vec![start, end])
+        })
+    }
+
+    pub fn index() -> Native {
+        native!(|a| item_at(&a.value(0), &a.value(1)))
+    }
+
+    pub fn iterate() -> Native {
+        native!(|a| {
+            let values = a.value(0);
+            let mut items: Vec<Value> = match values.data() {
+                Some(Data::List(items)) => items.clone(),
+                Some(Data::Set(items)) => items.keys().cloned().collect(),
+                Some(Data::Map(entries)) => {
+                    entries.iter().map(|(key, value)| pair(key.clone(), value.clone())).collect()
+                }
+                _ => {
+                    let [start, end] = values.fields() else { unreachable!("it is a range") };
+                    let range = Iterator::Range(start.clone(), end.clone());
+                    return Value::object(Data::Iterator(range));
+                }
+            };
+            items.reverse();
+            Value::object(Data::Iterator(Iterator::Items(items)))
+        })
+    }
+
+    pub fn next() -> Native {
+        native!(|a| match a.place(0).data_mut() {
+            Some(Data::Iterator(Iterator::Items(items))) => Value::option(items.pop()),
+            Some(Data::Iterator(Iterator::Range(next, end))) => {
+                if compare(next, end) != Some(Ordering::Less) {
+                    return Value::option(None);
+                }
+                let after = number::add(next, &Value::int(1));
+                Value::some(std::mem::replace(next, after))
+            }
+            _ => unreachable!("only `iterate` makes an iterator"),
+        })
+    }
+
+    pub fn contract_failed() -> Native {
+        native!(|a| panic(format!("the contract does not hold: {}", a.value(0).as_str())))
+    }
+
+    pub fn assert_failed() -> Native {
+        native!(|a| {
+            let values = a.all();
+            let mut message = format!("the assertion is false: {}", values[0].as_str());
+            if let [_, left, right] = &values[..] {
+                message += &format!("\n  left:  {}\n  right: {}", quoted(left), quoted(right));
+            }
+            panic(message)
+        })
+    }
+
+    /// The text of a value as a part of another one, so a str has quotes.
+    fn quoted(value: &Value) -> String {
+        let text = show(&Value::list(vec![value.clone()]));
+        text[1..text.len() - 1].to_string()
+    }
+}
+
+/// Operations that compiled code calls when its own fast path does not apply. They have fixed
+/// arguments in registers.
+pub mod operation {
+    use super::*;
+
+    macro_rules! binary {
+        ($name:ident, $work:expr) => {
+            pub extern "C-unwind" fn $name(left: Value, right: Value) -> Value {
+                let work: fn(&Value, &Value) -> Value = $work;
+                work(&left, &right)
+            }
+        };
+    }
+
+    binary!(add, |a, b| match (a.data(), b.data()) {
+        (Some(Data::Str(a)), Some(Data::Str(b))) => Value::str([&**a, &**b].concat()),
+        (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => {
+            Value::object(Data::Bytes([&**a, &**b].concat().into()))
+        }
+        (Some(Data::List(a)), Some(Data::List(b))) => Value::list([&a[..], &b[..]].concat()),
+        _ => number::add(a, b),
+    });
+    binary!(subtract, number::subtract);
+    binary!(multiply, number::multiply);
+    binary!(divide, |a, b| number::divide(a, b).unwrap_or_else(|| panic("division by zero")));
+    binary!(remainder, |a, b| number::remainder(a, b).unwrap_or_else(|| panic("division by zero")));
+    binary!(equal, |a, b| Value::bool(a == b));
+    binary!(not_equal, |a, b| Value::bool(a != b));
+    binary!(less, |a, b| Value::bool(compare(a, b) == Some(Ordering::Less)));
+    binary!(less_equal, |a, b| Value::bool(compare(a, b).is_some_and(Ordering::is_le)));
+    binary!(greater, |a, b| Value::bool(compare(a, b) == Some(Ordering::Greater)));
+    binary!(greater_equal, |a, b| Value::bool(compare(a, b).is_some_and(Ordering::is_ge)));
+
+    pub extern "C-unwind" fn negate(value: Value) -> Value {
+        number::negate(&value)
+    }
+
+    pub extern "C-unwind" fn free(value: Value) {
+        drop(value);
+    }
+
+    pub extern "C-unwind" fn stack_overflow() -> ! {
+        panic("the stack is full; the recursion is too deep")
+    }
+
+    /// Whether the value is a failure.
+    pub extern "C-unwind" fn is_err(value: &Value) -> bool {
+        value.is_err()
+    }
+
+    pub extern "C-unwind" fn variant(value: &Value) -> u32 {
+        match value.data() {
+            Some(Data::Record { variant, .. }) => *variant,
+            _ => value.as_tag().map_or(0, |(_, variant)| variant),
+        }
+    }
+
+    pub extern "C-unwind" fn type_of(value: &Value) -> u32 {
+        value.record_type().map_or(u32::MAX, |ty| ty.0)
+    }
+
+    pub extern "C-unwind" fn field(record: &Value, index: usize) -> Value {
+        record.fields()[index].clone()
+    }
+
+    /// # Safety
+    /// `record` is the address of a live variable, and `args` has `count` owned words.
+    pub unsafe extern "C-unwind" fn field_address(record: &mut Value, index: usize) -> *mut Value {
+        match record.data_mut() {
+            Some(Data::Record { fields, .. }) => &raw mut fields[index],
+            _ => unreachable!("only a record has fields"),
+        }
+    }
+
+    pub extern "C-unwind" fn item_address(
+        collection: &mut Value,
+        index: Value,
+        create: bool,
+    ) -> *mut Value {
+        let exists = match collection.data() {
+            Some(Data::Map(entries)) => create || entries.contains_key(&index),
+            Some(Data::List(items)) => index_of(&index).is_some_and(|index| index < items.len()),
+            _ => false,
+        };
+        if !exists {
+            missing_item(collection, &index);
+        }
+        match collection.data_mut() {
+            Some(Data::Map(entries)) => &raw mut *entries.entry(index).or_insert(Value::UNIT),
+            Some(Data::List(items)) => &raw mut items[index_of(&index).expect("it is in the list")],
+            _ => unreachable!("only a list or a map has items"),
+        }
+    }
+
+    /// Builds a record from the arguments in the outgoing area.
+    ///
+    /// # Safety
+    /// `first` has `count` owned words.
+    pub unsafe extern "C-unwind" fn record(
+        first: *mut u64,
+        count: usize,
+        ty: u32,
+        variant: u32,
+    ) -> Value {
+        Value::record(TypeId(ty), variant, Args { first, count }.all())
+    }
+
+    /// # Safety
+    /// `first` has `count` owned words, and `code` is the address of a compiled closure.
+    pub unsafe extern "C-unwind" fn closure(first: *mut u64, count: usize, code: usize) -> Value {
+        Value::object(Data::Closure { code, captures: Args { first, count }.all().into() })
+    }
+
+    /// The code address of a function value.
+    pub extern "C-unwind" fn code_of(function: &Value) -> usize {
+        match function.data() {
+            Some(Data::Closure { code, .. }) => *code,
+            _ => unreachable!("the type checker allows only a function here"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(name: &str, args: Vec<Value>) -> Value {
+        let native = find("std::prelude", name).unwrap_or_else(|| panic!("{name} is missing"));
+        let mut words: Vec<u64> = args.into_iter().map(Value::into_word).collect();
+        // SAFETY: the words are owned and the result is a new value.
+        unsafe { Value::from_word(native(words.as_mut_ptr(), words.len())) }
+    }
+
+    /// Calls a function that changes its first argument, and returns the result and the new value.
+    fn change(name: &str, mut place: Value, args: Vec<Value>) -> (String, String) {
+        let native = find("std::prelude", name).unwrap();
+        let mut words = vec![&raw mut place as u64];
+        words.extend(args.into_iter().map(Value::into_word));
+        // SAFETY: as in `call`; the first word is the address of a live value.
+        let result = unsafe { Value::from_word(native(words.as_mut_ptr(), words.len())) };
+        (show(&result), show(&place))
+    }
+
+    fn ints(values: &[i64]) -> Value {
+        Value::list(values.iter().map(|value| Value::int(*value)).collect())
+    }
+
+    fn message(work: impl FnOnce() + std::panic::UnwindSafe) -> String {
+        let payload = std::panic::catch_unwind(work).unwrap_err();
+        payload.downcast_ref::<crate::code::Panic>().unwrap().message.clone()
+    }
+
+    #[test]
+    fn text_functions() {
+        let text = |value: &str| Value::str(value);
+        assert_eq!(show(&call("str::chars", vec![text("aé")])), r#"["a", "é"]"#);
+        assert_eq!(
+            show(&call("str::split_once", vec![text("a=b=c"), text("=")])),
+            r#"Some(("a", "b=c"))"#
+        );
+        assert_eq!(show(&call("str::char_count", vec![text("aé")])), "2");
+        assert_eq!(show(&call("str::byte_len", vec![text("aé")])), "3");
+        assert_eq!(show(&call("str::strip_prefix", vec![text("ab"), text("x")])), "None");
+    }
+
+    #[test]
+    fn list_functions() {
+        assert_eq!(show(&call("List::take", vec![ints(&[1, 2, 3]), Value::int(-1)])), "[]");
+        assert_eq!(show(&call("List::skip", vec![ints(&[1, 2, 3]), Value::int(9)])), "[]");
+        assert_eq!(
+            change("List::insert", ints(&[1, 3]), vec![Value::int(1), Value::int(2)]),
+            ("()".into(), "[1, 2, 3]".into())
+        );
+        assert_eq!(change("List::pop", ints(&[1, 3]), vec![]), ("Some(3)".into(), "[1]".into()));
+        let wrong = message(|| {
+            change("List::remove", ints(&[1]), vec![Value::int(1)]);
+        });
+        assert_eq!(wrong, "the index 1 is outside a list of length 1");
+    }
+
+    #[test]
+    fn maps_keep_their_order() {
+        let map = || {
+            let entries = [("b", 1), ("a", 2), ("c", 3)]
+                .map(|(key, value)| (Value::str(key), Value::int(value)));
+            Value::object(Data::Map(entries.into_iter().collect()))
+        };
+        assert_eq!(show(&call("Map::keys", vec![map()])), r#"["b", "a", "c"]"#);
+        assert_eq!(
+            change("Map::remove", map(), vec![Value::str("b")]),
+            ("Some(1)".into(), r#"["a": 2, "c": 3]"#.into())
+        );
+        assert_eq!(
+            change("Map::insert", map(), vec![Value::str("a"), Value::int(5)]).1,
+            r#"["b": 1, "a": 5, "c": 3]"#
+        );
+    }
+
+    #[test]
+    fn division_by_zero_panics() {
+        assert_eq!(
+            message(|| drop(call("int::div", vec![Value::int(1), Value::int(0)]))),
+            "division by zero"
+        );
+    }
+}
