@@ -8,7 +8,7 @@ use std::http::HttpError;
 
 fn main() -> () ! HttpError {
     let response = http::get("https://example.com")?;
-    print("{response.status}: {response.text().unwrap_or("").char_count()} characters");
+    print("{response.status}: {response.text()?.char_count()} characters");
 }
 ```
 
