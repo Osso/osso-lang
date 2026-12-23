@@ -1,5 +1,5 @@
 //! Fixes source files for `osso fmt`: removes imports that nothing uses, adds those that have only one
-//! possible meaning, and removes `mut` from variables that never change.
+//! possible meaning, sorts them, and removes `mut` from variables that never change.
 
 use crate::analysis::{Analysis, analyze_without_libraries};
 use crate::ast::{Module, Use};
@@ -7,7 +7,7 @@ use crate::parser::{Parsed, parse};
 use crate::program::{ModuleId, Program, Source, TEST_SUFFIX};
 use crate::resolve::declared_name;
 use crate::standard;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Changes the sources of one program. Sources with syntax errors stay as they are, and `mut` stays
 /// in a program with any error, because the code that changes the variable can be the wrong part.
@@ -17,6 +17,57 @@ pub fn fix_sources(sources: &mut [Source]) {
     }
     // An error in a declaration hides those in bodies, and an import can reveal more names.
     while add_missing(sources) {}
+    let library = standard::sources().map(|source| source.name);
+    let modules: HashSet<_> =
+        sources.iter().map(|source| source.name.clone()).chain(library).collect();
+    for source in sources {
+        source.text = with_sorted(&source.text, &modules);
+    }
+}
+
+/// Writes the imports in order, with one line for each module and one for the items of a module.
+fn with_sorted(text: &str, modules: &HashSet<String>) -> String {
+    let parsed = parse(text);
+    let uses = &parsed.module.uses;
+    let (Some(first), Some(last)) = (uses.first(), uses.last()) else { return text.to_string() };
+    let block = first.span.start as usize..last.span.end as usize;
+    // A comment belongs to its line, so such a block stays.
+    let line_end = text[block.end..].find('\n').map_or(text.len(), |length| block.end + length);
+    if !parsed.errors.is_empty() || text[block.start..line_end].contains("//") {
+        return text.to_string();
+    }
+    // The items of each module; without items, the module itself.
+    let mut imports: BTreeSet<(String, Option<String>)> = BTreeSet::new();
+    for import in uses {
+        let path = path_text(import);
+        match (&import.names, path.rsplit_once("::")) {
+            (Some(names), _) => {
+                imports
+                    .extend(names.iter().map(|name| (path.clone(), Some(name.text.to_string()))));
+            }
+            (None, Some((module, item))) if !modules.contains(&path) => {
+                imports.insert((module.to_string(), Some(item.to_string())));
+            }
+            _ => {
+                imports.insert((path, None));
+            }
+        }
+    }
+    let imports: Vec<_> = imports.into_iter().collect();
+    let same_line = |a: &(String, Option<String>), b: &(String, Option<String>)| {
+        a.0 == b.0 && a.1.is_some() == b.1.is_some()
+    };
+    let lines = imports.chunk_by(same_line).map(|line| {
+        let names: Vec<_> = line.iter().filter_map(|(_, item)| item.as_deref()).collect();
+        match &names[..] {
+            [] => format!("use {};", line[0].0),
+            [name] => format!("use {}::{name};", line[0].0),
+            names => format!("use {}::{{{}}};", line[0].0, names.join(", ")),
+        }
+    });
+    let mut result = text.to_string();
+    result.replace_range(block, &lines.collect::<Vec<_>>().join("\n"));
+    result
 }
 
 fn is_word(c: char) -> bool {
@@ -238,15 +289,6 @@ fn leads_to(program: &Program, from: &str, to: &str) -> bool {
 /// The tree is that of the text.
 fn with_import(text: &str, tree: &Module, import: &Import) -> String {
     let mut result = text.to_string();
-    if let Import::Item(module, item) = import {
-        let same = |known: &&Use| known.names.is_some() && path_text(known) == *module;
-        if let Some(known) = tree.uses.iter().find(same)
-            && let Some(last) = known.names.as_ref().and_then(|names| names.last())
-        {
-            result.insert_str(last.span.end as usize, &format!(", {item}"));
-            return result;
-        }
-    }
     let line = import.line();
     match tree.uses.last() {
         Some(last) => result.insert_str(last.span.end as usize, &format!("\n{line}")),
@@ -332,8 +374,7 @@ fn main() {
             "pub struct User { name: str }\npub fn load() -> User { User { name: \"a\" } }\n";
         let main = "// The program.\n\nfn show(user: User) { print(fs::exists(user.name)); }
 fn main() { show(load()); }\n";
-        let expected =
-            "// The program.\n\nuse app::store::User;\nuse std::fs;\nuse app::store::load;\n
+        let expected = "// The program.\n\nuse app::store::{User, load};\nuse std::fs;\n
 fn show(user: User) { print(fs::exists(user.name)); }
 fn main() { show(load()); }\n";
         assert_eq!(fixed(&[("app", main), ("app::store", store)]), expected);
