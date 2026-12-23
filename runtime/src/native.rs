@@ -5,7 +5,7 @@
 
 use crate::code::{call_value, panic};
 use crate::number;
-use crate::operations::{compare, show};
+use crate::operations::{compare, show, show_quoted_value};
 use crate::value::{Data, Iterator, TypeId, Value};
 use indexmap::IndexMap;
 use std::cmp::Ordering;
@@ -181,10 +181,7 @@ fn write_line(mut out: impl Write, value: &Value) {
 
 fn missing_item(collection: &Value, index: &Value) -> ! {
     match collection.data() {
-        Some(Data::Map(_)) => {
-            let shown = show(&Value::list(vec![index.clone()]));
-            panic(format!("the map has no key {}", &shown[1..shown.len() - 1]))
-        }
+        Some(Data::Map(_)) => panic(format!("the map has no key {}", show_quoted_value(index))),
         Some(Data::List(items)) => {
             panic(format!("the index {} is outside a list of length {}", show(index), items.len()))
         }
@@ -594,16 +591,14 @@ pub mod helper {
             let values = a.all();
             let mut message = format!("the assertion is false: {}", values[0].as_str());
             if let [_, left, right] = &values[..] {
-                message += &format!("\n  left:  {}\n  right: {}", quoted(left), quoted(right));
+                message += &format!(
+                    "\n  left:  {}\n  right: {}",
+                    show_quoted_value(left),
+                    show_quoted_value(right)
+                );
             }
             panic(message)
         })
-    }
-
-    /// The text of a value as a part of another one, so a str has quotes.
-    fn quoted(value: &Value) -> String {
-        let text = show(&Value::list(vec![value.clone()]));
-        text[1..text.len() - 1].to_string()
     }
 }
 

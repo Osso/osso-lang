@@ -214,7 +214,14 @@ impl<'a> Checker<'a> {
             let values = items.into_iter().map(|item| self.expect(item, &wanted)).collect();
             return (values, wanted);
         }
-        let values: Vec<_> = items.into_iter().map(|item| self.infer(item, Want::Any)).collect();
+        // The first item guides the others, as in `[[1, 0.5], [3]]`. A plain int does not, because
+        // a num can follow it.
+        let mut values: Vec<hir::Expr> = Vec::new();
+        for item in items {
+            let guide = values.first().map(|value| value.ty.clone());
+            let guide = guide.filter(|ty| !self.is(ty, self.builtin().int) && !self.is_never(ty));
+            values.push(self.infer(item, guide.as_ref().map_or(Want::Any, Want::Type)));
+        }
         let ty = self.common_type(&values);
         let ty = if self.is_never(&ty) { self.inference.fresh() } else { ty };
         (values.into_iter().map(|value| self.coerce(value, &ty)).collect(), ty)

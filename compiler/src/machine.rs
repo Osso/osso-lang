@@ -5,8 +5,9 @@
 //! where they are the parameter slots of the called function.
 
 use crate::ast::BinaryOp;
-use crate::ir::{Callee, Function, FunctionId, Helper, Label, Native, Op, Slot};
+use crate::ir::{Callee, Function, FunctionId, Helper, Label, Native, Op, Position, Slot};
 use crate::resolve::ItemId;
+use crate::span::Span;
 use osso_runtime::code::Constant;
 use osso_runtime::native::{self, helper, operation};
 
@@ -37,6 +38,16 @@ pub struct Code {
     pub id: FunctionId,
     pub bytes: Vec<u8>,
     pub fixups: Vec<Fixup>,
+    pub places: Vec<Place>,
+}
+
+/// The source position of the code from `at` on, for panic reports.
+#[derive(Clone, Debug)]
+pub struct Place {
+    pub at: u32,
+    pub span: Span,
+    /// The variables that have a value, with their offsets from `rbp`.
+    pub variables: Vec<(Box<str>, i32)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -85,6 +96,7 @@ struct Emitter<'a> {
     labels: Vec<Option<usize>>,
     /// 4-byte jump distances to fill in, and their labels.
     jumps: Vec<(usize, Label)>,
+    places: Vec<Place>,
 }
 
 pub fn emit(function: &Function) -> Code {
@@ -94,9 +106,10 @@ pub fn emit(function: &Function) -> Code {
         fixups: Vec::new(),
         labels: vec![None; function.labels as usize],
         jumps: Vec::new(),
+        places: Vec::new(),
     };
     emitter.function();
-    Code { id: function.id, bytes: emitter.bytes, fixups: emitter.fixups }
+    Code { id: function.id, bytes: emitter.bytes, fixups: emitter.fixups, places: emitter.places }
 }
 
 /// Code with the calling convention of a compiled function that calls a runtime function.
@@ -120,6 +133,7 @@ pub fn emit_native_wrapper(address: usize, count: usize) -> Vec<u8> {
         fixups: Vec::new(),
         labels: Vec::new(),
         jumps: Vec::new(),
+        places: Vec::new(),
     };
     emitter.enter(0);
     emitter.address(Rdi, Rbp, 16);
@@ -295,7 +309,11 @@ impl Emitter<'_> {
         // cmp rsp, [r15 + stack_limit]
         self.memory(&[0x3b], Rsp as u8, R15, 0);
         let overflow = self.jump_if(When::Below);
-        for op in &function.code {
+        let mut positions = function.positions.iter().peekable();
+        for (index, op) in function.code.iter().enumerate() {
+            while let Some(position) = positions.next_if(|p| p.operation as usize == index) {
+                self.place(position);
+            }
             self.operation(op);
         }
         self.arrive(overflow);
@@ -305,6 +323,19 @@ impl Emitter<'_> {
             let distance = target as i32 - (at as i32 + 4);
             self.bytes[at..at + 4].copy_from_slice(&distance.to_le_bytes());
         }
+    }
+
+    fn place(&mut self, position: &Position) {
+        let function = self.function;
+        let variable = |index: &u32| {
+            let (slot, name) = &function.names[*index as usize];
+            (name.clone(), self.offset(*slot))
+        };
+        let variables = position.variables.iter().map(variable).collect();
+        let at = self.bytes.len() as u32;
+        // Only the last position before an operation counts.
+        self.places.pop_if(|place| place.at == at);
+        self.places.push(Place { at, span: position.span, variables });
     }
 
     // Reference counts

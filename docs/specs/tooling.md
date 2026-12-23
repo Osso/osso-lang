@@ -9,7 +9,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] PROPOSED: no separate interpreter. One in-memory loader connects module objects and the shared Rust libraries, and serves `run`, `eval` and `test`.
 - [ ] CHOSEN: `osso build` writes a dev executable; `osso build --release` uses LLVM. `osso run` loads in memory and writes no executable.
 - [ ] CHOSEN: `osso eval '<expression>'` prints the value. In a project, it can use the project's modules.
-- [ ] PROPOSED: dev panics print local values; production hides them.
+- [ ] PROPOSED: dev panics print local values (done and tested); production hides them (no release build yet). CHOSEN: a report shows the newest 10 calls with their positions, and the variables of the newest one.
 - [x] CHOSEN: a program exits with 0 on success, 1 when `main` returns an error, and 101 on a panic. A compile error gives 2.
 
 ### test
@@ -62,7 +62,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ## Known gaps (current cycle)
 
-- [ ] `build`, `test` and `prove` do not exist. A panic report has no source position and no local values yet. `eval` cannot use the modules of a project yet. `fmt` does not add or remove imports yet.
+- [ ] `build`, `test` and `prove` do not exist. `eval` cannot use the modules of a project yet. `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

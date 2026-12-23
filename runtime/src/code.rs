@@ -9,6 +9,7 @@ use crate::value::{Data, TypeId, Value};
 use std::arch::naked_asm;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::sync::OnceLock;
 
 /// Compiled code reads these fields at fixed offsets.
@@ -73,15 +74,66 @@ pub(crate) fn constant(index: usize) -> u64 {
     word
 }
 
-/// What a panic carries. The report is already complete.
+/// What a panic carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Panic {
     pub message: String,
+    /// The calls that led to the panic, as text.
+    pub trace: String,
+}
+
+/// A frame on the stack: the address after its running call, and its `rbp`.
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    pub address: usize,
+    pub base: usize,
+}
+
+type Tracer = Box<dyn Fn(&[Frame]) -> String + Send + Sync>;
+static TRACER: OnceLock<Tracer> = OnceLock::new();
+
+/// Sets the function that describes the frames of a panic. It ignores frames that are not compiled
+/// code. Call it once, before the program starts.
+pub fn set_tracer(tracer: Tracer) {
+    assert!(TRACER.set(tracer).is_ok(), "the tracer is already set");
 }
 
 /// Ends the running task.
 pub fn panic(message: impl Into<String>) -> ! {
-    std::panic::resume_unwind(Box::new(Panic { message: message.into() }))
+    let trace = TRACER.get().map_or(String::new(), |tracer| tracer(&frames()));
+    std::panic::resume_unwind(Box::new(Panic { message: message.into(), trace }))
+}
+
+/// Enough for the runtime's own frames and the newest calls of the program.
+const MAX_FRAMES: usize = 100;
+/// The number of `rbp` in the unwind format.
+const RBP: i32 = 6;
+
+unsafe extern "C-unwind" {
+    fn _Unwind_Backtrace(
+        visit: extern "C-unwind" fn(*mut c_void, *mut c_void) -> i32,
+        data: *mut c_void,
+    ) -> i32;
+    fn _Unwind_GetIP(context: *mut c_void) -> usize;
+    fn _Unwind_GetGR(context: *mut c_void, register: i32) -> usize;
+}
+
+/// The frames of this thread, the newest first.
+fn frames() -> Vec<Frame> {
+    extern "C-unwind" fn visit(context: *mut c_void, data: *mut c_void) -> i32 {
+        // SAFETY: `data` is the list below, and the unwinder gives a valid context.
+        let (frames, frame) = unsafe {
+            let base = _Unwind_GetGR(context, RBP);
+            (&mut *data.cast::<Vec<Frame>>(), Frame { address: _Unwind_GetIP(context), base })
+        };
+        frames.push(frame);
+        // Zero continues; any other value stops the walk.
+        i32::from(frames.len() == MAX_FRAMES)
+    }
+    let mut frames = Vec::with_capacity(MAX_FRAMES);
+    // SAFETY: the callback uses `data` only during the walk.
+    unsafe { _Unwind_Backtrace(visit, (&raw mut frames).cast()) };
+    frames
 }
 
 /// Copies `count` words from `args` to the outgoing area and calls `code` with `thread` in `r15`.

@@ -8,7 +8,9 @@ use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp, Literal};
 use crate::check::BodyId;
 use crate::hir::{self, Body, Condition, ExprKind, LocalId, Part, Statement};
-use crate::ir::{Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Slot};
+use crate::ir::{
+    Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Position, Slot,
+};
 use crate::literal;
 use crate::program::Program;
 use crate::resolve::{ItemId, Meaning};
@@ -226,7 +228,9 @@ struct Builder<'s, 'a> {
     slots: u32,
     labels: u32,
     code: Vec<Op>,
-    positions: Vec<(u32, Span)>,
+    positions: Vec<Position>,
+    /// The source position of the code that is lowered now.
+    span: Span,
     names: Vec<(Slot, Box<str>)>,
     variables: HashMap<LocalId, Slot>,
     /// Variables whose slot holds the address of the value.
@@ -250,6 +254,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             labels: 0,
             code: Vec::new(),
             positions: Vec::new(),
+            span: Span::new(0, 0),
             names: Vec::new(),
             variables: HashMap::new(),
             by_address: Vec::new(),
@@ -334,13 +339,14 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.code.push(op);
     }
 
-    /// Marks the source position of the next operations.
+    /// Marks the source position of the next operation, which can panic.
     fn at(&mut self, span: Span) {
-        let next = self.code.len() as u32;
-        match self.positions.last_mut() {
-            Some((start, position)) if *start == next => *position = span,
-            _ => self.positions.push((next, span)),
-        }
+        self.span = span;
+        let names = self.names.iter().enumerate();
+        let live = names.filter(|(_, (slot, _))| self.live.contains(slot));
+        let variables = live.map(|(index, _)| index as u32).collect();
+        let operation = self.code.len() as u32;
+        self.positions.push(Position { operation, span, variables });
     }
 
     /// Adds an operation that fills a new slot with a value.
@@ -394,6 +400,8 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     fn call(&mut self, callee: Callee, args: Vec<Slot>) -> Slot {
+        // Every call has a position, because the called code can panic.
+        self.at(self.span);
         for slot in &args {
             // Addresses are not in the list of live values.
             if self.live.contains(slot) {
@@ -444,6 +452,13 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// Lowers an expression. The result is in a live slot, also when the expression never ends;
     /// the code after it cannot run then.
     fn value(&mut self, expr: &'a hir::Expr) -> Slot {
+        let outer = std::mem::replace(&mut self.span, expr.span);
+        let slot = self.value_at(expr);
+        self.span = outer;
+        slot
+    }
+
+    fn value_at(&mut self, expr: &'a hir::Expr) -> Slot {
         match &expr.kind {
             ExprKind::Literal(Literal::Bool(value)) => self.word(if *value { TRUE } else { FALSE }),
             ExprKind::Literal(literal) => {

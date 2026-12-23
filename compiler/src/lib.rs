@@ -18,4 +18,5 @@ pub mod resolve;
 pub mod signature;
 pub mod span;
 pub mod standard;
+pub mod trace;
 pub mod types;

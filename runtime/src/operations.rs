@@ -74,6 +74,13 @@ pub fn show(value: &Value) -> String {
     }
 }
 
+/// The text of a value as a part of another one, so a str has quotes.
+pub fn show_quoted_value(value: &Value) -> String {
+    let mut out = String::new();
+    show_part(value, &mut out);
+    out
+}
+
 /// The text of a value inside another one: a str has quotes, so its limits are clear.
 fn show_part(value: &Value, out: &mut String) {
     if let Some(code) = hook(value, Hook::Show) {

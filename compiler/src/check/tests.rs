@@ -158,6 +158,11 @@ fn generic_calls_infer_their_types() {
     assert_eq!(body_errors("let mut a = []; a.push(1); let b: List<int> = a;"), NONE);
     assert_eq!(codes("let a = [];"), ["E0403"]);
     assert_eq!(
+        body_errors("let a: List<List<num>> = [[1, 0.5], [3], []]; let b = [[1, 0.5], [3], []];"),
+        NONE
+    );
+    assert_eq!(codes("let a = [[1], [\"a\"]];"), ["E0401"]);
+    assert_eq!(
         errors(
             "struct P {} fn top<T: Ord>(a: T, b: T) -> T { if a > b { a } else { b } } fn f() { top(P {}, P {}); }"
         ),

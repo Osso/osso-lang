@@ -38,8 +38,8 @@ fn execute(program: &Program, name: &str) -> ExitCode {
             eprintln!("error: {error}");
             ExitCode::from(1)
         }
-        Ok(Outcome::Panicked(message)) => {
-            eprintln!("panic: {message}");
+        Ok(Outcome::Panicked(panic)) => {
+            eprint!("panic: {}\n{}", panic.message, panic.trace);
             ExitCode::from(PANIC)
         }
         Err(message) => {

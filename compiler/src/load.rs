@@ -10,6 +10,7 @@ use crate::program::{Program, map_parallel};
 use crate::resolve::{ItemId, Meaning};
 use crate::signature::{Signature, TypeBody, VariantFields};
 use crate::standard::PRELUDE;
+use crate::trace::Trace;
 use crate::types::Type;
 use osso_runtime::code::{self, Panic, Tables};
 use osso_runtime::native;
@@ -24,7 +25,7 @@ pub enum Outcome {
     Done,
     /// `main` returned this error.
     Failed(String),
-    Panicked(String),
+    Panicked(Panic),
 }
 
 /// Compiles a program and runs `main` of the module `name`. A process can do this once, because
@@ -75,7 +76,7 @@ fn run_main(entry: usize) -> Outcome {
     match thread.expect("the system can start a thread").join() {
         Ok(outcome) => outcome,
         Err(payload) => match payload.downcast::<Panic>() {
-            Ok(panic) => Outcome::Panicked(panic.message),
+            Ok(panic) => Outcome::Panicked(*panic),
             Err(other) => std::panic::resume_unwind(other),
         },
     }
@@ -147,7 +148,7 @@ impl<'a> Linker<'a> {
         infos
     }
 
-    fn link(mut self, codes: Vec<Code>) -> Result<HashMap<FunctionId, usize>, String> {
+    fn link(mut self, mut codes: Vec<Code>) -> Result<HashMap<FunctionId, usize>, String> {
         let implementations = self.context.implementations();
         // Trait methods that the runtime implements need code with the compiled convention.
         let mut wrappers = Vec::new();
@@ -165,10 +166,13 @@ impl<'a> Linker<'a> {
         let memory = Memory::new(sizes.map(align).sum())?;
         let mut at = memory.address;
         let mut addresses = HashMap::with_capacity(codes.len());
-        for code in &codes {
+        let mut trace = Trace::new(self.program);
+        for code in &mut codes {
             addresses.insert(code.id, at);
+            trace.add(code, at, &self.analysis.signatures);
             at += align(code.bytes.len());
         }
+        code::set_tracer(Box::new(move |frames| trace.describe(frames)));
         let mut natives = HashMap::new();
         for (native, bytes) in &wrappers {
             memory.write(at, bytes);

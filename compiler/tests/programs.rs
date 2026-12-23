@@ -63,37 +63,60 @@ fn eval_prints_the_value() {
     assert_eq!(eval("[1][3]").1, 101);
 }
 
+/// Runs a program that panics and returns its output and the report without the trace.
+fn panic_message(name: &str, source: &str) -> (String, String) {
+    let (out, report, code) = run(name, source);
+    assert_eq!(code, 101, "{name}: {report}");
+    let message = report.split("  at ").next().unwrap().trim_end();
+    (out, message.strip_prefix("panic: ").unwrap().to_string())
+}
+
 #[test]
 fn a_panic_ends_the_program_with_a_report() {
-    let failing = |name: &str, body: &str| run(name, &format!("fn main() {{ {body} }}"));
+    let failing = |name: &str, body: &str| panic_message(name, &format!("fn main() {{ {body} }}"));
     assert_eq!(
-        failing("p1", "let xs = [1]; print(xs[1]);"),
-        ("".into(), "panic: the index 1 is outside a list of length 1\n".into(), 101)
+        failing("p1", "let xs = [1]; print(xs[1]);").1,
+        "the index 1 is outside a list of length 1"
     );
+    assert_eq!(failing("p2", "print(1); print(1 / 0);"), ("1\n".into(), "division by zero".into()));
     assert_eq!(
-        failing("p2", "print(1); print(1 / 0);"),
-        ("1\n".into(), "panic: division by zero\n".into(), 101)
+        failing("p3", r#"let a = "x"; assert(a + "y" == "xz");"#).1,
+        "the assertion is false: assert(a + \"y\" == \"xz\")\n  left:  \"xy\"\n  right: \"xz\""
     );
-    let (_, message, code) = failing("p3", r#"let a = "x"; assert(a + "y" == "xz");"#);
-    assert_eq!(
-        (message.as_str(), code),
-        (
-            "panic: the assertion is false: assert(a + \"y\" == \"xz\")\n  left:  \"xy\"\n  right: \"xz\"\n",
-            101
-        )
+    let deep = "fn down(n: int) -> int { 1 + down(n + 1) } fn main() { print(down(0)); }";
+    assert_eq!(panic_message("p4", deep).1, "the stack is full; the recursion is too deep");
+    let contract = "pure fn f(n: int) -> int ensures result > n { n } fn main() { print(f(1)); }";
+    assert_eq!(panic_message("p5", contract).1, "the contract does not hold: ensures result > n");
+}
+
+#[test]
+fn a_panic_report_shows_the_calls_and_the_variables() {
+    let source = "\
+fn price(prices: List<num>, index: int) -> num {
+    let label = \"no {index}\";
+    prices[index]
+}
+
+fn main() {
+    let all = [[1, 2.5], [3]];
+    print(all.map(prices => price(prices, 1)));
+}
+";
+    let (_, report, code) = run("trace", source);
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("trace.osl");
+    let file = file.display();
+    let expected = format!(
+        "\
+panic: the index 1 is outside a list of length 1
+  at {file}:3:5 in price
+       prices = [3]
+       index = 1
+       label = \"no 1\"
+  at {file}:8:29 in a closure in main
+  at {file}:8:11 in main
+"
     );
-    let (_, message, code) =
-        run("p4", "fn down(n: int) -> int { 1 + down(n + 1) } fn main() { print(down(0)); }");
-    assert_eq!(
-        (message.as_str(), code),
-        ("panic: the stack is full; the recursion is too deep\n", 101)
-    );
-    let (_, message, code) =
-        run("p5", "pure fn f(n: int) -> int ensures result > n { n } fn main() { print(f(1)); }");
-    assert_eq!(
-        (message.as_str(), code),
-        ("panic: the contract does not hold: ensures result > n\n", 101)
-    );
+    assert_eq!((report, code), (expected, 101));
 }
 
 #[test]

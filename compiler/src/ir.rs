@@ -39,10 +39,19 @@ pub struct Function {
     pub slots: u32,
     pub labels: u32,
     pub code: Vec<Op>,
-    /// The position in the source from each operation on, for panic reports.
-    pub positions: Vec<(u32, Span)>,
+    /// In the order of the code, for panic reports.
+    pub positions: Vec<Position>,
     /// The names of slots that hold variables, for panic reports.
     pub names: Vec<(Slot, Box<str>)>,
+}
+
+/// Holds from its operation up to the next position.
+#[derive(Clone, Debug)]
+pub struct Position {
+    pub operation: u32,
+    pub span: Span,
+    /// The variables that have a value, as indexes into `Function::names`.
+    pub variables: Vec<u32>,
 }
 
 /// A function of the runtime that is declared in `std` without a body.
