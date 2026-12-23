@@ -208,8 +208,8 @@ fn a_project_can_use_its_own_rust_library() {
     let project = root.to_str().unwrap();
 
     let (out, errors, code) = osso(&["run", project]);
-    let too_large = "error: ForeignError { library: \"bound::counter\", function: \"Counter::add\", \
-                     message: \"the int 18446744073709551616 does not fit in 64 bits\" }\n";
+    let too_large = "error: bound::counter::Counter::add: the int 18446744073709551616 does not fit \
+                     in 64 bits\n";
     assert_eq!(out, OUTPUT, "{errors}");
     assert!(errors.starts_with("building the Rust libraries in "), "{errors}");
     assert!(errors.contains("the Rust code panicked") || errors.ends_with(too_large), "{errors}");
