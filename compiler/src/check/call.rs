@@ -458,11 +458,21 @@ impl<'a> Checker<'a> {
 
     fn type_call(&mut self, item: ItemId, path: &ast::Path, span: Span) -> hir::Expr {
         let name = self.text(path.span);
-        let is_num = item == self.builtin().num || item == self.builtin().float;
-        let help = if item == self.builtin().str {
+        let builtin = self.builtin();
+        let help = if item == builtin.str {
             "write the value in a text: `\"{value}\"`".to_string()
-        } else if is_num || item == self.builtin().int {
-            "convert with a method, such as `x.to_float()`, `x.floor()` or `x.show()`".to_string()
+        } else if item == builtin.bool {
+            "compare the value, such as `x != 0`".into()
+        } else if item == builtin.int {
+            "convert a `num` with `x.floor()` or `x.round()`, and a text with `int::parse(text)`"
+                .into()
+        } else if item == builtin.num {
+            "an `int` is a `num` already; convert a `float` with `x.to_num()`, and a text with \
+             `num::parse(text)`"
+                .into()
+        } else if item == builtin.float {
+            "convert an `int` or `num` with `x.to_float()`, and a text with `float::parse(text)`"
+                .into()
         } else {
             format!("build a value with `{name} {{ field: value }}`")
         };

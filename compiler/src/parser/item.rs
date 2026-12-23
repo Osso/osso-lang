@@ -119,7 +119,7 @@ impl Parser<'_> {
             let start = self.advance();
             self.expect(Token::OpenBracket)?;
             let path = self.path()?;
-            if &*path.segments[0].text == "derive" {
+            if &*path.segments[0].text == "derive" && self.peek() == Token::OpenParen {
                 let end = self.skip_attribute();
                 let span = start.to(end);
                 self.report(
@@ -330,13 +330,16 @@ impl Parser<'_> {
             if !self.at_method() {
                 if self.peek() == Token::Semicolon {
                     let span = self.span();
-                    let (message, replacement) = if methods.is_empty() {
-                        ("a field ends with `,`, not `;`", ",")
-                    } else {
-                        ("a method needs no `;` after it", "")
-                    };
-                    let error = Diagnostic::new("E0100", span, message);
-                    return self.fail(error.fix(span, replacement));
+                    let before = self.previous().text(self.source);
+                    if !matches!(before, "{" | "}" | ";") {
+                        let error =
+                            Diagnostic::new("E0100", span, "a field ends with `,`, not `;`");
+                        return self.fail(error.fix(span, ","));
+                    }
+                    let error = Diagnostic::new("E0100", span, "there is nothing before this `;`");
+                    self.report(error.fix(span, ""));
+                    self.advance();
+                    continue;
                 }
                 return self.unexpected("a method or `}`");
             }

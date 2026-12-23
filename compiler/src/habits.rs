@@ -26,7 +26,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "pass" => "remove it; an empty block is `{}`",
         "True" => "write `true`",
         "False" => "write `false`",
-        "this" => "write `self`",
+        "this" => "in a method, write `self`",
         "new" => "write `Type { field: value }`, or call a function such as `Type::new()`",
         "len" => "write `value.len()`, or `text.char_count()` for a `str`",
         "range" => "write a range: `0..n`",

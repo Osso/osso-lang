@@ -39,7 +39,7 @@ impl Parser<'_> {
                 let result = if self.eat(Token::Arrow) { Some(Box::new(self.ty()?)) } else { None };
                 TypeKind::Function { params, result }
             }
-            Token::Ident if self.text() == "dyn" => {
+            Token::Ident if self.text() == "dyn" && self.ahead(1) == Token::Ident => {
                 let span = self.span();
                 self.report(
                     Diagnostic::new(
@@ -64,9 +64,9 @@ impl Parser<'_> {
         let mutable = self.eat(Token::Mut);
         let span = self.since(start);
         let help = if mutable {
-            "values have no references; write `mut name: T` to let a function change its argument"
+            "values have no references; a parameter that its function changes is `mut name: T`"
         } else {
-            "values have no references; pass `T` itself, which does not copy its contents"
+            "values have no references; write `T` itself, which does not copy its contents"
         };
         self.report(
             Diagnostic::new("E0111", span, "there are no reference types").help(help).fix(span, ""),

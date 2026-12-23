@@ -295,11 +295,6 @@ impl Parser<'_> {
             Token::Num => return self.nested_tuple_field(value),
             _ => {}
         }
-        if self.at_word("await") {
-            let message = "there is no async code, so nothing to await";
-            return self
-                .fail(Diagnostic::new("E0145", self.span(), message).help("remove `.await`"));
-        }
         let name = self.name()?;
         let type_args = self.turbofish()?;
         if self.peek() == Token::OpenParen {
@@ -522,7 +517,8 @@ impl Parser<'_> {
         if self.peek() == Token::Not && opens.contains(&self.ahead(1)) {
             return self.rust_macro(&path);
         }
-        if self.peek() == Token::OpenBrace && path.span.text(self.source) == "unsafe" {
+        let is_block = self.peek() == Token::OpenBrace && self.ahead(2) != Token::Colon;
+        if is_block && path.span.text(self.source) == "unsafe" {
             let help = "remove `unsafe`; code that needs it belongs in a Rust library";
             let error = Diagnostic::new("E0150", path.span, "there is no unsafe code");
             return self.fail(error.help(help));

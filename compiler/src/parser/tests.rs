@@ -101,7 +101,21 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("let a = &b;"), ["E0111"]);
     assert_eq!(body_codes("let a = b as c;"), ["E0144"]);
     assert_eq!(body_codes("let a = |x| x;"), ["E0140"]);
-    assert_eq!(body_codes("let a = f().await;"), ["E0145"]);
+}
+
+/// These words have a meaning only at the place where Rust has them.
+#[test]
+fn rust_words_can_be_names() {
+    assert_eq!(codes("struct dyn { x: int } fn f(d: dyn) -> dyn { d }"), [""; 0]);
+    assert_eq!(codes("#[derive { x: 1 }] struct A {}"), [""; 0]);
+    assert_eq!(body_codes("let a = unsafe { x: 1 }; a.await;"), [""; 0]);
+    assert_eq!(codes("fn f(d: dyn Show) {}"), ["E0110"]);
+}
+
+#[test]
+fn a_separator_has_one_error() {
+    assert_eq!(codes("struct A { fn f(self) {}; fn g(self) {} }"), ["E0100"]);
+    assert_eq!(codes("trait T { ; }"), ["E0100"]);
 }
 
 #[test]

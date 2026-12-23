@@ -511,7 +511,8 @@ impl<'a> Checker<'a> {
                 let kind = ExprKind::Field { value: Box::new(value), index: index as u32 };
                 return hir::Expr { kind, ty, span };
             }
-            if signature.method(&name.text).is_none() && !fields.is_empty() {
+            let is_known = signature.method(&name.text).is_some() || &*name.text == "await";
+            if !is_known && !fields.is_empty() {
                 self.unknown_field(name, fields);
                 return self.invalid(span);
             }
@@ -519,6 +520,10 @@ impl<'a> Checker<'a> {
         let message = format!("`{}` has no field `{}`", self.show(&ty), name.text);
         let error = Diagnostic::new("E0405", name.span, message);
         let error = match (&ty, self.find_method(&ty, &name.text)) {
+            (_, None) if &*name.text == "await" => {
+                let message = "there is no async code, so nothing to await";
+                Diagnostic::new("E0145", name.span, message).help("remove `.await`")
+            }
             (_, Some(_)) => {
                 let end = name.span.end as usize;
                 error.fix(Span::new(end, end), "()")

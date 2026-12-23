@@ -7,7 +7,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ### Speed and disk
 
 - [x] USER: fast compilation is a main concern.
-- [x] PROPOSED target, not a measurement: a one-line edit in a 50,000-line project builds in under 200 ms, excluding Rust libraries. Track it on every compiler change. Measured 2026-12-23 with `osso run` from process start (50,218 lines, 135 modules, 32 processors, all modules compiled again), while other work kept the host at a load of 34 to 45: in 25 series of 10 edits the best run was 103 ms, and the median was under 200 ms in 17 series (129 to 299 ms). So the target holds, except in part of the runs when the host is very busy.
+- [x] PROPOSED target, not a measurement: a one-line edit in a 50,000-line project builds in under 200 ms, excluding Rust libraries. Track it on every compiler change. Measured 2026-12-23 with `osso run` from process start (50,218 lines, 135 modules, 32 processors, all modules compiled again), while other work kept the host at a load of 34 to 45: in 25 series of 10 edits the best run was 103 ms, and the median was under 200 ms in 17 series (129 to 299 ms). So the target holds, except in part of the runs when the host is very busy. Six later series at a load of about 46 all had a median over the target (267 to 368 ms). The compiler did almost the same work in them: 1,060 to 1,125 million instructions, against 1,050 to 1,055 million before. So the load is the likely cause, but the time on a quiet host is not measured.
 - [x] CHOSEN: the benchmark project is generated from a fixed seed, so runs compare. `build_speed` reports parse, declarations, bodies and code separately; `budgets` reports the full command with link and load.
 - [x] CHOSEN: front-end and linking work has the same priority as the backend. Evidence: after a one-line edit in three small Rust CLIs built with `line-tables-only` debug information, the front end was 32-45% of rustc time, codegen 21-30%, and linking 23-24%. With `debug=2`, codegen was 39-46%.
 
@@ -31,7 +31,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ### Runtime
 
 - [x] PROPOSED: automatic reference counting. CHOSEN: counts are non-atomic; each task owns its values.
-- [x] CHOSEN: a panic frees all values of its task, so a file, a lock or a database of a Rust library does not stay open.
+- [x] CHOSEN: a panic frees all values of its task, so a file, a lock or a database of a Rust library does not stay open. Measured: program speed does not change; the compiler does 5% more work for a dev build and 31% more for a release build of `phone`, whose image is 4% larger.
 - [x] CHOSEN: every value is one 64-bit word that describes itself, so generic code needs no hidden type arguments. This replaces the PROPOSED method tables in dev: one copy of generic code is enough without them. Format: [runtime.md](../wiki/runtime.md).
 - [x] CHOSEN: `int` is a tagged 64-bit word: a 63-bit value or a pointer to a big integer. Overflow moves to the big form and never wraps.
 - [x] CHOSEN: the runtime is a Rust library. It is built once and is part of the shared library object.

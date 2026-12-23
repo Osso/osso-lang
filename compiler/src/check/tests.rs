@@ -194,6 +194,13 @@ fn a_function_of_a_generic_type_can_ignore_its_parameter() {
 }
 
 #[test]
+fn await_is_a_name_and_a_rust_habit() {
+    assert_eq!(errors("struct A { await: int } fn f(a: A) -> int { a.await }"), NONE);
+    assert_eq!(codes("print(1.await);"), ["E0145"]);
+    assert_eq!(errors("struct A { x: int } fn f(a: A) { a.await; }")[0][..5], *"E0145");
+}
+
+#[test]
 fn a_value_becomes_a_trait_value() {
     let start = "trait Named { fn name(self) -> str; } struct A: Named { fn name(self) -> str { \"a\" } } struct B {}";
     assert_eq!(

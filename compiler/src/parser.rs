@@ -103,7 +103,10 @@ impl<'a> Parser<'a> {
         let found = self.peek().describe();
         let error =
             Diagnostic::new("E0100", self.span(), format!("expected {wanted}, found {found}"));
+        let is_type = wanted == "a type" && self.text() != "?";
         self.fail(match self.habit() {
+            _ if is_type && self.text() == "!" => error.help("write `Never`"),
+            _ if is_type => error,
             Some(help) => error.help(help),
             None => error,
         })
@@ -130,7 +133,7 @@ impl<'a> Parser<'a> {
             (_, "[") if self.ahead(1) == Token::CloseBracket => {
                 Some("write a list type: `List<T>`")
             }
-            ("->", "!") => Some("write `-> Never`"),
+            ("pub", "#") => Some("attributes come before `pub`"),
             ("+", "+") => Some("write `n += 1`"),
             (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),
             (before, text) => habits::replacement(text).or_else(|| habits::replacement(before)),
