@@ -24,7 +24,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [ ] PROPOSED: one shared copy of generic code with method tables in dev; specialization in release.
 - [ ] PROPOSED: TPDE or a similar one-pass backend for dev, LLVM for release. CHOSEN: a one-pass x86-64 emitter in the compiler itself, because TPDE would add a C++ dependency and an adapter for our IR. Compare it with TPDE if codegen exceeds its share of the budget.
 - [ ] CHOSEN: dev code has line tables and local-variable locations only, no full DWARF types. Evidence: this level of debug information saved more rebuild time in the Rust CLIs than a change to Cranelift.
-- [ ] CHOSEN: x86-64 Linux is the only target in the first version.
+- [ ] USER (2026-12-23): amd64 (x86-64) is the only processor target. CHOSEN: Linux is the only operating system. Processor-specific code stays in the emitter and the loader.
 - [ ] CHOSEN: dev and release builds give the same results for every program in the test suite, including panics.
 
 ### Runtime
@@ -68,5 +68,5 @@ Read on 2026-12-23. These two files are not in this repository.
 
 ## Out of scope
 
-- Other processors and operating systems in the first version.
+- Other processors (USER decision above) and other operating systems.
 - Self-hosting: it is not in the request.
