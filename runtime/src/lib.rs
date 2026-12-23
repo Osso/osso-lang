@@ -2,8 +2,10 @@
 
 pub mod code;
 pub mod entry;
+pub mod json;
 pub mod native;
 pub mod number;
 pub mod operations;
+pub mod reflect;
 pub mod task;
 pub mod value;

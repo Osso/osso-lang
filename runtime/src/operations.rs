@@ -2,6 +2,7 @@
 
 use crate::code::call;
 use crate::number;
+use crate::reflect::{Attribute, Shape};
 use crate::value::{Data, TypeId, Value};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -18,11 +19,16 @@ pub struct TypeInfo {
     pub variants: Vec<VariantInfo>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct VariantInfo {
     pub name: String,
     /// `None` when the fields have no names.
     pub fields: Option<Vec<String>>,
+    /// The types of the data, in order.
+    pub shapes: Vec<Shape>,
+    pub attributes: Vec<Attribute>,
+    /// One list for each named field.
+    pub field_attributes: Vec<Vec<Attribute>>,
 }
 
 /// The code of a method that a type implements itself.
@@ -50,9 +56,9 @@ pub fn set_types(types: Vec<TypeInfo>) {
     assert!(TYPES.set(types).is_ok(), "the types of the program are already set");
 }
 
-fn type_info(ty: TypeId) -> Option<&'static TypeInfo> {
-    let index = ty.0.checked_sub(TypeId::FIRST_DECLARED.0)?;
-    TYPES.get()?.get(index as usize)
+pub fn type_info(ty: TypeId) -> &'static TypeInfo {
+    let types = TYPES.get().expect("the loader sets the types");
+    &types[(ty.0 - TypeId::FIRST_DECLARED.0) as usize]
 }
 
 /// The number of a type that `std` declares and the runtime builds.
@@ -127,7 +133,7 @@ fn show_part(value: &Value, out: &mut String) {
 }
 
 /// The shortest text that reads back as the same float. A whole float keeps `.0`.
-fn show_float(value: f64) -> String {
+pub(crate) fn show_float(value: f64) -> String {
     match value {
         _ if value.is_nan() => "NaN".into(),
         _ if value.is_infinite() => if value > 0.0 { "inf" } else { "-inf" }.into(),
@@ -183,7 +189,7 @@ fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut String) {
         TypeId::ERR => return show_items(("Err(", ")"), fields.iter(), out),
         _ => {}
     }
-    let info = type_info(ty).expect("the compiler registers every declared type");
+    let info = type_info(ty);
     let variant = &info.variants[variant as usize];
     out.push_str(&info.name);
     if info.is_enum {
@@ -258,6 +264,7 @@ mod tests {
         let variant = |name: &str, fields: Option<&[&str]>| VariantInfo {
             name: name.into(),
             fields: fields.map(|names| names.iter().map(|name| name.to_string()).collect()),
+            ..VariantInfo::default()
         };
         let point = TypeInfo {
             module: "app".into(),

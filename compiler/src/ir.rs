@@ -10,6 +10,7 @@ use crate::ast::BinaryOp;
 use crate::check::BodyId;
 use crate::resolve::ItemId;
 use crate::span::Span;
+use crate::types::Type;
 use std::fmt;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -80,6 +81,8 @@ pub enum Helper {
     /// Takes the address of an iterator; gives an `Option`.
     Next,
     /// Panics: a contract does not hold. The argument is its text.
+    /// Fills the parameters of a type description.
+    Shape,
     ContractFailed,
     /// Panics: the value of an `assert` is false. The arguments are the compared values, if any.
     AssertFailed,
@@ -116,6 +119,11 @@ pub enum Op {
     Constant {
         to: Slot,
         constant: Constant,
+    },
+    /// The description of a type, for `T: Reflect`.
+    Shape {
+        to: Slot,
+        ty: Type,
     },
     /// The function as a value, with the captured values.
     Closure {
@@ -267,6 +275,7 @@ impl Op {
             Op::Word { to, .. }
             | Op::Tag { to, .. }
             | Op::Constant { to, .. }
+            | Op::Shape { to, .. }
             | Op::Closure { to, .. }
             | Op::Copy { to, .. }
             | Op::Move { to, .. }

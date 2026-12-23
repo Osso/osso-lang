@@ -8,6 +8,7 @@ use crate::ast::BinaryOp;
 use crate::ir::{Callee, Function, FunctionId, Helper, Label, Native, Op, Position, Slot};
 use crate::resolve::ItemId;
 use crate::span::Span;
+use crate::types::Type;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,8 @@ pub enum Target {
     Tag(ItemId, u32),
     /// The number of a constant.
     Constant(Constant),
+    /// The number of the constant that describes a type.
+    Shape(Type),
     /// The number of a trait method.
     Method(ItemId, u32),
     /// The word that has the address of a runtime function.
@@ -383,7 +386,10 @@ impl Emitter<'_> {
                 self.number(Rax, Target::Tag(*item, *variant));
                 self.store_slot(*to, Rax);
             }
-            Op::Constant { to, constant } => self.constant(*to, constant),
+            Op::Constant { to, constant } => {
+                self.constant(*to, Target::Constant(constant.clone()));
+            }
+            Op::Shape { to, ty } => self.constant(*to, Target::Shape(ty.clone())),
             Op::Closure { to, function, captures } => {
                 self.pass(captures.iter().copied());
                 self.copy(Rdi, Rsp);
@@ -526,8 +532,8 @@ impl Emitter<'_> {
         self.store_slot(to, Rax);
     }
 
-    fn constant(&mut self, to: Slot, constant: &Constant) {
-        self.number(Rdi, Target::Constant(constant.clone()));
+    fn constant(&mut self, to: Slot, constant: Target) {
+        self.number(Rdi, constant);
         self.load(Rax, R15, 8);
         // mov rax, [rax + rdi*8]
         self.bytes.extend([0x48, 0x8b, 0x04, 0xf8]);
@@ -663,6 +669,7 @@ fn helper_entry(helper: Helper) -> Entry {
         Helper::Index => Entry::Index,
         Helper::Iterate => Entry::Iterate,
         Helper::Next => Entry::Next,
+        Helper::Shape => Entry::Shape,
         Helper::ContractFailed => Entry::ContractFailed,
         Helper::AssertFailed => Entry::AssertFailed,
     }

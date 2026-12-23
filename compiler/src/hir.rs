@@ -21,6 +21,8 @@ pub struct Body {
     pub locals: Vec<Local>,
     /// The receiver, if any, comes first.
     pub params: Vec<LocalId>,
+    /// The type parameters with `Reflect`, and the last parameters, which hold their types.
+    pub shapes: Vec<(u32, LocalId)>,
     /// Defaults by parameter position, without the receiver.
     pub defaults: Vec<Option<Expr>>,
     pub requires: Vec<Expr>,

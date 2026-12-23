@@ -1,0 +1,27 @@
+["Empty",{"circle":2.5},{"Line":[1,2]},{"Box":{"w":1,"height":null}}]
+true
+{"a\"\n\u0001é":[1,true]}
+["a\"\n\u{1}é": (1, true)]
+Page { items: [Shape::Empty], next: Some(Page { items: [], next: None }) }
+["1", "2"]
+{
+  "a": [
+    1,
+    2
+  ],
+  "b": []
+}
+Value::Array([Value::Null, Value::Number(1.5), Value::String("😀"), Value::Object(["a": Value::Bool(false)])])
+0.3333333333333333
+items[1].circle: expected num, found string
+items[0]: `Shape` has no variant `Oval`; it has `Empty`, `circle`, `Line`, `Box`
+items: expected List<int>, found nothing
+[1]: expected int, found 2.5
+: expected `,` or `]`, found the end at line 1, column 6
+: expected the end, found `x` at line 1, column 5
+: expected 2 items, found 1
+[Field { name: "items", type_name: "List<int>" }, Field { name: "next", type_name: "Option<Page<int>>" }]
+Map<str, Page<Shape>>
+[Some(1.5)]: List<Option<num>>
+Some(Json { name: "user-id" })
+None

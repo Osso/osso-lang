@@ -238,7 +238,7 @@ impl<'a> Checker<'a> {
 
     // Records
 
-    fn record(
+    pub(super) fn record(
         &mut self,
         path: &'a ast::Path,
         spread: Option<&'a ast::Expr>,

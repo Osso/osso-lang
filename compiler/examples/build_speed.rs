@@ -93,7 +93,12 @@ fn main() {
         let mut signatures = signatures;
         let errors = std::mem::take(&mut resolved.errors);
         let signature_errors = std::mem::take(&mut signatures.errors);
-        let analysis = Analysis { resolved, signatures, bodies: checked.bodies };
+        let analysis = Analysis {
+            resolved,
+            signatures,
+            bodies: checked.bodies,
+            attributes: checked.attributes,
+        };
         let context = Context::new(&program, &analysis);
         let sizes = map_parallel(&analysis.bodies, |(id, body)| {
             lower(&context, *id, body).iter().map(|f| emit(f).bytes.len()).sum::<usize>()

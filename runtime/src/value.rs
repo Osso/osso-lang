@@ -155,6 +155,10 @@ impl Value {
         value.map_or(Value::tag(TypeId::OPTION, NONE), Value::some)
     }
 
+    pub fn err(error: Value) -> Self {
+        Value::record(TypeId::ERR, 0, vec![error])
+    }
+
     /// Gives up ownership; compiled code or `from_word` continues with it.
     pub fn into_word(self) -> u64 {
         std::mem::ManuallyDrop::new(self).0

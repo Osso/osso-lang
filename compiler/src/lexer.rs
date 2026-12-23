@@ -216,6 +216,11 @@ impl Lexer<'_> {
             None => {
                 self.skip_while(|byte| byte != b'\n');
                 self.error("E0003", start, "this string has no end on its line");
+                let error = self.out.errors.last_mut().expect("the error is new");
+                if token == Token::Str && self.source[start..self.position].contains('{') {
+                    let help = "`{` starts an expression in a string; for a brace, write `{{` or a raw string `r#\"...\"#`";
+                    error.help = Some(help.into());
+                }
             }
         }
         self.push(token, start);

@@ -129,6 +129,7 @@ pub fn collect(program: &Program, resolved: &Resolved) -> Signatures {
     for module in program.ids() {
         conformance.extend(check_traits(program, &signatures, module));
         conformance.extend(check_number_implementations(program, &signatures, module));
+        conformance.extend(check_reflect_bounds(program, &signatures, module));
     }
     signatures.errors.extend(conformance);
     signatures
@@ -733,6 +734,39 @@ fn check_number_implementations(
     errors
 }
 
+/// The caller of a function passes the description of a type. A value of a generic type does not
+/// know its type arguments, so its methods could not pass it.
+fn check_reflect_bounds(
+    program: &Program,
+    signatures: &Signatures,
+    module: ModuleId,
+) -> Vec<(ModuleId, Diagnostic)> {
+    let mut errors = Vec::new();
+    for (index, item) in program.module(module).tree.items.iter().enumerate() {
+        let generics = match &item.kind {
+            ItemKind::Struct(tree) => &tree.generics,
+            ItemKind::Enum(tree) => &tree.generics,
+            ItemKind::Trait(tree) => &tree.generics,
+            _ => continue,
+        };
+        let id = ItemId { module, index: index as u32 };
+        let Some(signature) = signatures.of_type(id) else { continue };
+        for (generic, tree) in signature.generics.iter().zip(generics) {
+            let is_reflect = |bound: &Named| {
+                Some(bound.item.module) == program.find(PRELUDE)
+                    && signatures.of_type(bound.item).is_some_and(|ty| &*ty.name == "Reflect")
+            };
+            if generic.bounds.iter().any(is_reflect) {
+                let message = "a type cannot have a parameter with the bound `Reflect`";
+                let help = "write the bound on the functions that need it";
+                let error = Diagnostic::new("E0311", tree.name.span, message).help(help);
+                errors.push((module, error));
+            }
+        }
+    }
+    errors
+}
+
 /// Traits with a structural implementation when the type does not write its own.
 fn is_automatic(name: &str) -> bool {
     matches!(name, "Show" | "Hash" | "Reflect")
@@ -849,6 +883,13 @@ mod tests {
             cycle.iter().all(|error| error.starts_with("E0305")) && !cycle.is_empty(),
             "{cycle:?}"
         );
+    }
+
+    #[test]
+    fn only_functions_have_reflect_bounds() {
+        let message = "E0311 a type cannot have a parameter with the bound `Reflect`";
+        assert_eq!(errors("struct A<T: Reflect> { a: T }"), [message]);
+        assert_eq!(errors("struct A<T> { a: T, fn f<U: Reflect>(self) {} }"), [""; 0]);
     }
 
     #[test]

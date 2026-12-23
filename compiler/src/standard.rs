@@ -6,6 +6,8 @@ pub const PRELUDE: &str = "std::prelude";
 
 const SOURCES: &[(&str, &str)] = &[
     (PRELUDE, include_str!("../../std/prelude.osl")),
+    ("std::json", include_str!("../../std/json.osl")),
+    ("std::reflect", include_str!("../../std/reflect.osl")),
     ("std::task", include_str!("../../std/task.osl")),
 ];
 

@@ -28,24 +28,33 @@ fn output(name: &str, source: &str) -> String {
     out
 }
 
-#[test]
-fn examples_give_their_expected_output() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+/// Runs every program of a directory and compares the output with its `.out` file.
+fn check_programs(directory: &str, least: usize) {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
     let mut count = 0;
     for entry in std::fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
-        // `json` needs std::json, which milestone 4 adds.
-        let is_ready = path.file_stem().is_some_and(|stem| stem != "json");
-        if !is_ready || path.extension().is_none_or(|extension| extension != "osl") {
+        if path.extension().is_none_or(|extension| extension != "osl") {
             continue;
         }
         let result = osso(&["run", path.to_str().unwrap()]);
         let expected = std::fs::read_to_string(path.with_extension("out")).unwrap();
+        assert_eq!(text(&result.stderr), "", "{}", path.display());
         assert_eq!(text(&result.stdout), expected, "{}", path.display());
-        assert_eq!((text(&result.stderr).as_str(), result.status.code()), ("", Some(0)));
+        assert_eq!(result.status.code(), Some(0));
         count += 1;
     }
-    assert!(count >= 9, "found only {count} examples");
+    assert!(count >= least, "found only {count} programs");
+}
+
+#[test]
+fn examples_give_their_expected_output() {
+    check_programs("../examples", 10);
+}
+
+#[test]
+fn programs_of_the_standard_library_give_their_expected_output() {
+    check_programs("tests/programs", 1);
 }
 
 #[test]

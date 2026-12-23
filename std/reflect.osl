@@ -1,0 +1,14 @@
+/// A field of a struct.
+pub struct Field {
+    pub name: str,
+    pub type_name: str,
+}
+
+/// The type as the source writes it, such as `List<int>`.
+pub pure fn type_name<T: Reflect>() -> str;
+
+/// The fields of a struct in their order. Other types have none.
+pub pure fn fields<T: Reflect>() -> List<Field>;
+
+/// The attribute of type `A` on a field of the struct `T`.
+pub pure fn field_attribute<T: Reflect, A: Reflect>(field: str) -> Option<A>;

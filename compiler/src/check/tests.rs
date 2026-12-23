@@ -49,15 +49,13 @@ fn the_examples_are_correct() {
     let mut count = 0;
     for entry in std::fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
-        // `json` needs std::json, which milestone 4 adds.
-        let is_ready = path.file_stem().is_some_and(|stem| stem != "json");
-        if is_ready && path.extension().is_some_and(|extension| extension == "osl") {
+        if path.extension().is_some_and(|extension| extension == "osl") {
             let source = std::fs::read_to_string(&path).unwrap();
             assert_eq!(errors(&source), NONE, "{}", path.display());
             count += 1;
         }
     }
-    assert!(count >= 9, "found only {count} examples");
+    assert!(count >= 10, "found only {count} examples");
 }
 
 #[test]
@@ -268,4 +266,50 @@ fn one_mistake_gives_one_error() {
         1
     );
     assert_eq!(codes("let a: str = 5; print(a.lower());"), ["E0401"]);
+}
+
+#[test]
+fn reflection_needs_plain_data() {
+    let program = |body: &str| {
+        errors(&format!(
+            "use std::json;
+            use std::task::Channel;
+            struct F {{ run: fn() -> int }}
+            struct Tree {{ children: List<Tree>, size: float }}
+            fn open<T>(value: T) -> str {{ json::encode(value) }}
+            fn main() {{ {body} }}"
+        ))
+    };
+    let missing = |ty: &str| {
+        format!(
+            "E0402 `{ty}` does not implement `Reflect` [only plain data has a description: no \
+             functions, trait values, tasks or channels]"
+        )
+    };
+    let unbound = "E0402 `T` does not implement `Reflect` [add the bound: `T: Reflect`]";
+    assert_eq!(program("json::encode(Tree { children: [], size: 1f });"), [unbound]);
+    assert_eq!(program("json::encode(F { run: () => 1 });"), [unbound.into(), missing("F")]);
+    assert_eq!(
+        program("let c: Channel<int> = Channel::new(); json::encode([c]);"),
+        [unbound.into(), missing("List<Channel<int>>")]
+    );
+}
+
+#[test]
+fn attributes_are_structs_of_literals() {
+    let field = |attribute: &str| {
+        errors(&format!(
+            "use std::json::Json; const NAME: str = \"x\"; struct S {{ {attribute} a: int }}"
+        ))
+    };
+    assert_eq!(field("#[Json { name: \"b\" }]"), NONE);
+    assert_eq!(
+        field("#[Json { name: NAME }]"),
+        ["E0440 the value of an attribute field must be a literal"]
+    );
+    assert_eq!(
+        field("#[Json { name: 1 }]"),
+        [r#"E0401 expected `str`, found `int` [put the value in a string: `"{value}"`]"#]
+    );
+    assert_eq!(field("#[Json { }]"), ["E0416 `Json` needs a value for `name`"]);
 }

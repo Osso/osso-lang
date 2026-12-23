@@ -2,19 +2,20 @@
 
 use crate::analysis::Analysis;
 use crate::ast::ItemKind;
-use crate::check::BodyId;
+use crate::check::{AttributePlace, BodyId};
 use crate::image::{Header, Image};
 use crate::ir::{Callee, FunctionId, Native};
 use crate::lower::{Context, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
 use crate::program::{Program, map_parallel};
 use crate::resolve::{ItemId, Meaning};
-use crate::signature::{Signature, TypeBody, VariantFields};
+use crate::signature::{Signature, TypeBody, TypeSignature, VariantFields};
 use crate::standard::PRELUDE;
 use crate::trace::Trace;
 use crate::types::Type;
 use osso_runtime::code::Constant;
 use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
+use osso_runtime::reflect::{self, Shape};
 use osso_runtime::value::{TypeId, Value};
 use std::collections::HashMap;
 
@@ -48,6 +49,8 @@ fn find_main(program: &Program, analysis: &Analysis, name: &str) -> Result<BodyI
     }
     Ok(BodyId { item, method: None })
 }
+
+type Attributes = HashMap<AttributePlace, Vec<reflect::Attribute>>;
 
 /// The code of a trait method for a type.
 type Implementation = (ItemId, u32, Type, Callee);
@@ -98,9 +101,9 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// Gives each struct and enum a number and returns what the runtime needs to show them.
+    /// Gives each struct and enum a number and returns what the runtime needs to know about them.
     fn number_types(&mut self) -> Vec<TypeInfo> {
-        let mut infos = Vec::new();
+        let mut declared = Vec::new();
         for module in self.program.ids() {
             let is_prelude = self.program.module(module).source.name == PRELUDE;
             for index in 0..self.program.module(module).tree.items.len() as u32 {
@@ -109,35 +112,94 @@ impl<'a> Linker<'a> {
                 let builtin = if is_prelude { builtin_type(&signature.name) } else { None };
                 if let Some(ty) = builtin {
                     self.types.insert(item, ty);
-                    continue;
+                } else if signature.body != TypeBody::Trait {
+                    let number = TypeId::FIRST_DECLARED.0 + declared.len() as u32;
+                    self.types.insert(item, TypeId(number));
+                    declared.push((item, signature));
                 }
-                let names = |fields: &[crate::signature::FieldSignature]| {
-                    Some(fields.iter().map(|field| field.name.to_string()).collect())
-                };
-                let name = signature.name.to_string();
-                let (is_enum, variants) = match &signature.body {
-                    TypeBody::Trait => continue,
-                    TypeBody::Struct(fields) => {
-                        (false, vec![VariantInfo { name: name.clone(), fields: names(fields) }])
-                    }
-                    TypeBody::Enum(variants) => {
-                        let variant = |(name, fields): &(Box<str>, VariantFields)| VariantInfo {
-                            name: name.to_string(),
-                            fields: match fields {
-                                VariantFields::Record(fields) => names(fields),
-                                _ => None,
-                            },
-                        };
-                        (true, variants.iter().map(variant).collect())
-                    }
-                };
-                let number = TypeId::FIRST_DECLARED.0 + infos.len() as u32;
-                self.types.insert(item, TypeId(number));
-                let module = self.program.module(module).source.name.clone();
-                infos.push(TypeInfo { module, name, is_enum, variants });
             }
         }
-        infos
+        let mut attributes: Attributes = HashMap::new();
+        for (place, attribute) in &self.analysis.attributes {
+            let ty = self.types[&attribute.item];
+            let attribute = reflect::Attribute { ty, fields: attribute.fields.clone() };
+            attributes.entry(*place).or_default().push(attribute);
+        }
+        let info = |(item, signature)| self.type_info(item, signature, &mut attributes);
+        declared.into_iter().map(info).collect()
+    }
+
+    fn type_info(
+        &self,
+        item: ItemId,
+        signature: &TypeSignature,
+        attributes: &mut Attributes,
+    ) -> TypeInfo {
+        let mut take = |variant: usize, field: Option<usize>| {
+            let field = field.map(|field| field as u32);
+            let place = AttributePlace { item, variant: variant as u32, field };
+            attributes.remove(&place).unwrap_or_default()
+        };
+        let mut variant = |index: usize, name: &str, fields: &VariantFields| {
+            let mut info = VariantInfo {
+                name: name.to_string(),
+                attributes: take(index, None),
+                ..VariantInfo::default()
+            };
+            match fields {
+                VariantFields::Unit => {}
+                VariantFields::Tuple(types) => {
+                    info.shapes = types.iter().map(|ty| self.shape(ty)).collect();
+                }
+                VariantFields::Record(fields) => {
+                    info.fields = Some(fields.iter().map(|field| field.name.to_string()).collect());
+                    info.shapes = fields.iter().map(|field| self.shape(&field.ty)).collect();
+                    info.field_attributes =
+                        (0..fields.len()).map(|field| take(index, Some(field))).collect();
+                }
+            }
+            info
+        };
+        let (is_enum, variants) = match &signature.body {
+            TypeBody::Struct(fields) => {
+                let fields = VariantFields::Record(fields.clone());
+                (false, vec![variant(0, &signature.name, &fields)])
+            }
+            TypeBody::Enum(variants) => {
+                let variants = variants.iter().enumerate();
+                (true, variants.map(|(index, (name, data))| variant(index, name, data)).collect())
+            }
+            TypeBody::Trait => unreachable!("a trait has no number"),
+        };
+        let module = self.program.module(item.module).source.name.clone();
+        TypeInfo { module, name: signature.name.to_string(), is_enum, variants }
+    }
+
+    fn shape(&self, ty: &Type) -> Shape {
+        let all = |types: &[Type]| types.iter().map(|ty| self.shape(ty)).collect::<Vec<_>>();
+        let named = match ty {
+            Type::Param(index) => return Shape::Param(*index),
+            Type::Tuple(items) => return Shape::Tuple(all(items)),
+            Type::Named(named) => named,
+            _ => return Shape::Opaque,
+        };
+        let inner = |index: usize| Box::new(self.shape(&named.args[index]));
+        match self.types[&named.item] {
+            TypeId::BOOL => Shape::Bool,
+            TypeId::INT => Shape::Int,
+            TypeId::RATIO => Shape::Num,
+            TypeId::FLOAT => Shape::Float,
+            TypeId::STR => Shape::Str,
+            TypeId::BYTES => Shape::Bytes,
+            TypeId::OPTION => Shape::Option(inner(0)),
+            TypeId::LIST => Shape::List(inner(0)),
+            TypeId::SET => Shape::Set(inner(0)),
+            TypeId::MAP => {
+                Shape::Map(Box::new((self.shape(&named.args[0]), self.shape(&named.args[1]))))
+            }
+            ty if ty >= TypeId::FIRST_DECLARED => Shape::Declared(ty, all(&named.args)),
+            _ => Shape::Opaque,
+        }
     }
 
     /// The image starts with one word for each runtime function, and then has the code.
@@ -208,6 +270,10 @@ impl<'a> Linker<'a> {
             Target::Native(native) => distance(at, 8 * self.natives.number(native) as usize),
             Target::Type(item) => self.types[&item].0,
             Target::Constant(constant) => self.constants.number(constant),
+            Target::Shape(ty) => {
+                let shape = self.shape(&ty);
+                self.constants.number(Constant::Shape(shape))
+            }
             Target::Method(item, method) => self.methods.number((item, method)),
         };
         bytes[at..at + 4].copy_from_slice(&number.to_le_bytes());

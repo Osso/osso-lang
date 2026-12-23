@@ -1,9 +1,9 @@
 //! Tasks and channels. A task is a thread with its own values; a message is a copy.
 
 use crate::code::{self, Panic, call_value, panic};
-use crate::native::{Args, Native, native};
+use crate::native::{Native, native};
 use crate::operations::type_named;
-use crate::value::{Data, Portable, Shared, TypeId, Value};
+use crate::value::{Data, Portable, Shared, Value};
 use std::any::Any;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -116,7 +116,7 @@ fn join(task: &Task) -> Value {
             Ok(panic) => {
                 let ty = type_named("std::task", "TaskPanicked");
                 let error = Value::record(ty, 0, vec![Value::str(panic.message)]);
-                Value::record(TypeId::ERR, 0, vec![error])
+                Value::err(error)
             }
             // A bug of the runtime itself is not an error of the program.
             Err(other) => std::panic::resume_unwind(other),

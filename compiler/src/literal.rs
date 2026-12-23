@@ -53,7 +53,13 @@ fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
     Ok(rest)
 }
 
-/// The value of a literal that is not a bool. `text` is its source.
+/// The value of a string without interpolation. `text` is the source between the quotes.
+pub fn string(text: &str) -> Constant {
+    let bytes = decode(text, true).expect("the parser checked it");
+    Constant::Str(String::from_utf8(bytes).expect("the parser checked it").into())
+}
+
+/// The value of a literal. `text` is its source.
 pub fn constant(literal: Literal, text: &str) -> Constant {
     match literal {
         Literal::Int | Literal::Num => Constant::Number(plain_number(text).into()),
@@ -71,7 +77,7 @@ pub fn constant(literal: Literal, text: &str) -> Constant {
             let bytes = decode(&text[2..text.len() - 1], false).expect("the checker checked it");
             Constant::Bytes(bytes.into())
         }
-        Literal::Bool(_) => unreachable!("a bool is a word"),
+        Literal::Bool(value) => Constant::Bool(value),
     }
 }
 

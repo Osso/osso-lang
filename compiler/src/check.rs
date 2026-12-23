@@ -10,6 +10,7 @@ mod tests;
 use crate::ast::{self, ItemKind, Name};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, Body, Conversion, ExprKind, Local, LocalId};
+use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest};
 use crate::signature::{
@@ -18,7 +19,9 @@ use crate::signature::{
 use crate::span::Span;
 use crate::standard::PRELUDE;
 use crate::types::{Named, Type};
+use expression::Want;
 use infer::{Inference, any_variable};
+use osso_runtime::code::Constant;
 
 /// Identifies a function body: a function, a method (by position), a constant or a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,8 +30,25 @@ pub struct BodyId {
     pub method: Option<u32>,
 }
 
+/// The data that the source attaches to a struct, a variant or a field.
+#[derive(Debug)]
+pub struct Attribute {
+    pub item: ItemId,
+    pub fields: Vec<Constant>,
+}
+
+/// What an attribute belongs to. A struct has one variant, with position 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AttributePlace {
+    pub item: ItemId,
+    pub variant: u32,
+    pub field: Option<u32>,
+}
+
+#[derive(Default)]
 pub struct Checked {
     pub bodies: Vec<(BodyId, Body)>,
+    pub attributes: Vec<(AttributePlace, Attribute)>,
     pub errors: Vec<(ModuleId, Diagnostic)>,
 }
 
@@ -39,9 +59,12 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
     let shared = Shared { program, resolved, signatures, builtin, implementations };
     let modules: Vec<_> = program.ids().collect();
     let results = map_parallel(&modules, |module| check_module(&shared, *module));
-    let mut checked = Checked { bodies: Vec::new(), errors: Vec::new() };
+    let mut checked = Checked::default();
     for (module, (bodies, mut errors)) in modules.into_iter().zip(results) {
         checked.bodies.extend(bodies);
+        let (attributes, attribute_errors) = check_attributes(&shared, module);
+        checked.attributes.extend(attributes);
+        errors.extend(attribute_errors);
         errors.sort_by_key(|error| error.span.start);
         checked.errors.extend(errors.into_iter().map(|error| (module, error)));
     }
@@ -181,6 +204,90 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
     (bodies, errors)
 }
 
+/// The attributes that reflection can read, and the errors of all attributes.
+fn check_attributes(
+    shared: &Shared,
+    module: ModuleId,
+) -> (Vec<(AttributePlace, Attribute)>, Vec<Diagnostic>) {
+    let mut found = Vec::new();
+    let mut errors = Vec::new();
+    for (index, item) in shared.program.module(module).tree.items.iter().enumerate() {
+        let id = ItemId { module, index: index as u32 };
+        for (place, attribute) in written_attributes(id, item) {
+            let checker = Checker::new(shared, module, &[], None);
+            let (attribute, new_errors) = checker.attribute(attribute);
+            errors.extend(new_errors);
+            found.extend(place.zip(attribute));
+        }
+    }
+    (found, errors)
+}
+
+/// All attributes of an item and its parts. Only those with a place are data for reflection.
+fn written_attributes(
+    id: ItemId,
+    item: &ast::Item,
+) -> Vec<(Option<AttributePlace>, &ast::Attribute)> {
+    let place = |variant: usize, field: Option<usize>| {
+        let field = field.map(|field| field as u32);
+        Some(AttributePlace { item: id, variant: variant as u32, field })
+    };
+    let mut parts = Vec::new();
+    let methods = match &item.kind {
+        ItemKind::Struct(tree) => {
+            parts.push((place(0, None), &item.attributes));
+            for (index, field) in tree.fields.iter().enumerate() {
+                parts.push((place(0, Some(index)), &field.attributes));
+            }
+            &tree.methods[..]
+        }
+        ItemKind::Enum(tree) => {
+            parts.push((None, &item.attributes));
+            for (number, variant) in tree.variants.iter().enumerate() {
+                parts.push((place(number, None), &variant.attributes));
+                if let ast::VariantData::Record(fields) = &variant.data {
+                    for (index, field) in fields.iter().enumerate() {
+                        parts.push((place(number, Some(index)), &field.attributes));
+                    }
+                }
+            }
+            &tree.methods[..]
+        }
+        kind => {
+            parts.push((None, &item.attributes));
+            match kind {
+                ItemKind::Trait(tree) => &tree.methods[..],
+                ItemKind::Impl(tree) => &tree.methods[..],
+                _ => &[],
+            }
+        }
+    };
+    parts.extend(methods.iter().map(|method| (None, &method.attributes)));
+    parts.into_iter().flat_map(|(place, all)| all.iter().map(move |one| (place, one))).collect()
+}
+
+/// The value of a literal, also with a minus or as a num.
+fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
+    let text = expr.span.text(source);
+    match &expr.kind {
+        ExprKind::Literal(literal) => Some(literal::constant(*literal, text)),
+        ExprKind::String(parts) => match &parts[..] {
+            [] => Some(literal::string("")),
+            [hir::Part::Text(span)] => Some(literal::string(span.text(source))),
+            _ => None,
+        },
+        ExprKind::Negate(value) => match literal_value(value, source)? {
+            Constant::Number(text) => Some(Constant::Number(format!("-{text}").into())),
+            Constant::Float(bits) => Some(Constant::Float((-f64::from_bits(bits)).to_bits())),
+            _ => None,
+        },
+        ExprKind::Convert { conversion: Conversion::IntToNum, value } => {
+            literal_value(value, source)
+        }
+        _ => None,
+    }
+}
+
 /// The type or trait around a method.
 struct Outer<'a> {
     generics: &'a [ast::Generic],
@@ -295,11 +402,62 @@ impl<'a> Checker<'a> {
             let name = &param.name;
             params.push(self.declare(&name.text, signature.ty.clone(), param.mutable, name.span));
         }
+        let shapes = self.shape_params(signature, function.name.span);
+        params.extend(shapes.iter().map(|(_, local)| *local));
         let (requires, result, ensures) = self.contracts(function);
         let body = function.body.as_ref().expect("only functions with a body are checked");
         let result_type = self.result.clone();
         let value = self.block_as(body, &result_type);
-        self.finish(Body { locals: Vec::new(), params, defaults, requires, result, ensures, value })
+        self.finish(Body {
+            locals: Vec::new(),
+            params,
+            shapes,
+            defaults,
+            requires,
+            result,
+            ensures,
+            value,
+        })
+    }
+
+    /// Declares a hidden parameter for each type parameter with `Reflect`.
+    fn shape_params(&mut self, signature: &FunctionSignature, span: Span) -> Vec<(u32, LocalId)> {
+        let mut shapes = Vec::new();
+        for (index, generic) in signature.generics.iter().enumerate() {
+            if generic.bounds.iter().any(|bound| bound.item == self.builtin().reflect) {
+                let param = (signature.outer_generics + index) as u32;
+                shapes.push((param, self.declare("_", Type::unit(), false, span)));
+            }
+        }
+        shapes
+    }
+
+    /// Checks an attribute as a struct literal whose fields are literals.
+    fn attribute(mut self, attribute: &'a ast::Attribute) -> (Option<Attribute>, Vec<Diagnostic>) {
+        let value =
+            self.record(&attribute.path, None, &attribute.fields, attribute.span, Want::Any);
+        let source = self.source;
+        let (body, mut errors) = self.finish(Body::plain(value));
+        if !errors.is_empty() {
+            return (None, errors);
+        }
+        let ExprKind::Struct { item, mut fields, .. } = body.value.kind else {
+            let message = "an attribute must be a struct";
+            errors.push(Diagnostic::new("E0440", attribute.span, message));
+            return (None, errors);
+        };
+        fields.sort_by_key(|(index, _)| *index);
+        let mut constants = Vec::new();
+        for (_, value) in &fields {
+            match literal_value(value, source) {
+                Some(constant) => constants.push(constant),
+                None => {
+                    let message = "the value of an attribute field must be a literal";
+                    errors.push(Diagnostic::new("E0440", value.span, message));
+                }
+            }
+        }
+        (errors.is_empty().then_some(Attribute { item, fields: constants }), errors)
     }
 
     fn contracts(
@@ -521,37 +679,46 @@ impl<'a> Checker<'a> {
             return true;
         }
         let all = |types: &[Type]| types.iter().all(|ty| self.implements(ty, wanted));
-        if [builtin.show, builtin.reflect].contains(&wanted.item) {
+        if wanted.item == builtin.show {
             return true;
         }
         if wanted.item == builtin.ord {
             return matches!(ty, Type::Tuple(items) if all(items));
         }
-        wanted.item == builtin.hash && self.is_hashable(ty, wanted, &mut Vec::new())
+        let is_structural = [builtin.hash, builtin.reflect].contains(&wanted.item);
+        is_structural && self.has_parts_with(ty, wanted, &mut Vec::new())
     }
 
-    /// Every part can be hashed. `open` holds the types around this one, for recursive types.
-    fn is_hashable(&self, ty: &Type, hash: &Named, open: &mut Vec<Type>) -> bool {
+    /// Every part has the trait `Hash` or `Reflect`. `open` holds the types around this one, for recursive types.
+    fn has_parts_with(&self, ty: &Type, wanted: &Named, open: &mut Vec<Type>) -> bool {
         use crate::signature::{TypeBody, VariantFields};
         if open.contains(ty) {
             return true;
         }
         let named = match ty {
             Type::Tuple(items) | Type::Union(items) => {
-                return items.iter().all(|item| self.is_hashable(item, hash, open));
+                return items.iter().all(|item| self.has_parts_with(item, wanted, open));
             }
             Type::Named(named) => named,
-            _ => return self.declared_traits(ty).contains(hash),
+            _ => return self.declared_traits(ty).contains(wanted),
         };
         let builtin = self.builtin();
+        let is_reflect = wanted.item == builtin.reflect;
         if named.item == builtin.float {
-            return false;
+            return is_reflect;
         }
         if [builtin.list, builtin.map, builtin.set].contains(&named.item) {
-            return named.args.iter().all(|arg| self.is_hashable(arg, hash, open));
+            return named.args.iter().all(|arg| self.has_parts_with(arg, wanted, open));
         }
         let Some(signature) = self.type_signature(named.item) else { return true };
-        if self.declared_traits(ty).contains(hash) {
+        let plain = [builtin.bool, builtin.int, builtin.num, builtin.str, builtin.bytes];
+        let has_hidden_data = signature.methods.iter().any(|method| !method.has_body)
+            && !plain.contains(&named.item)
+            && named.item != builtin.option;
+        if is_reflect && has_hidden_data {
+            return false;
+        }
+        if self.declared_traits(ty).contains(wanted) {
             return true;
         }
         let mut parts: Vec<&Type> = Vec::new();
@@ -573,7 +740,7 @@ impl<'a> Checker<'a> {
         open.push(ty.clone());
         let result = parts
             .into_iter()
-            .all(|part| self.is_hashable(&part.substitute(&named.args, Some(ty)), hash, open));
+            .all(|part| self.has_parts_with(&part.substitute(&named.args, Some(ty)), wanted, open));
         open.pop();
         result
     }
@@ -583,6 +750,10 @@ impl<'a> Checker<'a> {
         let message = format!("`{ty_text}` does not implement `{trait_text}`");
         let help = match ty {
             Type::Param(_) => format!("add the bound: `{ty_text}: {trait_text}`"),
+            _ if wanted.item == self.builtin().reflect => {
+                "only plain data has a description: no functions, trait values, tasks or channels"
+                    .into()
+            }
             _ if wanted.item == self.builtin().hash => {
                 "a map key cannot contain a `float` or a function".into()
             }
@@ -737,6 +908,7 @@ impl Body {
         Self {
             locals: Vec::new(),
             params: Vec::new(),
+            shapes: Vec::new(),
             defaults: Vec::new(),
             requires: Vec::new(),
             result: None,

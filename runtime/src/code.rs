@@ -6,6 +6,7 @@
 
 use crate::entry::Entry;
 use crate::number;
+use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
 use serde::{Deserialize, Serialize};
 use std::arch::naked_asm;
@@ -40,6 +41,24 @@ pub enum Constant {
     Float(u64),
     Str(Box<str>),
     Bytes(Box<[u8]>),
+    Bool(bool),
+    /// The type for a `T: Reflect`.
+    Shape(Shape),
+}
+
+impl Constant {
+    pub fn value(&self) -> Value {
+        match self {
+            Constant::Number(text) => {
+                number::parse_num(text).expect("the lexer checked the number")
+            }
+            Constant::Float(bits) => Value::object(Data::Float(f64::from_bits(*bits))),
+            Constant::Str(text) => Value::str(text.clone()),
+            Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.clone())),
+            Constant::Bool(value) => Value::bool(*value),
+            Constant::Shape(shape) => shape.clone().into_value(),
+        }
+    }
 }
 
 /// What compiled code finds by number.
@@ -66,13 +85,7 @@ pub(crate) fn method(ty: TypeId, method: u32) -> usize {
 }
 
 pub(crate) fn constant(index: usize) -> u64 {
-    let value = match &tables().constants[index] {
-        Constant::Number(text) => number::parse_num(text).expect("the lexer checked the number"),
-        Constant::Float(bits) => Value::object(Data::Float(f64::from_bits(*bits))),
-        Constant::Str(text) => Value::str(text.clone()),
-        Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.clone())),
-    };
-    let word = value.into_word();
+    let word = tables().constants[index].value().into_word();
     // SAFETY: `run` made the table with one word for each constant, for this thread only.
     unsafe { *(*THREAD.get()).constants.add(index) = word };
     word

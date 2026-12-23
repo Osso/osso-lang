@@ -1,6 +1,6 @@
 //! Runs all checks on a program, in the order in which later checks need earlier ones.
 
-use crate::check::{BodyId, check};
+use crate::check::{Attribute, AttributePlace, BodyId, check};
 use crate::diagnostic::Diagnostic;
 use crate::hir::Body;
 use crate::program::{ModuleId, Program};
@@ -12,6 +12,7 @@ pub struct Analysis {
     pub resolved: Resolved,
     pub signatures: Signatures,
     pub bodies: Vec<(BodyId, Body)>,
+    pub attributes: Vec<(AttributePlace, Attribute)>,
 }
 
 /// Returns the errors of the first stage that has any, because they cause errors in later stages.
@@ -26,7 +27,7 @@ pub fn analyze(program: &Program) -> Result<Analysis, Vec<(ModuleId, Diagnostic)
     fail_on(std::mem::take(&mut signatures.errors))?;
     let checked = check(program, &resolved, &signatures);
     fail_on(checked.errors)?;
-    Ok(Analysis { resolved, signatures, bodies: checked.bodies })
+    Ok(Analysis { resolved, signatures, bodies: checked.bodies, attributes: checked.attributes })
 }
 
 fn fail_on(errors: Vec<(ModuleId, Diagnostic)>) -> Result<(), Vec<(ModuleId, Diagnostic)>> {

@@ -27,15 +27,18 @@ pub struct Context<'a> {
     implementations: Vec<ItemId>,
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
     assert: ItemId,
+    reflect: ItemId,
 }
 
 impl<'a> Context<'a> {
     pub fn new(program: &'a Program, analysis: &'a Analysis) -> Self {
         let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
         let scope = &analysis.resolved.scopes[prelude.0 as usize];
-        let Some(Meaning::Item(assert)) = scope.get("assert") else {
-            panic!("the prelude declares `assert`")
+        let item = |name: &str| match scope.get(name) {
+            Some(Meaning::Item(item)) => item,
+            _ => panic!("the prelude declares `{name}`"),
         };
+        let (assert, reflect) = (item("assert"), item("Reflect"));
         let implementations = program
             .ids()
             .flat_map(|module| {
@@ -44,7 +47,7 @@ impl<'a> Context<'a> {
             })
             .filter(|item| matches!(analysis.signatures.get(*item), Signature::Impl { .. }))
             .collect();
-        Self { program, signatures: &analysis.signatures, implementations, assert }
+        Self { program, signatures: &analysis.signatures, implementations, assert, reflect }
     }
 
     fn methods(&self, item: ItemId) -> &'a [FunctionSignature] {
@@ -170,7 +173,11 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
         if let Some(default) = default {
             let function = FunctionId::Default(id, index as u32);
             let mut builder = Builder::new(&mut shared, None);
-            builder.finish(function, 0, Vec::new(), default, false);
+            for (_, local) in &body.shapes {
+                let slot = builder.variable(*local);
+                builder.live.push(slot);
+            }
+            builder.finish(function, body.shapes.len() as u32, Vec::new(), default, false);
         }
     }
     let mut builder = Builder::new(&mut shared, None);
@@ -643,11 +650,7 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     fn string(&mut self, parts: &'a [Part]) -> Slot {
         let source = self.shared.source;
-        let text = |span: &Span| {
-            let bytes = literal::decode(span.text(source), true).expect("the checker checked it");
-            let text = String::from_utf8(bytes).expect("the checker checked it");
-            Constant::Str(text.into())
-        };
+        let text = |span: &Span| literal::string(span.text(source));
         match parts {
             [] => self.constant(Constant::Str("".into())),
             [Part::Text(span)] => self.constant(text(span)),
@@ -801,9 +804,11 @@ impl<'s, 'a> Builder<'s, 'a> {
             if slot.is_none() && !is_place {
                 let owner = self.default_owner(callee);
                 let id = FunctionId::Default(owner, index as u32);
-                *slot = Some(self.call(Callee::Function(id), Vec::new()));
+                let shapes = self.shapes(callee);
+                *slot = Some(self.call(Callee::Function(id), shapes));
             }
         }
+        let shapes = self.shapes(callee);
         self.at(span);
         if let Some(place) = receiver_place {
             receiver_slot = Some(self.address(place, false));
@@ -811,9 +816,44 @@ impl<'s, 'a> Builder<'s, 'a> {
         for (param, place) in places {
             slots[param as usize] = Some(self.address(place, false));
         }
-        let args = receiver_slot.into_iter().chain(slots.into_iter().flatten()).collect();
+        let slots = slots.into_iter().flatten().chain(shapes);
+        let args = receiver_slot.into_iter().chain(slots).collect();
         let code = self.shared.context.callee(callee);
         self.call(code, args)
+    }
+
+    /// The hidden arguments: the type for each `T: Reflect` of the function.
+    fn shapes(&mut self, callee: &hir::Callee) -> Vec<Slot> {
+        let context = self.shared.context;
+        let signature = context.signature(callee);
+        let mut shapes = Vec::new();
+        for (index, generic) in signature.generics.iter().enumerate() {
+            if generic.bounds.iter().any(|bound| bound.item == context.reflect) {
+                shapes.push(self.shape(&callee.type_args[signature.outer_generics + index]));
+            }
+        }
+        shapes
+    }
+
+    fn shape(&mut self, ty: &Type) -> Slot {
+        let known = &self.shared.body.shapes;
+        if let Type::Param(index) = ty {
+            let found = known.iter().find(|(param, _)| param == index);
+            return self.read(found.expect("the checker requires `Reflect`").1);
+        }
+        // The constant refers to the types of this function by their position in `known`.
+        let count = known.iter().map(|(param, _)| param + 1).max().unwrap_or(0);
+        let mut args = vec![Type::Unknown; count as usize];
+        for (position, (param, _)) in known.iter().enumerate() {
+            args[*param as usize] = Type::Param(position as u32);
+        }
+        let shape = self.fill(|to| Op::Shape { to, ty: ty.substitute(&args, None) });
+        if known.is_empty() {
+            return shape;
+        }
+        let mut slots = vec![shape];
+        slots.extend(known.iter().map(|(_, local)| self.read(*local)).collect::<Vec<_>>());
+        self.call(Callee::Helper(Helper::Shape), slots)
     }
 
     /// The body that has the default values. For a trait method, the trait declares them.
@@ -855,30 +895,35 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.unit()
     }
 
-    /// A function as a value is a closure that calls it.
+    /// A function as a value is a closure that calls it. It holds the hidden arguments.
     fn function_value(&mut self, callee: &hir::Callee, ty: &Type) -> Slot {
         let Type::Function { params, .. } = ty else { unreachable!("it is a function") };
         let count = params.len() as u32;
-        let code = self.shared.context.callee(callee);
+        let captures = self.shapes(callee);
+        captures.iter().for_each(|slot| self.take(*slot));
         let id = self.next_closure();
-        let args: Vec<_> = (0..count).map(Slot).collect();
-        let (closure, result) = (Slot(count), Slot(count + 1));
-        let code = vec![
-            Op::Drop { slot: closure },
-            Op::Call { to: result, callee: code, args },
-            Op::Return { value: result },
-        ];
+        let closure = Slot(count);
+        let result = Slot(count + 1 + captures.len() as u32);
+        let mut code = Vec::new();
+        for index in 0..captures.len() as u32 {
+            code.push(Op::Field { to: Slot(count + 1 + index), record: closure, index });
+        }
+        let args = (0..result.0).map(Slot).filter(|slot| *slot != closure).collect();
+        let callee = self.shared.context.callee(callee);
+        code.push(Op::Drop { slot: closure });
+        code.push(Op::Call { to: result, callee, args });
+        code.push(Op::Return { value: result });
         self.shared.done.push(Function {
             id,
             params: count + 1,
             address_params: Vec::new(),
-            slots: count + 2,
+            slots: result.0 + 1,
             labels: 0,
             code,
             positions: Vec::new(),
             names: Vec::new(),
         });
-        self.fill(|to| Op::Closure { to, function: id, captures: Vec::new() })
+        self.fill(|to| Op::Closure { to, function: id, captures })
     }
 
     fn next_closure(&mut self) -> FunctionId {

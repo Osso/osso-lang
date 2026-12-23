@@ -54,6 +54,7 @@ entries! {
     Index = helper::index(),
     Iterate = helper::iterate(),
     Next = helper::next(),
+    Shape = helper::shape(),
     ContractFailed = helper::contract_failed(),
     AssertFailed = helper::assert_failed(),
 }

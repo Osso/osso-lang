@@ -6,6 +6,7 @@
 use crate::code::{call_value, panic};
 use crate::number;
 use crate::operations::{compare, show, show_quoted_value};
+use crate::reflect::Shape;
 use crate::value::{Data, Iterator, TypeId, Value};
 use indexmap::IndexMap;
 use std::cmp::Ordering;
@@ -57,8 +58,8 @@ impl Args {
 macro_rules! native {
     ($work:expr) => {{
         extern "C-unwind" fn wrapper(first: *mut u64, count: usize) -> u64 {
-            let work: fn(Args) -> Value = $work;
-            work(Args::new(first, count)).into_word()
+            let work: fn($crate::native::Args) -> Value = $work;
+            work($crate::native::Args::new(first, count)).into_word()
         }
         wrapper as Native
     }};
@@ -204,6 +205,8 @@ fn item_at(collection: &Value, index: &Value) -> Value {
 pub fn find(module: &str, name: &str) -> Option<Native> {
     match module {
         "std::prelude" => prelude(name),
+        "std::json" => crate::json::find(name),
+        "std::reflect" => crate::reflect::find(name),
         "std::task" => crate::task::find(name),
         _ => None,
     }
@@ -372,7 +375,7 @@ fn option(method: &str) -> Option<Native> {
         }),
         "or_error" => native!(|a| {
             let (option, error) = (a.value(0), a.value(1));
-            inner(&option).unwrap_or_else(|| Value::record(TypeId::ERR, 0, vec![error]))
+            inner(&option).unwrap_or_else(|| Value::err(error))
         }),
         _ => return None,
     })
@@ -579,6 +582,15 @@ pub mod helper {
                 Value::some(std::mem::replace(next, after))
             }
             _ => unreachable!("only `iterate` makes an iterator"),
+        })
+    }
+
+    /// The first argument has parameters, and the others are their types.
+    pub fn shape() -> Native {
+        native!(|a| {
+            let all = a.all();
+            let args: Vec<_> = all[1..].iter().map(|arg| Shape::from_value(arg).clone()).collect();
+            Shape::from_value(&all[0]).substitute(&args).into_value()
         })
     }
 

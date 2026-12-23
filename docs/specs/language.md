@@ -46,7 +46,7 @@ A box is checked only when a test asserts it.
 - [x] PROPOSED: `impl Trait for Type` only in the trait's module, for types you do not own.
 - [ ] PROPOSED: generics only when types in a signature must match: `fn max<T: Ord>(a: T, b: T) -> T`.
 - [ ] PROPOSED: no class inheritance, blanket impls, specialization or type-level computation. Explicit delegation is an option and is not in the first version.
-- [ ] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. There is no `derive`. A type can implement `Show` or `Ord` itself in its header.
+- [x] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. There is no `derive`. A type can implement `Show` or `Ord` itself in its header.
 - [x] CHOSEN: a trait cannot have implementations for both `int` and `num`, because an integral `num` is the same value as an `int`.
 - [x] CHOSEN: `float` is not `Hash` and cannot be a map key.
 - [ ] CHOSEN: built-in generic types are `Option<T>`, `List<T>`, `Map<K, V>` and `Set<T>`, plus tuples. Literals are `[1, 2]`, `["a": 1]` and `[:]`. `Map` and `Set` keep insertion order, so output is deterministic.
@@ -76,7 +76,9 @@ A box is checked only when a test asserts it.
 
 - [ ] USER: avoid macros because of their cognitive cost, not their compile cost.
 - [ ] PROPOSED: typed read-only reflection (`T: Reflect`), attributes that are only data, no registration by annotation, pure functions at compile time without I/O, no runtime modification of types.
-- [ ] CHOSEN: an attribute is a constant record: `#[Json { name: "user_id" }]`. The compiler checks it as an ordinary expression.
+- [x] CHOSEN: an attribute is a constant record: `#[Json { name: "user_id" }]`. The compiler checks it as a struct literal, and each value must be a literal.
+- [x] CHOSEN: a function with `T: Reflect` gets a hidden description of `T` from its caller. Only plain data has one: no functions, trait values, tasks or channels. A type cannot have a parameter with this bound, because its values do not know their type arguments; write the bound on the function.
+- [x] CHOSEN: `std::reflect` gives the name of a type, the fields of a struct and the attributes of a field. It cannot read or change a field of a value.
 
 ### Modules
 
@@ -122,7 +124,7 @@ A box is checked only when a test asserts it.
 
 - [ ] A generic call can still build a nested fallible type, for example `fn wrap<T>(value: T) -> T ! E` with a fallible `T`. It needs the same error.
 - [ ] `Map<K, V>` in a written type does not check that `K` is `Hash`; only a map literal does.
-- [ ] `examples/json.osl` needs `std::json` (milestone 4). All other examples run and give their expected output.
+- [ ] `Reflect` does not describe the variants of an enum yet.
 
 ## Decision log
 

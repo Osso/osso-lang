@@ -1,0 +1,30 @@
+/// The key of a field or variant in JSON, when it is not its name.
+pub struct Json {
+    pub name: str,
+}
+
+/// The place of the wrong value, such as `items[2].name`, and the problem.
+pub struct DecodeError {
+    pub path: str,
+    pub message: str,
+}
+
+/// Any JSON value. Use it where the form of the text is not known.
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(num),
+    String(str),
+    Array(List<Value>),
+    Object(Map<str, Value>),
+}
+
+/// The value on one line. A fraction without an exact decimal, such as `1/3`, becomes the nearest
+/// float. An infinite or NaN `float` is a panic.
+pub pure fn encode<T: Reflect>(value: T) -> str;
+
+/// The value with one field or item on each line.
+pub pure fn encode_pretty<T: Reflect>(value: T) -> str;
+
+/// Reads a value of type `T`. Unknown keys are skipped, and a missing `Option` is `None`.
+pub pure fn decode<T: Reflect>(text: str) -> T ! DecodeError;
