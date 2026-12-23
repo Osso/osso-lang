@@ -973,7 +973,10 @@ impl<'a> Checker<'a> {
             {
                 return self.convert(Conversion::IntToNum, value, target);
             }
-            (Type::Variable(_), _) => {}
+            // The value of `?` has no error any more, so it is the value of a fallible result.
+            (Type::Variable(_), target)
+                if !(matches!(value.kind, ExprKind::Try(_))
+                    && matches!(target, Type::Fallible { .. })) => {}
             (Type::Fallible { value: from, errors }, Type::Fallible { value: to, errors: all }) => {
                 let from = self.inference.resolve(from);
                 if self.inference.unify(&from, to) && self.widens(errors, all) {
