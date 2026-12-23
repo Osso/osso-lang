@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ModuleId(pub u32);
 
+/// The end of the name of a module with tests. No path can name it, so no module can import it.
+pub const TEST_SUFFIX: &str = ".test";
+
 /// One source file. `name` is its absolute module path, such as `app::store`.
 #[derive(Clone, Debug)]
 pub struct Source {
@@ -55,6 +58,12 @@ impl Program {
 
     pub fn ids(&self) -> impl Iterator<Item = ModuleId> + use<> {
         (0..self.modules.len() as u32).map(ModuleId)
+    }
+
+    /// Whether `from` can use the private items of `module`: the module itself and its tests.
+    pub fn sees_private(&self, from: ModuleId, module: ModuleId) -> bool {
+        let name = |id| &self.module(id).source.name;
+        from == module || name(from).strip_suffix(TEST_SUFFIX) == Some(name(module))
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {

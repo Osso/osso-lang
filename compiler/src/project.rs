@@ -1,6 +1,6 @@
 //! Finds the source files of a program and gives each one its module name.
 
-use crate::program::Source;
+use crate::program::{Source, TEST_SUFFIX};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +17,8 @@ pub struct Project {
     pub root: Option<PathBuf>,
     /// The files of the project, without the standard library.
     pub sources: Vec<Source>,
+    /// The files `*.test.osl`. Only `check` and `test` use them.
+    pub tests: Vec<Source>,
 }
 
 /// Loads one file as a program, or the project of a directory.
@@ -39,7 +41,7 @@ pub fn load_around(path: &Path) -> Result<Option<Project>, String> {
 fn load_file(path: &Path) -> Result<Project, String> {
     let name = module_part(path)?;
     let source = read(path, name.clone())?;
-    Ok(Project { name, root: None, sources: vec![source] })
+    Ok(Project { name, root: None, sources: vec![source], tests: Vec::new() })
 }
 
 fn load_project(root: &Path) -> Result<Project, String> {
@@ -57,7 +59,7 @@ fn load_project(root: &Path) -> Result<Project, String> {
     let mut files = Vec::new();
     collect_files(&directory, &mut files)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
-    let mut sources = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
     for file in files {
         let relative = file.strip_prefix(&directory).expect("the file is in the directory");
         sources.push(read(&file, module_name(&name, relative)?)?);
@@ -65,11 +67,18 @@ fn load_project(root: &Path) -> Result<Project, String> {
     if !sources.iter().any(|source| source.name == name) {
         return Err(format!("{}: the file main.{EXTENSION} is missing", directory.display()));
     }
-    Ok(Project { name, root: Some(root.to_path_buf()), sources })
+    let (tests, sources) = sources.into_iter().partition(|s| s.name.ends_with(TEST_SUFFIX));
+    Ok(Project { name, root: Some(root.to_path_buf()), sources, tests })
 }
 
-/// `main.osl` is the project itself, and `db/store.osl` is `project::db::store`.
+/// `main.osl` is the project itself, and `db/store.osl` is `project::db::store`. The tests of a
+/// module are in `store.test.osl`.
 fn module_name(project: &str, relative: &Path) -> Result<String, String> {
+    let stem = relative.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    if let Some(tested) = stem.strip_suffix(TEST_SUFFIX) {
+        let tested = relative.with_file_name(tested).with_extension(EXTENSION);
+        return Ok(module_name(project, &tested)? + TEST_SUFFIX);
+    }
     if relative == Path::new("main").with_extension(EXTENSION) {
         return Ok(project.to_string());
     }
@@ -129,6 +138,9 @@ mod tests {
         assert_eq!(module_name("app", Path::new("main.osl")).unwrap(), "app");
         assert_eq!(module_name("app", Path::new("db/store.osl")).unwrap(), "app::db::store");
         assert_eq!(module_name("app", Path::new("db/main.osl")).unwrap(), "app::db::main");
+        let test = module_name("app", Path::new("db/store.test.osl"));
+        assert_eq!(test.unwrap(), "app::db::store.test");
+        assert_eq!(module_name("app", Path::new("main.test.osl")).unwrap(), "app.test");
         assert!(module_name("app", Path::new("my-file.osl")).is_err());
     }
 }

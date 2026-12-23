@@ -50,6 +50,13 @@ pub fn run_stored(image: Stored, args: Vec<String>) -> Result<Outcome, String> {
     })
 }
 
+/// As `run`, but only makes the code ready. Returns its address for `run_function`.
+pub fn load(image: Image, libraries: &[&'static Library]) -> Result<usize, String> {
+    system::set_args(Vec::new());
+    let trace = image.trace;
+    prepare(image.header, &image.code, libraries, move |base, frames| trace.describe(base, frames))
+}
+
 /// Loads a shared object that is in the memory.
 fn load_object(object: &[u8]) -> Result<Vec<&'static Library>, String> {
     // SAFETY: the name is a C string, and the new descriptor belongs to the file alone.
@@ -70,6 +77,18 @@ fn start(
     libraries: &[&'static Library],
     describe: impl Fn(usize, &[Frame]) -> String + Send + Sync + 'static,
 ) -> Result<Outcome, String> {
+    let main = header.main;
+    let base = prepare(header, code, libraries, describe)?;
+    Ok(run_function(base + main))
+}
+
+/// Makes the code of an image ready to run and returns its address.
+fn prepare(
+    header: Header,
+    code: &[u8],
+    libraries: &[&'static Library],
+    describe: impl Fn(usize, &[Frame]) -> String + Send + Sync + 'static,
+) -> Result<usize, String> {
     let memory = Memory::new(code.len())?;
     memory.write(0, code);
     for (index, (module, name)) in header.natives.iter().enumerate() {
@@ -85,10 +104,11 @@ fn start(
     set_hooks(header.hooks.into_iter().map(|(key, offset)| (key, base + offset)).collect());
     let methods = header.methods.into_iter().map(|(key, offset)| (key, base + offset)).collect();
     code::set_tables(Tables { constants: header.constants, methods });
-    Ok(run_main(base + header.main))
+    Ok(base)
 }
 
-fn run_main(entry: usize) -> Outcome {
+/// Runs a function without parameters in a thread with a large stack.
+pub fn run_function(entry: usize) -> Outcome {
     let work = move || {
         code::run(STACK - (64 << 10), || {
             let result = code::call(entry, Vec::new());

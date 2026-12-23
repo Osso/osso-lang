@@ -16,11 +16,13 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### test
 
-- [ ] USER: tests do not recompile huge amounts of code, and do not fill the disk with one large binary per test.
-- [ ] PROPOSED: the loader forks per test; there are no test binaries.
-- [ ] PROPOSED: tests live in separate modules with access to private items. CHOSEN: `store.test.osl` tests `store.osl` and sees its private items; no other module can import it.
-- [ ] CHOSEN: a test is `test "name" { ... }`. `assert` shows the values of both sides on failure.
-- [ ] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test.
+- [x] USER: tests do not recompile huge amounts of code, and do not fill the disk with one large binary per test.
+- [x] PROPOSED: the loader forks per test; there are no test binaries. CHOSEN: a test fails after 60 seconds, when it ends the program, or when a signal ends it. The processes that it started end with it.
+- [x] PROPOSED: tests live in separate modules with access to private items. CHOSEN: `store.test.osl` tests `store.osl` and sees its private items; no other module can import it.
+- [x] CHOSEN: a test is `test "name" { ... }`. `assert` shows the values of both sides on failure.
+- [x] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test at run time. The uses are `files`, `network`, `clock`, `processes`, `environment`, `input` and `libraries` (the project's Rust libraries); another name is E0441.
+- [x] CHOSEN: the dependencies of a test are the functions, types and trait implementations that it can reach. Line changes and code that it cannot reach do not count. A new `osso` command or Rust library runs all tests again. The passes of a project are in `.osso/passes`; a single file keeps none.
+- [x] CHOSEN: `osso test [path] [--only <text>]` prints only failures and the counts. It exits with 1 when a test fails.
 - [ ] PROPOSED: CI also tests the optimized build: `osso test --release`.
 
 ### check
@@ -54,17 +56,20 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - `compiler/src/lower.rs`, `compiler/src/lower/`, `compiler/src/ir.rs`: the intermediate form
 - `compiler/src/machine.rs`, `compiler/src/link.rs`, `compiler/src/image.rs`, `compiler/src/load.rs`: machine code, the program image, executables and the in-memory loader
 - `compiler/src/project.rs`: project layout and module names
+- `compiler/src/commands/test.rs`, `compiler/src/test_run.rs`, `compiler/src/reuse.rs`, `runtime/src/effect.rs`: the test runner, the keys of passes and the uses of tests
 - `compiler/src/analysis.rs`: the order of the checks
 
 ## Tests asserting this spec
 
 - `compiler/tests/programs.rs`: `run`, `build`, `eval`, exit codes, whole programs
+- `compiler/tests/test_command.rs`: failures, uses, reuse of passes, private items
 - `compiler/src/project.rs` (test module): module names
 - `compiler/src/format/tests.rs`: style, stability, meaning and comments
 
 ## Known gaps (current cycle)
 
-- [ ] `build --release`, `test` and `prove` do not exist. `fmt` does not add or remove imports yet.
+- [ ] The time limit of a test and the end by a signal have no automatic test. `?` is not possible in a test.
+- [ ] `build --release`, `test --release` and `prove` do not exist. `fmt` does not add or remove imports yet.
 
 ## Out of scope
 

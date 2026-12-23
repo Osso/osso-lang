@@ -167,7 +167,7 @@ impl<'a> Checker<'a> {
     }
 
     fn check_method_access(&mut self, item: ItemId, method: &FunctionSignature, name: &Name) {
-        if item.module != self.module && !method.public {
+        if !method.public && !self.shared.program.sees_private(self.module, item.module) {
             let message = format!("`{}` is private", name.text);
             let help = "write `pub` before its declaration";
             self.report(Diagnostic::new("E0202", name.span, message).help(help));

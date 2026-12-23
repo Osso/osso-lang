@@ -65,7 +65,7 @@ pub fn resolve(program: &Program) -> Resolved {
 }
 
 /// The name that an item declares. `impl` and `test` declare none.
-fn declared_name(kind: &ItemKind) -> Option<&Name> {
+pub fn declared_name(kind: &ItemKind) -> Option<&Name> {
     match kind {
         ItemKind::Function(item) => Some(&item.name),
         ItemKind::Struct(item) => Some(&item.name),
@@ -187,7 +187,7 @@ impl<'a> Resolver<'a> {
         let module_name = &parsed.source.name;
         let items = &self.items[module.0 as usize];
         if let Some(&index) = items.get(&*name.text) {
-            if parsed.tree.items[index as usize].public || module == from {
+            if parsed.tree.items[index as usize].public || self.program.sees_private(from, module) {
                 return Ok(Meaning::Item(ItemId { module, index }));
             }
             let message = format!("`{}` is private in `{module_name}`", name.text);

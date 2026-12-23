@@ -8,13 +8,16 @@ use crate::image::{Header, Image};
 use crate::ir::{Callee, FunctionId, Native};
 use crate::lower::{Context, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
-use crate::program::{Program, map_parallel};
+use crate::program::{Program, TEST_SUFFIX, map_parallel};
 use crate::resolve::{ItemId, Meaning};
+use crate::reuse::keys;
 use crate::signature::{FunctionSignature, Signature, TypeBody, TypeSignature, VariantFields};
+use crate::span::line_column;
 use crate::standard::PRELUDE;
 use crate::trace::Trace;
 use crate::types::Type;
 use osso_runtime::code::Constant;
+use osso_runtime::effect::Effect;
 use osso_runtime::foreign::Declaration;
 use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
 use osso_runtime::reflect::{self, Shape};
@@ -23,14 +26,74 @@ use std::collections::HashMap;
 
 /// Compiles a program that starts with `main` of the module `name`.
 pub fn build(program: &Program, analysis: &Analysis, name: &str) -> Result<Image, String> {
-    let main = find_main(program, analysis, name)?;
+    let main = FunctionId::Body(find_main(program, analysis, name)?);
     let context = Context::new(program, analysis);
-    let codes: Vec<Vec<Code>> = map_parallel(&analysis.bodies, |(id, body)| {
-        lower(&context, *id, body).iter().map(emit).collect()
-    });
-    let codes = codes.into_iter().flatten().collect();
+    let codes = compile(&context, analysis);
+    let linker = Linker::new(program, analysis);
+    let (mut image, offsets) = linker.link(codes, &context.implementations(), &[main]);
+    image.header.main = offsets[0];
+    Ok(image)
+}
+
+/// A test in an image.
+pub struct Test {
+    /// The module, without the end of the name of a file with tests.
+    pub module: String,
+    pub name: String,
+    /// File and line.
+    pub place: String,
+    pub uses: Vec<Effect>,
+    /// Where its code starts.
+    pub offset: usize,
+    /// Changes with the code that the test can reach. A pass of a test without `uses` stays valid
+    /// while this is the same.
+    pub key: u64,
+}
+
+/// Compiles all tests of a program.
+pub fn build_tests(program: &Program, analysis: &Analysis) -> (Image, Vec<Test>) {
+    let context = Context::new(program, analysis);
+    let codes = compile(&context, analysis);
     let implementations = context.implementations();
-    Ok(Linker::new(program, analysis).link(codes, &implementations, main))
+    let mut tests = find_tests(program);
+    let entries: Vec<_> = tests.iter().map(|(entry, _)| *entry).collect();
+    let keys = keys(program, analysis, &codes, &implementations, &entries);
+    let (image, offsets) = Linker::new(program, analysis).link(codes, &implementations, &entries);
+    for ((_, test), (key, offset)) in tests.iter_mut().zip(keys.into_iter().zip(offsets)) {
+        test.key = key;
+        test.offset = offset;
+    }
+    (image, tests.into_iter().map(|(_, test)| test).collect())
+}
+
+fn compile(context: &Context, analysis: &Analysis) -> Vec<Code> {
+    let codes: Vec<Vec<Code>> = map_parallel(&analysis.bodies, |(id, body)| {
+        lower(context, *id, body).iter().map(emit).collect()
+    });
+    codes.into_iter().flatten().collect()
+}
+
+fn find_tests(program: &Program) -> Vec<(FunctionId, Test)> {
+    let mut tests = Vec::new();
+    for module in program.ids() {
+        let source = &program.module(module).source;
+        for (index, item) in program.module(module).tree.items.iter().enumerate() {
+            let ItemKind::Test(test) = &item.kind else { continue };
+            let item = ItemId { module, index: index as u32 };
+            let quoted = test.name.text(&source.text);
+            let line = line_column(&source.text, test.name.start).0;
+            let test = Test {
+                module: source.name.trim_end_matches(TEST_SUFFIX).to_string(),
+                name: quoted[1..quoted.len() - 1].to_string(),
+                place: format!("{}:{line}", source.file),
+                uses: test.uses.iter().filter_map(|name| Effect::named(&name.text)).collect(),
+                offset: 0,
+                key: 0,
+            };
+            tests.push((FunctionId::Body(BodyId { item, method: None }), test));
+        }
+    }
+    tests
 }
 
 fn find_main(program: &Program, analysis: &Analysis, name: &str) -> Result<BodyId, String> {
@@ -55,7 +118,7 @@ fn find_main(program: &Program, analysis: &Analysis, name: &str) -> Result<BodyI
 type Attributes = HashMap<AttributePlace, Vec<reflect::Attribute>>;
 
 /// The code of a trait method for a type.
-type Implementation = (ItemId, u32, Type, Callee);
+pub type Implementation = (ItemId, u32, Type, Callee);
 
 struct Linker<'a> {
     program: &'a Program,
@@ -204,13 +267,14 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// The image starts with one word for each runtime function, and then has the code.
+    /// The image starts with one word for each runtime function, and then has the code. Also gives
+    /// the offsets of the entries.
     fn link(
         mut self,
         mut codes: Vec<Code>,
         implementations: &[Implementation],
-        main: BodyId,
-    ) -> Image {
+        entries: &[FunctionId],
+    ) -> (Image, Vec<usize>) {
         let types = self.number_types();
         codes.extend(self.native_wrappers(implementations));
         for fixup in codes.iter().flat_map(|code| &code.fixups) {
@@ -235,16 +299,17 @@ impl<'a> Linker<'a> {
             }
         }
         let (methods, hooks) = self.method_tables(implementations);
+        let entries = entries.iter().map(|entry| self.offsets[entry]).collect();
         let natives = self.natives.into_list().into_iter();
         let header = Header {
-            main: self.offsets[&FunctionId::Body(main)],
+            main: 0,
             natives: natives.map(|n| native_name(self.program, self.analysis, n)).collect(),
             types,
             constants: self.constants.into_list(),
             methods,
             hooks,
         };
-        Image { header, code: bytes, trace }
+        (Image { header, code: bytes, trace }, entries)
     }
 
     /// Trait methods that the runtime implements need code with the compiled convention.

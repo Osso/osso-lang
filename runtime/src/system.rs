@@ -1,6 +1,7 @@
 //! Files, programs, the environment and the clock.
 
 use crate::code::panic;
+use crate::effect::Effect;
 use crate::native::{Native, native};
 use crate::number;
 use crate::operations::{show, type_named};
@@ -86,51 +87,55 @@ fn path_text(path: Option<&OsStr>) -> Value {
 
 pub fn find_fs(name: &str) -> Option<Native> {
     Some(match name {
-        "read_text" => native!(|a| {
+        "read_text" => native!(Effect::Files, |a| {
             let path = a.value(0);
             result(path.as_str(), fs::read_to_string(path.as_str()), Value::str)
         }),
-        "read_bytes" => native!(|a| {
+        "read_bytes" => native!(Effect::Files, |a| {
             let path = a.value(0);
             result(path.as_str(), fs::read(path.as_str()), from_bytes)
         }),
-        "write_text" => native!(|a| {
+        "write_text" => native!(Effect::Files, |a| {
             let (path, text) = (a.value(0), a.value(1));
             done(path.as_str(), fs::write(path.as_str(), text.as_str()))
         }),
-        "write_bytes" => native!(|a| {
+        "write_bytes" => native!(Effect::Files, |a| {
             let (path, bytes) = (a.value(0), a.value(1));
             done(path.as_str(), fs::write(path.as_str(), data(&bytes)))
         }),
-        "append_text" => native!(|a| {
+        "append_text" => native!(Effect::Files, |a| {
             let (path, text) = (a.value(0), a.value(1));
             done(path.as_str(), append(path.as_str(), text.as_str()))
         }),
-        "set_mode" => native!(|a| {
+        "set_mode" => native!(Effect::Files, |a| {
             let (path, mode) = (a.value(0), a.value(1));
             done(path.as_str(), set_mode(path.as_str(), &mode))
         }),
-        "exists" => native!(|a| Value::bool(Path::new(a.value(0).as_str()).exists())),
-        "is_dir" => native!(|a| Value::bool(Path::new(a.value(0).as_str()).is_dir())),
-        "list" => native!(|a| {
+        "exists" => {
+            native!(Effect::Files, |a| Value::bool(Path::new(a.value(0).as_str()).exists()))
+        }
+        "is_dir" => {
+            native!(Effect::Files, |a| Value::bool(Path::new(a.value(0).as_str()).is_dir()))
+        }
+        "list" => native!(Effect::Files, |a| {
             let path = a.value(0);
             result(path.as_str(), list_directory(path.as_str()), |names| {
                 Value::list(names.into_iter().map(Value::str).collect())
             })
         }),
-        "create_dir" => native!(|a| {
+        "create_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::create_dir_all(path.as_str()))
         }),
-        "rename" => native!(|a| {
+        "rename" => native!(Effect::Files, |a| {
             let (from, to) = (a.value(0), a.value(1));
             done(from.as_str(), fs::rename(from.as_str(), to.as_str()))
         }),
-        "remove_file" => native!(|a| {
+        "remove_file" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::remove_file(path.as_str()))
         }),
-        "remove_dir" => native!(|a| {
+        "remove_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::remove_dir_all(path.as_str()))
         }),
@@ -159,18 +164,18 @@ pub fn set_args(args: Vec<String>) {
 
 pub fn find_env(name: &str) -> Option<Native> {
     Some(match name {
-        "args" => native!(|_| {
+        "args" => native!(Effect::Environment, |_| {
             let args = ARGS.get().into_iter().flatten();
             Value::list(args.map(|arg| Value::str(arg.clone())).collect())
         }),
-        "var" => native!(|a| {
+        "var" => native!(Effect::Environment, |a| {
             let name = a.value(0);
             // The system function panics for these names.
             let is_valid = !name.as_str().is_empty() && !name.as_str().contains(['=', '\0']);
             let value = if is_valid { std::env::var(name.as_str()).ok() } else { None };
             Value::option(value.map(Value::str))
         }),
-        "current_dir" => native!(|_| {
+        "current_dir" => native!(Effect::Environment, |_| {
             result(".", std::env::current_dir(), |path| Value::str(path.display().to_string()))
         }),
         _ => return None,
@@ -202,7 +207,7 @@ pub fn find_io(name: &str) -> Option<Native> {
         "read_line" => {
             native!(|_| { result(INPUT, read_line(), |line| Value::option(line.map(Value::str))) })
         }
-        "read_all" => native!(|_| {
+        "read_all" => native!(Effect::Input, |_| {
             let mut text = String::new();
             let read = io::stdin().lock().read_to_string(&mut text);
             result(INPUT, read.map(|_| text), Value::str)
@@ -253,12 +258,12 @@ fn run(command: &Value, capture: bool) -> io::Result<Value> {
 
 pub fn find_process(name: &str) -> Option<Native> {
     Some(match name {
-        "run" => native!(|a| {
+        "run" => native!(Effect::Processes, |a| {
             let (command, capture) = (a.value(0), a.value(1));
             let output = run(&command, capture.is_true());
             result(command.fields()[0].as_str(), output, |output| output)
         }),
-        "exit" => native!(|a| {
+        "exit" => native!(Effect::Processes, |a| {
             let code = a.value(0);
             match code.as_small().and_then(|code| u8::try_from(code).ok()) {
                 Some(code) => std::process::exit(code.into()),
@@ -336,11 +341,11 @@ static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 pub fn find_time(name: &str) -> Option<Native> {
     Some(match name {
-        "now" => native!(|_| {
+        "now" => native!(Effect::Clock, |_| {
             let now = SystemTime::now().duration_since(UNIX_EPOCH);
             seconds(now.expect("the clock is after 1970"))
         }),
-        "monotonic" => native!(|_| seconds(START.elapsed())),
+        "monotonic" => native!(Effect::Clock, |_| seconds(START.elapsed())),
         "sleep" => native!(|a| {
             let wanted = a.value(0);
             match Duration::try_from_secs_f64(number::to_float(&wanted)) {
@@ -350,8 +355,8 @@ pub fn find_time(name: &str) -> Option<Native> {
             Value::UNIT
         }),
         "utc" => native!(|a| date_time(&a.value(0), libc::gmtime_r)),
-        "local" => native!(|a| date_time(&a.value(0), libc::localtime_r)),
-        "from_local" => native!(|a| {
+        "local" => native!(Effect::Clock, |a| date_time(&a.value(0), libc::localtime_r)),
+        "from_local" => native!(Effect::Clock, |a| {
             let parts: Vec<_> = (0..6).map(|index| a.value(index)).collect();
             let mut time = parts_to_tm(&parts);
             // SAFETY: the pointer is valid.

@@ -2,6 +2,7 @@
 
 mod cli;
 pub mod code;
+pub mod effect;
 pub mod entry;
 pub mod foreign;
 pub mod json;

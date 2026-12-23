@@ -1,0 +1,127 @@
+use super::{analyze_project, fail};
+use crate::FAILURE;
+use osso::link::{Test, build_tests};
+use osso::load;
+use osso::project::{ARTIFACTS, load as load_project};
+use osso::test_run::{self, Failure};
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+pub fn run(args: &[&str]) -> ExitCode {
+    let (path, only) = match args {
+        [] => (".", ""),
+        ["--only", only] => (".", *only),
+        [path] => (*path, ""),
+        [path, "--only", only] => (*path, *only),
+        _ => {
+            eprintln!("usage: osso test [file or project] [--only <text in module or name>]");
+            return ExitCode::from(FAILURE);
+        }
+    };
+    match test(path, only) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(code) => code,
+    }
+}
+
+/// Whether all tests passed.
+fn test(path: &str, only: &str) -> Result<bool, ExitCode> {
+    let started = Instant::now();
+    let mut project = load_project(Path::new(path)).map_err(fail)?;
+    let root = project.root.clone();
+    project.sources.append(&mut project.tests);
+    let (program, analysis, bindings) = analyze_project(project)?;
+    let (image, tests) = build_tests(&program, &analysis);
+    drop((program, analysis));
+
+    let passes = Passes::load(root.as_deref(), bindings.object.as_deref()).map_err(fail)?;
+    let is_wanted = |test: &Test| test.module.contains(only) || test.name.contains(only);
+    let wanted: Vec<usize> = (0..tests.len()).filter(|index| is_wanted(&tests[*index])).collect();
+    let is_known = |index: &usize| {
+        let test = &tests[*index];
+        test.uses.is_empty() && passes.known.contains(&passes.key(test))
+    };
+    let (reused, open): (Vec<usize>, Vec<usize>) = wanted.iter().partition(|index| is_known(index));
+    let mut failures = Vec::new();
+    if !open.is_empty() {
+        let base = load::load(image, &bindings.libraries).map_err(fail)?;
+        failures = test_run::run(&tests, &open, base).map_err(fail)?;
+    }
+    failures.iter().for_each(|failure| show(&tests[failure.test], failure));
+    let passed = open.len() - failures.len();
+    let is_failed = |index: usize| failures.iter().any(|failure| failure.test == index);
+    let good = wanted.iter().filter(|index| !is_failed(**index)).map(|index| &tests[*index]);
+    passes.save(good, only.is_empty()).map_err(fail)?;
+    println!(
+        "{passed} passed, {} failed, {} unchanged since their last pass, in {} ms",
+        failures.len(),
+        reused.len(),
+        started.elapsed().as_millis()
+    );
+    Ok(failures.is_empty())
+}
+
+fn show(test: &Test, failure: &Failure) {
+    println!("failed: {} \"{}\" at {}", test.module, test.name, test.place);
+    let lines = |text: &str| text.trim_end().lines().for_each(|line| println!("  {line}"));
+    lines(&failure.reason);
+    if !failure.output.is_empty() {
+        println!("  output:");
+        lines(&failure.output);
+    }
+    println!();
+}
+
+/// The keys of tests that passed, in a file of the project.
+struct Passes {
+    file: Option<PathBuf>,
+    known: HashSet<u64>,
+    /// Stands for the `osso` command and the Rust libraries, which the keys of the tests do not
+    /// have.
+    environment: u64,
+}
+
+impl Passes {
+    fn load(root: Option<&Path>, object: Option<&Path>) -> io::Result<Self> {
+        let command = std::fs::metadata("/proc/self/exe")?;
+        let mut hasher = DefaultHasher::new();
+        (command.len(), command.mtime(), command.mtime_nsec(), object).hash(&mut hasher);
+        let file = root.map(|root| root.join(ARTIFACTS).join("passes"));
+        let known = match file.as_ref().map(std::fs::read) {
+            Some(Ok(bytes)) => {
+                bytes.as_chunks().0.iter().map(|key| u64::from_le_bytes(*key)).collect()
+            }
+            Some(Err(error)) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => HashSet::new(),
+        };
+        Ok(Self { file, known, environment: hasher.finish() })
+    }
+
+    fn key(&self, test: &Test) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        (self.environment, test.key).hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// After a run of all tests, only their keys stay, so the file does not grow.
+    fn save<'t>(&self, good: impl Iterator<Item = &'t Test>, is_all: bool) -> io::Result<()> {
+        let Some(file) = &self.file else { return Ok(()) };
+        let mut keys: HashSet<u64> = if is_all { HashSet::new() } else { self.known.clone() };
+        keys.extend(good.filter(|test| test.uses.is_empty()).map(|test| self.key(test)));
+        if keys == self.known {
+            return Ok(());
+        }
+        std::fs::create_dir_all(file.parent().expect("the file is in a directory"))?;
+        let bytes: Vec<u8> = keys.iter().flat_map(|key| key.to_le_bytes()).collect();
+        // Another run at the same time never sees half of the file.
+        let new = file.with_extension(std::process::id().to_string());
+        std::fs::write(&new, bytes)?;
+        std::fs::rename(new, file)
+    }
+}

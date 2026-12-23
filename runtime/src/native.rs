@@ -52,6 +52,13 @@ impl Args {
 
 /// Wraps a function on `Args` in the form that compiled code calls.
 macro_rules! native {
+    ($effect:expr, |$args:pat_param| $work:expr) => {
+        $crate::native::native!(|args| {
+            $crate::effect::Effect::require($effect);
+            let work: fn($crate::native::Args) -> Value = |$args| $work;
+            work(args)
+        })
+    };
     ($work:expr) => {{
         extern "C-unwind" fn wrapper(first: *mut u64, count: usize) -> u64 {
             let work: fn($crate::native::Args) -> Value = $work;

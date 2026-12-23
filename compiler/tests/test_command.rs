@@ -1,0 +1,142 @@
+//! `osso test` on a project in a temporary directory.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+struct Project {
+    root: PathBuf,
+}
+
+impl Project {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let project = Self { root };
+        project.write("../osso.toml", "name = \"app\"\n");
+        files.iter().for_each(|(file, text)| project.write(file, text));
+        project
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        std::fs::write(self.root.join("src").join(file), text).unwrap();
+    }
+
+    /// The output without the time and the directory, and the exit code.
+    fn test(&self, args: &[&str]) -> (String, i32) {
+        let output = Command::new(env!("CARGO_BIN_EXE_osso"))
+            .arg("test")
+            .args(args)
+            .current_dir(&self.root)
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        let text = text.replace(&format!("{}/", self.root.display()), "");
+        let end = text.rfind(", in ").unwrap_or(text.len());
+        (text[..end].to_string(), output.status.code().unwrap())
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.root).unwrap();
+    }
+}
+
+const MAIN: &str = "use app::store;\nfn main() { print(store::double(2)); }\n";
+const STORE: &str = "pub struct Item { count: int }
+pub fn double(n: int) -> int { n * 2 }
+fn hidden() -> Item { Item { count: 7 } }
+pub fn other() -> int { 1 }
+";
+
+#[test]
+fn failures_show_the_reason_and_the_output() {
+    let tests = r#"use app::store::{double, hidden};
+use std::fs;
+use std::process;
+use std::task::spawn;
+test "good" { assert(double(2) == 4); }
+test "private" { print("seen"); assert(hidden().count == 8); }
+test "files" { print(fs::exists("/")); }
+test "declared" uses files { assert(fs::exists("/")); }
+test "exit" uses processes { process::exit(0); }
+test "task" { spawn(() => 1).join().unwrap(); }
+"#;
+    let tests = tests.replace(
+        "spawn(() => 1).join().unwrap();",
+        "match spawn(() => 1).join() { Ok(n) => assert(n == 1), Err(_) => panic(\"no\"), }",
+    );
+    let project = Project::new(
+        "tested",
+        &[("main.osl", MAIN), ("store.osl", STORE), ("store.test.osl", &tests)],
+    );
+    let expected = r#"failed: app::store "private" at src/store.test.osl:6
+  the assertion is false: assert(hidden().count == 8)
+    left:  7
+    right: 8
+    at src/store.test.osl:6:33 in a test
+  output:
+  seen
+
+failed: app::store "files" at src/store.test.osl:7
+  the test uses files and does not declare it; write `test "..." uses files { ... }`
+    at src/store.test.osl:7:22 in a test
+
+failed: app::store "exit" at src/store.test.osl:9
+  the test ended the program with exit code 0
+
+3 passed, 3 failed, 0 unchanged since their last pass"#;
+    assert_eq!(project.test(&[]), (expected.into(), 1));
+    // Passes of tests with uses are not kept.
+    assert!(project.test(&[]).0.ends_with("1 passed, 3 failed, 2 unchanged since their last pass"));
+    let one = "0 passed, 0 failed, 1 unchanged since their last pass";
+    assert_eq!(project.test(&["--only", "good"]), (one.into(), 0));
+}
+
+#[test]
+fn a_pass_stays_until_the_reached_code_changes() {
+    let tests = "use app::store::{double, other};
+use std::json;
+test \"double\" { assert(double(2) == 4); }
+test \"other\" { assert([other()].map(n => n)[0] == 1); }
+test \"show\" { assert(\"{app_item()}\" != \"\"); }
+fn app_item() -> Shown { Shown { n: 1 } }
+struct Shown: Show { n: int, pure fn show(self) -> str { json::encode(self.n + helper()) } }
+pure fn helper() -> int { 1 }
+";
+    let files = [("main.osl", MAIN), ("store.osl", STORE), ("store.test.osl", tests)];
+    let project = Project::new("reused", &files);
+    let counts = || project.test(&[]).0;
+    let expect = |passed: usize, reused: usize| {
+        format!("{passed} passed, 0 failed, {reused} unchanged since their last pass")
+    };
+    assert_eq!(counts(), expect(3, 0));
+    assert_eq!(counts(), expect(0, 3));
+    // New lines, a new module and a new function before the others change no test.
+    project.write("before.osl", "pub struct First {}\npub fn first() {}\n");
+    project.write("store.osl", &format!("\n\npub fn new() {{}}\n{STORE}"));
+    assert_eq!(counts(), expect(0, 3));
+    project.write("store.osl", &STORE.replace("n * 2", "n + n"));
+    assert_eq!(counts(), expect(1, 2));
+    // The runtime calls `show`, which calls `helper`.
+    project.write("store.test.osl", &tests.replace("-> int { 1 }", "-> int { 2 }"));
+    assert_eq!(counts(), expect(1, 2));
+    // `run` does not need the tests.
+    project.write("store.test.osl", "wrong");
+    let run = Command::new(env!("CARGO_BIN_EXE_osso"))
+        .args(["run", project.root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(run.stdout).unwrap(), "4\n");
+    assert_eq!(project.test(&[]).1, 2);
+}
+
+#[test]
+fn other_modules_cannot_use_tests_or_private_items() {
+    let main = "use app::store::hidden;\nfn main() {}\n";
+    let project = Project::new("private", &[("main.osl", main), ("store.osl", STORE)]);
+    let (message, code) = project.test(&[]);
+    assert!(message.contains("`hidden` is private in `app::store`"), "{message}");
+    assert_eq!(code, 2);
+}

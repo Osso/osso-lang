@@ -29,7 +29,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(bindings) => bindings,
         Err(message) => return fail(message),
     };
-    let program = parse(project.sources);
+    let program = parse([project.sources, project.tests].concat());
     let Err(errors) = analyze(&program, &bindings.interfaces()) else { return ExitCode::SUCCESS };
     if as_json {
         for (module, error) in &errors {

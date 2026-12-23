@@ -22,6 +22,7 @@ use crate::types::{Named, Type};
 use expression::Want;
 use infer::{Inference, any_variable};
 use osso_runtime::code::Constant;
+use osso_runtime::effect::Effect;
 
 /// Identifies a function body: a function, a method (by position), a constant or a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -147,6 +148,7 @@ fn find_implementations(program: &Program, signatures: &Signatures) -> Vec<ItemI
 fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<Diagnostic>) {
     let mut bodies = Vec::new();
     let mut errors = Vec::new();
+    let mut errors_of_uses = Vec::new();
     let tree = &shared.program.module(module).tree;
     let mut add = |id: BodyId, (body, new_errors): (Body, Vec<Diagnostic>)| {
         errors.extend(new_errors);
@@ -173,6 +175,7 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
                 continue;
             }
             ItemKind::Test(test) => {
+                errors_of_uses.extend(test.uses.iter().filter_map(unknown_effect));
                 add(whole, Checker::new(shared, module, &[], None).test(&test.body));
                 continue;
             }
@@ -201,7 +204,20 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
             }
         }
     }
+    errors.extend(errors_of_uses);
     (bodies, errors)
+}
+
+fn unknown_effect(name: &Name) -> Option<Diagnostic> {
+    if Effect::named(&name.text).is_some() {
+        return None;
+    }
+    let known = || Effect::ALL.into_iter().map(Effect::name);
+    let error = Diagnostic::new("E0441", name.span, format!("a test cannot use `{}`", name.text));
+    Some(match closest(&name.text, known()) {
+        Some(near) => error.fix(name.span, near),
+        None => error.help(format!("it can use: {}", known().collect::<Vec<_>>().join(", "))),
+    })
 }
 
 /// The attributes that reflection can read, and the errors of all attributes.

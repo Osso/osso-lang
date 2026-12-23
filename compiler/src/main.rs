@@ -7,6 +7,8 @@ usage: osso <command>
 
   run [path] [-- <args>]    compile a file or project in memory and run it
   build [path] [-o <file>]  write an executable; a project puts it in .osso/dev/
+  test [path] [--only <text>]
+                            run the tests that changed since they passed
   eval '<expression>'       print the value of an expression
   check [--json] [path]     report the errors of a file or project; --json prints one per line
   fmt [--check] [path...]   format files; the default path is the current directory";
@@ -39,6 +41,7 @@ fn command(args: &[String]) -> ExitCode {
     match args[..] {
         ["run", ref rest @ ..] => commands::run::run(rest),
         ["build", ref rest @ ..] => commands::build::run(rest),
+        ["test", ref rest @ ..] => commands::test::run(rest),
         ["eval", ref rest @ ..] => commands::eval::run(rest),
         ["check", ref rest @ ..] => commands::check::run(rest),
         ["fmt", ref rest @ ..] => commands::fmt::run(rest),

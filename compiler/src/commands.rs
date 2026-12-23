@@ -3,6 +3,7 @@ pub mod check;
 pub mod eval;
 pub mod fmt;
 pub mod run;
+pub mod test;
 
 use osso::analysis::{Analysis, analyze};
 use osso::bindings::Bindings;
@@ -43,14 +44,23 @@ struct Compiled {
 
 /// Compiles a program that starts with `main` of a module. Prints the problems.
 fn compile(project: Project) -> Result<Compiled, ExitCode> {
+    let name = project.name.clone();
+    let (program, analysis, bindings) = analyze_project(project)?;
+    let image = link::build(&program, &analysis, &name).map_err(fail)?;
+    Ok(Compiled { image, bindings })
+}
+
+/// Checks the sources of a project. Prints the problems.
+fn analyze_project(project: Project) -> Result<(Program, Analysis, Bindings), ExitCode> {
     let bindings = Bindings::of_project(&project).map_err(fail)?;
     let program = parse(project.sources);
-    let analysis: Analysis = analyze(&program, &bindings.interfaces()).map_err(|errors| {
-        report(&program, &errors);
-        ExitCode::from(FAILURE)
-    })?;
-    let image = link::build(&program, &analysis, &project.name).map_err(fail)?;
-    Ok(Compiled { image, bindings })
+    match analyze(&program, &bindings.interfaces()) {
+        Ok(analysis) => Ok((program, analysis, bindings)),
+        Err(errors) => {
+            report(&program, &errors);
+            Err(ExitCode::from(FAILURE))
+        }
+    }
 }
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {

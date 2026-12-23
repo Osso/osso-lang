@@ -1,5 +1,6 @@
 //! Calls to Rust libraries, through the byte format of `osso_binding`.
 
+use crate::effect::Effect;
 use crate::native::{Native, native};
 use crate::operations::{type_info, type_named};
 use crate::reflect::Shape;
@@ -140,6 +141,7 @@ pub fn call() -> Native {
 
 impl Function {
     fn call(&self, args: &[Value]) -> Result<Value, String> {
+        self.effect().require();
         let mut input = Vec::new();
         args.iter().try_for_each(|arg| write(arg, &mut input))?;
         // SAFETY: the compiler compared the declaration with the signature of this function.
@@ -153,6 +155,14 @@ impl Function {
             return Ok(self.read(&self.declaration.result, &mut output));
         }
         Err(text(&mut output))
+    }
+
+    fn effect(&self) -> Effect {
+        match &*self.declaration.module {
+            "std::http" => Effect::Network,
+            "std::sqlite" => Effect::Files,
+            _ => Effect::Libraries,
+        }
     }
 
     fn error(&self, message: String) -> Value {

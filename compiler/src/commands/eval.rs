@@ -25,7 +25,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let imports = imports(&sources, expression);
     let text = format!("{imports}fn main() {{ print(\n{expression}\n); }}\n");
     sources.push(Source { name: MODULE.into(), file: format!("<{MODULE}>"), text });
-    execute(Project { name: MODULE.into(), root, sources }, &[])
+    execute(Project { name: MODULE.into(), root, sources, tests: Vec::new() }, &[])
 }
 
 /// Imports each module that the expression can mean, under its last name. A name that two modules

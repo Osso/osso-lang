@@ -298,6 +298,12 @@ fn reflection_needs_plain_data() {
 }
 
 #[test]
+fn tests_declare_known_uses() {
+    assert_eq!(errors("test \"a\" uses files, clock {}"), NONE);
+    assert_eq!(errors("test \"a\" uses file {}"), ["E0441 a test cannot use `file` <files>"]);
+}
+
+#[test]
 fn attributes_are_structs_of_literals() {
     let field = |attribute: &str| {
         errors(&format!(

@@ -334,7 +334,7 @@ impl<'a> Checker<'a> {
         declared: &[FieldSignature],
         names: impl Iterator<Item = &'n ast::Name>,
     ) {
-        if item.module == self.module {
+        if self.shared.program.sees_private(self.module, item.module) {
             return;
         }
         for name in names {

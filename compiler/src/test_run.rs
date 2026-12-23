@@ -1,0 +1,187 @@
+//! Runs tests, each in its own process. The processes are copies of this one, which has the code in
+//! its memory, so a test needs no file and no start of a program.
+
+use crate::link::Test;
+use crate::load::{Outcome, run_function};
+use osso_runtime::effect::allow_only;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::time::{Duration, Instant};
+
+/// A test that runs longer has failed.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+pub struct Failure {
+    /// Index of the test.
+    pub test: usize,
+    pub reason: String,
+    /// What the test wrote to standard output and standard error.
+    pub output: String,
+}
+
+struct Running {
+    test: usize,
+    process: libc::pid_t,
+    /// Becomes readable when the process ends.
+    end: OwnedFd,
+    started: Instant,
+    /// `PASSED`, or the reason of the failure. Empty when the process ended early.
+    report: File,
+    output: File,
+}
+
+const PASSED: &str = "passed";
+
+/// Runs the tests with these indexes. `base` is the address of their code. This process must have
+/// only one thread, because a new process has only the thread that made it.
+pub fn run(tests: &[Test], indexes: &[usize], base: usize) -> io::Result<Vec<Failure>> {
+    let parallel = std::thread::available_parallelism().map_or(1, |count| count.get());
+    let mut waiting = indexes.iter();
+    let mut running: Vec<Running> = Vec::new();
+    let mut failures = Vec::new();
+    loop {
+        while running.len() < parallel
+            && let Some(&test) = waiting.next()
+        {
+            running.push(start(test, &tests[test], base)?);
+        }
+        if running.is_empty() {
+            break;
+        }
+        wait_for_any(&running)?;
+        let mut index = 0;
+        while index < running.len() {
+            match running[index].finish()? {
+                Some(reason) => {
+                    let mut test = running.swap_remove(index);
+                    if reason != PASSED {
+                        let output = read_all(&mut test.output)?;
+                        failures.push(Failure { test: test.test, reason, output });
+                    }
+                }
+                None => index += 1,
+            }
+        }
+    }
+    failures.sort_by_key(|failure| failure.test);
+    Ok(failures)
+}
+
+fn start(index: usize, test: &Test, base: usize) -> io::Result<Running> {
+    let (report, output) = (memory_file()?, memory_file()?);
+    // SAFETY: this process has one thread, so the copy has no locks that another thread holds.
+    let process = unsafe { libc::fork() };
+    match process {
+        -1 => Err(io::Error::last_os_error()),
+        0 => run_in_child(test, base, report, &output),
+        _ => Ok(Running {
+            test: index,
+            process,
+            end: process_end(process)?,
+            started: Instant::now(),
+            report,
+            output,
+        }),
+    }
+}
+
+fn run_in_child(test: &Test, base: usize, mut report: File, output: &File) -> ! {
+    // SAFETY: the calls have valid arguments. The group makes it possible to end all processes that
+    // the test starts.
+    unsafe {
+        libc::setpgid(0, 0);
+        libc::dup2(output.as_raw_fd(), 1);
+        libc::dup2(output.as_raw_fd(), 2);
+    }
+    allow_only(test.uses.clone());
+    let reason = match run_function(base + test.offset) {
+        Outcome::Done => PASSED.to_string(),
+        Outcome::Failed(error) => format!("error: {error}"),
+        Outcome::Panicked(panic) => format!("{}\n{}", panic.message, panic.trace),
+    };
+    // Without a report the parent sees a failure, so this error is not lost.
+    let written = report.write_all(reason.as_bytes());
+    // SAFETY: this ends the copy without the work that the parent still has to do at its end.
+    unsafe { libc::_exit(i32::from(written.is_err())) }
+}
+
+fn memory_file() -> io::Result<File> {
+    // SAFETY: the name is a C string.
+    let descriptor = unsafe { libc::memfd_create(c"test".as_ptr(), libc::MFD_CLOEXEC) };
+    owned(descriptor.into()).map(File::from)
+}
+
+fn process_end(process: libc::pid_t) -> io::Result<OwnedFd> {
+    // SAFETY: the process is a child that nobody has waited for, so its number is valid.
+    owned(unsafe { libc::syscall(libc::SYS_pidfd_open, process, 0) })
+}
+
+fn owned(descriptor: libc::c_long) -> io::Result<OwnedFd> {
+    if descriptor < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the system just made this descriptor for the caller.
+    Ok(unsafe { OwnedFd::from_raw_fd(descriptor as i32) })
+}
+
+/// Waits until a process ends or reaches its time limit.
+fn wait_for_any(running: &[Running]) -> io::Result<()> {
+    let watch = |test: &Running| libc::pollfd {
+        fd: test.end.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut watched: Vec<_> = running.iter().map(watch).collect();
+    let left = running.iter().map(|test| TIMEOUT.saturating_sub(test.started.elapsed())).min();
+    let milliseconds = left.unwrap_or_default().as_millis() as i32 + 1;
+    // SAFETY: the pointer and the length are those of the list.
+    let result =
+        unsafe { libc::poll(watched.as_mut_ptr(), watched.len() as libc::nfds_t, milliseconds) };
+    let error = io::Error::last_os_error();
+    if result < 0 && error.kind() != io::ErrorKind::Interrupted { Err(error) } else { Ok(()) }
+}
+
+impl Running {
+    /// The result, when the process ended.
+    fn finish(&mut self) -> io::Result<Option<String>> {
+        let is_late = self.started.elapsed() >= TIMEOUT;
+        if is_late {
+            self.end_group();
+        }
+        let mut status = 0;
+        let options = if is_late { 0 } else { libc::WNOHANG };
+        // SAFETY: the process is a child of this one, and the pointer is valid.
+        match unsafe { libc::waitpid(self.process, &raw mut status, options) } {
+            -1 => return Err(io::Error::last_os_error()),
+            0 => return Ok(None),
+            _ => {}
+        }
+        // The test can leave other processes behind.
+        self.end_group();
+        if is_late {
+            return Ok(Some(format!("the test did not end in {} seconds", TIMEOUT.as_secs())));
+        }
+        let report = read_all(&mut self.report)?;
+        Ok(Some(if !report.is_empty() {
+            report
+        } else if libc::WIFSIGNALED(status) {
+            format!("signal {} ended the test", libc::WTERMSIG(status))
+        } else {
+            format!("the test ended the program with exit code {}", libc::WEXITSTATUS(status))
+        }))
+    }
+
+    fn end_group(&self) {
+        // SAFETY: only the test and the processes that it started are in this group. An error means
+        // that the group has no process any more.
+        unsafe { libc::kill(-self.process, libc::SIGKILL) };
+    }
+}
+
+fn read_all(file: &mut File) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    file.seek(SeekFrom::Start(0))?;
+    file.read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}

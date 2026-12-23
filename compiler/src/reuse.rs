@@ -1,0 +1,242 @@
+//! A key for each test, which changes with everything that the test can reach.
+//!
+//! The parts are hashed by their names in the source, not by their numbers, so a new function in
+//! another module does not change the key. Positions are not a part of the key.
+
+use crate::analysis::Analysis;
+use crate::ast::ItemKind;
+use crate::check::BodyId;
+use crate::foreign::path_in_module;
+use crate::ir::{Callee, FunctionId, Native};
+use crate::link::Implementation;
+use crate::machine::{Code, Target};
+use crate::program::{Program, map_parallel};
+use crate::resolve::{ItemId, declared_name};
+use crate::signature::{Signature, TypeBody, VariantFields};
+use crate::standard::is_standard;
+use crate::types::{Named, Type};
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+/// A part of a program that other parts use.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Part {
+    Function(FunctionId),
+    Type(ItemId),
+    /// A method of a trait, with all its implementations.
+    Method(ItemId, u32),
+}
+
+/// The hash of a part itself, and the parts that it uses.
+struct Entry {
+    hash: u64,
+    uses: Vec<Part>,
+}
+
+pub fn keys(
+    program: &Program,
+    analysis: &Analysis,
+    codes: &[Code],
+    implementations: &[Implementation],
+    tests: &[FunctionId],
+) -> Vec<u64> {
+    let names = Names { program, analysis };
+    let entries = map_parallel(codes, |code| names.function(code));
+    let mut known: HashMap<Part, Entry> =
+        codes.iter().map(|code| Part::Function(code.id)).zip(entries).collect();
+    // A function of the runtime can make a value of a type of `std`, which has no other trace here.
+    let mut always = Vec::new();
+    for item in names.types() {
+        known.insert(Part::Type(item), names.ty(item));
+    }
+    for (item, method, implementer, callee) in implementations {
+        let Type::Named(implementer) = implementer else { continue };
+        let entry = known.entry(Part::Method(*item, *method)).or_insert_with(|| Entry {
+            hash: hash_of(&(names.item(*item), method)),
+            uses: Vec::new(),
+        });
+        if let Callee::Function(function) = callee {
+            let function = Part::Function(*function);
+            entry.uses.push(function);
+            // The runtime calls `show` and `compare` of a type itself.
+            if let Some(ty) = known.get_mut(&Part::Type(implementer.item)) {
+                ty.uses.push(function);
+            }
+            let is_std = |item: ItemId| is_standard(&program.module(item.module).source.name);
+            if is_std(implementer.item)
+                && matches!(function, Part::Function(FunctionId::Body(body)) if !is_std(body.item))
+            {
+                always.push(function);
+            }
+        }
+    }
+    map_parallel(tests, |test| {
+        let mut open = always.clone();
+        open.push(Part::Function(*test));
+        let mut seen: HashSet<Part> = open.iter().copied().collect();
+        let mut hashes = Vec::new();
+        while let Some(part) = open.pop() {
+            let Some(entry) = known.get(&part) else { continue };
+            hashes.push(entry.hash);
+            open.extend(entry.uses.iter().copied().filter(|part| seen.insert(*part)));
+        }
+        hashes.sort_unstable();
+        hash_of(&hashes)
+    })
+}
+
+fn hash_of(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+struct Names<'a> {
+    program: &'a Program,
+    analysis: &'a Analysis,
+}
+
+impl Names<'_> {
+    fn types(&self) -> impl Iterator<Item = ItemId> {
+        let items = self.program.ids().flat_map(|module| {
+            let count = self.program.module(module).tree.items.len() as u32;
+            (0..count).map(move |index| ItemId { module, index })
+        });
+        items.filter(|item| self.analysis.signatures.of_type(*item).is_some())
+    }
+
+    fn item(&self, item: ItemId) -> String {
+        let module = self.program.module(item.module);
+        let kind = &module.tree.items[item.index as usize].kind;
+        let name = match (kind, self.analysis.signatures.get(item)) {
+            (ItemKind::Test(test), _) => test.name.text(&module.source.text).to_string(),
+            (_, Signature::Impl { implemented, target, .. }) => {
+                let mut uses = Vec::new();
+                let implemented = self.named(implemented, &mut uses);
+                format!("impl {implemented} for {}", self.type_text(target, &mut uses))
+            }
+            _ => declared_name(kind).map_or(String::new(), |name| name.text.to_string()),
+        };
+        format!("{}::{name}", module.source.name)
+    }
+
+    fn body(&self, body: BodyId) -> String {
+        format!("{} {:?}", self.item(body.item), body.method)
+    }
+
+    fn native(&self, native: Native) -> String {
+        let module = &self.program.module(native.item.module).source.name;
+        let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+        format!("{module}::{path}")
+    }
+
+    fn function_name(&self, id: FunctionId) -> String {
+        match id {
+            FunctionId::Body(body) => self.body(body),
+            FunctionId::Closure(body, index) => format!("{} closure {index}", self.body(body)),
+            FunctionId::Default(body, index) => format!("{} default {index}", self.body(body)),
+            FunctionId::Native(native) => self.native(native),
+        }
+    }
+
+    fn named(&self, named: &Named, uses: &mut Vec<Part>) -> String {
+        uses.push(Part::Type(named.item));
+        let args: Vec<_> = named.args.iter().map(|arg| self.type_text(arg, uses)).collect();
+        format!("{}<{}>", self.item(named.item), args.join(", "))
+    }
+
+    fn type_text(&self, ty: &Type, uses: &mut Vec<Part>) -> String {
+        let mut list = |types: &[Type]| {
+            let texts: Vec<_> = types.iter().map(|ty| self.type_text(ty, uses)).collect();
+            texts.join(", ")
+        };
+        match ty {
+            Type::Named(named) => self.named(named, uses),
+            Type::Traits(traits) => {
+                let names: Vec<_> = traits.iter().map(|named| self.named(named, uses)).collect();
+                names.join(" & ")
+            }
+            Type::Tuple(items) => format!("({})", list(items)),
+            Type::Union(items) => list(items),
+            Type::Function { params, result } => {
+                format!("fn({}) -> {}", list(params), self.type_text(result, uses))
+            }
+            Type::Fallible { value, errors } => {
+                format!("{} ! {}", list(errors), self.type_text(value, uses))
+            }
+            Type::Param(index) => format!("{index}"),
+            Type::SelfType | Type::Variable(_) | Type::Unknown => String::new(),
+        }
+    }
+
+    fn function(&self, code: &Code) -> Entry {
+        let mut hasher = DefaultHasher::new();
+        let mut uses = Vec::new();
+        code.bytes.hash(&mut hasher);
+        self.function_name(code.id).hash(&mut hasher);
+        for fixup in &code.fixups {
+            fixup.at.hash(&mut hasher);
+            match &fixup.target {
+                Target::Function(id) => {
+                    uses.push(Part::Function(*id));
+                    self.function_name(*id).hash(&mut hasher);
+                }
+                Target::Type(item) => {
+                    uses.push(Part::Type(*item));
+                    self.item(*item).hash(&mut hasher);
+                }
+                Target::Tag(item, variant) => {
+                    uses.push(Part::Type(*item));
+                    (self.item(*item), variant).hash(&mut hasher);
+                }
+                Target::Constant(constant) => constant.hash(&mut hasher),
+                Target::Shape(ty) => self.type_text(ty, &mut uses).hash(&mut hasher),
+                Target::Method(item, method) => {
+                    uses.push(Part::Method(*item, *method));
+                    (self.item(*item), method).hash(&mut hasher);
+                }
+                Target::Native(native) | Target::Foreign(native) => {
+                    self.native(*native).hash(&mut hasher);
+                }
+            }
+        }
+        Entry { hash: hasher.finish(), uses }
+    }
+
+    /// The names and types of the fields, and the attributes.
+    fn ty(&self, item: ItemId) -> Entry {
+        let mut hasher = DefaultHasher::new();
+        let mut uses = Vec::new();
+        self.item(item).hash(&mut hasher);
+        let mut fields = |fields: &VariantFields, hasher: &mut DefaultHasher| match fields {
+            VariantFields::Unit => {}
+            VariantFields::Tuple(types) => {
+                types.iter().for_each(|ty| self.type_text(ty, &mut uses).hash(hasher));
+            }
+            VariantFields::Record(fields) => {
+                for field in fields {
+                    (&field.name, self.type_text(&field.ty, &mut uses)).hash(hasher);
+                }
+            }
+        };
+        match self.analysis.signatures.of_type(item).map(|signature| &signature.body) {
+            Some(TypeBody::Struct(declared)) => {
+                fields(&VariantFields::Record(declared.clone()), &mut hasher);
+            }
+            Some(TypeBody::Enum(variants)) => {
+                for (name, declared) in variants {
+                    name.hash(&mut hasher);
+                    fields(declared, &mut hasher);
+                }
+            }
+            Some(TypeBody::Trait) | None => {}
+        }
+        for (place, attribute) in &self.analysis.attributes {
+            if place.item == item {
+                let name = self.item(attribute.item);
+                (place.variant, place.field, name, &attribute.fields).hash(&mut hasher);
+            }
+        }
+        Entry { hash: hasher.finish(), uses }
+    }
+}
