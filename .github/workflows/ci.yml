@@ -23,6 +23,7 @@ jobs:
       options: --privileged
     steps:
       - run: pacman -Syu --noconfirm base-devel clang git perf rust
+      - run: rustc --version && clang --version && perf --version
       - uses: actions/checkout@v4
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -31,4 +32,8 @@ jobs:
       - run: target/release/osso fmt --check std compiler/tests
       - run: target/release/osso test --release compiler/tests/optimized.osl
       - run: target/release/osso test --release --contracts compiler/tests/optimized.osl
+      - name: Test that this computer counts instructions
+        run: |
+          perf stat -x , -e instructions:u true 2>&1 | tee count.txt
+          grep -Eq '^[0-9]+,' count.txt
       - run: cargo run --release --example budgets
