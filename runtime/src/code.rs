@@ -119,6 +119,12 @@ pub struct Panic {
     pub is_requires: bool,
 }
 
+impl Panic {
+    pub fn print(&self) {
+        eprint!("panic: {}\n{}", self.message, self.trace);
+    }
+}
+
 /// A frame on the stack: the address after its running call, and its `rbp`.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {

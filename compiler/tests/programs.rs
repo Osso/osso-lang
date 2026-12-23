@@ -446,5 +446,8 @@ fn tasks_have_their_own_values() {
             match server.join() { Ok(_) => print(\"served\"), Err(_) => print(\"failed\"), }
         }";
     let expected = "16\n26\n36\nthe index 5 is outside a list of length 3\nserved\n";
-    assert_eq!(output("t1", source), expected);
+    let (out, messages, code) = run("t1", source);
+    assert_eq!((out.as_str(), code), (expected, 0));
+    // The report comes when the task ends, not from `join`.
+    assert!(messages.starts_with("panic: the index 5 is outside a list of length 3\n"));
 }

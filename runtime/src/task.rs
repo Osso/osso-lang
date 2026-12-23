@@ -6,6 +6,7 @@ use crate::operations::type_named;
 use crate::value::{Data, Portable, Shared, Value};
 use std::any::Any;
 use std::collections::VecDeque;
+use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
@@ -95,9 +96,18 @@ fn close(channel: &Channel) {
 fn spawn(work: &Value) -> Value {
     let work = work.deep_copy();
     let run = move || {
-        code::run(STACK - (64 << 10), || {
-            let work = work.into_value();
-            call_value(&work, Vec::new()).deep_copy()
+        let work = || {
+            code::run(STACK - (64 << 10), || {
+                let work = work.into_value();
+                call_value(&work, Vec::new()).deep_copy()
+            })
+        };
+        std::panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|payload| {
+            // Another task can wait for a message of this one, so `join` can be too late.
+            if let Some(panic) = payload.downcast_ref::<Panic>() {
+                panic.print();
+            }
+            std::panic::resume_unwind(payload)
         })
     };
     let builder = std::thread::Builder::new().name("task".into()).stack_size(STACK);

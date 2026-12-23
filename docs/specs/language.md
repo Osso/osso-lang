@@ -64,7 +64,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
 - [x] CHOSEN: a fallible value has two methods. `load(path).map_err(e => AppError { path: e.path })?` changes the error, and `load(path).unwrap_or("")` replaces any error by a value. The prelude declares them in `Fallible<T, E>`; `E` is the whole union. Reason: twelve places in `std` and the ports used four lines of `match` only to change an error.
 - [x] CHOSEN: an unused fallible value is a compile error.
-- [x] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it.
+- [x] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it. Its report comes at once, because another task can wait for a message of the ended one; `join` gives the message too.
 
 ### Calls and pipes
 

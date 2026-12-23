@@ -98,7 +98,7 @@ pub fn exit_code(outcome: Result<Outcome, String>) -> ExitCode {
             ExitCode::from(1)
         }
         Ok(Outcome::Panicked(panic)) => {
-            eprint!("panic: {}\n{}", panic.message, panic.trace);
+            panic.print();
             ExitCode::from(PANIC)
         }
         Err(message) => fail(message),
