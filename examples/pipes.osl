@@ -1,0 +1,25 @@
+struct Post {
+    title: str,
+    votes: int,
+}
+
+pure fn slugify(title: str) -> str {
+    title.lower().split(" ").join("-")
+}
+
+pure fn shorten(text: str, limit: int = 12) -> str {
+    text.chars().take(limit).join("")
+}
+
+fn main() {
+    print("  Exact Numbers By Default ".trim() |> slugify(_) |> shorten(_, limit: 13));
+
+    let posts = [
+        Post { title: "Pipes", votes: 7 },
+        Post { title: "Macros", votes: 1 },
+        Post { title: "Traits", votes: 4 },
+    ];
+    let titles = posts.filter(p => p.votes > 2).map(p => p.title);
+    print(titles);
+    print(posts.fold(0, (sum, p) => sum + p.votes));
+}

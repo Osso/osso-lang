@@ -1,0 +1,16 @@
+fn main() {
+    print(0.1 + 0.2 == 0.3);
+    print(1 / 3);
+    print(1 / 3 + 1 / 6);
+    print((2 / 3).fixed(2));
+
+    let mut product = 1;
+    for i in 1..=25 {
+        product *= i;
+    }
+    print(product);
+
+    print((-7).div(2));
+    print(-7 % 2);
+    print(0.5f + 0.25f);
+}

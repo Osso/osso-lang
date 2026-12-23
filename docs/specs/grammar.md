@@ -1,0 +1,151 @@
+# Grammar
+
+The formal syntax of the language described in [language.md](language.md). All rules here are CHOSEN unless language.md marks them otherwise. The parser is in `compiler/` (planned).
+
+Notation: `'x'` is a token, `[x]` is optional, `{x}` is zero or more, `|` is a choice, `list(x)` is `[ x { ',' x } [ ',' ] ]`.
+
+## What it must do
+
+- [ ] Every file in `examples/` parses.
+- [ ] Each rule in [Restrictions](#restrictions) has a diagnostic with a fix.
+
+### Tokens
+
+```ebnf
+IDENT    = ( letter | '_' ) { letter | digit | '_' } ;      (* ASCII; '_' alone is the hole *)
+INT      = digit { digit | '_' } | '0x' hex { hex | '_' } | '0b' bit { bit | '_' } ;
+NUM      = digits '.' digits [ exp ] | digits exp ;          (* exact: 0.1, 1e3 *)
+FLOAT    = ( digits | NUM ) 'f' ;                            (* 0.5f, 2f *)
+STR      = '"' { char | escape | '{{' | '}}' | '{' expr '}' } '"' ;
+RAWSTR   = 'r"' { char } '"' | 'r#"' { char } '"#' ;
+BYTES    = 'b"' { ascii | escape } '"' ;
+escape   = '\n' | '\r' | '\t' | '\0' | '\\' | '\"' | '\x' hex hex | '\u{' hex { hex } '}' ;
+comment  = '//' to end of line ;                             (* '///' documents the next item *)
+```
+
+A `.` belongs to a number only when a digit follows it, so `1.max(2)` and `0..10` need no spaces.
+
+Keywords: `break const continue else enum false fn for if impl in let loop match mut pub pure return self Self struct test trait true type use while`. The words `requires`, `ensures` and `uses` are keywords only in their positions below.
+
+### Items
+
+```ebnf
+module   = { use } { item } ;
+use      = 'use' path [ '::' '{' list(IDENT) '}' ] ';' ;     (* absolute; no wildcard, no rename *)
+path     = IDENT { '::' IDENT } ;
+
+item     = { attr } [ 'pub' ] ( fn | struct | enum | trait | const | alias ) | impl | test ;
+attr     = '#[' path [ '{' list(field_init) '}' ] ']' ;
+
+fn       = [ 'pure' ] 'fn' IDENT [ generics ] '(' list(param) ')' [ '->' type ]
+           { 'requires' head_expr | 'ensures' head_expr } ( block | ';' ) ;
+param    = [ 'mut' ] 'self' | [ 'mut' ] IDENT ':' type [ '=' expr ] ;
+generics = '<' list( IDENT [ ':' bounds ] ) '>' ;
+bounds   = path_type { '&' path_type } ;
+
+struct   = 'struct' IDENT [ generics ] [ ':' bounds ] '{' list(field) { method } '}' ;
+field    = { attr } [ 'pub' ] IDENT ':' type ;
+enum     = 'enum' IDENT [ generics ] [ ':' bounds ] '{' list(variant) { method } '}' ;
+variant  = { attr } IDENT [ '(' list(type) ')' | '{' list(field) '}' ] ;
+trait    = 'trait' IDENT [ generics ] [ ':' bounds ] '{' { method } '}' ;
+method   = { attr } [ 'pub' ] fn ;                           (* ';' body only in a trait *)
+impl     = 'impl' path_type 'for' type '{' { method } '}' ;
+
+const    = 'const' IDENT ':' type '=' expr ';' ;
+alias    = 'type' IDENT [ generics ] '=' type ';' ;
+test     = 'test' STR [ 'uses' IDENT { ',' IDENT } ] block ;
+```
+
+### Types
+
+```ebnf
+type      = plain [ '!' plain { '|' plain } ] ;               (* User ! HttpError | DecodeError *)
+plain     = bounds | '(' list(type) ')' | 'fn' '(' list(type) ')' [ '->' type ] ;
+path_type = path [ '<' list(type) '>' ] | 'Self' ;
+```
+
+`(T)` is grouping, `(T, U)` is a tuple, and `()` is the unit type. `A & B` is a value that implements both traits.
+
+### Statements and expressions
+
+```ebnf
+block    = '{' { stmt } [ expr ] '}' ;
+stmt     = 'let' [ 'mut' ] pattern [ ':' type ] '=' expr [ 'else' block ] ';'
+         | place assign_op expr ';'
+         | expr ';' | block_expr ;
+assign_op = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
+place    = ( IDENT | 'self' ) { '.' IDENT | '.' INT | '[' expr ']' } ;
+
+expr     = closure | 'return' [ expr ] | 'break' [ expr ] | 'continue' | pipe ;
+closure  = ( IDENT | '(' list( IDENT [ ':' type ] ) ')' ) '=>' expr ;
+pipe     = range { '|>' postfix } ;
+range    = or [ ( '..' | '..=' ) [ or ] ] ;
+or       = and { '||' and } ;
+and      = cmp { '&&' cmp } ;
+cmp      = sum [ ( '==' | '!=' | '<' | '<=' | '>' | '>=' ) sum ] ;
+sum      = product { ( '+' | '-' ) product } ;
+product  = unary { ( '*' | '/' | '%' ) unary } ;
+unary    = { '-' | '!' } postfix ;
+postfix  = primary { '?' | '.' IDENT [ turbofish ] [ args ] | '.' INT | args | '[' expr ']' } ;
+args     = '(' list( [ IDENT ':' ] [ 'mut' ] expr ) ')' ;
+turbofish = '::' '<' list(type) '>' ;
+
+primary  = literal | '_' | path_expr | record | block_expr
+         | '(' list(expr) ')' | '[' list(expr) ']'
+         | '[' ':' ']' | '[' expr ':' expr { ',' expr ':' expr } [ ',' ] ']' ;
+path_expr = ( path | 'self' | 'Self' { '::' IDENT } ) [ turbofish ] ;
+record   = ( path | 'Self' ) '{' [ '...' expr [ ',' ] ] list(field_init) '}' ;
+field_init = IDENT [ ':' expr ] ;                            (* 'name' means 'name: name' *)
+
+block_expr = block | if | match | loop | while | for ;
+if       = 'if' cond block [ 'else' ( if | block ) ] ;
+cond     = head_expr | 'let' pattern '=' head_expr ;
+match    = 'match' head_expr '{' { pattern [ 'if' head_expr ] '=>' ( expr ',' | block_expr [ ',' ] ) } '}' ;
+loop     = 'loop' block ;
+while    = 'while' cond block ;
+for      = 'for' pattern 'in' head_expr block ;
+```
+
+`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional.
+
+### Patterns
+
+```ebnf
+pattern  = single { '|' single } ;
+single   = '_' | [ '-' ] literal | [ '-' ] INT '..=' [ '-' ] INT
+         | IDENT [ ':' type ]                                (* Err(e: HttpError) *)
+         | path [ '(' list(pattern) ')' | '{' list( IDENT [ ':' pattern ] ) [ '..' ] '}' ]
+         | '(' list(pattern) ')' ;
+```
+
+An `IDENT` that names a variant without fields in scope is a compile error with the qualified form as its fix; it never becomes a new binding. `None`, `Some`, `Ok` and `Err` are always in scope.
+
+## Restrictions
+
+- [ ] `_` as an expression occurs exactly once in each pipe step, and never outside one. It cannot be inside a closure in the step.
+- [ ] Comparisons do not chain: `a < b < c` is an error.
+- [ ] There is no `as`, `&x`, `*x`, lifetime, `dyn`, `async`, `unsafe`, `macro!()` or `mod`. Each gives a diagnostic that names the replacement.
+- [ ] `x += 1` is a statement, not an expression.
+- [ ] A `let ... else` block must leave the enclosing block.
+- [ ] In an interpolation, a `"` starts a nested string.
+
+## How it works
+
+- `docs/wiki/compiler.md` (planned)
+
+## Implementation inventory
+
+None yet.
+
+## Tests asserting this spec
+
+None yet. `examples/` will be the first parser fixtures.
+
+## Known gaps (current cycle)
+
+- [ ] No parser checks this grammar yet, so it can still have ambiguities.
+
+## Out of scope
+
+- Block comments: line comments are enough, and one form keeps the formatter simple.
+- A `char` type: `chars()` gives one-character `str` values, because the user asked for no zoo of string types.

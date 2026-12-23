@@ -1,0 +1,57 @@
+trait Named {
+    fn name(self) -> str;
+
+    fn greeting(self) -> str {
+        "Hello, {self.name()}"
+    }
+}
+
+trait Shape {
+    pure fn area(self) -> num;
+}
+
+struct Square: Shape & Named {
+    side: num,
+
+    pure fn area(self) -> num {
+        self.side * self.side
+    }
+
+    fn name(self) -> str {
+        "square"
+    }
+}
+
+struct Rect: Shape & Named {
+    width: num,
+    height: num,
+
+    pure fn area(self) -> num {
+        self.width * self.height
+    }
+
+    fn name(self) -> str {
+        "rect"
+    }
+
+    fn greeting(self) -> str {
+        "Hi from {self.width} by {self.height}"
+    }
+}
+
+fn describe(shape: Shape & Named) -> str {
+    "{shape.greeting()}, area {shape.area()}"
+}
+
+fn largest<T: Ord>(first: T, second: T) -> T {
+    if first > second { first } else { second }
+}
+
+fn main() {
+    let shapes: List<Shape & Named> = [Square { side: 1.5 }, Rect { width: 2, height: 0.5 }];
+    for shape in shapes {
+        print(describe(shape));
+    }
+    print(largest(3, 8));
+    print(largest("pear", "apple"));
+}

@@ -1,0 +1,20 @@
+use std::task::{Channel, TaskPanicked, spawn};
+
+fn main() {
+    let results: Channel<int> = Channel::new();
+    let worker = spawn(() => {
+        for n in 1..=3 {
+            results.send(n * n);
+        }
+        results.close();
+        "done"
+    });
+
+    while let Some(value) = results.recv() {
+        print(value);
+    }
+    match worker.join() {
+        Ok(status) => print(status),
+        Err(e: TaskPanicked) => print("worker failed: {e.message}"),
+    }
+}

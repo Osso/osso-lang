@@ -1,0 +1,42 @@
+enum ConfigError {
+    Missing(str),
+    Invalid { key: str, value: str },
+}
+
+struct RangeError {
+    value: int,
+}
+
+fn lookup(config: Map<str, str>, key: str) -> str ! ConfigError {
+    match config.get(key) {
+        Some(value) => value,
+        None => return Err(ConfigError::Missing(key)),
+    }
+}
+
+fn read_port(config: Map<str, str>) -> int ! ConfigError | RangeError {
+    let text = lookup(config, "port")?;
+    let Some(port) = int::parse(text) else {
+        return Err(ConfigError::Invalid { key: "port", value: text });
+    };
+    if port > 65535 {
+        return Err(RangeError { value: port });
+    }
+    port
+}
+
+fn report(config: Map<str, str>) -> str {
+    match read_port(config) {
+        Ok(port) => "port {port}",
+        Err(ConfigError::Missing(key)) => "missing {key}",
+        Err(ConfigError::Invalid { key, value }) => "bad {key}: {value}",
+        Err(e: RangeError) => "out of range: {e.value}",
+    }
+}
+
+fn main() {
+    print(report(["port": "8080"]));
+    print(report([:]));
+    print(report(["port": "http"]));
+    print(report(["port": "70000"]));
+}

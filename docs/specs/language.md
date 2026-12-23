@@ -57,12 +57,14 @@ A box is checked only when a test asserts it.
 - [ ] PROPOSED: `?` propagates. It is a compile error when the caller's union lacks an error type, and the message gives the corrected signature.
 - [ ] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
 - [ ] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
+- [ ] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.
+- [ ] CHOSEN: in a function with a fallible return type, a plain value returns as `Ok`; an error returns as `return Err(e)`.
 - [ ] CHOSEN: an unused fallible value is a compile error.
 - [ ] CHOSEN: panics are for bugs only: explicit `panic`, failed `assert`, failed contract, index out of range, division by zero, stack overflow. A panic ends its task and cannot be caught inside it.
 
 ### Calls and pipes
 
-- [ ] USER: `.` for methods, `|>` for non-methods.
+- [ ] USER: `.` for methods, `|>` for non-methods. CHOSEN: a plain call `f(x)` stays valid; the pipe is optional.
 - [ ] PROPOSED: `_` is mandatory, occurs exactly once per pipe step, and is valid only there: `title.trim() |> slugify(_) |> find_post(db, _)?`.
 - [ ] PROPOSED: no general partial calls. Short closures `u => u.active`, functions as values, named arguments.
 - [ ] CHOSEN: positional arguments come before named ones. A parameter can have a constant default.
@@ -96,7 +98,7 @@ A box is checked only when a test asserts it.
 
 ## Implementation inventory
 
-None yet.
+- `examples/*.osl`: example programs; each `.out` file has the expected output.
 
 ## Tests asserting this spec
 
@@ -104,7 +106,7 @@ None yet.
 
 ## Known gaps (current cycle)
 
-- [ ] Grammar and example programs (milestone 1).
+- [ ] No compiler runs the examples yet, so their expected output is written by hand.
 
 ## Decision log
 

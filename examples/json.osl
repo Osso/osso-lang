@@ -1,0 +1,22 @@
+use std::json;
+use std::json::{DecodeError, Json};
+
+struct User {
+    #[Json { name: "user_id" }]
+    id: int,
+    name: str,
+    email: Option<str>,
+}
+
+fn rename(text: str, name: str) -> str ! DecodeError {
+    let user = json::decode::<User>(text)?;
+    json::encode(User { ...user, name })
+}
+
+fn main() -> () ! DecodeError {
+    print(rename(r#"{"user_id": 7, "name": "Ada", "email": null}"#, "Grace")?);
+    match rename(r#"{"user_id": "seven", "name": "Ada"}"#, "Grace") {
+        Ok(text) => print(text),
+        Err(e: DecodeError) => print("{e.path}: {e.message}"),
+    }
+}

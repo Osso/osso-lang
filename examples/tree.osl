@@ -1,0 +1,29 @@
+enum Tree {
+    Leaf,
+    Node(Tree, int, Tree),
+
+    fn insert(self, value: int) -> Tree {
+        match self {
+            Tree::Leaf => Tree::Node(Tree::Leaf, value, Tree::Leaf),
+            Tree::Node(left, here, right) if value < here => {
+                Tree::Node(left.insert(value), here, right)
+            }
+            Tree::Node(left, here, right) => Tree::Node(left, here, right.insert(value)),
+        }
+    }
+
+    fn values(self) -> List<int> {
+        match self {
+            Tree::Leaf => [],
+            Tree::Node(left, here, right) => left.values() + [here] + right.values(),
+        }
+    }
+}
+
+fn main() {
+    let mut tree = Tree::Leaf;
+    for value in [5, 2, 8, 1, 9, 3] {
+        tree = tree.insert(value);
+    }
+    print(tree.values());
+}

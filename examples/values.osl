@@ -1,0 +1,20 @@
+struct User {
+    name: str,
+    active: bool,
+    tags: List<str>,
+}
+
+fn add_tag(mut user: User, tag: str) {
+    user.tags.push(tag);
+}
+
+fn main() {
+    let ada = User { name: "Ada", active: true, tags: ["admin"] };
+    let mut bob = User { ...ada, name: "Bob" };
+    add_tag(mut bob, "new");
+
+    print("{ada.name}: {ada.tags}");
+    print("{bob.name}: {bob.tags}");
+    print(ada == User { ...bob, name: "Ada", tags: ["admin"] });
+    print("{{braces}}");
+}

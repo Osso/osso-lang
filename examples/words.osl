@@ -1,0 +1,14 @@
+fn count_words(text: str) -> Map<str, int> {
+    let mut counts: Map<str, int> = [:];
+    for word in text.split(" ") {
+        counts[word] = counts.get(word).unwrap_or(0) + 1;
+    }
+    counts
+}
+
+fn main() {
+    let counts = count_words("the cat and the dog and the bird");
+    for (word, count) in counts {
+        print("{word} {count}");
+    }
+}
