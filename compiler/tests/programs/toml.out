@@ -30,6 +30,7 @@ syntax: TOML parse error at line 2, column 9
   |         ^
 string values must be quoted, expected literal string
 form: servers[1].port: expected int, found 2.5
+form: servers[1]: there is no key `time_limit`; the keys are `host`, `port`, `time-limit`
 form: servers: expected List<Server>, found nothing
 syntax: the number `inf` is not finite
 token = 'a "b" \ c'

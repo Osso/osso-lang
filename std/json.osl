@@ -7,6 +7,10 @@ pub struct Json {
 /// text has `null`.
 pub struct OmitNone {}
 
+/// In the text of a struct with this attribute, a key that is not a field is an error. Use it for files
+/// that a person writes, where such a key is a mistake.
+pub struct NoUnknownKeys {}
+
 /// The place of the wrong value, such as `items[2].name`, and the problem.
 pub struct DecodeError: Show {
     pub path: str,
@@ -38,5 +42,5 @@ pub pure fn encode<T: Reflect>(value: T) -> str;
 /// The value with one field or item on each line.
 pub pure fn encode_pretty<T: Reflect>(value: T) -> str;
 
-/// Reads a value of type `T`. Unknown keys are skipped, and a missing `Option` is `None`.
+/// Reads a value of type `T`. Unknown keys are skipped, except with `NoUnknownKeys`, and a missing `Option` is `None`.
 pub pure fn decode<T: Reflect>(text: str) -> T ! DecodeError;

@@ -31,13 +31,19 @@ enum Any {
 struct Types {
     json: TypeId,
     omit_none: TypeId,
+    no_unknown_keys: TypeId,
     any: TypeId,
 }
 
 impl Types {
     fn find() -> Self {
         let find = |name| type_named("std::json", name);
-        Self { json: find("Json"), omit_none: find("OmitNone"), any: find("Value") }
+        Self {
+            json: find("Json"),
+            omit_none: find("OmitNone"),
+            no_unknown_keys: find("NoUnknownKeys"),
+            any: find("Value"),
+        }
     }
 
     /// The key of a field or variant: the name in its `Json` attribute, or its own name.
@@ -648,13 +654,18 @@ impl<'a> Decoder<'a> {
         Ok(values)
     }
 
-    /// The named fields of a struct or variant. Unknown keys are skipped.
+    /// The named fields of a struct or variant.
     fn fields(&mut self, variant: &'static VariantInfo, args: &[Shape]) -> Decoded<Vec<Value>> {
         let keys: Vec<_> = self.types.field_keys(variant).collect();
+        let is_strict = find_attribute(&variant.attributes, self.types.no_unknown_keys).is_some();
         let mut values: Vec<Option<Value>> = vec![None; keys.len()];
         self.object(|decoder, key| {
             let Some(index) = keys.iter().position(|known| *known == key) else {
-                return decoder.skip();
+                if !is_strict {
+                    return decoder.skip();
+                }
+                let known: Vec<_> = keys.iter().map(|known| format!("`{known}`")).collect();
+                return Err(format!("there is no key `{key}`; the keys are {}", known.join(", ")));
             };
             let shape = &variant.shapes[index];
             values[index] = Some(decoder.at_key(keys[index].into(), shape, args)?);

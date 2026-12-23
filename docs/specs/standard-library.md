@@ -13,7 +13,8 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `#[Json { name: "..." }]` changes the key of a field or variant.
 - [x] CHOSEN: `1/3` has no exact JSON form and is written as the nearest float. A `float` that is infinite or NaN is a panic.
 - [x] CHOSEN: text with more than 128 levels is an error, so input cannot fill the stack.
-- [x] CHOSEN: `None` is `null` in the text. `#[OmitNone {}]` leaves the field out.
+- [x] CHOSEN: `None` is `null` in the text. `#[OmitNone]` leaves the field out.
+- [x] CHOSEN: with `#[NoUnknownKeys]` on a struct, an unknown key is an error that names the known keys. It is not the default, because an API can add keys.
 
 ### HTTP (`std::http`)
 

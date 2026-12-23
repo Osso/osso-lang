@@ -13,7 +13,7 @@ pub struct SyntaxError: Show {
     }
 }
 
-/// Reads a value of type `T`. Unknown keys are skipped, and a missing `Option` is `None`. A date or
+/// Reads a value of type `T`. Unknown keys are skipped, except with `NoUnknownKeys`, and a missing `Option` is `None`. A date or
 /// time is a `str`.
 pub pure fn decode<T: Reflect>(text: str) -> T ! SyntaxError | DecodeError {
     json::decode(to_json(text)?)?
