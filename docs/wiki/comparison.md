@@ -73,11 +73,11 @@ Measured 2026-12-24. This part reads references of scientific papers: about 30 r
 | | Rust | osso |
 |---|---|---|
 | Code without tests, blank lines and comments | 1,530 lines, 50.6 KB | 1,064 lines, 37.1 KB |
-| 20,000 lines, release: instructions | 24,151 million | 139,092 million |
-| The same: processor time, one run | 4.2 s | 23.8 s |
+| 20,000 lines, release: instructions | 24,151 million | 117,398 million |
+| The same: processor time, one run, before the last correction | 4.2 s | 23.8 s |
 
 - **Behavior:** 95 different lines and the 20,000 lines gave identical text. The agent also compared 56,466 generated lines: equal, except 111 lines where the Rust program panics.
-- **Speed:** osso needs 5.8 times the instructions. It was 8.8 times before three corrections: a constant is computed once, a regular expression keeps its search states, and a loop does not copy a shared list. Most of the rest is one linear search through the 8,000 names: a record is two allocations, and each field access is a call of the runtime.
+- **Speed:** osso needs 4.9 times the instructions. It was 8.8 times before four corrections: a constant is computed once, a regular expression keeps its search states, a loop does not copy a shared list, and compiled code reads fields without a call of the runtime. Most of the rest is one linear search through the 8,000 names, where each step changes several reference counts.
 - **Learning:** the agent saw one compile error in the whole port, and its message gave the fix. The port passed its first `osso check`.
 
 What the port changed: `str::words`, `#[OmitNone {}]` in JSON, and two corrections in `osso fmt`. `std::regex`, `str::find` and `str::slice` were made for it. Still missing: a file inside the program, as `include_str!` in Rust.
