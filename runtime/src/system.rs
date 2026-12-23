@@ -1,0 +1,369 @@
+//! Files, programs, the environment and the clock.
+
+use crate::code::panic;
+use crate::native::{Native, native};
+use crate::number;
+use crate::operations::{show, type_named};
+use crate::value::{Data, Value};
+use std::ffi::OsStr;
+use std::fs;
+use std::io::{self, BufRead, ErrorKind, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::ExitStatusExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The variants of `std::fs::IoErrorKind`, in the order of the declaration.
+#[repr(u32)]
+enum Kind {
+    NotFound,
+    PermissionDenied,
+    AlreadyExists,
+    Other,
+}
+
+fn io_error(path: &str, error: &io::Error) -> Value {
+    let kind = match error.kind() {
+        ErrorKind::NotFound => Kind::NotFound,
+        ErrorKind::PermissionDenied => Kind::PermissionDenied,
+        ErrorKind::AlreadyExists => Kind::AlreadyExists,
+        _ => Kind::Other,
+    };
+    let kind = Value::tag(type_named("std::fs", "IoErrorKind"), kind as u32);
+    let fields = vec![kind, Value::str(path), Value::str(error.to_string())];
+    Value::err(Value::record(type_named("std::fs", "IoError"), 0, fields))
+}
+
+fn result<T>(path: &str, result: io::Result<T>, value: impl FnOnce(T) -> Value) -> Value {
+    result.map_or_else(|error| io_error(path, &error), value)
+}
+
+fn done(path: &str, outcome: io::Result<()>) -> Value {
+    result(path, outcome, |()| Value::UNIT)
+}
+
+fn data(value: &Value) -> &[u8] {
+    match value.data() {
+        Some(Data::Bytes(bytes)) => bytes,
+        _ => unreachable!("the type checker allows only bytes here"),
+    }
+}
+
+fn from_bytes(bytes: Vec<u8>) -> Value {
+    Value::object(Data::Bytes(bytes.into()))
+}
+
+fn list_directory(path: &str) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(path)? {
+        let name = entry?.file_name().into_string();
+        names.push(name.map_err(|name| {
+            io::Error::other(format!("the name {} is not UTF-8", name.display()))
+        })?);
+    }
+    names.sort();
+    Ok(names)
+}
+
+fn append(path: &str, text: &str) -> io::Result<()> {
+    fs::OpenOptions::new().append(true).create(true).open(path)?.write_all(text.as_bytes())
+}
+
+fn set_mode(path: &str, mode: &Value) -> io::Result<()> {
+    let bits = mode.as_small().and_then(|mode| u32::try_from(mode).ok());
+    match bits.filter(|bits| *bits <= 0o7777) {
+        Some(bits) => fs::set_permissions(path, fs::Permissions::from_mode(bits)),
+        None => panic(format!("{} is not a valid mode", show(mode))),
+    }
+}
+
+fn path_text(path: Option<&OsStr>) -> Value {
+    // A part of a str that is cut at `/` is UTF-8.
+    Value::option(path.and_then(OsStr::to_str).filter(|text| !text.is_empty()).map(Value::str))
+}
+
+pub fn find_fs(name: &str) -> Option<Native> {
+    Some(match name {
+        "read_text" => native!(|a| {
+            let path = a.value(0);
+            result(path.as_str(), fs::read_to_string(path.as_str()), Value::str)
+        }),
+        "read_bytes" => native!(|a| {
+            let path = a.value(0);
+            result(path.as_str(), fs::read(path.as_str()), from_bytes)
+        }),
+        "write_text" => native!(|a| {
+            let (path, text) = (a.value(0), a.value(1));
+            done(path.as_str(), fs::write(path.as_str(), text.as_str()))
+        }),
+        "write_bytes" => native!(|a| {
+            let (path, bytes) = (a.value(0), a.value(1));
+            done(path.as_str(), fs::write(path.as_str(), data(&bytes)))
+        }),
+        "append_text" => native!(|a| {
+            let (path, text) = (a.value(0), a.value(1));
+            done(path.as_str(), append(path.as_str(), text.as_str()))
+        }),
+        "set_mode" => native!(|a| {
+            let (path, mode) = (a.value(0), a.value(1));
+            done(path.as_str(), set_mode(path.as_str(), &mode))
+        }),
+        "exists" => native!(|a| Value::bool(Path::new(a.value(0).as_str()).exists())),
+        "is_dir" => native!(|a| Value::bool(Path::new(a.value(0).as_str()).is_dir())),
+        "list" => native!(|a| {
+            let path = a.value(0);
+            result(path.as_str(), list_directory(path.as_str()), |names| {
+                Value::list(names.into_iter().map(Value::str).collect())
+            })
+        }),
+        "create_dir" => native!(|a| {
+            let path = a.value(0);
+            done(path.as_str(), fs::create_dir_all(path.as_str()))
+        }),
+        "rename" => native!(|a| {
+            let (from, to) = (a.value(0), a.value(1));
+            done(from.as_str(), fs::rename(from.as_str(), to.as_str()))
+        }),
+        "remove_file" => native!(|a| {
+            let path = a.value(0);
+            done(path.as_str(), fs::remove_file(path.as_str()))
+        }),
+        "remove_dir" => native!(|a| {
+            let path = a.value(0);
+            done(path.as_str(), fs::remove_dir_all(path.as_str()))
+        }),
+        "join" => native!(|a| {
+            let (base, part) = (a.value(0), a.value(1));
+            path_text(Some(Path::new(base.as_str()).join(part.as_str()).as_os_str()))
+                .fields()
+                .first()
+                .cloned()
+                .unwrap_or_else(|| Value::str(""))
+        }),
+        "parent" => {
+            native!(|a| { path_text(Path::new(a.value(0).as_str()).parent().map(Path::as_os_str)) })
+        }
+        "file_name" => native!(|a| path_text(Path::new(a.value(0).as_str()).file_name())),
+        _ => return None,
+    })
+}
+
+static ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// Sets the arguments that the program sees. Call it once, before the program starts.
+pub fn set_args(args: Vec<String>) {
+    assert!(ARGS.set(args).is_ok(), "the arguments are already set");
+}
+
+pub fn find_env(name: &str) -> Option<Native> {
+    Some(match name {
+        "args" => native!(|_| {
+            let args = ARGS.get().into_iter().flatten();
+            Value::list(args.map(|arg| Value::str(arg.clone())).collect())
+        }),
+        "var" => native!(|a| {
+            let name = a.value(0);
+            // The system function panics for these names.
+            let is_valid = !name.as_str().is_empty() && !name.as_str().contains(['=', '\0']);
+            let value = if is_valid { std::env::var(name.as_str()).ok() } else { None };
+            Value::option(value.map(Value::str))
+        }),
+        "current_dir" => native!(|_| {
+            result(".", std::env::current_dir(), |path| Value::str(path.display().to_string()))
+        }),
+        _ => return None,
+    })
+}
+
+fn read_line() -> io::Result<Option<String>> {
+    let mut line = String::new();
+    if io::stdin().lock().read_line(&mut line)? == 0 {
+        return Ok(None);
+    }
+    if line.ends_with('\n') {
+        line.pop();
+        if line.ends_with('\r') {
+            line.pop();
+        }
+    }
+    Ok(Some(line))
+}
+
+const INPUT: &str = "standard input";
+
+pub fn find_io(name: &str) -> Option<Native> {
+    Some(match name {
+        "write" => native!(|a| {
+            crate::native::write_out(a.value(0).as_str());
+            Value::UNIT
+        }),
+        "read_line" => {
+            native!(|_| { result(INPUT, read_line(), |line| Value::option(line.map(Value::str))) })
+        }
+        "read_all" => native!(|_| {
+            let mut text = String::new();
+            let read = io::stdin().lock().read_to_string(&mut text);
+            result(INPUT, read.map(|_| text), Value::str)
+        }),
+        _ => return None,
+    })
+}
+
+/// Runs a `std::process::Command`.
+fn run(command: &Value, capture: bool) -> io::Result<Value> {
+    let [program, args, env, directory, input] = command.fields() else {
+        unreachable!("a `Command` has five fields")
+    };
+    let mut process = Command::new(program.as_str());
+    process.args(args.as_list().iter().map(Value::as_str));
+    process.envs(env.as_list().iter().map(|pair| {
+        let [name, value] = pair.fields() else { unreachable!("it is a pair") };
+        (name.as_str(), value.as_str())
+    }));
+    if let [directory] = directory.fields() {
+        process.current_dir(directory.as_str());
+    }
+    let input = data(input);
+    if capture {
+        process.stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
+    if !input.is_empty() {
+        process.stdin(Stdio::piped());
+    } else if capture {
+        process.stdin(Stdio::null());
+    }
+    let mut child = process.spawn()?;
+    let stdin = child.stdin.take();
+    let output = std::thread::scope(|scope| {
+        if let Some(mut stdin) = stdin {
+            // A program can end before it reads everything, which is not an error.
+            scope.spawn(move || stdin.write_all(input));
+        }
+        child.wait_with_output()
+    })?;
+    let status = output.status;
+    let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
+    let ty = type_named("std::process", "Output");
+    let fields =
+        vec![Value::int(code.into()), from_bytes(output.stdout), from_bytes(output.stderr)];
+    Ok(Value::record(ty, 0, fields))
+}
+
+pub fn find_process(name: &str) -> Option<Native> {
+    Some(match name {
+        "run" => native!(|a| {
+            let (command, capture) = (a.value(0), a.value(1));
+            let output = run(&command, capture.is_true());
+            result(command.fields()[0].as_str(), output, |output| output)
+        }),
+        "exit" => native!(|a| {
+            let code = a.value(0);
+            match code.as_small().and_then(|code| u8::try_from(code).ok()) {
+                Some(code) => std::process::exit(code.into()),
+                None => panic(format!("{} is not an exit code from 0 to 255", show(&code))),
+            }
+        }),
+        _ => return None,
+    })
+}
+
+// Time
+
+const NANOSECONDS: i64 = 1_000_000_000;
+
+fn seconds(duration: Duration) -> Value {
+    let whole = Value::int(duration.as_secs() as i64);
+    let part =
+        number::divide(&Value::int(duration.subsec_nanos().into()), &Value::int(NANOSECONDS));
+    number::add(&whole, &part.expect("the divisor is not zero"))
+}
+
+fn whole_seconds(unix: &Value) -> libc::time_t {
+    let whole = number::floor(unix);
+    whole.as_small().unwrap_or_else(|| panic(format!("the time {} is too large", show(unix))))
+}
+
+/// A time of the C library as `std::time::DateTime`.
+fn date_time(unix: &Value, convert: Convert) -> Value {
+    let whole = whole_seconds(unix);
+    // SAFETY: zero is a valid value for each field, and both pointers are valid.
+    let time = unsafe {
+        let mut time: libc::tm = std::mem::zeroed();
+        if convert(&raw const whole, &raw mut time).is_null() {
+            panic(format!("the time {} is too large", show(unix)));
+        }
+        time
+    };
+    let fields = [
+        i64::from(time.tm_year) + 1900,
+        i64::from(time.tm_mon) + 1,
+        time.tm_mday.into(),
+        time.tm_hour.into(),
+        time.tm_min.into(),
+        time.tm_sec.into(),
+        // The C library starts with Sunday.
+        i64::from(time.tm_wday + 6) % 7,
+        time.tm_gmtoff,
+    ];
+    Value::record(type_named("std::time", "DateTime"), 0, fields.map(Value::int).into())
+}
+
+type Convert = unsafe extern "C" fn(*const libc::time_t, *mut libc::tm) -> *mut libc::tm;
+
+/// The time of the C library from year, month, day, hour, minute and second.
+fn parts_to_tm(parts: &[Value]) -> libc::tm {
+    let part = |index: usize, change: i64| {
+        let part = parts[index].as_small().and_then(|part| part.checked_add(change));
+        part.and_then(|part| i32::try_from(part).ok())
+            .unwrap_or_else(|| panic(format!("{} is not a part of a date", show(&parts[index]))))
+    };
+    // SAFETY: zero is a valid value for each field.
+    let mut time: libc::tm = unsafe { std::mem::zeroed() };
+    time.tm_year = part(0, -1900);
+    time.tm_mon = part(1, -1);
+    time.tm_mday = part(2, 0);
+    time.tm_hour = part(3, 0);
+    time.tm_min = part(4, 0);
+    time.tm_sec = part(5, 0);
+    // The C library finds out whether summer time applies.
+    time.tm_isdst = -1;
+    time
+}
+
+static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+pub fn find_time(name: &str) -> Option<Native> {
+    Some(match name {
+        "now" => native!(|_| {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            seconds(now.expect("the clock is after 1970"))
+        }),
+        "monotonic" => native!(|_| seconds(START.elapsed())),
+        "sleep" => native!(|a| {
+            let wanted = a.value(0);
+            match Duration::try_from_secs_f64(number::to_float(&wanted)) {
+                Ok(duration) => std::thread::sleep(duration),
+                Err(_) => panic(format!("cannot sleep for {} seconds", show(&wanted))),
+            }
+            Value::UNIT
+        }),
+        "utc" => native!(|a| date_time(&a.value(0), libc::gmtime_r)),
+        "local" => native!(|a| date_time(&a.value(0), libc::localtime_r)),
+        "from_local" => native!(|a| {
+            let parts: Vec<_> = (0..6).map(|index| a.value(index)).collect();
+            let mut time = parts_to_tm(&parts);
+            // SAFETY: the pointer is valid.
+            Value::int(unsafe { libc::mktime(&raw mut time) })
+        }),
+        "unix_seconds" => native!(|a| {
+            let value = a.value(0);
+            let mut time = parts_to_tm(value.fields());
+            // SAFETY: the pointer is valid.
+            let utc = Value::int(unsafe { libc::timegm(&raw mut time) });
+            number::subtract(&utc, &value.fields()[7])
+        }),
+        _ => return None,
+    })
+}

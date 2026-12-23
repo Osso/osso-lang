@@ -1,7 +1,6 @@
 //! Finds the source files of a program and gives each one its module name.
 
 use crate::program::Source;
-use crate::standard;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -16,7 +15,7 @@ pub struct Project {
     pub name: String,
     /// The directory with the manifest. A single file has none.
     pub root: Option<PathBuf>,
-    /// The standard library and the files of the project.
+    /// The files of the project, without the standard library.
     pub sources: Vec<Source>,
 }
 
@@ -40,8 +39,7 @@ pub fn load_around(path: &Path) -> Result<Option<Project>, String> {
 fn load_file(path: &Path) -> Result<Project, String> {
     let name = module_part(path)?;
     let source = read(path, name.clone())?;
-    let sources = standard::sources().chain([source]).collect();
-    Ok(Project { name, root: None, sources })
+    Ok(Project { name, root: None, sources: vec![source] })
 }
 
 fn load_project(root: &Path) -> Result<Project, String> {
@@ -59,7 +57,7 @@ fn load_project(root: &Path) -> Result<Project, String> {
     let mut files = Vec::new();
     collect_files(&directory, &mut files)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
-    let mut sources: Vec<Source> = standard::sources().collect();
+    let mut sources = Vec::new();
     for file in files {
         let relative = file.strip_prefix(&directory).expect("the file is in the directory");
         sources.push(read(&file, module_name(&name, relative)?)?);

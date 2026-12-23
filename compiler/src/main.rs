@@ -5,7 +5,7 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 usage: osso <command>
 
-  run [path]                compile a file or project in memory and run it
+  run [path] [-- <args>]    compile a file or project in memory and run it
   build [path] [-o <file>]  write an executable; a project puts it in .osso/dev/
   eval '<expression>'       print the value of an expression
   check [--json] [path]     report the errors of a file or project; --json prints one per line
@@ -16,9 +16,17 @@ const FAILURE: u8 = 2;
 
 fn main() -> ExitCode {
     // A program that `osso build` wrote is this command with an image at its end.
+    let args: Vec<String> = match std::env::args_os().skip(1).map(|arg| arg.into_string()).collect()
+    {
+        Ok(args) => args,
+        Err(arg) => {
+            eprintln!("error: the argument {} is not UTF-8", arg.display());
+            return ExitCode::from(FAILURE);
+        }
+    };
     match osso::image::attached() {
-        Ok(None) => command(),
-        Ok(Some(image)) => commands::exit_code(osso::load::run_stored(image)),
+        Ok(None) => command(&args),
+        Ok(Some(image)) => commands::exit_code(osso::load::run_stored(image, args)),
         Err(error) => {
             eprintln!("error: the program cannot read itself: {error}");
             ExitCode::from(FAILURE)
@@ -26,8 +34,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn command() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn command(args: &[String]) -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["run", ref rest @ ..] => commands::run::run(rest),

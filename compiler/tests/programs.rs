@@ -1,10 +1,13 @@
 //! Runs whole programs with the installed command.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 fn osso(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_osso")).args(args).output().unwrap()
+    // Programs put their files in the current directory.
+    let directory = env!("CARGO_TARGET_TMPDIR");
+    Command::new(env!("CARGO_BIN_EXE_osso")).args(args).current_dir(directory).output().unwrap()
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -54,7 +57,7 @@ fn examples_give_their_expected_output() {
 
 #[test]
 fn programs_of_the_standard_library_give_their_expected_output() {
-    check_programs("tests/programs", 1);
+    check_programs("tests/programs", 4);
 }
 
 #[test]
@@ -128,6 +131,35 @@ panic: the index 7 is outside a list of length 1
         root = root.display()
     );
     assert_eq!(text(&ran.stderr), expected);
+}
+
+#[test]
+fn a_program_gets_its_arguments_and_its_input() {
+    let source = "use std::env; use std::fs::IoError; use std::io; use std::process;
+        fn main() -> () ! IoError {
+            print(env::args());
+            io::write(\"name? \");
+            print(io::read_line()?);
+            print(io::read_all()?);
+            print(io::read_line()?);
+            process::exit(7);
+        }";
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let (file, program) = (directory.join("arguments.osl"), directory.join("arguments"));
+    std::fs::write(&file, source).unwrap();
+    let (file, program) = (file.to_str().unwrap(), program.to_str().unwrap());
+    assert_eq!(osso(&["build", file, "-o", program]).status.code(), Some(0));
+    let with_input = |command: &mut Command| {
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(b"Ada\r\nb\nc").unwrap();
+        let output = child.wait_with_output().unwrap();
+        (text(&output.stdout), output.status.code())
+    };
+    let expected = ("[\"-x\", \"a b\"]\nname? Some(\"Ada\")\nb\nc\nNone\n".to_string(), Some(7));
+    let loaded = &mut Command::new(env!("CARGO_BIN_EXE_osso"));
+    assert_eq!(with_input(loaded.args(["run", file, "--", "-x", "a b"])), expected);
+    assert_eq!(with_input(Command::new(program).args(["-x", "a b"])), expected);
+    std::fs::remove_file(program).unwrap();
 }
 
 #[test]

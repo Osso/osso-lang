@@ -7,7 +7,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ### build, run, eval
 
 - [x] PROPOSED: no separate interpreter. One in-memory loader connects module objects and the shared Rust libraries, and serves `run`, `eval` and `test`.
-- [x] CHOSEN: `osso build [path] [-o <file>]` writes a dev executable and prints its path. The default is `.osso/dev/<name>` for a project and `./<name>` for a single file. `osso run` loads in memory and writes no executable.
+- [x] CHOSEN: `osso build [path] [-o <file>]` writes a dev executable and prints its path. The default is `.osso/dev/<name>` for a project and `./<name>` for a single file. `osso run [path] [-- <argument>...]` loads in memory and writes no executable.
 - [x] CHOSEN: a dev executable is a copy of the `osso` command with the program at its end. It needs no linker and no `osso` installation, and it always has the runtime that its code was made for.
 - [ ] CHOSEN: `osso build --release` uses LLVM.
 - [x] CHOSEN: `osso eval '<expression>'` prints the value. In a project, it can use the public items of the project's modules: each module is imported under its last name, as in `store::load()`. A name that two modules have is not imported.

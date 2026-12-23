@@ -1,0 +1,45 @@
+use std::fs::IoError;
+
+pub struct Output {
+    /// The exit code, or 128 and the number of the signal that ended the program.
+    pub code: int,
+    pub stdout: bytes,
+    pub stderr: bytes,
+
+    pub pure fn is_success(self) -> bool {
+        self.code == 0
+    }
+}
+
+/// A program to run. No shell reads the arguments.
+pub struct Command {
+    pub program: str,
+    pub args: List<str>,
+    /// Changes to the environment of this program.
+    pub env: List<(str, str)>,
+    pub directory: Option<str>,
+    /// What the program reads from its standard input.
+    pub input: bytes,
+
+    pub pure fn new(program: str, args: List<str>) -> Command {
+        Command { program, args, env: [], directory: None, input: b"" }
+    }
+
+    /// Runs the program to its end and keeps what it writes. An exit code other than 0 is not an
+    /// error.
+    pub fn output(self) -> Output ! IoError {
+        run(self, true)
+    }
+
+    /// Runs the program to its end with the output, errors and input of this program. Gives the
+    /// exit code.
+    pub fn status(self) -> int ! IoError {
+        let output = run(self, false)?;
+        output.code
+    }
+}
+
+fn run(command: Command, capture: bool) -> Output ! IoError;
+
+/// Ends the program and all its tasks at once.
+pub fn exit(code: int) -> Never;

@@ -105,6 +105,7 @@ fn show_part(value: &Value, out: &mut String) {
             for byte in bytes.iter() {
                 match byte {
                     b'"' | b'\\' => out.extend(['\\', *byte as char]),
+                    b'\n' => out.push_str("\\n"),
                     b' '..=b'~' => out.push(*byte as char),
                     _ => out.push_str(&format!("\\x{byte:02x}")),
                 }

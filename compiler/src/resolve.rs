@@ -4,6 +4,7 @@ use crate::ast::{ItemKind, Name, Path, Use};
 use crate::diagnostic::Diagnostic;
 use crate::program::{ModuleId, Program};
 use crate::span::Span;
+use crate::standard;
 use std::collections::HashMap;
 
 /// A top-level item: its module and its index in `Module::items`.
@@ -174,7 +175,7 @@ impl<'a> Resolver<'a> {
         self.program.find(&name).ok_or_else(|| {
             let span = segments[0].span.to(segments[length - 1].span);
             let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
-            match closest(&name, self.program.names()) {
+            match closest(&name, self.program.names().chain(standard::names())) {
                 Some(near) => error.fix(span, near),
                 None => error.help("paths are absolute and start with the project name or `std`"),
             }

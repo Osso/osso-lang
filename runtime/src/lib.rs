@@ -1,5 +1,6 @@
 //! The runtime that compiled programs call. See `docs/wiki/runtime.md` for the value format.
 
+mod cli;
 pub mod code;
 pub mod entry;
 pub mod foreign;
@@ -9,5 +10,6 @@ pub mod number;
 pub mod operations;
 pub mod reflect;
 mod sqlite;
+pub mod system;
 pub mod task;
 pub mod value;

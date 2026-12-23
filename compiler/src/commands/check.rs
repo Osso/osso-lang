@@ -1,9 +1,9 @@
-use super::{fail, report};
+use super::{fail, parse, report};
 use crate::FAILURE;
 use osso::analysis::analyze;
 use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
-use osso::program::{Program, Source};
+use osso::program::Source;
 use osso::project::load;
 use osso::span::line_column;
 use serde_json::json;
@@ -29,7 +29,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(bindings) => bindings,
         Err(message) => return fail(message),
     };
-    let program = Program::parse(project.sources);
+    let program = parse(project.sources);
     let Err(errors) = analyze(&program, &bindings.interfaces()) else { return ExitCode::SUCCESS };
     if as_json {
         for (module, error) in &errors {

@@ -1,0 +1,54 @@
+use std::env;
+use std::fs;
+use std::fs::{IoError, IoErrorKind};
+use std::process::Command;
+use std::time;
+
+fn main() -> () ! IoError {
+    let directory = fs::join(env::current_dir()?, "system-test");
+    fs::create_dir(fs::join(directory, "a/b"))?;
+    let file = fs::join(directory, "a/note.txt");
+    fs::write_text(file, "one\n")?;
+    fs::append_text(file, "two\n")?;
+    fs::set_mode(file, 0b110000000)?;
+    print(fs::read_text(file)?.lines());
+    print(fs::list(fs::join(directory, "a"))?);
+    print("{fs::parent("a/b")} {fs::file_name("a/b.c")} {fs::parent("/")} {fs::join("a", "/b")}");
+    fs::rename(file, "{file}.old")?;
+    match fs::read_text(file) {
+        Ok(_) => print("still there"),
+        Err(e: IoError) => print("{e.kind == IoErrorKind::NotFound} {e.path == file}"),
+    }
+    let stat = Command::new("stat", ["-c", "%a", "{file}.old"]).output()?;
+    print("{stat.code} {stat.stdout.to_str()}");
+    fs::remove_dir(directory)?;
+    print(fs::exists(directory));
+
+    let sort = Command { ...Command::new("sort", []), input: b"b\na\n" };
+    print(sort.output()?.stdout);
+    let shell = Command {
+        ...Command::new("sh", ["-c", "echo $NAME >&2; pwd; exit 3"]),
+        env: [("NAME", "x")],
+        directory: Some("/"),
+    };
+    print(shell.output()?);
+    match Command::new("no-such-program", []).output() {
+        Ok(_) => print("found"),
+        Err(e: IoError) => print("{e.kind} {e.path}"),
+    }
+    print(env::var("NO_SUCH_VARIABLE"));
+
+    let moon = time::utc(-14182916 + 1 / 2);
+    print("{moon.date()} {moon.clock()} {moon.weekday} {moon.to_unix()}");
+    let now = time::now();
+    let here = time::local(now);
+    print(here.to_unix() == now.floor());
+    print(
+        time::from_local(here.year, here.month, here.day, here.hour, here.minute, here.second)
+            == now.floor(),
+    );
+    let start = time::monotonic();
+    time::sleep(0.02);
+    let passed = time::monotonic() - start;
+    print(passed >= 0.02 && passed < 2);
+}

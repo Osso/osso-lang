@@ -1,0 +1,63 @@
+use std::cli;
+use std::cli::{CliError, Default, Help, Short};
+
+enum Sort {
+    New,
+    MostVoted,
+}
+
+struct Global {
+    #[Help { text: "Print more" }]
+    #[Short { letter: "v" }]
+    verbose: bool,
+    config: Option<str>,
+    command: Action,
+}
+
+enum Action {
+    #[Help { text: "Show a list" }]
+    Feed {
+        #[Help { text: "How many" }] #[Default { value: "25" }] #[Short { letter: "l" }] limit: int,
+        #[Default { value: "new" }] sort_by: Sort,
+    },
+    #[Help { text: "Text messages" }]
+    Sms(Sms),
+    Status,
+}
+
+enum Sms {
+    #[Help { text: "Send a message" }]
+    Send { number: str, words: List<str> },
+    Move { x: num, y: num },
+}
+
+fn try(line: str) {
+    let args = if line == "" { [] } else { line.split(" ") };
+    match cli::read::<Global>("tool", "A tool for tests", args) {
+        Ok(global) => print(global),
+        Err(CliError::Help(text)) => print(text),
+        Err(CliError::Wrong(text)) => print("wrong: {text.lines()[0]}"),
+    }
+}
+
+fn main() {
+    try("feed");
+    try("-v --config=a.toml feed -l5 --sort-by most-voted");
+    try("sms send 555 hello -- --there");
+    try("sms move -1 -2.5");
+    try("status");
+    try("");
+    try("fed");
+    try("feed --limit x");
+    try("feed --limit");
+    try("feed --sort-by old");
+    try("feed --lim 1");
+    try("feed 1");
+    try("status -l 1");
+    try("sms send");
+    try("feed -l 1 -l 2");
+    try("--help");
+    try("feed --help");
+    try("sms --help");
+    try("sms send -h");
+}

@@ -1,0 +1,57 @@
+pub enum IoErrorKind {
+    NotFound,
+    PermissionDenied,
+    AlreadyExists,
+    Other,
+}
+
+/// The system refused an operation on a file or a program.
+pub struct IoError {
+    pub kind: IoErrorKind,
+    /// The path or the program.
+    pub path: str,
+    pub message: str,
+}
+
+/// The text of a file. A file that is not UTF-8 is an error.
+pub fn read_text(path: str) -> str ! IoError;
+
+pub fn read_bytes(path: str) -> bytes ! IoError;
+
+/// Makes the file, or replaces its contents.
+pub fn write_text(path: str, text: str) -> () ! IoError;
+
+pub fn write_bytes(path: str, data: bytes) -> () ! IoError;
+
+/// Adds text at the end of the file, or makes the file.
+pub fn append_text(path: str, text: str) -> () ! IoError;
+
+/// Sets the permission bits, such as `0b110000000` for a file that only its owner can use.
+pub fn set_mode(path: str, mode: int) -> () ! IoError;
+
+pub fn exists(path: str) -> bool;
+
+pub fn is_dir(path: str) -> bool;
+
+/// The names in a directory, sorted.
+pub fn list(path: str) -> List<str> ! IoError;
+
+/// Makes the directory and the ones above it that do not exist.
+pub fn create_dir(path: str) -> () ! IoError;
+
+/// Moves a file or directory. It replaces a file with the new name.
+pub fn rename(from: str, to: str) -> () ! IoError;
+
+pub fn remove_file(path: str) -> () ! IoError;
+
+/// Removes a directory with everything in it.
+pub fn remove_dir(path: str) -> () ! IoError;
+
+/// The two parts with one `/` between them. An absolute `part` replaces `base`.
+pub pure fn join(base: str, part: str) -> str;
+
+/// The path without its last part, if it has one before.
+pub pure fn parent(path: str) -> Option<str>;
+
+/// The last part of the path.
+pub pure fn file_name(path: str) -> Option<str>;

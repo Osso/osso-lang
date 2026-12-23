@@ -25,10 +25,22 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: a value that does not fit the wanted type is a `SqlError` with the column name. There is no silent conversion, except an integer to `float` and 0 or 1 to `bool`.
 - [x] CHOSEN: a locked file is tried again for 5 seconds.
 
+### Files, programs, environment, time
+
+- [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`.
+- [x] CHOSEN: `IoError` has the path and one of four kinds, so a program can match "not found" without the text.
+- [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
+- [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
+
+### Arguments (`std::cli`)
+
+- [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help`, `Default` and `Short` are attributes. This needs no macro.
+- [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
+
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/json.rs`, `runtime/src/reflect.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`
 
 ## Verified By
 
@@ -38,5 +50,4 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 ## Known Gaps
 
-- [ ] Files, processes, environment, time and arguments do not exist yet.
 - [ ] SQLite has no transaction function; use `BEGIN` and `COMMIT` in `execute`.

@@ -5,7 +5,7 @@ use crate::trace::Trace;
 use osso_binding::Library;
 use osso_runtime::code::{self, Frame, Panic, Tables};
 use osso_runtime::operations::{set_hooks, set_types};
-use osso_runtime::{foreign, native};
+use osso_runtime::{foreign, native, system};
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -22,13 +22,21 @@ pub enum Outcome {
 }
 
 /// Runs a program. A process can do this once, because the runtime tables are global.
-pub fn run(image: Image, libraries: &[&'static Library]) -> Result<Outcome, String> {
+///
+/// `args` are the arguments of the program.
+pub fn run(
+    image: Image,
+    libraries: &[&'static Library],
+    args: Vec<String>,
+) -> Result<Outcome, String> {
+    system::set_args(args);
     let trace = image.trace;
     start(image.header, &image.code, libraries, move |base, frames| trace.describe(base, frames))
 }
 
 /// Runs a program that `osso build` wrote.
-pub fn run_stored(image: Stored) -> Result<Outcome, String> {
+pub fn run_stored(image: Stored, args: Vec<String>) -> Result<Outcome, String> {
+    system::set_args(args);
     let trace = image.trace;
     let mut libraries = osso_std::libraries();
     if !image.object.is_empty() {

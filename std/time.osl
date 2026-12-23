@@ -1,0 +1,53 @@
+/// The seconds since the start of 1970 in UTC, with the parts of a second.
+pub fn now() -> num;
+
+/// A clock that never goes back. Use it to measure how long something takes.
+pub fn monotonic() -> num;
+
+pub fn sleep(seconds: num);
+
+/// A calendar date and time in one time zone.
+pub struct DateTime {
+    pub year: int,
+    pub month: int,
+    pub day: int,
+    pub hour: int,
+    pub minute: int,
+    pub second: int,
+    /// 0 is Monday.
+    pub weekday: int,
+    /// The seconds to add to UTC.
+    pub offset: int,
+
+    /// Such as `2026-01-31`.
+    pub pure fn date(self) -> str {
+        "{digits(self.year, 4)}-{digits(self.month, 2)}-{digits(self.day, 2)}"
+    }
+
+    /// Such as `09:05:00`.
+    pub pure fn clock(self) -> str {
+        "{digits(self.hour, 2)}:{digits(self.minute, 2)}:{digits(self.second, 2)}"
+    }
+
+    /// The seconds since the start of 1970 in UTC.
+    pub pure fn to_unix(self) -> int {
+        unix_seconds(self)
+    }
+}
+
+/// The time of a clock in UTC.
+pub pure fn utc(unix: num) -> DateTime;
+
+/// The time of a clock in the time zone of this computer.
+pub fn local(unix: num) -> DateTime;
+
+/// The seconds since 1970 when the clocks here show this time. Parts that are too large go on: day
+/// 32 of January is the first of February.
+pub fn from_local(year: int, month: int, day: int, hour: int, minute: int, second: int) -> int;
+
+pure fn unix_seconds(time: DateTime) -> int;
+
+pure fn digits(value: int, width: int) -> str {
+    let text = value.show();
+    "0".repeat(width - text.byte_len()) + text
+}

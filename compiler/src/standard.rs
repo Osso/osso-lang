@@ -6,11 +6,17 @@ pub const PRELUDE: &str = "std::prelude";
 
 const SOURCES: &[(&str, &str)] = &[
     (PRELUDE, include_str!("../../std/prelude.osl")),
+    ("std::cli", include_str!("../../std/cli.osl")),
+    ("std::env", include_str!("../../std/env.osl")),
+    ("std::fs", include_str!("../../std/fs.osl")),
     ("std::http", include_str!("../../std/http.osl")),
+    ("std::io", include_str!("../../std/io.osl")),
     ("std::json", include_str!("../../std/json.osl")),
+    ("std::process", include_str!("../../std/process.osl")),
     ("std::reflect", include_str!("../../std/reflect.osl")),
     ("std::sqlite", include_str!("../../std/sqlite.osl")),
     ("std::task", include_str!("../../std/task.osl")),
+    ("std::time", include_str!("../../std/time.osl")),
 ];
 
 pub fn sources() -> impl Iterator<Item = Source> {
@@ -19,6 +25,23 @@ pub fn sources() -> impl Iterator<Item = Source> {
         file: format!("<{name}>"),
         text: text.to_string(),
     })
+}
+
+/// Adds the prelude and the modules that the sources name, directly or through other modules.
+pub fn add_needed(sources: &mut Vec<Source>) {
+    let mut waiting: Vec<Source> = self::sources().collect();
+    let mut next = 0;
+    sources.extend(waiting.extract_if(.., |module| module.name == PRELUDE));
+    while let Some(source) = sources.get(next) {
+        let named: Vec<_> =
+            waiting.extract_if(.., |module| source.text.contains(&module.name)).collect();
+        sources.extend(named);
+        next += 1;
+    }
+}
+
+pub fn names<'a>() -> impl Iterator<Item = &'a str> {
+    SOURCES.iter().map(|(name, _)| *name)
 }
 
 /// Only these modules can declare functions without a body.

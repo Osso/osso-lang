@@ -1,0 +1,404 @@
+//! `std::cli`: the arguments of a program as a typed value.
+
+use crate::code::{Constant, panic};
+use crate::native::{Native, native};
+use crate::number;
+use crate::operations::{VariantInfo, type_info, type_named};
+use crate::reflect::{Attribute, Shape, find_attribute};
+use crate::value::{Data, TypeId, Value};
+use std::collections::VecDeque;
+use std::fmt::Write;
+
+/// The attribute types of `std::cli`.
+#[derive(Clone, Copy)]
+struct Types {
+    help: TypeId,
+    default: TypeId,
+    short: TypeId,
+}
+
+fn attribute(attributes: &'static [Attribute], ty: TypeId) -> Option<&'static str> {
+    match &find_attribute(attributes, ty)?.fields[..] {
+        [Constant::Str(text)] => Some(text),
+        _ => None,
+    }
+}
+
+/// `MaxDepth` and `max_depth` become `max-depth`.
+fn kebab(name: &str) -> String {
+    let mut out = String::new();
+    for (index, character) in name.chars().enumerate() {
+        if character == '_' {
+            out.push('-');
+        } else {
+            if character.is_uppercase() && index > 0 {
+                out.push('-');
+            }
+            out.extend(character.to_lowercase());
+        }
+    }
+    out
+}
+
+#[derive(PartialEq)]
+enum Form {
+    Flag,
+    /// An option with a value.
+    Option,
+    /// A value that must be there.
+    Value,
+    Rest,
+    Command,
+}
+
+struct Field {
+    name: String,
+    shape: Shape,
+    form: Form,
+    help: &'static str,
+    default: Option<&'static str>,
+    short: Option<&'static str>,
+}
+
+/// One command: the program itself or a variant of an enum.
+struct Command {
+    /// The words before the arguments, such as `phone sms`.
+    path: String,
+    about: String,
+    fields: Vec<Field>,
+}
+
+enum Problem {
+    Help(String),
+    Wrong(String),
+}
+
+type Read<T> = Result<T, Problem>;
+
+/// Whether each variant is only a name, so the enum is one value.
+fn is_choice(shape: &Shape) -> bool {
+    match shape {
+        Shape::Declared(ty, _) => {
+            let info = type_info(*ty);
+            info.is_enum && info.variants.iter().all(|variant| variant.shapes.is_empty())
+        }
+        _ => false,
+    }
+}
+
+fn is_command(shape: &Shape) -> bool {
+    matches!(shape, Shape::Declared(ty, _) if type_info(*ty).is_enum) && !is_choice(shape)
+}
+
+impl Types {
+    fn find() -> Self {
+        let find = |name| type_named("std::cli", name);
+        Self { help: find("Help"), default: find("Default"), short: find("Short") }
+    }
+
+    fn fields(self, variant: &'static VariantInfo, args: &[Shape]) -> Vec<Field> {
+        let names = variant.fields.iter().flatten();
+        let parts = names.zip(&variant.shapes).zip(&variant.field_attributes);
+        let field = |((name, shape), attributes): ((&String, &Shape), &'static Vec<Attribute>)| {
+            let shape = shape.substitute(args);
+            let default = attribute(attributes, self.default);
+            let form = match &shape {
+                Shape::Bool => Form::Flag,
+                _ if default.is_some() => Form::Option,
+                Shape::Option(_) => Form::Option,
+                Shape::List(_) => Form::Rest,
+                shape if is_command(shape) => Form::Command,
+                _ => Form::Value,
+            };
+            let help = attribute(attributes, self.help).unwrap_or_default();
+            let short = attribute(attributes, self.short);
+            Field { name: kebab(name), shape, form, help, default, short }
+        };
+        parts.map(field).collect()
+    }
+
+    /// Reads a struct or an enum of commands.
+    fn read(self, shape: &Shape, path: &str, about: &str, args: &mut Args) -> Read<Value> {
+        let Shape::Declared(ty, type_args) = shape else {
+            panic(format!(
+                "the arguments of a program must be a struct or an enum, not {}",
+                shape.show()
+            ))
+        };
+        let info = type_info(*ty);
+        if !info.is_enum {
+            let fields = self.fields(&info.variants[0], type_args);
+            let command = Command { path: path.into(), about: about.into(), fields };
+            return Ok(Value::record(*ty, 0, self.read_fields(&command, args)?));
+        }
+        let usage = || self.command_usage(shape, path, about);
+        let word = match args.words.pop_front() {
+            None => return Err(Problem::Wrong(format!("a command is missing\n\n{}", usage()))),
+            Some(word) if is_help(&word) => return Err(Problem::Help(usage())),
+            Some(word) => word,
+        };
+        let position = info.variants.iter().position(|variant| kebab(&variant.name) == word);
+        let Some(position) = position else {
+            return Err(Problem::Wrong(format!("there is no command `{word}`\n\n{}", usage())));
+        };
+        let variant = &info.variants[position];
+        let path = format!("{path} {word}");
+        let about = attribute(&variant.attributes, self.help).unwrap_or_default();
+        let fields = match &variant.shapes[..] {
+            [inner] if variant.fields.is_none() => {
+                vec![self.read(&inner.substitute(type_args), &path, about, args)?]
+            }
+            shapes if variant.fields.is_none() && !shapes.is_empty() => {
+                panic(format!("the command `{word}` must have named fields or one type"))
+            }
+            _ => {
+                let fields = self.fields(variant, type_args);
+                self.read_fields(&Command { path, about: about.into(), fields }, args)?
+            }
+        };
+        Ok(Value::record(*ty, position as u32, fields))
+    }
+
+    fn read_fields(self, command: &Command, args: &mut Args) -> Read<Vec<Value>> {
+        let wrong =
+            |message: String| Problem::Wrong(format!("{message}\n\n{}", self.usage(command)));
+        let fields = &command.fields;
+        let mut values: Vec<Option<Value>> = fields.iter().map(|_| None).collect();
+        let mut rest: Vec<Value> = Vec::new();
+        while let Some(word) = args.words.pop_front() {
+            if !args.only_values && word == "--" {
+                args.only_values = true;
+                continue;
+            }
+            if !args.only_values && is_help(&word) {
+                return Err(Problem::Help(self.usage(command)));
+            }
+            if !args.only_values && is_option(&word) {
+                let (index, attached) = find_option(fields, &word)
+                    .ok_or_else(|| wrong(format!("there is no option `{word}`")))?;
+                let field = &fields[index];
+                if values[index].is_some() {
+                    return Err(wrong(format!("the option `--{}` is there twice", field.name)));
+                }
+                if field.form == Form::Flag {
+                    if attached.is_some() {
+                        return Err(wrong(format!("the option `--{}` has no value", field.name)));
+                    }
+                    values[index] = Some(Value::TRUE);
+                    continue;
+                }
+                let text = attached.or_else(|| args.words.pop_front());
+                let text = text
+                    .ok_or_else(|| wrong(format!("the option `--{}` needs a value", field.name)))?;
+                values[index] = Some(read_value(field, &text).map_err(wrong)?);
+                continue;
+            }
+            let next = (0..fields.len()).find(|index| {
+                let takes_word = matches!(fields[*index].form, Form::Value | Form::Command);
+                takes_word && values[*index].is_none()
+            });
+            if let Some(index) = next {
+                let field = &fields[index];
+                if field.form == Form::Command {
+                    args.words.push_front(word);
+                    values[index] =
+                        Some(self.read(&field.shape, &command.path, &command.about, args)?);
+                } else {
+                    values[index] = Some(read_value(field, &word).map_err(wrong)?);
+                }
+            } else if let Some(field) = fields.iter().find(|field| field.form == Form::Rest) {
+                rest.push(read_value(field, &word).map_err(wrong)?);
+            } else {
+                return Err(wrong(format!("the argument `{word}` is one too many")));
+            }
+        }
+        let finish = |(field, value): (&Field, Option<Value>)| match (value, &field.form) {
+            (Some(value), _) => Ok(value),
+            (None, Form::Flag) => Ok(Value::FALSE),
+            (None, Form::Rest) => Ok(Value::list(std::mem::take(&mut rest))),
+            (None, Form::Option) => match field.default {
+                Some(text) => read_value(field, text).map_err(|message| {
+                    Problem::Wrong(format!("the `Default` in the program is wrong: {message}"))
+                }),
+                None => Ok(Value::option(None)),
+            },
+            (None, Form::Value) => {
+                Err(wrong(format!("the argument `<{}>` is missing", field.name)))
+            }
+            (None, Form::Command) => Err(wrong("a command is missing".into())),
+        };
+        fields.iter().zip(values).map(finish).collect()
+    }
+
+    // Help
+
+    fn usage(self, command: &Command) -> String {
+        let mut line = format!("usage: {}", command.path);
+        let mut values = Vec::new();
+        let mut options = Vec::new();
+        for field in &command.fields {
+            match field.form {
+                Form::Value => {
+                    write!(line, " <{}>", field.name).unwrap();
+                    values.push((format!("<{}>", field.name), help_text(field)));
+                }
+                Form::Rest => values.push((format!("[{}...]", field.name), help_text(field))),
+                Form::Command => line.push_str(" <command>"),
+                Form::Flag | Form::Option => {
+                    let short = field.short.map_or(String::new(), |letter| format!("-{letter}, "));
+                    let value = if field.form == Form::Option { " <value>" } else { "" };
+                    options.push((format!("{short}--{}{value}", field.name), help_text(field)));
+                }
+            }
+        }
+        for field in command.fields.iter().filter(|field| field.form == Form::Rest) {
+            write!(line, " [{}...]", field.name).unwrap();
+        }
+        if !options.is_empty() {
+            line.push_str(" [options]");
+        }
+        let commands = command.fields.iter().find(|field| field.form == Form::Command);
+        let commands = commands.map_or(Vec::new(), |field| self.commands(&field.shape));
+        page(
+            &command.about,
+            &line,
+            &[("arguments", values), ("options", options), ("commands", commands)],
+        )
+    }
+
+    fn command_usage(self, shape: &Shape, path: &str, about: &str) -> String {
+        page(about, &format!("usage: {path} <command>"), &[("commands", self.commands(shape))])
+    }
+
+    fn commands(self, shape: &Shape) -> Vec<(String, String)> {
+        let Shape::Declared(ty, _) = shape else { return Vec::new() };
+        let row = |variant: &'static VariantInfo| {
+            let help = attribute(&variant.attributes, self.help).unwrap_or_default();
+            (kebab(&variant.name), help.to_string())
+        };
+        type_info(*ty).variants.iter().map(row).collect()
+    }
+}
+
+struct Args {
+    words: VecDeque<String>,
+    /// After `--`, a word that starts with `-` is a value.
+    only_values: bool,
+}
+
+fn is_help(word: &str) -> bool {
+    word == "--help" || word == "-h"
+}
+
+/// A negative number is a value.
+fn is_option(word: &str) -> bool {
+    word.strip_prefix('-').is_some_and(|rest| {
+        !rest.is_empty() && !rest.starts_with(|first: char| first.is_ascii_digit() || first == '.')
+    })
+}
+
+/// The option that a word names, and the value in the same word: `--limit=5` or `-l5`.
+fn find_option(fields: &[Field], word: &str) -> Option<(usize, Option<String>)> {
+    let is_named = |field: &Field| matches!(field.form, Form::Flag | Form::Option);
+    if let Some(long) = word.strip_prefix("--") {
+        let (name, value) = match long.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_string())),
+            None => (long, None),
+        };
+        let index = fields.iter().position(|field| is_named(field) && field.name == name)?;
+        return Some((index, value));
+    }
+    let short = word.strip_prefix('-')?;
+    let matching = |field: &Field| {
+        let rest = short.strip_prefix(field.short?)?;
+        is_named(field).then(|| (!rest.is_empty()).then(|| rest.to_string()))
+    };
+    fields.iter().enumerate().find_map(|(index, field)| Some((index, matching(field)?)))
+}
+
+fn read_value(field: &Field, text: &str) -> Result<Value, String> {
+    let shape = match &field.shape {
+        Shape::Option(item) | Shape::List(item) => item,
+        shape => shape,
+    };
+    let value = match shape {
+        Shape::Str => Some(Value::str(text)),
+        Shape::Int => number::parse_int(text),
+        Shape::Num => number::parse_num(text),
+        Shape::Float => text.parse().ok().map(|float| Value::object(Data::Float(float))),
+        Shape::Declared(ty, _) if is_choice(shape) => {
+            let variants = &type_info(*ty).variants;
+            let position = variants.iter().position(|variant| kebab(&variant.name) == text);
+            position.map(|position| Value::tag(*ty, position as u32))
+        }
+        _ => panic(format!("an argument of a program cannot be {}", shape.show())),
+    };
+    let is_option = matches!(field.shape, Shape::Option(_));
+    match value {
+        Some(value) if is_option => Ok(Value::some(value)),
+        Some(value) => Ok(value),
+        None => Err(format!("`{}` must be {}, not `{text}`", field.name, expected(shape))),
+    }
+}
+
+fn expected(shape: &Shape) -> String {
+    match shape {
+        Shape::Declared(ty, _) => {
+            let names: Vec<_> =
+                type_info(*ty).variants.iter().map(|variant| kebab(&variant.name)).collect();
+            format!("one of {}", names.join(", "))
+        }
+        _ => format!("a value of type {}", shape.show()),
+    }
+}
+
+fn help_text(field: &Field) -> String {
+    let mut text = field.help.to_string();
+    if is_choice(&field.shape) {
+        write!(text, " ({})", expected(&field.shape)).unwrap();
+    }
+    if let Some(default) = field.default {
+        write!(text, " (default: {default})").unwrap();
+    }
+    text.trim_start().to_string()
+}
+
+fn page(about: &str, usage: &str, sections: &[(&str, Vec<(String, String)>)]) -> String {
+    let mut page = String::new();
+    if !about.is_empty() {
+        write!(page, "{about}\n\n").unwrap();
+    }
+    page.push_str(usage);
+    let rows = sections.iter().flat_map(|(_, rows)| rows);
+    let width = rows.map(|(name, _)| name.chars().count()).max().unwrap_or(0);
+    for (title, rows) in sections.iter().filter(|(_, rows)| !rows.is_empty()) {
+        write!(page, "\n\n{title}:").unwrap();
+        for (name, help) in rows {
+            let row = format!("  {name:width$}  {help}");
+            write!(page, "\n{}", row.trim_end()).unwrap();
+        }
+    }
+    page
+}
+
+pub fn find(name: &str) -> Option<Native> {
+    Some(match name {
+        "read" => native!(|a| {
+            let (program, about, words, shape) = (a.value(0), a.value(1), a.value(2), a.value(3));
+            let words = words.as_list().iter().map(|word| word.as_str().to_string()).collect();
+            let mut args = Args { words, only_values: false };
+            let shape = Shape::from_value(&shape);
+            Types::find().read(shape, program.as_str(), about.as_str(), &mut args).unwrap_or_else(
+                |problem| {
+                    let (variant, text) = match problem {
+                        Problem::Help(text) => (0, text),
+                        Problem::Wrong(text) => (1, text),
+                    };
+                    let ty = type_named("std::cli", "CliError");
+                    Value::err(Value::record(ty, variant, vec![Value::str(text)]))
+                },
+            )
+        }),
+        _ => return None,
+    })
+}

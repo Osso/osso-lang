@@ -1,0 +1,47 @@
+use std::env;
+use std::process;
+
+/// The text that `--help` shows for a command or an argument.
+pub struct Help {
+    pub text: str,
+}
+
+/// Makes a field an option with this value when the option is missing.
+pub struct Default {
+    pub value: str,
+}
+
+/// One letter for an option: `-l` besides `--limit`.
+pub struct Short {
+    pub letter: str,
+}
+
+pub enum CliError {
+    /// The user asked for help. This is the text.
+    Help(str),
+    /// The arguments are wrong. This is the problem and the usage.
+    Wrong(str),
+}
+
+/// Reads the arguments of the program. It ends the program after `--help` or wrong arguments.
+///
+/// A field of the struct `T` is a value in order. A `bool`, an `Option` and a field with `Default`
+/// are options with the name of the field: `--max-depth 3`. A `List` takes all other values. An enum
+/// whose variants have data gives the commands: the variant `Sms(Sms)` is `sms`, with its own
+/// arguments.
+pub fn parse<T: Reflect>(program: str, about: str) -> T {
+    match read::<T>(program, about, env::args()) {
+        Ok(value) => value,
+        Err(CliError::Help(text)) => {
+            print(text);
+            process::exit(0)
+        }
+        Err(CliError::Wrong(text)) => {
+            print_error(text);
+            process::exit(2)
+        }
+    }
+}
+
+/// As `parse`, but with these arguments, and without an effect.
+pub pure fn read<T: Reflect>(program: str, about: str, args: List<str>) -> T ! CliError;

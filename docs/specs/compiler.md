@@ -34,6 +34,8 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] CHOSEN: `int` is a tagged 64-bit word: a 63-bit value or a pointer to a big integer. Overflow moves to the big form and never wraps.
 - [ ] CHOSEN: the runtime is a Rust library. It is built once and is part of the shared library object.
 
+- [x] CHOSEN: a build has only the modules of `std` that the program names, directly or through other modules.
+
 ### Rust library bindings
 
 - [x] USER: compile Rust libraries once, then rebuild only our code. CHOSEN: a project puts its Rust crate in `bindings/`. `osso` builds it only when its files or the binding format change, keeps the shared object in `.osso/bindings/`, and deletes the Rust build directory.

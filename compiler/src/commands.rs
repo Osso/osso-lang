@@ -10,8 +10,9 @@ use osso::diagnostic::Diagnostic;
 use osso::image::Image;
 use osso::link;
 use osso::load::{self, Outcome};
-use osso::program::{ModuleId, Program};
+use osso::program::{ModuleId, Program, Source};
 use osso::project::Project;
+use osso::standard;
 use std::process::ExitCode;
 
 use crate::FAILURE;
@@ -28,6 +29,12 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
     eprintln!("{} error{}", errors.len(), if errors.len() == 1 { "" } else { "s" });
 }
 
+/// Parses the files of a project with the modules of `std` that they need.
+fn parse(mut sources: Vec<Source>) -> Program {
+    standard::add_needed(&mut sources);
+    Program::parse(sources)
+}
+
 /// A program that is ready to run.
 struct Compiled {
     image: Image,
@@ -37,7 +44,7 @@ struct Compiled {
 /// Compiles a program that starts with `main` of a module. Prints the problems.
 fn compile(project: Project) -> Result<Compiled, ExitCode> {
     let bindings = Bindings::of_project(&project).map_err(fail)?;
-    let program = Program::parse(project.sources);
+    let program = parse(project.sources);
     let analysis: Analysis = analyze(&program, &bindings.interfaces()).map_err(|errors| {
         report(&program, &errors);
         ExitCode::from(FAILURE)
@@ -52,9 +59,10 @@ fn fail(message: impl std::fmt::Display) -> ExitCode {
 }
 
 /// Compiles and runs a program, and gives its exit code.
-fn execute(project: Project) -> ExitCode {
+fn execute(project: Project, args: &[&str]) -> ExitCode {
+    let args = args.iter().map(|arg| arg.to_string()).collect();
     match compile(project) {
-        Ok(compiled) => exit_code(load::run(compiled.image, &compiled.bindings.libraries)),
+        Ok(compiled) => exit_code(load::run(compiled.image, &compiled.bindings.libraries, args)),
         Err(code) => code,
     }
 }
