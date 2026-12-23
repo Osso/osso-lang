@@ -41,6 +41,12 @@ impl Parser<'_> {
                 PatternKind::Group(self.list(Token::CloseParen, Self::pattern)?)
             }
             Token::Ident | Token::SelfType => self.named_pattern()?,
+            Token::OpenBracket => {
+                let error = Diagnostic::new("E0156", self.span(), "a list has no pattern");
+                return self.fail(error.help(
+                    "use a condition, such as `items.is_empty()`, or match on `items.first()`",
+                ));
+            }
             _ => return self.unexpected("a pattern"),
         };
         Ok(Pattern { kind, span: self.since(start) })
