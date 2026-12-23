@@ -1,0 +1,320 @@
+use crate::diagnostic::Diagnostic;
+use crate::span::Span;
+
+macro_rules! tokens {
+    (keywords { $($keyword:ident = $word:literal,)* } symbols { $($symbol:ident = $text:literal,)* }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Token {
+            Ident, Int, Num, Float, Str, RawStr, Bytes,
+            $($keyword,)*
+            $($symbol,)*
+            End,
+        }
+
+        impl Token {
+            fn keyword(word: &str) -> Option<Token> {
+                match word { $($word => Some(Token::$keyword),)* _ => None }
+            }
+
+            /// The token as it appears in a message.
+            pub fn describe(self) -> &'static str {
+                match self {
+                    Token::Ident => "a name",
+                    Token::Int | Token::Num | Token::Float => "a number",
+                    Token::Str | Token::RawStr => "a string",
+                    Token::Bytes => "a bytes literal",
+                    $(Token::$keyword => concat!("`", $word, "`"),)*
+                    $(Token::$symbol => concat!("`", $text, "`"),)*
+                    Token::End => "the end of the file",
+                }
+            }
+        }
+
+        /// Longest symbols first, so `..=` wins over `..`.
+        const SYMBOLS: &[(&str, Token)] = &[$(($text, Token::$symbol),)*];
+    };
+}
+
+tokens! {
+    keywords {
+        Break = "break", Const = "const", Continue = "continue", Else = "else", Enum = "enum",
+        False = "false", Fn = "fn", For = "for", If = "if", Impl = "impl", In = "in", Let = "let",
+        Loop = "loop", Match = "match", Mut = "mut", Pub = "pub", Pure = "pure", Return = "return",
+        SelfValue = "self", SelfType = "Self", Struct = "struct", Test = "test", Trait = "trait",
+        True = "true", Type = "type", Use = "use", While = "while", Underscore = "_",
+    }
+    symbols {
+        Spread = "...", RangeInclusive = "..=",
+        Range = "..", PathSep = "::", Arrow = "->", FatArrow = "=>", Pipe = "|>",
+        EqEq = "==", NotEq = "!=", LessEq = "<=", GreaterEq = ">=", AndAnd = "&&", OrOr = "||",
+        PlusEq = "+=", MinusEq = "-=", StarEq = "*=", SlashEq = "/=", PercentEq = "%=",
+        OpenParen = "(", CloseParen = ")", OpenBrace = "{", CloseBrace = "}",
+        OpenBracket = "[", CloseBracket = "]", Comma = ",", Semicolon = ";", Colon = ":",
+        Dot = ".", Question = "?", Hash = "#", Eq = "=", Less = "<", Greater = ">", Plus = "+",
+        Minus = "-", Star = "*", Slash = "/", Percent = "%", Not = "!", And = "&", Or = "|",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lexeme {
+    pub token: Token,
+    pub span: Span,
+}
+
+#[derive(Debug, Default)]
+pub struct Lexed {
+    /// Always ends with `Token::End`.
+    pub lexemes: Vec<Lexeme>,
+    pub comments: Vec<Span>,
+    pub errors: Vec<Diagnostic>,
+}
+
+pub fn lex(source: &str) -> Lexed {
+    lex_range(source, Span::new(0, source.len()))
+}
+
+/// Lexes a part of the source, such as an interpolated expression. Spans refer to the full source.
+pub fn lex_range(source: &str, range: Span) -> Lexed {
+    let mut lexer = Lexer {
+        source: &source[..range.end as usize],
+        position: range.start as usize,
+        out: Lexed::default(),
+    };
+    while lexer.next() {}
+    lexer.out
+}
+
+struct Lexer<'a> {
+    source: &'a str,
+    position: usize,
+    out: Lexed,
+}
+
+impl Lexer<'_> {
+    fn rest(&self) -> &str {
+        &self.source[self.position..]
+    }
+
+    fn byte(&self, ahead: usize) -> u8 {
+        self.source.as_bytes().get(self.position + ahead).copied().unwrap_or(0)
+    }
+
+    fn push(&mut self, token: Token, start: usize) {
+        self.out.lexemes.push(Lexeme { token, span: Span::new(start, self.position) });
+    }
+
+    fn skip_while(&mut self, accept: impl Fn(u8) -> bool) {
+        while self.position < self.source.len() && accept(self.byte(0)) {
+            self.position += 1;
+        }
+    }
+
+    fn next(&mut self) -> bool {
+        self.skip_while(|byte| byte.is_ascii_whitespace());
+        let start = self.position;
+        if start == self.source.len() {
+            self.push(Token::End, start);
+            return false;
+        }
+        match self.byte(0) {
+            b'/' if self.byte(1) == b'/' => {
+                self.skip_while(|byte| byte != b'\n');
+                self.out.comments.push(Span::new(start, self.position));
+            }
+            b'"' => self.string(start, Token::Str),
+            b'r' if self.rest().starts_with("r\"") => self.raw_string(start, 2, "\""),
+            b'r' if self.rest().starts_with("r#\"") => self.raw_string(start, 3, "\"#"),
+            b'b' if self.byte(1) == b'"' => {
+                self.position += 1;
+                self.string(start, Token::Bytes);
+            }
+            b'0'..=b'9' => self.number(start),
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                self.skip_while(is_word);
+                let token = Token::keyword(&self.source[start..self.position]);
+                self.push(token.unwrap_or(Token::Ident), start);
+            }
+            _ => self.symbol(start),
+        }
+        true
+    }
+
+    fn symbol(&mut self, start: usize) {
+        let found = SYMBOLS.iter().find(|(text, _)| self.rest().starts_with(text));
+        if let Some(&(text, token)) = found {
+            self.position += text.len();
+            self.push(token, start);
+            return;
+        }
+        let character = self.rest().chars().next().unwrap();
+        self.position += character.len_utf8();
+        self.error("E0001", start, format!("unexpected character `{character}`"));
+    }
+
+    fn error(&mut self, code: &'static str, start: usize, message: impl Into<String>) {
+        let span = Span::new(start, self.position);
+        self.out.errors.push(Diagnostic::new(code, span, message));
+    }
+
+    fn number(&mut self, start: usize) {
+        if self.byte(0) == b'0' && matches!(self.byte(1), b'x' | b'b') {
+            let radix = if self.byte(1) == b'x' { 16 } else { 2 };
+            self.position += 2;
+            self.skip_while(is_word);
+            let digits = &self.source[start + 2..self.position];
+            let valid = digits.chars().all(|c| c == '_' || c.is_digit(radix));
+            if !valid || !digits.chars().any(|c| c.is_digit(radix)) {
+                self.error("E0002", start, format!("invalid base-{radix} number"));
+            }
+            self.push(Token::Int, start);
+            return;
+        }
+        let is_digit = |byte: u8| byte.is_ascii_digit() || byte == b'_';
+        let mut token = Token::Int;
+        self.skip_while(is_digit);
+        if self.byte(0) == b'.' && self.byte(1).is_ascii_digit() {
+            token = Token::Num;
+            self.position += 1;
+            self.skip_while(is_digit);
+        }
+        let sign = usize::from(matches!(self.byte(1), b'+' | b'-'));
+        if matches!(self.byte(0), b'e' | b'E') && self.byte(1 + sign).is_ascii_digit() {
+            token = Token::Num;
+            self.position += 1 + sign;
+            self.skip_while(is_digit);
+        }
+        if self.byte(0) == b'f' && !is_word(self.byte(1)) {
+            token = Token::Float;
+            self.position += 1;
+        }
+        let suffix = self.position;
+        self.skip_while(is_word);
+        if self.position > suffix {
+            let text = self.source[suffix..self.position].to_string();
+            self.error("E0002", suffix, format!("unknown number suffix `{text}`"));
+            let last = self.out.errors.last_mut().unwrap();
+            last.help = Some("numbers are `1` (int), `1.5` (num) or `1.5f` (float)".into());
+        }
+        self.push(token, start);
+    }
+
+    fn raw_string(&mut self, start: usize, open: usize, close: &str) {
+        self.position += open;
+        match self.rest().find(close) {
+            Some(length) => self.position += length + close.len(),
+            None => {
+                self.position = self.source.len();
+                self.error("E0003", start, "this string has no end");
+            }
+        }
+        self.push(Token::RawStr, start);
+    }
+
+    fn string(&mut self, start: usize, token: Token) {
+        match string_end(self.source, self.position, token == Token::Str) {
+            Some(end) => self.position = end,
+            None => {
+                self.skip_while(|byte| byte != b'\n');
+                self.error("E0003", start, "this string has no end on its line");
+            }
+        }
+        self.push(token, start);
+    }
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// The offset after the closing quote of the string that opens at `open`.
+/// Interpolations can hold nested strings. A string cannot contain a line break.
+fn string_end(source: &str, open: usize, interpolates: bool) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut depth = 0;
+    let mut at = open + 1;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\n' => return None,
+            b'\\' if depth == 0 => at += 1,
+            b'"' if depth == 0 => return Some(at + 1),
+            b'"' => {
+                at = string_end(source, at, true)?;
+                continue;
+            }
+            b'{' if interpolates && depth == 0 && bytes.get(at + 1) == Some(&b'{') => at += 1,
+            b'{' if interpolates => depth += 1,
+            b'}' if depth > 0 => depth -= 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(source: &str) -> Vec<(Token, &str)> {
+        let lexed = lex(source);
+        assert_eq!(lexed.errors, []);
+        lexed.lexemes.iter().map(|l| (l.token, l.span.text(source))).collect()
+    }
+
+    #[test]
+    fn a_dot_belongs_to_a_number_only_before_a_digit() {
+        use Token::*;
+        assert_eq!(
+            texts("0..10 1.max 2.5e-3 0.5f 0xff_f"),
+            [
+                (Int, "0"),
+                (Range, ".."),
+                (Int, "10"),
+                (Int, "1"),
+                (Dot, "."),
+                (Ident, "max"),
+                (Num, "2.5e-3"),
+                (Float, "0.5f"),
+                (Int, "0xff_f"),
+                (End, ""),
+            ]
+        );
+    }
+
+    #[test]
+    fn strings_nest_inside_interpolations() {
+        let source = r##""a {f("}")} {{b" r#"{"x"}"# b"\"""##;
+        assert_eq!(
+            texts(source),
+            [
+                (Token::Str, r#""a {f("}")} {{b""#),
+                (Token::RawStr, r##"r#"{"x"}"#"##),
+                (Token::Bytes, r#"b"\"""#),
+                (Token::End, ""),
+            ]
+        );
+    }
+
+    #[test]
+    fn errors_do_not_stop_the_lexer() {
+        let lexed = lex("let a = 5i32; @ let s = \"open\nlet b");
+        let codes: Vec<_> = lexed.errors.iter().map(|e| e.code).collect();
+        assert_eq!(codes, ["E0002", "E0001", "E0003"]);
+        assert_eq!(lexed.lexemes[lexed.lexemes.len() - 2].token, Token::Ident);
+    }
+
+    #[test]
+    fn examples_have_no_lexical_errors() {
+        let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+        let mut count = 0;
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|extension| extension == "osl") {
+                let source = std::fs::read_to_string(&path).unwrap();
+                assert_eq!(lex(&source).errors, [], "{}", path.display());
+                count += 1;
+            }
+        }
+        assert!(count >= 10, "found only {count} examples");
+    }
+}
