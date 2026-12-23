@@ -8,9 +8,10 @@ use osso::program::{Program, Source, map_parallel};
 use osso::resolve::resolve;
 use osso::signature::collect;
 use osso::standard;
+use std::path::Path;
 use std::time::Instant;
 
-const MODULES: usize = 250;
+const MODULES: usize = 135;
 const GROUPS: usize = 10;
 
 /// Each module uses the one before it, so the import graph is one long chain.
@@ -69,6 +70,17 @@ pub fn next{group}(value: int) -> int {{
     text
 }
 
+/// Writes the modules as a project, to measure the `osso` command itself.
+fn write_project(root: &Path, sources: &[Source]) -> std::io::Result<()> {
+    let directory = root.join("src");
+    std::fs::create_dir_all(&directory)?;
+    std::fs::write(root.join("osso.toml"), "name = \"bench\"\n")?;
+    let last = MODULES - 1;
+    let main = format!("use bench::m{last};\n\nfn main() {{\n    print(m{last}::next0(1));\n}}\n");
+    std::fs::write(directory.join("main.osl"), main)?;
+    sources.iter().try_for_each(|source| std::fs::write(directory.join(&source.file), &source.text))
+}
+
 fn main() {
     let mut sources: Vec<Source> = (0..MODULES)
         .map(|index| Source {
@@ -78,6 +90,11 @@ fn main() {
         })
         .collect();
     let lines: usize = sources.iter().map(|source| source.text.lines().count()).sum();
+    if let Some(root) = std::env::args().nth(1) {
+        write_project(Path::new(&root), &sources).expect("the project can be written");
+        println!("{lines} lines, {MODULES} modules in {root}");
+        return;
+    }
     sources.extend(standard::sources());
     println!("{lines} lines, {MODULES} modules");
     for round in 1..=3 {

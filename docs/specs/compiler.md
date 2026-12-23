@@ -7,14 +7,15 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ### Speed and disk
 
 - [ ] USER: fast compilation is a main concern.
-- [ ] PROPOSED target, not a measurement: a one-line edit in a 50,000-line project builds in under 200 ms, excluding Rust libraries. Track it on every compiler change.
+- [ ] PROPOSED target, not a measurement: a one-line edit in a 50,000-line project builds in under 200 ms, excluding Rust libraries. Track it on every compiler change. Measured 2026-12-23 with `osso run` from process start (50,218 lines, 135 modules, 32 processors, all modules compiled again): best 79 ms and median 158 ms in one series, best 200 ms and median 272 ms in another. Other work had the host at a load of 52 to 65, so this must be measured again on a quiet host.
 - [ ] CHOSEN: the benchmark project is generated from a fixed seed, so runs compare. It reports parse, check, codegen, link or load, and total time separately.
 - [ ] CHOSEN: front-end and linking work has the same priority as the backend. Evidence: after a one-line edit in three small Rust CLIs built with `line-tables-only` debug information, the front end was 32-45% of rustc time, codegen 21-30%, and linking 23-24%. With `debug=2`, codegen was 39-46%.
 
 ### Front end
 
 - [ ] PROPOSED: the module is the compilation unit. Function signatures are explicit, so bodies check in parallel.
-- [ ] PROPOSED: a rebuild stops at a module whose interface is unchanged.
+- [x] CHOSEN: each build compiles all modules, in parallel, and there is no cache of modules. This replaces the PROPOSED rule that a rebuild stops at a module whose interface is unchanged: a full build is near the target, and a cache would add files, disk use and stale states. Add the cache if a quiet host misses the target.
+- [x] CHOSEN: the `osso` command uses the mimalloc allocator. With the allocator of the system, the threads waited for the memory map of the kernel: the median of `osso run` above was 217 ms instead of 158 ms, and it used 18% more user instructions.
 - [ ] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [ ] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
 - [ ] CHOSEN: the parser recovers at statement and item boundaries, so one run reports all independent errors.
@@ -68,7 +69,7 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 ## Known gaps (current cycle)
 
-- [ ] There is no LLVM backend and no cached rebuild of our own code yet.
+- [ ] There is no LLVM backend.
 - [ ] A panic does not free the values of the frames that it leaves. This matters only for a long-running program with many panicking tasks.
 
 ## Prior evidence

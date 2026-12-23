@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 libc = "0.2.192"
+mimalloc = "3.7.3"
 osso-binding = { version = "0.1.0", path = "../binding" }
 osso-runtime = { path = "../runtime" }
 osso-std = { version = "0.1.0", path = "../std-bindings" }

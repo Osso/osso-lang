@@ -13,6 +13,11 @@ usage: osso <command>
   check [--json] [path]     report the errors of a file or project; --json prints one per line
   fmt [--check] [path...]   format files; the default path is the current directory";
 
+/// The compiler makes many small objects in many threads, where the allocator of the system waits for
+/// the kernel.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// Wrong usage, unreadable files and compile errors.
 const FAILURE: u8 = 2;
 
