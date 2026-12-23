@@ -202,6 +202,29 @@ fn map_keys_can_be_hashed() {
 }
 
 #[test]
+fn written_maps_and_sets_need_keys_that_can_be_hashed() {
+    let float = "E0402 `float` does not implement `Hash` [a map key cannot contain a `float` or a function]";
+    assert_eq!(errors("fn f(m: Map<float, int>) {}"), [float]);
+    assert_eq!(errors("struct S { all: Set<float> } fn f(s: S) -> int { s.all.len() }"), [float]);
+    let parameter = "E0402 `K` does not implement `Hash` [add the bound: `K: Hash`]";
+    assert_eq!(errors("fn f<K>(m: Map<K, int>) -> int { m.len() }"), [parameter]);
+    assert_eq!(errors("fn f<K: Hash>(m: Map<K, int>) -> int { m.len() }"), NONE);
+}
+
+#[test]
+fn a_generic_call_cannot_nest_failures() {
+    let start =
+        "struct E { n: int } fn wrap<T>(value: T) -> T ! E { value } fn g() -> int ! E { 1 }";
+    assert_eq!(
+        errors(&format!("{start} fn f() {{ let x = wrap(g()); }}")),
+        [
+            "E0308 this has the type `int ! E ! E`, a failure in a failure [handle the inner error first, with `?` or `match`]"
+        ]
+    );
+    assert_eq!(errors(&format!("{start} fn f() -> int ! E {{ wrap(g()?)? }}")), NONE);
+}
+
+#[test]
 fn pure_functions_use_only_pure_functions() {
     assert_eq!(
         errors("pure fn f(n: int) -> List<int> { let mut a = []; a.push(n); a.map(x => x + 1) }"),

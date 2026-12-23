@@ -122,8 +122,6 @@ A box is checked only when a test asserts it.
 
 ## Known gaps (current cycle)
 
-- [ ] A generic call can still build a nested fallible type, for example `fn wrap<T>(value: T) -> T ! E` with a fallible `T`. It needs the same error.
-- [ ] `Map<K, V>` in a written type does not check that `K` is `Hash`; only a map literal does.
 - [ ] `Reflect` does not describe the variants of an enum yet.
 
 ## Decision log

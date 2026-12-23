@@ -529,8 +529,10 @@ impl<'a> Checker<'a> {
         }
         body.locals = std::mem::take(&mut self.locals);
         let mut unsolved: Option<Span> = None;
+        let mut limited = Vec::new();
         body.change_types(&mut |ty, span| {
             *ty = self.inference.resolve(ty);
+            self.limited_types(ty, span, &mut limited);
             if any_variable(ty, &|_| true) && unsolved.is_none() {
                 unsolved = Some(span);
             }
@@ -543,7 +545,58 @@ impl<'a> Checker<'a> {
             let help = "write the type: `let name: List<int> = [];`";
             self.errors.push(Diagnostic::new("E0403", span, message).help(help));
         }
+        // The same type is at many places.
+        if self.errors.is_empty()
+            && let Some((ty, span)) = limited.into_iter().find(|(ty, _)| !self.is_allowed(ty))
+        {
+            self.wrong_part(&ty, span);
+        }
         (body, self.errors)
+    }
+
+    /// Finds the types in `ty` that have a rule for their parts.
+    fn limited_types(&self, ty: &Type, span: Span, found: &mut Vec<(Type, Span)>) {
+        let builtin = self.builtin();
+        let mut parts: Vec<&Type> = Vec::new();
+        match ty {
+            Type::Named(named) => {
+                if [builtin.map, builtin.set].contains(&named.item) {
+                    found.push((ty.clone(), span));
+                }
+                parts.extend(named.args.iter());
+            }
+            Type::Tuple(items) => parts.extend(items.iter()),
+            Type::Function { params, result } => {
+                parts.extend(params.iter().chain([&**result]));
+            }
+            Type::Fallible { value, .. } => {
+                found.push((ty.clone(), span));
+                parts.push(value);
+            }
+            _ => {}
+        }
+        parts.into_iter().for_each(|part| self.limited_types(part, span, found));
+    }
+
+    fn hash(&self) -> Named {
+        Named { item: self.builtin().hash, args: [].into() }
+    }
+
+    fn is_allowed(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Fallible { value, .. } => !matches!(**value, Type::Fallible { .. }),
+            Type::Named(collection) => self.implements(&collection.args[0], &self.hash()),
+            _ => true,
+        }
+    }
+
+    fn wrong_part(&mut self, ty: &Type, span: Span) {
+        if let Type::Named(collection) = ty {
+            return self.missing_trait(&collection.args[0], &self.hash(), span);
+        }
+        let message = format!("this has the type `{}`, a failure in a failure", self.show(ty));
+        let help = "handle the inner error first, with `?` or `match`";
+        self.report(Diagnostic::new("E0308", span, message).help(help));
     }
 
     fn report(&mut self, diagnostic: Diagnostic) {
