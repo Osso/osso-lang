@@ -309,6 +309,9 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             Value::option(parsed.map(|float| Value::object(Data::Float(float))))
         }),
         ("int", "parse") => native!(|a| Value::option(number::parse_int(a.value(0).as_str()))),
+        ("int", "parse_hex") => {
+            native!(|a| Value::option(number::parse_hex(a.value(0).as_str())))
+        }
         ("num", "parse") => native!(|a| Value::option(number::parse_num(a.value(0).as_str()))),
         (_, "abs") => native!(|a| abs(a.value(0))),
         (_, "min") => native!(|a| pick(a, Ordering::Less)),
@@ -343,6 +346,11 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
 
 fn text(method: &str) -> Option<Native> {
     Some(match method {
+        "from_code_point" => native!(|a| {
+            let number = a.value(0).as_small().and_then(|number| u32::try_from(number).ok());
+            let character = number.and_then(char::from_u32);
+            Value::option(character.map(|character| Value::str(character.to_string())))
+        }),
         "is_empty" => native!(|a| Value::bool(a.value(0).as_str().is_empty())),
         "byte_len" => native!(|a| len(a.value(0).as_str().len())),
         "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
@@ -868,6 +876,13 @@ mod tests {
         assert_eq!(show(&call("str::char_count", vec![text("aé")])), "2");
         assert_eq!(show(&call("str::byte_len", vec![text("aé")])), "3");
         assert_eq!(show(&call("str::strip_prefix", vec![text("ab"), text("x")])), "None");
+        let character = |number| show(&call("str::from_code_point", vec![Value::int(number)]));
+        assert_eq!(
+            [0x27, 0xe9, 0xd800, -1].map(character),
+            [r#"Some("'")"#, r#"Some("é")"#, "None", "None"]
+        );
+        let hex = |digits| show(&call("int::parse_hex", vec![text(digits)]));
+        assert_eq!(["2F", "", "-1", "0x1"].map(hex), ["Some(47)", "None", "None", "None"]);
     }
 
     #[test]

@@ -43,3 +43,25 @@ Measured 2026-12-23 in user instructions, because the host was busy (load 40 to 
 - Text padding, readable errors of `std`, `?` in tests, and an error parameter that can be a union.
 - It found a double free in the new padding functions and lost errors on output.
 - Still missing: `--version` in `std::cli`, a required `List` argument, and a transaction function in `std::sqlite`.
+
+# Comparison with Rust: the `hackernews` CLI
+
+Measured 2026-12-23 at a load of about 45, against a local server with fixed answers. `hackernews` reads a public API: parallel HTTP, JSON with optional fields, HTML to text. The port is not in this repository.
+
+| | Rust | osso |
+|---|---|---|
+| Build after a one-line edit, dev, median of 7 | 1,601 ms | 59 ms |
+| Build after a one-line edit, release, median of 7 | not measured | 1,178 ms |
+| Build directory | 523 MB dev, 307 MB release | 26 MB for both |
+| Release executable | 5.3 MB | 12.9 MB |
+| Code without tests, blank lines and comments | 320 lines, 10.1 KB | 292 lines, 9.1 KB |
+| 500 parallel requests, release, median of 8: time | 252 ms | 205 ms |
+| The same: processor time | 101 ms | 326 ms |
+| The same: memory | 37 MB | 132 MB |
+| 1 story (2 requests), release: processor time | 26 ms | 4 ms |
+
+- **Behavior:** 14 of 14 commands with valid arguments gave the same output and exit code, including failed items, `null`, broken HTML and Unicode. Four commands against the live API also gave the same output. The texts of errors and of `--help` differ.
+- **Negative numbers:** `feed -l -1` is an error in Rust. The port accepts it and prints nothing, because osso has no unsigned integer.
+- **Parallel requests cost more:** each task is a thread, and requests at the same time do not share a connection. On the live API, a tree of comments took 2.4 s against 1.6 s (one run). The TLS connections are the probable reason; this was not measured apart.
+
+What the port changed: `str::from_code_point`, `int::parse_hex`, a help text for `if let ... && let ...`, and `osso fmt` imports private items into the tests of their module.

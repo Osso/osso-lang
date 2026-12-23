@@ -285,6 +285,11 @@ pub fn parse_int(text: &str) -> Option<Value> {
     if !valid { None } else { text.parse().ok().map(Value::big) }
 }
 
+pub fn parse_hex(text: &str) -> Option<Value> {
+    let valid = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !valid { None } else { BigInt::parse_bytes(text.as_bytes(), 16).map(Value::big) }
+}
+
 /// Reads `12`, `-0.5`, `1e-3` or `1/3`.
 pub fn parse_num(text: &str) -> Option<Value> {
     if let Some((numerator, denominator)) = text.split_once('/') {

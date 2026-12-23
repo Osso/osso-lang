@@ -32,7 +32,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 ### fmt
 
 - [x] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment.
-- [x] PROPOSED: `fmt` adds unambiguous imports and removes unused ones. CHOSEN: an import is added when exactly one public item or module of the project and `std` has the unknown name, and the import makes no cycle. An import whose name is nowhere else in the code is removed.
+- [x] PROPOSED: `fmt` adds unambiguous imports and removes unused ones. CHOSEN: an import is added when exactly one public item or module of the project and `std` has the unknown name, and the import makes no cycle. A test file also gets imports of private items of the module that it tests. An import whose name is nowhere else in the code is removed.
 - [x] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change.
 
 ### Projects

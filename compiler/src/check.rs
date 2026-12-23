@@ -873,7 +873,7 @@ impl<'a> Checker<'a> {
         let error = match (habits::replacement(&name.text), near) {
             (Some(help), _) => error.help(help),
             (None, Some(near)) => error.fix(name.span, near),
-            (None, None) => error.help(import_help(program, &name.text, false)),
+            (None, None) => error.help(import_help(program, self.module, &name.text, false)),
         };
         self.report(error);
     }

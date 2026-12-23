@@ -4,7 +4,7 @@
 use crate::analysis::analyze_without_libraries;
 use crate::ast::{Module, Use};
 use crate::parser::{Parsed, parse};
-use crate::program::{Program, Source, TEST_SUFFIX};
+use crate::program::{ModuleId, Program, Source, TEST_SUFFIX};
 use crate::resolve::declared_name;
 use crate::standard;
 use std::collections::HashSet;
@@ -92,8 +92,8 @@ fn add_missing(sources: &mut [Source]) -> bool {
         if word.is_empty() || !word.chars().all(is_word) {
             continue;
         }
-        let mut found = declaring_modules(&program, word, is_module);
-        found.extend(declaring_modules(&library, word, is_module));
+        let mut found = declaring_modules(&program, Some(module), word, is_module);
+        found.extend(declaring_modules(&library, None, word, is_module));
         found.sort();
         found.dedup();
         if let [import] = &found[..]
@@ -107,10 +107,15 @@ fn add_missing(sources: &mut [Source]) -> bool {
 }
 
 /// What to do about a name that is not in scope.
-pub(crate) fn import_help(program: &Program, word: &str, is_module: bool) -> String {
+pub(crate) fn import_help(
+    program: &Program,
+    from: ModuleId,
+    word: &str,
+    is_module: bool,
+) -> String {
     let library = Program::parse(standard::sources().collect());
-    let mut found = declaring_modules(program, word, is_module);
-    found.extend(declaring_modules(&library, word, is_module));
+    let mut found = declaring_modules(program, Some(from), word, is_module);
+    found.extend(declaring_modules(&library, None, word, is_module));
     found.sort();
     found.dedup();
     let lines: Vec<String> = found.iter().map(|import| format!("`{}`", import.line())).collect();
@@ -140,8 +145,14 @@ impl Import {
     }
 }
 
-/// The public items with this name, and also the modules if the program uses the name as one.
-fn declaring_modules(program: &Program, word: &str, is_module: bool) -> Vec<Import> {
+/// The items with this name that the module `from` can import, and also the modules if the program
+/// uses the name as one.
+fn declaring_modules(
+    program: &Program,
+    from: Option<ModuleId>,
+    word: &str,
+    is_module: bool,
+) -> Vec<Import> {
     let mut found = Vec::new();
     for id in program.ids() {
         let module = program.module(id);
@@ -149,8 +160,10 @@ fn declaring_modules(program: &Program, word: &str, is_module: bool) -> Vec<Impo
         if name == standard::PRELUDE || name.ends_with(TEST_SUFFIX) {
             continue;
         }
+        let private = from.is_some_and(|from| from != id && program.sees_private(from, id));
         let is_item = module.tree.items.iter().any(|item| {
-            item.public && declared_name(&item.kind).is_some_and(|name| &*name.text == word)
+            (item.public || private)
+                && declared_name(&item.kind).is_some_and(|name| &*name.text == word)
         });
         if is_item {
             found.push(Import::Item(name.clone(), word.to_string()));
@@ -277,6 +290,11 @@ fn main() { show(load()); }\n";
         let load = "pub fn load() -> int { 1 }\n";
         assert_eq!(fixed(&[("app", main), ("app::a", load), ("app::b", load)]), main);
         assert_eq!(fixed(&[("app", main), ("app::a", "fn load() -> int { 1 }\n")]), main);
+        // Only the tests of a module can use its private items.
+        let (test, tested) = ("test \"a\" { load(); }\n", "fn load() -> int { 1 }\n");
+        let with_import = format!("use app::a::load;\n\n{test}");
+        assert_eq!(fixed(&[("app::a.test", test), ("app::a", tested)]), with_import);
+        assert_eq!(fixed(&[("app::b.test", test), ("app::a", tested)]), test);
         // The other module imports this one.
         let other = "use app::size;\npub fn load() -> int { size() }\n";
         let main = "pub fn size() -> int { 1 }\nfn main() { print(load()); }\n";

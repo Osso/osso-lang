@@ -116,8 +116,10 @@ impl<'a> Checker<'a> {
             let span = before[0].span.to(before[before.len() - 1].span);
             let name = self.text(span);
             let message = format!("there is no type or module `{name}` here");
-            let help = habits::replacement(name)
-                .map_or_else(|| import_help(self.shared.program, name, true), str::to_string);
+            let help = habits::replacement(name).map_or_else(
+                || import_help(self.shared.program, self.module, name, true),
+                str::to_string,
+            );
             self.report(Diagnostic::new("E0400", span, message).help(help));
             return None;
         };

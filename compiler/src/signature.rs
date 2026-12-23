@@ -603,7 +603,7 @@ impl Collector<'_> {
         });
         self.report(match closest(&name.text, names) {
             Some(near) => error.fix(name.span, near),
-            None => error.help(import_help(self.program, &name.text, false)),
+            None => error.help(import_help(self.program, self.module, &name.text, false)),
         });
     }
 }
