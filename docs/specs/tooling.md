@@ -23,7 +23,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test at run time. The uses are `files`, `network`, `clock`, `processes`, `environment`, `input` and `libraries` (the project's Rust libraries); another name is E0441.
 - [x] CHOSEN: the dependencies of a test are the functions, types and trait implementations that it can reach. Line changes and code that it cannot reach do not count. A new `osso` command or Rust library runs all tests again. The passes of a project are in `.osso/passes`; a single file keeps none.
 - [x] CHOSEN: `osso test [path] [--only <text>]` prints only failures and the counts. It exits with 1 when a test fails.
-- [ ] PROPOSED: CI also tests the optimized build: `osso test --release [--contracts]`. The command exists and keeps its own passes; no CI runs it.
+- [ ] PROPOSED: CI also tests the optimized build: `osso test --release [--contracts]`. The command exists and keeps its own passes. `.github/workflows/ci.yml` runs it on `compiler/tests/optimized.osl`; the workflow has not run yet, because the repository has no remote.
 
 ### check
 
@@ -43,7 +43,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 - [x] CHOSEN: all artifacts of a project are in `.osso/`: one executable for each of dev and release, one object with its Rust libraries, and the passes of its tests. Each new one replaces the old one. This replaces the PROPOSED size-limited cleanup, because the directory does not grow with the number of builds.
 - [x] CHOSEN: the object of the Rust libraries stays in its project. This replaces the cache per user: each project has its own crate, so there is nothing to share, and a cache would grow.
-- [ ] CHOSEN: CI fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. The check exists (`cargo run --release --example budgets`); no CI runs it, because the repository has no remote.
+- [ ] CHOSEN: CI fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. The check is `cargo run --release --example budgets`. `.github/workflows/ci.yml` runs it; the workflow has not run yet.
 
 ## Implementation inventory
 

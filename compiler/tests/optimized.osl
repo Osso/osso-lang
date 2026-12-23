@@ -1,0 +1,44 @@
+//! CI runs these tests in release code, with and without contracts.
+
+struct Item {
+    id: int,
+    name: str,
+    tags: List<str>,
+}
+
+fn fib(n: int) -> int {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn half(n: int) -> int
+    requires n % 2 == 0
+    ensures result * 2 == n
+{
+    n.div(2)
+}
+
+fn change(mut all: List<int>) {
+    all[0] = 9;
+}
+
+test "calls and integers" {
+    assert(fib(20) == 6765);
+    assert(half(42) == 21);
+}
+
+test "a copy keeps its contents" {
+    let mut all = [1, 2, 3];
+    let copy = all;
+    change(mut all);
+    assert(all == [9, 2, 3]);
+    assert(copy == [1, 2, 3]);
+}
+
+test "values in values" {
+    let mut items = [];
+    for n in 0..100 {
+        items.push(Item { id: n, name: "item {n}", tags: ["b{n % 7}"] });
+    }
+    assert(items[99].tags == ["b1"]);
+    assert(items.map(item => item.id).len() == 100);
+}

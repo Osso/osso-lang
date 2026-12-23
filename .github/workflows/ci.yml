@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      # Release builds need clang 23, which Ubuntu does not have.
+      image: archlinux:latest
+      # `perf` counts the instructions for the budgets.
+      options: --privileged
+    steps:
+      - run: pacman -Syu --noconfirm base-devel clang git perf rust
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release
+      - run: target/release/osso fmt --check std compiler/tests
+      - run: target/release/osso test --release compiler/tests/optimized.osl
+      - run: target/release/osso test --release --contracts compiler/tests/optimized.osl
+      - run: cargo run --release --example budgets
