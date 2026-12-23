@@ -47,7 +47,11 @@ fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
             out.extend(character.encode_utf8(&mut [0; 4]).as_bytes());
             return Ok(rest);
         }
-        _ => return Err(format!("there is no escape `\\{kind}`")),
+        _ => {
+            return Err(format!(
+                "there is no escape `\\{kind}`; write `\\\\{kind}`, or a text without escapes: `r\"...\"`"
+            ));
+        }
     };
     out.push(simple);
     Ok(rest)

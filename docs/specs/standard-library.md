@@ -37,6 +37,12 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
 - [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
 
+### Regular expressions (`std::regex`)
+
+- [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. The syntax is that of the Rust library `regex`; its running time is linear in the text.
+- [x] CHOSEN: a wrong pattern in the program is a panic at its first use. `Regex::new(pattern)` gives an error, for patterns from users.
+- [x] CHOSEN: all functions are pure. A `Match` has its text, its positions in bytes and its groups.
+
 ### Binary data (`std::binary`)
 
 - [x] CHOSEN: an int outside the range of its format is a `RangeError`. A read outside the data is `None`.
@@ -51,7 +57,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`
 
 ## Verified By
 

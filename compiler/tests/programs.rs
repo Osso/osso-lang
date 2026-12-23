@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn osso(args: &[&str]) -> Output {
     // Programs put their files in the current directory.
@@ -33,7 +34,11 @@ fn output(name: &str, source: &str) -> String {
 
 /// Makes a release executable, runs it, and deletes it.
 fn run_release(name: &str, file: &str, options: &[&str]) -> Output {
-    let program = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-release"));
+    // Tests run at the same time, and two directories can have a program with the same name.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let program =
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{number}-release"));
     let args = [&["build", file, "-o", program.to_str().unwrap(), "--release"], options].concat();
     let built = osso(&args);
     assert_eq!((text(&built.stderr).as_str(), built.status.code()), ("", Some(0)), "{name}");

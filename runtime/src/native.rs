@@ -253,6 +253,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::io" => crate::system::find_io(name),
         "std::process" => crate::system::find_process(name),
         "std::time" => crate::system::find_time(name),
+        "std::regex" => crate::regex::find(name),
         "std::sqlite" => crate::sqlite::find(name),
         "std::json" => crate::json::find(name),
         "std::reflect" => crate::reflect::find(name),
@@ -354,6 +355,18 @@ fn text(method: &str) -> Option<Native> {
         "is_empty" => native!(|a| Value::bool(a.value(0).as_str().is_empty())),
         "byte_len" => native!(|a| len(a.value(0).as_str().len())),
         "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
+        "find" => native!(|a| {
+            let position = a.value(0).as_str().find(a.value(1).as_str());
+            Value::option(position.map(len))
+        }),
+        "slice" => native!(|a| {
+            let (text, range) = (a.value(0), a.value(1));
+            let range = limits(&range, text.as_str().len());
+            match text.as_str().get(range.clone()) {
+                Some(part) => Value::str(part),
+                None => panic(format!("{}..{} splits a character", range.start, range.end)),
+            }
+        }),
         "chars" => native!(|a| {
             let text = a.value(0);
             strings(text.as_str().split("").filter(|part| !part.is_empty()))

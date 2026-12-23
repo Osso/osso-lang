@@ -87,6 +87,10 @@ pub struct str: Show & Ord & Hash {
     pub pure fn chars(self) -> List<str>;
     pub pure fn lines(self) -> List<str>;
     pub pure fn split(self, separator: str) -> List<str>;
+    /// The position of the first `part`, in bytes.
+    pub pure fn find(self, part: str) -> Option<int>;
+    /// The text between two positions in bytes. It panics when a position is inside a character.
+    pub pure fn slice(self, range: Range) -> str;
     /// The parts before and after the first `separator`.
     pub pure fn split_once(self, separator: str) -> Option<(str, str)>;
     pub pure fn trim(self) -> str;

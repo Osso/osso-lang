@@ -1,0 +1,12 @@
+true
+Some(Match { text: "1999a", start: 3, end: 8, groups: [Some("19"), Some("a")] })
+[("1999a", "1999a"), ("2024", "2024")]
+é '99a, '24 and 12024
+None
+true
+2
+regex parse error:
+    (a
+    ^
+error: unclosed group
+(Some(3), None, "é")

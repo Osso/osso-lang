@@ -12,6 +12,7 @@ pub mod native;
 pub mod number;
 pub mod operations;
 pub mod reflect;
+mod regex;
 mod sqlite;
 pub mod system;
 pub mod task;

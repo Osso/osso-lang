@@ -1,0 +1,23 @@
+use std::regex::{Match, Regex};
+
+const YEAR: Regex = Regex { pattern: r"\b(19|20)\d{2}([a-z])?\b" };
+
+pure fn shorter(found: Match) -> str {
+    "'" + found.text.slice(2..found.text.byte_len())
+}
+
+fn main() {
+    let text = "é 1999a, 2024 and 12024";
+    print(YEAR.is_match(text));
+    print(YEAR.find(text));
+    print(YEAR.find_all(text).map(found => (found.text, text.slice(found.start..found.end))));
+    print(YEAR.replace_all(text, shorter));
+    print(YEAR.find("none"));
+    print(YEAR == Regex { pattern: YEAR.pattern });
+    print(Regex { pattern: "" }.find_all("é").len());
+    match Regex::new("(a") {
+        Ok(_) => print("accepted"),
+        Err(e) => print(e),
+    }
+    print((text.find("1999"), text.find("x"), "é".slice(0..2)));
+}

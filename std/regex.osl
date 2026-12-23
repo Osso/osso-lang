@@ -1,0 +1,68 @@
+//! Regular expressions, with the syntax of the Rust library `regex`.
+
+/// The text is not a regular expression.
+pub struct PatternError: Show {
+    pub message: str,
+
+    pub pure fn show(self) -> str {
+        self.message
+    }
+}
+
+/// A regular expression. A wrong pattern panics at its first use:
+/// `const YEAR: Regex = Regex { pattern: r"(19|20)\d{2}" };`
+pub struct Regex {
+    pub pattern: str,
+
+    /// Checks a pattern that is not part of the program, such as one from a user.
+    pub pure fn new(pattern: str) -> Regex ! PatternError {
+        match problem(pattern) {
+            Some(message) => return Err(PatternError { message }),
+            None => Regex { pattern },
+        }
+    }
+
+    /// Whether some part of the text matches.
+    pub pure fn is_match(self, text: str) -> bool {
+        is_match(self.pattern, text)
+    }
+
+    /// The first match.
+    pub pure fn find(self, text: str) -> Option<Match> {
+        matches(self.pattern, text, 1).first()
+    }
+
+    /// All matches in order. They do not overlap.
+    pub pure fn find_all(self, text: str) -> List<Match> {
+        matches(self.pattern, text, 0)
+    }
+
+    /// The text with `change(match)` in the place of each match.
+    pub pure fn replace_all(self, text: str, change: fn(Match) -> str) -> str {
+        let mut result = "";
+        let mut end = 0;
+        for found in self.find_all(text) {
+            result += text.slice(end..found.start) + change(found);
+            end = found.end;
+        }
+        result + text.slice(end..text.byte_len())
+    }
+}
+
+pub struct Match {
+    pub text: str,
+    /// The positions in bytes, for `text.slice(start..end)`.
+    pub start: int,
+    pub end: int,
+    /// The parts in parentheses, from the left. It is `None` for a part that the
+    /// match does not use.
+    pub groups: List<Option<str>>,
+}
+
+/// What is wrong with a pattern.
+pure fn problem(pattern: str) -> Option<str>;
+
+pure fn is_match(pattern: str, text: str) -> bool;
+
+/// The first `limit` matches, or all for 0.
+pure fn matches(pattern: str, text: str, limit: int) -> List<Match>;
