@@ -1,12 +1,12 @@
 # Grammar
 
-The formal syntax of the language described in [language.md](language.md). All rules here are CHOSEN unless language.md marks them otherwise. The parser is in `compiler/` (planned).
+The formal syntax of the language described in [language.md](language.md). All rules here are CHOSEN unless language.md marks them otherwise. The parser is in `compiler/src/parser/`.
 
 Notation: `'x'` is a token, `[x]` is optional, `{x}` is zero or more, `|` is a choice, `list(x)` is `[ x { ',' x } [ ',' ] ]`.
 
 ## What it must do
 
-- [ ] Every file in `examples/` parses.
+- [x] Every file in `examples/` parses.
 - [ ] Each rule in [Restrictions](#restrictions) has a diagnostic with a fix.
 
 ### Tokens
@@ -135,15 +135,18 @@ An `IDENT` that names a variant without fields in scope is a compile error with 
 
 ## Implementation inventory
 
-None yet.
+- `compiler/src/lexer.rs`: tokens
+- `compiler/src/parser.rs`, `compiler/src/parser/`: the parser
+- `compiler/src/ast.rs`: the syntax tree
 
 ## Tests asserting this spec
 
-None yet. `examples/` will be the first parser fixtures.
+- `compiler/src/lexer.rs` (test module)
+- `compiler/src/parser/tests.rs`
 
 ## Known gaps (current cycle)
 
-- [ ] No parser checks this grammar yet, so it can still have ambiguities.
+- [ ] `let ... else` blocks that do not leave the enclosing block, and variants without a qualified name in patterns, have no diagnostic yet. Both need the type checker.
 
 ## Out of scope
 

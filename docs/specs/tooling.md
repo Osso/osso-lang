@@ -23,7 +23,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### fmt
 
-- [ ] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment.
+- [x] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment.
 - [ ] PROPOSED: `fmt` adds unambiguous imports and removes unused ones.
 - [ ] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change.
 
@@ -39,15 +39,16 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ## Implementation inventory
 
-None yet.
+- `compiler/src/format.rs`, `compiler/src/format/`: the formatter
+- `compiler/src/commands/fmt.rs`: the `fmt` command
 
 ## Tests asserting this spec
 
-None yet.
+- `compiler/src/format/tests.rs`: style, stability, meaning and comments
 
 ## Known gaps (current cycle)
 
-- [ ] No command exists yet.
+- [ ] Only `fmt` exists. It does not add or remove imports yet, because that needs name resolution.
 
 ## Out of scope
 

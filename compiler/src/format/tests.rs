@@ -1,0 +1,138 @@
+use super::doc::WIDTH;
+use super::format;
+use crate::lexer::{Token, lex};
+
+/// Checks the promises that hold for every input, then returns the result.
+fn formatted(source: &str) -> String {
+    let once = format(source).unwrap_or_else(|errors| panic!("{source}\n{errors:#?}"));
+    let twice = format(&once).unwrap_or_else(|errors| panic!("{once}\n{errors:#?}"));
+    assert_eq!(twice, once, "the second run changed the text");
+    assert_eq!(meaning(&once), meaning(source), "the meaning changed:\n{once}");
+    assert_eq!(comments(&once), comments(source), "a comment changed:\n{once}");
+    once
+}
+
+/// The tokens without commas, which are optional at the end of a list.
+fn meaning(source: &str) -> Vec<String> {
+    let lexed = lex(source);
+    let tokens = lexed.lexemes.iter().filter(|lexeme| lexeme.token != Token::Comma);
+    tokens.map(|lexeme| lexeme.span.text(source).to_string()).collect()
+}
+
+fn comments(source: &str) -> Vec<String> {
+    lex(source).comments.iter().map(|span| span.text(source).trim_end().to_string()).collect()
+}
+
+fn in_main(body: &str) -> String {
+    let text = formatted(&format!("fn main() {{ {body} }}"));
+    let lines = text.lines().skip(1).map(|line| line.strip_prefix("    ").unwrap_or(line));
+    let mut lines: Vec<_> = lines.collect();
+    assert_eq!(lines.pop(), Some("}"));
+    lines.join("\n")
+}
+
+#[test]
+fn examples_are_already_formatted() {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "osl") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(formatted(&source), source, "{}", path.display());
+            let squeezed: String =
+                source.lines().map(|line| format!("{}\n", line.trim_start())).collect();
+            assert_eq!(formatted(&squeezed), source, "{} without indentation", path.display());
+        }
+    }
+}
+
+#[test]
+fn comments_stay_with_their_code() {
+    let source = "\
+// file
+
+use a::b; // why
+
+// about f
+fn f(
+    a: int, // first
+    // second
+    b: int,
+) {
+    // start
+
+    g(); // call
+    let x = [
+        1, // one
+        2,
+    ];
+    if x {
+        // nothing
+    }
+    // end
+}
+
+struct S {
+    a: int, // field
+    // last
+}
+
+// tail
+";
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
+fn a_comment_inside_an_expression_is_kept() {
+    let result = in_main("let a = 1 + // one\n 2; // two\n f();");
+    assert_eq!(result, "let a = 1 + 2; // one\n// two\nf();");
+}
+
+#[test]
+fn long_code_breaks_and_short_code_joins() {
+    assert_eq!(in_main("f(\n1,\n2,\n);"), "f(1, 2);");
+    let long = "a".repeat(40);
+    assert_eq!(
+        in_main(&format!("let x = call({long}, {long}, {long});")),
+        format!("let x = call(\n    {long},\n    {long},\n    {long},\n);")
+    );
+    assert_eq!(
+        in_main(&format!("x.first({long}).second({long}).third(y => y.z);")),
+        format!("x\n    .first({long})\n    .second({long})\n    .third(y => y.z);")
+    );
+    assert_eq!(
+        in_main(&format!("{long} |> {long}(_) |> {long}(_)?;")),
+        format!("{long}\n    |> {long}(_)\n    |> {long}(_)?;")
+    );
+}
+
+#[test]
+fn a_closure_body_opens_on_the_line_of_its_call() {
+    assert_eq!(
+        in_main("let t = xs.map(x => { let y = x; y }).len();"),
+        "let t = xs.map(x => {\n    let y = x;\n    y\n}).len();"
+    );
+}
+
+#[test]
+fn no_line_is_wider_than_the_limit_when_it_can_break() {
+    let args = (0..40).map(|n| format!("name_{n} + {n}")).collect::<Vec<_>>().join(", ");
+    let result = in_main(&format!(
+        "f({args}); let r = R {{ a: [{args}], b: {} }};",
+        "c + ".repeat(60) + "d"
+    ));
+    let widest = result.lines().map(|line| line.len() + 4).max().unwrap();
+    assert!(widest <= WIDTH, "{widest} columns:\n{result}");
+}
+
+#[test]
+fn types_keep_the_parentheses_that_matter() {
+    let source = "type A = fn(int) -> (int, str) ! E | F;\ntype B = (fn() -> int) ! E;\n";
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
+fn a_file_with_errors_is_not_formatted() {
+    assert!(format("fn main( {").is_err());
+    assert_eq!(formatted(""), "");
+}
