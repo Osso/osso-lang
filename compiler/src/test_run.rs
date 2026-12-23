@@ -2,7 +2,8 @@
 //! its memory, so a test needs no file and no start of a program.
 
 use crate::link::Test;
-use crate::load::{Address, Outcome, run_function};
+use crate::load::{Address, Outcome, in_main_thread, run_function};
+use osso_runtime::contract::{self, Checked, Input};
 use osso_runtime::effect::allow_only;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -16,6 +17,8 @@ pub struct Failure {
     /// Index of the test.
     pub test: usize,
     pub reason: String,
+    /// The test decided nothing: no generated input met the `requires` of the function.
+    pub is_unmet: bool,
     /// What the test wrote to standard output and standard error.
     pub output: String,
 }
@@ -32,6 +35,7 @@ struct Running {
 }
 
 const PASSED: &str = "passed";
+const UNMET: &str = "no generated input meets `requires`; write a test that calls the function";
 
 /// Runs the tests with these indexes. `address` finds their code. This process must have
 /// only one thread, because a new process has only the thread that made it.
@@ -57,7 +61,8 @@ pub fn run(tests: &[Test], indexes: &[usize], address: &Address) -> io::Result<V
                     let mut test = running.swap_remove(index);
                     if reason != PASSED {
                         let output = read_all(&mut test.output)?;
-                        failures.push(Failure { test: test.test, reason, output });
+                        let is_unmet = reason == UNMET;
+                        failures.push(Failure { test: test.test, reason, is_unmet, output });
                     }
                 }
                 None => index += 1,
@@ -95,15 +100,28 @@ fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File)
         libc::dup2(output.as_raw_fd(), 2);
     }
     allow_only(test.uses.clone());
-    let reason = match run_function(address(test.offset)) {
-        Outcome::Done => PASSED.to_string(),
-        Outcome::Failed(error) => format!("error: {error}"),
-        Outcome::Panicked(panic) => format!("{}\n{}", panic.message, panic.trace),
+    let code = address(test.offset);
+    let reason = match &test.inputs {
+        Some(inputs) => check_contract(code, inputs),
+        None => match run_function(code) {
+            Outcome::Done => PASSED.to_string(),
+            Outcome::Failed(error) => format!("error: {error}"),
+            Outcome::Panicked(panic) => format!("{}\n{}", panic.message, panic.trace),
+        },
     };
     // Without a report the parent sees a failure, so this error is not lost.
     let written = report.write_all(reason.as_bytes());
     // SAFETY: this ends the copy without the work that the parent still has to do at its end.
     unsafe { libc::_exit(i32::from(written.is_err())) }
+}
+
+fn check_contract(code: usize, inputs: &[Input]) -> String {
+    match in_main_thread(|| contract::check(code, inputs)) {
+        Ok(Checked::Holds) => PASSED.to_string(),
+        Ok(Checked::Unmet) => UNMET.to_string(),
+        Ok(Checked::Broken(reason)) => reason,
+        Err(panic) => panic.message,
+    }
 }
 
 fn memory_file() -> io::Result<File> {

@@ -206,26 +206,31 @@ fn prepare(
     Ok(address)
 }
 
-/// Runs a function without parameters in a thread with a large stack.
+/// Runs a function without parameters.
 pub fn run_function(entry: usize) -> Outcome {
-    let work = move || {
-        code::run(STACK - (64 << 10), || {
-            let result = code::call(entry, Vec::new());
-            if result.is_err() {
-                let error = osso_runtime::operations::show(&result.fields()[0]);
-                return Outcome::Failed(error);
-            }
-            Outcome::Done
-        })
-    };
-    let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK).spawn(work);
-    match thread.expect("the system can start a thread").join() {
-        Ok(outcome) => outcome,
-        Err(payload) => match payload.downcast::<Panic>() {
-            Ok(panic) => Outcome::Panicked(*panic),
-            Err(other) => std::panic::resume_unwind(other),
-        },
+    let result = in_main_thread(move || {
+        let result = code::call(entry, Vec::new());
+        let error = || osso_runtime::operations::show(&result.fields()[0]);
+        result.is_err().then(error)
+    });
+    match result {
+        Ok(None) => Outcome::Done,
+        Ok(Some(error)) => Outcome::Failed(error),
+        Err(panic) => Outcome::Panicked(panic),
     }
+}
+
+/// Runs work that calls compiled code, in a thread with a large stack.
+pub fn in_main_thread<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Panic> {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
+        let thread = thread.spawn_scoped(scope, || code::run(STACK - (64 << 10), work));
+        thread.expect("the system can start a thread").join()
+    })
+    .map_err(|payload| match payload.downcast::<Panic>() {
+        Ok(panic) => *panic,
+        Err(other) => std::panic::resume_unwind(other),
+    })
 }
 
 /// Memory for code. It stays until the process ends.

@@ -4,6 +4,7 @@ use crate::analysis::Analysis;
 use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
 use crate::foreign::path_in_module;
+use crate::hir::LocalId;
 use crate::image::{Header, Image};
 use crate::ir::{Callee, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
@@ -14,10 +15,11 @@ use crate::resolve::{ItemId, Meaning};
 use crate::reuse::keys;
 use crate::signature::{FunctionSignature, Signature, TypeBody, TypeSignature, VariantFields};
 use crate::span::line_column;
-use crate::standard::PRELUDE;
+use crate::standard::{PRELUDE, is_standard};
 use crate::trace::{Trace, body_of, function_name};
 use crate::types::Type;
 use osso_runtime::code::Constant;
+use osso_runtime::contract::{Input, can_generate};
 use osso_runtime::effect::Effect;
 use osso_runtime::foreign::Declaration;
 use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
@@ -74,6 +76,8 @@ pub struct Test {
     pub uses: Vec<Effect>,
     /// Where its code starts.
     pub offset: usize,
+    /// The parameters of a function whose contract is checked. A written test has none.
+    pub inputs: Option<Vec<Input>>,
     /// Changes with the code that the test can reach. A pass of a test without `uses` stays valid
     /// while this is the same.
     pub key: u64,
@@ -91,9 +95,12 @@ pub fn build_tests(
     let codes = emit_all(&functions);
     let implementations = context.implementations();
     let mut tests = find_tests(program);
+    let linker = Linker::new(program, analysis);
+    if context.contracts {
+        tests.extend(linker.find_contracts());
+    }
     let entries: Vec<_> = tests.iter().map(|(entry, _)| *entry).collect();
     let keys = keys(program, analysis, &codes, &implementations, &entries);
-    let linker = Linker::new(program, analysis);
     let (image, offsets) = match mode {
         Mode::Dev => linker.link(codes, &implementations, &entries),
         Mode::Release { .. } => linker.link_release(functions, &implementations, &entries)?,
@@ -129,6 +136,7 @@ fn find_tests(program: &Program) -> Vec<(FunctionId, Test)> {
                 place: format!("{}:{line}", source.file),
                 uses: test.uses.iter().filter_map(|name| Effect::named(&name.text)).collect(),
                 offset: 0,
+                inputs: None,
                 key: 0,
             };
             tests.push((FunctionId::Body(BodyId { item, method: None }), test));
@@ -165,6 +173,8 @@ struct Linker<'a> {
     program: &'a Program,
     analysis: &'a Analysis,
     types: HashMap<ItemId, TypeId>,
+    /// The declared types, in the order of their numbers.
+    declared: Vec<TypeInfo>,
     /// The numbers of trait methods, constants and runtime functions, in the order of first use.
     methods: Numbers<(ItemId, u32)>,
     constants: Numbers<Constant>,
@@ -196,15 +206,76 @@ impl<T: std::hash::Hash + Eq> Numbers<T> {
 
 impl<'a> Linker<'a> {
     fn new(program: &'a Program, analysis: &'a Analysis) -> Self {
-        Self {
+        let mut linker = Self {
             program,
             analysis,
             types: HashMap::new(),
+            declared: Vec::new(),
             methods: Numbers::new(),
             constants: Numbers::new(),
             natives: Numbers::new(),
             offsets: HashMap::new(),
+        };
+        linker.declared = linker.number_types();
+        linker
+    }
+
+    /// The functions whose contracts can be checked on generated arguments: pure functions of the
+    /// project without type parameters, if there is a way to make all arguments.
+    fn find_contracts(&self) -> Vec<(FunctionId, Test)> {
+        let mut found = Vec::new();
+        for (id, body) in &self.analysis.bodies {
+            let Some(condition) = body.requires.first().or(body.ensures.first()) else { continue };
+            let source = &self.program.module(id.item.module).source;
+            let signature = self.signature(*id);
+            let is_simple = signature.pure
+                && signature.outer_generics + signature.generics.len() == 0
+                && signature.receiver != Some(true)
+                && signature.params.iter().all(|param| !param.mutable);
+            if !is_simple || is_standard(&source.name) {
+                continue;
+            }
+            let input = |local: &LocalId| {
+                let local = &body.locals[local.0 as usize];
+                Input { name: local.name.to_string(), shape: self.shape(&local.ty) }
+            };
+            let inputs: Vec<_> = body.params.iter().map(input).collect();
+            if !inputs.iter().all(|input| can_generate(&input.shape, &|ty| self.shapes_in(ty))) {
+                continue;
+            }
+            let function = FunctionId::Body(*id);
+            let name = function_name(function, *id, &self.analysis.signatures);
+            let line = line_column(&source.text, condition.span.start).0;
+            let test = Test {
+                module: source.name.clone(),
+                name: format!("contract of {name}"),
+                place: format!("{}:{line}", source.file),
+                uses: Vec::new(),
+                offset: 0,
+                inputs: Some(inputs),
+                key: 0,
+            };
+            found.push((function, test));
         }
+        found
+    }
+
+    fn signature(&self, id: BodyId) -> &FunctionSignature {
+        let method = id.method.unwrap_or(0) as usize;
+        match self.analysis.signatures.get(id.item) {
+            Signature::Function(signature) => signature,
+            Signature::Type(signature) => &signature.methods[method],
+            Signature::Impl { methods, .. } => &methods[method],
+            _ => unreachable!("only a function has a contract"),
+        }
+    }
+
+    /// The types of the data in a declared type.
+    fn shapes_in(&self, shape: &Shape) -> Vec<Shape> {
+        let Shape::Declared(ty, args) = shape else { return Vec::new() };
+        let info = &self.declared[(ty.0 - TypeId::FIRST_DECLARED.0) as usize];
+        let shapes = info.variants.iter().flat_map(|variant| &variant.shapes);
+        shapes.map(|shape| shape.substitute(args)).collect()
     }
 
     /// Gives each struct and enum a number and returns what the runtime needs to know about them.
@@ -316,7 +387,6 @@ impl<'a> Linker<'a> {
         implementations: &[Implementation],
         entries: &[FunctionId],
     ) -> (Image, Vec<usize>) {
-        let types = self.number_types();
         codes.extend(self.native_wrappers(implementations).iter().map(emit));
         for fixup in codes.iter().flat_map(|code| &code.fixups) {
             if let Target::Native(native) = fixup.target {
@@ -340,7 +410,7 @@ impl<'a> Linker<'a> {
             }
         }
         let entries = entries.iter().map(|entry| self.offsets[entry]).collect();
-        (self.image(types, implementations, bytes, trace, false), entries)
+        (self.image(implementations, bytes, trace, false), entries)
     }
 
     /// As `link`, but LLVM makes the code: a shared object, whose table `llvm::CODE` has the
@@ -351,7 +421,6 @@ impl<'a> Linker<'a> {
         implementations: &[Implementation],
         entries: &[FunctionId],
     ) -> Result<(Image, Vec<usize>), String> {
-        let types = self.number_types();
         functions.extend(self.native_wrappers(implementations));
         for op in functions.iter().flat_map(|function| &function.code) {
             if let Op::Call { callee: Callee::Native(native), .. } = op {
@@ -383,12 +452,11 @@ impl<'a> Linker<'a> {
         let text = llvm::generate(&program, &mut |target| self.word(target));
         let code = compile_object(&text)?;
         let trace = Trace::default();
-        Ok((self.image(types, implementations, code, trace, true), (0..entries.len()).collect()))
+        Ok((self.image(implementations, code, trace, true), (0..entries.len()).collect()))
     }
 
     fn image(
         mut self,
-        types: Vec<TypeInfo>,
         implementations: &[Implementation],
         code: Vec<u8>,
         trace: Trace,
@@ -400,7 +468,7 @@ impl<'a> Linker<'a> {
             is_object,
             main: 0,
             natives: natives.map(|n| native_name(self.program, self.analysis, n)).collect(),
-            types,
+            types: self.declared,
             constants: self.constants.into_list(),
             methods,
             hooks,

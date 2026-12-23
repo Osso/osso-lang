@@ -583,6 +583,9 @@ fn advance(next: &mut Value, end: &Value) -> Option<Value> {
     Some(std::mem::replace(next, after))
 }
 
+/// Starts the message of a broken contract. The condition follows, as the source writes it.
+pub const CONTRACT: &str = "the contract does not hold: ";
+
 /// Functions that compiled code calls for the language itself.
 pub mod helper {
     use super::*;
@@ -662,7 +665,7 @@ pub mod helper {
     }
 
     pub fn contract_failed() -> Native {
-        native!(|a| panic(format!("the contract does not hold: {}", a.value(0).as_str())))
+        native!(|a| panic(format!("{CONTRACT}{}", a.value(0).as_str())))
     }
 
     pub fn assert_failed() -> Native {

@@ -172,3 +172,57 @@ test \"bad\" { assert(double(2) == 5); }
     let second = "0 passed, 1 failed, 1 unchanged since their last pass";
     assert_eq!(project.test(&["--release"]), expected(second));
 }
+
+#[test]
+fn contracts_are_checked_on_generated_inputs() {
+    let main = "struct Span { low: int, high: int }
+pure fn width(span: Span) -> int
+    requires span.low <= span.high
+    ensures result >= 0
+{ if span.low == 7 { span.low - span.high } else { span.high - span.low } }
+pure fn half(n: int) -> int
+    requires n % 2 == 0
+{ n.div(2) }
+pure fn caller(n: int) -> int
+    requires n > 10
+{ half(n) }
+pure fn joined(items: List<str>) -> int
+    ensures result < 3
+{ items.len() }
+pure fn rare(n: int) -> int
+    requires n == 123456789
+{ n }
+fn main() {}
+";
+    let project = Project::new("contracts", &[("main.osl", main)]);
+    let expected = r#"failed: app "contract of width" at src/main.osl:3
+  the contract does not hold: ensures result >= 0
+    with the generated input:
+      span = Span { low: 7, high: 8 }
+    at src/main.osl:4:13 in width
+         span = Span { low: 7, high: 8 }
+
+failed: app "contract of caller" at src/main.osl:10
+  the contract does not hold: requires n % 2 == 0
+    with the generated input:
+      n = 11
+    at src/main.osl:7:14 in half
+         n = 11
+    at src/main.osl:11:3 in caller
+
+failed: app "contract of joined" at src/main.osl:13
+  the contract does not hold: ensures result < 3
+    with the generated input:
+      items = ["", "", ""]
+    at src/main.osl:13:13 in joined
+         items = ["", "", ""]
+
+not checked: app "contract of rare" at src/main.osl:16
+  no generated input meets `requires`; write a test that calls the function
+
+1 passed, 3 failed, 0 unchanged since their last pass"#;
+    assert_eq!(project.test(&[]), (expected.to_string(), 1));
+    // A release build has no contracts unless it asks for them.
+    let nothing = "0 passed, 0 failed, 0 unchanged since their last pass";
+    assert_eq!(project.test(&["--release"]), (nothing.to_string(), 0));
+}

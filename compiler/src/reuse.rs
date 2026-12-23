@@ -73,6 +73,14 @@ pub fn keys(
     map_parallel(tests, |test| {
         let mut open = always.clone();
         open.push(Part::Function(*test));
+        // A function whose contract is checked gets values of these types.
+        if let FunctionId::Body(id) = test
+            && let Some((_, body)) = analysis.bodies.iter().find(|(body, _)| body == id)
+        {
+            for param in &body.params {
+                names.type_text(&body.locals[param.0 as usize].ty, &mut open);
+            }
+        }
         let mut seen: HashSet<Part> = open.iter().copied().collect();
         let mut hashes = Vec::new();
         while let Some(part) = open.pop() {

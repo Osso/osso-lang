@@ -58,20 +58,21 @@ fn test(path: &str, only: &str, mode: Mode) -> Result<bool, ExitCode> {
     }
     failures.iter().for_each(|failure| show(&tests[failure.test], failure));
     let passed = open.len() - failures.len();
+    let failed = failures.iter().filter(|failure| !failure.is_unmet).count();
     let is_failed = |index: usize| failures.iter().any(|failure| failure.test == index);
     let good = wanted.iter().filter(|index| !is_failed(**index)).map(|index| &tests[*index]);
     passes.save(good, only.is_empty()).map_err(fail)?;
     println!(
-        "{passed} passed, {} failed, {} unchanged since their last pass, in {} ms",
-        failures.len(),
+        "{passed} passed, {failed} failed, {} unchanged since their last pass, in {} ms",
         reused.len(),
         started.elapsed().as_millis()
     );
-    Ok(failures.is_empty())
+    Ok(failed == 0)
 }
 
 fn show(test: &Test, failure: &Failure) {
-    println!("failed: {} \"{}\" at {}", test.module, test.name, test.place);
+    let result = if failure.is_unmet { "not checked" } else { "failed" };
+    println!("{result}: {} \"{}\" at {}", test.module, test.name, test.place);
     let lines = |text: &str| text.trim_end().lines().for_each(|line| println!("  {line}"));
     lines(&failure.reason);
     if !failure.output.is_empty() {
