@@ -72,7 +72,7 @@ proved: proved "swap" at proved.osl:10
   trusts the runtime functions: List::len
 proved: proved "weak" at proved.osl:19
 unknown: proved "uses_weak" at proved.osl:22
-  the solver found the input 0, but the function works with it; a contract that it uses says too little
+  the solver found the input `n = 0`, but the function works with it; a contract that it uses says too little
 "#,
     );
 }

@@ -903,6 +903,9 @@ impl<'a> Checker<'a> {
             "clone" | "to_owned" | "iter" | "into_iter" | "collect" | "into" | "as_str"
             | "as_ref" => error.help("values need no copy, borrow or iterator call").fix(call, ""),
             "to_string" => error.fix(name.span, "show"),
+            "to_num" if self.is(ty, self.builtin().int) => {
+                error.help("an `int` is also a `num`, so it needs no call").fix(call, "")
+            }
             "len" if is_str => error.help("use `char_count()` or `byte_len()`"),
             "push_str" | "push" if is_str => error.help("add text with `text += \"more\"`"),
             "unwrap" | "expect" => error.help(

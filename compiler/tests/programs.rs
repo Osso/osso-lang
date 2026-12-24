@@ -189,6 +189,24 @@ fn main() {{
 }
 
 #[test]
+fn a_file_of_a_project_uses_the_whole_project() {
+    let root = project("by_file");
+    let file = |name: &str| root.join(name).to_str().unwrap().to_string();
+    let ran = osso(&["run", &file("src/main.osl")]);
+    assert_eq!((text(&ran.stdout).as_str(), ran.status.code()), ("down 2\na\n", Some(101)));
+    let checked = osso(&["check", &file("src/db/store.osl")]);
+    assert_eq!((text(&checked.stderr).as_str(), checked.status.code()), ("", Some(0)));
+    let module = osso(&["run", &file("src/db/store.osl")]);
+    let expected = format!(
+        "error: {} is a module of the project `by_file`; give the project: {}\n",
+        file("src/db/store.osl"),
+        root.display()
+    );
+    assert_eq!((text(&module.stderr), module.status.code()), (expected, Some(2)));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build_writes_a_program_that_runs_alone() {
     let root = project("built");
     let result = osso(&["build", root.to_str().unwrap()]);

@@ -4,8 +4,10 @@ use osso::check::BodyId;
 use osso::link::{Contract, Mode, Test, build_tests, contracts};
 use osso::load;
 use osso::project::load as load_project;
-use osso::prove::{Proof, Verdict, prove};
+use osso::prove::{Proof, Verdict, prove, read_value};
 use osso::test_run;
+use osso_runtime::contract::Input;
+use osso_runtime::operations::describe;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::Path;
@@ -167,11 +169,26 @@ impl Report<'_> {
                 Some("it is disproved".into())
             }
             Verdict::Example(values) => Some(format!(
-                "the solver found the input {}, but the function works with it; a contract that \
+                "the solver found the input `{}`, but the function works with it; a contract that \
                  it uses says too little",
-                values.join(", ")
+                self.example(body, values)
             )),
         }
+    }
+
+    /// The arguments that the solver found, as `a = -1, b = 2`. A function that cannot run alone,
+    /// because no value of a parameter can be made, has only the text of the solver.
+    fn example(&self, body: BodyId, values: &[String]) -> String {
+        let test = self.tests.iter().find(|test| test.body == body);
+        let Some(inputs) = test.and_then(|test| test.inputs.as_ref()) else {
+            return values.join(", ");
+        };
+        let show = |(input, text): (&Input, &String)| {
+            let value = read_value(&input.shape, text);
+            let value = value.map_or_else(|| text.clone(), |value| describe(&value, usize::MAX));
+            format!("{} = {value}", input.name)
+        };
+        inputs.iter().zip(values).map(show).collect::<Vec<_>>().join(", ")
     }
 
     fn name_of(&self, body: BodyId) -> &str {

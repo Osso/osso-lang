@@ -36,7 +36,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] PROPOSED: `int` converts to `num` implicitly. Mixing `num` or `int` with `float` is a compile error that names the conversion.
 - [x] CHOSEN: `/` on two `int` values gives `num`. `a.div(b)` is floor division and `%` is its remainder, so `a == a.div(b) * b + a % b`. Division by zero panics for `int` and `num`; `float` follows IEEE 754.
 - [x] CHOSEN: `num` prints as an exact decimal when it has one (`0.1`), otherwise as a fraction (`1/3`). `x.fixed(2)` gives rounded text, and `x.fixed(2, thousands: ",")` groups the digits: `1,234.50`.
-- [x] PROPOSED: `str` (UTF-8) and `bytes`. CHOSEN: `str` has no integer index; use `chars()`, `lines()`, `split()`, `byte_len()`, `char_count()`. `find(part)` gives a position in bytes, and `slice(start..end)` takes such positions; one inside a character is a panic. `str::from_code_point(39)` makes a character from its Unicode number.
+- [x] PROPOSED: `str` (UTF-8) and `bytes`. CHOSEN: `str` has no integer index; use `chars()`, `lines()`, `split()`, `byte_len()`, `char_count()`. `find(part)` gives a position in bytes, and `slice(start..end)` takes such positions; one inside a character is a panic. `str::from_code_point(39)` makes a character from its Unicode number, and `code_points()` gives the numbers of a text.
 - [x] PROPOSED: sized types (`i32`, `u8`, `f32`, ...) exist only as storage formats for FFI, binary formats and large arrays. A write checks the range. CHOSEN: they are the variants of `Format` in `std::binary`, not types: `pack` and `read` use them on `bytes`, and `Packed` is a compact array. A Rust library declares its own sizes, and a value that does not fit is a `ForeignError`.
 - [x] PROPOSED: string interpolation: `"hello {name}"`. CHOSEN: `{{` and `}}` are literal braces; `r"..."` has no escapes and no interpolation.
 
@@ -72,6 +72,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 - [x] USER: `.` for methods, `|>` for non-methods. CHOSEN: a plain call `f(x)` stays valid; the pipe is optional.
 - [x] PROPOSED: `_` is mandatory, occurs exactly once per pipe step, and is valid only there: `title.trim() |> slugify(_) |> find_post(db, _)?`.
+- [x] CHOSEN: a function with a `mut` parameter cannot be a value (E0433). A table of such functions is a list of values of a trait whose method has the `mut` parameter.
 - [x] PROPOSED: no general partial calls. Short closures `u => u.active`, functions as values, named arguments.
 - [x] CHOSEN: positional arguments come before named ones. A parameter can have a constant default. For a call through a trait, the default of the trait counts.
 

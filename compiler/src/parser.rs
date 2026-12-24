@@ -107,6 +107,9 @@ impl<'a> Parser<'a> {
         let found = self.peek().describe();
         let error =
             Diagnostic::new("E0100", self.span(), format!("expected {wanted}, found {found}"));
+        if let Some(help) = self.keyword_help(wanted) {
+            return self.fail(error.help(help));
+        }
         let is_type = wanted == "a type" && self.text() != "?";
         self.fail(match self.habit() {
             _ if is_type && self.text() == "!" => error.help("write `Never`"),
@@ -114,6 +117,26 @@ impl<'a> Parser<'a> {
             Some(help) => error.help(help),
             None => error,
         })
+    }
+
+    /// The help for a keyword where a name must be.
+    fn keyword_help(&self, wanted: &str) -> Option<String> {
+        match (wanted, self.peek()) {
+            ("a pattern", Token::Mut) => {
+                Some("bind the part without `mut`, then write `let mut part = part;`".into())
+            }
+            ("a type", Token::Mut) => Some(
+                "a function with a `mut` parameter cannot be a value; use a trait with a method \
+                 that has this parameter"
+                    .into(),
+            ),
+            ("a name" | "a pattern", token)
+                if token != Token::Underscore && Token::keyword(self.text()).is_some() =>
+            {
+                Some(format!("`{}` is a keyword; use another name", self.text()))
+            }
+            _ => None,
+        }
     }
 
     fn expect(&mut self, token: Token) -> Parse<Span> {

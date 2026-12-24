@@ -80,6 +80,8 @@ pub struct float: Show {
 pub struct str: Show & Ord & Hash {
     /// The character with this Unicode number, or `None` when there is none.
     pub pure fn from_code_point(number: int) -> Option<str>;
+    /// The Unicode number of each character.
+    pub pure fn code_points(self) -> List<int>;
     pub pure fn show(self) -> str;
     pub pure fn compare(self, other: str) -> int;
     pub pure fn is_empty(self) -> bool;

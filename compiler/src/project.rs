@@ -21,10 +21,13 @@ pub struct Project {
     pub tests: Vec<Source>,
 }
 
-/// Loads one file as a program, or the project of a directory.
+/// Loads the project of a directory or of a file in its `src`, or one other file as a program.
 pub fn load(path: &Path) -> Result<Project, String> {
     if path.is_file() {
-        return load_file(path);
+        return match root_of(path)? {
+            Some(root) => load_project(&root),
+            None => load_file(path),
+        };
     }
     load_around(path)?.ok_or_else(|| {
         format!("{}: there is no {MANIFEST} here or in a directory above", path.display())
@@ -36,6 +39,31 @@ pub fn load_around(path: &Path) -> Result<Option<Project>, String> {
     let start = path.canonicalize().map_err(|error| format!("{}: {error}", path.display()))?;
     let root = start.ancestors().find(|directory| directory.join(MANIFEST).is_file());
     root.map(load_project).transpose()
+}
+
+/// Loads a program to run it, so a file in a project must be its main file.
+pub fn load_program(path: &Path) -> Result<Project, String> {
+    let project = load(path)?;
+    let is_main = |root: &Path| {
+        let main = root.join("src/main").with_extension(EXTENSION);
+        path.canonicalize().is_ok_and(|path| path == main)
+    };
+    match &project.root {
+        Some(root) if path.is_file() && !is_main(root) => Err(format!(
+            "{} is a module of the project `{}`; give the project: {}",
+            path.display(),
+            project.name,
+            root.display()
+        )),
+        _ => Ok(project),
+    }
+}
+
+/// The directory of the project that has this file in its `src`.
+fn root_of(file: &Path) -> Result<Option<PathBuf>, String> {
+    let file = file.canonicalize().map_err(|error| format!("{}: {error}", file.display()))?;
+    let root = file.ancestors().find(|directory| directory.join(MANIFEST).is_file());
+    Ok(root.filter(|root| file.starts_with(root.join("src"))).map(Path::to_path_buf))
 }
 
 fn load_file(path: &Path) -> Result<Project, String> {

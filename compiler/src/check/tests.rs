@@ -76,6 +76,10 @@ fn numbers_convert_only_where_it_is_exact() {
             "E0412 `+` cannot combine `float` and `int` [convert the exact number with `to_float()`, or write a float such as `2f`]"
         ]
     );
+    assert_eq!(
+        body_errors("let a = 1; let b = a.to_num();"),
+        ["E0404 `int` has no method `to_num` [an `int` is also a `num`, so it needs no call] <>"]
+    );
     assert_eq!(codes("let mut a = 1; a /= 2;"), ["E0401"]);
 }
 

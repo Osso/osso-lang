@@ -13,7 +13,7 @@ macro_rules! tokens {
         }
 
         impl Token {
-            fn keyword(word: &str) -> Option<Token> {
+            pub fn keyword(word: &str) -> Option<Token> {
                 match word { $($word => Some(Token::$keyword),)* _ => None }
             }
 

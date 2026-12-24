@@ -1,6 +1,6 @@
 use super::{execute, fail};
 use crate::FAILURE;
-use osso::project::load;
+use osso::project::load_program;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -15,7 +15,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
-    match load(Path::new(path)) {
+    match load_program(Path::new(path)) {
         Ok(project) => execute(project, args),
         Err(message) => fail(message),
     }

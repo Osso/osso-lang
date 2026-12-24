@@ -2,7 +2,7 @@ use super::{compile, fail, take_mode};
 use crate::FAILURE;
 use osso::image::write_executable;
 use osso::link::Mode;
-use osso::project::{ARTIFACTS, Project, load};
+use osso::project::{ARTIFACTS, Project, load_program};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -18,7 +18,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
-    let project = match load(Path::new(path)) {
+    let project = match load_program(Path::new(path)) {
         Ok(project) => project,
         Err(message) => return fail(message),
     };

@@ -124,6 +124,18 @@ fn rust_words_can_be_names() {
 }
 
 #[test]
+fn a_keyword_is_not_a_name() {
+    let help = |source: &str| parse(source).errors[0].help.clone().unwrap_or_default();
+    assert_eq!(help("fn f() { let test = 1; }"), "`test` is a keyword; use another name");
+    assert_eq!(help("fn loop() {}"), "`loop` is a keyword; use another name");
+    assert_eq!(
+        help("fn f() { let (mut a, b) = c; }"),
+        "bind the part without `mut`, then write `let mut part = part;`"
+    );
+    assert!(help("fn f(g: fn(mut int)) {}").contains("use a trait with a method"));
+}
+
+#[test]
 fn a_separator_has_one_error() {
     assert_eq!(codes("struct A { fn f(self) {}; fn g(self) {} }"), ["E0100"]);
     assert_eq!(codes("trait T { ; }"), ["E0100"]);

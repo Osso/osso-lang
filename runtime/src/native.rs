@@ -398,6 +398,10 @@ fn text(method: &str) -> Option<Native> {
             let character = number.and_then(char::from_u32);
             Value::option(character.map(|character| Value::str(character.to_string())))
         }),
+        "code_points" => native!(|a| {
+            let number = |character| Value::int(i64::from(u32::from(character)));
+            Value::list(a.value(0).as_str().chars().map(number).collect())
+        }),
         "is_empty" => native!(|a| Value::bool(a.value(0).as_str().is_empty())),
         "byte_len" => native!(|a| len(a.value(0).as_str().len())),
         "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
