@@ -6,6 +6,8 @@
 //! - `fNe`, the code address that the program sees. It takes the form of call that `osso_runtime`
 //!   uses for dev code and goes on to `fNa`. The 8 bytes before it have the distance to `fNa`.
 
+mod choice;
+
 use crate::ast::BinaryOp;
 use crate::ir::{
     Callee, Direct, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, float_slots,
@@ -448,6 +450,7 @@ other:
             floats: Slots::default(),
             small: Slots::default(),
             exits: HashSet::default(),
+            conditions: None,
             is_fast: false,
             words: HashMap::default(),
             position: 0,
@@ -506,6 +509,8 @@ struct Writer<'a, 'm> {
     position: usize,
     /// The operations of the general version where the fast version can continue.
     exits: HashSet<usize>,
+    /// What has to be true for the small ints of one side of a choice; see `choice.rs`.
+    conditions: Option<Vec<String>>,
 }
 
 impl Writer<'_, '_> {
@@ -710,6 +715,8 @@ impl Writer<'_, '_> {
         self.is_fast = self.small.iter().next().is_some();
         let mut ownership = Ownership::new(function);
         let mut positions = function.positions.iter().peekable();
+        // The operations before this one are part of a choice, which is complete.
+        let mut next = 0;
         for (index, op) in function.code.iter().enumerate() {
             while let Some(position) = positions.next_if(|p| p.operation as usize == index) {
                 self.locate(place, Some(position.span));
@@ -722,13 +729,17 @@ impl Writer<'_, '_> {
             ownership.before(op);
             let owned = ownership.owned.without(&self.floats).without(&self.small);
             self.pad = if op.can_panic() { self.pad_for(&owned) } else { None };
-            if !self.float_operation(op) {
-                self.operation(op);
-            }
-            if let Some(slot) = op.fills()
-                && !self.is_small(op)
-            {
-                self.leave_if_big(slot, index + 1);
+            if index >= next {
+                if let Some(end) = self.choice(function, index) {
+                    next = end;
+                } else if !self.float_operation(op) {
+                    self.operation(op);
+                }
+                if let Some(slot) = op.fills()
+                    && !self.is_small(op)
+                {
+                    self.leave_if_big(slot, index + 1);
+                }
             }
             ownership.after(op);
         }
@@ -1149,23 +1160,7 @@ impl Writer<'_, '_> {
         let (slow, fast_end, done) = (self.block(), self.block(), self.block());
         let known: Vec<_> = words.iter().map(String::as_str).zip(slots.iter().copied()).collect();
         self.expect_small(&known, &slow);
-        let fast = match operation {
-            Direct::And => self.value(&format!("and i64 {left}, {right}")),
-            Direct::Or => self.value(&format!("or i64 {left}, {right}")),
-            Direct::Xor => {
-                let bits = self.value(&format!("xor i64 {left}, {right}"));
-                self.value(&format!("or i64 {bits}, 1"))
-            }
-            Direct::Left | Direct::Right => self.shift(operation, left, right, &slow),
-            Direct::Div => self.floor_division(left, right, &slow).0,
-            // Words of small ints have the order of the ints.
-            Direct::Min => self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})")),
-            Direct::Max => self.value(&format!("call i64 @llvm.smax.i64(i64 {left}, i64 {right})")),
-            Direct::Abs => self.small_abs(left, &slow),
-            Direct::ToFloat | Direct::FloatAbs | Direct::Sqrt => {
-                unreachable!("`float_operation` does it")
-            }
-        };
+        let fast = self.direct_fast(operation, left, right, &slow);
         self.line(&format!("br label %{fast_end}"));
         self.start(&fast_end);
         self.line(&format!("br label %{done}"));
@@ -1199,6 +1194,27 @@ impl Writer<'_, '_> {
         self.expect(&has_small_result, slow);
         let negated = self.value(&format!("sub i64 2, {word}"));
         self.value(&format!("call i64 @llvm.smax.i64(i64 {word}, i64 {negated})"))
+    }
+
+    /// The result for words of small ints.
+    fn direct_fast(&mut self, operation: Direct, left: &str, right: &str, slow: &str) -> String {
+        match operation {
+            Direct::And => self.value(&format!("and i64 {left}, {right}")),
+            Direct::Or => self.value(&format!("or i64 {left}, {right}")),
+            Direct::Xor => {
+                let bits = self.value(&format!("xor i64 {left}, {right}"));
+                self.value(&format!("or i64 {bits}, 1"))
+            }
+            Direct::Left | Direct::Right => self.shift(operation, left, right, slow),
+            Direct::Div => self.floor_division(left, right, slow).0,
+            // Words of small ints have the order of the ints.
+            Direct::Min => self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})")),
+            Direct::Max => self.value(&format!("call i64 @llvm.smax.i64(i64 {left}, i64 {right})")),
+            Direct::Abs => self.small_abs(left, slow),
+            Direct::ToFloat | Direct::FloatAbs | Direct::Sqrt => {
+                unreachable!("`float_operation` does it")
+            }
+        }
     }
 
     /// Continues at `slow` when the count is not from 0 to 63, or the result is not small.
@@ -1589,8 +1605,11 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Continues here in the usual case.
+    /// Continues here in the usual case. The side of a choice only keeps the condition.
     fn expect(&mut self, condition: &str, otherwise: &str) {
+        if let Some(conditions) = &mut self.conditions {
+            return conditions.push(condition.to_string());
+        }
         let next = self.block();
         self.line(&format!(
             "br i1 {condition}, label %{next}, label %{otherwise}, \
@@ -1630,25 +1649,60 @@ impl Writer<'_, '_> {
         self.value(&format!("or i64 {double}, 1"))
     }
 
-    /// The word of a small int `n` is `2n + 1`.
+    /// The product of a small int and a positive constant. The test is on the int and not on the
+    /// product, so the processor can continue with the product before the test is complete.
+    fn multiple(&mut self, word: &str, factor: i64, slow: &str) -> String {
+        let (smallest, largest) = ((i64::MIN >> 1) / factor, (i64::MAX >> 1) / factor);
+        let distance = self.value(&format!("sub i64 {word}, {}", 2 * smallest + 1));
+        let fits = self.value(&format!("icmp ule i64 {distance}, {}", 2 * (largest - smallest)));
+        self.expect(&fits, slow);
+        let product = self.value(&format!("mul i64 {word}, {factor}"));
+        self.value(&format!("sub i64 {product}, {}", factor - 1))
+    }
+
+    /// Words are odd, so the first one that is too large is `i64::MAX - even + 2`. LLVM can prove that
+    /// a word below another one is not `i64::MAX`, and then `i + 1` in a loop needs no test.
+    fn sum_with_constant(&mut self, word: &str, even: i64, slow: &str) -> String {
+        let fits = self.value(&format!("icmp slt i64 {word}, {}", i64::MAX - (even - 2)));
+        self.expect(&fits, slow);
+        self.value(&format!("add i64 {word}, {even}"))
+    }
+
+    /// The word of a small int `n` is `2n + 1`. A sum or difference with the even `2n` of the right
+    /// side is a word again, and it overflows only when the result is not small.
     fn arithmetic(&mut self, operator: BinaryOp, left: &str, right: &str, slow: &str) -> String {
-        if operator == BinaryOp::Rem {
-            return self.floor_division(left, right, slow).1;
+        if operator == BinaryOp::Mul {
+            for (word, factor) in [(left, right), (right, left)] {
+                if let Ok(factor @ 3..) = factor.parse::<i64>() {
+                    return self.multiple(word, factor >> 1, slow);
+                }
+            }
         }
-        let even = self.value(&format!("sub i64 {left}, 1"));
-        let (name, right) = match operator {
-            BinaryOp::Add => ("sadd", self.value(&format!("sub i64 {right}, 1"))),
-            BinaryOp::Sub => ("ssub", self.value(&format!("sub i64 {right}, 1"))),
-            _ => ("smul", self.value(&format!("ashr i64 {right}, 1"))),
+        if operator == BinaryOp::Add
+            && let Ok(word @ 3..) = right.parse::<i64>()
+        {
+            return self.sum_with_constant(left, word - 1, slow);
+        }
+        let (name, left, right) = match operator {
+            BinaryOp::Rem => return self.floor_division(left, right, slow).1,
+            BinaryOp::Mul => (
+                "smul",
+                self.value(&format!("sub i64 {left}, 1")),
+                self.value(&format!("ashr i64 {right}, 1")),
+            ),
+            _ => {
+                let name = if operator == BinaryOp::Add { "sadd" } else { "ssub" };
+                (name, left.to_string(), self.value(&format!("sub i64 {right}, 1")))
+            }
         };
-        let args = format!("i64 {even}, i64 {right}");
+        let args = format!("i64 {left}, i64 {right}");
         let pair =
             self.value(&format!("call {{ i64, i1 }} @llvm.{name}.with.overflow.i64({args})"));
         let overflows = self.value(&format!("extractvalue {{ i64, i1 }} {pair}, 1"));
         let fits = self.value(&format!("xor i1 {overflows}, true"));
         self.expect(&fits, slow);
         let result = self.value(&format!("extractvalue {{ i64, i1 }} {pair}, 0"));
-        self.value(&format!("or i64 {result}, 1"))
+        if operator == BinaryOp::Mul { self.value(&format!("or i64 {result}, 1")) } else { result }
     }
 }
 

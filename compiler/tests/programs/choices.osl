@@ -1,0 +1,47 @@
+// Small ints have 63 bits. These functions choose, add and multiply next to that limit.
+fn step(n: int) -> int {
+    if n % 2 == 0 { n.div(2) } else { 3 * n + 1 }
+}
+
+fn swap_or_add(a: int, b: int) -> int {
+    let mut x = a;
+    let mut y = b;
+    if x < y && y > 0 {
+        x = y + 1;
+        y = a;
+    } else {
+        x = x - 1;
+    }
+    x * 2 - y
+}
+
+fn nested(n: int) -> int {
+    let a = if n > 10 {
+        if n > 20 { n - 20 } else { n + 5 }
+    } else {
+        n.abs()
+    };
+    a + 1
+}
+
+fn guarded(n: int) -> int {
+    if n > 1000 { 1000 } else { n * 7 }
+}
+
+fn count_up(start: int, times: int) -> int {
+    let mut n = start;
+    for _ in 0..times {
+        n = if n > 0 { n + 3 } else { n - 3 };
+    }
+    n
+}
+
+fn main() {
+    let limit = 4611686018427387904;
+    for n in [0, 1, 7, 15, 25, -7, limit - 1, limit, limit + 1, -limit, -limit - 1, 1 - limit] {
+        print("{n}: {step(n)} {swap_or_add(n, 5)} {swap_or_add(5, n)} {nested(n)} {guarded(n)}");
+    }
+    for start in [limit - 4, -limit + 4, limit.div(3), -limit.div(3)] {
+        print("{count_up(start, 3)} {step(start)} {step(start + 1)} {step(start + 2)}");
+    }
+}
