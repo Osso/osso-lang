@@ -46,6 +46,7 @@ An operator or an index reads a variable in its slot and does not change the cou
 - `r15` points to the `Thread`: the stack limit, this thread's constants (literals, types, and each `const` that is more than a literal, which its function computes at the first use), and the addresses of the runtime functions for the language itself (`Entry`).
 - Code does not depend on its address. Calls in the program are relative, and the image starts with one word for the address of each `std` function that it uses. The loader fills these words.
 - A panic is a Rust panic. One unwind rule covers all compiled code, because each frame keeps `rbp`.
+- An object frees its parts at once, while they are in the cache of the processor, to a depth of 32 (`MAX_DEPTH` in `value.rs`). Deeper parts wait in a queue, so a long chain of objects does not fill the stack.
 - A panic frees the values of each frame that it leaves. `Ownership` in `ir.rs` knows which slots own a value during each call. In dev code this is a table in the trace, and the unwinder calls `code::free_frame`, which reads it. In release code, LLVM has a cleanup block for each such set of slots.
 
 ## Release code
