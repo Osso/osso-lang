@@ -1,0 +1,94 @@
+use std::fs;
+use std::fs::IoError;
+use std::socket::{Listener, Stream};
+use std::task;
+use std::task::TaskPanicked;
+
+fn main() -> () ! IoError | TaskPanicked {
+    let directory = fs::create_temp_dir()?;
+    let path = fs::join(directory, "test.sock");
+    let listener = Listener::unix(path)?;
+    print("{listener.port()?} {fs::metadata(path)?.mode == 0o600}");
+    talk(listener, () => Stream::unix(path))?;
+    print(fails(Listener::unix(path)));
+    replaces_only_old_sockets(directory)?;
+
+    let listener = Listener::tcp("127.0.0.1:0")?;
+    let port = listener.port()?.unwrap_or(0);
+    talk(listener, () => Stream::tcp("127.0.0.1:{port}"))?;
+    partial_reads()?;
+    print(fails(Stream::tcp("127.0.0.1:1")));
+    print(fails(Stream::unix(fs::join(directory, "none"))));
+    print(fails(Listener::unix("x".repeat(200))));
+    fs::remove_dir(directory)?;
+}
+
+fn fails<T>(result: T ! IoError) -> bool {
+    match result {
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
+
+/// Several clients at the same time, each with its own task on the other side.
+fn talk(listener: Listener, connect: fn() -> Stream ! IoError) -> () ! IoError | TaskPanicked {
+    task::spawn(() => {
+        while let Ok(stream) = listener.accept() {
+            task::spawn(() => answer(stream));
+        }
+    });
+    let streams = [connect()?, connect()?, connect()?];
+    // The last one is first, so no client waits for another one.
+    for index in [2, 0, 1] {
+        streams[index].write("client {index}\r\nsecond é\nno end")?;
+        streams[index].end()?;
+        let mut lines = [];
+        while let Some(line) = streams[index].read_line()? {
+            lines.push(line);
+        }
+        print(lines);
+    }
+}
+
+fn answer(stream: Stream) -> () ! IoError {
+    while let Some(line) = stream.read_line()? {
+        stream.write("<{line}>\n")?;
+    }
+}
+
+fn replaces_only_old_sockets(directory: str) -> () ! IoError {
+    let file = fs::join(directory, "file");
+    fs::write_text(file, "text")?;
+    print("{fails(Listener::unix(file))} {fs::read_text(file)?}");
+    let old = fs::join(directory, "old.sock");
+    // The listener ends with the call, and its file stays.
+    listen_once(old)?;
+    print("{fs::exists(old)} {fails(Listener::unix(old))}");
+}
+
+fn listen_once(path: str) -> () ! IoError {
+    print(Listener::unix(path)?.port()?);
+}
+
+fn partial_reads() -> () ! IoError {
+    let listener = Listener::tcp("127.0.0.1:0")?;
+    let client = Stream::tcp("127.0.0.1:{listener.port()?.unwrap_or(0)}")?;
+    let server = listener.accept()?;
+    server.set_timeout(Some(0.05))?;
+    client.write("start")?;
+    match server.read_line() {
+        Ok(line) => print(line),
+        Err(e) => print(e.kind),
+    }
+    // The start of the line is not lost.
+    client.write(" end\nabcdef")?;
+    print(server.read_line()?);
+    print([server.read(4)?, server.read(4)?]);
+    server.set_timeout(None)?;
+    client.write_bytes(b"\xff\n12345\n1234\n")?;
+    print(fails(server.read_line()));
+    print(fails(server.read_line(4)));
+    client.end()?;
+    print([server.read_line(4), server.read_line(4)]);
+    print(server.read()?);
+}

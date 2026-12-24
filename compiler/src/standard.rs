@@ -18,6 +18,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("std::process", include_str!("../../std/process.osl")),
     ("std::reflect", include_str!("../../std/reflect.osl")),
     ("std::regex", include_str!("../../std/regex.osl")),
+    ("std::socket", include_str!("../../std/socket.osl")),
     ("std::sqlite", include_str!("../../std/sqlite.osl")),
     ("std::task", include_str!("../../std/task.osl")),
     ("std::terminal", include_str!("../../std/terminal.osl")),

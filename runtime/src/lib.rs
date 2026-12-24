@@ -14,6 +14,7 @@ pub mod operations;
 mod process;
 pub mod reflect;
 mod regex;
+mod socket;
 mod sqlite;
 pub mod system;
 pub mod task;

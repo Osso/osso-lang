@@ -24,6 +24,12 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Received` is plain data, so a test calls the code that answers without a server.
 - [x] CHOSEN: a request has a limit of 30 seconds, which `timeout_seconds` changes. A body over 1 GiB is an error.
 
+### Sockets (`std::socket`)
+
+- [x] CHOSEN: `Listener` and `Stream` have the same operations for TCP and for a socket file. `phone` needs a socket file for its commands; before, it had its own Rust code.
+- [x] CHOSEN: a socket file has the mode `0600` from the start. `Listener::unix` replaces the file of a program that has ended, but not a socket in use and not another kind of file.
+- [x] CHOSEN: a read has no time limit until `set_timeout`. After a timeout, no data is lost. A line has a limit of 1 MiB, which `read_line(limit)` changes, so another program cannot fill the memory.
+
 ### SQLite (`std::sqlite`)
 
 - [x] CHOSEN: parameters are a tuple, one value or `()`. A row becomes a struct by column names, a tuple by position, or one value.
@@ -87,7 +93,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `process.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `terminal.rs`, `toml.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `process.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `socket.rs`, `terminal.rs`, `toml.rs`
 
 ## Verified By
 

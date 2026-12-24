@@ -1,0 +1,21 @@
+None true
+["<client 2>", "<second é>", "<no end>"]
+["<client 0>", "<second é>", "<no end>"]
+["<client 1>", "<second é>", "<no end>"]
+true
+true text
+None
+true false
+["<client 2>", "<second é>", "<no end>"]
+["<client 0>", "<second é>", "<no end>"]
+["<client 1>", "<second é>", "<no end>"]
+IoErrorKind::TimedOut
+Some("start end")
+[b"abcd", b"ef"]
+true
+true
+[Some("1234"), None]
+b""
+true
+true
+true

@@ -327,6 +327,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         }
         "std::io" => crate::system::find_io(name),
         "std::process" => crate::process::find(name),
+        "std::socket" => crate::socket::find(name),
         "std::time" => crate::system::find_time(name),
         "std::regex" => crate::regex::find(name),
         "std::toml" => crate::toml::find(name),

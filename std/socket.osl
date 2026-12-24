@@ -1,0 +1,47 @@
+use std::fs::IoError;
+
+/// Waits for programs that connect. A copy is the same listener, also in another task.
+pub struct Listener {
+    /// Listens on an address such as `127.0.0.1:7000`. With port 0, the system chooses a free port.
+    pub fn tcp(address: str) -> Listener ! IoError;
+
+    /// Makes a socket file for programs on this computer. Only the same user can connect. It replaces
+    /// the file of a program that has ended, but not one that a program still uses.
+    pub fn unix(path: str) -> Listener ! IoError;
+
+    /// The TCP port, or `None` for a socket file.
+    pub fn port(self) -> Option<int> ! IoError;
+
+    /// Waits for the next program. A task for each stream lets the others not wait:
+    /// `spawn(() => answer(stream))`.
+    pub fn accept(self) -> Stream ! IoError;
+}
+
+/// A connection with another program. It closes when no task has it any more. A copy is the same
+/// connection: one task can read while another one writes.
+pub struct Stream {
+    /// Connects to an address such as `example.com:7000`.
+    pub fn tcp(address: str, timeout_seconds: num = 30) -> Stream ! IoError;
+
+    /// Connects to a socket file.
+    pub fn unix(path: str) -> Stream ! IoError;
+
+    /// The next line without its end. `None` means that the other program has ended its text. A line
+    /// of more than `limit` bytes is an error, and its rest is still to come.
+    pub fn read_line(self, limit: int = 1048576) -> Option<str> ! IoError;
+
+    /// Waits for data and gives what is there, at most `limit` bytes. It is empty only at the end.
+    pub fn read(self, limit: int = 65536) -> bytes ! IoError;
+
+    /// Sends the text as it is, so a line needs its `\n`.
+    pub fn write(self, text: str) -> () ! IoError;
+
+    pub fn write_bytes(self, data: bytes) -> () ! IoError;
+
+    /// Tells the other program that nothing more comes. This program can still read.
+    pub fn end(self) -> () ! IoError;
+
+    /// The longest time to wait in each read and write; then the error has the kind `TimedOut`, and a
+    /// later read continues at the same place. `None`, as in a new stream, is no limit.
+    pub fn set_timeout(self, seconds: Option<num>) -> () ! IoError;
+}
