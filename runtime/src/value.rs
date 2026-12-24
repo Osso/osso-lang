@@ -68,11 +68,12 @@ pub enum Data {
     Map(Box<IndexMap<Value, Value>>),
     Set(Box<IndexMap<Value, ()>>),
     /// A struct, tuple, variant or error with its fields.
+    /// Compiled code reads the first three numbers too; see `TYPE` and `VARIANT`.
     Record {
         ty: TypeId,
         variant: u32,
         fields: Box<[Value]>,
-    },
+    } = RECORD,
     /// Something that several values and threads refer to.
     Shared(Arc<dyn Shared>),
     /// The position of a `for` loop in a list or a range.
@@ -99,9 +100,17 @@ impl Data {
     }
 }
 
+/// The offset in an `Object` of the word with the kind of data, and for a record its type above that.
+pub const TYPE: usize = std::mem::offset_of!(Object, data);
+/// The offset in an `Object` of the variant of a record, in 32 bits.
+pub const VARIANT: usize = TYPE + 8;
+/// The word at `TYPE` in a failure.
+pub const ERR: u64 = RECORD as u64 | (TypeId::ERR.0 as u64) << 32;
+const RECORD: u32 = 8;
+
 /// The offset in an `Object` of the address of the fields of a record, or of the captured values of a
 /// closure: after the number of the variant, two more numbers or one address.
-pub const FIELDS: usize = std::mem::offset_of!(Object, data) + 16;
+pub const FIELDS: usize = TYPE + 16;
 
 /// A channel, a task or a foreign object. Copies of the value are the same object.
 pub trait Shared: Send + Sync {
@@ -178,6 +187,26 @@ impl Value {
             return Value::tag(ty, variant);
         }
         Value::object(Data::Record { ty, variant, fields: fields.into() })
+    }
+
+    /// Makes a record with fields that compiled code gives up.
+    ///
+    /// # Safety
+    /// `first` has `count` owned words.
+    pub(crate) unsafe fn record_of(
+        ty: TypeId,
+        variant: u32,
+        first: *const u64,
+        count: usize,
+    ) -> Self {
+        let mut fields = Box::new_uninit_slice(count);
+        // SAFETY: a value is one word, both areas have `count` of them, and this copy fills the
+        // new one.
+        let fields = unsafe {
+            std::ptr::copy_nonoverlapping(first.cast(), fields.as_mut_ptr().cast::<Value>(), count);
+            fields.assume_init()
+        };
+        Value::object(Data::Record { ty, variant, fields })
     }
 
     pub fn some(value: Value) -> Self {
@@ -387,6 +416,15 @@ fn free(object: *mut Object) {
     // SAFETY: the count reached zero, so nothing else refers to `object`.
     if let Data::Str(_) | Data::Bytes(_) | Data::Float(_) = unsafe { &(*object).data } {
         // It holds no other values, so it needs no queue.
+        // SAFETY: as above.
+        drop(unsafe { Box::from_raw(object) });
+        return;
+    }
+    // SAFETY: as above.
+    if let Data::Record { fields, .. } = unsafe { &(*object).data }
+        && fields.iter().all(|field| field.as_object().is_none())
+    {
+        // It frees nothing else, so it needs no queue.
         // SAFETY: as above.
         drop(unsafe { Box::from_raw(object) });
         return;

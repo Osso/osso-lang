@@ -11,6 +11,8 @@ num-integer = "0.1"
 num-traits = "0.2"
 # Maps that keep the order of insertion.
 indexmap = "2"
+# A fast hash for the tables of the runtime, whose keys come from the compiler.
+foldhash = "0.2"
 serde = { version = "1.0.230", features = ["derive"] }
 libc = "0.2.192"
 regex = "1.13.2"

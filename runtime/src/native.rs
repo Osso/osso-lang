@@ -714,6 +714,9 @@ fn next_in_range(range: &mut Value) -> Value {
 
 /// Takes the first int of a range.
 fn advance(next: &mut Value, end: &Value) -> Option<Value> {
+    if let (Some(position), Some(end)) = (next.as_small(), end.as_small()) {
+        return (position < end).then(|| std::mem::replace(next, Value::int(position + 1)));
+    }
     if compare(next, end) != Some(Ordering::Less) {
         return None;
     }
@@ -897,18 +900,6 @@ pub mod operation {
         panic(crate::code::STACK_IS_FULL)
     }
 
-    /// Whether the value is a failure.
-    pub extern "C-unwind" fn is_err(value: &Value) -> bool {
-        value.is_err()
-    }
-
-    pub extern "C-unwind" fn variant(value: &Value) -> u32 {
-        match value.data() {
-            Some(Data::Record { variant, .. }) => *variant,
-            _ => value.as_tag().map_or(0, |(_, variant)| variant),
-        }
-    }
-
     pub extern "C-unwind" fn type_of(value: &Value) -> u32 {
         value.type_id().0
     }
@@ -962,7 +953,8 @@ pub mod operation {
         ty: u32,
         variant: u32,
     ) -> Value {
-        Value::record(TypeId(ty), variant, Args::new(first, count).all())
+        // SAFETY: as the caller promises.
+        unsafe { Value::record_of(TypeId(ty), variant, first, count) }
     }
 
     /// # Safety

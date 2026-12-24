@@ -4,9 +4,9 @@ use crate::code::{call, check_stack};
 use crate::number;
 use crate::reflect::{Attribute, Shape};
 use crate::value::{Data, TypeId, Value};
+use foldhash::HashMap;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// What the runtime needs to know about a declared type.
@@ -259,6 +259,9 @@ fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut Output) {
 
 /// The built-in order of numbers, text, bytes, bools and tuples of them.
 pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
+    if let (Some(a), Some(b)) = (left.as_small(), right.as_small()) {
+        return Some(a.cmp(&b));
+    }
     if let Some(code) = hook(left, Hook::Compare) {
         let order = call(code, vec![left.clone(), right.clone()]);
         return number::compare(&order, &Value::int(0));

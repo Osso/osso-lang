@@ -12,7 +12,7 @@ use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use osso_runtime::code::Thread;
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{FIELDS, TypeId, Value};
+use osso_runtime::value::{ERR, FIELDS, TYPE, TypeId, VARIANT, Value};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::mem::offset_of;
@@ -499,9 +499,7 @@ impl Writer<'_, '_> {
             Op::Err { to, error } => self.record(*to, TypeId::ERR.0.into(), 0, &[*error]),
             Op::Field { to, record, index } => {
                 let record = self.load(*record);
-                let object = self.value(&format!("inttoptr i64 {record} to ptr"));
-                let place = self.value(&format!("getelementptr i8, ptr {object}, i64 {FIELDS}"));
-                let fields = self.value(&format!("load ptr, ptr {place}"));
+                let fields = self.part_of_object(&record, "ptr", FIELDS);
                 let place = self.value(&format!("getelementptr i64, ptr {fields}, i64 {index}"));
                 let value = self.value(&format!("load i64, ptr {place}"));
                 self.line(&format!("call void @retain(i64 {value})"));
@@ -572,20 +570,31 @@ impl Writer<'_, '_> {
             }
             Op::IsVariant { value, variant, otherwise } => {
                 let value = self.load(*value);
-                let found = self.part_of_tag(&value, Entry::Variant, |writer, value| {
-                    let low = writer.value(&format!("trunc i64 {value} to i32"));
-                    writer.value(&format!("lshr i32 {low}, 2"))
-                });
+                let found = self.part_of_tag(
+                    &value,
+                    |writer, value| {
+                        let low = writer.value(&format!("trunc i64 {value} to i32"));
+                        writer.value(&format!("lshr i32 {low}, 2"))
+                    },
+                    |writer, value| writer.part_of_object(value, "i32", VARIANT),
+                );
                 let is_variant = self.value(&format!("icmp eq i32 {found}, {variant}"));
                 self.continue_if(&is_variant, otherwise.0);
             }
             Op::IsType { value, item, otherwise } => {
                 let ty = self.number(Target::Type(*item));
                 let value = self.load(*value);
-                let found = self.part_of_tag(&value, Entry::TypeOf, |writer, value| {
-                    let high = writer.value(&format!("lshr i64 {value}, 32"));
-                    writer.value(&format!("trunc i64 {high} to i32"))
-                });
+                let found = self.part_of_tag(
+                    &value,
+                    |writer, value| {
+                        let high = writer.value(&format!("lshr i64 {value}, 32"));
+                        writer.value(&format!("trunc i64 {high} to i32"))
+                    },
+                    |writer, value| {
+                        let borrowed = writer.borrowed(value);
+                        writer.entry(Entry::TypeOf, "i32", &format!("ptr {borrowed}"))
+                    },
+                );
                 let is_type = self.value(&format!("icmp eq i32 {found}, {ty}"));
                 self.continue_if(&is_type, otherwise.0);
             }
@@ -618,12 +627,19 @@ impl Writer<'_, '_> {
         self.value(&format!("inttoptr i64 {address} to ptr"))
     }
 
-    /// A number from a value: `read` finds it in a value without data, the runtime in others.
+    /// The part at an offset in the object of this value.
+    fn part_of_object(&mut self, value: &str, ty: &str, offset: usize) -> String {
+        let object = self.value(&format!("inttoptr i64 {value} to ptr"));
+        let place = self.value(&format!("getelementptr i8, ptr {object}, i64 {offset}"));
+        self.value(&format!("load {ty}, ptr {place}"))
+    }
+
+    /// A number from a value: `read` finds it in a value without data, `other_part` in the others.
     fn part_of_tag(
         &mut self,
         value: &str,
-        entry: Entry,
         read: impl FnOnce(&mut Self, &str) -> String,
+        other_part: impl FnOnce(&mut Self, &str) -> String,
     ) -> String {
         let (tag, other, done) = (self.block(), self.block(), self.block());
         let bits = self.value(&format!("and i64 {value}, 3"));
@@ -633,8 +649,7 @@ impl Writer<'_, '_> {
         let fast = read(self, value);
         self.line(&format!("br label %{done}"));
         self.start(&other);
-        let borrowed = self.borrowed(value);
-        let slow = self.entry(entry, "i32", &format!("ptr {borrowed}"));
+        let slow = other_part(self, value);
         self.line(&format!("br label %{done}"));
         self.start(&done);
         self.value(&format!("phi i32 [ {fast}, %{tag} ], [ {slow}, %{other} ]"))
@@ -648,8 +663,8 @@ impl Writer<'_, '_> {
         let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
         self.branch(&is_object, &object, &ok);
         self.start(&object);
-        let borrowed = self.borrowed(&value);
-        let is_err = self.entry(Entry::IsErr, "zeroext i1", &format!("ptr {borrowed}"));
+        let kind = self.part_of_object(&value, "i64", TYPE);
+        let is_err = self.value(&format!("icmp eq i64 {kind}, {ERR}"));
         self.branch(&is_err, &format!("L{otherwise}"), &ok);
         self.start(&ok);
     }

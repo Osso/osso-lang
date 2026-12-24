@@ -13,7 +13,7 @@ use crate::span::Span;
 use crate::types::Type;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::FIELDS;
+use osso_runtime::value::{ERR, FIELDS, TYPE, VARIANT};
 use serde::{Deserialize, Serialize};
 
 /// A number that only the linker knows.
@@ -549,8 +549,15 @@ impl Emitter<'_> {
                 self.go_to(jump, *otherwise);
             }
             Op::IsVariant { value, variant, otherwise } => {
-                self.slot_address(Rdi, *value);
-                self.call_entry(Entry::Variant);
+                self.load_slot(Rax, *value);
+                self.test_bits(Rax, 3);
+                let tag = self.jump_if(When::NotZero);
+                self.load(Rax, Rax, VARIANT as i32);
+                let found = self.jump();
+                self.arrive(tag);
+                // shr eax, 2
+                self.bytes.extend([0xc1, 0xe8, 2]);
+                self.arrive(found);
                 self.compare_eax(*variant as i32);
                 let jump = self.jump_if(When::NotZero);
                 self.go_to(jump, *otherwise);
@@ -572,11 +579,16 @@ impl Emitter<'_> {
                 self.go_to(jump, *otherwise);
             }
             Op::IsOk { value, otherwise } => {
-                self.slot_address(Rdi, *value);
-                self.call_entry(Entry::IsErr);
-                self.test_bits(Rax, 1);
-                let jump = self.jump_if(When::NotZero);
+                self.load_slot(Rcx, *value);
+                self.test_bits(Rcx, 3);
+                let ok = self.jump_if(When::NotZero);
+                self.load(Rcx, Rcx, TYPE as i32);
+                self.immediate(Rax, ERR);
+                // cmp rcx, rax
+                self.bytes.extend([0x48, 0x39, 0xc1]);
+                let jump = self.jump_if(When::Zero);
                 self.go_to(jump, *otherwise);
+                self.arrive(ok);
             }
             Op::Return { value } => {
                 self.load_slot(Rax, *value);

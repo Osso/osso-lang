@@ -481,6 +481,7 @@ version = "0.1.0"
 name = "osso-runtime"
 version = "0.1.0"
 dependencies = [
+ "foldhash",
  "indexmap",
  "libc",
  "num-bigint",

@@ -9,10 +9,10 @@ use crate::foreign::{Declaration, function_value};
 use crate::number;
 use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
+use foldhash::HashMap;
 use serde::{Deserialize, Serialize};
 use std::arch::naked_asm;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
