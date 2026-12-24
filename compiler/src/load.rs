@@ -4,7 +4,7 @@ use crate::image::{Header, Image, Stored};
 use crate::llvm;
 use crate::trace::{MAX_CALLS, Trace};
 use addr2line::gimli::{self, EndianSlice, LittleEndian};
-use object::{Object as _, ObjectSection};
+use object::{Object as _, ObjectSection, ObjectSymbol};
 use osso_binding::Library;
 use osso_runtime::code::{self, Frame, Panic, Tables};
 use osso_runtime::operations::{set_hooks, set_types};
@@ -100,6 +100,13 @@ impl Object {
             let mut place: libc::Dl_info = std::mem::zeroed();
             libc::dladdr(table.cast(), &raw mut place);
             let (base, bytes) = (place.dli_fbase.addr(), bytes.to_vec());
+            if wants_names() {
+                let functions = object_functions(&bytes)?;
+                let start = functions.iter().map(|(start, ..)| start).min().unwrap_or(&0);
+                let end = functions.iter().map(|(_, end, _)| end).max().unwrap_or(&0);
+                detach_from_file(base + start, base + end)?;
+                write_names(functions, base)?;
+            }
             code::set_tracer(Box::new(move |frames| {
                 describe_object(&bytes, base, frames)
                     .unwrap_or_else(|error| format!("  the positions cannot be read: {error}\n"))
@@ -114,15 +121,83 @@ impl Object {
     }
 }
 
-/// The calls of a panic, the newest first, with the calls that LLVM put into their callers.
-fn describe_object(object: &[u8], base: usize, frames: &[Frame]) -> Result<String, String> {
+/// Whether the user wants a profile with the names of functions.
+fn wants_names() -> bool {
+    std::env::var_os("OSSO_PERF").is_some_and(|value| value == "1")
+}
+
+/// Tells `perf` the names of the functions in memory, in the file where it looks for them.
+fn write_names(
+    functions: impl IntoIterator<Item = (usize, usize, String)>,
+    base: usize,
+) -> Result<(), String> {
+    let path = format!("/tmp/perf-{}.map", std::process::id());
+    let line = |(start, end, name)| format!("{:x} {:x} {name}\n", base + start, end - start);
+    let text: String = functions.into_iter().map(line).collect();
+    std::fs::write(&path, text).map_err(|error| format!("{path}: {error}"))
+}
+
+/// Replaces code from a file with a copy in plain memory, because `perf` reads the file of
+/// `write_names` only for such memory.
+///
+/// # Safety
+/// `start..end` is executable code that no thread runs now.
+unsafe fn detach_from_file(start: usize, end: usize) -> Result<(), String> {
+    const PAGE: usize = 4096;
+    let start = start / PAGE * PAGE;
+    let size = end.next_multiple_of(PAGE) - start;
+    let address = start as *mut libc::c_void;
+    // SAFETY: the caller owns the range, and the copy has the same bytes at the same addresses.
+    unsafe {
+        let code = std::slice::from_raw_parts(address.cast::<u8>(), size).to_vec();
+        let access = libc::PROT_READ | libc::PROT_WRITE;
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED;
+        if libc::mmap(address, size, access, flags, -1, 0) == libc::MAP_FAILED {
+            return Err(format!("no memory for code: {}", io::Error::last_os_error()));
+        }
+        std::ptr::copy_nonoverlapping(code.as_ptr(), address.cast(), size);
+        if libc::mprotect(address, size, libc::PROT_READ | libc::PROT_EXEC) != 0 {
+            return Err(format!("code cannot run: {}", io::Error::last_os_error()));
+        }
+    }
+    Ok(())
+}
+
+/// The functions of a shared object, with the names in the program.
+fn object_functions(object: &[u8]) -> Result<Vec<(usize, usize, String)>, String> {
     let object = object::File::parse(object).map_err(|error| error.to_string())?;
+    let context = positions(&object).map_err(|error| error.to_string())?;
+    let mut functions = Vec::new();
+    for symbol in object.symbols().filter(|symbol| symbol.size() > 0) {
+        let calls = context.find_frames(symbol.address()).skip_all_loads();
+        let mut calls = calls.map_err(|error| error.to_string())?;
+        let mut name = None;
+        // The last one is the function itself; the others are in it.
+        while let Some(call) = calls.next().map_err(|error| error.to_string())? {
+            name = call.function;
+        }
+        let Some(name) = name else { continue };
+        let name = name.raw_name().map_err(|error| error.to_string())?.into_owned();
+        let start = symbol.address() as usize;
+        functions.push((start, start + symbol.size() as usize, name));
+    }
+    Ok(functions)
+}
+
+type Positions<'a> = addr2line::Context<EndianSlice<'a, LittleEndian>>;
+
+fn positions<'a>(object: &object::File<'a>) -> Result<Positions<'a>, gimli::Error> {
     let section = |id: gimli::SectionId| {
         let data = object.section_by_name(id.name()).and_then(|section| section.data().ok());
         Ok::<_, gimli::Error>(EndianSlice::new(data.unwrap_or_default(), LittleEndian))
     };
-    let context = gimli::Dwarf::load(section).and_then(addr2line::Context::from_dwarf);
-    let context = context.map_err(|error| error.to_string())?;
+    gimli::Dwarf::load(section).and_then(addr2line::Context::from_dwarf)
+}
+
+/// The calls of a panic, the newest first, with the calls that LLVM put into their callers.
+fn describe_object(object: &[u8], base: usize, frames: &[Frame]) -> Result<String, String> {
+    let object = object::File::parse(object).map_err(|error| error.to_string())?;
+    let context = positions(&object).map_err(|error| error.to_string())?;
     let mut lines = Vec::new();
     for frame in frames {
         // The address is after the call.
@@ -192,6 +267,10 @@ fn prepare(
     } else {
         let base = load_code(code, &header.natives)?;
         let trace: &'static LazyLock<Trace, _> = Box::leak(Box::new(LazyLock::new(trace)));
+        if wants_names() {
+            let functions = trace.functions();
+            write_names(functions.map(|(start, end, name)| (start, end, name.into())), base)?;
+        }
         code::set_tracer(Box::new(move |frames| trace.describe(base, frames)));
         code::set_owner(Box::new(move |address| {
             address.checked_sub(base).map_or(&[], |offset| trace.owned(offset))

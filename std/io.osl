@@ -3,6 +3,9 @@ use std::fs::IoError;
 /// Writes text to standard output without a new line.
 pub fn write(text: str);
 
+/// Writes bytes to standard output, for data that is not text.
+pub fn write_bytes(data: bytes);
+
 /// The next line of standard input without its end, or `None` at the end of the input.
 pub fn read_line() -> Option<str> ! IoError;
 

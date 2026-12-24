@@ -37,6 +37,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
 - [x] CHOSEN: `IoError` has the path and one of five kinds, so a program can match "not found" without the text.
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
+- [x] CHOSEN: `io::write` writes text and `io::write_bytes` writes bytes to standard output, both at once and without a new line.
 - [x] CHOSEN: a closed standard output ends the program with exit code 0, as in `program | head`. Another failure to write to it is a panic. A failure to write to standard error is ignored.
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
 - [x] CHOSEN: `Command::start` gives a `Process`, and `for line in process` reads its output while it runs. Each line tells whether it is from the error output. The order of lines from the two outputs is not certain; a program that needs it writes both to one pipe, such as `sh -c "exec 2>&1; ..."`.

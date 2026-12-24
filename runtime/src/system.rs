@@ -298,7 +298,11 @@ const INPUT: &str = "standard input";
 pub fn find_io(name: &str) -> Option<Native> {
     Some(match name {
         "write" => native!(|a| {
-            crate::native::write_out(a.value(0).as_str());
+            crate::native::write_out(a.value(0).as_str().as_bytes());
+            Value::UNIT
+        }),
+        "write_bytes" => native!(|a| {
+            crate::native::write_out(crate::native::bytes(&a.value(0)));
             Value::UNIT
         }),
         "read_line" => {

@@ -2,7 +2,7 @@
 
 use crate::ast::{ItemKind, Name, Path, Use};
 use crate::diagnostic::Diagnostic;
-use crate::program::{ModuleId, Program};
+use crate::program::{ModuleId, Program, TEST_SUFFIX};
 use crate::span::Span;
 use crate::standard;
 use std::collections::HashMap;
@@ -211,7 +211,17 @@ impl<'a> Resolver<'a> {
         let public = items.iter().filter(|(_, index)| parsed.tree.items[**index as usize].public);
         Err(match closest(&name.text, public.map(|(name, _)| *name)) {
             Some(near) => error.fix(name.span, near),
-            None => error,
+            None => match self.program.find(&format!("{module_name}{TEST_SUFFIX}")) {
+                Some(tests) if self.items[tests.0 as usize].contains_key(&*name.text) => {
+                    let file = &self.program.module(tests).source.file;
+                    error.help(format!(
+                        "`{}` is in {file}, and no module can import from a test file; move it to a \
+                         module",
+                        name.text
+                    ))
+                }
+                _ => error,
+            },
         })
     }
 
@@ -370,6 +380,13 @@ mod tests {
                 "app E0203 `load` is already defined in this module",
             ]
         );
+    }
+
+    #[test]
+    fn a_name_in_a_test_file_has_a_reason() {
+        let program = program(&[("a", "use b::help;"), ("b", ""), ("b.test", "pub fn help() {}")]);
+        let help = resolve(&program).errors[0].1.help.clone().unwrap();
+        assert!(help.contains("no module can import from a test file"), "{help}");
     }
 
     #[test]

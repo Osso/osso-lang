@@ -524,3 +524,51 @@ fn tasks_have_their_own_values() {
     // The report comes when the task ends, not from `join`.
     assert!(messages.starts_with("panic: the index 5 is outside a list of length 3\n"));
 }
+
+#[test]
+fn a_missing_name_is_one_error_in_each_module() {
+    let (_, messages, code) = run("missing_name", "fn main() { put(1); put(2); put(3); get(); }");
+    assert_eq!(code, 2);
+    assert_eq!(messages.matches("there is no `put` here").count(), 1, "{messages}");
+    assert!(messages.contains("note: 2 more places in this file have the same error"));
+    assert!(messages.ends_with("2 errors\n"), "{messages}");
+}
+
+#[test]
+fn bytes_can_go_to_standard_output() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("write_bytes.osl");
+    let source = "use std::io;\nfn main() { io::write_bytes(b\"a\\xff\"); }";
+    std::fs::write(&file, source).unwrap();
+    assert_eq!(osso(&["run", file.to_str().unwrap()]).stdout, b"a\xff");
+}
+
+#[test]
+fn build_names_the_wrong_argument() {
+    let message = |args: &[&str]| text(&osso(args).stderr);
+    assert!(message(&["build", "--fast", "a.osl"]).contains("there is no option `--fast`"));
+    assert!(message(&["build", "a.osl", "b.osl"]).contains("found also `b.osl`"));
+    assert!(message(&["build", "a.osl", "-o"]).contains("`-o` needs a file"));
+}
+
+/// `perf` finds the names of functions in this file.
+#[test]
+fn a_program_can_give_its_function_names_to_perf() {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let source = "fn main() { print(5); }";
+    let file = directory.join("perf_names.osl");
+    std::fs::write(&file, source).unwrap();
+    for mode in [&[][..], &["--release"]] {
+        let program = directory.join(format!("perf_names{}", mode.len()));
+        let args = ["build", file.to_str().unwrap(), "-o", program.to_str().unwrap()];
+        let built = osso(&[&args, mode].concat());
+        assert_eq!(text(&built.stderr), "");
+        let mut command = Command::new(&program);
+        let child = command.env("OSSO_PERF", "1").stdout(Stdio::piped()).spawn().unwrap();
+        let names = format!("/tmp/perf-{}.map", child.id());
+        assert_eq!(text(&child.wait_with_output().unwrap().stdout), "5\n");
+        let functions = std::fs::read_to_string(&names).unwrap();
+        assert!(functions.lines().any(|line| line.ends_with(" main")), "{functions}");
+        std::fs::remove_file(names).unwrap();
+        std::fs::remove_file(program).unwrap();
+    }
+}

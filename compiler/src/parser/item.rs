@@ -234,6 +234,11 @@ impl Parser<'_> {
         let name = self.name()?;
         let generics = self.generics()?;
         let traits = self.header_traits()?;
+        if self.peek() == Token::Semicolon {
+            let message = "a struct needs `{` and `}`, also without fields";
+            let error = Diagnostic::new("E0100", self.span(), message);
+            return self.fail(error.fix(self.span(), " {}"));
+        }
         self.expect(Token::OpenBrace)?;
         let fields = self.members(Self::field)?;
         let methods = self.methods()?;

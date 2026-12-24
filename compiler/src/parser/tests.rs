@@ -116,6 +116,12 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("let a = |x| x;"), ["E0140"]);
 }
 
+#[test]
+fn a_struct_without_braces_has_a_fix() {
+    let error = &parse("struct Refused;").errors[0];
+    assert_eq!(error.fix.as_ref().map(|fix| &*fix.replacement), Some(" {}"));
+}
+
 /// These words have a meaning only at the place where Rust has them.
 #[test]
 fn rust_words_can_be_names() {

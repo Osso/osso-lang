@@ -138,7 +138,7 @@ fn set_mut(value: &mut Value) -> &mut IndexMap<Value, ()> {
     }
 }
 
-fn bytes(value: &Value) -> &[u8] {
+pub(crate) fn bytes(value: &Value) -> &[u8] {
     match value.data() {
         Some(Data::Bytes(bytes)) => bytes,
         _ => unreachable!("the type checker allows only bytes here"),
@@ -229,9 +229,9 @@ fn split_bytes(all: &[u8], separator: &[u8]) -> Value {
 }
 
 /// Writes to standard output at once, also without the end of a line.
-pub(crate) fn write_out(text: &str) {
+pub(crate) fn write_out(data: &[u8]) {
     let mut out = std::io::stdout().lock();
-    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+    match out.write_all(data).and_then(|()| out.flush()) {
         Ok(()) => {}
         // A closed pipe, as in `program | head`, is not a bug of the program.
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
@@ -310,7 +310,7 @@ fn prelude(name: &str) -> Option<Native> {
     let (ty, method) = name.split_once("::").unwrap_or(("", name));
     Some(match (ty, method) {
         ("", "print") => native!(|a| {
-            write_out(&(show(&a.value(0)) + "\n"));
+            write_out((show(&a.value(0)) + "\n").as_bytes());
             Value::UNIT
         }),
         ("", "print_error") => native!(|a| {

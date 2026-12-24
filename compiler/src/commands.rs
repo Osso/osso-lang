@@ -23,13 +23,29 @@ use crate::FAILURE;
 /// A panic in the program, as in Rust.
 const PANIC: u8 = 101;
 
-/// Prints the errors for people, and their number.
+/// Prints the errors for people, and their number. A missing name is one error in each module, also
+/// when the module uses it many times.
 fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
-    for (module, error) in errors {
+    let is_same = |(module, error): &(ModuleId, Diagnostic), other: &(ModuleId, Diagnostic)| {
+        matches!(error.code, "E0300" | "E0400")
+            && (*module, error.code, &error.message) == (other.0, other.1.code, &other.1.message)
+    };
+    let mut shown = 0;
+    for (index, found) in errors.iter().enumerate() {
+        if errors[..index].iter().any(|before| is_same(before, found)) {
+            continue;
+        }
+        shown += 1;
+        let (module, error) = found;
         let source = &program.module(*module).source;
-        eprintln!("{}", error.render(&source.file, &source.text));
+        let text = error.render(&source.file, &source.text);
+        match errors[index + 1..].iter().filter(|other| is_same(found, other)).count() {
+            0 => eprintln!("{text}"),
+            1 => eprintln!("{text}note: 1 more place in this file has the same error\n"),
+            more => eprintln!("{text}note: {more} more places in this file have the same error\n"),
+        }
     }
-    eprintln!("{} error{}", errors.len(), if errors.len() == 1 { "" } else { "s" });
+    eprintln!("{shown} error{}", if shown == 1 { "" } else { "s" });
 }
 
 /// Takes `--release` and `--contracts` out of the arguments.

@@ -79,6 +79,11 @@ impl Trace {
         out
     }
 
+    /// The name of each function, with the start and end of its code.
+    pub fn functions(&self) -> impl Iterator<Item = (usize, usize, &str)> {
+        self.regions.iter().map(|region| (region.start, region.end, &*region.name))
+    }
+
     /// The slots of a frame that own a value, as offsets from its `rbp`.
     pub fn owned(&self, offset: usize) -> &[i32] {
         let Some((region, at)) = self.region(offset) else { return &[] };
