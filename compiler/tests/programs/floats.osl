@@ -1,0 +1,16 @@
+fn main() {
+    let nan = 0.0f / 0.0f;
+    print((1.5f.min(2.0f), 1.5f.max(2.0f), 2.0f.min(1.5f), 2.0f.max(1.5f)));
+    print(
+        (
+            nan.min(1.0f).is_nan(),
+            1.0f.min(nan).is_nan(),
+            nan.max(1.0f).is_nan(),
+            1.0f.max(nan).is_nan(),
+        ),
+    );
+    print(((-2.5f).floor(), (-2.5f).ceil(), (-2.5f).round(), 2.5f.round(), 0.4f.round()));
+    print(1e30f.floor());
+    print((0.0f.sin(), 0.0f.cos(), 1.0f.atan2(1.0f) * 4.0f));
+    print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
+}

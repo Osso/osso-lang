@@ -37,6 +37,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
 - [x] CHOSEN: `IoError` has the path and one of five kinds, so a program can match "not found" without the text.
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
+- [x] CHOSEN: `float` has `min`, `max`, `floor`, `ceil`, `round`, `sin`, `cos`, `atan2`, `pow`, `exp` and `ln`. `min` and `max` give NaN when one number is NaN, so a wrong value is not hidden. `floor`, `ceil` and `round` give an `int` and panic for NaN and the infinities.
 - [x] CHOSEN: `int` has the bit operations `bit_and`, `bit_or`, `bit_xor`, `shift_left` and `shift_right` as methods, not operators: they are rare outside binary formats, and a name needs no precedence rule. An `int` has no size, so a negative one is as in two's complement with endless ones, and `shift_left` loses no bit.
 - [x] CHOSEN: `io::write` writes text and `io::write_bytes` writes bytes to standard output, both at once and without a new line.
 - [x] CHOSEN: a closed standard output ends the program with exit code 0, as in `program | head`. Another failure to write to it is a panic. A failure to write to standard error is ignored.

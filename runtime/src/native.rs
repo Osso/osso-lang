@@ -358,6 +358,15 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             value
         }
     }
+    /// The first number in this order, or NaN.
+    fn first_of(left: f64, right: f64, wanted: Ordering) -> Value {
+        let is_right = right.is_nan() || right.partial_cmp(&left) == Some(wanted);
+        Value::object(Data::Float(if is_right { right } else { left }))
+    }
+    fn integer(value: f64, rounded: fn(f64) -> f64) -> Value {
+        number::from_float(rounded(value))
+            .unwrap_or_else(|| panic(format!("{value} has no nearest integer")))
+    }
     fn shift(a: Args, by: fn(&Value, &Value) -> Option<Value>) -> Value {
         let (value, count) = (a.value(0), a.value(1));
         by(&value, &count)
@@ -366,6 +375,25 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
     Some(match (ty, method) {
         ("float", "abs") => native!(|a| Value::object(Data::Float(float(&a.value(0)).abs()))),
         ("float", "sqrt") => native!(|a| Value::object(Data::Float(float(&a.value(0)).sqrt()))),
+        ("float", "min") => {
+            native!(|a| first_of(float(&a.value(0)), float(&a.value(1)), Ordering::Less))
+        }
+        ("float", "max") => {
+            native!(|a| first_of(float(&a.value(0)), float(&a.value(1)), Ordering::Greater))
+        }
+        ("float", "floor") => native!(|a| integer(float(&a.value(0)), f64::floor)),
+        ("float", "ceil") => native!(|a| integer(float(&a.value(0)), f64::ceil)),
+        ("float", "round") => native!(|a| integer(float(&a.value(0)), f64::round)),
+        ("float", "sin") => native!(|a| Value::object(Data::Float(float(&a.value(0)).sin()))),
+        ("float", "cos") => native!(|a| Value::object(Data::Float(float(&a.value(0)).cos()))),
+        ("float", "exp") => native!(|a| Value::object(Data::Float(float(&a.value(0)).exp()))),
+        ("float", "ln") => native!(|a| Value::object(Data::Float(float(&a.value(0)).ln()))),
+        ("float", "atan2") => native!(|a| {
+            Value::object(Data::Float(float(&a.value(0)).atan2(float(&a.value(1)))))
+        }),
+        ("float", "pow") => {
+            native!(|a| { Value::object(Data::Float(float(&a.value(0)).powf(float(&a.value(1))))) })
+        }
         ("float", "is_nan") => native!(|a| Value::bool(float(&a.value(0)).is_nan())),
         ("float", "to_num") => native!(|a| Value::option(number::from_float(float(&a.value(0))))),
         ("float", "parse") => native!(|a| {

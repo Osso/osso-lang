@@ -323,6 +323,8 @@ fn a_panic_ends_the_program_with_a_report() {
         let message = failing("p11", &format!("let mut data = b\"\"; data.push({byte});")).1;
         assert!(message.ends_with("is not a byte; a byte is from 0 to 255"), "{message}");
     }
+    let no_integer = failing("p12", "print((1.0f / 0.0f).round());").1;
+    assert_eq!(no_integer, "inf has no nearest integer");
     let inside = failing("p8", r#"print("é".slice_from(1));"#).1;
     assert_eq!(inside, "the position 1 is inside a character");
     let outside = failing("p9", r#"print("é".find("é", 3));"#).1;

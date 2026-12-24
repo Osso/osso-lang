@@ -228,6 +228,9 @@ const MAX_SHIFT: i64 = 1076;
 
 /// The nearest float; a tie goes to the even one.
 pub fn to_float(value: &Value) -> f64 {
+    if let Some(small) = value.as_small() {
+        return small as f64;
+    }
     let (numerator, denominator) = to_ratio(value);
     // The quotient gets 56 or 57 bits, or fewer when the result is below the normal floats.
     let shift = (56 + denominator.bits() as i64 - numerator.bits() as i64).min(MAX_SHIFT);
@@ -263,6 +266,10 @@ fn scale(mut value: f64, mut exponent: i64) -> f64 {
 pub fn from_float(value: f64) -> Option<Value> {
     if !value.is_finite() {
         return None;
+    }
+    // Each integer below 2^62 fits in an i64.
+    if value.fract() == 0.0 && value.abs() < 2f64.powi(62) {
+        return Some(Value::int(value as i64));
     }
     let bits = value.to_bits();
     let raw_exponent = ((bits >> 52) & 0x7ff) as i64;
