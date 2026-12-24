@@ -2,3 +2,6 @@
 
 /// The 32 bytes of the SHA-256 hash. `sha256(data).to_hex()` is the text that `sha256sum` prints.
 pub pure fn sha256(data: bytes) -> bytes;
+
+/// The CRC-32 checksum of gzip, ZIP and PNG. It finds damage, not a change on purpose.
+pub pure fn crc32(data: bytes) -> int;

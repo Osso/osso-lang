@@ -1,0 +1,26 @@
+//! Compression with "deflate", which gzip, ZIP archives, PNG images and HTTP use.
+
+/// What is around the compressed data.
+pub enum Format {
+    /// Nothing, as in a ZIP archive.
+    Raw,
+    /// A short header and a checksum, as in a PNG image or a Git object.
+    Zlib,
+    /// The content of a `.gz` file.
+    Gzip,
+}
+
+/// Data that is cut, damaged, too large or of another format.
+pub struct DeflateError: Show {
+    pub message: str,
+
+    pub pure fn show(self) -> str {
+        self.message
+    }
+}
+
+pub pure fn compress(data: bytes, format: Format) -> bytes;
+
+/// The original data. A small input can become very large, so more than `limit` bytes are an error.
+/// Other data after the end is an error too, but a `Gzip` file can have several parts.
+pub pure fn decompress(data: bytes, format: Format, limit: int) -> bytes ! DeflateError;

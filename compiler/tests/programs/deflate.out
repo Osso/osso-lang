@@ -1,0 +1,26 @@
+(true, true)
+error: the data has more than 19999 bytes
+error: the compressed data ends too early
+error: 2 bytes follow the end of the compressed data
+b""
+error: the compressed data ends too early
+(true, true)
+error: the data has more than 19999 bytes
+error: the compressed data ends too early
+error: 2 bytes follow the end of the compressed data
+b""
+error: the compressed data ends too early
+(true, true)
+error: the data has more than 19999 bytes
+error: the compressed data ends too early
+error: the compressed data ends too early
+b""
+error: the compressed data ends too early
+b"abcabcabcabc"
+b"abcabcabcabc"
+error: the compressed data is damaged or has another format
+b"one two"
+error: the compressed data is damaged or has another format
+error: the compressed data is damaged or has another format
+error: the compressed data is damaged or has another format
+[0, 3421780262, 1826356594]

@@ -88,6 +88,10 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: a wrong pattern in the program is a panic at its first use. `Regex::new(pattern)` gives an error, for patterns from users.
 - [x] CHOSEN: all functions are pure. A `Match` has its text, its positions in bytes and its groups.
 
+### Compression (`std::deflate`)
+
+- [x] CHOSEN: `compress` and `decompress` for raw deflate data, zlib and gzip. ZIP archives, PNG images, Git objects and `.gz` files need them. `decompress` has a size limit, because a small input can become very large. Data that is cut or damaged, or that has other bytes after its end, is an error. `hash::crc32` gives the checksum of ZIP and PNG.
+
 ### Binary data (`std::binary`)
 
 - [x] CHOSEN: an int outside the range of its format is a `RangeError`. A read outside the data is `None`.

@@ -500,6 +500,7 @@ version = "0.1.0"
 name = "osso-runtime"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "foldhash",
  "itoa",
  "libc",

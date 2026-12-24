@@ -9,6 +9,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("std::binary", include_str!("../../std/binary.osl")),
     ("std::cli", include_str!("../../std/cli.osl")),
     ("std::csv", include_str!("../../std/csv.osl")),
+    ("std::deflate", include_str!("../../std/deflate.osl")),
     ("std::env", include_str!("../../std/env.osl")),
     ("std::fs", include_str!("../../std/fs.osl")),
     ("std::hash", include_str!("../../std/hash.osl")),

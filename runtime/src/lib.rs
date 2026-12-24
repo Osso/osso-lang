@@ -5,6 +5,7 @@ mod binary;
 mod cli;
 pub mod code;
 pub mod contract;
+mod deflate;
 pub mod effect;
 pub mod entry;
 pub mod foreign;

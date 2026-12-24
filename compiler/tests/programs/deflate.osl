@@ -1,0 +1,37 @@
+use std::deflate::{Format, compress, decompress};
+use std::hash::crc32;
+
+fn show(data: bytes, format: Format, limit: int) {
+    match decompress(data, format, limit) {
+        Ok(data) => print(data),
+        Err(error) => print("error: {error}"),
+    }
+}
+
+fn main() {
+    let text = "a line that repeats\n".repeat(1000).to_bytes();
+    for format in [Format::Raw, Format::Zlib, Format::Gzip] {
+        let packed = compress(text, format);
+        print((packed.len() < 200, decompress(packed, format, text.len()).unwrap_or(b"") == text));
+        show(packed, format, text.len() - 1);
+        show(packed.slice(0..packed.len() - 1), format, text.len());
+        show(packed + b"ab", format, text.len());
+        show(compress(b"", format), format, 0);
+        show(b"", format, 10);
+    }
+    // From the `zlib` and `gzip` modules of Python.
+    let word = b"abcabcabcabc";
+    show(b"\x4b\x4c\x4a\x4e\x84\x21\x00", Format::Raw, 100);
+    show(b"\x78\x9c\x4b\x4c\x4a\x4e\x84\x21\x00\x1d\xe0\x04\x99", Format::Zlib, 100);
+    show(b"\x78\x9c\x4b\x4c\x4a\x4e\x84\x21\x00\x1d\xe0\x04\x00", Format::Zlib, 100);
+    show(
+        b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff\xcb\xcf\x4b\x55\x00\x00\x49\x61\xac\x23\x04\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff\x2b\x29\xcf\x07\x00\x66\x8a\xca\x11\x03\x00\x00\x00",
+        Format::Gzip,
+        100,
+    );
+    show(word, Format::Gzip, 100);
+    show(word, Format::Zlib, -1);
+    // This refers to bytes before the start of the data.
+    show(b"\x63\xc3\x00\x81\xc4\xa4\x64\x34\xc4\x80\x0c\x00", Format::Raw, 100);
+    print([crc32(b""), crc32(b"123456789"), crc32(b"\x00\xff")]);
+}

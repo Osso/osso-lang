@@ -369,6 +369,12 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::cli" => crate::cli::find(name),
         "std::env" => crate::system::find_env(name),
         "std::fs" => crate::system::find_fs(name),
+        "std::deflate" => crate::deflate::find(name),
+        "std::hash" if name == "crc32" => Some(native!(|a| {
+            let mut sum = flate2::Crc::new();
+            sum.update(bytes(&a.value(0)));
+            Value::int(sum.sum().into())
+        })),
         "std::hash" if name == "sha256" => {
             Some(native!(|a| { from_bytes(sha2::Sha256::digest(bytes(&a.value(0))).to_vec()) }))
         }
