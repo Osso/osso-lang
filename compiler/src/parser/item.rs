@@ -333,7 +333,13 @@ impl Parser<'_> {
                     let message = "expected `,` before the first method";
                     self.report(Diagnostic::new("E0138", at, message).fix(at, ","));
                 }
-                break;
+                if self.peek() != Token::Ident {
+                    break;
+                }
+                let end = self.previous().end as usize;
+                let at = crate::span::Span::new(end, end);
+                let error = Diagnostic::new("E0100", at, "expected `,` between two members");
+                return self.fail(error.fix(at, ","));
             }
         }
         Ok(members)

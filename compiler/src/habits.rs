@@ -13,6 +13,10 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "elif" | "elsif" | "elseif" => "write `else if`",
         "def" | "function" | "func" | "fun" => "write `fn name(value: int) -> int { ... }`",
         "lambda" => "write a closure: `x => x + 1`",
+        "self" => "add it to the parameters of the method: `fn name(self)`",
+        "where" => "write the bound at the type parameter: `fn name<T: Trait>(value: T)`",
+        "..." => "a function has a fixed number of parameters; take a `List<T>`",
+        "throws" => "write the error after the result type: `-> int ! Error`",
         "class" | "record" => "write `struct Name { field: int, fn method(self) { ... } }`",
         "interface" | "protocol" => "write `trait Name { fn method(self); }`",
         "implements" | "extends" => "write `struct Name: Trait { ... }`; there is no inheritance",
@@ -56,13 +60,13 @@ pub fn replacement(word: &str) -> Option<&'static str> {
 /// The type to write instead.
 pub fn type_name(word: &str) -> Option<&'static str> {
     Some(match word {
-        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" => "int",
+        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "int32" | "int64" => "int",
         "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "integer" | "long" => "int",
-        "f32" | "f64" | "double" => "float",
+        "f32" | "f64" | "double" | "float32" | "float64" => "float",
         "String" | "char" | "string" => "str",
-        "boolean" | "Boolean" => "bool",
+        "boolean" | "Boolean" | "Bool" => "bool",
         "Vec" | "Array" | "list" => "List",
-        "HashMap" | "BTreeMap" | "Record" | "dict" => "Map",
+        "HashMap" | "BTreeMap" | "Record" | "dict" | "Dict" => "Map",
         "HashSet" | "BTreeSet" | "set" => "Set",
         "Optional" => "Option",
         _ => return None,

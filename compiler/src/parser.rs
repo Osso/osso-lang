@@ -121,7 +121,9 @@ impl<'a> Parser<'a> {
     }
 
     fn unexpected<T>(&mut self, wanted: &str) -> Parse<T> {
-        let found = self.peek().describe();
+        let is_in_text =
+            self.peek() == Token::End && (self.span().start as usize) < self.source.len();
+        let found = if is_in_text { "`}`" } else { self.peek().describe() };
         let error =
             Diagnostic::new("E0100", self.span(), format!("expected {wanted}, found {found}"));
         if let Some(help) = self.keyword_help(wanted) {
@@ -145,6 +147,20 @@ impl<'a> Parser<'a> {
             ("a pattern", Token::Mut) => {
                 Some("bind the part without `mut`, then write `let mut part = part;`".into())
             }
+            ("an expression", Token::Fn) => {
+                Some("write a closure: `x => x + 1` or `(a, b) => { ... }`".into())
+            }
+            ("`:`", Token::Comma | Token::CloseParen) => Some(format!(
+                "write the type of the parameter: `{}: int`",
+                self.previous().text(self.source)
+            )),
+            ("`:`", Token::Eq) => {
+                Some(format!("write the type: `{}: int = ...`", self.previous().text(self.source)))
+            }
+            ("a method or `}`", Token::Eq) => Some(
+                "a variant has no number; write a method that gives it, with `match self { ... }`"
+                    .into(),
+            ),
             ("a type", Token::Mut) => Some(
                 "in a parameter, write `mut` before the name, as in `mut items: List<int>`. A \
                  function value cannot have `mut` parameters; use a trait method for that"
@@ -191,6 +207,8 @@ impl<'a> Parser<'a> {
                 "errors with `|` stand only after `!`, such as `int ! A | B`; a union has no name. \
                  For the bits of two ints, write `a.bit_or(b)`",
             ),
+            (_, "if") => Some("write `if condition { a } else { b }`"),
+            (_, "for") => Some("write `list.map(x => ...)` and `list.filter(x => ...)`, or a loop"),
             ("assert", _) => Some("write `assert(condition);`"),
             ("print", _) => Some("write `print(value);`"),
             (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),

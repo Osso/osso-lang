@@ -711,7 +711,7 @@ fn check_traits(
             continue;
         }
         for (implemented, path) in traits.iter().zip(header) {
-            let check = Conformance { signatures, own, methods, self_type: &self_type };
+            let check = Conformance { program, signatures, own, methods, self_type: &self_type };
             check.implements(implemented, path.span, &mut |error| errors.push((module, error)));
         }
     }
@@ -719,6 +719,7 @@ fn check_traits(
 }
 
 struct Conformance<'a> {
+    program: &'a Program,
     signatures: &'a Signatures,
     own: &'a [FunctionSignature],
     /// The same methods as `own`, for their positions.
@@ -737,7 +738,9 @@ impl Conformance<'_> {
                     let name = &required.name;
                     let message =
                         format!("the method `{name}` of `{}` is missing", declaration.name);
-                    report(Diagnostic::new("E0303", at, message).help("add it to the body"));
+                    let text = self.declaration(implemented.item, name);
+                    let help = format!("add it to the body: `{text} {{ ... }}`");
+                    report(Diagnostic::new("E0303", at, message).help(help));
                 }
                 continue;
             };
@@ -746,9 +749,30 @@ impl Conformance<'_> {
                     "`{}` does not match its declaration in `{}`: {difference}",
                     own.name, declaration.name
                 );
-                report(Diagnostic::new("E0304", method.function.name.span, message));
+                let text = self.declaration(implemented.item, &required.name);
+                let help = format!("the trait declares `{text}`");
+                report(Diagnostic::new("E0304", method.function.name.span, message).help(help));
             }
         }
+    }
+
+    /// The method of a trait as its source declares it, without contracts and body.
+    fn declaration(&self, item: ItemId, name: &str) -> &str {
+        let module = self.program.module(item.module);
+        let ItemKind::Trait(tree) = &module.tree.items[item.index as usize].kind else {
+            unreachable!("the type is a trait");
+        };
+        let method = tree.methods.iter().find(|method| &*method.function.name.text == name);
+        let method = method.expect("the trait has the method");
+        let source = &module.source.text;
+        let ast::Function { name, receiver, params, result, .. } = &method.function;
+        let end = result.as_ref().map(|ty| ty.span.end as usize).unwrap_or_else(|| {
+            let last = params.last().map(|param| param.ty.span.end);
+            let last = last.or(receiver.as_ref().map(|receiver| receiver.span.end));
+            let last = last.unwrap_or(name.span.end) as usize;
+            source[last..].find(')').map_or(last, |close| last + close + 1)
+        });
+        &source[method.span.start as usize..end]
     }
 
     fn difference(
@@ -873,7 +897,7 @@ mod tests {
     use crate::resolve::resolve;
     use crate::standard;
 
-    fn check(modules: &[(&str, &str)]) -> Vec<String> {
+    fn diagnostics(modules: &[(&str, &str)]) -> Vec<Diagnostic> {
         let mut sources: Vec<_> = standard::sources().collect();
         sources.extend(modules.iter().map(|(name, text)| Source {
             name: name.to_string(),
@@ -884,7 +908,12 @@ mod tests {
         let resolved = resolve(&program);
         assert_eq!(resolved.errors, []);
         let signatures = collect(&program, &resolved);
-        signatures.errors.iter().map(|(_, e)| format!("{} {}", e.code, e.message)).collect()
+        signatures.errors.into_iter().map(|(_, error)| error).collect()
+    }
+
+    fn check(modules: &[(&str, &str)]) -> Vec<String> {
+        let errors = diagnostics(modules);
+        errors.iter().map(|error| format!("{} {}", error.code, error.message)).collect()
     }
 
     fn errors(source: &str) -> Vec<String> {
@@ -940,6 +969,22 @@ mod tests {
             errors(&format!("{shape}struct A: Shape {{ fn area(self) -> num {{ 1 }} }}")),
             [
                 "E0304 `area` does not match its declaration in `Shape`: the trait requires a `pure fn`"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_wrong_method_shows_the_declaration_of_the_trait() {
+        let source = "trait T { fn requires_a(self, a: List<int>); fn b(self) -> int; fn c(self); }
+            struct A: T { fn c(self) -> int { 1 } }";
+        let errors = diagnostics(&[("app", source)]);
+        let help: Vec<_> = errors.iter().map(|error| error.help.clone().unwrap()).collect();
+        assert_eq!(
+            help,
+            [
+                "add it to the body: `fn requires_a(self, a: List<int>) { ... }`",
+                "add it to the body: `fn b(self) -> int { ... }`",
+                "the trait declares `fn c(self)`",
             ]
         );
     }

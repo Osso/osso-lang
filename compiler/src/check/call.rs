@@ -139,10 +139,16 @@ impl<'a> Checker<'a> {
             let span = before[0].span.to(before[before.len() - 1].span);
             let name = self.text(span);
             let message = format!("there is no type or module `{name}` here");
-            let help = habits::replacement(name).map_or_else(
-                || import_help(self.shared.program, self.module, name, true),
-                str::to_string,
-            );
+            let is_generic = self.generics.iter().any(|generic| *generic.name.text == *name);
+            let help = if is_generic {
+                "a type parameter has no functions; take a function as a parameter, such as `make: fn() -> T`"
+                    .to_string()
+            } else {
+                habits::replacement(name).map_or_else(
+                    || import_help(self.shared.program, self.module, name, true),
+                    str::to_string,
+                )
+            };
             self.report(Diagnostic::new("E0400", span, message).help(help));
             return None;
         };
@@ -367,7 +373,9 @@ impl<'a> Checker<'a> {
                     let mut error = Diagnostic::new("E0422", span, message);
                     if matches!(&variants[index].1, VariantFields::Tuple(types) if types.len() == 1)
                     {
-                        error = error.help(format!("as a function: `value => {name}(value)`"));
+                        error = error.help(format!(
+                            "give it the value: `{name}(value)`; as a function it is `value => {name}(value)`"
+                        ));
                     }
                     self.report(error);
                     return self.invalid(span);
@@ -446,7 +454,7 @@ impl<'a> Checker<'a> {
             let message =
                 format!("a pure function cannot use `{}`, which is not pure", signature.name);
             let help = format!(
-                "declare `{}` as `pure fn`, or call it in a function that is not `pure`",
+                "call it in a function that is not `pure`, or declare `{}` as `pure fn` if it is yours",
                 signature.name
             );
             self.report(Diagnostic::new("E0430", span, message).help(help));
@@ -981,7 +989,21 @@ impl<'a> Checker<'a> {
             "to_num" if self.is(ty, self.builtin().int) => {
                 error.help("an `int` is also a `num`, so it needs no call").fix(call, "")
             }
-            "len" if is_str => error.help("use `char_count()` or `byte_len()`"),
+            "sort" | "sorted" | "sort_by" | "sort_by_key" if has_method("sorted_by") => {
+                error.help("`sorted_by(x => x)` gives a sorted list; the function gives the key of an item")
+            }
+            "length" | "size" | "count" if has_method("len") => error.fix(name.span, "len"),
+            "append" | "add" if has_method("push") => error.fix(name.span, "push"),
+            "add" if has_method("insert") => error.fix(name.span, "insert"),
+            "reverse" | "rev" if has_method("reversed") => error.fix(name.span, "reversed"),
+            "reduce" if has_method("fold") => error.fix(name.span, "fold"),
+            "for_each" | "forEach" | "each" if has_method("map") => {
+                error.help("write a loop: `for x in list { ... }`")
+            }
+            "to_int" | "to_num" | "to_float" | "parse" if is_str => {
+                error.help("use `int::parse(text)`, `num::parse(text)` or `float::parse(text)`")
+            }
+            "len" | "length" | "size" | "count" if is_str => error.help("use `char_count()` or `byte_len()`"),
             "push_str" | "push" if is_str => error.help("add text with `text += \"more\"`"),
             "ok_or" | "ok_or_else" => error.fix(name.span, "or_error"),
             "unwrap" | "expect" => error.help(

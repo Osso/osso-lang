@@ -34,6 +34,9 @@ impl Want<'_> {
     }
 }
 
+const TUPLE_ITEMS: &str =
+    "the items of a tuple are `.0`, `.1` and so on; or name them: `let (a, b) = value;`";
+
 impl<'a> Checker<'a> {
     pub(super) fn expect(&mut self, expr: &'a ast::Expr, ty: &Type) -> hir::Expr {
         let value = self.infer(expr, Want::Type(ty));
@@ -239,7 +242,28 @@ impl<'a> Checker<'a> {
         }
         let ty = self.common_type(&values);
         let ty = if self.is_never(&ty) { self.inference.fresh() } else { ty };
-        (values.into_iter().map(|value| self.coerce(value, &ty)).collect(), ty)
+        (values.into_iter().map(|value| self.element(value, &ty)).collect(), ty)
+    }
+
+    /// An item of a list or map without a wanted type; the other items gave the type.
+    fn element(&mut self, value: hir::Expr, ty: &Type) -> hir::Expr {
+        let (found, others) = (self.inference.shallow(&value.ty), self.inference.shallow(ty));
+        let (Type::Named(own), Type::Named(other)) = (found, others) else {
+            return self.coerce(value, ty);
+        };
+        let is_number = self.is_number(found) && self.is_number(others);
+        if own.item == other.item || is_number || self.is_never(found) {
+            return self.coerce(value, ty);
+        }
+        let message = format!(
+            "this item is `{}`, but the others are `{}`",
+            self.show(found),
+            self.show(others)
+        );
+        let help =
+            "all items have one type; for a mix, declare an `enum` with a variant for each type";
+        self.report(Diagnostic::new("E0401", value.span, message).help(help));
+        self.invalid(value.span)
     }
 
     /// `num` when int and num are mixed, else the first type that has values.
@@ -520,6 +544,8 @@ impl<'a> Checker<'a> {
             && let Some(variant) = self.first_variant(left).or_else(|| self.first_variant(right))
         {
             error.help(format!("compare with a variant, such as `{variant}`"))
+        } else if self.is(left, option) || self.is(right, option) {
+            error.help("handle `None` first with `match`, `let ... else` or `unwrap_or`")
         } else if operator == BinaryOp::Add
             && (self.is(left, self.builtin().str) || self.is(right, self.builtin().str))
         {
@@ -581,7 +607,17 @@ impl<'a> Checker<'a> {
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error first, for example with `?`")
             }
+            (Type::Tuple(_), _) => error.help(TUPLE_ITEMS),
             _ => match self.method_names(&ty) {
+                methods
+                    if ["length", "size"].contains(&&*name.text) && methods.contains(&"len") =>
+                {
+                    error.fix(name.span, "len()")
+                }
+                _ if matches!(ty, Type::Param(_)) => error.help(
+                    "a type parameter can be any type; declare a trait with a method that gives the \
+                     value, and write the bound `<T: Trait>`",
+                ),
                 methods if methods.is_empty() => error,
                 methods => {
                     error.help(format!("it has only methods: `{}`", methods.join("()`, `") + "()"))
@@ -630,6 +666,8 @@ impl<'a> Checker<'a> {
                     let error = Diagnostic::new("E0417", span, message);
                     self.report(if self.is(&ty, builtin.str) {
                         error.help("use `chars()`, `split()` or `lines()`")
+                    } else if matches!(ty, Type::Tuple(_)) {
+                        error.help(TUPLE_ITEMS)
                     } else {
                         error
                     });
@@ -960,26 +998,44 @@ impl<'a> Checker<'a> {
         span: Span,
         want: Want,
     ) -> hir::Expr {
-        let unit = Type::unit();
-        // Without `else`, the `if` has no value.
-        let want = match (otherwise, want) {
-            (None, Want::Any | Want::Type(_)) => Want::Type(&unit),
-            _ => want,
-        };
         let (condition, then) = self.scoped(|checker| {
             let condition = Box::new(checker.condition(condition));
-            (condition, checker.block(then, want))
+            let then = match otherwise {
+                None => checker.block_without_else(then, want),
+                Some(_) => checker.block(then, want),
+            };
+            (condition, then)
         });
         let Some(otherwise) = otherwise else {
-            let then = if let Want::Discard = want { then } else { self.coerce(then, &unit) };
+            // After an error in the block, the whole `if` must not give a second one.
+            let ty = if then.ty == Type::Unknown { Type::Unknown } else { Type::unit() };
             let kind = ExprKind::If { condition, then: Box::new(then), otherwise: None };
-            return hir::Expr { kind, ty: unit, span };
+            return hir::Expr { kind, ty, span };
         };
         let otherwise = self.infer(otherwise, want);
         let (mut branches, ty) = self.join(vec![then, otherwise], want);
         let otherwise = branches.pop().map(Box::new);
         let then = Box::new(branches.pop().expect("there are two branches"));
         hir::Expr { kind: ExprKind::If { condition, then, otherwise }, ty, span }
+    }
+
+    /// The block of an `if` without `else`, which has no value.
+    fn block_without_else(&mut self, block: &'a ast::Block, want: Want) -> hir::Expr {
+        if let Want::Discard = want {
+            return self.block(block, want);
+        }
+        let then = self.block(block, Want::Any);
+        let found = self.inference.resolve(&then.ty);
+        if matches!(found, Type::Unknown | Type::Variable(_) | Type::Fallible { .. })
+            || self.is_never(&found)
+            || found == Type::unit()
+        {
+            return self.coerce(then, &Type::unit());
+        }
+        let message = format!("this `if` has the value `{}`, but no `else`", self.show(&found));
+        let help = "add `else { ... }` with the other value, or end the last line with `;`";
+        self.report(Diagnostic::new("E0401", then.span, message).help(help));
+        self.invalid(then.span)
     }
 
     fn match_expr(
@@ -1123,12 +1179,26 @@ impl<'a> Checker<'a> {
                 })
             }
         };
+        let item = self.item_of_loop(pattern, &ty, item);
         self.scoped(|checker| {
             let pattern = checker.pattern(pattern, &item, false);
             checker.check_always_matches(&pattern);
             let body = Box::new(checker.loop_body(body));
             (ExprKind::For { pattern, values: Box::new(values), iterate, body }, Type::unit())
         })
+    }
+
+    /// The type of the items for the pattern of a loop. Other languages give pairs with an index here.
+    fn item_of_loop(&mut self, pattern: &ast::Pattern, values: &Type, item: Type) -> Type {
+        let is_pair = matches!(&pattern.kind, ast::PatternKind::Group(names) if names.len() == 2);
+        let is_plain = matches!(&item, Type::Named(_));
+        if !(is_pair && is_plain && self.is(values, self.builtin().list)) {
+            return item;
+        }
+        let message = format!("the items of the list are `{}`, not pairs", self.show(&item));
+        let help = "write `for (index, item) in list.enumerate()`";
+        self.report(Diagnostic::new("E0401", pattern.span, message).help(help));
+        Type::Unknown
     }
 
     fn return_value(&mut self, value: Option<&'a ast::Expr>, span: Span) -> ExprKind {
@@ -1161,7 +1231,8 @@ impl<'a> Checker<'a> {
         };
         if !has_value {
             let message = "only `loop` can give a value with `break`";
-            self.report(Diagnostic::new("E0428", span, message));
+            let help = "set a `let mut` variable before `break`, or use `loop`";
+            self.report(Diagnostic::new("E0428", span, message).help(help));
             return ExprKind::Invalid;
         }
         let value = match &known {

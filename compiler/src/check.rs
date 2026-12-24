@@ -1236,6 +1236,13 @@ impl<'a> Checker<'a> {
             _ if is_exact(found) && self.is(wanted, builtin.float) => {
                 error.help("convert with `to_float()`, or write a float such as `0.5f`")
             }
+            _ if is_exact(found) && self.is(wanted, builtin.bool) => {
+                error.help("compare the number, such as `x != 0`")
+            }
+            _ if *wanted == Type::unit() => error.help(format!(
+                "if this is the result of the function, declare it: `-> {}`",
+                self.show(found)
+            )),
             _ if self.is(wanted, builtin.str) => {
                 error.help("put the value in a string: `\"{value}\"`")
             }

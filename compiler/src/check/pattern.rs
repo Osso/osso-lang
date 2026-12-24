@@ -126,8 +126,25 @@ impl<'a> Checker<'a> {
 
     fn same_type(&mut self, found: &Type, wanted: &Type, span: Span) {
         if !self.inference.unify(found, wanted) {
-            self.mismatch(found, wanted, span);
+            self.pattern_mismatch(found, wanted, span);
         }
+    }
+
+    fn pattern_mismatch(&mut self, pattern: &Type, value: &Type, span: Span) {
+        let (pattern_text, value_text) = (self.show(pattern), self.show(value));
+        let message =
+            format!("the pattern is for `{pattern_text}`, but the value is `{value_text}`");
+        let error = Diagnostic::new("E0401", span, message);
+        let builtin = self.builtin();
+        self.report(if self.is(value, builtin.option) {
+            error.help("write `Some(pattern)` or `None`")
+        } else if self.is(value, builtin.list) {
+            error.help("a list has no pattern for its items; read them with `get(index)` or a loop")
+        } else if matches!(value, Type::Fallible { .. }) {
+            error.help("write `Ok(pattern)` or `Err(pattern)`")
+        } else {
+            error
+        });
     }
 
     /// The enum that has a variant with this name, if the value has an enum type.
@@ -375,7 +392,7 @@ impl<'a> Checker<'a> {
         let types: Vec<_> = items.iter().map(|_| self.part_type(ty)).collect();
         let tuple = Type::Tuple(types.clone().into());
         if !self.inference.unify(&tuple, ty) {
-            self.mismatch(&tuple, ty, span);
+            self.pattern_mismatch(&tuple, ty, span);
             // The names exist, so the code that uses them has no more errors.
             for item in items {
                 self.pattern(item, &Type::Unknown, mutable);

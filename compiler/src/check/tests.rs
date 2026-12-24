@@ -232,7 +232,9 @@ fn a_fallible_closure_can_run_for_ever() {
 fn a_variant_with_values_is_not_a_function() {
     assert_eq!(
         errors("enum E { One(int) } fn f() { [1].map(E::One); }"),
-        ["E0422 this variant has values: `E::One(_)` [as a function: `value => E::One(value)`]"]
+        [
+            "E0422 this variant has values: `E::One(_)` [give it the value: `E::One(value)`; as a function it is `value => E::One(value)`]"
+        ]
     );
 }
 
@@ -512,7 +514,7 @@ fn pure_functions_use_only_pure_functions() {
     assert_eq!(
         errors("pure fn f() { print(1); }"),
         [
-            "E0430 a pure function cannot use `print`, which is not pure [declare `print` as `pure fn`, or call it in a function that is not `pure`]"
+            "E0430 a pure function cannot use `print`, which is not pure [call it in a function that is not `pure`, or declare `print` as `pure fn` if it is yours]"
         ]
     );
     assert_eq!(errors("pure fn f() -> List<()> { [1].map(x => print(x)) }")[0][..5], *"E0430");
@@ -637,7 +639,10 @@ fn closures_take_tuples_apart() {
         with("[1].fold(0, x => x.y);"),
         ["E0406 this closure has 1 parameter, but gets 2 values: `int`, `int`"]
     );
-    assert_eq!(with("[1].map(((a, b)) => a.x + b);"), ["E0401 expected `int`, found `(_, _)`"]);
+    assert_eq!(
+        with("[1].map(((a, b)) => a.x + b);"),
+        ["E0401 the pattern is for `(_, _)`, but the value is `int`"]
+    );
     assert_eq!(codes("[Some(1)].map(((a, 1)) => a);"), ["E0401"]);
 }
 
@@ -752,5 +757,60 @@ fn a_returned_error_needs_err() {
         [
             "E0401 expected `int`, found `E` [the function can fail with this error: write `return Err(value);`]"
         ]
+    );
+}
+
+/// Each wrong program has one error, and its help or fix has the text.
+#[test]
+fn a_habit_of_another_language_names_the_osso_form() {
+    let types = "enum K { A, B(int) } struct E {} fn e() -> int ! E { 1 }";
+    for (body, text) in [
+        ("let v = [1].first() + 1;", "handle `None` first"),
+        ("let t = (1, 2); print(t[0]);", "`.0`, `.1`"),
+        ("for k in [\"a\": 1] { print(k.key); }", "`.0`, `.1`"),
+        ("let xs = [1]; print(xs.length);", "<len()>"),
+        ("print([1].length());", "<len>"),
+        ("let mut xs = [1]; xs.append(2);", "<push>"),
+        ("print([1].reverse());", "<reversed>"),
+        ("print([1].reduce(0, (a, b) => a + b));", "<fold>"),
+        ("print([1].sort());", "`sorted_by(x => x)`"),
+        ("[1].for_each(x => print(x));", "for x in list"),
+        ("print(\"1\".to_int());", "int::parse(text)"),
+        ("for (i, x) in [1] { print(x + i); }", "list.enumerate()"),
+        ("if 1 { }", "x != 0"),
+        ("return 1;", "`-> int`"),
+        ("if true { 1 }", "add `else { ... }`"),
+        ("let a: int = if true { 1 };", "add `else { ... }`"),
+        ("let (a, b) = [1, 2];", "`get(index)`"),
+        ("match Some(1) { 1 => {}, _ => {} }", "`Some(pattern)`"),
+        ("match e() { 1 => {}, _ => {} }", "`Ok(pattern)`"),
+        ("let a = [1, \"b\"];", "declare an `enum`"),
+        ("let a = [\"a\": 1, \"b\": \"c\"];", "declare an `enum`"),
+        ("while true { break 1; }", "use `loop`"),
+    ] {
+        let found = errors(&format!("{types} fn main() {{ {body} }}"));
+        assert!(found.len() == 1 && found[0].contains(text), "{body}: {found:?}");
+    }
+    for (source, text) in [
+        ("fn f() -> int { if true { 1 } }", "add `else { ... }`"),
+        ("struct Q { a: int, fn b() -> int { self.a } }", "`fn name(self)`"),
+        ("fn f<A>(a: A) -> str { a.name }", "`<T: Trait>`"),
+        ("fn f<A>(a: A) -> A { A::new() }", "take a function as a parameter"),
+    ] {
+        let found = errors(source);
+        assert!(found.len() == 1 && found[0].contains(text), "{source}: {found:?}");
+    }
+}
+
+#[test]
+fn a_list_can_mix_numbers_and_empty_values() {
+    assert_eq!(body_errors("let a = [1, 2.5]; let b = [0.5, 1]; let c = [None, Some(1)];"), NONE);
+}
+
+#[test]
+fn an_if_without_else_can_leave_the_function() {
+    assert_eq!(
+        errors("fn f(x: int) -> int { if x > 1 { return 2; } if x > 0 { panic(\"a\") } x }"),
+        NONE
     );
 }

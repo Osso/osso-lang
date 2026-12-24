@@ -246,3 +246,36 @@ fn a_fix_renders_with_its_position() {
     assert_eq!(parsed.errors.len(), 1);
     assert_eq!(parsed.errors[0].render("main.osl", source), expected);
 }
+
+#[test]
+fn a_habit_of_another_language_names_the_osso_form() {
+    for (source, text) in [
+        ("fn f(x) {}", "`x: int`"),
+        ("fn f(x, y: int) {}", "`x: int`"),
+        ("const X = 1;", "`X: int = ...`"),
+        ("enum Q { A = 1 }", "a variant has no number"),
+        ("fn f() -> int throws E { 1 }", "`-> int ! Error`"),
+        ("fn f<A>(a: A) where A: Show {}", "`fn name<T: Trait>(value: T)`"),
+        ("fn f(...xs: int) {}", "take a `List<T>`"),
+        ("fn f() { g(fn(x) { x }); }", "write a closure"),
+        ("fn f() { g(1 if a else 2); }", "`if condition { a } else { b }`"),
+        ("fn f() { g([x for x in xs]); }", "`list.map(x => ...)`"),
+    ] {
+        let help = parse(source).errors[0].help.clone().unwrap_or_default();
+        assert!(help.contains(text), "{source}: {help}");
+    }
+}
+
+#[test]
+fn a_missing_comma_between_members_has_a_fix() {
+    for source in ["struct Q { a: int\n b: int }", "enum Q { A(int) B }"] {
+        let error = &parse(source).errors[0];
+        assert_eq!(error.fix.as_ref().map(|fix| &*fix.replacement), Some(","), "{source}");
+    }
+}
+
+#[test]
+fn the_end_of_an_interpolation_is_a_brace() {
+    let parsed = parse("fn f() { g(\"a{1 + }\"); }");
+    assert_eq!(parsed.errors[0].message, "expected an expression, found `}`");
+}
