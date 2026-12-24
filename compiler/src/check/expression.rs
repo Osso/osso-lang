@@ -260,10 +260,38 @@ impl<'a> Checker<'a> {
             self.show(found),
             self.show(others)
         );
-        let help =
-            "all items have one type; for a mix, declare an `enum` with a variant for each type";
+        let help = match self.shared_trait(found, others) {
+            Some(shared) => format!(
+                "write the type of the list: `let items: List<{}> = [...];`",
+                self.show_named(&shared)
+            ),
+            None => {
+                "all items have one type; for a mix, declare an `enum` with a variant for each \
+                     type"
+                    .into()
+            }
+        };
         self.report(Diagnostic::new("E0401", value.span, message).help(help));
         self.invalid(value.span)
+    }
+
+    /// The first trait that both types declare and that can be the type of a value.
+    fn shared_trait(&self, one: &Type, other: &Type) -> Option<Named> {
+        let others = self.declared_traits(other);
+        let shared = self.declared_traits(one).into_iter().filter(|named| {
+            others.iter().any(|other| other.item == named.item)
+                && named.item.module != self.builtin().show.module
+        });
+        shared.into_iter().find(|named| !self.takes_self(named))
+    }
+
+    /// Whether a method of the trait or of a parent has a parameter with `Self`.
+    fn takes_self(&self, named: &Named) -> bool {
+        self.with_parents(std::slice::from_ref(named)).iter().any(|named| {
+            let methods = self.type_signature(named.item).map_or(&[][..], |found| &found.methods);
+            let mut params = methods.iter().flat_map(|method| &method.params);
+            params.any(|param| param.ty.any(&|ty| *ty == Type::SelfType))
+        })
     }
 
     /// `num` when int and num are mixed, else the first type that has values.
@@ -437,7 +465,10 @@ impl<'a> Checker<'a> {
             return hir::Expr { kind: ExprKind::Binary { operator, left, right }, ty: bool, span };
         }
         let left = self.infer(left, Want::Any);
-        let right = self.infer(right, Want::Any);
+        // An int in a tuple or a list on the right becomes a num, as in `sums == [(1, 2)]`.
+        let guide = self.inference.resolve(&left.ty);
+        let has_num = !self.is_number(&guide) && guide.any(&|ty| self.is(ty, self.builtin().num));
+        let right = self.infer(right, if has_num { Want::Type(&guide) } else { Want::Any });
         let Some((left, right, ty)) = self.operands(operator, left, right, span) else {
             return self.invalid(span);
         };

@@ -131,14 +131,5 @@ pub fn contains_variable(ty: &Type, index: u32) -> bool {
 }
 
 pub fn any_variable(ty: &Type, accept: &impl Fn(u32) -> bool) -> bool {
-    let any = |types: &[Type]| types.iter().any(|ty| any_variable(ty, accept));
-    match ty {
-        Type::Variable(index) => accept(*index),
-        Type::Named(named) => any(&named.args),
-        Type::Traits(traits) => traits.iter().any(|named| any(&named.args)),
-        Type::Tuple(items) | Type::Union(items) => any(items),
-        Type::Function { params, result } => any(params) || any_variable(result, accept),
-        Type::Fallible { value, errors } => any_variable(value, accept) || any(errors),
-        Type::Param(_) | Type::SelfType | Type::Unknown => false,
-    }
+    ty.any(&|ty| matches!(ty, Type::Variable(index) if accept(*index)))
 }

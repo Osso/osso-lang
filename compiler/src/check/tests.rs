@@ -92,6 +92,35 @@ fn numbers_convert_only_where_it_is_exact() {
         ["E0404 `int` has no method `to_num` [an `int` is also a `num`, so it needs no call] <>"]
     );
     assert_eq!(codes("let mut a = 1; a /= 2;"), ["E0401"]);
+    assert_eq!(
+        body_errors(
+            "let a = [0.5]; let b = (0.5, Some(1)); print(a == [1]); print(a + [2] == a); print(b != (1, None));"
+        ),
+        NONE
+    );
+}
+
+#[test]
+fn a_mixed_list_names_the_trait_of_its_items() {
+    let source = "trait Shape { fn area(self) -> int; }
+        trait Same { fn same(self, other: Self) -> bool; }
+        struct A: Same & Shape { fn area(self) -> int { 1 } fn same(self, other: A) -> bool { true } }
+        struct B: Same & Shape { fn area(self) -> int { 2 } fn same(self, other: B) -> bool { true } }
+        struct C: Same { fn same(self, other: C) -> bool { true } }";
+    let of =
+        |items: &str| check_all(&[("app", &format!("{source} fn f() {{ let a = {items}; }}"))]);
+    assert_eq!(
+        of("[A {}, B {}]"),
+        [
+            "E0401 this item is `B`, but the others are `A` [write the type of the list: `let items: List<Shape> = [...];`]"
+        ]
+    );
+    assert_eq!(
+        of("[A {}, C {}]"),
+        [
+            "E0401 this item is `C`, but the others are `A` [all items have one type; for a mix, declare an `enum` with a variant for each type]"
+        ]
+    );
 }
 
 #[test]

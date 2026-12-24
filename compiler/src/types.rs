@@ -60,6 +60,20 @@ impl Type {
         Type::Traits(traits.into())
     }
 
+    /// Whether this type or a type in it is accepted.
+    pub fn any(&self, accept: &impl Fn(&Type) -> bool) -> bool {
+        let inner = |types: &[Type]| types.iter().any(|ty| ty.any(accept));
+        accept(self)
+            || match self {
+                Type::Named(named) => inner(&named.args),
+                Type::Traits(traits) => traits.iter().any(|named| inner(&named.args)),
+                Type::Tuple(items) | Type::Union(items) => inner(items),
+                Type::Function { params, result } => inner(params) || result.any(accept),
+                Type::Fallible { value, errors } => value.any(accept) || inner(errors),
+                Type::Param(_) | Type::SelfType | Type::Variable(_) | Type::Unknown => false,
+            }
+    }
+
     /// Replaces the generic parameters by `args`, and `Self` by `self_type`.
     pub fn substitute(&self, args: &[Type], self_type: Option<&Type>) -> Type {
         let one = |ty: &Type| ty.substitute(args, self_type);

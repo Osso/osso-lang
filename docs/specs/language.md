@@ -56,6 +56,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] CHOSEN: `==`, `Show`, `Hash` and `Reflect` are structural and automatic when all fields support them. For a generic type, `Hash` and `Reflect` need each type argument to support them too, also one that no field uses. There is no `derive`. A type can implement `Show` or `Ord` itself in its header. In a value, two functions are equal when they come from the same place in the source and captured equal values; `f == g` for two functions is E0412.
 - [x] CHOSEN: a type that names a trait has the methods of its parents too (`trait C: P`). An `impl` has only the methods of its own trait, so the type needs an `impl` for each parent (E0316). A type has a trait with only one list of arguments (E0309), so a value decides them: `Count: Iterate<int>` gives `T` in `fn first<T, I: Iterate<T>>(items: I)`.
 - [x] CHOSEN: a trait cannot have implementations for both `int` and `num`, because an integral `num` is the same value as an `int`.
+- [x] CHOSEN: the left operand guides a tuple, list or `Option` on the right: with `sums: List<(num, int)>`, `sums == [(1, 2)]` is valid, as `n == 1` is.
 - [x] CHOSEN: `float` is not `Hash` and cannot be a map key.
 - [x] CHOSEN: built-in generic types are `Option<T>`, `List<T>`, `Map<K, V>` and `Set<T>`, plus tuples. Literals are `[1, 2]`, `["a": 1]` and `[:]`. `Map` and `Set` keep insertion order, so output is deterministic; `==` ignores the order.
 
