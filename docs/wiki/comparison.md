@@ -1,46 +1,29 @@
 # Comparison with Rust: eight small programs
 
-Measured 2026-12-24 with `bench/rust/compare.py` on a shared host at a load of 33 to 60, best of 5 runs. The pairs in `bench/rust/` have the same algorithm and the same output. Read the times as ratios.
+Measured 2026-12-24 at commit `b1b4594` on a shared host at a load of 45 to 63. The pairs in `bench/rust/` have the same algorithm and the same output. Times, instructions and memory are from `bench/rust/compare.py` (best of 5 runs). The cycle ratio is the median of 25 pairs of runs, in user cycles. Read the numbers as ratios; the cycle ratio is the best measure of speed here.
 
-| Program | Release, osso | Rust | Ratio | Instructions, ratio | Memory, osso | Rust | Dev time, ratio |
-|---|---|---|---|---|---|---|---|
-| `ints` | 795 ms | 369 ms | 2.2 | 1.4 | < 15 MB | < 15 MB | 3.5 |
-| `floats` | 170 ms | 41 ms | 4.2 | 4.8 | < 15 MB | < 15 MB | 12.3 |
-| `lists` | 553 ms | 73 ms | 7.5 | 4.4 | 89 MB | 17 MB | 1.5 |
-| `maps` | 1231 ms | 215 ms | 5.7 | 2.7 | 20 MB | < 15 MB | 1.2 |
-| `text` | 298 ms | 72 ms | 4.1 | 2.5 | 64 MB | 17 MB | 0.9 |
-| `records` | 818 ms | 209 ms | 3.9 | 3.0 | 117 MB | 47 MB | 0.9 |
-| `trees` | 617 ms | 985 ms | 0.6 | 0.5 | 24 MB | 18 MB | 0.5 |
-| `tasks` | 199 ms | 104 ms | 1.9 | 1.5 | < 15 MB | < 15 MB | 3.5 |
+| Program | Release, osso | Rust | Time, ratio | Cycles, ratio | Instructions, ratio | Memory, osso | Rust | Dev time, ratio |
+|---|---|---|---|---|---|---|---|---|
+| `ints` | 533 ms | 426 ms | 1.3 | 1.3 | 2.1 | < 15 MB | < 15 MB | 3.3 |
+| `floats` | 194 ms | 45 ms | 4.3 | 5.1 | 4.7 | < 15 MB | < 15 MB | 10.9 |
+| `lists` | 389 ms | 93 ms | 4.2 | 5.6 | 4.2 | 89 MB | 17 MB | 1.5 |
+| `maps` | 796 ms | 341 ms | 2.3 | 3.0 | 2.2 | 21 MB | < 15 MB | 0.8 |
+| `text` | 212 ms | 102 ms | 2.1 | 2.8 | 2.4 | 64 MB | 17 MB | 0.7 |
+| `records` | 678 ms | 246 ms | 2.8 | 2.7 | 2.1 | 123 MB | 47 MB | 0.9 |
+| `trees` | 606 ms | 994 ms | 0.6 | 0.5 | 0.5 | 24 MB | 18 MB | 0.3 |
+| `tasks` | 174 ms | 84 ms | 2.1 | 1.2 | 1.6 | < 15 MB | < 15 MB | 3.6 |
 
-The geometric mean of the release instruction ratios is 2.15; it was 2.95 in the morning of the same day. The times in the table are from a run at a ratio of 2.35, before `same_place.rs` and the faster text of ints. The geometric mean of the time ratios is 3.0 here. Runs on the same day gave 2.5 to 3.0, also for programs with unchanged instructions, so the time shows no clear effect of these two changes. At the first measurement of the day it was 4.6, and `floats` was 60.6.
+The geometric mean for release programs is 2.1 for time, 2.2 for cycles and 2.1 for instructions. At the first measurement of the day the mean of the times was 4.6. The cycle ratio of one program changes by up to 20% between two runs of the measurement. For a decision about one change, compare the old and the new program directly, with a copy of the old one as a control.
 
-A later change of the same day calculates both sides of a small `if` on ints and has no jump ([runtime](runtime.md)). It gives more instructions but fewer cycles, so cycles are the better measure here. User cycles in millions, best of 9 runs, load 52, both columns against the same Rust programs:
-
-| Program | Before | Now | Rust now | Ratio before | Ratio now |
-|---|---|---|---|---|---|
-| `ints` | 2,825 | 1,831 | 1,389 | 2.0 | 1.3 |
-| `floats` | 575 | 542 | 143 | 4.0 | 3.8 |
-| `lists` | 1,797 | 1,132 | 224 | 8.0 | 5.1 |
-| `maps` | 3,695 | 2,550 | 544 | 5.1 | 4.7 |
-| `text` | 811 | 526 | 208 | 3.0 | 2.5 |
-| `records` | 2,552 | 1,800 | 584 | 3.1 | 3.1 |
-| `trees` | 2,973 | 2,025 | 3,934 | 0.6 | 0.5 |
-| `tasks` | 1,988 | 2,242 | 1,825 | 1.2 | 1.2 |
-
-The geometric mean of the cycle ratios went from 2.58 to 2.22, and that of the instruction ratios from 2.15 to 2.27. The host was quieter in the second part, also for the Rust programs, so compare the ratios and not the cycles. Only `ints` and `lists` clearly have the change as their cause: their wrongly predicted jumps went from 56 to 3 million and from 10.5 to 0.7 million.
-
-After that, `Map` and `Set` got another table and the runtime keeps a spare block for small objects ([runtime](runtime.md)). `maps` went from 3,708 to 3,070 million instructions, and its cycle ratio from 4.7 to 3.0. The table and the spare block gave 12% and 8% fewer cycles in direct comparisons, so part of the change in that ratio is noise of the host. The geometric mean of the instruction ratios is now 2.17.
-
-- **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
+- **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. An item of a `List<bool>` needs 8 bytes, and 1 in Rust; this is most of the difference in the prime sieve of `lists`. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
 
 One project from 10 copies of each program, 2,853 lines in each language:
 
 | Build | Clean, osso | Rust | After an edit, osso | Rust | Directory, osso | Rust |
 |---|---|---|---|---|---|---|
-| dev | 29 ms | 1,901 ms | 38 ms | 1,729 ms | 14 MB | 16 MB |
-| release | 2,280 ms | 3,084 ms | 2,344 ms | 3,084 ms | 14 MB | 2 MB |
+| dev | 76 ms | 2,354 ms | 82 ms | 2,111 ms | 14 MB | 16 MB |
+| release | 2,391 ms | 4,235 ms | 2,526 ms | 3,373 ms | 14 MB | 2 MB |
 
 - A release build of this project took 33.9 s before large functions stayed functions and the program became several units.
 
