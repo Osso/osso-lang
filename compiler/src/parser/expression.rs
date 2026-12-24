@@ -255,11 +255,32 @@ impl Parser<'_> {
             let span = left.span.to(right.span);
             let kind = ExprKind::Binary { operator, left: Box::new(left), right: Box::new(right) };
             left = Expr { kind, span };
+            if level == COMPARISON
+                && self.peek() == Token::Greater
+                && self.ahead(1) == Token::PathSep
+            {
+                self.advance();
+                let ty = left.span.to(self.previous()).text(self.source).to_string();
+                return self.arguments_in_path(&ty);
+            }
             if level == COMPARISON {
                 self.check_comparison_chain();
             }
         }
         Ok(left)
+    }
+
+    /// `Channel::<int>::new()` or `Channel<int>::new()`, at the second `::`.
+    fn arguments_in_path<T>(&mut self, ty: &str) -> Parse<T> {
+        let start = self.span();
+        self.advance();
+        let function = self.span().text(self.source).to_string();
+        let name = ty.split('<').next().unwrap_or(ty);
+        let message = "a type in a path has no type arguments";
+        let help = format!(
+            "write them in the type of the variable: `let name: {ty} = {name}::{function}(...);`"
+        );
+        self.fail(Diagnostic::new("E0162", self.since(start), message).help(help))
     }
 
     fn check_comparison_chain(&mut self) {
@@ -607,7 +628,12 @@ impl Parser<'_> {
             }
             return Ok(record);
         }
-        Ok(ExprKind::Path { path, type_args: self.turbofish()? })
+        let type_args = self.turbofish()?;
+        if !type_args.is_empty() && self.peek() == Token::PathSep {
+            let ty = self.since(path.span).text(self.source).replacen("::<", "<", 1);
+            return self.arguments_in_path(&ty);
+        }
+        Ok(ExprKind::Path { path, type_args })
     }
 
     /// Whether the braces after a path can only be a record, also where a block is expected.
