@@ -302,6 +302,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::json" => crate::json::find(name),
         "std::reflect" => crate::reflect::find(name),
         "std::task" => crate::task::find(name),
+        "std::terminal" => crate::terminal::find(name),
         _ => None,
     }
 }

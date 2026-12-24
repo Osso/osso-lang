@@ -40,6 +40,8 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `float` has `min`, `max`, `floor`, `ceil`, `round`, `sin`, `cos`, `atan2`, `pow`, `exp` and `ln`. `min` and `max` give NaN when one number is NaN, so a wrong value is not hidden. `floor`, `ceil` and `round` give an `int` and panic for NaN and the infinities.
 - [x] CHOSEN: `int` has the bit operations `bit_and`, `bit_or`, `bit_xor`, `shift_left` and `shift_right` as methods, not operators: they are rare outside binary formats, and a name needs no precedence rule. An `int` has no size, so a negative one is as in two's complement with endless ones, and `shift_left` loses no bit.
 - [x] CHOSEN: `io::write` writes text and `io::write_bytes` writes bytes to standard output, both at once and without a new line. `io::read_all` reads all standard input as text, and `io::read_all_bytes` as bytes.
+- [x] CHOSEN: `terminal::full_screen(work)` gives a program an empty screen and single keys, and `terminal::read_key` waits for a key. The terminal is as before after `work`, also after an error, a panic or `process::exit`, and before a panic report is printed. A panic in a task also gives the terminal back, although the program can continue. A signal that ends the program, such as from `kill`, leaves the terminal as it is; `reset` repairs it.
+- [x] CHOSEN: keys come from the terminal and not from standard input, so `program < data` can read both. Ctrl-C is a key inside `full_screen`. A changed window size is the key `Resized`.
 - [x] CHOSEN: a closed standard output ends the program with exit code 0, as in `program | head`. Another failure to write to it is a panic. A failure to write to standard error is ignored.
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
 - [x] CHOSEN: `Command::start` gives a `Process`, and `for line in process` reads its output while it runs. Each line tells whether it is from the error output. The order of lines from the two outputs is not certain; a program that needs it writes both to one pipe, such as `sh -c "exec 2>&1; ..."`.
@@ -82,7 +84,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `process.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `toml.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `process.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `terminal.rs`, `toml.rs`
 
 ## Verified By
 

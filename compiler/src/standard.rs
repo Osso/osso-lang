@@ -20,6 +20,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("std::regex", include_str!("../../std/regex.osl")),
     ("std::sqlite", include_str!("../../std/sqlite.osl")),
     ("std::task", include_str!("../../std/task.osl")),
+    ("std::terminal", include_str!("../../std/terminal.osl")),
     ("std::time", include_str!("../../std/time.osl")),
     ("std::toml", include_str!("../../std/toml.osl")),
 ];

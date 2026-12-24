@@ -1,0 +1,84 @@
+use std::fs::IoError;
+
+/// What a user did. The keys that a program cannot tell apart have one name: Ctrl-I is `Tab`, Ctrl-M
+/// is `Enter` and Ctrl-H is `Backspace`.
+pub enum Key {
+    /// A character, such as `a`, `A` or `é`.
+    Char(str),
+    /// A small letter that was pressed with Ctrl. Ctrl-C is `Control("c")` and does not end the program.
+    Control(str),
+    Enter,
+    Tab,
+    Backspace,
+    Delete,
+    Escape,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    /// The window has another size now.
+    Resized,
+    /// The bytes of a key that has no name here.
+    Other(bytes),
+}
+
+/// The size of the window in characters.
+pub struct Size {
+    pub rows: int,
+    pub columns: int,
+}
+
+/// The size of the terminal that shows the standard output, or `None` when it goes to a file or a pipe.
+pub fn size() -> Option<Size>;
+
+/// Gives `work` an empty screen and each key at once, without showing it. The screen and the settings
+/// from before come back when `work` ends, and also before a panic or `process::exit` ends the
+/// program. It is an error when the standard output is not a terminal.
+pub fn full_screen<T, E>(work: fn() -> T ! E) -> T ! IoError | E {
+    open()?;
+    let result = work();
+    close();
+    result?
+}
+
+/// Waits for a key inside `full_screen`. `None` means that the terminal is closed.
+pub fn read_key() -> Option<Key> ! IoError {
+    next_input()?.map(key_of)
+}
+
+fn open() -> () ! IoError;
+
+fn close();
+
+/// The bytes of one key, or none after a change of the window size.
+fn next_input() -> Option<bytes> ! IoError;
+
+pure fn key_of(input: bytes) -> Key {
+    match input {
+        b"" => Key::Resized,
+        b"\r" => Key::Enter,
+        b"\t" => Key::Tab,
+        b"\x7f" | b"\x08" => Key::Backspace,
+        b"\x1b" => Key::Escape,
+        b"\x1b[A" | b"\x1bOA" => Key::Up,
+        b"\x1b[B" | b"\x1bOB" => Key::Down,
+        b"\x1b[C" | b"\x1bOC" => Key::Right,
+        b"\x1b[D" | b"\x1bOD" => Key::Left,
+        b"\x1b[H" | b"\x1bOH" | b"\x1b[1~" => Key::Home,
+        b"\x1b[F" | b"\x1bOF" | b"\x1b[4~" => Key::End,
+        b"\x1b[3~" => Key::Delete,
+        b"\x1b[5~" => Key::PageUp,
+        b"\x1b[6~" => Key::PageDown,
+        _ if input.len() == 1 && 0 < input[0] && input[0] < 27 => {
+            Key::Control("abcdefghijklmnopqrstuvwxyz".slice(input[0] - 1..input[0]))
+        }
+        _ => match input.to_str() {
+            Some(text) if input[0] >= 32 => Key::Char(text),
+            _ => Key::Other(input),
+        }
+    }
+}
