@@ -1,7 +1,7 @@
 use std::json;
 use std::json::DecodeError;
 
-/// The request got no complete response: a wrong address, a timeout or a lost connection.
+/// There is no complete response or no server: a wrong address, a timeout or a lost connection.
 pub struct HttpError: Show {
     pub message: str,
 
@@ -48,18 +48,25 @@ pub struct Request {
 
     /// Sends the request. Every status is a response, also 404 and 500.
     pub fn send(self) -> Response ! HttpError {
-        match send(self) {
-            Ok(response) => response,
-            Err(e: ForeignError) => return Err(HttpError { message: e.message }),
-        }
+        send(self).map_err(to_http_error)?
     }
 }
 
 pub struct Response {
     pub status: int,
     /// The names are in lower case.
-    pub headers: List<(str, str)>,
-    pub body: bytes,
+    pub headers: List<(str, str)> = [],
+    pub body: bytes = b"",
+
+    /// A response of this type, such as `text/html; charset=utf-8`, for a client of `Server`.
+    pub pure fn new(status: int, content_type: str, body: str) -> Response {
+        Response { status, headers: [("content-type", content_type)], body: body.to_bytes() }
+    }
+
+    /// A response with this value as JSON, for a client of `Server`.
+    pub pure fn from_json<T: Reflect>(status: int, value: T) -> Response {
+        Response::new(status, "application/json", json::encode(value))
+    }
 
     pub pure fn is_success(self) -> bool {
         self.status >= 200 && self.status < 300
@@ -67,8 +74,7 @@ pub struct Response {
 
     /// The first header with this name.
     pub pure fn header(self, name: str) -> Option<str> {
-        let wanted = name.lower();
-        self.headers.find(header => header.0 == wanted).map(header => header.1)
+        find_header(self.headers, name)
     }
 
     /// The body as text. Bytes that are not UTF-8 are an error.
@@ -87,5 +93,99 @@ pub fn get(url: str) -> Response ! HttpError {
 
 /// The value as one part of an URL, such as `a%20b`.
 pub pure fn encode_part(value: str) -> str;
+
+/// The value of a part of an URL. `None` when a `%` has no two hexadecimal digits after it, or when
+/// the value is not UTF-8.
+pub pure fn decode_part(part: str) -> Option<str>;
+
+/// A server for local tools, such as a preview or the end of a login in the browser. It has no TLS and
+/// no limit for slow clients, so on a public network it needs a proxy in front of it.
+pub struct Server {
+    /// Starts to listen, for example on `127.0.0.1:8080`. With port 0, the system chooses a free port.
+    pub fn listen(address: str) -> Server ! HttpError {
+        listen(address).map_err(to_http_error)?
+    }
+
+    pub fn port(self) -> int ! HttpError {
+        port(self).map_err(to_http_error)?
+    }
+
+    /// Waits for a request. Tasks can answer several at the same time:
+    /// `spawn(() => answer(exchange))`.
+    pub fn next(self) -> Exchange ! HttpError {
+        let waiting = next(self).map_err(to_http_error)?;
+        Exchange { request: received(waiting).map_err(to_http_error)?, waiting }
+    }
+}
+
+/// A request that waits for its response. Without a response, the client gets the status 500 when no
+/// task has the exchange any more.
+pub struct Exchange {
+    pub request: Received,
+    waiting: Waiting,
+
+    /// Reads the body, once. `None` when it has more than `limit` bytes.
+    pub fn read(self, limit: int) -> Option<bytes> ! HttpError {
+        let body = read_body(self.waiting, limit).map_err(to_http_error)?;
+        if body.len() > limit { None } else { Some(body) }
+    }
+
+    pub fn respond(self, response: Response) -> () ! HttpError {
+        respond(self.waiting, response).map_err(to_http_error)?;
+    }
+}
+
+/// What a client asks for.
+pub struct Received {
+    pub method: str,
+    /// The path as the client sent it, such as `/items/a%20b`; see `decode_part`.
+    pub path: str,
+    /// The text after `?`, or an empty text.
+    pub query: str = "",
+    /// The names are in lower case.
+    pub headers: List<(str, str)> = [],
+    /// The IP address of the client.
+    pub remote: str = "127.0.0.1",
+
+    /// The first header with this name.
+    pub pure fn header(self, name: str) -> Option<str> {
+        find_header(self.headers, name)
+    }
+
+    /// The first value with this name in the query: `b c` for `a` in `?a=b+c`.
+    pub pure fn parameter(self, name: str) -> Option<str> {
+        for part in self.query.split("&") {
+            let (key, value) = part.split_once("=").unwrap_or((part, ""));
+            if decode_part(key.replace("+", " ")) == Some(name) {
+                return decode_part(value.replace("+", " "));
+            }
+        }
+        None
+    }
+}
+
+pure fn find_header(headers: List<(str, str)>, name: str) -> Option<str> {
+    let wanted = name.lower();
+    headers.find(header => header.0 == wanted).map(header => header.1)
+}
+
+pure fn to_http_error(error: ForeignError) -> HttpError {
+    HttpError { message: error.message }
+}
+
+struct Waiting {}
+
+fn listen(address: str) -> Server ! ForeignError;
+
+fn port(server: Server) -> int ! ForeignError;
+
+fn next(server: Server) -> Waiting ! ForeignError;
+
+fn received(waiting: Waiting) -> Received ! ForeignError;
+
+/// At most `limit` bytes and one more, which shows that the body is too large.
+fn read_body(waiting: Waiting, limit: int) -> bytes ! ForeignError;
+
+fn respond(waiting: Waiting, response: Response) -> () ! ForeignError;
 
 fn send(request: Request) -> Response ! ForeignError;

@@ -20,6 +20,8 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: every status is a response. Only a missing or incomplete response is an `HttpError`.
 - [x] CHOSEN: a redirect is followed, up to 10 times. With `follow_redirects: false`, the redirect itself is the response.
+- [x] CHOSEN: `Server::listen(address)`, `next` and `respond` are a server for local tools: a preview, a webhook or the end of a login in the browser. It has no TLS and no limit for slow clients. `next` gives one request, and the program starts a task when it wants to answer several at a time. `read(limit)` reads the body only when the program asks, so it can first refuse the sender. A request without a response gets the status 500.
+- [x] CHOSEN: `Received` is plain data, so a test calls the code that answers without a server.
 - [x] CHOSEN: a request has a limit of 30 seconds, which `timeout_seconds` changes. A body over 1 GiB is an error.
 
 ### SQLite (`std::sqlite`)

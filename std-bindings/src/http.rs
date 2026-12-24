@@ -1,3 +1,4 @@
+use crate::server::{Received, listen, next, port, read_body, received, respond};
 use osso_binding::{Bytes, data, library};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -71,5 +72,12 @@ library! {
     module "std::http";
     data Request;
     data Response;
+    data Received;
     "send" => send,
+    "listen" => listen,
+    "port" => port,
+    "next" => next,
+    "received" => received,
+    "read_body" => read_body,
+    "respond" => respond,
 }

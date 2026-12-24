@@ -291,6 +291,23 @@ fn encode_url_part(text: &str) -> String {
     out
 }
 
+fn decode_url_part(part: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut rest = part.as_bytes();
+    while let Some((byte, after)) = rest.split_first() {
+        rest = after;
+        if *byte != b'%' {
+            out.push(*byte);
+            continue;
+        }
+        let (digits, after) = rest.split_at_checked(2)?;
+        let digit = |index: usize| (digits[index] as char).to_digit(16);
+        out.push((digit(0)? * 16 + digit(1)?) as u8);
+        rest = after;
+    }
+    String::from_utf8(out).ok()
+}
+
 /// Finds a function of `std` by its path, such as `List::push`.
 pub fn find(module: &str, name: &str) -> Option<Native> {
     match module {
@@ -298,6 +315,9 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::http" if name == "encode_part" => {
             Some(native!(|a| { Value::str(encode_url_part(a.value(0).as_str())) }))
         }
+        "std::http" if name == "decode_part" => Some(native!(|a| {
+            Value::option(decode_url_part(a.value(0).as_str()).map(Value::str))
+        })),
         "std::binary" => crate::binary::find(name),
         "std::cli" => crate::cli::find(name),
         "std::env" => crate::system::find_env(name),

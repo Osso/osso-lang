@@ -109,6 +109,115 @@ true
     server.join().unwrap();
 }
 
+#[test]
+fn http_server_answers_requests() {
+    let source = r#"use std::http;
+use std::http::{Exchange, HttpError, Received, Request, Response, Server};
+use std::json::DecodeError;
+use std::task;
+use std::task::Channel;
+
+struct Item {
+    name: str,
+    size: int,
+}
+
+fn main() -> () ! HttpError | DecodeError {
+    let server = Server::listen("127.0.0.1:0")?;
+    let address = "http://127.0.0.1:{server.port()?}";
+    let fast: Channel<()> = Channel::new();
+    task::spawn(() => serve(server, fast));
+
+    let found = http::get("{address}/a%20b/?name=x+y%26z&empty")?;
+    print("{found.status} {found.header("X-Kind")} {found.header("content-type")} {found.text()?}");
+    let item = Item { name: "é", size: 3 };
+    let echo = Request::new("POST", "{address}/echo").json(item).send()?;
+    print("{echo.status} {echo.json::<Item>()? == item}");
+    print(Request { ...Request::new("PUT", "{address}/echo"), body: b"0123456789".repeat(10) }.send()?.status);
+    print(http::get("{address}/forgotten")?.status);
+    // The slow answer waits for the fast one.
+    let slow = task::spawn(() => status("{address}/slow"));
+    print(http::get("{address}/fast")?.status);
+    print([slow.join()]);
+
+    let one = Server::listen("127.0.0.1:0")?;
+    let port = one.port()?;
+    let client = task::spawn(() => status("http://127.0.0.1:{port}"));
+    let exchange = one.next()?;
+    print("{exchange.request.method} {exchange.request.path} {exchange.request.remote}");
+    print([exchange.respond(Response { status: 1 }), exchange.respond(Response { status: 200 })]);
+    print([exchange.respond(Response { status: 200 })]);
+    print([client.join()]);
+
+    match Server::listen("127.0.0.1:{server.port()?}") {
+        Ok(_) => print("two servers"),
+        Err(e) => print(e.message.starts_with("127.0.0.1:")),
+    }
+    let request = Received { method: "GET", path: "/", query: "a=%zz&b=1&b=2" };
+    print("{request.parameter("a")} {request.parameter("b")} {request.parameter("c")}");
+}
+
+fn status(url: str) -> int ! HttpError {
+    http::get(url)?.status
+}
+
+fn serve(server: Server, fast: Channel<()>) -> () ! HttpError {
+    loop {
+        let exchange = server.next()?;
+        task::spawn(() => answer(exchange, fast));
+    }
+}
+
+fn answer(exchange: Exchange, fast: Channel<()>) -> () ! HttpError {
+    let request = exchange.request;
+    match (request.method, request.path) {
+        ("POST" | "PUT", "/echo") => {
+            let response = match exchange.read(50)? {
+                Some(body) => Response { status: 201, body },
+                None => Response { status: 413 },
+            };
+            exchange.respond(response)?;
+        }
+        (_, "/forgotten") => {}
+        (_, "/fast") => {
+            exchange.respond(Response { status: 200 })?;
+            fast.close();
+        }
+        (_, "/slow") => {
+            fast.recv();
+            exchange.respond(Response { status: 204 })?;
+        }
+        _ => {
+            let text = "{http::decode_part(request.path)} {request.parameter("name")} {request.parameter("empty")}";
+            let response = Response::new(200, "text/plain", text);
+            let broken = Response { ...response, headers: [("x-kind", "a\r\nb")] };
+            if let Err(e) = exchange.respond(broken) {
+                print("refused");
+            }
+            exchange.respond(Response { ...response, headers: response.headers + [("X-Kind", "test")] })?;
+        }
+    }
+}
+"#;
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("http_server.osl");
+    std::fs::write(&file, source).unwrap();
+    let expected = r#"refused
+200 Some("test") Some("text/plain") Some("/a b/") Some("x y&z") Some("")
+201 true
+413
+500
+200
+[204]
+GET / 127.0.0.1
+[Err(1 is not a status), ()]
+[Err(the request has its response already)]
+[200]
+true
+None Some("1") None
+"#;
+    assert_eq!(osso(&["run", file.to_str().unwrap()]), (expected.into(), String::new(), 0));
+}
+
 const LIBRARY: &str = r#"use osso_binding::{Handle, Named, data, export, library};
 use std::sync::Mutex;
 
