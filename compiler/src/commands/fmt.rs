@@ -1,6 +1,6 @@
 use crate::FAILURE;
 use osso::format::format;
-use osso::imports::fix_sources;
+use osso::imports::{fix_sources, with_blocks};
 use osso::program::Source;
 use osso::project::{self, Project, collect_files};
 use std::collections::HashMap;
@@ -58,7 +58,7 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     let name = path.display().to_string();
     let source =
         std::fs::read_to_string(path).map_err(|error| format!("error: {name}: {error}"))?;
-    let fixed = projects.fixed(path).unwrap_or_else(|| source.clone());
+    let fixed = projects.fixed(path).unwrap_or_else(|| with_blocks(&source));
     let formatted = format(&fixed).map_err(|errors| {
         errors.iter().map(|error| error.render(&name, &fixed)).collect::<Vec<_>>().join("\n")
     })?;
@@ -72,14 +72,14 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     Ok(true)
 }
 
-/// The sources of the projects around the files, with correct imports.
+/// The sources of the projects around the files, with the corrections.
 #[derive(Default)]
 struct Projects {
     known: HashMap<PathBuf, Vec<Source>>,
 }
 
 impl Projects {
-    /// The text of a file with correct imports. `None` when the file is no part of a program, for
+    /// The text of a file with the corrections. `None` when the file is no part of a program, for
     /// example because its name cannot be a module name.
     fn fixed(&mut self, path: &Path) -> Option<String> {
         let path = path.canonicalize().ok()?;

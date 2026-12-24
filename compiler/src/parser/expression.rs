@@ -1,4 +1,4 @@
-use super::{Failed, Parse, Parser};
+use super::{ASSIGNED_VALUE, Failed, Parse, Parser};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
@@ -158,7 +158,7 @@ impl Parser<'_> {
         }
     }
 
-    /// The value of a closure or a match arm, where Rust also accepts an assignment.
+    /// The value of a closure or a match arm, where Rust also accepts an assignment. `fmt` applies the fix.
     fn value_only(&mut self) -> Parse<Expr> {
         let value = self.expr()?;
         if assignment_operator(self.peek()).is_some() {
@@ -166,8 +166,8 @@ impl Parser<'_> {
             let assigned = self.expr()?;
             let span = value.span.to(assigned.span);
             let text = span.text(self.source);
-            let error = Diagnostic::new("E0155", span, "an assignment has no value");
-            self.report(error.help(format!("write it in a block: `{{ {text}; }}`")));
+            let error = Diagnostic::new(ASSIGNED_VALUE, span, "an assignment has no value");
+            self.report(error.fix(span, format!("{{ {text}; }}")));
         }
         Ok(value)
     }

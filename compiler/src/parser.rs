@@ -28,6 +28,9 @@ pub fn parse(source: &str) -> Parsed {
     Parsed { module, comments: lexed.comments, errors: parser.errors }
 }
 
+/// The code of an assignment in the place of a value.
+pub const ASSIGNED_VALUE: &str = "E0155";
+
 /// The error is already in `Parser::errors`; the caller recovers or passes it on.
 struct Failed;
 type Parse<T> = Result<T, Failed>;
