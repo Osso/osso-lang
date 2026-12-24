@@ -3,7 +3,7 @@
 use crate::code::{Constant, panic};
 use crate::native::{Native, native};
 use crate::number;
-use crate::operations::{VariantInfo, compare, field_default, show, type_info, type_named};
+use crate::operations::{VariantInfo, field_default, show, type_info, type_named};
 use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::value::{Data, TypeId, Value};
 use std::cmp::Ordering;
@@ -140,8 +140,15 @@ impl Types {
                 ));
             }
             let has = |ty| find_attribute(attributes, ty).is_some();
-            let number = |ty| {
+            let limit = |ty| {
                 let attribute = find_attribute(attributes, ty)?;
+                let shape = shape_of_values(&shape);
+                if !matches!(shape, Shape::Int | Shape::Num | Shape::Float) {
+                    panic(format!(
+                        "`AtLeast` and `AtMost` are for numbers; remove the attribute from `{name}`, which is {}",
+                        shape.show()
+                    ));
+                }
                 attribute.fields.first().map(Constant::value)
             };
             let form = match &shape {
@@ -155,7 +162,7 @@ impl Types {
             };
             let help = attribute(attributes, self.help).unwrap_or_default();
             let short = attribute(attributes, self.short);
-            let (least, most) = (number(self.at_least), number(self.at_most));
+            let (least, most) = (limit(self.at_least), limit(self.at_most));
             let required = has(self.required);
             Field { name: kebab(name), shape, form, help, required, default, short, least, most }
         };
@@ -419,11 +426,24 @@ fn joined_option(fields: &[Field], word: &str, rest: &str) -> Option<String> {
     (!word.starts_with("--") && !rest.starts_with('-') && is_known).then_some(next)
 }
 
-fn read_value(field: &Field, text: &str) -> Result<Value, String> {
-    let shape = match &field.shape {
+/// The type of one value: `T` for `Option<T>` and `List<T>`.
+fn shape_of_values(shape: &Shape) -> &Shape {
+    match shape {
         Shape::Option(item) | Shape::List(item) => item,
         shape => shape,
-    };
+    }
+}
+
+/// `None` for a float that is not a number.
+fn compare_with_limit(value: &Value, limit: &Value) -> Option<Ordering> {
+    match number::as_float(value) {
+        Some(float) => float.partial_cmp(&number::to_float(limit)),
+        None => number::compare(value, limit),
+    }
+}
+
+fn read_value(field: &Field, text: &str) -> Result<Value, String> {
+    let shape = shape_of_values(&field.shape);
     let value = match shape {
         Shape::Str => Some(Value::str(text)),
         Shape::Int => number::parse_int(text),
@@ -441,7 +461,7 @@ fn read_value(field: &Field, text: &str) -> Result<Value, String> {
         [(&field.least, Ordering::Less, "at least"), (&field.most, Ordering::Greater, "at most")];
     for (limit, wrong, words) in limits {
         if let (Some(value), Some(limit)) = (&value, limit)
-            && compare(value, limit) == Some(wrong)
+            && compare_with_limit(value, limit).is_none_or(|order| order == wrong)
         {
             return Err(format!("`{}` must be {words} {}, not `{text}`", field.name, show(limit)));
         }
@@ -472,10 +492,7 @@ fn can_be_missing(field: &Field) -> bool {
 
 fn help_text(field: &Field) -> String {
     let mut text = field.help.to_string();
-    let shape = match &field.shape {
-        Shape::Option(item) | Shape::List(item) => item,
-        shape => shape,
-    };
+    let shape = shape_of_values(&field.shape);
     if is_choice(shape) {
         write!(text, " ({})", expected(shape)).unwrap();
     }

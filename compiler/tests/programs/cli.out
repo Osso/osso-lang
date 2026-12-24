@@ -20,14 +20,18 @@ wrong: the argument `<number>` is missing
 wrong: the argument `<words...>` is missing
 wrong: the option `--limit` is there twice
 wrong: the option `--rule` is missing
-Global { verbose: false, config: None, command: Action::Keep { rule: Sort::New, level: Some(9), then: Some(Sort::MostVoted) } }
+Global { verbose: false, config: None, command: Action::Keep { rule: Sort::New, level: Some(9), then: Some(Sort::MostVoted), share: None } }
 wrong: `level` must be at most 9, not `10`
+Global { verbose: false, config: None, command: Action::Keep { rule: Sort::New, level: None, then: None, share: Some(0.1) } }
+wrong: `share` must be at most 1, not `1.5`
+wrong: `share` must be at least 0.1, not `nan`
 usage: tool keep [options]
 
 options:
   -r, --rule <value>  (one of new, most-voted) (required)
   --level <value>     (at most 9)
   --then <value>      (one of new, most-voted)
+  --share <value>     (at least 0.1) (at most 1)
 wrong: the argument `<file>` is missing
 Global { verbose: false, config: None, command: Action::Open { file: "a", url: None, count: 3, text: None } }
 Global { verbose: false, config: None, command: Action::Open { file: "a", url: Some("c"), count: 4, text: Some("b") } }

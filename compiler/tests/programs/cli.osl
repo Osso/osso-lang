@@ -37,6 +37,7 @@ enum Action {
         #[Named] #[Short { letter: "r" }] rule: Sort,
         #[AtMost { value: 9 }] level: Option<int>,
         then: Option<Sort>,
+        #[AtLeast { value: 0.1 }] #[AtMost { value: 1 }] share: Option<float>,
     },
     Mark {
         files: List<str>,
@@ -85,6 +86,9 @@ fn main() {
     try("keep");
     try("keep --rule new --level 9 --then most-voted");
     try("keep -r new --level 10");
+    try("keep --rule new --share 0.1");
+    try("keep --rule new --share 1.5");
+    try("keep --rule new --share nan");
     try("keep --help");
     try("open");
     try("open a");
