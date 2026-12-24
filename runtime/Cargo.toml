@@ -11,8 +11,6 @@ osso-binding = { path = "../binding" }
 num-bigint = "0.4"
 num-integer = "0.1"
 num-traits = "0.2"
-# The hash table of maps and sets.
-hashbrown = { version = "0.17", default-features = false }
 # A fast hash for the tables of the runtime, whose keys come from the compiler.
 foldhash = "0.2"
 serde = { version = "1.0.230", features = ["derive"] }

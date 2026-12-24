@@ -7,6 +7,7 @@ use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::mem::ManuallyDrop;
+use std::num::NonZeroU64;
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 use std::sync::{Arc, LazyLock};
@@ -16,8 +17,10 @@ use std::sync::{Arc, LazyLock};
 /// - `...1`: a small int in the upper 63 bits.
 /// - `..10`: a value without data. The type is in the upper 32 bits, the variant in bits 2 to 31.
 /// - `..00`: a pointer to an `Object`.
+///
+/// No word is 0, so an `Option<Value>` is one word too.
 #[repr(transparent)]
-pub struct Value(u64);
+pub struct Value(NonZeroU64);
 
 /// Identifies a type at run time. The compiler numbers the types of a program from
 /// `FIRST_DECLARED`.
@@ -207,7 +210,8 @@ impl Value {
     pub const TRUE: Value = Value::tag(TypeId::BOOL, 1);
 
     pub const fn tag(ty: TypeId, variant: u32) -> Self {
-        Value(((ty.0 as u64) << 32) | ((variant as u64) << 2) | 0b10)
+        let word = ((ty.0 as u64) << 32) | ((variant as u64) << 2) | 0b10;
+        Value(NonZeroU64::new(word).expect("a bit is set"))
     }
 
     pub fn bool(value: bool) -> Self {
@@ -216,7 +220,9 @@ impl Value {
 
     /// The small form, or `None` when the number needs a big int.
     pub fn small(value: i64) -> Option<Self> {
-        (SMALL_MIN..=SMALL_MAX).contains(&value).then_some(Value(((value << 1) | 1) as u64))
+        (SMALL_MIN..=SMALL_MAX)
+            .contains(&value)
+            .then_some(Value(NonZeroU64::MIN | (value << 1) as u64))
     }
 
     pub fn int(value: i64) -> Self {
@@ -232,7 +238,9 @@ impl Value {
     }
 
     pub fn object(data: Data) -> Self {
-        Value(Box::into_raw(Box::new(Object { count: Cell::new(1), data })) as u64)
+        let object = Box::new(Object { count: Cell::new(1), data });
+        // SAFETY: a box is never null.
+        unsafe { Value::from_word(Box::into_raw(object) as u64) }
     }
 
     pub fn str(text: impl Into<String>) -> Self {
@@ -314,7 +322,7 @@ impl Value {
             std::ptr::copy_nonoverlapping(first.cast(), fields, count);
             let data = data(Fields { first: NonNull::new_unchecked(fields), count });
             object.write(Object { count: Cell::new(1), data });
-            Value(object as u64)
+            Value::from_word(object as u64)
         }
     }
 
@@ -332,32 +340,38 @@ impl Value {
 
     /// Gives up ownership; compiled code or `from_word` continues with it.
     pub fn into_word(self) -> u64 {
-        ManuallyDrop::new(self).0
+        ManuallyDrop::new(self).word()
     }
 
     /// # Safety
     /// The word comes from `into_word`, or from compiled code that gives up its ownership.
     pub unsafe fn from_word(word: u64) -> Self {
-        Value(word)
+        // SAFETY: neither a value nor compiled code gives the word 0.
+        Value(unsafe { NonZeroU64::new_unchecked(word) })
+    }
+
+    fn word(&self) -> u64 {
+        self.0.get()
     }
 
     pub fn is_small(&self) -> bool {
-        self.0 & 1 == 1
+        self.word() & 1 == 1
     }
 
     pub fn as_small(&self) -> Option<i64> {
-        self.is_small().then_some(self.0 as i64 >> 1)
+        self.is_small().then_some(self.word() as i64 >> 1)
     }
 
     /// The type and variant of a value without data.
     pub fn as_tag(&self) -> Option<(TypeId, u32)> {
-        (self.0 & 0b11 == 0b10).then_some((TypeId((self.0 >> 32) as u32), (self.0 as u32) >> 2))
+        let word = self.word();
+        (word & 0b11 == 0b10).then_some((TypeId((word >> 32) as u32), (word as u32) >> 2))
     }
 
     fn as_object(&self) -> Option<&Object> {
         // SAFETY: a word with clear low bits is a pointer from `object`, and this value keeps its
         // reference count above zero.
-        (self.0 & 0b11 == 0).then(|| unsafe { &*(self.0 as *const Object) })
+        (self.word() & 0b11 == 0).then(|| unsafe { &*(self.word() as *const Object) })
     }
 
     pub fn data(&self) -> Option<&Data> {
@@ -372,7 +386,7 @@ impl Value {
         }
         // SAFETY: the count is 1, so this value is the only reference to the object, and the
         // exclusive borrow of the value covers the object.
-        Some(unsafe { &mut (*(self.0 as *mut Object)).data })
+        Some(unsafe { &mut (*(self.word() as *mut Object)).data })
     }
 
     pub fn is_shared(&self) -> bool {
@@ -514,7 +528,7 @@ impl Drop for Value {
         let count = object.count.get() - 1;
         object.count.set(count);
         if count == 0 {
-            free(self.0 as *mut Object);
+            free(self.word() as *mut Object);
         }
     }
 }
@@ -689,11 +703,11 @@ mod tests {
         let data = |captures| Data::Closure { code: 1, captures };
         let closure = Value::with_values(vec![Value::int(7)], data);
         for value in [Value::some(Value::int(7)), closure] {
-            assert_eq!(value.0 as usize + FIELDS, value.fields().as_ptr().addr());
+            assert_eq!(value.word() as usize + FIELDS, value.fields().as_ptr().addr());
         }
         let float = Value::object(Data::Float(1.5));
         let Some(Data::Float(number)) = float.data() else { panic!("not a float") };
-        assert_eq!(float.0 as usize + FLOAT, std::ptr::from_ref(number).addr());
+        assert_eq!(float.word() as usize + FLOAT, std::ptr::from_ref(number).addr());
         assert_eq!(size_of::<Object>(), 40);
     }
 

@@ -501,7 +501,6 @@ name = "osso-runtime"
 version = "0.1.0"
 dependencies = [
  "foldhash",
- "hashbrown",
  "itoa",
  "libc",
  "num-bigint",
