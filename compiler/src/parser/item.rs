@@ -324,7 +324,7 @@ impl Parser<'_> {
         }
         self.expect(Token::OpenBrace)?;
         let fields = self.members(Self::field)?;
-        let methods = self.methods()?;
+        let methods = self.methods(Some("field"))?;
         Ok(Struct { name, generics, traits, fields, methods })
     }
 
@@ -335,7 +335,7 @@ impl Parser<'_> {
         let traits = self.header_traits()?;
         self.expect(Token::OpenBrace)?;
         let variants = self.members(Self::variant)?;
-        let methods = self.methods()?;
+        let methods = self.methods(Some("variant"))?;
         Ok(Enum { name, generics, traits, variants, methods })
     }
 
@@ -345,7 +345,7 @@ impl Parser<'_> {
         let generics = self.generics()?;
         let parents = self.header_traits()?;
         self.expect(Token::OpenBrace)?;
-        let methods = self.methods()?;
+        let methods = self.methods(None)?;
         Ok(Trait { name, generics, parents, methods })
     }
 
@@ -364,7 +364,7 @@ impl Parser<'_> {
         self.expect(Token::For)?;
         let target = self.ty()?;
         self.expect(Token::OpenBrace)?;
-        let methods = self.methods()?;
+        let methods = self.methods(None)?;
         Ok(Impl { generics, implemented, target, methods })
     }
 
@@ -417,8 +417,8 @@ impl Parser<'_> {
         matches!(self.ahead(distance), Token::Fn | Token::Pure)
     }
 
-    /// Methods up to and including `}`.
-    fn methods(&mut self) -> Parse<Vec<Method>> {
+    /// Methods up to and including `}`. `member` is what comes before them in this type.
+    fn methods(&mut self, member: Option<&str>) -> Parse<Vec<Method>> {
         let mut methods = Vec::new();
         while self.peek() != Token::CloseBrace {
             let start = self.span();
@@ -435,6 +435,18 @@ impl Parser<'_> {
                     self.report(error.fix(span, ""));
                     self.advance();
                     continue;
+                }
+                let name = usize::from(self.peek() == Token::Pub);
+                if let Some(member) = member
+                    && !methods.is_empty()
+                    && self.ahead(name) == Token::Ident
+                {
+                    let message = format!("a {member} comes before the methods");
+                    let help = format!("move this {member} before the first method");
+                    self.report(Diagnostic::new("E0164", self.span(), message).help(help));
+                    // The rest of the item starts after its `pub`, which does not start another one.
+                    self.eat(Token::Pub);
+                    return Err(Failed);
                 }
                 return self.unexpected("a method or `}`");
             }

@@ -848,7 +848,7 @@ impl Parser<'_> {
     fn arm(&mut self) -> Parse<Arm> {
         let start = self.span();
         let pattern = self.pattern()?;
-        let guard = if self.eat(Token::If) { Some(self.head_expr()?) } else { None };
+        let guard = if self.eat(Token::If) { Some(self.guard()?) } else { None };
         self.expect(Token::FatArrow)?;
         let body = if self.peek() == Token::OpenBrace {
             self.primary()?
@@ -859,6 +859,22 @@ impl Parser<'_> {
             }
         };
         Ok(Arm { pattern, guard, body, span: self.since(start) })
+    }
+
+    fn guard(&mut self) -> Parse<Expr> {
+        let start = self.span();
+        if self.peek() != Token::Let {
+            let guard = self.head_expr()?;
+            if !(self.peek() == Token::AndAnd && self.ahead(1) == Token::Let) {
+                return Ok(guard);
+            }
+            self.advance();
+        }
+        self.condition()?;
+        let span = self.since(start);
+        let help = "match on both values, `match (a, b) { (Some(x), Some(y)) => ... }`, or put a second `match` in the arm";
+        self.report(Diagnostic::new("E0163", span, "a guard cannot have a `let`").help(help));
+        Ok(Expr { kind: ExprKind::Literal(Literal::Bool(true)), span })
     }
 
     pub(super) fn block(&mut self) -> Parse<Block> {

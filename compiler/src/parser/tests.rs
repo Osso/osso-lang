@@ -88,6 +88,13 @@ fn pipe_steps_need_exactly_one_hole() {
     assert_eq!(codes("type F = A | B; fn f() {}"), ["E0101"]);
     assert_eq!(body_codes("match a { Some([\"x\", [b]]) => 1, _ => 2, }"), ["E0156"]);
     assert_eq!(body_codes("match a { 1 => x = 2, _ => f(y => x += y), }"), ["E0155", "E0155"]);
+    assert_eq!(
+        body_codes("match a { b if let Some(c) = d => c, e if f && let g = h => 1, }"),
+        ["E0163"; 2]
+    );
+    assert_eq!(codes("struct A { fn f() {} pub x: int, }"), ["E0164"]);
+    assert_eq!(codes("enum A { B, fn f() {} C, }"), ["E0164"]);
+    assert_eq!(codes("trait A { fn f(); x: int, }"), ["E0100"]);
     assert_eq!(body_codes("a |> f(x => g(_));"), ["E0141", "E0147"]);
     assert_eq!(body_codes("f(x => { x }.g()); f(x => { x } + 1);"), ["E0160", "E0160"]);
     assert_eq!(body_codes("f(x => ({ x }.g())); f(x => { x });"), [""; 0]);
