@@ -5,9 +5,12 @@
 //! between them can copy, move or replace a list or a struct on the way to the place.
 
 use crate::ir::{Function, Numbers, Op, Slot, Slots};
-use std::collections::HashMap;
 
 pub fn reuse_addresses(function: &mut Function) {
+    let finds_place = |op: &&Op| matches!(op, Op::ItemAddress { .. } | Op::FieldAddress { .. });
+    if function.code.iter().filter(finds_place).nth(1).is_none() {
+        return;
+    }
     let mut known = Known::new(function);
     for position in 0..function.code.len() {
         known.pass(&mut function.code, position);
@@ -38,9 +41,7 @@ struct Place {
 struct Known {
     places: Vec<Place>,
     /// Slots with the same address as a slot in `places`.
-    same: HashMap<Slot, Slot>,
-    /// The indexes in slots, each with the operation that filled the slot.
-    indexes: HashMap<Slot, (Index, usize)>,
+    same: Vec<(Slot, Slot)>,
     /// Variables that change through an address, and slots with an address or a borrowed value.
     /// A reference to such a value can be a second one to a list or a struct in `places`.
     shared: Slots,
@@ -58,13 +59,12 @@ impl Known {
             }
         }
         function.address_params.iter().for_each(|slot| shared.insert(*slot));
-        Self { places: Vec::new(), same: HashMap::new(), indexes: HashMap::new(), shared }
+        Self { places: Vec::new(), same: Vec::new(), shared }
     }
 
     fn clear(&mut self) {
         self.places.clear();
         self.same.clear();
-        self.indexes.clear();
     }
 
     fn pass(&mut self, code: &mut [Op], position: usize) {
@@ -83,7 +83,7 @@ impl Known {
                 }
             }
             Op::ItemAddress { to, is_list: true, collection, index, .. } => {
-                let Some((value, filled_at)) = self.indexes.get(&index).copied() else {
+                let Some((value, filled_at)) = self.index(&code[..position], index) else {
                     return;
                 };
                 let list = self.first(collection);
@@ -94,21 +94,35 @@ impl Known {
                 }
             }
             Op::Store { address, .. } => self.forget_parts(address),
-            Op::Word { to, word } => {
-                self.indexes.insert(to, (Index::Word(word), position));
-            }
-            Op::Copy { to, from } if self.is_separate(from, to) => {
-                self.indexes.insert(to, (Index::Variable(from), position));
-            }
-            Op::Move { to, from } | Op::Take { to, from } if self.is_separate(from, to) => {}
+            Op::Copy { to, from } | Op::Move { to, from } | Op::Take { to, from }
+                if self.is_separate(from, to) => {}
             Op::Field { to, record, .. } if self.is_separate(record, to) => {}
             Op::Drop { slot } if !self.shared.contains(slot) => {}
             Op::Binary { to, numbers: Numbers::Ints | Numbers::Floats, .. }
             | Op::Constant { to, .. }
+            | Op::Word { to, .. }
                 if !self.shared.contains(to) => {}
             Op::Peek { .. } | Op::PeekField { .. } | Op::Item { is_peek: true, .. } => {}
             _ => self.clear(),
         }
+    }
+
+    /// The index in this slot at the end of the code, and the operation that filled the slot.
+    fn index(&self, code: &[Op], slot: Slot) -> Option<(Index, usize)> {
+        let filled_at = code.iter().rposition(|op| op.fills() == Some(slot))?;
+        let after = &code[filled_at + 1..];
+        let index = match code[filled_at] {
+            Op::Word { word, .. } => Index::Word(word),
+            Op::Copy { from, .. } if !self.shared.contains(from) => {
+                let changes = |op: &Op| op.fills() == Some(from) || matches!(op, Op::Label(_));
+                if after.iter().any(changes) {
+                    return None;
+                }
+                Index::Variable(from)
+            }
+            _ => return None,
+        };
+        Some((index, filled_at))
     }
 
     fn is_separate(&self, from: Slot, to: Slot) -> bool {
@@ -116,7 +130,7 @@ impl Known {
     }
 
     fn first(&self, address: Slot) -> Slot {
-        self.same.get(&address).copied().unwrap_or(address)
+        self.same.iter().find(|(slot, _)| *slot == address).map_or(address, |(_, first)| *first)
     }
 
     /// The slot that has the address of this place. Without one, `address` is the first.
@@ -125,7 +139,7 @@ impl Known {
         let found = self.places.iter().find(same).map(|place| place.address);
         match found {
             Some(first) => {
-                self.same.insert(address, first);
+                self.same.push((address, first));
             }
             None => self.places.push(Place { parent, step, address }),
         }
@@ -134,8 +148,6 @@ impl Known {
 
     /// A slot gets a new value, so an index from it is another one.
     fn forget_index(&mut self, filled: Slot) {
-        self.indexes.remove(&filled);
-        self.indexes.retain(|_, (index, _)| *index != Index::Variable(filled));
         let old = Step::Item(Index::Variable(filled));
         self.forget(|place| place.step == old);
     }
