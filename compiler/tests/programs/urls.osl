@@ -14,4 +14,9 @@ fn main() {
         print("{link} -> {base.resolve(link)}");
     }
     print(Url::parse("http://a").resolve("b"));
+
+    // The start of a path does not become a host or a scheme.
+    print(Url::parse("file:/a").resolve("..//b"));
+    print(Url::parse("x/y").resolve("../a:b"));
+    print(Url::parse("http://h/a/b").resolve("./c:d"));
 }

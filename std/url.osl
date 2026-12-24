@@ -33,7 +33,21 @@ pub struct Url: Show {
         let authority = self.authority.map(text => "//{text}").unwrap_or("");
         let query = self.query.map(text => "?{text}").unwrap_or("");
         let fragment = self.fragment.map(text => "#{text}").unwrap_or("");
-        scheme + authority + self.path + query + fragment
+        scheme + authority + self.path_text() + query + fragment
+    }
+
+    /// The path, with a `.` in front when its start would read as a host or a scheme.
+    pure fn path_text(self) -> str {
+        if self.authority.is_some() {
+            return self.path;
+        }
+        if self.path.starts_with("//") {
+            "/." + self.path
+        } else if self.scheme.is_none() && Url::parse(self.path).scheme.is_some() {
+            "./" + self.path
+        } else {
+            self.path
+        }
     }
 
     /// The address of `link` in a document with this address.

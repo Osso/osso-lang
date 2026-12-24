@@ -35,3 +35,6 @@ g?y/../x -> http://a/b/c/g?y/../x
 g#s/../x -> http://a/b/c/g#s/../x
  -> http://a/b/c/d;p?q
 http://a/b
+file:/.//b
+./a:b
+http://h/a/c:d
