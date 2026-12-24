@@ -1,0 +1,109 @@
+// A `let` or a `match` that takes a tuple apart, when an `if`, a `match` or a block makes it.
+
+struct Point {
+    x: int,
+    label: str,
+}
+
+pure fn pair(number: int) -> (str, List<int>) {
+    ("pair {number}", [number])
+}
+
+pure fn choose(number: int) -> str {
+    let (name, items) = if number < 0 {
+        return "negative";
+    } else if number == 0 {
+        ("zero", [])
+    } else if number < 3 {
+        pair(number)
+    } else {
+        let twice = number * 2;
+        let list = [number, twice];
+        ("large {twice}", list)
+    };
+    "{name} {items}"
+}
+
+pure fn swap(count: int) -> (int, int) {
+    let mut a = 0;
+    let mut b = 1;
+    for _ in 0..count {
+        let (next, sum) = (b, a + b);
+        a = next;
+        b = sum;
+    }
+    (a, b)
+}
+
+pure fn describe(value: Option<Point>) -> str {
+    let (text, (first, second), number) = match value {
+        None => ("none", ("a", "b"), 0),
+        Some(Point { x, label }) if x > 10 => (label, (label + "1", label), x),
+        Some(point) => {
+            let parts = (point.label, "small");
+            ("point", parts, point.x)
+        }
+    };
+    "{text} {first} {second} {number}"
+}
+
+pure fn numbers(kind: int) -> num {
+    // The branches give an int and a num.
+    let (value, factor): (num, float) = match kind {
+        0 => (1, 0.5f),
+        1 => (2.5, 2.0f),
+        _ => panic("kind {kind}"),
+    };
+    value + factor.round()
+}
+
+pure fn nested(a: bool, b: bool) -> int {
+    match if a { (b, 1) } else { (true, if b { 2 } else { 3 }) } {
+        (true, 1) => 10,
+        (true, number) => number,
+        (false, _) => 20,
+    }
+}
+
+pure fn stopped(items: List<int>) -> int {
+    let mut total = 0;
+    for item in items {
+        let (weight, extra) = if item == 0 {
+            continue;
+        } else if item > 100 {
+            break;
+        } else {
+            (item, [item, item])
+        };
+        total += weight * extra.len();
+    }
+    total
+}
+
+pure fn first_even(items: List<int>) -> int {
+    let (true, found) = (match items.find(item => item % 2 == 0) {
+        None => (false, 0),
+        Some(item) => (true, item),
+    }) else {
+        return -1;
+    };
+    found
+}
+
+fn main() {
+    for number in [-1, 0, 1, 2, 5] {
+        print(choose(number));
+    }
+    print(swap(90));
+    for value in [None, Some(Point { x: 3, label: "p" }), Some(Point { x: 30, label: "q" })] {
+        print(describe(value));
+    }
+    print("{numbers(0)} {numbers(1)}");
+    print(
+        "{nested(true, true)} {nested(true, false)} {nested(false, true)} {nested(false, false)}",
+    );
+    print(stopped([1, 0, 2, 101, 7]));
+    print("{first_even([1, 4])} {first_even([1])}");
+    let (_, kept) = if swap(3).0 == 2 { pair(7) } else { ("", []) };
+    print(kept);
+}

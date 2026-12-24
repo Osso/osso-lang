@@ -363,6 +363,29 @@ struct Loop {
     depth: usize,
 }
 
+/// Where a branch puts its value.
+#[derive(Clone, Copy)]
+enum Target<'t> {
+    Whole(Slot),
+    /// One slot for each item of a tuple.
+    Parts(&'t [Slot]),
+}
+
+/// Whether a branch of this value writes the items of a tuple.
+fn has_items(value: &hir::Expr) -> bool {
+    match &value.kind {
+        ExprKind::Tuple(items) => !items.is_empty(),
+        ExprKind::Block { value: Some(value), .. } => has_items(value),
+        ExprKind::If { then, otherwise: Some(otherwise), .. } => {
+            has_items(then) || has_items(otherwise)
+        }
+        ExprKind::Match { in_place: false, arms, .. } => {
+            arms.iter().any(|arm| has_items(&arm.body))
+        }
+        _ => false,
+    }
+}
+
 /// Builds one function.
 struct Builder<'s, 'a> {
     shared: &'s mut Shared<'a>,
@@ -1339,7 +1362,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     self.live.push(slot);
                     return;
                 }
-                let value = self.value(value);
+                let value = self.matched_value(value, pattern::binds_whole(pattern));
                 if let Some(otherwise) = otherwise {
                     let (failed, end) = (self.label(), self.label());
                     self.test(pattern, value, failed);
@@ -1353,7 +1376,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     self.op(Op::Label(end));
                 }
                 self.bind(pattern, value);
-                self.drop(value);
+                self.drop_matched(value);
             }
             Statement::Assign {
                 place: hir::Expr { kind: ExprKind::Index { value: data, index }, span, .. },
@@ -1486,11 +1509,48 @@ impl<'s, 'a> Builder<'s, 'a> {
         }
     }
 
-    /// Lowers a branch into `result`, with only the outer slots live after it.
-    fn branch(&mut self, result: Slot, value: &'a hir::Expr, depth: usize) {
-        let value = self.value(value);
-        let value = self.keep(value, depth);
-        self.move_to(result, value);
+    /// Lowers a branch into `target`, with only the outer slots live after it.
+    fn branch(&mut self, target: Target, value: &'a hir::Expr, depth: usize) {
+        match target {
+            Target::Whole(result) => {
+                let value = self.value(value);
+                let value = self.keep(value, depth);
+                self.move_to(result, value);
+            }
+            Target::Parts(parts) => {
+                self.fill_parts(value, parts);
+                self.drop_to(depth);
+            }
+        }
+    }
+
+    /// Lowers a tuple into one slot for each item. A branch that has the items does not build it.
+    fn fill_parts(&mut self, value: &'a hir::Expr, parts: &[Slot]) {
+        match &value.kind {
+            ExprKind::Tuple(items) => {
+                let items: Vec<_> = items.iter().map(|item| self.value(item)).collect();
+                parts.iter().zip(items).for_each(|(part, item)| self.move_to(*part, item));
+            }
+            ExprKind::Block { statements, value: Some(value) } => {
+                let depth = self.live.len();
+                statements.iter().for_each(|statement| self.statement(statement));
+                self.fill_parts(value, parts);
+                self.drop_to(depth);
+            }
+            ExprKind::If { condition, then, otherwise: Some(otherwise) } => {
+                self.if_into(condition, then, Some(otherwise), Target::Parts(parts));
+            }
+            ExprKind::Match { value, in_place: false, arms } => {
+                self.match_into(value, arms, Target::Parts(parts));
+            }
+            _ => {
+                let record = self.value(value);
+                for (index, part) in parts.iter().enumerate() {
+                    self.op(Op::Field { to: *part, record, index: index as u32 });
+                }
+                self.drop(record);
+            }
+        }
     }
 
     fn if_expr(
@@ -1500,50 +1560,66 @@ impl<'s, 'a> Builder<'s, 'a> {
         otherwise: Option<&'a hir::Expr>,
     ) -> Slot {
         let result = self.slot();
-        let (failed, end) = (self.label(), self.label());
-        let depth = self.live.len();
-        self.condition(condition, failed);
-        self.branch(result, then, depth);
-        self.op(Op::Jump(end));
-        self.op(Op::Label(failed));
-        match otherwise {
-            Some(otherwise) => self.branch(result, otherwise, depth),
-            None => {
-                let unit = self.unit();
-                self.move_to(result, unit);
-            }
-        }
-        self.op(Op::Label(end));
+        self.if_into(condition, then, otherwise, Target::Whole(result));
         self.live.push(result);
         result
     }
 
+    /// The caller adds the slots of the target to the live slots.
+    fn if_into(
+        &mut self,
+        condition: &'a Condition,
+        then: &'a hir::Expr,
+        otherwise: Option<&'a hir::Expr>,
+        target: Target,
+    ) {
+        let (failed, end) = (self.label(), self.label());
+        let depth = self.live.len();
+        self.condition(condition, failed);
+        self.branch(target, then, depth);
+        self.op(Op::Jump(end));
+        self.op(Op::Label(failed));
+        match (otherwise, target) {
+            (Some(otherwise), _) => self.branch(target, otherwise, depth),
+            (None, Target::Whole(result)) => {
+                let unit = self.unit();
+                self.move_to(result, unit);
+            }
+            (None, Target::Parts(_)) => unreachable!("an `if` without `else` is not a tuple"),
+        }
+        self.op(Op::Label(end));
+    }
+
     fn match_expr(&mut self, value: &'a hir::Expr, arms: &'a [hir::Arm]) -> Slot {
-        let value = self.matched_value(value, arms);
         let result = self.slot();
+        self.match_into(value, arms, Target::Whole(result));
+        self.live.push(result);
+        result
+    }
+
+    /// The caller adds the slots of the target to the live slots.
+    fn match_into(&mut self, value: &'a hir::Expr, arms: &'a [hir::Arm], target: Target) {
+        let whole = arms.iter().any(|arm| pattern::binds_whole(&arm.pattern));
+        let value = self.matched_value(value, whole);
         let end = self.label();
         let depth = self.live.len();
         for arm in arms {
             let next = self.label();
             self.test(&arm.pattern, value, next);
             self.bind(&arm.pattern, value);
-            self.finish_arm(arm, result, depth, next, end);
+            self.finish_arm(arm, target, depth, next, end);
         }
         // The arms cover every value.
         self.op(Op::Unreachable);
         self.op(Op::Label(end));
-        for slot in self.parts.remove(&value).unwrap_or_else(|| vec![value]).into_iter().rev() {
-            self.drop(slot);
-        }
-        self.live.push(result);
-        result
+        self.drop_matched(value);
     }
 
     /// Lowers the guard and the body of an arm, whose variables are above `depth`.
     fn finish_arm(
         &mut self,
         arm: &'a hir::Arm,
-        result: Slot,
+        target: Target,
         depth: usize,
         next: Label,
         end: Label,
@@ -1559,7 +1635,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.op(Op::Jump(next));
             self.op(Op::Label(passed));
         }
-        self.branch(result, &arm.body, depth);
+        self.branch(target, &arm.body, depth);
         self.op(Op::Jump(end));
         self.op(Op::Label(next));
     }
@@ -1578,7 +1654,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             let value = self.peek_at(address);
             self.test(&arm.pattern, value, next);
             self.bind_in_place(&arm.pattern, address);
-            self.finish_arm(arm, result, depth, next, end);
+            self.finish_arm(arm, Target::Whole(result), depth, next, end);
         }
         // The arms cover every value.
         self.op(Op::Unreachable);
@@ -1587,20 +1663,30 @@ impl<'s, 'a> Builder<'s, 'a> {
         result
     }
 
-    /// The value of a `match`. A tuple that only its patterns take apart is not built: its slot stays
-    /// empty, and `parts` has the slots of its items.
-    fn matched_value(&mut self, value: &'a hir::Expr, arms: &[hir::Arm]) -> Slot {
-        match &value.kind {
-            ExprKind::Tuple(items)
-                if !items.is_empty()
-                    && !arms.iter().any(|arm| pattern::binds_whole(&arm.pattern)) =>
-            {
-                let parts = items.iter().map(|item| self.value(item)).collect();
-                let slot = self.slot();
-                self.parts.insert(slot, parts);
-                slot
-            }
-            _ => self.value(value),
+    /// The value of a `match` or a `let`. A tuple that only the patterns take apart is not built: its
+    /// slot stays empty, and `parts` has the slots of its items. `whole` says whether a pattern needs
+    /// the tuple itself.
+    fn matched_value(&mut self, value: &'a hir::Expr, whole: bool) -> Slot {
+        let count = match &value.ty {
+            Type::Tuple(types) if !whole && has_items(value) => types.len(),
+            _ => return self.value(value),
+        };
+        let parts = if let ExprKind::Tuple(items) = &value.kind {
+            items.iter().map(|item| self.value(item)).collect()
+        } else {
+            let parts: Vec<_> = (0..count).map(|_| self.slot()).collect();
+            self.fill_parts(value, &parts);
+            self.live.extend(&parts);
+            parts
+        };
+        let slot = self.slot();
+        self.parts.insert(slot, parts);
+        slot
+    }
+
+    fn drop_matched(&mut self, value: Slot) {
+        for slot in self.parts.remove(&value).unwrap_or_else(|| vec![value]).into_iter().rev() {
+            self.drop(slot);
         }
     }
 
