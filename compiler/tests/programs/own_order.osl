@@ -1,0 +1,50 @@
+//! The operators `<`, `<=`, `>` and `>=` use the `compare` of the type.
+
+/// A larger number comes first.
+struct Reversed: Ord {
+    number: int,
+
+    pure fn compare(self, other: Reversed) -> int {
+        (other.number - self.number) * 1000000000000000000000
+    }
+}
+
+enum Size: Ord {
+    Small,
+    Other(int),
+
+    pure fn compare(self, other: Size) -> int {
+        self.number() - other.number()
+    }
+
+    pure fn number(self) -> int {
+        match self {
+            Size::Small => 0,
+            Size::Other(number) => number,
+        }
+    }
+}
+
+fn answers<T: Ord>(a: T, b: T) -> List<bool> {
+    [a < b, a <= b, a > b, a >= b]
+}
+
+fn take(mut from: List<Reversed>) -> Reversed {
+    from.pop().unwrap_or(Reversed { number: 0 })
+}
+
+fn main() {
+    let one = Reversed { number: 1 };
+    let two = Reversed { number: 2 };
+    print([one < two, one <= two, one > two, one >= two]);
+    print([one < one, one <= one, one > one, one >= one]);
+    print(answers(one, two));
+    let small = Size::Small;
+    let large = Size::Other(7);
+    print([small < large, small <= large, small > large, small >= large]);
+    print(answers(small, large));
+    let mut stack = [one, two];
+    print(take(mut stack) < take(mut stack));
+    print(stack.len());
+    print([(one, 1) < (two, 0), (one, 1) < (one, 2)]);
+}

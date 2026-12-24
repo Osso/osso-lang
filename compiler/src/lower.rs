@@ -901,6 +901,13 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let BinaryOp::And | BinaryOp::Or = operator {
             return self.short_circuit(operator, left, right);
         }
+        if let Some(compare) = self.own_order(operator, &left.ty) {
+            let args = vec![self.value(left), self.value(right)];
+            self.at(span);
+            let order = self.call(compare, args);
+            let zero = self.word(ZERO);
+            return self.typed_operation(operator, Numbers::Ints, order, zero);
+        }
         let numbers = self.numbers(&left.ty);
         let (left, right) = if operator == BinaryOp::Add && self.shared.context.joins(&left.ty) {
             // The left value can grow without a copy when this is its last use.
@@ -910,6 +917,19 @@ impl<'s, 'a> Builder<'s, 'a> {
         };
         self.at(span);
         self.typed_operation(operator, numbers, left, right)
+    }
+
+    /// The `compare` function that `operator` calls, for a type that has one in Osso.
+    fn own_order(&self, operator: BinaryOp, ty: &Type) -> Option<Callee> {
+        let is_order = matches!(
+            operator,
+            BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq
+        );
+        if !is_order || !matches!(ty, Type::Named(_)) || self.numbers(ty) != Numbers::Unknown {
+            return None;
+        }
+        let compare = self.prelude_method("Ord", ty);
+        matches!(compare, Callee::Function(_)).then_some(compare)
     }
 
     /// Two values that one operation reads. The first can stay in its variable only when the second
@@ -1636,8 +1656,11 @@ impl<'s, 'a> Builder<'s, 'a> {
         } else {
             self.call(Callee::Helper(Helper::Iterate), vec![values])
         };
-        let advance =
-            if is_custom { self.next_method(values_type) } else { Callee::Helper(Helper::Next) };
+        let advance = if is_custom {
+            self.prelude_method("Iterate", values_type)
+        } else {
+            Callee::Helper(Helper::Next)
+        };
         let (next, end, finished) = (self.label(), self.label(), self.label());
         let depth = self.live.len();
         self.op(Op::Label(next));
@@ -1727,13 +1750,13 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.op(Op::Jump(next));
     }
 
-    /// The `next` method of a type that implements `Iterate`.
-    fn next_method(&self, ty: &Type) -> Callee {
+    /// The method of `ty` for a trait of the prelude that has only this method.
+    fn prelude_method(&self, trait_name: &str, ty: &Type) -> Callee {
         let context = self.shared.context;
         let prelude = context.program.find(PRELUDE).expect("the prelude is part of every program");
         let items = &context.program.module(prelude).tree.items;
-        let is_iterate = |item: &ast::Item| matches!(&item.kind, ast::ItemKind::Trait(item) if &*item.name.text == "Iterate");
-        let index = items.iter().position(is_iterate).expect("the prelude declares `Iterate`");
+        let is_wanted = |item: &ast::Item| matches!(&item.kind, ast::ItemKind::Trait(item) if &*item.name.text == trait_name);
+        let index = items.iter().position(is_wanted).expect("the prelude declares the trait");
         let item = ItemId { module: prelude, index: index as u32 };
         context.callee(&hir::Callee {
             item,
