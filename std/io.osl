@@ -11,3 +11,6 @@ pub fn read_line() -> Option<str> ! IoError;
 
 /// All text of standard input.
 pub fn read_all() -> str ! IoError;
+
+/// All bytes of standard input, for data that is not text.
+pub fn read_all_bytes() -> bytes ! IoError;

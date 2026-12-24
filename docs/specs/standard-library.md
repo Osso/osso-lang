@@ -39,7 +39,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
 - [x] CHOSEN: `float` has `min`, `max`, `floor`, `ceil`, `round`, `sin`, `cos`, `atan2`, `pow`, `exp` and `ln`. `min` and `max` give NaN when one number is NaN, so a wrong value is not hidden. `floor`, `ceil` and `round` give an `int` and panic for NaN and the infinities.
 - [x] CHOSEN: `int` has the bit operations `bit_and`, `bit_or`, `bit_xor`, `shift_left` and `shift_right` as methods, not operators: they are rare outside binary formats, and a name needs no precedence rule. An `int` has no size, so a negative one is as in two's complement with endless ones, and `shift_left` loses no bit.
-- [x] CHOSEN: `io::write` writes text and `io::write_bytes` writes bytes to standard output, both at once and without a new line.
+- [x] CHOSEN: `io::write` writes text and `io::write_bytes` writes bytes to standard output, both at once and without a new line. `io::read_all` reads all standard input as text, and `io::read_all_bytes` as bytes.
 - [x] CHOSEN: a closed standard output ends the program with exit code 0, as in `program | head`. Another failure to write to it is a panic. A failure to write to standard error is ignored.
 - [x] CHOSEN: `Command` runs a program without a shell. An exit code other than 0 is a result, not an error.
 - [x] CHOSEN: `Command::start` gives a `Process`, and `for line in process` reads its output while it runs. Each line tells whether it is from the error output. The order of lines from the two outputs is not certain; a program that needs it writes both to one pipe, such as `sh -c "exec 2>&1; ..."`.

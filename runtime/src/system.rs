@@ -313,6 +313,11 @@ pub fn find_io(name: &str) -> Option<Native> {
             let read = io::stdin().lock().read_to_string(&mut text);
             result(INPUT, read.map(|_| text), Value::str)
         }),
+        "read_all_bytes" => native!(Effect::Input, |_| {
+            let mut bytes = Vec::new();
+            let read = io::stdin().lock().read_to_end(&mut bytes);
+            result(INPUT, read.map(|_| bytes), from_bytes)
+        }),
         _ => return None,
     })
 }

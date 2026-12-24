@@ -262,6 +262,20 @@ fn a_program_gets_its_arguments_and_its_input() {
 }
 
 #[test]
+fn a_program_reads_input_that_is_not_text() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_bytes.osl");
+    let source = "use std::fs::IoError; use std::io;
+        fn main() -> () ! IoError { io::write_bytes(io::read_all_bytes()?); }";
+    std::fs::write(&file, source).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_osso"));
+    command.arg("run").arg(&file).stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"a\0\xff\r\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!((&*output.stdout, output.status.code()), (&b"a\0\xff\r\n"[..], Some(0)));
+}
+
+#[test]
 fn output_that_cannot_be_written() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("output.osl");
     std::fs::write(&file, "fn main() { print_error(\"a\"); print(\"b\"); }").unwrap();
