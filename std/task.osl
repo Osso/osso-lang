@@ -5,7 +5,7 @@ pub struct TaskPanicked {
 
 /// A running task. Its values are its own; it shares only channels with other tasks.
 pub struct Task<T> {
-    /// Waits for the result.
+    /// Waits for the result. It panics when the task is already joined.
     pub fn join(self) -> T ! TaskPanicked;
 }
 
@@ -13,6 +13,7 @@ pub struct Task<T> {
 /// A channel that is sent through itself is never freed.
 pub struct Channel<T> {
     pub fn new() -> Channel<T>;
+    /// It panics when the channel is closed.
     pub fn send(self, value: T);
     /// Waits for a value. `None` means that the channel is closed and empty.
     pub fn recv(self) -> Option<T>;
