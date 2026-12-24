@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A run needs longer than the time between two pushes. GitHub keeps only the newest waiting run.
+  cancel-in-progress: false
 
 jobs:
   check:
