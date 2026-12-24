@@ -6,6 +6,7 @@ use crate::load::{Address, Outcome, in_main_thread, run_function};
 use crate::prove::read_value;
 use osso_runtime::contract::{self, Checked, Input};
 use osso_runtime::effect::allow_only;
+use osso_runtime::system::create_temp_dir;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -43,7 +44,26 @@ const TOO_FEW: &str = "too few generated inputs meet `requires`";
 /// Runs the tests with these indexes. `address` finds their code. A test
 /// that runs longer than `limit` has failed. This process must have
 /// only one thread, because a new process has only the thread that made it.
+///
+/// The temporary files of the tests are in one directory, which goes away after the last test. So a
+/// test that fails before it removes its files leaves nothing.
 pub fn run(
+    tests: &[Test],
+    indexes: &[usize],
+    address: &Address,
+    limit: Duration,
+) -> io::Result<Vec<Failure>> {
+    let directory = create_temp_dir()?;
+    // SAFETY: this process has only one thread.
+    unsafe { std::env::set_var("TMPDIR", &directory) };
+    let failures = run_all(tests, indexes, address, limit);
+    if let Err(error) = std::fs::remove_dir_all(&directory) {
+        eprintln!("cannot remove the files of the tests in {directory}: {error}");
+    }
+    failures
+}
+
+fn run_all(
     tests: &[Test],
     indexes: &[usize],
     address: &Address,

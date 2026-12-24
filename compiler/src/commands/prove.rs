@@ -13,6 +13,15 @@ use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::process::ExitCode;
 
+/// The exit code when no contract is disproved, but some are not proved.
+const UNKNOWN: u8 = 3;
+
+/// The number of contracts that are not proved.
+struct Outcome {
+    disproved: usize,
+    unknown: usize,
+}
+
 pub fn run(args: &[&str]) -> ExitCode {
     let (function, path) = match args {
         [function] => (*function, "."),
@@ -23,14 +32,14 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
     };
     match prove_functions(function, path) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::from(1),
+        Ok(Outcome { disproved: 0, unknown: 0 }) => ExitCode::SUCCESS,
+        Ok(Outcome { disproved: 0, .. }) => ExitCode::from(UNKNOWN),
+        Ok(_) => ExitCode::from(1),
         Err(code) => code,
     }
 }
 
-/// Whether all contracts are proved.
-fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
+fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     let project = load_project(Path::new(path)).map_err(fail)?;
     let (program, analysis, bindings) = analyze_project(project)?;
     let (image, mut tests) = build_tests(&program, &analysis, Mode::Dev).map_err(fail)?;
@@ -82,6 +91,7 @@ fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
     }
 
     let report = Report { tests: &tests, proofs: &proofs, disproved: &disproved };
+    let broken = wanted.iter().filter(|body| disproved.contains_key(body)).count();
     let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
     // Every function gets its lines, also after one that is not proved.
     let failed = wanted.map(|test| report.show(test)).filter(|is_proved| !is_proved).count();
@@ -89,7 +99,7 @@ fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
         println!("unknown: {} \"{}\" at {}", contract.module, contract.name, contract.place);
         println!("  {reason}");
     }
-    Ok(failed == 0 && unknown.is_empty())
+    Ok(Outcome { disproved: broken, unknown: failed - broken + unknown.len() })
 }
 
 fn name(test: &Test) -> &str {

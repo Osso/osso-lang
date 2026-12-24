@@ -302,3 +302,23 @@ fn a_file_without_a_project_can_have_a_test_module() {
         assert_eq!(code, 1);
     }
 }
+
+#[test]
+fn a_failed_test_leaves_no_temporary_files() {
+    let test = "use std::fs;
+test \"leaves\" uses files { fs::write_text(\"{fs::create_temp_dir()?}/a\", \"\")?; panic(\"stop\"); }
+";
+    let project =
+        Project::new("temporary", &[("main.osl", "fn main() {}\n"), ("main.test.osl", test)]);
+    let temporary = project.root.join("temporary");
+    std::fs::create_dir(&temporary).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_osso"))
+        .arg("test")
+        .current_dir(&project.root)
+        .env("TMPDIR", &temporary)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("stop") && text.contains("0 passed, 1 failed"), "{text}");
+    assert_eq!(std::fs::read_dir(&temporary).unwrap().count(), 0);
+}

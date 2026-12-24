@@ -129,7 +129,7 @@ fn utf8_path(path: PathBuf) -> io::Result<String> {
     path.into_os_string().into_string().map_err(not_text)
 }
 
-fn create_temp_dir() -> io::Result<String> {
+pub fn create_temp_dir() -> io::Result<String> {
     let name = std::env::temp_dir().join("osso-XXXXXX").into_os_string().into_encoded_bytes();
     let mut name = CString::new(name)?.into_bytes_with_nul();
     // SAFETY: the name is writable and ends with a zero byte.

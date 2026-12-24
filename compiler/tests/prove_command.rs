@@ -15,9 +15,10 @@ fn osso(args: &[&str]) -> (String, i32) {
 
 /// Checks what `prove` says about the functions of a program.
 fn check(name: &str, source: &str, expected: &str) {
+    let code = if expected.contains("disproved: ") { 1 } else { 3 };
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
     std::fs::write(&file, source).unwrap();
-    assert_eq!(osso(&["prove", "--all", &format!("{name}.osl")]), (expected.to_string(), 1));
+    assert_eq!(osso(&["prove", "--all", &format!("{name}.osl")]), (expected.to_string(), code));
 }
 
 /// If a model of a runtime function is wrong, one of the two finds it.

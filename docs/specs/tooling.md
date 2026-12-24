@@ -19,6 +19,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 - [x] USER: tests do not recompile huge amounts of code, and do not fill the disk with one large binary per test.
 - [x] PROPOSED: the loader forks per test; there are no test binaries. CHOSEN: a test fails after 60 seconds (`--limit <seconds>` changes this), when it ends the program, or when a signal ends it. The processes that it started end with it.
+- [x] CHOSEN: the temporary files of all tests (`fs::create_temp_dir`, and `TMPDIR` for other programs) are in one directory that `osso test` removes at the end. A test that fails leaves no files there.
 - [x] PROPOSED: tests live in separate modules with access to private items. CHOSEN: `store.test.osl` tests `store.osl` and sees its private items; no other module can import it.
 - [x] CHOSEN: a test is `test "name" { ... }`. `assert` shows the values of both sides on failure.
 - [x] PROPOSED: a pass is reused when its dependencies did not change. Tests that use files, network or clock declare it and always run. CHOSEN: `test "name" uses files, network { ... }`; an undeclared use fails the test at run time. The uses are `files`, `network`, `clock`, `processes`, `environment`, `input` and `libraries` (the project's Rust libraries); another name is E0441.
