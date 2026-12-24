@@ -11,8 +11,8 @@ use std::cmp::Ordering;
 type Ratio = (BigInt, BigInt);
 
 pub fn to_big(value: &Value) -> BigInt {
-    match (value.as_small(), value.data()) {
-        (Some(small), _) => small.into(),
+    match (value.as_wide(), value.data()) {
+        (Some(wide), _) => wide.into(),
         (_, Some(Data::Big(big))) => BigInt::clone(big),
         _ => unreachable!("the type checker allows only an int here"),
     }
@@ -43,11 +43,10 @@ fn small_ratios(left: &Value, right: &Value) -> Option<[(i128, i128); 2]> {
 fn from_small_ratio(numerator: i128, denominator: i128) -> Value {
     let divisor = numerator.gcd(&denominator) * denominator.signum();
     let (numerator, denominator) = (numerator / divisor, denominator / divisor);
-    match i64::try_from(numerator) {
-        Ok(small) if denominator == 1 => Value::int(small),
-        _ if denominator == 1 => Value::big(numerator.into()),
-        _ => Value::object(Data::Ratio(Box::new((numerator.into(), denominator.into())))),
+    if denominator == 1 {
+        return Value::wide(numerator);
     }
+    Value::object(Data::Ratio(Box::new((numerator.into(), denominator.into()))))
 }
 
 /// The value in lowest terms. The denominator is not zero.
@@ -59,6 +58,11 @@ fn from_ratio(numerator: BigInt, denominator: BigInt) -> Value {
         return Value::big(numerator);
     }
     Value::object(Data::Ratio(Box::new((numerator, denominator))))
+}
+
+/// Both ints, when they fit in 128 bits.
+fn wides(left: &Value, right: &Value) -> Option<(i128, i128)> {
+    Some((left.as_wide()?, right.as_wide()?))
 }
 
 fn is_ratio(value: &Value) -> bool {
@@ -80,16 +84,16 @@ fn float(value: f64) -> Value {
 fn arithmetic(
     left: &Value,
     right: &Value,
-    small: impl Fn(i64, i64) -> Option<i64>,
+    wide: impl Fn(i128, i128) -> Option<i128>,
     big: impl Fn(BigInt, BigInt) -> BigInt,
     small_ratio: impl Fn((i128, i128), (i128, i128)) -> (i128, i128),
     ratio: impl Fn(Ratio, Ratio) -> Ratio,
     floats: impl Fn(f64, f64) -> f64,
 ) -> Value {
-    if let (Some(a), Some(b)) = (left.as_small(), right.as_small())
-        && let Some(result) = small(a, b)
+    if let Some((a, b)) = wides(left, right)
+        && let Some(result) = wide(a, b)
     {
-        return Value::int(result);
+        return Value::wide(result);
     }
     if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
         return float(floats(a, b));
@@ -108,19 +112,19 @@ fn arithmetic(
 pub fn add(left: &Value, right: &Value) -> Value {
     let small = |(a, b), (c, d)| (a * d + c * b, b * d);
     let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d + c * &b, b * d);
-    arithmetic(left, right, i64::checked_add, |a, b| a + b, small, ratio, |a, b| a + b)
+    arithmetic(left, right, i128::checked_add, |a, b| a + b, small, ratio, |a, b| a + b)
 }
 
 pub fn subtract(left: &Value, right: &Value) -> Value {
     let small = |(a, b), (c, d)| (a * d - c * b, b * d);
     let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d - c * &b, b * d);
-    arithmetic(left, right, i64::checked_sub, |a, b| a - b, small, ratio, |a, b| a - b)
+    arithmetic(left, right, i128::checked_sub, |a, b| a - b, small, ratio, |a, b| a - b)
 }
 
 pub fn multiply(left: &Value, right: &Value) -> Value {
     let small = |(a, b), (c, d)| (a * c, b * d);
     let ratio = |(a, b): Ratio, (c, d): Ratio| (a * c, b * d);
-    arithmetic(left, right, i64::checked_mul, |a, b| a * b, small, ratio, |a, b| a * b)
+    arithmetic(left, right, i128::checked_mul, |a, b| a * b, small, ratio, |a, b| a * b)
 }
 
 /// `/`: exact for int and num. `None` is a division by zero.
@@ -140,6 +144,9 @@ pub fn floor_divide(left: &Value, right: &Value) -> Option<Value> {
     if let (Some(a), Some(b @ 1..)) = (left.as_small(), right.as_small()) {
         return Some(Value::int(a.div_euclid(b)));
     }
+    if let Some((a, b @ 1..)) = wides(left, right) {
+        return Some(Value::wide(a.div_euclid(b)));
+    }
     let (a, b) = (to_big(left), to_big(right));
     (!b.is_zero()).then(|| Value::big(a.div_floor(&b)))
 }
@@ -149,6 +156,9 @@ pub fn floor_divide(left: &Value, right: &Value) -> Option<Value> {
 pub fn remainder(left: &Value, right: &Value) -> Option<Value> {
     if let (Some(a), Some(b @ 1..)) = (left.as_small(), right.as_small()) {
         return Some(Value::int(a.rem_euclid(b)));
+    }
+    if let Some((a, b @ 1..)) = wides(left, right) {
+        return Some(Value::wide(a.rem_euclid(b)));
     }
     if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
         return Some(float(a % b));
@@ -174,6 +184,9 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     if let (Some(a), Some(b)) = (left.as_small(), right.as_small()) {
         return Some(a.cmp(&b));
     }
+    if let Some((a, b)) = wides(left, right) {
+        return Some(a.cmp(&b));
+    }
     if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
         return a.partial_cmp(&b);
     }
@@ -195,12 +208,12 @@ pub fn power(base: &Value, exponent: &Value) -> Option<Value> {
 fn bits(
     left: &Value,
     right: &Value,
-    small: fn(i64, i64) -> i64,
-    big: fn(BigInt, BigInt) -> BigInt,
+    wide: impl Fn(i128, i128) -> i128,
+    big: impl Fn(BigInt, BigInt) -> BigInt,
 ) -> Value {
-    match (left.as_small(), right.as_small()) {
-        (Some(a), Some(b)) => Value::int(small(a, b)),
-        _ => Value::big(big(to_big(left), to_big(right))),
+    match wides(left, right) {
+        Some((a, b)) => Value::wide(wide(a, b)),
+        None => Value::big(big(to_big(left), to_big(right))),
     }
 }
 
@@ -225,14 +238,20 @@ pub fn shift_left(value: &Value, count: &Value) -> Option<Value> {
     {
         return Some(Value::int(small << count));
     }
+    if let Some(wide) = value.as_wide()
+        && count < i128::BITS
+        && (wide << count) >> count == wide
+    {
+        return Some(Value::wide(wide << count));
+    }
     Some(Value::big(to_big(value) << count))
 }
 
 /// Rounds down. `None` when `count` is negative or too large.
 pub fn shift_right(value: &Value, count: &Value) -> Option<Value> {
     let count = u32::try_from(count.as_small()?).ok()?;
-    Some(match value.as_small() {
-        Some(small) => Value::int(small >> count.min(i64::BITS - 1)),
+    Some(match value.as_wide() {
+        Some(wide) => Value::wide(wide >> count.min(i128::BITS - 1)),
         None => Value::big(to_big(value) >> count),
     })
 }

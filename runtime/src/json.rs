@@ -197,7 +197,7 @@ impl Encoder {
             return self.record(ty, variant, &[]);
         }
         match value.data() {
-            None | Some(Data::Big(_)) => self.out.push_str(&number::show(value)),
+            None | Some(Data::Big(_) | Data::Wide(_)) => self.out.push_str(&number::show(value)),
             Some(Data::Ratio(_)) => {
                 let text = number::show(value);
                 // JSON has no fractions, so 1/3 becomes the nearest float.

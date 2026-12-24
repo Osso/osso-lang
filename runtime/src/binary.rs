@@ -4,7 +4,6 @@ use crate::native::{Native, native};
 use crate::number;
 use crate::operations::type_named;
 use crate::value::{Data, Value};
-use num_bigint::BigInt;
 
 /// The variants of `Format` in their order: the number of bytes, and whether there is a sign.
 const FORMATS: [(usize, bool); 8] =
@@ -36,7 +35,7 @@ fn take(bytes: &[u8], big: bool) -> u64 {
 
 /// The int as a word, when it fits.
 fn word_of(value: &Value, size: usize, signed: bool) -> Option<u64> {
-    let value = i128::try_from(number::to_big(value)).ok()?;
+    let value = value.as_wide()?;
     let bits = 8 * size as u32;
     let (least, most) =
         if signed { (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) } else { (0, (1 << bits) - 1) };
@@ -49,7 +48,7 @@ fn int_of(bytes: &[u8], signed: bool, big: bool) -> Value {
         let unused = 64 - 8 * bytes.len() as u32;
         Value::int((word << unused) as i64 >> unused)
     } else {
-        Value::big(BigInt::from(word))
+        Value::wide(word.into())
     }
 }
 

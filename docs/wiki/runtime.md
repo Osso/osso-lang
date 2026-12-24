@@ -22,6 +22,7 @@ Consequences:
 
 - Generic code has one copy. It needs no hidden type arguments to copy, drop, compare or show a value.
 - A trait value is the value itself. A trait call finds the method from the type in the value.
+- An `int` has one of three forms: a small int in the word, `Data::Wide` for up to 128 bits in the object, and `Data::Big` with its own memory above that. A number always has the smallest form that fits, so equal ints look equal. Hashes and 64-bit words use mostly the second form.
 - A `num` that is an integer has the form of an `int`, so that conversion does nothing. Equal numbers always have the same form.
 - A fallible value is the plain value on success, and an `Err` record on failure.
 - A `float` is an object. This makes float arithmetic in dev builds slow; release builds keep most of them in registers.

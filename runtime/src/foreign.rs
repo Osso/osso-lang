@@ -253,9 +253,11 @@ fn write(value: &Value, out: &mut Vec<u8>) -> Result<(), String> {
     }
     let (ty, variant) = match value.data() {
         None => value.as_tag().expect("a word is a number or a tag"),
-        Some(Data::Big(number)) => {
-            let number = i64::try_from(&**number)
-                .map_err(|_| format!("the int {number} does not fit in 64 bits"))?;
+        Some(Data::Big(_) | Data::Wide(_)) => {
+            let number = value.as_wide().and_then(|wide| i64::try_from(wide).ok());
+            let number = number.ok_or_else(|| {
+                format!("the int {} does not fit in 64 bits", crate::number::show(value))
+            })?;
             write_word(out, number.cast_unsigned());
             return Ok(());
         }

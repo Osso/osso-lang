@@ -59,11 +59,24 @@ pub struct Object {
     pub data: Data,
 }
 
+/// An `i128` in two words, so that an object needs no larger alignment.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Wide {
+    low: u64,
+    high: i64,
+}
+
+impl Wide {
+    pub fn get(self) -> i128 {
+        i128::from(self.high) << 64 | i128::from(self.low)
+    }
+}
+
 /// The layout is fixed, because compiled code reads fields directly; see `FIELDS`. Large data is in
 /// a `Box`, because the largest variant gives the size of every object.
 #[repr(u32)]
 pub enum Data {
-    /// An int that does not fit in a small int.
+    /// An int that needs more than 128 bits.
     Big(Box<BigInt>),
     /// A num that is not an integer, in lowest terms with a positive denominator.
     Ratio(Box<(BigInt, BigInt)>),
@@ -86,6 +99,8 @@ pub enum Data {
     Shared(Arc<dyn Shared>),
     /// The position of a `for` loop in a list or a range.
     Iterator(Iterator),
+    /// An int with 128 bits that does not fit in a small int.
+    Wide(Wide),
     /// The code address and the captured values.
     Closure {
         code: usize,
@@ -99,6 +114,7 @@ impl Data {
         !matches!(
             self,
             Data::Big(_)
+                | Data::Wide(_)
                 | Data::Ratio(_)
                 | Data::Float(_)
                 | Data::Str(_)
@@ -240,14 +256,21 @@ impl Value {
     }
 
     pub fn int(value: i64) -> Self {
-        Value::small(value).unwrap_or_else(|| Value::big(value.into()))
+        Value::wide(value.into())
     }
 
-    /// A big int only when the number does not fit in the small form, so equal ints look equal.
+    pub fn wide(value: i128) -> Self {
+        if let Some(small) = i64::try_from(value).ok().and_then(Value::small) {
+            return small;
+        }
+        Value::object(Data::Wide(Wide { low: value as u64, high: (value >> 64) as i64 }))
+    }
+
+    /// Always the smallest of the three forms, so equal ints look equal.
     pub fn big(value: BigInt) -> Self {
-        match i64::try_from(&value).ok().and_then(Value::small) {
-            Some(small) => small,
-            None => Value::object(Data::Big(Box::new(value))),
+        match i128::try_from(&value) {
+            Ok(wide) => Value::wide(wide),
+            Err(_) => Value::object(Data::Big(Box::new(value))),
         }
     }
 
@@ -375,6 +398,15 @@ impl Value {
         self.is_small().then_some(self.word() as i64 >> 1)
     }
 
+    /// An int that fits in 128 bits.
+    pub fn as_wide(&self) -> Option<i128> {
+        match (self.as_small(), self.data()) {
+            (Some(small), _) => Some(small.into()),
+            (_, Some(Data::Wide(wide))) => Some(wide.get()),
+            _ => None,
+        }
+    }
+
     /// The type and variant of a value without data.
     pub fn as_tag(&self) -> Option<(TypeId, u32)> {
         let word = self.word();
@@ -442,6 +474,7 @@ impl Value {
                 Data::Iterator(Iterator::Range(next.separate(), end.separate()))
             }
             Data::Big(_)
+            | Data::Wide(_)
             | Data::Ratio(_)
             | Data::Float(_)
             | Data::Str(_)
@@ -466,7 +499,7 @@ impl Value {
     pub fn type_id(&self) -> TypeId {
         match self.data() {
             None => self.as_tag().map_or(TypeId::INT, |(ty, _)| ty),
-            Some(Data::Big(_)) => TypeId::INT,
+            Some(Data::Big(_) | Data::Wide(_)) => TypeId::INT,
             Some(Data::Ratio(_)) => TypeId::RATIO,
             Some(Data::Float(_)) => TypeId::FLOAT,
             Some(Data::Str(_)) => TypeId::STR,
@@ -577,6 +610,7 @@ fn copy(data: &Data) -> Value {
             return unsafe { Value::closure_of(*code, first, count) };
         }
         Data::Big(value) => Data::Big(value.clone()),
+        Data::Wide(value) => Data::Wide(*value),
         Data::Ratio(value) => Data::Ratio(value.clone()),
         Data::Float(value) => Data::Float(*value),
         Data::Str(text) => Data::Str(text.clone()),
@@ -702,6 +736,7 @@ impl Data {
         }
         match (left, right) {
             (Data::Big(a), Data::Big(b)) => a == b,
+            (Data::Wide(a), Data::Wide(b)) => a == b,
             (Data::Ratio(a), Data::Ratio(b)) => a == b,
             (Data::Float(a), Data::Float(b)) => a == b,
             (Data::Str(a), Data::Str(b)) => a == b,
@@ -735,6 +770,7 @@ impl Hash for Value {
         }
         match data {
             Data::Big(value) => value.hash(state),
+            Data::Wide(value) => value.hash(state),
             Data::Ratio(value) => value.hash(state),
             Data::Str(text) => text.hash(state),
             Data::Bytes(bytes) => bytes.hash(state),
@@ -761,7 +797,7 @@ mod tests {
             assert_eq!(Value::int(value).as_small(), Some(value));
         }
         assert!(Value::small(SMALL_MAX + 1).is_none() && Value::small(SMALL_MIN - 1).is_none());
-        assert!(matches!(Value::int(i64::MAX).data(), Some(Data::Big(_))));
+        assert!(matches!(Value::int(i64::MAX).data(), Some(Data::Wide(_))));
         assert!(Value::big(BigInt::from(SMALL_MAX)).is_small());
     }
 
