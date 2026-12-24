@@ -85,7 +85,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 ### Regular expressions (`std::regex`)
 
-- [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. The syntax is that of the Rust library `regex`; its running time is linear in the text.
+- [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. `match_at(text, start)` gives the match that starts exactly at a position, so a program can read a long text from left to right without a copy of the rest. The syntax is that of the Rust library `regex`; its running time is linear in the text.
 - [x] CHOSEN: a wrong pattern in the program is a panic at its first use. `Regex::new(pattern)` gives an error, for patterns from users.
 - [x] CHOSEN: all functions are pure. A `Match` has its text, its positions in bytes and its groups.
 

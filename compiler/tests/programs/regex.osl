@@ -29,4 +29,8 @@ fn main() {
             "é".slice_from(2),
         ),
     );
+    let word = Regex { pattern: r"\b[a-z]+(\d)?" };
+    print(word.match_at("é ab1 cd", 3).map(found => (found.text, found.start, found.end)));
+    print((word.match_at("é ab1 cd", 2), word.match_at("abc", 1), word.match_at("abc", 3)));
+    print(word.match_at("ab cd", 3).map(found => found.groups));
 }

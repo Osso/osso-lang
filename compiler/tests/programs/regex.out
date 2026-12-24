@@ -11,3 +11,6 @@ regex parse error:
 error: unclosed group
 (Some(3), None, "é")
 (Some(5), Some(2), Some(2), "é", "")
+Some(("ab1", 3, 6))
+(None, None, None)
+Some([None])

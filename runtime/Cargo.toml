@@ -17,7 +17,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 libc = "0.2.192"
 # Compression for `std::deflate`. The default backend accepts raw data with wrong back references.
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
-regex = "1.13.2"
+regex-automata = { version = "0.4.19", default-features = false, features = ["std", "syntax", "perf", "unicode", "meta", "nfa-pikevm", "nfa-backtrack", "hybrid", "dfa-onepass"] }
 # Uses the SHA instructions of the processor.
 sha2 = "0.10"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }

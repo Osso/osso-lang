@@ -212,7 +212,7 @@ fn limits(range: &Value, length: usize) -> std::ops::Range<usize> {
 }
 
 /// The text from a position in bytes to the end.
-fn rest<'a>(text: &'a str, start: &Value) -> &'a str {
+pub fn rest<'a>(text: &'a str, start: &Value) -> &'a str {
     match index_of(start) {
         Some(at) if at <= text.len() => text
             .get(at..)
