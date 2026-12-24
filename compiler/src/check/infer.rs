@@ -17,7 +17,7 @@ impl Inference {
     }
 
     /// Follows solved variables at the top of the type only.
-    pub fn shallow(&self, ty: &Type) -> Type {
+    pub fn shallow<'t>(&'t self, ty: &'t Type) -> &'t Type {
         let mut ty = ty;
         while let Type::Variable(index) = ty {
             match &self.solutions[*index as usize] {
@@ -25,7 +25,7 @@ impl Inference {
                 None => break,
             }
         }
-        ty.clone()
+        ty
     }
 
     /// Replaces every solved variable.
@@ -33,16 +33,16 @@ impl Inference {
         let all = |types: &[Type]| types.iter().map(|ty| self.resolve(ty)).collect::<Vec<_>>();
         let named = |named: &Named| Named { item: named.item, args: all(&named.args).into() };
         match self.shallow(ty) {
-            Type::Named(inner) => Type::Named(named(&inner)),
+            Type::Named(inner) if !inner.args.is_empty() => Type::Named(named(inner)),
             Type::Traits(traits) => Type::traits(traits.iter().map(named).collect()),
-            Type::Tuple(items) => Type::Tuple(all(&items).into()),
+            Type::Tuple(items) => Type::Tuple(all(items).into()),
             Type::Function { params, result } => Type::Function {
-                params: all(&params).into(),
-                result: Arc::new(self.resolve(&result)),
+                params: all(params).into(),
+                result: Arc::new(self.resolve(result)),
             },
-            Type::Fallible { value, errors } => Type::fallible(self.resolve(&value), all(&errors)),
-            Type::Union(members) => Type::union(all(&members)),
-            other => other,
+            Type::Fallible { value, errors } => Type::fallible(self.resolve(value), all(errors)),
+            Type::Union(members) => Type::union(all(members)),
+            other => other.clone(),
         }
     }
 
@@ -78,7 +78,13 @@ impl Inference {
     }
 
     fn unify_inner(&mut self, left: &Type, right: &Type) -> bool {
-        match (self.shallow(left), self.shallow(right)) {
+        let (left, right) = (self.shallow(left), self.shallow(right));
+        if let (Type::Named(a), Type::Named(b)) = (left, right)
+            && (a.item != b.item || a.args.is_empty() && b.args.is_empty())
+        {
+            return a.item == b.item;
+        }
+        match (left.clone(), right.clone()) {
             (Type::Unknown, _) | (_, Type::Unknown) => true,
             (Type::Variable(a), Type::Variable(b)) if a == b => true,
             (Type::Variable(index), other) | (other, Type::Variable(index)) => {
@@ -89,9 +95,7 @@ impl Inference {
                 self.solved.push(index);
                 true
             }
-            (Type::Named(a), Type::Named(b)) => {
-                a.item == b.item && self.unify_all(&a.args, &b.args)
-            }
+            (Type::Named(a), Type::Named(b)) => self.unify_all(&a.args, &b.args),
             (Type::Traits(a), Type::Traits(b)) => {
                 a.len() == b.len()
                     && a.iter()

@@ -24,8 +24,8 @@ impl Want<'_> {
     /// The wanted type of a plain value, also when the place needs a fallible one.
     fn plain(self, checker: &Checker) -> Option<Type> {
         let Want::Type(ty) = self else { return None };
-        match checker.inference.shallow(ty) {
-            Type::Fallible { value, .. } => Some(checker.inference.shallow(&value)),
+        match checker.inference.shallow(ty).clone() {
+            Type::Fallible { value, .. } => Some(checker.inference.shallow(&value).clone()),
             ty => Some(ty),
         }
     }
@@ -382,7 +382,7 @@ impl<'a> Checker<'a> {
             return hir::Expr { kind: ExprKind::Not(value), ty: bool, span };
         }
         let value = self.infer(operand, Want::Any);
-        let ty = self.inference.shallow(&value.ty);
+        let ty = self.inference.shallow(&value.ty).clone();
         if ty != Type::Unknown && !self.is_number(&ty) {
             let message = format!("`-` needs a number, found `{}`", self.show(&ty));
             self.report(Diagnostic::new("E0412", span, message));
@@ -440,7 +440,8 @@ impl<'a> Checker<'a> {
         let types = (left.ty.clone(), right.ty.clone());
         let left = promote(self, left, &types.1);
         let right = promote(self, right, &types.0);
-        let (a, b) = (self.inference.shallow(&left.ty), self.inference.shallow(&right.ty));
+        let (a, b) =
+            (self.inference.shallow(&left.ty).clone(), self.inference.shallow(&right.ty).clone());
         if a == Type::Unknown || b == Type::Unknown {
             return None;
         }
@@ -536,7 +537,7 @@ impl<'a> Checker<'a> {
 
     fn field(&mut self, value: &'a ast::Expr, name: &'a ast::Name, span: Span) -> hir::Expr {
         let value = self.infer(value, Want::Any);
-        let ty = self.inference.shallow(&value.ty);
+        let ty = self.inference.shallow(&value.ty).clone();
         if ty == Type::Unknown {
             return self.invalid(span);
         }
@@ -587,7 +588,7 @@ impl<'a> Checker<'a> {
 
     fn tuple_field(&mut self, value: &'a ast::Expr, index: Span, span: Span) -> hir::Expr {
         let value = self.infer(value, Want::Any);
-        let ty = self.inference.shallow(&value.ty);
+        let ty = self.inference.shallow(&value.ty).clone();
         let position: Option<usize> = self.text(index).parse().ok();
         if let Type::Tuple(items) = &ty
             && let Some(position) = position
@@ -608,7 +609,7 @@ impl<'a> Checker<'a> {
 
     fn index(&mut self, value: &'a ast::Expr, index: &'a ast::Expr, span: Span) -> hir::Expr {
         let value = self.infer(value, Want::Any);
-        let ty = self.inference.shallow(&value.ty);
+        let ty = self.inference.shallow(&value.ty).clone();
         let builtin = self.builtin();
         let (key, item) = match &ty {
             Type::Named(named) if named.item == builtin.list => (self.int(), named.args[0].clone()),
@@ -676,7 +677,7 @@ impl<'a> Checker<'a> {
             }
             return self.invalid(span);
         };
-        let result = self.inference.shallow(&self.result.clone());
+        let result = self.inference.shallow(&self.result.clone()).clone();
         let (declared_value, declared) = match &result {
             Type::Fallible { value, errors } => (Type::clone(value), errors.to_vec()),
             other => (other.clone(), Vec::new()),
@@ -744,13 +745,13 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        match self.inference.shallow(&result) {
+        match self.inference.shallow(&result).clone() {
             Type::Variable(_) => {
                 self.inference.unify(&result, &body.ty);
             }
             // A body that never ends decides no value type, and nothing after it can.
             Type::Fallible { value, .. } if self.is_never(&body.ty) => {
-                if let Type::Variable(_) = self.inference.shallow(&value) {
+                if let Type::Variable(_) = self.inference.shallow(&value).clone() {
                     self.inference.unify(&value, &body.ty);
                 }
             }
@@ -792,7 +793,7 @@ impl<'a> Checker<'a> {
                     }
                     ty
                 }
-                None => self.inference.shallow(&hint),
+                None => self.inference.shallow(&hint).clone(),
             };
             let span = param.pattern.span;
             let name = match &param.pattern.kind {
@@ -845,7 +846,7 @@ impl<'a> Checker<'a> {
         let end = last.ty.as_ref().map_or(last.pattern.span, |ty| ty.span);
         let span = first.pattern.span.to(end);
         let error = Diagnostic::new("E0406", span, message);
-        let single = wanted.first().map(|ty| self.inference.shallow(ty));
+        let single = wanted.first().map(|ty| self.inference.shallow(ty).clone());
         if let (1, Some(Type::Tuple(parts))) = (count, single)
             && parts.len() == found
             && params.iter().all(|param| param.ty.is_none())
@@ -859,7 +860,9 @@ impl<'a> Checker<'a> {
 
     /// The variable for all errors of a closure with this result, such as `E` in `T ! E`.
     fn open_errors_of(&self, result: &Type) -> Option<u32> {
-        let Type::Fallible { errors, .. } = self.inference.shallow(result) else { return None };
+        let Type::Fallible { errors, .. } = self.inference.shallow(result).clone() else {
+            return None;
+        };
         errors.iter().find_map(|error| self.inference.variable(error, &[]))
     }
 
@@ -995,7 +998,7 @@ impl<'a> Checker<'a> {
                 .iter()
                 .any(|(p, _)| p.span.start <= error.span.start && error.span.end <= p.span.end)
         });
-        if !is_wrong && self.inference.shallow(&value.ty) != Type::Unknown {
+        if !is_wrong && *self.inference.shallow(&value.ty) != Type::Unknown {
             let rows: Vec<_> = heads.iter().map(|(p, guard)| (p, guard.is_some())).collect();
             self.check_arms(&rows, &value.ty, value.span);
         }

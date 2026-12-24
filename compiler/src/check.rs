@@ -1070,8 +1070,11 @@ impl<'a> Checker<'a> {
 
     /// Converts a value to the type that its place needs, or reports the difference.
     fn coerce(&mut self, value: hir::Expr, wanted: &Type) -> hir::Expr {
-        let found = self.inference.shallow(&value.ty);
-        let target = self.inference.shallow(wanted);
+        let (found, target) = (self.inference.shallow(&value.ty), self.inference.shallow(wanted));
+        if matches!(found, Type::Named(named) if named.args.is_empty()) && found == target {
+            return value;
+        }
+        let (found, target) = (found.clone(), target.clone());
         if found == Type::Unknown || target == Type::Unknown || self.is_never(&found) {
             return value;
         }

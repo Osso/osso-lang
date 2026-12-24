@@ -75,7 +75,10 @@ pub fn missing<T: Clone>(
     ty: &T,
     space: &impl Fn(&T) -> Space<T>,
 ) -> Option<Missing> {
-    let rows: Vec<_> = rows.iter().map(|row| vec![row.clone()]).collect();
+    if rows.iter().any(matches_all) {
+        return None;
+    }
+    let rows: Vec<_> = rows.iter().map(|row| vec![row]).collect();
     uncovered(&rows, std::slice::from_ref(ty), space).map(|mut values| values.remove(0))
 }
 
@@ -86,22 +89,31 @@ pub fn is_useful<T: Clone>(
     ty: &T,
     space: &impl Fn(&T) -> Space<T>,
 ) -> bool {
-    let rows: Vec<_> = earlier.iter().map(|row| vec![row.clone()]).collect();
-    useful(&rows, std::slice::from_ref(row), std::slice::from_ref(ty), space)
+    let rows: Vec<_> = earlier.iter().map(|row| vec![row]).collect();
+    useful(&rows, &[row], std::slice::from_ref(ty), space)
 }
 
-type Row = Vec<Shape>;
+/// Whether the pattern matches every value of its type, whatever that is.
+fn matches_all(shape: &Shape) -> bool {
+    match shape {
+        Shape::Any => true,
+        Shape::Constructor(constructor, fields) => {
+            *constructor == Constructor::Product && fields.iter().all(matches_all)
+        }
+        Shape::Or(choices) => choices.iter().any(matches_all),
+    }
+}
+
+type Row<'a> = Vec<&'a Shape>;
 
 /// Replaces each `Or` in the first column by one row for each choice.
-fn expand(rows: &[Row]) -> Vec<Row> {
+fn expand<'a>(rows: &[Row<'a>]) -> Vec<Row<'a>> {
     let mut expanded = Vec::new();
     for row in rows {
-        match &row[0] {
+        match row[0] {
             Shape::Or(choices) => {
-                let choices: Vec<Row> = choices
-                    .iter()
-                    .map(|choice| [std::slice::from_ref(choice), &row[1..]].concat())
-                    .collect();
+                let choices: Vec<_> =
+                    choices.iter().map(|choice| [&[choice], &row[1..]].concat()).collect();
                 expanded.extend(expand(&choices));
             }
             _ => expanded.push(row.clone()),
@@ -111,22 +123,23 @@ fn expand(rows: &[Row]) -> Vec<Row> {
 }
 
 /// The rows that accept `constructor`, with its fields in place of the first column.
-fn specialize(rows: &[Row], constructor: &Constructor, arity: usize) -> Vec<Row> {
+fn specialize<'a>(rows: &[Row<'a>], constructor: &Constructor, arity: usize) -> Vec<Row<'a>> {
     let mut result = Vec::new();
     for row in rows {
-        let fields = match &row[0] {
-            Shape::Any => vec![Shape::Any; arity],
-            Shape::Constructor(found, fields) if found == constructor => fields.clone(),
+        let mut fields: Row = match row[0] {
+            Shape::Any => vec![&Shape::Any; arity],
+            Shape::Constructor(found, fields) if found == constructor => fields.iter().collect(),
             _ => continue,
         };
-        result.push([&fields[..], &row[1..]].concat());
+        fields.extend(&row[1..]);
+        result.push(fields);
     }
     result
 }
 
 /// The rows that accept a value that no constructor in the first column names.
-fn defaults(rows: &[Row]) -> Vec<Row> {
-    let open = rows.iter().filter(|row| row[0] == Shape::Any);
+fn defaults<'a>(rows: &[Row<'a>]) -> Vec<Row<'a>> {
+    let open = rows.iter().filter(|row| *row[0] == Shape::Any);
     open.map(|row| row[1..].to_vec()).collect()
 }
 
@@ -145,7 +158,7 @@ fn uncovered<T: Clone>(
         Some(values)
     };
     // Without a constructor in the column, the type does not matter. This also ends recursion.
-    if rows.iter().all(|row| row[0] == Shape::Any) && !is_empty(first, space) {
+    if rows.iter().all(|row| *row[0] == Shape::Any) && !is_empty(first, space) {
         return any_first(&rows);
     }
     let built = |constructor: Constructor, name: &str, fields: &[T]| {
@@ -173,16 +186,16 @@ fn is_empty<T>(ty: &T, space: &impl Fn(&T) -> Space<T>) -> bool {
 
 fn useful<T: Clone>(
     rows: &[Row],
-    row: &[Shape],
+    row: &[&Shape],
     types: &[T],
     space: &impl Fn(&T) -> Space<T>,
 ) -> bool {
     let Some((first, rest)) = types.split_first() else { return rows.is_empty() };
     let rows = expand(rows);
-    match &row[0] {
-        Shape::Or(choices) => choices.iter().any(|choice| {
-            useful(&rows, &[std::slice::from_ref(choice), &row[1..]].concat(), types, space)
-        }),
+    match row[0] {
+        Shape::Or(choices) => choices
+            .iter()
+            .any(|choice| useful(&rows, &[&[choice], &row[1..]].concat(), types, space)),
         Shape::Constructor(constructor, fields) => {
             let field_types = match (space(first), constructor) {
                 (Space::Sum(cases), Constructor::Variant(index)) => cases[*index].fields.clone(),
@@ -191,15 +204,17 @@ fn useful<T: Clone>(
             };
             let inner = specialize(&rows, constructor, fields.len());
             let types = [&field_types[..], rest].concat();
-            useful(&inner, &[&fields[..], &row[1..]].concat(), &types, space)
+            let mut fields: Row = fields.iter().collect();
+            fields.extend(&row[1..]);
+            useful(&inner, &fields, &types, space)
         }
         Shape::Any => {
             let whole = |constructor: Constructor, fields: &[T]| {
                 let inner = specialize(&rows, &constructor, fields.len());
-                let row = [&vec![Shape::Any; fields.len()][..], &row[1..]].concat();
+                let row = [&vec![&Shape::Any; fields.len()][..], &row[1..]].concat();
                 useful(&inner, &row, &[fields, rest].concat(), space)
             };
-            if rows.iter().all(|row| row[0] == Shape::Any) {
+            if rows.iter().all(|row| *row[0] == Shape::Any) {
                 return useful(&defaults(&rows), &row[1..], rest, space);
             }
             match space(first) {

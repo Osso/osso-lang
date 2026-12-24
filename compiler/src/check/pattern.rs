@@ -20,7 +20,7 @@ impl<'a> Checker<'a> {
         ty: &Type,
         mutable: bool,
     ) -> Pattern {
-        let ty = self.inference.shallow(ty);
+        let ty = self.inference.shallow(ty).clone();
         let kind = self.pattern_kind(pattern, &ty, mutable);
         Pattern { kind, ty, span: pattern.span }
     }
