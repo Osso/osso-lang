@@ -17,6 +17,11 @@ no error
 no error
 no error
 [15.99, 11.0]
+[0.1, 0.3333333333333333, 2]
+Err(column `price`: an infinity is not a `num`)
+Err(SQLite cannot hold NaN; use an `Option` with `None` for a missing number)
+(0, 2)
+0
 Some(1)
 no such table: missing
 Err(Refused {})

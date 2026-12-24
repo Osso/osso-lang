@@ -51,6 +51,18 @@ fn main() -> () ! SqlError {
         }
     }
     print(db.query::<float>("SELECT price FROM books", ())?);
+    // A fraction comes back with the digits that the database shows.
+    print(db.query::<num>("SELECT ? UNION ALL SELECT ? UNION ALL SELECT 2.0", (0.1, 1 / 3))?);
+    print(db.query::<num>("SELECT 9e999 AS price", ()));
+    print(db.query::<float>("SELECT ?", 0f / 0f));
+    // Only a statement that changes rows gives a number.
+    print(
+        (
+            db.execute("CREATE TABLE pairs AS SELECT 1 AS a UNION SELECT 2", ())?,
+            db.execute("DELETE FROM pairs", ())?,
+        ),
+    );
+    print(db.execute("DROP TABLE pairs", ())?);
     let added = db.transaction(() => {
         db.execute("DELETE FROM books WHERE title = ?", "Dune")?;
         db.query_one::<int>("SELECT count(*) FROM books", ())

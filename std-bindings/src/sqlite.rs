@@ -31,8 +31,18 @@ impl From<Value> for SqlValue {
     }
 }
 
-fn bind(params: Vec<Value>) -> impl rusqlite::Params {
-    rusqlite::params_from_iter(params.into_iter().map(SqlValue::from))
+fn bind(params: Vec<Value>) -> Result<impl rusqlite::Params, String> {
+    if params.iter().any(|value| matches!(value, Value::Float(number) if number.is_nan())) {
+        // SQLite would store NULL without a message.
+        return Err(
+            "SQLite cannot hold NaN; use an `Option` with `None` for a missing number".into()
+        );
+    }
+    Ok(rusqlite::params_from_iter(params.into_iter().map(SqlValue::from)))
+}
+
+fn text(error: rusqlite::Error) -> String {
+    error.to_string()
 }
 
 impl TryFrom<ValueRef<'_>> for Value {
@@ -67,14 +77,14 @@ fn lock(connection: &Connection) -> MutexGuard<'_, rusqlite::Connection> {
     connection.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn execute(
-    connection: Handle<Connection>,
-    sql: String,
-    params: Vec<Value>,
-) -> rusqlite::Result<i64> {
+fn execute(connection: Handle<Connection>, sql: String, params: Vec<Value>) -> Result<i64, String> {
     let connection = lock(&connection);
-    let changed = connection.prepare_cached(&sql)?.execute(bind(params))?;
-    Ok(changed as i64)
+    let before = connection.total_changes();
+    let mut statement = connection.prepare_cached(&sql).map_err(text)?;
+    let changed = statement.execute(bind(params)?).map_err(text)?;
+    // After a statement that changes no rows, such as `CREATE TABLE`, SQLite gives the number of the
+    // statement before it.
+    Ok(if connection.total_changes() == before { 0 } else { changed as i64 })
 }
 
 fn execute_all(connection: Handle<Connection>, sql: String) -> rusqlite::Result<()> {
@@ -83,10 +93,9 @@ fn execute_all(connection: Handle<Connection>, sql: String) -> rusqlite::Result<
 
 fn select(connection: Handle<Connection>, sql: String, params: Vec<Value>) -> Result<Rows, String> {
     let connection = lock(&connection);
-    let text = |error: rusqlite::Error| error.to_string();
     let mut statement = connection.prepare_cached(&sql).map_err(text)?;
     let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
-    let mut found = statement.query(bind(params)).map_err(text)?;
+    let mut found = statement.query(bind(params)?).map_err(text)?;
     let mut rows = Vec::new();
     while let Some(row) = found.next().map_err(text)? {
         let cell = |index: usize| Value::try_from(row.get_ref(index).map_err(text)?);
