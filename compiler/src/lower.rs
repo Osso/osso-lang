@@ -585,8 +585,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill(|to| Op::Not { to, value })
             }
             ExprKind::Negate(value) => {
-                if matches!(&value.ty, Type::Named(named) if named.item == self.shared.context.float)
-                {
+                if self.is_float(&value.ty) {
                     let value = self.value(value);
                     self.take(value);
                     return self.fill(|to| Op::Negate { to, value });
@@ -786,9 +785,10 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let BinaryOp::And | BinaryOp::Or = operator {
             return self.short_circuit(operator, left, right);
         }
+        let is_float = self.is_float(&left.ty);
         let (left, right) = self.operands(left, right);
         self.at(span);
-        self.operation(operator, left, right)
+        self.typed_operation(operator, is_float, left, right)
     }
 
     /// Two values that one operation reads. The first can stay in its variable only when the second
@@ -853,16 +853,30 @@ impl<'s, 'a> Builder<'s, 'a> {
         }
     }
 
+    fn is_float(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named(named) if named.item == self.shared.context.float)
+    }
+
     fn operation(
         &mut self,
         operator: BinaryOp,
         left: impl Into<Operand>,
         right: impl Into<Operand>,
     ) -> Slot {
+        self.typed_operation(operator, false, left, right)
+    }
+
+    fn typed_operation(
+        &mut self,
+        operator: BinaryOp,
+        is_float: bool,
+        left: impl Into<Operand>,
+        right: impl Into<Operand>,
+    ) -> Slot {
         let (left, right) = (left.into(), right.into());
         self.take_operand(left);
         self.take_operand(right);
-        self.fill(|to| Op::Binary { operator, to, left, right })
+        self.fill(|to| Op::Binary { operator, is_float, to, left, right })
     }
 
     fn short_circuit(
@@ -998,11 +1012,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::Binary { operator, left, right }
                 if !matches!(operator, BinaryOp::And | BinaryOp::Or) =>
             {
+                let is_float = self.is_float(&left.ty);
                 let left = self.value(left);
                 let right = self.value(right);
                 sides = vec![left, right];
                 self.at(span);
-                self.operation(*operator, Operand::kept(left), Operand::kept(right))
+                self.typed_operation(*operator, is_float, Operand::kept(left), Operand::kept(right))
             }
             _ => self.value(condition),
         };
@@ -1176,13 +1191,16 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let context = self.shared.context;
                 let joins =
                     matches!(&place.ty, Type::Named(named) if context.joined.contains(&named.item));
+                let is_float = self.is_float(&place.ty);
                 let place = self.place(place);
                 let value = self.value(value);
                 self.at(span);
                 if !joins && let Some(slot) = self.whole_variable(&place) {
                     let value = match operator {
                         None => value,
-                        Some(operator) => self.operation(*operator, Operand::kept(slot), value),
+                        Some(operator) => {
+                            self.typed_operation(*operator, is_float, Operand::kept(slot), value)
+                        }
                     };
                     self.take(value);
                     self.op(Op::Drop { slot });
@@ -1203,7 +1221,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     Some(operator) => {
                         let old = self.slot();
                         self.op(Op::Peek { to: old, address });
-                        self.operation(*operator, Operand::kept(old), value)
+                        self.typed_operation(*operator, is_float, Operand::kept(old), value)
                     }
                 };
                 self.take(value);

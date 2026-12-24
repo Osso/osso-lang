@@ -26,6 +26,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] PROPOSED: TPDE or a similar one-pass backend for dev, LLVM for release. CHOSEN: the release backend writes LLVM text and runs `clang`, which must be on the computer that makes a release build. CHOSEN: a one-pass x86-64 emitter in the compiler itself, because TPDE would add a C++ dependency and an adapter for our IR. Compare it with TPDE if codegen exceeds its share of the budget.
 - [x] CHOSEN: dev code has line tables and local-variable locations only, no full DWARF types. Evidence: this level of debug information saved more rebuild time in the Rust CLIs than a change to Cranelift.
 - [x] USER (2026-12-23): amd64 (x86-64) is the only processor target. CHOSEN: Linux is the only operating system. Processor-specific code stays in the emitter and the loader.
+- [x] CHOSEN: in a release build, the numbers inside one `float` expression stay in registers, and only its result becomes a value in memory. Code that is generic over its type still uses the runtime.
 - [x] CHOSEN: dev and release builds give the same results for every program in the test suite, including panics, their positions and the exit codes.
 
 ### Runtime

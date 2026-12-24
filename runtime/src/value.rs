@@ -107,6 +107,8 @@ impl Data {
 pub const TYPE: usize = std::mem::offset_of!(Object, data);
 /// The offset in an `Object` of the variant of a record, in 32 bits.
 pub const VARIANT: usize = TYPE + 8;
+/// The offset in an `Object` of the number of a float.
+pub const FLOAT: usize = TYPE + 8;
 /// The 32 bits at `TYPE` in a list.
 pub const LIST: u32 = 5;
 /// The word at `TYPE` in a failure.
@@ -678,6 +680,9 @@ mod tests {
         for value in [Value::some(Value::int(7)), closure] {
             assert_eq!(value.0 as usize + FIELDS, value.fields().as_ptr().addr());
         }
+        let float = Value::object(Data::Float(1.5));
+        let Some(Data::Float(number)) = float.data() else { panic!("not a float") };
+        assert_eq!(float.0 as usize + FLOAT, std::ptr::from_ref(number).addr());
         assert_eq!(size_of::<Object>(), 40);
     }
 

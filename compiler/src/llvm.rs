@@ -7,12 +7,14 @@
 //!   uses for dev code and goes on to `fNa`. The 8 bytes before it have the distance to `fNa`.
 
 use crate::ast::BinaryOp;
-use crate::ir::{Callee, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots};
+use crate::ir::{
+    Callee, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, goes_to_floats,
+};
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
-use osso_runtime::code::Thread;
+use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, TypeId, VARIANT, Value, list_layout};
+use osso_runtime::value::{ERR, FIELDS, FLOAT, LIST, TYPE, TypeId, VARIANT, Value, list_layout};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::mem::offset_of;
@@ -216,6 +218,29 @@ free:
         );
         writeln!(out, "  {}", load_entry("%f", Entry::Free)).unwrap();
         out.push_str("  call void %f(i64 %v)\n  br label %done\ndone:\n  ret void\n}\n");
+        out.push_str("define internal i64 @float(ptr %t, double %d) alwaysinline {\n");
+        writeln!(out, "  {}", load_entry("%f", Entry::Float)).unwrap();
+        out.push_str("  %v = call i64 %f(double %d)\n  ret i64 %v\n}\n");
+        // Takes a float, and uses its object again when it has no other user.
+        writeln!(
+            out,
+            "define internal i64 @float_in(ptr %t, i64 %v, double %d) alwaysinline {{
+  %p = inttoptr i64 %v to ptr
+  %old = load i64, ptr %p
+  %last = icmp eq i64 %old, 1
+  br i1 %last, label %same, label %other
+same:
+  %place = getelementptr i8, ptr %p, i64 {FLOAT}
+  store double %d, ptr %place
+  ret i64 %v
+other:
+  %new = sub i64 %old, 1
+  store i64 %new, ptr %p
+  %w = call i64 @float(ptr %t, double %d)
+  ret i64 %w
+}}"
+        )
+        .unwrap();
     }
 
     /// LLVM forgets the positions of code that it puts into a function without a subprogram, so
@@ -281,6 +306,7 @@ free:
             current: String::new(),
             pad: None,
             pads: HashMap::new(),
+            floats: HashMap::new(),
         };
         let place = program.zip(origin.map(|origin| origin.file));
         writer.locate(place, None);
@@ -296,6 +322,23 @@ fn load_entry(to: &str, entry: Entry) -> String {
     )
 }
 
+/// A comparison with NaN is false, except `!=`.
+fn float_instruction(operator: BinaryOp) -> &'static str {
+    match operator {
+        BinaryOp::Add => "fadd",
+        BinaryOp::Sub => "fsub",
+        BinaryOp::Mul => "fmul",
+        BinaryOp::Div => "fdiv",
+        BinaryOp::Eq => "fcmp oeq",
+        BinaryOp::NotEq => "fcmp une",
+        BinaryOp::Less => "fcmp olt",
+        BinaryOp::LessEq => "fcmp ole",
+        BinaryOp::Greater => "fcmp ogt",
+        BinaryOp::GreaterEq => "fcmp oge",
+        BinaryOp::Rem | BinaryOp::And | BinaryOp::Or => unreachable!("not an operation on floats"),
+    }
+}
+
 /// Writes the instructions of one function.
 struct Writer<'a, 'm> {
     module: &'a mut Module<'m>,
@@ -308,6 +351,9 @@ struct Writer<'a, 'm> {
     pad: Option<String>,
     /// The blocks that free values, and those values. Many operations share one.
     pads: HashMap<Slots, String>,
+    /// The floats that are in a register, because an operation on floats takes them. Their slots have
+    /// a value that needs no `release`.
+    floats: HashMap<Slot, String>,
 }
 
 impl Writer<'_, '_> {
@@ -461,7 +507,9 @@ impl Writer<'_, '_> {
             }
             ownership.before(op);
             self.pad = if op.can_panic() { self.pad_for(&ownership.owned) } else { None };
-            self.operation(op);
+            if !self.float_operation(op, &function.code[index + 1..]) {
+                self.operation(op);
+            }
             ownership.after(op);
         }
         // The last block can be empty, after an operation that does not continue.
@@ -539,7 +587,7 @@ impl Writer<'_, '_> {
                 self.line(&format!("call void @retain(i64 {value})"));
                 self.store(*to, &value);
             }
-            Op::Binary { operator, to, left, right } => {
+            Op::Binary { operator, to, left, right, .. } => {
                 let value = self.binary(*operator, *left, *right);
                 self.store(*to, &value);
             }
@@ -874,6 +922,77 @@ impl Writer<'_, '_> {
         self.call_or_free(&format!("i64 {function}(ptr %t, ptr {args})"))
     }
 
+    /// Does an operation on floats without the runtime. `false`: this is another operation.
+    fn float_operation(&mut self, op: &Op, next: &[Op]) -> bool {
+        match op {
+            Op::Constant { to, constant: Constant::Float(bits) } if goes_to_floats(*to, next) => {
+                self.keep_float(*to, format!("0x{bits:016X}"));
+            }
+            Op::Negate { to, value } => {
+                let (number, taken) = self.float((*value).into());
+                let result = self.value(&format!("fneg double {number}"));
+                self.end_float(*to, result, taken.into_iter().collect(), next);
+            }
+            Op::Binary { operator, to, left, right, .. } if op.is_on_floats() => {
+                let (left, first) = self.float(*left);
+                let (right, second) = self.float(*right);
+                let taken = first.into_iter().chain(second).collect();
+                let name = float_instruction(*operator);
+                let result = self.value(&format!("{name} double {left}, {right}"));
+                if name.starts_with("fcmp") {
+                    self.release_all(taken);
+                    let result = self.bool(&result);
+                    self.store(*to, &result);
+                } else {
+                    self.end_float(*to, result, taken, next);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The number of an operand, and its value if the operation has to end it.
+    fn float(&mut self, operand: Operand) -> (String, Option<String>) {
+        if let Some(number) = self.floats.remove(&operand.slot) {
+            return (number, None);
+        }
+        let value = self.load(operand.slot);
+        let number = self.part_of_object(&value, "double", FLOAT);
+        (number, (!operand.is_kept).then_some(value))
+    }
+
+    fn keep_float(&mut self, to: Slot, number: String) {
+        self.store(to, &Value::UNIT.into_word().to_string());
+        self.floats.insert(to, number);
+    }
+
+    fn end_float(&mut self, to: Slot, number: String, mut taken: Vec<String>, next: &[Op]) {
+        if goes_to_floats(to, next) {
+            self.release_all(taken);
+            return self.keep_float(to, number);
+        }
+        let result = match taken.pop() {
+            Some(value) => format!("call i64 @float_in(ptr %t, i64 {value}, double {number})"),
+            None => format!("call i64 @float(ptr %t, double {number})"),
+        };
+        self.release_all(taken);
+        let result = self.value(&result);
+        self.store(to, &result);
+    }
+
+    fn release_all(&mut self, values: Vec<String>) {
+        for value in values {
+            self.line(&format!("call void @release(ptr %t, i64 {value})"));
+        }
+    }
+
+    /// The value of an `i1`.
+    fn bool(&mut self, condition: &str) -> String {
+        let (yes, no) = (Value::TRUE.into_word(), Value::FALSE.into_word());
+        self.value(&format!("select i1 {condition}, i64 {yes}, i64 {no}"))
+    }
+
     /// Small ints are handled here, everything else in the runtime.
     fn binary(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
         let entry = operation(operator);
@@ -901,8 +1020,7 @@ impl Writer<'_, '_> {
             self.arithmetic(operator, left, right, &slow)
         } else {
             let result = self.value(&format!("icmp {compare} i64 {left}, {right}"));
-            let (yes, no) = (Value::TRUE.into_word(), Value::FALSE.into_word());
-            self.value(&format!("select i1 {result}, i64 {yes}, i64 {no}"))
+            self.bool(&result)
         };
         let end = self.block();
         self.line(&format!("br label %{end}"));

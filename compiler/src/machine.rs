@@ -499,7 +499,9 @@ impl Emitter<'_> {
                 self.retain(Rax);
                 self.store_slot(*to, Rax);
             }
-            Op::Binary { operator, to, left, right } => self.binary(*operator, *to, *left, *right),
+            Op::Binary { operator, to, left, right, .. } => {
+                self.binary(*operator, *to, *left, *right)
+            }
             Op::Negate { to, value } => {
                 self.load_slot(Rdi, *value);
                 self.call_entry(Entry::Negate);

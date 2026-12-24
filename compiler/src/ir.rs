@@ -191,6 +191,8 @@ pub enum Op {
     },
     Binary {
         operator: BinaryOp,
+        /// Whether the operands are known to be floats. In generic code they can be floats without it.
+        is_float: bool,
         to: Slot,
         left: Operand,
         right: Operand,
@@ -301,6 +303,21 @@ impl fmt::Debug for Label {
     }
 }
 
+/// Whether an operation on floats in the same block takes the value of the slot, before any other use.
+pub fn goes_to_floats(slot: Slot, next: &[Op]) -> bool {
+    for op in next {
+        if op.takes().any(|taken| taken == slot) {
+            return op.is_on_floats();
+        }
+        let copies =
+            matches!(op, Op::Copy { from, .. } | Op::AddressOf { slot: from, .. } if *from == slot);
+        if copies || op.ends_block() || op.keeps().any(|kept| kept == slot) {
+            return false;
+        }
+    }
+    false
+}
+
 impl Op {
     /// The slots that this operation takes a value from.
     pub fn takes(&self) -> impl Iterator<Item = Slot> {
@@ -388,6 +405,30 @@ impl Op {
             | Op::IsOk { otherwise: label, .. } => Some(*label),
             _ => None,
         }
+    }
+
+    /// Whether release code does this operation on floats without the runtime.
+    pub fn is_on_floats(&self) -> bool {
+        match self {
+            Op::Binary { operator, is_float, .. } => *is_float && *operator != BinaryOp::Rem,
+            Op::Negate { .. } => true,
+            _ => false,
+        }
+    }
+
+    fn ends_block(&self) -> bool {
+        matches!(
+            self,
+            Op::Label(_)
+                | Op::Jump(_)
+                | Op::Branch { .. }
+                | Op::IsVariant { .. }
+                | Op::IsType { .. }
+                | Op::IsItem { .. }
+                | Op::IsOk { .. }
+                | Op::Return { .. }
+                | Op::Unreachable
+        )
     }
 
     /// Whether a panic can pass through this operation.

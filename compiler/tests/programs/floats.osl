@@ -1,3 +1,8 @@
+struct Point {
+    x: float,
+    y: float,
+}
+
 fn main() {
     let nan = 0.0f / 0.0f;
     print((1.5f.min(2.0f), 1.5f.max(2.0f), 2.0f.min(1.5f), 2.0f.max(1.5f)));
@@ -26,4 +31,14 @@ fn main() {
         sum = sum * 2.0f;
     }
     print((sum, all));
+    // One expression with fields, calls, a branch and a panic path between its operations.
+    let point = Point { x: 3.0f, y: -0.5f };
+    let list = [2.0f, 4.0f];
+    print(point.x * list[1] - -(point.y * same(a)) / (if a < point.x { list[0] } else { nan }));
+    print((point.x * nan < 1.0f, nan == nan, nan != nan, -(a - b), point.x - 1.0f >= 2.0f));
+    print((point, list, a, 7.5f % 2.0f));
+}
+
+fn same(value: float) -> float {
+    value
 }

@@ -1005,6 +1005,10 @@ pub mod operation {
     binary!(greater, |a, b| Value::bool(compare(a, b) == Some(Ordering::Greater)));
     binary!(greater_equal, |a, b| Value::bool(compare(a, b).is_some_and(Ordering::is_ge)));
 
+    pub extern "C-unwind" fn float(value: f64) -> Value {
+        Value::object(Data::Float(value))
+    }
+
     pub extern "C-unwind" fn negate(value: Value) -> Value {
         number::negate(&value)
     }
