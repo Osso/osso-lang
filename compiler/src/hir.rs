@@ -189,7 +189,7 @@ pub enum Condition {
     /// `in_place` as in `Match`.
     Let {
         pattern: Pattern,
-        value: Expr,
+        value: Box<Expr>,
         in_place: bool,
     },
     And(Box<Condition>, Box<Condition>),

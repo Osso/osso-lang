@@ -896,7 +896,7 @@ impl<'a> Checker<'a> {
             ast::Condition::Let { pattern, value, in_place } => {
                 let value = self.matched_value(value, *in_place);
                 let pattern = self.matched_pattern(pattern, &value, *in_place);
-                hir::Condition::Let { pattern, value, in_place: *in_place }
+                hir::Condition::Let { pattern, value: Box::new(value), in_place: *in_place }
             }
             ast::Condition::And(left, right) => {
                 let left = Box::new(self.condition(left));
