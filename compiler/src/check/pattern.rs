@@ -211,7 +211,7 @@ impl<'a> Checker<'a> {
             return PatternKind::Wildcard;
         };
         let signature = self.type_signature(item).expect("the path names a type");
-        let args: Vec<_> = signature.generics.iter().map(|_| self.inference.fresh()).collect();
+        let args: Vec<_> = signature.generics.iter().map(|_| self.part_type(ty)).collect();
         self.same_type(&self.generic(item, args.clone()), ty, span);
         let name = path.span.text(self.source);
         match (&signature.body, variant) {
@@ -354,6 +354,12 @@ impl<'a> Checker<'a> {
         self.report(suggest(error, name, "fields", &names));
     }
 
+    /// The type of a part of a value before its pattern is read. A part of a value with an error is
+    /// not a new unknown, which would be reported again.
+    fn part_type(&mut self, whole: &Type) -> Type {
+        if *whole == Type::Unknown { Type::Unknown } else { self.inference.fresh() }
+    }
+
     fn group_pattern(
         &mut self,
         items: &'a [ast::Pattern],
@@ -366,7 +372,7 @@ impl<'a> Checker<'a> {
         if is_grouping {
             return self.pattern_kind(&items[0], ty, mutable);
         }
-        let types: Vec<_> = items.iter().map(|_| self.inference.fresh()).collect();
+        let types: Vec<_> = items.iter().map(|_| self.part_type(ty)).collect();
         let tuple = Type::Tuple(types.clone().into());
         if !self.inference.unify(&tuple, ty) {
             self.mismatch(&tuple, ty, span);

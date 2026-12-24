@@ -550,6 +550,9 @@ fn one_mistake_gives_one_error() {
         1
     );
     assert_eq!(codes("let a: str = 5; print(a.lower());"), ["E0401"]);
+    assert_eq!(codes("for (a, (b, c)) in missing() { print(a * b - c); }"), ["E0400"]);
+    assert_eq!(codes("[(1, 2)].word(((a, b)) => a * b);"), ["E0404"]);
+    assert_eq!(codes("match missing() { Some((a, b)) => print(a * b), None => {} }"), ["E0400"]);
 }
 
 #[test]
