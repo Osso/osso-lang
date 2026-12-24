@@ -3,7 +3,7 @@
 //! Both passes go backwards through the code and keep a set of what the code after an operation still
 //! uses. A set is a word with a bit for each member.
 
-use crate::ir::{Function, Op, Slot};
+use crate::ir::{Function, Label, Op, Slot};
 use std::ops::Range;
 
 /// What lowering knows about the values of a function.
@@ -67,15 +67,15 @@ fn last_copies(function: &Function, variables: &[Slot]) -> Vec<usize> {
             members[to.0 as usize] |= used_by(op, &members);
         }
     }
-    find_backwards(function, |op, after| {
+    find_backwards(function, |op| {
         let uses = used_by(op, &members);
         if let Op::Drop { .. } = op {
-            return (after & !uses, false);
+            return Effect { ends: uses, ..Effect::default() };
         }
         // A new value ends the old one, but a new address says nothing about it.
         let filled = op.fills().filter(|_| !op.fills_address());
-        let before = after & !filled.map_or(0, |to| members[to.0 as usize]) | uses;
-        (before, matches!(op, Op::Copy { .. }) && uses & !after != 0)
+        let ends = filled.map_or(0, |to| members[to.0 as usize]);
+        Effect { ends, uses, is_wanted: matches!(op, Op::Copy { .. }), ..Effect::default() }
     })
 }
 
@@ -94,7 +94,7 @@ fn take_fields(function: &mut Function, kept: &Kept) {
     let mut is_done = vec![false; function.slots as usize];
     while let Some(first) = records.iter().position(|record| !is_done[record.0 as usize]) {
         let tracked = Tracked::new(function, &records[first..], width, &mut is_done);
-        last_reads.extend(find_backwards(function, |op, after| tracked.before(op, after)));
+        last_reads.extend(find_backwards(function, |op| tracked.effect(op)));
     }
     for index in last_reads {
         if let Op::Field { to, record, index: field } = function.code[index]
@@ -194,33 +194,32 @@ impl Tracked {
         }
     }
 
-    /// What the code from this operation on uses, and whether it is the last use of a field.
-    fn before(&self, op: &Op, after: u64) -> (u64, bool) {
+    fn effect(&self, op: &Op) -> Effect {
         match op {
-            Op::Drop { slot } => (after & !self.members(*slot), false),
+            Op::Drop { slot } => Effect { ends: self.members(*slot), ..Effect::default() },
             // To know a place is no use of its value.
             Op::AddressOf { to, .. } | Op::FieldAddress { to, .. }
                 if self.role(*to) != Role::Other =>
             {
-                (after, false)
+                Effect::default()
             }
-            Op::Store { address, value } if self.role(*address) == Role::FieldAddress => {
-                (after & !self.members(*address) | self.members(*value), false)
-            }
+            Op::Store { address, value } if self.role(*address) == Role::FieldAddress => Effect {
+                ends: self.members(*address),
+                uses: self.members(*value),
+                ..Effect::default()
+            },
             Op::Take { to, from }
                 if self.role(*from) == Role::Record && self.role(*to) == Role::Record =>
             {
                 let (old, new) = (self.members(*from), self.members(*to));
-                let fields = (after & new) >> new.trailing_zeros() << old.trailing_zeros();
-                (after & !new & !old | fields, false)
+                Effect { ends: old | new, moves: Some((old, new)), ..Effect::default() }
             }
             _ => {
-                let uses = self.uses(op);
                 let filled = op.fills().filter(|to| self.role(*to) == Role::Record);
-                let before = after & !filled.map_or(0, |to| self.members(to)) | uses;
-                let reads_record =
+                let is_wanted =
                     matches!(op, Op::Field { record, .. } if self.role(*record) == Role::Record);
-                (before, reads_record && uses & !after != 0)
+                let ends = filled.map_or(0, |to| self.members(to));
+                Effect { ends, uses: self.uses(op), is_wanted, ..Effect::default() }
             }
         }
     }
@@ -233,44 +232,87 @@ fn used_by(op: &Op, members: &[u64]) -> u64 {
     set
 }
 
-/// The operations that `step` finds. It gets the set of what the code after an operation uses, and
-/// gives the set of what the code from the operation on uses.
-fn find_backwards(function: &Function, step: impl Fn(&Op, u64) -> (u64, bool)) -> Vec<usize> {
+/// What an operation does to the set of what the code after it uses.
+#[derive(Default)]
+struct Effect {
+    ends: u64,
+    uses: u64,
+    /// The members of a record that moves, in its old and its new slot.
+    moves: Option<(u64, u64)>,
+    /// Whether to find this operation when it is the last use of a member.
+    is_wanted: bool,
+}
+
+impl Effect {
+    /// The set of what the code from this operation on uses.
+    fn before(&self, after: u64) -> u64 {
+        let moved = self
+            .moves
+            .map_or(0, |(old, new)| (after & new) >> new.trailing_zeros() << old.trailing_zeros());
+        after & !self.ends | self.uses | moved
+    }
+}
+
+/// The parts of a function that change the set.
+enum Step {
+    Effect(usize, Effect),
+    Label(Label),
+    Jump { target: Option<Label>, falls_through: bool },
+}
+
+/// The steps in the order of the code, and whether it has a loop.
+fn steps(function: &Function, effect: impl Fn(&Op) -> Effect) -> (Vec<Step>, bool) {
+    let mut steps = Vec::with_capacity(function.code.len());
+    let mut is_known = vec![false; function.labels as usize];
+    let mut has_loop = false;
+    for (index, op) in function.code.iter().enumerate() {
+        if let Op::Label(label) = op {
+            is_known[label.0 as usize] = true;
+            steps.push(Step::Label(*label));
+            continue;
+        }
+        let effect = effect(op);
+        if effect.ends | effect.uses != 0 {
+            steps.push(Step::Effect(index, effect));
+        }
+        let (target, falls_through) = (op.target(), op.falls_through());
+        if target.is_some() || !falls_through {
+            has_loop |= target.is_some_and(|label| is_known[label.0 as usize]);
+            steps.push(Step::Jump { target, falls_through });
+        }
+    }
+    (steps, has_loop)
+}
+
+/// The wanted operations that are the last use of a member.
+fn find_backwards(function: &Function, effect: impl Fn(&Op) -> Effect) -> Vec<usize> {
+    let (steps, has_loop) = steps(function, effect);
     let mut at_label = vec![0; function.labels as usize];
     loop {
         let mut found = Vec::new();
         let mut is_stable = true;
         let mut used = 0;
-        for (index, op) in function.code.iter().enumerate().rev() {
-            if !op.falls_through() {
-                used = 0;
-            }
-            if let Some(label) = op.target() {
-                used |= at_label[label.0 as usize];
-            }
-            let (before, is_found) = step(op, used);
-            used = before;
-            if is_found {
-                found.push(index);
-            }
-            if let Op::Label(label) = op {
-                is_stable &= at_label[label.0 as usize] == used;
-                at_label[label.0 as usize] = used;
+        for step in steps.iter().rev() {
+            match step {
+                Step::Effect(index, effect) => {
+                    if effect.is_wanted && effect.uses & !used != 0 {
+                        found.push(*index);
+                    }
+                    used = effect.before(used);
+                }
+                Step::Label(label) => {
+                    is_stable &= at_label[label.0 as usize] == used;
+                    at_label[label.0 as usize] = used;
+                }
+                Step::Jump { target, falls_through } => {
+                    let there = target.map_or(0, |label| at_label[label.0 as usize]);
+                    used = if *falls_through { used | there } else { there };
+                }
             }
         }
         // A jump back can add a use to the code before it, so a loop needs another round.
-        if is_stable || !has_loop(function) {
+        if is_stable || !has_loop {
             return found;
         }
     }
-}
-
-fn has_loop(function: &Function) -> bool {
-    let mut is_known = vec![false; function.labels as usize];
-    function.code.iter().any(|op| {
-        if let Op::Label(label) = op {
-            is_known[label.0 as usize] = true;
-        }
-        op.target().is_some_and(|label| is_known[label.0 as usize])
-    })
 }
