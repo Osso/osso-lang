@@ -230,10 +230,25 @@ fn is_true(function: &Value, item: &Value) -> bool {
 }
 
 fn sorted_by(list: &Value, key: &Value) -> Value {
-    let keys = list.as_list().iter().map(|item| (call_value(key, [item.clone()]), item.clone()));
-    let mut keyed: Vec<_> = keys.collect();
-    keyed.sort_by(|(a, _), (b, _)| compare(a, b).unwrap_or(Ordering::Equal));
-    Value::list(keyed.into_iter().map(|(_, item)| item).collect())
+    let keyed = list.as_list().iter().map(|item| {
+        let key = call_value(key, [item.clone()]);
+        (first_number(&key), key, item.clone())
+    });
+    let mut keyed: Vec<_> = keyed.collect();
+    keyed.sort_by(|(a_first, a, _), (b_first, b, _)| match (a_first, b_first) {
+        (Some(a), Some(b)) if a != b => a.cmp(b),
+        _ => compare(a, b).unwrap_or(Ordering::Equal),
+    });
+    Value::list(keyed.into_iter().map(|(_, _, item)| item).collect())
+}
+
+/// The number that `compare` reads first. Beside the key, it decides most comparisons of a sort
+/// without a read of the key object.
+fn first_number(key: &Value) -> Option<i64> {
+    match key.data() {
+        Some(Data::Record { ty: TypeId::TUPLE, fields, .. }) => fields.first()?.as_small(),
+        _ => key.as_small(),
+    }
 }
 
 /// The first item whose key has no better one: `wanted` is the order of a better key to the best.
