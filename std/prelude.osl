@@ -88,7 +88,9 @@ pub struct str: Show & Ord & Hash {
     pub pure fn byte_len(self) -> int;
     pub pure fn char_count(self) -> int;
     pub pure fn chars(self) -> List<str>;
+    /// The lines without their ends, which are `\n` or `\r\n`. `"a\n\nb\n"` has the lines `a`, an empty one, and `b`.
     pub pure fn lines(self) -> List<str>;
+    /// The parts between all separators, also the empty ones. It panics when `separator` is empty.
     pub pure fn split(self, separator: str) -> List<str>;
     /// The parts between white space of any length. No part is empty.
     pub pure fn words(self) -> List<str>;
@@ -122,6 +124,7 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn compare(self, other: bytes) -> int;
     pub pure fn len(self) -> int;
     pub pure fn get(self, index: int) -> Option<int>;
+    /// It panics when the range is not inside the bytes.
     pub pure fn slice(self, range: Range) -> bytes;
     /// The text, or `None` when the bytes are not valid UTF-8.
     pub pure fn to_str(self) -> Option<str>;
@@ -168,14 +171,20 @@ pub struct List<T> {
     pub pure fn get(self, index: int) -> Option<T>;
     pub pure fn first(self) -> Option<T>;
     pub pure fn last(self) -> Option<T>;
+    /// It panics when the range is not inside the list.
     pub pure fn slice(self, range: Range) -> List<T>;
+    /// The first `count` items, or all when there are fewer.
     pub pure fn take(self, count: int) -> List<T>;
+    /// All items after the first `count`. The list is empty when there are fewer.
     pub pure fn skip(self, count: int) -> List<T>;
     pub pure fn reversed(self) -> List<T>;
     pub pure fn contains(self, value: T) -> bool;
     pub pure fn push(mut self, value: T);
     pub pure fn pop(mut self) -> Option<T>;
+    /// Puts `value` before the item at `index`, or at the end when `index` is the length. It panics for a
+    /// larger index.
     pub pure fn insert(mut self, index: int, value: T);
+    /// Takes out the item at `index`. It panics when there is none.
     pub pure fn remove(mut self, index: int) -> T;
     pub pure fn map<U>(self, change: fn(T) -> U) -> List<U>;
     pub pure fn filter(self, keep: fn(T) -> bool) -> List<T>;

@@ -52,6 +52,8 @@ pub struct Metadata {
     pub size: int,
     /// The time of the last change of the contents, as `time::now()` gives it.
     pub modified: num,
+    /// The permission bits, as in `set_mode`. The owner can run the file when `mode % 0o200 >= 0o100`.
+    pub mode: int,
 }
 
 /// What the system knows about a path. A symbolic link is a `Link`: this does not follow it.

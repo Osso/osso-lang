@@ -119,6 +119,7 @@ fn metadata(found: &fs::Metadata) -> Value {
         Value::tag(type_named("std::fs", "FileKind"), kind as u32),
         Value::int(found.len() as i64),
         number::add(&Value::int(found.mtime()), &part),
+        Value::int(i64::from(found.mode() & 0o7777)),
     ];
     Value::record(type_named("std::fs", "Metadata"), 0, fields)
 }

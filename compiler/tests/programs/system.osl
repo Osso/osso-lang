@@ -20,6 +20,7 @@ fn main() -> () ! IoError {
         print(fs::metadata(path)?.kind);
     }
     let known = fs::metadata(file)?;
+    assert(known.mode == 0o600);
     print("{known.size} {(time::now() - known.modified).abs() < 60}");
     print(fs::canonical(link)? == fs::canonical(file)?);
     let temporary = fs::create_temp_dir()?;
