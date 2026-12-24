@@ -4,6 +4,8 @@ mod doc;
 mod expression;
 mod item;
 #[cfg(test)]
+mod random;
+#[cfg(test)]
 mod tests;
 
 use crate::ast::Name;
@@ -82,22 +84,32 @@ impl Formatter<'_> {
         any
     }
 
-    /// The comments after an element on its last line, and those inside it that had no place.
-    fn trailing_comments(&mut self, end: u32) -> Option<Doc> {
-        let line_end = self.source[end as usize..]
-            .find('\n')
-            .map_or(self.source.len(), |length| end as usize + length);
-        let gap_end = self.comments.first().map_or(end, |comment| comment.start).max(end);
-        let gap = &self.source[end as usize..gap_end as usize];
-        let only_punctuation = gap.chars().all(|c| c.is_whitespace() || matches!(c, ',' | ';'));
-        let limit = if only_punctuation { line_end as u32 } else { end };
-        let first = self.comment_before(limit)?;
-        let mut docs = vec![text(" "), self.comment_text(first)];
-        while let Some(comment) = self.comment_before(limit) {
-            docs.push(Doc::HardLine);
-            docs.push(self.comment_text(comment));
+    /// Prints an element below the comments inside it that have no place.
+    fn element<T>(
+        &mut self,
+        item: &T,
+        end: u32,
+        print: &mut impl FnMut(&mut Self, &T) -> Doc,
+        docs: &mut Vec<Doc>,
+    ) -> bool {
+        let doc = print(self, item);
+        let mut commented = false;
+        while let Some(comment) = self.comment_before(end) {
+            docs.extend([self.comment_text(comment), Doc::HardLine]);
+            commented = true;
         }
-        Some(concat(docs))
+        docs.push(doc);
+        commented
+    }
+
+    /// The comment after an element on its last line.
+    fn trailing_comment(&mut self, end: u32) -> Option<Doc> {
+        let gap_end = self.comments.first()?.start;
+        let gap = &self.source[end as usize..gap_end as usize];
+        let only_punctuation =
+            gap.chars().all(|c| c != '\n' && (c.is_whitespace() || matches!(c, ',' | ';')));
+        let comment = only_punctuation.then(|| self.comment_before(gap_end + 1))??;
+        Some(concat([text(" "), self.comment_text(comment)]))
     }
 
     /// One element per line, with its comments. `blank` asks for an empty line before an element.
@@ -113,20 +125,42 @@ impl Formatter<'_> {
             let blank = index > 0 && blank(&items[index - 1], item);
             let commented = self.comment_lines(span(item).start, &mut lines, blank);
             self.start_line(span(item).start, &mut lines, blank && !commented);
-            lines.push(print(self, item));
-            lines.extend(self.trailing_comments(span(item).end));
+            self.element(item, span(item).end, &mut print, &mut lines);
+            lines.extend(self.trailing_comment(span(item).end));
         }
         lines
     }
 
     /// `{`, one line per element, `}`. `end` is the position after the closing brace.
-    fn braces(&mut self, mut lines: Vec<Doc>, end: u32) -> Doc {
+    fn braces(&mut self, lines: Vec<Doc>, end: u32) -> Doc {
+        self.enclosed(("{", "}"), lines, end)
+    }
+
+    fn enclosed(
+        &mut self,
+        (open, close): (&'static str, &'static str),
+        mut lines: Vec<Doc>,
+        end: u32,
+    ) -> Doc {
         self.comment_lines(end, &mut lines, false);
         if lines.is_empty() {
-            return text("{}");
+            return text(format!("{open}{close}"));
         }
         lines.insert(0, Doc::HardLine);
-        concat([text("{"), indent(concat(lines)), Doc::HardLine, text("}")])
+        concat([text(open), indent(concat(lines)), Doc::HardLine, text(close)])
+    }
+
+    /// The place of the next token after spaces, commas and comments.
+    fn end_of_space(&self, mut position: u32) -> u32 {
+        loop {
+            let rest = &self.source[position as usize..];
+            let next = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+            position += (rest.len() - next.len()) as u32;
+            if !next.starts_with("//") {
+                return position;
+            }
+            position += next.find('\n').unwrap_or(next.len()) as u32;
+        }
     }
 
     /// Elements separated by commas: on one line, or one per line with a final comma.
@@ -151,14 +185,17 @@ impl Formatter<'_> {
                 docs.extend([self.comment_text(comment), Doc::HardLine]);
                 has_comments = true;
             }
-            docs.push(print(self, item));
+            has_comments |= self.element(item, span(item).end, &mut print, &mut docs);
             let last = index + 1 == items.len();
             docs.push(if last { Doc::IfBroken(",") } else { text(",") });
-            if let Some(comments) = self.trailing_comments(span(item).end) {
-                docs.push(comments);
+            if let Some(comment) = self.trailing_comment(span(item).end) {
+                docs.push(comment);
                 has_comments = true;
             }
-            if !last {
+            if last {
+                let end = self.end_of_space(span(item).end);
+                has_comments |= self.comment_lines(end, &mut docs, false);
+            } else {
                 docs.push(Doc::Line);
             }
         }

@@ -1,26 +1,44 @@
 use super::doc::WIDTH;
 use super::format;
 use crate::lexer::{Token, lex};
+use crate::parser::parse;
 
 /// Checks the promises that hold for every input, then returns the result.
-fn formatted(source: &str) -> String {
+pub(super) fn formatted(source: &str) -> String {
     let once = format(source).unwrap_or_else(|errors| panic!("{source}\n{errors:#?}"));
     let twice = format(&once).unwrap_or_else(|errors| panic!("{once}\n{errors:#?}"));
     assert_eq!(twice, once, "the second run changed the text");
-    assert_eq!(meaning(&once), meaning(source), "the meaning changed:\n{once}");
+    assert_eq!(tokens(&once), tokens(source), "a token changed:\n{once}");
+    assert_eq!(tree(&once), tree(source), "the meaning changed:\n{source}\n{once}");
     assert_eq!(comments(&once), comments(source), "a comment changed:\n{once}");
     once
 }
 
-/// The tokens without commas, which are optional at the end of a list.
-fn meaning(source: &str) -> Vec<String> {
+/// The tokens without commas, which are optional at the end of a list, and parentheses, which `tree` checks.
+fn tokens(source: &str) -> Vec<String> {
     let lexed = lex(source);
-    let tokens = lexed.lexemes.iter().filter(|lexeme| lexeme.token != Token::Comma);
+    let optional = [Token::Comma, Token::OpenParen, Token::CloseParen];
+    let tokens = lexed.lexemes.iter().filter(|lexeme| !optional.contains(&lexeme.token));
     tokens.map(|lexeme| lexeme.span.text(source).to_string()).collect()
 }
 
+/// The syntax tree without places.
+fn tree(source: &str) -> String {
+    let module = format!("{:?}", parse(source).module);
+    let mut parts = module.split("Span { ");
+    let mut tree = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        tree += part.split_once('}').unwrap().1;
+    }
+    tree
+}
+
+/// In the order of their text: a comment without a place goes above its statement.
 fn comments(source: &str) -> Vec<String> {
-    lex(source).comments.iter().map(|span| span.text(source).trim_end().to_string()).collect()
+    let mut comments: Vec<_> =
+        lex(source).comments.iter().map(|span| span.text(source).trim_end().to_string()).collect();
+    comments.sort();
+    comments
 }
 
 fn in_main(body: &str) -> String {
@@ -106,7 +124,7 @@ struct S {
 #[test]
 fn a_comment_inside_an_expression_is_kept() {
     let result = in_main("let a = 1 + // one\n 2; // two\n f();");
-    assert_eq!(result, "let a = 1 + 2; // one\n// two\nf();");
+    assert_eq!(result, "// one\nlet a = 1 + 2; // two\nf();");
 }
 
 #[test]
@@ -225,6 +243,16 @@ fn the_block_after_a_long_condition_starts_on_its_own_line() {
         in_main(&format!("while f({long}, {long}) {{ g(); }}")),
         format!("while f(\n    {long},\n    {long},\n) {{\n    g();\n}}")
     );
+}
+
+#[test]
+fn comments_at_the_end_of_a_list_stay_in_it() {
+    let list = "let a = [\n    1, // one\n    // 2,\n\n    // 3,\n].len();";
+    assert_eq!(in_main(list), list);
+    let empty = "let a = [\n    // 1,\n];";
+    assert_eq!(in_main(empty), empty);
+    let call = "f(\n    a,\n    // b,\n);";
+    assert_eq!(in_main(call), call);
 }
 
 #[test]

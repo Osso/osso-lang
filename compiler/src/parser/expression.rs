@@ -44,14 +44,6 @@ fn assignment_operator(token: Token) -> Option<Option<BinaryOp>> {
     })
 }
 
-fn starts_expression(token: Token) -> bool {
-    use Token::*;
-    !matches!(
-        token,
-        CloseParen | CloseBrace | CloseBracket | Comma | Semicolon | FatArrow | OpenBrace | End
-    )
-}
-
 impl Parser<'_> {
     pub(super) fn expr(&mut self) -> Parse<Expr> {
         let start = self.span();
@@ -80,8 +72,18 @@ impl Parser<'_> {
         self.with_records(false, |parser| parser.pipe(0))
     }
 
+    /// In a head, `{` opens the body.
+    fn starts_expression(&self) -> bool {
+        use Token::*;
+        match self.peek() {
+            CloseParen | CloseBrace | CloseBracket | Comma | Semicolon | FatArrow | End => false,
+            OpenBrace => self.records_allowed,
+            _ => true,
+        }
+    }
+
     fn optional_value(&mut self) -> Parse<Option<Box<Expr>>> {
-        if !starts_expression(self.peek()) {
+        if !self.starts_expression() {
             return Ok(None);
         }
         Ok(Some(Box::new(self.expr()?)))
@@ -232,11 +234,8 @@ impl Parser<'_> {
             _ => return first.ok_or(Failed),
         };
         self.advance();
-        let end = if starts_expression(self.peek()) {
-            Some(Box::new(self.binary(minimum)?))
-        } else {
-            None
-        };
+        let end =
+            if self.starts_expression() { Some(Box::new(self.binary(minimum)?)) } else { None };
         if inclusive && end.is_none() {
             return self.unexpected("the end of the range");
         }
@@ -620,7 +619,8 @@ impl Parser<'_> {
                     .last()
                     .is_some_and(|name| name.span.text(self.source).starts_with(char::is_uppercase))
         };
-        self.ahead(1) == Token::Spread || (self.ahead(2) == Token::Colon && is_type())
+        self.ahead(1) == Token::Spread
+            || (self.ahead(1) == Token::Ident && self.ahead(2) == Token::Colon && is_type())
     }
 
     /// Rust habit: `println!("...")`.

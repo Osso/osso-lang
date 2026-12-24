@@ -186,7 +186,10 @@ impl Formatter<'_> {
             ("<", ">"),
             false,
             generics,
-            |generic| generic.name.span,
+            |generic| {
+                let last = generic.bounds.last();
+                last.map_or(generic.name.span, |bound| generic.name.span.to(bound.span))
+            },
             |formatter, generic| {
                 concat([formatter.name(&generic.name), formatter.header_traits(&generic.bounds)])
             },

@@ -35,7 +35,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### fmt
 
-- [x] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment.
+- [x] CHOSEN: one style, no options. Formatting twice gives the same text, and formatting never changes the meaning or drops a comment. A comment before the closing bracket of a list stays in the list. A comment inside an expression, where it has no place, goes above the statement or element.
 - [x] CHOSEN: `fmt` puts an assignment that is a `match` arm or the body of a closure in a block: `Key::Left => { x -= 1; }`. It also writes `use a::b::{self, c};` as the two lines `use a::b;` and `use a::b::c;`. Other syntax errors have no certain correction, so `fmt` reports them and does not change the file.
 - [x] PROPOSED: `fmt` adds unambiguous imports and removes unused ones. CHOSEN: an import is added when exactly one public item or module of the project and `std` has the unknown name, and the import makes no cycle. In a test file, a name first means the item of the module that it tests, and then the item that this module imports. A test file also gets imports of private items of the module that it tests. The full name of a module in code, such as `std::time::now()`, is only for `use` (E0205): `fmt` writes `time::now()` and imports `std::time`, unless `time` already means something else. An import whose name is nowhere else in the code is removed. The imports are sorted, with one line for the items of each module, unless a comment is between them.
 - [x] CHOSEN: a list of numbers that does not fit on one line has as many numbers on each line as fit. A list with other items, or with a comment, has one item on each line.
@@ -71,6 +71,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - `compiler/tests/test_command.rs`: failures, uses, reuse of passes, private items
 - `compiler/src/project.rs` (test module): module names
 - `compiler/src/format/tests.rs`: style, stability, meaning and comments
+- `compiler/src/format/random.rs`: the same promises for random programs with random comments; `PROGRAMS` sets their number
 
 ## Known gaps (current cycle)
 

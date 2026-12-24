@@ -3,6 +3,7 @@ use super::doc::{
 };
 use super::{Formatter, join};
 use crate::ast::*;
+use crate::span::Span;
 
 /// An `if` with two plain values stays on one line up to this width.
 const SHORT_IF: usize = 60;
@@ -29,6 +30,9 @@ impl Formatter<'_> {
             ExprKind::Tuple(items) => self.tuple(items, |item| item.span, Self::expr),
             ExprKind::Paren(inner) => concat([text("("), self.expr(inner), text(")")]),
             ExprKind::List(items) => {
+                if items.is_empty() {
+                    return self.enclosed(("[", "]"), Vec::new(), expr.span.end);
+                }
                 let list = self.list(("[", "]"), false, items, |item| item.span, Self::expr);
                 if items.iter().all(is_number) { filled(list) } else { list }
             }
@@ -313,11 +317,8 @@ impl Formatter<'_> {
 
     /// The value of a block that has nothing else, not even a comment.
     fn lone_value<'b>(&self, block: &'b Block) -> Option<&'b Expr> {
-        let has_comment = self
-            .comments
-            .iter()
-            .take_while(|comment| comment.start < block.span.end)
-            .any(|comment| comment.start > block.span.start);
+        // A comment in the condition can also come out here.
+        let has_comment = self.comments.first().is_some_and(|next| next.start < block.span.end);
         let value = block.value.as_deref()?;
         let alone = block.statements.is_empty() && !has_comment && !value.kind.is_block_like();
         alone.then_some(value)
@@ -403,16 +404,24 @@ impl Formatter<'_> {
         }
     }
 
+    /// A number of a pattern. Spaces and comments can stand after its sign.
+    fn number(&self, span: Span) -> Doc {
+        let source = span.text(self.source);
+        let sign = if source.starts_with('-') { "-" } else { "" };
+        let digits = source[sign.len()..].rsplit(char::is_whitespace).next().unwrap_or_default();
+        text(format!("{sign}{digits}"))
+    }
+
     fn pattern(&mut self, pattern: &Pattern) -> Doc {
         match &pattern.kind {
             PatternKind::Literal(Literal::Int | Literal::Num | Literal::Float) => {
-                text(pattern.span.text(self.source).replace(' ', ""))
+                self.number(pattern.span)
             }
             PatternKind::Wildcard | PatternKind::Literal(_) | PatternKind::String => {
                 self.source_text(pattern.span)
             }
             PatternKind::Range { start, end } => {
-                concat([self.source_text(*start), text("..="), self.source_text(*end)])
+                concat([self.number(*start), text("..="), self.number(*end)])
             }
             PatternKind::Binding { name, ty: None } => self.name(name),
             PatternKind::Binding { name, ty: Some(ty) } => {
