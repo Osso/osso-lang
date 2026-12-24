@@ -1,3 +1,32 @@
+# Comparison with Rust: eight small programs
+
+Measured 2026-12-24 with `bench/rust/compare.py` on a shared host at a load of 40 to 60, best of 5 runs. The pairs in `bench/rust/` have the same algorithm and the same output. Read the times as ratios.
+
+| Program | Release, osso | Rust | Ratio | Instructions, ratio | Memory, osso | Rust | Dev time, ratio |
+|---|---|---|---|---|---|---|---|
+| `ints` | 711 ms | 326 ms | 2.2 | 2.1 | < 15 MB | < 15 MB | 3.1 |
+| `floats` | 247 ms | 34 ms | 7.1 | 9.5 | < 15 MB | < 15 MB | 13.4 |
+| `lists` | 396 ms | 57 ms | 7.0 | 6.7 | 89 MB | 16 MB | 1.5 |
+| `maps` | 1194 ms | 361 ms | 3.3 | 3.9 | 20 MB | < 15 MB | 1.6 |
+| `text` | 523 ms | 60 ms | 8.7 | 4.4 | 64 MB | 17 MB | 1.4 |
+| `records` | 736 ms | 201 ms | 3.7 | 4.6 | 117 MB | 47 MB | 1.4 |
+| `trees` | 519 ms | 1100 ms | 0.5 | 0.5 | 25 MB | 18 MB | 0.3 |
+| `tasks` | 172 ms | 93 ms | 1.8 | 2.2 | < 15 MB | < 15 MB | 3.1 |
+
+The geometric mean of the release time ratios is 3.2. Before floats were plain numbers and functions had a version for small ints it was 4.6, and `floats` was 60.6.
+
+- **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
+- `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
+
+One project from 10 copies of each program, 2,853 lines in each language:
+
+| Build | Clean, osso | Rust | After an edit, osso | Rust | Directory, osso | Rust |
+|---|---|---|---|---|---|---|
+| dev | 26 ms | 1,095 ms | 33 ms | 1,195 ms | 14 MB | 16 MB |
+| release | 2,925 ms | 3,683 ms | 2,752 ms | 3,623 ms | 14 MB | 2 MB |
+
+- A release build of this project took 33.9 s before large functions stayed functions and the program became several units.
+
 # Comparison with Rust: the `phone` CLI
 
 Measured 2026-12-23. `phone` is a real CLI and daemon of the user (HTTP, JSON, SQLite, Unix socket, RS256, child processes). Its source and the port are private and not in this repository. The host was shared and busy (load 40 to 48 on 32 processors); the two programs ran in turn, 8 runs each. Read the times as ratios.
