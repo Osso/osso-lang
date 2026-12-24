@@ -4,16 +4,16 @@ Measured 2026-12-24 with `bench/rust/compare.py` on a shared host at a load of 4
 
 | Program | Release, osso | Rust | Ratio | Instructions, ratio | Memory, osso | Rust | Dev time, ratio |
 |---|---|---|---|---|---|---|---|
-| `ints` | 711 ms | 326 ms | 2.2 | 2.1 | < 15 MB | < 15 MB | 3.1 |
-| `floats` | 247 ms | 34 ms | 7.1 | 9.5 | < 15 MB | < 15 MB | 13.4 |
-| `lists` | 396 ms | 57 ms | 7.0 | 6.7 | 89 MB | 16 MB | 1.5 |
-| `maps` | 1194 ms | 361 ms | 3.3 | 3.9 | 20 MB | < 15 MB | 1.6 |
-| `text` | 523 ms | 60 ms | 8.7 | 4.4 | 64 MB | 17 MB | 1.4 |
-| `records` | 736 ms | 201 ms | 3.7 | 4.6 | 117 MB | 47 MB | 1.4 |
-| `trees` | 519 ms | 1100 ms | 0.5 | 0.5 | 25 MB | 18 MB | 0.3 |
-| `tasks` | 172 ms | 93 ms | 1.8 | 2.2 | < 15 MB | < 15 MB | 3.1 |
+| `ints` | 769 ms | 328 ms | 2.3 | 2.1 | < 14 MB | < 14 MB | 3.2 |
+| `floats` | 212 ms | 34 ms | 6.2 | 9.5 | < 14 MB | < 14 MB | 12.7 |
+| `lists` | 487 ms | 61 ms | 8.0 | 6.8 | 89 MB | 16 MB | 1.9 |
+| `maps` | 907 ms | 382 ms | 2.4 | 3.4 | 20 MB | < 14 MB | 0.4 |
+| `text` | 245 ms | 83 ms | 2.9 | 3.1 | 64 MB | 17 MB | 0.8 |
+| `records` | 861 ms | 379 ms | 2.3 | 3.6 | 117 MB | 47 MB | 1.0 |
+| `trees` | 802 ms | 1542 ms | 0.5 | 0.5 | 23 MB | 18 MB | 0.6 |
+| `tasks` | 175 ms | 112 ms | 1.6 | 2.2 | < 14 MB | < 14 MB | 2.7 |
 
-The geometric mean of the release time ratios is 3.2. Before floats were plain numbers and functions had a version for small ints it was 4.6, and `floats` was 60.6.
+The geometric mean of the release time ratios is 2.5. At the first measurement of the same day it was 4.6, and `floats` was 60.6.
 
 - **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
