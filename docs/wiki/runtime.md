@@ -50,6 +50,10 @@ A `for` loop that makes an iterator asks the runtime for the next item and gets 
 
 A function with int operations has two versions in release code. `ir::int_slots` gives the slots that probably always have a small int. The fast version relies on that: it does not test these slots before an operation and does not count references for them. It looks at each value when it puts it into such a slot. For a big int it jumps to the same operation of the general version, which uses the same slots, and does not come back during that call. So a wrong guess costs speed, not correctness. The slow path of an operation whose result goes into such a slot also continues in the general version (`join`), so the fast version has no call there and no second test of the result.
 
+The fast version has no jump for an `if` with two sides that only copy small ints or do at most three cheap calculations on each side (`llvm/choice.rs`). It calculates both sides, tests that all results are small, and then selects. The processor often predicts such a jump wrongly, and that costs more than the second side. If a side does not fit, also the one that does not count, no slot has changed yet and the general version does the `if`.
+
+A test for a big result is written so that LLVM can remove it or the processor does not wait for it. For `n + c` and `n * c` with a positive constant on the right (for `*` on either side) the test is on `n`, not on the result. After `i < count` LLVM can then prove that `i + 1` is small.
+
 A slot that only one operation fills, with a word from the code, is read as that constant (`ir::word_slots`). A division by a constant power of two is then a shift. An operand that is a list item, or a field of one, is read in the list without a reference of its own (`peek` in `lower.rs`), when the other operand cannot change the list. In code without a jump, several writes to one place (`p[i].x += a; p[i].y += b;`) find the item and test its references once (`same_place.rs`, for dev and release). Loads and stores have `!tbaa` tags (`Memory`): values, object headers, reference counts and floats have no address in common.
 
 ## Tasks

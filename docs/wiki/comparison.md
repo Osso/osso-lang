@@ -15,6 +15,21 @@ Measured 2026-12-24 with `bench/rust/compare.py` on a shared host at a load of 3
 
 The geometric mean of the release instruction ratios is 2.15; it was 2.95 in the morning of the same day. The times in the table are from a run at a ratio of 2.35, before `same_place.rs` and the faster text of ints. The geometric mean of the time ratios is 3.0 here. Runs on the same day gave 2.5 to 3.0, also for programs with unchanged instructions, so the time shows no clear effect of these two changes. At the first measurement of the day it was 4.6, and `floats` was 60.6.
 
+A later change of the same day calculates both sides of a small `if` on ints and has no jump ([runtime](runtime.md)). It gives more instructions but fewer cycles, so cycles are the better measure here. User cycles in millions, best of 9 runs, load 52, both columns against the same Rust programs:
+
+| Program | Before | Now | Rust now | Ratio before | Ratio now |
+|---|---|---|---|---|---|
+| `ints` | 2,825 | 1,831 | 1,389 | 2.0 | 1.3 |
+| `floats` | 575 | 542 | 143 | 4.0 | 3.8 |
+| `lists` | 1,797 | 1,132 | 224 | 8.0 | 5.1 |
+| `maps` | 3,695 | 2,550 | 544 | 5.1 | 4.7 |
+| `text` | 811 | 526 | 208 | 3.0 | 2.5 |
+| `records` | 2,552 | 1,800 | 584 | 3.1 | 3.1 |
+| `trees` | 2,973 | 2,025 | 3,934 | 0.6 | 0.5 |
+| `tasks` | 1,988 | 2,242 | 1,825 | 1.2 | 1.2 |
+
+The geometric mean of the cycle ratios went from 2.58 to 2.22, and that of the instruction ratios from 2.15 to 2.27. The host was quieter in the second part, also for the Rust programs, so compare the ratios and not the cycles. Only `ints` and `lists` clearly have the change as their cause: their wrongly predicted jumps went from 56 to 3 million and from 10.5 to 0.7 million.
+
 - **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
 
