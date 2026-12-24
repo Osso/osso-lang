@@ -155,7 +155,7 @@ fn check_contract(code: usize, inputs: &[Input], example: Option<&[String]>) -> 
     match in_main_thread(check) {
         Ok(Checked::Holds) => PASSED.to_string(),
         Ok(Checked::TooFew(count)) => {
-            format!("{TOO_FEW}: {count}; write a test that calls the function")
+            format!("{TOO_FEW}: {count}; only a test that calls the function checks its contract")
         }
         Ok(Checked::Broken(reason)) => reason,
         Err(panic) => panic.message,

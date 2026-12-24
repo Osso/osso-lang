@@ -253,17 +253,14 @@ failed: app "contract of joined" at src/main.osl:13
          items = ["", "", ""]
 
 too few inputs: app "contract of rare" at src/main.osl:16
-  too few generated inputs meet `requires`: 0; write a test that calls the function
-
-too few inputs: app "contract of pair" at src/main.osl:19
-  too few generated inputs meet `requires`: 9; write a test that calls the function
+  too few generated inputs meet `requires`: 0; only a test that calls the function checks its contract
 
 failed: app "contract of stops" at src/main.osl:22
   the contract does not hold: requires n > 0
     at src/main.osl:23:3 in stops
          n = 0
 
-1 passed, 4 failed, 0 unchanged since their last pass"#;
+2 passed, 4 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.to_string(), 1));
     // A release build has no contracts unless it asks for them.
     let nothing = "0 passed, 0 failed, 0 unchanged since their last pass";

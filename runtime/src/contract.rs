@@ -42,8 +42,13 @@ pub fn check(code: usize, inputs: &[Input]) -> Checked {
     let start = Instant::now();
     let mut accepted = 0;
     for case in 0..MOST {
-        let mut source =
-            Source { state: case as u64, size: (case / INPUTS_PER_SIZE).min(MAX_SIZE) };
+        // Lists are short, so a position in one needs small numbers.
+        let size = if case % 2 == 0 {
+            (case / INPUTS_PER_SIZE).min(MAX_SIZE)
+        } else {
+            case / 2 % (MAX_ITEMS + 1)
+        };
+        let mut source = Source { state: case as u64, size, known: Vec::new() };
         let args: Option<Vec<Value>> =
             inputs.iter().map(|input| source.value(&input.shape, 0)).collect();
         let Some(args) = args else { continue };
@@ -164,6 +169,8 @@ const CHARS: [char; 8] = ['a', 'b', 'Z', '0', ' ', '-', '\n', 'é'];
 struct Source {
     state: u64,
     size: usize,
+    /// The numbers and lengths in this input. A `requires` often compares them, as in `i < items.len()`.
+    known: Vec<i64>,
 }
 
 impl Source {
@@ -181,11 +188,21 @@ impl Source {
     }
 
     fn int(&mut self) -> i64 {
-        self.below(2 * self.size + 1) as i64 - self.size as i64
+        let is_related = !self.known.is_empty() && self.below(2) == 0;
+        let number = if is_related {
+            let index = self.below(self.known.len());
+            self.known[index] + self.below(3) as i64 - 1
+        } else {
+            self.below(2 * self.size + 1) as i64 - self.size as i64
+        };
+        self.known.push(number);
+        number
     }
 
     fn count(&mut self) -> usize {
-        self.below(self.size.min(MAX_ITEMS) + 1)
+        let count = self.below(self.size.min(MAX_ITEMS) + 1);
+        self.known.push(count as i64);
+        count
     }
 
     /// `None` when the value would have too many levels.
