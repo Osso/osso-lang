@@ -32,6 +32,46 @@ pub fn write_bytes(path: str, data: bytes) -> () ! IoError;
 /// Adds text at the end of the file, or makes the file.
 pub fn append_text(path: str, text: str) -> () ! IoError;
 
+/// An open file that gives its data in pieces, for a file that can be larger than the memory. It closes
+/// when no task has it any more. A copy is the same file at the same place. `for` reads the lines:
+/// `for line in Reader::open(path)? { print(line?); }`.
+pub struct Reader: Iterate<str ! IoError> {
+    pub fn open(path: str) -> Reader ! IoError;
+
+    /// The next line without its end (`\n` or `\r\n`), or `None` at the end of the file. A line of more
+    /// than `limit` bytes is an error, and its rest is still to come. The rest can be empty.
+    pub fn read_line(self, limit: int = 1048576) -> Option<str> ! IoError;
+
+    pub fn next(mut self) -> Option<str ! IoError> {
+        match self.read_line() {
+            Ok(Some(line)) => Some(Ok(line)),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
+        }
+    }
+
+    /// The next bytes, at most `limit`. It can give fewer, but it is empty only at the end.
+    pub fn read(self, limit: int = 65536) -> bytes ! IoError;
+
+    /// Exactly `count` bytes. An earlier end is an error.
+    pub fn read_exact(self, count: int) -> bytes ! IoError;
+}
+
+/// An open file that gets its data in pieces. It closes when no task has it any more. Each call gives
+/// its data to the system, so join short texts before you write them.
+pub struct Writer {
+    /// Makes the file, or removes its contents.
+    pub fn create(path: str) -> Writer ! IoError;
+
+    /// Writes at the end of the file, or makes the file.
+    pub fn append(path: str) -> Writer ! IoError;
+
+    /// Writes the text as it is, so a line needs its `\n`.
+    pub fn write(self, text: str) -> () ! IoError;
+
+    pub fn write_bytes(self, data: bytes) -> () ! IoError;
+}
+
 /// Sets the permission bits, such as `0o600` for a file that only its owner can use. It panics when
 /// `mode` is not from 0 to `0o7777`.
 pub fn set_mode(path: str, mode: int) -> () ! IoError;

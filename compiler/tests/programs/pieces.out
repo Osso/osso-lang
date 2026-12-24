@@ -1,0 +1,14 @@
+Some("one")
+a line has more than 2 bytes
+Some("")
+Some("")
+a line is not UTF-8 text
+b"la"
+the data ends after 2 of 5 bytes
+b"st"
+b""
+None
+a line is not UTF-8 text
+4
+No such file or directory (os error 2)
+Is a directory (os error 21)

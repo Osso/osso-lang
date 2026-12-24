@@ -1,0 +1,47 @@
+//! Files that are read and written in pieces.
+use std::fs;
+use std::fs::{IoError, Reader, Writer};
+
+fn count(path: str) -> int ! IoError {
+    let mut count = 0;
+    for line in Reader::open(path)? {
+        count += line?.byte_len();
+    }
+    count
+}
+
+fn message<T>(outcome: T ! IoError) -> str {
+    match outcome {
+        Ok(_) => "no error",
+        Err(error) => error.message,
+    }
+}
+
+fn main() -> () ! IoError {
+    let directory = fs::create_temp_dir()?;
+    let path = fs::join(directory, "a");
+    let writer = Writer::create(path)?;
+    writer.write("one\r\ntwo\n\n")?;
+    let copy = writer;
+    copy.write_bytes(b"\xff\nlast")?;
+    let reader = Reader::open(path)?;
+    let same = reader;
+    print(reader.read_line()?);
+    print(message(same.read_line(2)));
+    print(reader.read_line()?);
+    print(reader.read_line()?);
+    print(message(reader.read_line()));
+    print(reader.read(2)?);
+    print(message(reader.read_exact(5)));
+    print(reader.read_exact(2)?);
+    print(reader.read()?);
+    print(reader.read_line()?);
+    print(message(count(path)));
+
+    Writer::create(path)?.write("a\nbc")?;
+    Writer::append(path)?.write("d\n")?;
+    print(count(path)?);
+    print(message(Reader::open(fs::join(directory, "none"))));
+    print(message(Reader::open(directory)?.read()));
+    fs::remove_dir(directory)?;
+}

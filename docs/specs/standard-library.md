@@ -53,6 +53,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: an answer of `http::Server` cannot have its own `Content-Length` or `Transfer-Encoding`, or a header name with other characters than HTTP allows. A request with a wrong length gets the status 400 and does not reach the program.
 - [x] CHOSEN: `fs::copy` of a file to itself is an error and does not change the file, also when the target is a symbolic or hard link to it. An error of `copy` or `rename` names both paths, because the system does not tell which one it refused.
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
+- [x] CHOSEN: `fs::Reader` and `fs::Writer` read and write a file in pieces, so a program can use files that are larger than the memory. A `Reader` is an `Iterate<str ! IoError>`, so `for` gives its lines. A `Writer` has no buffer: a full disk is an error of the `write` that found it, and nothing can be lost because a program forgot a last call.
 - [x] CHOSEN: `IoError` has the path and one of five kinds, so a program can match "not found" without the text.
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
 - [x] CHOSEN: `float` has `min`, `max`, `floor`, `ceil`, `round`, `sin`, `cos`, `atan2`, `pow`, `exp` and `ln`. `min` and `max` give NaN when one number is NaN, so a wrong value is not hidden. `floor`, `ceil` and `round` give an `int` and panic for NaN and the infinities.
@@ -108,7 +109,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ## Sources
 
 - `std/`: declarations
-- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `process.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `socket.rs`, `terminal.rs`, `toml.rs`
+- `runtime/src/`: `json.rs`, `reflect.rs`, `system.rs`, `process.rs`, `cli.rs`, `sqlite.rs`, `binary.rs`, `regex.rs`, `socket.rs`, `file.rs`, `input.rs`, `terminal.rs`, `toml.rs`
 
 ## Verified By
 

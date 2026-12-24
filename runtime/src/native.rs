@@ -383,7 +383,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::binary" => crate::binary::find(name),
         "std::cli" => crate::cli::find(name),
         "std::env" => crate::system::find_env(name),
-        "std::fs" => crate::system::find_fs(name),
+        "std::fs" => crate::file::find(name).or_else(|| crate::system::find_fs(name)),
         "std::deflate" => crate::deflate::find(name),
         "std::hash" if name == "crc32" => Some(native!(|a| {
             let mut sum = flate2::Crc::new();
