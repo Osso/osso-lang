@@ -40,6 +40,7 @@ impl Solver {
         // Without `let` in the values of a model.
         solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
         solver.tell("(declare-fun byte_len (String) Int)")?;
+        solver.tell("(declare-datatypes ((Box 1)) ((par (T) ((box (unbox T))))))")?;
         Ok(solver)
     }
 
@@ -201,12 +202,15 @@ fn build_data(
     Some(Value::record(ty, variant as u32, fields?))
 }
 
-/// `(as seq.empty ...)`, `(seq.unit x)` or `(seq.++ a b ...)`.
+/// `(as seq.empty ...)`, `(seq.unit (box x))` or `(seq.++ a b ...)`.
 fn build_items(item: &Shape, term: &Term, items: &mut Vec<Value>) -> Option<()> {
     let Term::List(terms) = term else { return None };
     match &terms[..] {
         [Term::Word(word), Term::Word(empty), _] if word == "as" && empty == "seq.empty" => {}
-        [Term::Word(word), value] if word == "seq.unit" => items.push(build(item, value)?),
+        [Term::Word(word), Term::List(inner)] if word == "seq.unit" => match &inner[..] {
+            [Term::Word(name), value] if name == "box" => items.push(build(item, value)?),
+            _ => return None,
+        },
         [Term::Word(word), parts @ ..] if word == "seq.++" => {
             for part in parts {
                 build_items(item, part, items)?;
@@ -275,8 +279,8 @@ mod tests {
         assert_eq!(read(&Shape::Num, "2.0").unwrap(), "2");
         assert_eq!(read(&Shape::Num, "(root-obj (+ (^ x 2) (- 2)) 2)"), None);
         assert_eq!(read(&Shape::Str, r#""a""\u{e9}(""#).unwrap(), r#""a\"é(""#);
-        assert_eq!(read(&list(Shape::Int), "(as seq.empty (Seq Int))").unwrap(), "[]");
-        let items = "(seq.++ (seq.unit 1) (seq.unit (- 2)) (seq.unit 3))";
+        assert_eq!(read(&list(Shape::Int), "(as seq.empty (Seq (Box Int)))").unwrap(), "[]");
+        let items = "(seq.++ (seq.unit (box 1)) (seq.unit (box (- 2))) (seq.unit (box 3)))";
         assert_eq!(read(&list(Shape::Int), items).unwrap(), "[1, -2, 3]");
         let one = "(fp #b0 #b01111111111 #x0000000000000)";
         assert_eq!(

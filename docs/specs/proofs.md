@@ -21,6 +21,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: a contract is checked in the body of its function, so a function without a body cannot have one. An implementation of a trait has its own contract, not that of the default method.
 - [x] CHOSEN: `prove` knows `all`, `any`, `filter`, `find` and `map` of a list, and `map` of an `Option`, when the argument is a closure in the call. A closure that calls a function with a contract gives `unknown`, except in a contract.
 - [x] CHOSEN: about `byte_len` of a text, `prove` knows that each character has 1 to 4 bytes and an ASCII character has 1, the length of a literal, and the length of a sum. It does not know the bytes of each other character, so a wrong contract can give `unknown`.
+- [x] CHOSEN: each item of a list has a wrapper in the terms for Z3, because Z3 can call a possible case impossible when a sequence is directly in a sequence ([issue 11545](https://github.com/Z3Prover/z3/issues/11545)). Without it, 2 of 1,020 random contracts were `proved` but false. With it, none of about 10,000 was.
 - [x] CHOSEN: contradictory `requires` give `unknown`, not `proved`.
 
 ### What `prove` knows

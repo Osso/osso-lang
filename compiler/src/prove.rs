@@ -362,7 +362,7 @@ impl<'a> Prover<'a> {
             Some((old, changed, item)) => {
                 format!("(ite (= {index} {changed}) {item} {})", self.item(old, index))
             }
-            None => format!("(seq.nth {list} {index})"),
+            None => item_at(list, index),
         }
     }
 
@@ -431,7 +431,7 @@ impl<'a> Prover<'a> {
             Kind::Num => return Ok("Real".into()),
             Kind::Float => return Ok("Float64".into()),
             Kind::Str => return Ok("String".into()),
-            Kind::List(item) => return Ok(format!("(Seq {})", self.sort(&item)?)),
+            Kind::List(item) => return Ok(format!("(Seq (Box {}))", self.sort(&item)?)),
             Kind::Data(variants) => variants,
         };
         if let Some((_, name)) = self.sorts.iter().find(|(known, _)| known == ty) {
@@ -755,7 +755,7 @@ impl<'a> Prover<'a> {
                 let flows = self.eval_all(frame, &items.iter().collect::<Vec<_>>(), state)?;
                 let sort = self.sort(&ty)?;
                 self.then(flows, |_, state, values| {
-                    let units: Vec<_> = values.iter().map(|v| format!("(seq.unit {v})")).collect();
+                    let units: Vec<_> = values.iter().map(|value| one_item(value)).collect();
                     one(
                         state,
                         match &units[..] {
@@ -1390,8 +1390,9 @@ impl<'a> Prover<'a> {
                 let inside = self.has_index(&list, index);
                 self.require(state, inside, Site { frame, span: place.span })?;
                 let whole = format!(
-                    "(seq.++ (seq.extract {list} 0 {index}) (seq.unit {new}) \
-                     (seq.extract {list} (+ {index} 1) (seq.len {list})))"
+                    "(seq.++ (seq.extract {list} 0 {index}) {} \
+                     (seq.extract {list} (+ {index} 1) (seq.len {list})))",
+                    one_item(&new)
                 );
                 let whole = self.define(whole, &of)?;
                 self.updates.insert(whole.clone(), (list, index.clone(), new));
@@ -1657,7 +1658,7 @@ impl<'a> Prover<'a> {
         self.then(flows, |this, mut state, mut values| {
             let item = values.pop().expect("the item is the last part");
             let list = this.read(frame, place, &values, &mut state)?;
-            let list = format!("(seq.++ {list} (seq.unit {item}))");
+            let list = format!("(seq.++ {list} {})", one_item(&item));
             this.write(frame, place, &values, list, &mut state)?;
             Ok(vec![(state, Exit::Value(unit.clone()))])
         })
@@ -1717,7 +1718,7 @@ impl<'a> Prover<'a> {
             "List::contains"
                 if !self.has_float(receiver.expect("a method"), &mut Vec::new())? =>
             {
-                format!("(seq.contains {a} (seq.unit {b}))")
+                format!("(seq.contains {a} {})", one_item(b))
             }
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
@@ -1753,6 +1754,17 @@ impl<'a> Prover<'a> {
             _ => return unknown(format!("`prove` does not know `{path}`")),
         })
     }
+}
+
+/// A list of one item. `Box` keeps the item apart, because Z3 has wrong answers for a sequence
+/// directly in a sequence, such as `(Seq String)`: it says that a possible case is impossible, and
+/// then a false contract is `proved` (https://github.com/Z3Prover/z3/issues/11545).
+fn one_item(item: &str) -> Term {
+    format!("(seq.unit (box {item}))")
+}
+
+fn item_at(list: &str, index: &str) -> Term {
+    format!("(unbox (seq.nth {list} {index}))")
 }
 
 /// The index expressions in a place, the outer one last.

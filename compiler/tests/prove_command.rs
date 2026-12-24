@@ -191,6 +191,24 @@ fn main() {}
     assert!(!report.contains("\nproved: "), "{report}");
 }
 
+/// Z3 4.16 calls the counterexample impossible when a list of texts is a `(Seq String)`.
+#[test]
+fn a_list_of_texts_does_not_make_a_contract_true() {
+    check(
+        "texts",
+        r#"pure fn twice(p: bool) -> List<str>
+    ensures p
+{ ["a"].filter(v => p).filter(v => p) }
+fn main() {}
+"#,
+        r#"disproved: texts "twice" at texts.osl:2
+  the contract does not hold: ensures p
+    at texts.osl:2:13 in twice
+         p = false
+"#,
+    );
+}
+
 #[test]
 fn what_prove_does_not_know_is_unknown() {
     check(

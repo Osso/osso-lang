@@ -1,7 +1,7 @@
 //! Runtime functions that call a closure for each item. The closure is executed once, for an item that
 //! can be any of them, and the facts about the result hold for every item.
 
-use super::{Exit, Flows, Frame, Kind, Prover, State, Step, Term, unknown};
+use super::{Exit, Flows, Frame, Kind, Prover, State, Step, Term, item_at, one_item, unknown};
 use crate::hir::{Expr, LocalId};
 use crate::types::Type;
 use osso_runtime::value::{NONE, SOME};
@@ -112,7 +112,7 @@ impl<'a> Prover<'a> {
             "List::map" => vec![
                 format!("(= (seq.len {result}) {})", self.length(list)),
                 self.for_items(list, |index, item| {
-                    format!("(= (seq.nth {result} {index}) {})", each.at(item))
+                    format!("(= {} {})", item_at(&result, index), each.at(item))
                 }),
             ],
             "List::filter" => {
@@ -122,16 +122,17 @@ impl<'a> Prover<'a> {
                 vec![
                     format!("(<= (seq.len {result}) {})", self.length(list)),
                     self.for_items(&result, |_, item| {
-                        format!("(and {} (seq.contains {list} (seq.unit {item})))", holds(item))
+                        format!("(and {} (seq.contains {list} {}))", holds(item), one_item(item))
                     }),
                     format!(
                         "(=> {} (= {result} {list}))",
                         self.for_items(list, |_, item| holds(item))
                     ),
                     format!(
-                        "(ite (= (seq.len {result}) 0) {} (and {} (= (seq.nth {result} 0) {})))",
+                        "(ite (= (seq.len {result}) 0) {} (and {} (= {} {})))",
                         self.for_items(list, |_, item| fails(item)),
                         self.has_index(list, &first),
+                        item_at(&result, "0"),
                         self.item(list, &first)
                     ),
                 ]
@@ -140,8 +141,9 @@ impl<'a> Prover<'a> {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
                 let found = self.field(ty, SOME as usize, 0, &result)?;
                 vec![format!(
-                    "(ite {is_some} (and {} (seq.contains {list} (seq.unit {found}))) {})",
+                    "(ite {is_some} (and {} (seq.contains {list} {})) {})",
                     holds(&found),
+                    one_item(&found),
                     self.for_items(list, |_, item| fails(item))
                 )]
             }
@@ -155,9 +157,10 @@ impl<'a> Prover<'a> {
     }
 
     /// That `condition`, which gets an index and its item, holds for the whole list.
-    fn for_items(&mut self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
-        let index = self.unused_name();
-        let holds = condition(&index, &self.item(list, &index));
-        format!("(forall (({index} Int)) (=> {} {holds}))", self.has_index(list, &index))
+    fn for_items(&self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
+        // Z3 knows that two equal conditions are equal only when their names are too. An inner
+        // condition gets its item from a `let` outside it, so it never means an outer index.
+        let holds = condition("index", &self.item(list, "index"));
+        format!("(forall ((index Int)) (=> {} {holds}))", self.has_index(list, "index"))
     }
 }
