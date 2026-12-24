@@ -1,0 +1,59 @@
+// Five bodies that attract each other.
+struct Body {
+    x: float,
+    y: float,
+    z: float,
+    vx: float,
+    vy: float,
+    vz: float,
+    mass: float,
+}
+
+fn body(n: int) -> Body {
+    let f = n.to_float();
+    Body {
+        x: f * 3.0f,
+        y: f * f - 5.0f,
+        z: 2.0f - f,
+        vx: 0.1f * f,
+        vy: 0.3f - 0.1f * f,
+        vz: 0.05f * f,
+        mass: 1.0f + f,
+    }
+}
+
+fn advance(mut bodies: List<Body>, dt: float) {
+    let count = bodies.len();
+    for i in 0..count {
+        for j in i + 1..count {
+            let dx = bodies[i].x - bodies[j].x;
+            let dy = bodies[i].y - bodies[j].y;
+            let dz = bodies[i].z - bodies[j].z;
+            let square = dx * dx + dy * dy + dz * dz + 0.01f;
+            let force = dt / (square * square.sqrt());
+            let here = bodies[i].mass * force;
+            let there = bodies[j].mass * force;
+            bodies[i].vx -= dx * there;
+            bodies[i].vy -= dy * there;
+            bodies[i].vz -= dz * there;
+            bodies[j].vx += dx * here;
+            bodies[j].vy += dy * here;
+            bodies[j].vz += dz * here;
+        }
+    }
+    for i in 0..count {
+        bodies[i].x += dt * bodies[i].vx;
+        bodies[i].y += dt * bodies[i].vy;
+        bodies[i].z += dt * bodies[i].vz;
+    }
+}
+
+fn main() {
+    let mut bodies = (0..5).map(n => body(n));
+    for _ in 0..1000000 {
+        advance(mut bodies, 0.001f);
+    }
+    for body in bodies {
+        print((body.x * 1000000.0f).round());
+    }
+}

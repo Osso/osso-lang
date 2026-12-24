@@ -1,0 +1,25 @@
+// Counts numbers and words.
+fn next(seed: int) -> int {
+    (seed * 1103515245 + 12345) % 2147483648
+}
+
+fn main() {
+    let mut seed = 42;
+    let mut numbers: Map<int, int> = [:];
+    for _ in 0..2000000 {
+        seed = next(seed);
+        let key = seed.div(16) % 100000;
+        numbers[key] = numbers.get(key).unwrap_or(0) + 1;
+    }
+    let mut words: Map<str, int> = [:];
+    for _ in 0..1000000 {
+        seed = next(seed);
+        let key = "word{seed.div(16) % 50000}";
+        words[key] = words.get(key).unwrap_or(0) + 1;
+    }
+    print("{numbers.len()} {words.len()}");
+    let top = words.entries().sorted_by(((word, count)) => (-count, word)).take(5);
+    for (word, count) in top {
+        print("{word} {count}");
+    }
+}

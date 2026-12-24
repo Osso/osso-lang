@@ -1,0 +1,19 @@
+// Writes lines with fields, reads them again and changes them.
+fn main() {
+    let mut text = "";
+    for n in 0..500000 {
+        text += "{n},item {n % 977},{n * 7 % 1000},open\n";
+    }
+    let mut total = 0;
+    let mut kept = [];
+    for line in text.lines() {
+        let fields = line.split(",");
+        let amount = int::parse(fields[2]).unwrap_or(0);
+        total += amount;
+        if fields[1].ends_with("7") {
+            kept.push("{fields[1].upper()}={amount}");
+        }
+    }
+    let joined = kept.join(";").replace("ITEM ", "i");
+    print("{text.byte_len()} {total} {kept.len()} {joined.byte_len()}");
+}

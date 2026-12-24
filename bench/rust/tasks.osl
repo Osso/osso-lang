@@ -1,0 +1,40 @@
+// Eight tasks search for primes and send each one through a channel.
+use std::task::{Channel, spawn};
+
+fn is_prime(n: int) -> bool {
+    let mut divisor = 3;
+    while divisor * divisor <= n {
+        if n % divisor == 0 {
+            return false;
+        }
+        divisor += 2;
+    }
+    true
+}
+
+fn main() {
+    let primes: Channel<int> = Channel::new();
+    let tasks = (0..8).map(first => spawn(() => {
+            let mut n = 3 + 2 * first;
+            while n < 4000000 {
+                if is_prime(n) {
+                    primes.send(n);
+                }
+                n += 16;
+            }
+        }));
+    let closer = spawn(() => {
+        for task in tasks {
+            let _ = task.join();
+        }
+        primes.close();
+    });
+    let mut count = 0;
+    let mut sum = 0;
+    while let Some(prime) = primes.recv() {
+        count += 1;
+        sum += prime;
+    }
+    let _ = closer.join();
+    print("{count} {sum}");
+}

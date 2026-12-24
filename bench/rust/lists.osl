@@ -1,0 +1,38 @@
+// Primes with a sieve, then the edit distance of two lists.
+fn sieve(limit: int) -> List<int> {
+    let mut is_prime = [true].repeat(limit);
+    let mut primes = [];
+    for n in 2..limit {
+        if is_prime[n] {
+            primes.push(n);
+            let mut multiple = n * n;
+            while multiple < limit {
+                is_prime[multiple] = false;
+                multiple += n;
+            }
+        }
+    }
+    primes
+}
+
+fn distance(a: List<int>, b: List<int>) -> int {
+    let mut row = (0..=b.len()).to_list();
+    for i in 0..a.len() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for j in 0..b.len() {
+            let change = if a[i] == b[j] { corner } else { corner + 1 };
+            corner = row[j + 1];
+            row[j + 1] = change.min(corner + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+fn main() {
+    let primes = sieve(10000000);
+    print(primes.len());
+    let a = primes.take(6000).map(p => p % 10);
+    let b = primes.skip(6000).take(6000).map(p => p % 10);
+    print(distance(a, b));
+}

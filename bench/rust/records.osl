@@ -1,0 +1,37 @@
+// Filters, sorts and groups records.
+struct Order {
+    id: int,
+    customer: str,
+    amount: int,
+    paid: bool,
+}
+
+fn main() {
+    let mut seed = 7;
+    let mut orders = [];
+    for id in 0..500000 {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        let customer = "customer {seed.div(64) % 1000}";
+        orders.push(Order {
+            id,
+            customer,
+            amount: seed.div(16) % 10000,
+            paid: seed.div(8) % 3 != 0,
+        });
+    }
+    let paid = orders.filter(o => o.paid).sorted_by(o => (-o.amount, o.id));
+    let mut groups: Map<str, List<Order>> = [:];
+    for order in paid {
+        if !groups.has(order.customer) {
+            groups[order.customer] = [];
+        }
+        groups[order.customer].push(order);
+    }
+    let totals = groups
+        .entries()
+        .map(((name, list)) => (name, list.fold(0, (sum, o) => sum + o.amount)));
+    print("{paid.len()} {paid[0].id} {groups.len()}");
+    for (name, total) in totals.sorted_by(((name, total)) => (-total, name)).take(3) {
+        print("{name} {total}");
+    }
+}
