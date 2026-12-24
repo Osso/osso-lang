@@ -63,7 +63,7 @@ pub enum Data {
     Big(Box<BigInt>),
     /// A num that is not an integer, in lowest terms with a positive denominator.
     Ratio(Box<(BigInt, BigInt)>),
-    Float(f64),
+    Float(f64) = FLOAT_KIND,
     Str(String),
     Bytes(Vec<u8>),
     /// Compiled code reads the items; see `list_layout`.
@@ -109,6 +109,8 @@ pub const TYPE: usize = std::mem::offset_of!(Object, data);
 pub const VARIANT: usize = TYPE + 8;
 /// The offset in an `Object` of the number of a float.
 pub const FLOAT: usize = TYPE + 8;
+/// The 32 bits at `TYPE` in a float.
+pub const FLOAT_KIND: u32 = 2;
 /// The 32 bits at `TYPE` in a list.
 pub const LIST: u32 = 5;
 /// The word at `TYPE` in a failure.

@@ -321,18 +321,35 @@ impl fmt::Debug for Label {
     }
 }
 
-/// Whether an operation on floats in the same block takes the value of the slot, before any other use.
-pub fn goes_to_floats(slot: Slot, next: &[Op]) -> bool {
-    for op in next {
-        if op.takes().any(|taken| taken == slot) {
-            return op.is_on_floats();
-        }
-        let copies = matches!(op, Op::Copy { from, .. } | Op::Take { from, .. } | Op::AddressOf { slot: from, .. } if *from == slot);
-        if copies || op.ends_block() || op.keeps().any(|kept| kept == slot) {
-            return false;
+/// The slots that can have a float as a plain number instead of a value: an operation on floats uses
+/// them, and nothing needs their address or looks at what kind of value they have.
+pub fn float_slots(function: &Function) -> Slots {
+    let mut floats = Slots::new(function.slots);
+    // In this order, a value that moves to such a slot is found after the slot.
+    for op in function.code.iter().rev() {
+        match op {
+            Op::Move { to, from } if floats.contains(*to) => floats.insert(*from),
+            _ if op.is_on_floats() => {
+                op.visit_uses(|slot| floats.insert(slot));
+                if !op.is_comparison() {
+                    op.fills().into_iter().for_each(|slot| floats.insert(slot));
+                }
+            }
+            _ => {}
         }
     }
-    false
+    for op in &function.code {
+        match op {
+            Op::AddressOf { slot, .. }
+            | Op::IsVariant { value: slot, .. }
+            | Op::IsType { value: slot, .. }
+            | Op::IsItem { value: slot, .. }
+            | Op::IsOk { value: slot, .. } => floats.remove(*slot),
+            _ if !op.is_on_floats() => op.keeps().for_each(|slot| floats.remove(slot)),
+            _ => {}
+        }
+    }
+    floats
 }
 
 impl Op {
@@ -484,19 +501,9 @@ impl Op {
         }
     }
 
-    fn ends_block(&self) -> bool {
-        matches!(
-            self,
-            Op::Label(_)
-                | Op::Jump(_)
-                | Op::Branch { .. }
-                | Op::IsVariant { .. }
-                | Op::IsType { .. }
-                | Op::IsItem { .. }
-                | Op::IsOk { .. }
-                | Op::Return { .. }
-                | Op::Unreachable
-        )
+    fn is_comparison(&self) -> bool {
+        use BinaryOp::{Add, Div, Mul, Sub};
+        matches!(self, Op::Binary { operator, .. } if !matches!(operator, Add | Sub | Mul | Div))
     }
 
     /// Whether a panic can pass through this operation.
@@ -528,6 +535,15 @@ impl Slots {
 
     fn insert(&mut self, slot: Slot) {
         self.0[slot.0 as usize / 64] |= 1 << (slot.0 % 64);
+    }
+
+    pub fn contains(&self, slot: Slot) -> bool {
+        self.0[slot.0 as usize / 64] & (1 << (slot.0 % 64)) != 0
+    }
+
+    /// Without the slots of another set.
+    pub fn without(&self, other: &Slots) -> Slots {
+        Slots(self.0.iter().zip(&other.0).map(|(slots, others)| slots & !others).collect())
     }
 
     fn remove(&mut self, slot: Slot) {

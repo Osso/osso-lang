@@ -8,14 +8,16 @@
 
 use crate::ast::BinaryOp;
 use crate::ir::{
-    Callee, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, goes_to_floats,
+    Callee, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, float_slots,
 };
 use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, FLOAT, LIST, TYPE, TypeId, VARIANT, Value, list_layout};
+use osso_runtime::value::{
+    ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, list_layout,
+};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::mem::offset_of;
@@ -45,7 +47,7 @@ pub struct Program<'a> {
     pub direct: HashMap<Native, IntOperation>,
 }
 
-/// An operation on two ints that has a direct form for small ints.
+/// An operation on ints that has a direct form for small ints.
 #[derive(Clone, Copy, Debug)]
 pub enum IntOperation {
     And,
@@ -54,6 +56,9 @@ pub enum IntOperation {
     Left,
     Right,
     Div,
+    Min,
+    Max,
+    Abs,
 }
 
 impl IntOperation {
@@ -66,6 +71,9 @@ impl IntOperation {
             "int::shift_left" => IntOperation::Left,
             "int::shift_right" => IntOperation::Right,
             "int::div" => IntOperation::Div,
+            "int::min" => IntOperation::Min,
+            "int::max" => IntOperation::Max,
+            "int::abs" => IntOperation::Abs,
             _ => return None,
         })
     }
@@ -225,23 +233,32 @@ free:
         out.push_str("define internal i64 @float(ptr %t, double %d) alwaysinline {\n");
         writeln!(out, "  {}", load_entry("%f", Entry::Float)).unwrap();
         out.push_str("  %v = call i64 %f(double %d)\n  ret i64 %v\n}\n");
-        // Takes a float, and uses its object again when it has no other user.
+        // Puts a float where `%v` was, in the same object when that is a float with no other user.
         writeln!(
             out,
-            "define internal i64 @float_in(ptr %t, i64 %v, double %d) alwaysinline {{
+            "define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
+  %v = load i64, ptr %to
+  %bits = and i64 %v, 3
+  %is_object = icmp eq i64 %bits, 0
+  br i1 %is_object, label %object, label %other
+object:
   %p = inttoptr i64 %v to ptr
-  %old = load i64, ptr %p
-  %last = icmp eq i64 %old, 1
-  br i1 %last, label %same, label %other
+  %count = load i64, ptr %p
+  %is_own = icmp eq i64 %count, 1
+  %kind_place = getelementptr i8, ptr %p, i64 {TYPE}
+  %kind = load i32, ptr %kind_place
+  %is_float = icmp eq i32 %kind, {FLOAT_KIND}
+  %is_free = and i1 %is_own, %is_float
+  br i1 %is_free, label %same, label %other
 same:
   %place = getelementptr i8, ptr %p, i64 {FLOAT}
   store double %d, ptr %place
-  ret i64 %v
+  ret void
 other:
-  %new = sub i64 %old, 1
-  store i64 %new, ptr %p
   %w = call i64 @float(ptr %t, double %d)
-  ret i64 %w
+  store i64 %w, ptr %to
+  call void @release(ptr %t, i64 %v)
+  ret void
 }}"
         )
         .unwrap();
@@ -310,7 +327,7 @@ other:
             current: String::new(),
             pad: None,
             pads: HashMap::new(),
-            floats: HashMap::new(),
+            floats: Slots::default(),
         };
         let place = program.zip(origin.map(|origin| origin.file));
         writer.locate(place, None);
@@ -355,9 +372,8 @@ struct Writer<'a, 'm> {
     pad: Option<String>,
     /// The blocks that free values, and those values. Many operations share one.
     pads: HashMap<Slots, String>,
-    /// The floats that are in a register, because an operation on floats takes them. Their slots have
-    /// a value that needs no `release`.
-    floats: HashMap<Slot, String>,
+    /// The slots with a `double`; see `float_slots`. They own no object.
+    floats: Slots,
 }
 
 impl Writer<'_, '_> {
@@ -451,11 +467,22 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// The value of a slot. A float gets a new object, which the operation has to take.
     fn load(&mut self, slot: Slot) -> String {
+        if self.floats.contains(slot) {
+            let number = self.load_float(slot);
+            return self.value(&format!("call i64 @float(ptr %t, double {number})"));
+        }
         self.value(&format!("load i64, ptr %s{}", slot.0))
     }
 
+    /// Puts a value in a slot, which then owns it.
     fn store(&mut self, slot: Slot, value: &str) {
+        if self.floats.contains(slot) {
+            let number = self.part_of_object(value, "double", FLOAT);
+            self.store_float(slot, &number);
+            return self.line(&format!("call void @release(ptr %t, i64 {value})"));
+        }
         self.line(&format!("store i64 {value}, ptr %s{}", slot.0));
     }
 
@@ -506,8 +533,10 @@ impl Writer<'_, '_> {
 
     fn body(&mut self, function: &Function, place: Option<(usize, usize)>) {
         let area = function.code.iter().map(outgoing).max().unwrap_or(0);
+        self.floats = float_slots(function);
         for slot in 0..function.slots {
-            self.line(&format!("%s{slot} = alloca i64"));
+            let ty = if self.floats.contains(Slot(slot)) { "double" } else { "i64" };
+            self.line(&format!("%s{slot} = alloca {ty}"));
         }
         self.line("%borrowed = alloca i64");
         self.line("%panic = alloca { ptr, i32 }");
@@ -517,7 +546,7 @@ impl Writer<'_, '_> {
         }
         let mut ownership = Ownership::new(function);
         if function.code.iter().any(can_recurse) {
-            self.pad = self.pad_for(&ownership.owned);
+            self.pad = self.pad_for(&ownership.owned.without(&self.floats));
             self.locate(place, function.positions.first().map(|position| position.span));
             self.check_stack();
         }
@@ -527,8 +556,9 @@ impl Writer<'_, '_> {
                 self.locate(place, Some(position.span));
             }
             ownership.before(op);
-            self.pad = if op.can_panic() { self.pad_for(&ownership.owned) } else { None };
-            if !self.float_operation(op, &function.code[index + 1..]) {
+            let owned = ownership.owned.without(&self.floats);
+            self.pad = if op.can_panic() { self.pad_for(&owned) } else { None };
+            if !self.float_operation(op) {
                 self.operation(op);
             }
             ownership.after(op);
@@ -871,7 +901,8 @@ impl Writer<'_, '_> {
 
     /// Small ints need no call.
     fn direct(&mut self, operation: IntOperation, native: Native, words: &[String]) -> String {
-        let (left, right) = (&words[0], &words[1]);
+        // `abs` has one argument.
+        let (left, right) = (&words[0], words.last().expect("a method has `self`"));
         let (slow, fast_end, done) = (self.block(), self.block(), self.block());
         let both = self.value(&format!("and i64 {left}, {right}"));
         let is_small = self.value(&format!("trunc i64 {both} to i1"));
@@ -885,6 +916,14 @@ impl Writer<'_, '_> {
             }
             IntOperation::Left | IntOperation::Right => self.shift(operation, left, right, &slow),
             IntOperation::Div => self.floor_division(left, right, &slow).0,
+            // Words of small ints have the order of the ints.
+            IntOperation::Min => {
+                self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})"))
+            }
+            IntOperation::Max => {
+                self.value(&format!("call i64 @llvm.smax.i64(i64 {left}, i64 {right})"))
+            }
+            IntOperation::Abs => self.small_abs(left, &slow),
         };
         self.line(&format!("br label %{fast_end}"));
         self.start(&fast_end);
@@ -914,6 +953,15 @@ impl Writer<'_, '_> {
             let holds = self.value(&format!("or i1 {is_other}, {is_small}"));
             self.line(&format!("call void @llvm.assume(i1 {holds})"));
         }
+    }
+
+    /// Continues at `slow` for the smallest small int, whose absolute value is not small.
+    fn small_abs(&mut self, word: &str, slow: &str) -> String {
+        let is_smallest = self.value(&format!("icmp eq i64 {word}, {}", i64::MIN + 1));
+        let has_small_result = self.value(&format!("xor i1 {is_smallest}, true"));
+        self.expect(&has_small_result, slow);
+        let negated = self.value(&format!("sub i64 2, {word}"));
+        self.value(&format!("call i64 @llvm.smax.i64(i64 {word}, i64 {negated})"))
     }
 
     /// Continues at `slow` when the count is not from 0 to 63, or the result is not small.
@@ -986,69 +1034,98 @@ impl Writer<'_, '_> {
         self.call_or_free(&format!("i64 {function}(ptr %t, ptr {args})"))
     }
 
-    /// Does an operation on floats without the runtime. `false`: this is another operation.
-    fn float_operation(&mut self, op: &Op, next: &[Op]) -> bool {
+    /// Does an operation on floats, or on a slot with a `double`, without the runtime. `false`: this is
+    /// another operation.
+    fn float_operation(&mut self, op: &Op) -> bool {
         match op {
-            Op::Constant { to, constant: Constant::Float(bits) } if goes_to_floats(*to, next) => {
-                self.keep_float(*to, format!("0x{bits:016X}"));
-            }
             Op::Negate { to, value } => {
-                let (number, taken) = self.float((*value).into());
+                let number = self.float((*value).into());
                 let result = self.value(&format!("fneg double {number}"));
-                self.end_float(*to, result, taken.into_iter().collect(), next);
+                self.end_float(*to, &result);
             }
             Op::Binary { operator, to, left, right, .. } if op.is_on_floats() => {
-                let (left, first) = self.float(*left);
-                let (right, second) = self.float(*right);
-                let taken = first.into_iter().chain(second).collect();
+                let (left, right) = (self.float(*left), self.float(*right));
                 let name = float_instruction(*operator);
                 let result = self.value(&format!("{name} double {left}, {right}"));
                 if name.starts_with("fcmp") {
-                    self.release_all(taken);
                     let result = self.bool(&result);
                     self.store(*to, &result);
                 } else {
-                    self.end_float(*to, result, taken, next);
+                    self.end_float(*to, &result);
                 }
             }
-            _ => return false,
+            Op::Store { address, value } if self.floats.contains(*value) => {
+                let address = self.pointer(*address);
+                let number = self.load_float(*value);
+                self.line(&format!("call void @put_float(ptr %t, ptr {address}, double {number})"));
+            }
+            Op::Drop { slot } => return self.floats.contains(*slot),
+            Op::Move { from, .. } | Op::Take { from, .. } | Op::Copy { from, .. }
+                if self.floats.contains(*from) =>
+            {
+                let number = self.load_float(*from);
+                self.end_float(op.fills().expect("it fills a slot"), &number);
+            }
+            _ => {
+                return op.fills().is_some_and(|to| self.floats.contains(to))
+                    && self.read_float(op);
+            }
         }
         true
     }
 
-    /// The number of an operand, and its value if the operation has to end it.
-    fn float(&mut self, operand: Operand) -> (String, Option<String>) {
-        if let Some(number) = self.floats.remove(&operand.slot) {
-            return (number, None);
+    /// Fills a slot for a `double` from a value that stays where it is. `false`: the operation gives a
+    /// value of its own.
+    fn read_float(&mut self, op: &Op) -> bool {
+        let (to, number) = match op {
+            Op::Constant { to, constant: Constant::Float(bits) } => (to, format!("0x{bits:016X}")),
+            Op::Copy { to, from } => (to, self.float(Operand::kept(*from))),
+            Op::Field { to, record, index }
+            | Op::TakeField { to, record, index }
+            | Op::PeekField { to, record, index } => {
+                let record = self.load(*record);
+                let value = self.part_of_object(&record, "i64", FIELDS + 8 * *index as usize);
+                (to, self.part_of_object(&value, "double", FLOAT))
+            }
+            Op::Load { to, address } | Op::Peek { to, address } => {
+                let address = self.pointer(*address);
+                let value = self.value(&format!("load i64, ptr {address}"));
+                (to, self.part_of_object(&value, "double", FLOAT))
+            }
+            _ => return false,
+        };
+        self.store_float(*to, &number);
+        true
+    }
+
+    fn load_float(&mut self, slot: Slot) -> String {
+        self.value(&format!("load double, ptr %s{}", slot.0))
+    }
+
+    fn store_float(&mut self, slot: Slot, number: &str) {
+        self.line(&format!("store double {number}, ptr %s{}", slot.0));
+    }
+
+    /// The number of an operand.
+    fn float(&mut self, operand: Operand) -> String {
+        if self.floats.contains(operand.slot) {
+            return self.load_float(operand.slot);
         }
         let value = self.load(operand.slot);
         let number = self.part_of_object(&value, "double", FLOAT);
-        (number, (!operand.is_kept).then_some(value))
-    }
-
-    fn keep_float(&mut self, to: Slot, number: String) {
-        self.store(to, &Value::UNIT.into_word().to_string());
-        self.floats.insert(to, number);
-    }
-
-    fn end_float(&mut self, to: Slot, number: String, mut taken: Vec<String>, next: &[Op]) {
-        if goes_to_floats(to, next) {
-            self.release_all(taken);
-            return self.keep_float(to, number);
-        }
-        let result = match taken.pop() {
-            Some(value) => format!("call i64 @float_in(ptr %t, i64 {value}, double {number})"),
-            None => format!("call i64 @float(ptr %t, double {number})"),
-        };
-        self.release_all(taken);
-        let result = self.value(&result);
-        self.store(to, &result);
-    }
-
-    fn release_all(&mut self, values: Vec<String>) {
-        for value in values {
+        if !operand.is_kept {
             self.line(&format!("call void @release(ptr %t, i64 {value})"));
         }
+        number
+    }
+
+    /// Puts the result of an operation on floats in a slot.
+    fn end_float(&mut self, to: Slot, number: &str) {
+        if self.floats.contains(to) {
+            return self.store_float(to, number);
+        }
+        let value = self.value(&format!("call i64 @float(ptr %t, double {number})"));
+        self.store(to, &value);
     }
 
     /// The value of an `i1`.

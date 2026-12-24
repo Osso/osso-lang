@@ -18,7 +18,7 @@ Consequences:
 - A trait value is the value itself. A trait call finds the method from the type in the value.
 - A `num` that is an integer has the form of an `int`, so that conversion does nothing. Equal numbers always have the same form.
 - A fallible value is the plain value on success, and an `Err` record on failure.
-- A `float` is an object. This makes float arithmetic in dev builds slow; release builds can specialize it.
+- A `float` is an object. This makes float arithmetic in dev builds slow; release builds keep most of them in registers.
 
 ## Changes
 

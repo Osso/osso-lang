@@ -1,0 +1,45 @@
+// A float is a plain number in a variable and an object in a field, a list or a closure.
+struct Point {
+    x: float,
+    y: Option<float>,
+}
+
+fn half(value: float) -> float ! str {
+    if value < 0.0f {
+        return Err("{value} is negative");
+    }
+    Ok(value / 2.0f)
+}
+
+fn move_by(mut place: float, step: float) {
+    place += step;
+}
+
+fn main() {
+    let mut point = Point { x: 1.5f, y: None };
+    let before = point;
+    let sum = point.x + 1.0f;
+    point.x += sum;
+    point.y = Some(sum);
+    move_by(mut point.x, sum);
+    print("{before.x} {point.x} {point.y}");
+
+    let mut items = [sum, point.x, 0.5f];
+    let copy = items;
+    let mut largest = items[0];
+    for item in items {
+        largest = if item > largest { item } else { largest };
+    }
+    items[1] -= largest;
+    move_by(mut items[2], -1.0f);
+    print("{largest} {items} {copy}");
+
+    let add = (value: float) => value + sum;
+    print(items.map(add));
+    for value in [3.0f, items[2]] {
+        match half(value * 2.0f) {
+            Ok(result) => print(result + sum),
+            Err(message) => print(message),
+        }
+    }
+}
