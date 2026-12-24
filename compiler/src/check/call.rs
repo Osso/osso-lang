@@ -909,12 +909,33 @@ impl<'a> Checker<'a> {
         from_traits().or_else(|| automatic(builtin.show)).or_else(|| automatic(builtin.ord))
     }
 
+    /// Reports the use of the method or field at `part` of a value without a known type.
+    pub(super) fn report_unknown_type(&mut self, value: &hir::Expr, part: Span) {
+        let message =
+            format!("the type of the value is not known, so `{}` is not", part.text(self.source));
+        let help = self.missing_type_help(value);
+        self.report(Diagnostic::new("E0403", part, message).help(help));
+    }
+
+    /// Where to write the type of a value.
+    fn missing_type_help(&self, value: &hir::Expr) -> String {
+        let name = match value.kind {
+            ExprKind::Local(local) => &*self.locals[local.0 as usize].name,
+            _ => "_",
+        };
+        // A step of a pipe has no name.
+        if name == "_" {
+            return "write the type where the value is declared".into();
+        }
+        format!(
+            "write the type of `{name}`: `({name}: Type) => ...` for a closure, or `let {name}: Type = ...`"
+        )
+    }
+
     fn unknown_method(&mut self, receiver: &hir::Expr, ty: &Type, name: &Name, span: Span) {
         let ty_text = self.show(ty);
         if let Type::Variable(_) = ty {
-            let message = format!("the type of the value is not known, so `{}` is not", name.text);
-            let help = "write the type where the value is declared";
-            self.report(Diagnostic::new("E0403", name.span, message).help(help));
+            self.report_unknown_type(receiver, name.span);
             return;
         }
         let message = format!("`{ty_text}` has no method `{}`", name.text);

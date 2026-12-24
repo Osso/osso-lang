@@ -260,6 +260,15 @@ fn a_function_of_a_generic_type_can_ignore_its_parameter() {
 }
 
 #[test]
+fn a_closure_parameter_without_a_type_gets_the_exact_help() {
+    let help = "[write the type of `e`: `(e: Type) => ...` for a closure, or `let e: Type = ...`]";
+    for body in ["e.show()", "e.x", "e.0"] {
+        let found = errors(&format!("fn f() {{ let g = e => {body}; }}"));
+        assert!(found.len() == 1 && found[0].ends_with(help), "{found:?}");
+    }
+}
+
+#[test]
 fn constants_cannot_need_each_other() {
     let found =
         errors("const A: int = B + 1; const B: int = [C][0]; const C: int = A; const D: int = A;");

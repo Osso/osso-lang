@@ -537,6 +537,10 @@ impl<'a> Checker<'a> {
                 return self.invalid(span);
             }
         }
+        if matches!(ty, Type::Variable(_)) && &*name.text != "await" {
+            self.report_unknown_type(&value, name.span);
+            return self.invalid(span);
+        }
         let message = format!("`{}` has no field `{}`", self.show(&ty), name.text);
         let error = Diagnostic::new("E0405", name.span, message);
         let error = match (&ty, self.find_method(&ty, &name.text)) {
@@ -550,9 +554,6 @@ impl<'a> Checker<'a> {
             }
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error first, for example with `?`")
-            }
-            (Type::Variable(_), _) => {
-                error.help("write the type of the value where it is declared")
             }
             _ => match self.method_names(&ty) {
                 methods if methods.is_empty() => error,
@@ -577,7 +578,9 @@ impl<'a> Checker<'a> {
             let kind = ExprKind::Field { value: Box::new(value), index: position as u32 };
             return hir::Expr { kind, ty, span };
         }
-        if ty != Type::Unknown {
+        if let Type::Variable(_) = ty {
+            self.report_unknown_type(&value, index);
+        } else if ty != Type::Unknown {
             let message = format!("`{}` has no part `{}`", self.show(&ty), self.text(index));
             self.report(Diagnostic::new("E0405", index, message));
         }
