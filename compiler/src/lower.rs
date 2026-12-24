@@ -119,6 +119,11 @@ impl<'a> Context<'a> {
         }
     }
 
+    /// Whether `+` joins two values of this type.
+    fn joins(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named(named) if self.joined.contains(&named.item))
+    }
+
     /// Whether a variable of this type keeps its value to the end of its scope.
     fn keeps(&self, ty: &Type) -> bool {
         let is_number = matches!(ty, Type::Named(named) if self.numbers.contains(&named.item));
@@ -483,6 +488,13 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.live.remove(position.expect("only a live slot is taken"));
     }
 
+    /// The next operation reads a field of this type, and can take it when it is the last use.
+    fn can_take_field(&mut self, ty: &Type) {
+        if !self.shared.context.keeps(ty) {
+            self.kept.fields.push(self.code.len());
+        }
+    }
+
     fn drop(&mut self, slot: Slot) {
         self.take(slot);
         self.op(Op::Drop { slot });
@@ -670,6 +682,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                     Some(record) => (record, false),
                     None => (self.value(value), true),
                 };
+                if !owned {
+                    self.can_take_field(&expr.ty);
+                }
                 let field = self.fill(|to| Op::Field { to, record, index });
                 if owned {
                     self.drop(record);
@@ -821,9 +836,15 @@ impl<'s, 'a> Builder<'s, 'a> {
             return self.record(Some(item), 0, slots);
         };
         // The old record is changed in place when nothing else uses it.
-        let record = self.value(spread);
+        // When nobody can see the order, the new fields come first: they can then take values out of
+        // the old record.
+        let is_last = matches!(spread.kind, ExprKind::Local(local)
+            if !self.shared.body.locals[local.0 as usize].changed
+                || fields.iter().all(|(_, value)| self.changes_nothing(value)));
+        let first = (!is_last).then(|| self.value(spread));
         let values: Vec<_> =
             fields.iter().map(|(index, value)| (*index, self.value(value))).collect();
+        let record = first.unwrap_or_else(|| self.value(spread));
         let base = self.address_of(record);
         for (index, value) in values {
             let address = self.slot();
@@ -851,7 +872,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             return self.short_circuit(operator, left, right);
         }
         let is_float = self.is_float(&left.ty);
-        let (left, right) = self.operands(left, right);
+        let (left, right) = if operator == BinaryOp::Add && self.shared.context.joins(&left.ty) {
+            // The left value can grow without a copy when this is its last use.
+            (self.value(left).into(), self.value(right).into())
+        } else {
+            self.operands(left, right)
+        };
         self.at(span);
         self.typed_operation(operator, is_float, left, right)
     }
@@ -1261,8 +1287,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             Statement::Assign { place, operator, value } => {
                 let span = place.span;
                 let context = self.shared.context;
-                let joins =
-                    matches!(&place.ty, Type::Named(named) if context.joined.contains(&named.item));
+                let joins = context.joins(&place.ty);
                 let is_float = self.is_float(&place.ty);
                 let place = self.place(place);
                 let value = self.value(value);

@@ -12,7 +12,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] CHOSEN: `osso build --release [--contracts]` uses LLVM and writes `.osso/release/<name>` for a project.
 - [x] CHOSEN: with `OSSO_PERF=1` in its environment, a program writes the names of its functions to `/tmp/perf-<pid>.map`, where `perf report` looks for them. Without it, a program writes no file.
 - [x] CHOSEN: `osso eval '<expression>'` prints the value. In a project, it can use the public items of the project's modules: each module is imported under its last name, as in `store::load()`. A name that two modules have is not imported.
-- [x] PROPOSED: dev panics print local values; production hides them. CHOSEN: a report shows the newest 10 calls with their positions, and the variables of the newest one. A variable that gave its value away at its last use is not in the report. Conditions of contracts and `assert` do not take values, so the report shows the values that they read.
+- [x] PROPOSED: dev panics print local values; production hides them. CHOSEN: a report shows the newest 10 calls with their positions, and the variables of the newest one. A variable that gave its value away at its last use is not in the report, and a field that did so shows `()`. Conditions of contracts and `assert` do not take values, so the report shows the values that they read.
 - [x] CHOSEN: a program exits with 0 on success, 1 when `main` returns an error, and 101 on a panic. A compile error gives 2.
 
 ### test

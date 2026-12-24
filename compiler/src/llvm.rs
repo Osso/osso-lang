@@ -611,6 +611,24 @@ impl Writer<'_, '_> {
                 self.line(&format!("call void @retain(i64 {value})"));
                 self.store(*to, &value);
             }
+            Op::TakeField { to, record, index } => {
+                let (own, shared, done) = (self.block(), self.block(), self.block());
+                let record = self.load(*record);
+                let offset = FIELDS + 8 * *index as usize;
+                let value = self.part_of_object(&record, "i64", offset);
+                self.store(*to, &value);
+                let is_own = self.is_own(&record);
+                self.branch(&is_own, &own, &shared);
+                self.start(&own);
+                let field = self.value(&format!("add i64 {record}, {offset}"));
+                let field = self.value(&format!("inttoptr i64 {field} to ptr"));
+                self.line(&format!("store i64 {UNIT}, ptr {field}"));
+                self.line(&format!("br label %{done}"));
+                self.start(&shared);
+                self.line(&format!("call void @retain(i64 {value})"));
+                self.line(&format!("br label %{done}"));
+                self.start(&done);
+            }
             Op::Binary { operator, to, left, right, .. } => {
                 let value = self.binary(*operator, *left, *right);
                 self.store(*to, &value);

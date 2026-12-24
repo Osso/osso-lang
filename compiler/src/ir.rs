@@ -195,6 +195,13 @@ pub enum Op {
         record: Slot,
         index: u32,
     },
+    /// The same for a field that nothing reads again. When the record has no other reference, the
+    /// value moves out, and the field then holds `()`.
+    TakeField {
+        to: Slot,
+        record: Slot,
+        index: u32,
+    },
     Binary {
         operator: BinaryOp,
         /// Whether the operands are known to be floats. In generic code they can be floats without it.
@@ -390,6 +397,7 @@ impl Op {
             | Op::Branch { condition: slot, .. }
             | Op::Return { value: slot }
             | Op::Field { record: slot, .. }
+            | Op::TakeField { record: slot, .. }
             | Op::FieldAddress { record: slot, .. }
             | Op::PeekField { record: slot, .. }
             | Op::Load { address: slot, .. }
@@ -424,6 +432,7 @@ impl Op {
             | Op::Record { to, .. }
             | Op::Err { to, .. }
             | Op::Field { to, .. }
+            | Op::TakeField { to, .. }
             | Op::Binary { to, .. }
             | Op::Item { to, .. }
             | Op::Peek { to, .. }

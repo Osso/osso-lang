@@ -118,9 +118,11 @@ impl<'a> Builder<'_, 'a> {
             let index = index as u32;
             if let PatternKind::Binding(local) = field.kind {
                 let to = self.variable(local);
+                self.can_take_field(&field.ty);
                 self.op(Op::Field { to, record, index });
                 self.live.push(to);
             } else if has_variables(field) {
+                self.can_take_field(&field.ty);
                 let part = self.fill(|to| Op::Field { to, record, index });
                 self.bind(field, part);
                 self.drop(part);

@@ -157,3 +157,26 @@ fn only_the_last_use_of_a_variable_takes_its_value() {
     assert_eq!(count("let mut sum = 0; for _ in 0..3 { sum += items.len(); } sum"), 0);
     assert_eq!(count("assert(items.len() == 1); 2"), 0);
 }
+
+#[test]
+fn only_the_last_read_of_a_field_takes_its_value() {
+    let all = |body: &str| {
+        let functions = lowered(&format!(
+            "struct S {{ items: List<int>, count: int = 0 }}
+            fn change(mut items: List<int>) {{ items.push(1); }}
+            fn f(s: S, flag: bool) -> S {{ {body} }}"
+        ));
+        let ops = functions.iter().flat_map(|function| &function.code);
+        ops.filter(|op| matches!(op, Op::TakeField { .. })).count()
+    };
+    let in_std = all("s");
+    let count = |body: &str| all(body) - in_std;
+    assert_eq!(count("let items = s.items; S { items }"), 1);
+    assert_eq!(count("let items = s.items; S { items, count: s.count }"), 1);
+    assert_eq!(count("let items = s.items; S { ...s, items }"), 1);
+    assert_eq!(count("S { ...s, items: s.items + [1] }"), 1);
+    assert_eq!(count("let items = s.items; s"), 0);
+    assert_eq!(count("let items = s.items; S { ...s, count: 1 }"), 0);
+    assert_eq!(count("let mut t = s; let items = t.items; change(mut t.items); t"), 0);
+    assert_eq!(count("for _ in 0..2 { let items = s.items; } S { items: [] }"), 0);
+}

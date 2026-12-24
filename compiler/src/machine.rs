@@ -508,6 +508,21 @@ impl Emitter<'_> {
                 self.retain(Rax);
                 self.store_slot(*to, Rax);
             }
+            Op::TakeField { to, record, index } => {
+                let offset = FIELDS as i32 + 8 * *index as i32;
+                self.load_slot(Rdi, *record);
+                self.load(Rax, Rdi, offset);
+                // cmp qword [rdi], 1
+                self.bytes.extend([0x48, 0x83, 0x3f, 1]);
+                let shared = self.jump_if(When::NotZero);
+                self.immediate(Rcx, UNIT);
+                self.store(Rdi, offset, Rcx);
+                let done = self.jump();
+                self.arrive(shared);
+                self.retain(Rax);
+                self.arrive(done);
+                self.store_slot(*to, Rax);
+            }
             Op::Binary { operator, to, left, right, .. } => {
                 self.binary(*operator, *to, *left, *right)
             }

@@ -1,0 +1,141 @@
+// A record gives a field away at the last use of that field. No other record can change.
+
+struct Inner {
+    names: List<str>,
+    count: int = 0,
+}
+
+struct Stack {
+    items: List<int>,
+    inner: Inner,
+    label: str = "none",
+
+    fn plain(self, item: int) -> Stack {
+        let mut items = self.items;
+        items.push(item);
+        Stack { items, inner: self.inner }
+    }
+
+    fn spread(self, item: int) -> Stack {
+        let mut items = self.items;
+        items.push(item);
+        Stack { ...self, items }
+    }
+
+    fn joined(self, item: int) -> Stack {
+        Stack { ...self, items: self.items + [item], label: self.label + "+" }
+    }
+
+    fn twice(self) -> List<int> {
+        let mut first = self.items;
+        first.push(0);
+        let second = self.items;
+        first + second
+    }
+
+    fn then_whole(self) -> (List<int>, Stack) {
+        let mut items = self.items;
+        items.push(0);
+        (items, self)
+    }
+
+    fn renamed(self, name: str) -> Stack {
+        let mut names = self.inner.names;
+        names.push(name);
+        Stack { ...self, inner: Inner { ...self.inner, names } }
+    }
+
+    fn changed_part(self) -> Stack {
+        let mut next = self;
+        let items = next.items;
+        next.inner.names.push("part");
+        next.items = items + items;
+        next
+    }
+}
+
+enum Tree {
+    Leaf(List<int>),
+    Pair(Tree, Tree),
+    Named { name: str, inner: Inner },
+    Empty,
+}
+
+fn grown(tree: Tree) -> Tree {
+    match tree {
+        Tree::Leaf(items) if items.len() > 2 => Tree::Pair(Tree::Leaf(items), Tree::Empty),
+        Tree::Leaf(items) => Tree::Leaf(items + [items.len()]),
+        Tree::Pair(Tree::Leaf(left), right) => Tree::Pair(Tree::Leaf(left + [-1]), grown(right)),
+        Tree::Pair(left, right) => Tree::Pair(right, left),
+        Tree::Named { name, inner: Inner { names, count } } => Tree::Named {
+            inner: Inner { names: names + [name], count: count + 1 },
+            name,
+        },
+        Tree::Empty => Tree::Leaf([]),
+    }
+}
+
+fn collected(stack: Stack, count: int) -> List<List<int>> {
+    let mut all = [];
+    let mut now = stack;
+    for number in 0..count {
+        let mut items = now.items;
+        items.push(number);
+        all.push(items);
+        if number == 1 {
+            now = Stack { ...now, items: [9] };
+        }
+    }
+    all
+}
+
+fn swapped(pair: (str, str)) -> (str, str) {
+    let mut pair = pair;
+    for _ in 0..3 {
+        let (left, right) = pair;
+        pair = (right + "r", left + "l");
+    }
+    pair
+}
+
+fn first_name(stack: Option<Stack>) -> str ! str {
+    let Some(found) = stack else {
+        return Err("no stack");
+    };
+    let names = found.inner.names;
+    let name = names.get(0).or_error("no name in {found.items}")?;
+    name + found.label
+}
+
+fn main() {
+    let start = Stack { items: [1], inner: Inner { names: ["a"] } };
+    print(start.plain(2).plain(3));
+    print(start.spread(2).spread(3));
+    print(start.joined(2).joined(3));
+    print(start.twice());
+    print(start.plain(5).twice());
+    print(start.then_whole());
+    print(start.plain(5).then_whole());
+    print(start.renamed("b").renamed("c"));
+    print(start.changed_part().changed_part());
+    print(collected(start.plain(7), 4));
+    print(start);
+
+    let mut tree = Tree::Empty;
+    for _ in 0..7 {
+        let old = tree;
+        tree = grown(old);
+        print("{old} -> {tree}");
+    }
+    let mut named = Tree::Named { name: "n", inner: Inner { names: [] } };
+    let kept = grown(named);
+    for _ in 0..2 {
+        named = grown(named);
+    }
+    print("{kept} {named}");
+
+    print(swapped(("a", "b")));
+    print(first_name(Some(start)));
+    print(first_name(Some(Stack { ...start, inner: Inner { names: [] } })));
+    print(first_name(None));
+}
