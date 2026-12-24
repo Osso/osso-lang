@@ -8,7 +8,8 @@
 
 use crate::ast::BinaryOp;
 use crate::ir::{
-    Callee, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, float_slots,
+    Callee, Direct, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, float_slots,
+    int_slots,
 };
 use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
@@ -18,7 +19,7 @@ use osso_runtime::entry::Entry;
 use osso_runtime::value::{
     ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, list_layout,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::mem::offset_of;
 
@@ -44,39 +45,7 @@ pub struct Program<'a> {
     pub entries: Vec<FunctionId>,
     pub natives: usize,
     /// The runtime functions that have a direct form.
-    pub direct: HashMap<Native, IntOperation>,
-}
-
-/// An operation on ints that has a direct form for small ints.
-#[derive(Clone, Copy, Debug)]
-pub enum IntOperation {
-    And,
-    Or,
-    Xor,
-    Left,
-    Right,
-    Div,
-    Min,
-    Max,
-    Abs,
-}
-
-impl IntOperation {
-    /// `name` is the path in the prelude.
-    pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "int::bit_and" => IntOperation::And,
-            "int::bit_or" => IntOperation::Or,
-            "int::bit_xor" => IntOperation::Xor,
-            "int::shift_left" => IntOperation::Left,
-            "int::shift_right" => IntOperation::Right,
-            "int::div" => IntOperation::Div,
-            "int::min" => IntOperation::Min,
-            "int::max" => IntOperation::Max,
-            "int::abs" => IntOperation::Abs,
-            _ => return None,
-        })
-    }
+    pub direct: HashMap<Native, Direct>,
 }
 
 /// `number` gives the number of each target except a function.
@@ -119,7 +88,7 @@ struct Module<'a> {
     /// The offsets at which the lines of each file start.
     files: Vec<Vec<u32>>,
     ids: HashMap<FunctionId, usize>,
-    direct: &'a HashMap<Native, IntOperation>,
+    direct: &'a HashMap<Native, Direct>,
     number: &'a mut dyn FnMut(Target) -> u64,
 }
 
@@ -208,6 +177,15 @@ count:
   %old = load i64, ptr %p
   %new = add i64 %old, 1
   store i64 %new, ptr %p
+  br label %done
+done:
+  ret void
+}
+define internal void @retain_int(i64 %v) alwaysinline {
+  %small = trunc i64 %v to i1
+  br i1 %small, label %done, label %big
+big:
+  call void @retain(i64 %v)
   br label %done
 done:
   ret void
@@ -328,6 +306,9 @@ other:
             pad: None,
             pads: HashMap::new(),
             floats: Slots::default(),
+            small: Slots::default(),
+            exits: HashSet::new(),
+            is_fast: false,
         };
         let place = program.zip(origin.map(|origin| origin.file));
         writer.locate(place, None);
@@ -374,6 +355,11 @@ struct Writer<'a, 'm> {
     pads: HashMap<Slots, String>,
     /// The slots with a `double`; see `float_slots`. They own no object.
     floats: Slots,
+    /// The slots that have a small int in the fast version; see `version`.
+    small: Slots,
+    is_fast: bool,
+    /// The operations of the general version where the fast version can continue.
+    exits: HashSet<usize>,
 }
 
 impl Writer<'_, '_> {
@@ -533,7 +519,7 @@ impl Writer<'_, '_> {
 
     fn body(&mut self, function: &Function, place: Option<(usize, usize)>) {
         let area = function.code.iter().map(outgoing).max().unwrap_or(0);
-        self.floats = float_slots(function);
+        self.floats = float_slots(function, self.module.direct);
         for slot in 0..function.slots {
             let ty = if self.floats.contains(Slot(slot)) { "double" } else { "i64" };
             self.line(&format!("%s{slot} = alloca {ty}"));
@@ -544,28 +530,91 @@ impl Writer<'_, '_> {
         for param in 0..function.params {
             self.store(Slot(param), &format!("%a{param}"));
         }
-        let mut ownership = Ownership::new(function);
         if function.code.iter().any(can_recurse) {
-            self.pad = self.pad_for(&ownership.owned.without(&self.floats));
+            let owned = Ownership::new(function).owned.without(&self.floats);
+            self.pad = self.pad_for(&owned);
             self.locate(place, function.positions.first().map(|position| position.span));
             self.check_stack();
         }
+        self.small = int_slots(function, self.module.direct).without(&self.floats);
+        if self.small.iter().next().is_some() {
+            for param in (0..function.params).map(Slot) {
+                self.leave_if_big(param, 0);
+            }
+            self.version(function, place);
+            self.small = Slots::new(function.slots);
+            if !self.exits.is_empty() {
+                self.end_block();
+            }
+        }
+        if !self.is_fast || !self.exits.is_empty() {
+            self.version(function, place);
+        }
+        self.write_pads();
+    }
+
+    /// Writes the operations. When `small` has slots, this is the fast version, which relies on small
+    /// ints in them. For a big int it continues at the same operation of the general version, which
+    /// uses the same slots.
+    fn version(&mut self, function: &Function, place: Option<(usize, usize)>) {
+        self.is_fast = self.small.iter().next().is_some();
+        let mut ownership = Ownership::new(function);
         let mut positions = function.positions.iter().peekable();
         for (index, op) in function.code.iter().enumerate() {
             while let Some(position) = positions.next_if(|p| p.operation as usize == index) {
                 self.locate(place, Some(position.span));
             }
+            if !self.is_fast && self.exits.contains(&index) {
+                self.line(&format!("br label %G{index}"));
+                self.start(&format!("G{index}"));
+            }
             ownership.before(op);
-            let owned = ownership.owned.without(&self.floats);
+            let owned = ownership.owned.without(&self.floats).without(&self.small);
             self.pad = if op.can_panic() { self.pad_for(&owned) } else { None };
             if !self.float_operation(op) {
                 self.operation(op);
+            }
+            if let Some(slot) = op.fills()
+                && !self.is_small(op)
+            {
+                self.leave_if_big(slot, index + 1);
             }
             ownership.after(op);
         }
         // The last block can be empty, after an operation that does not continue.
         self.line("unreachable");
-        self.write_pads();
+    }
+
+    /// Whether an operation certainly gives a small int.
+    fn is_small(&self, op: &Op) -> bool {
+        match op {
+            Op::Word { word, .. } => word & 1 == 1,
+            Op::Move { from, .. } | Op::Take { from, .. } | Op::Copy { from, .. } => {
+                self.small.contains(*from)
+            }
+            _ => false,
+        }
+    }
+
+    /// Continues in the general version, before the operation `next`, when the slot has to have a small
+    /// int and has another value.
+    fn leave_if_big(&mut self, slot: Slot, next: usize) {
+        if self.small.contains(slot) {
+            let word = self.load(slot);
+            let is_small = self.value(&format!("trunc i64 {word} to i1"));
+            self.expect(&is_small, &format!("G{next}"));
+            self.exits.insert(next);
+        }
+    }
+
+    /// Adds a reference to a value for a slot.
+    fn retain(&mut self, word: &str, to: Slot) {
+        let name = if self.small.contains(to) { "retain_int" } else { "retain" };
+        self.line(&format!("call void @{name}(i64 {word})"));
+    }
+
+    fn label(&self, label: u32) -> String {
+        format!("{}{label}", if self.is_fast { "F" } else { "L" })
     }
 
     fn check_stack(&mut self) {
@@ -615,7 +664,9 @@ impl Writer<'_, '_> {
             }
             Op::Copy { to, from } => {
                 let value = self.load(*from);
-                self.line(&format!("call void @retain(i64 {value})"));
+                if !self.small.contains(*from) {
+                    self.retain(&value, *to);
+                }
                 self.store(*to, &value);
             }
             Op::Take { to, from } => {
@@ -627,6 +678,7 @@ impl Writer<'_, '_> {
                 let value = self.load(*from);
                 self.store(*to, &value);
             }
+            Op::Drop { slot } if self.small.contains(*slot) => {}
             Op::Drop { slot } => {
                 let value = self.load(*slot);
                 self.line(&format!("call void @release(ptr %t, i64 {value})"));
@@ -640,7 +692,7 @@ impl Writer<'_, '_> {
             Op::Field { to, record, index } => {
                 let record = self.load(*record);
                 let value = self.part_of_object(&record, "i64", FIELDS + 8 * *index as usize);
-                self.line(&format!("call void @retain(i64 {value})"));
+                self.retain(&value, *to);
                 self.store(*to, &value);
             }
             Op::TakeField { to, record, index } => {
@@ -665,8 +717,8 @@ impl Writer<'_, '_> {
                 let value = self.binary(*operator, *left, *right);
                 self.store(*to, &value);
             }
-            Op::Item { to, collection, index } => {
-                let value = self.item(*collection, *index);
+            Op::Item { to, is_list, collection, index } => {
+                let value = self.item(*is_list, *to, *collection, *index);
                 self.store(*to, &value);
             }
             Op::Peek { to, address } => {
@@ -690,8 +742,7 @@ impl Writer<'_, '_> {
                 self.store(*to, &value);
             }
             Op::Call { to, callee, args } => {
-                let words = self.load_all(args);
-                let value = self.call(callee, words);
+                let value = self.call(callee, args);
                 self.store(*to, &value);
             }
             Op::AddressOf { to, slot } => {
@@ -716,12 +767,12 @@ impl Writer<'_, '_> {
                 self.line(&format!("br label %{done}"));
                 self.start(&done);
             }
-            Op::ItemAddress { to, collection, index, create } => {
+            Op::ItemAddress { to, is_list, collection, index: index_slot, create } => {
                 let (own, slow, done) = (self.block(), self.block(), self.block());
                 let place = self.pointer(*collection);
-                let index = self.load(*index);
+                let index = self.load(*index_slot);
                 let list = self.value(&format!("load i64, ptr {place}"));
-                let item = self.find_item(&list, &index, &slow);
+                let item = self.find_item(*is_list, &list, (&index, *index_slot), &slow);
                 let is_own = self.is_own(&list);
                 self.branch(&is_own, &own, &slow);
                 self.start(&own);
@@ -738,7 +789,7 @@ impl Writer<'_, '_> {
             Op::Load { to, address } => {
                 let address = self.pointer(*address);
                 let value = self.value(&format!("load i64, ptr {address}"));
-                self.line(&format!("call void @retain(i64 {value})"));
+                self.retain(&value, *to);
                 self.store(*to, &value);
             }
             Op::Store { address, value } => {
@@ -749,11 +800,11 @@ impl Writer<'_, '_> {
                 self.line(&format!("call void @release(ptr %t, i64 {old})"));
             }
             Op::Label(label) => {
-                self.line(&format!("br label %L{}", label.0));
-                self.start(&format!("L{}", label.0));
+                self.line(&format!("br label %{}", self.label(label.0)));
+                self.start(&self.label(label.0));
             }
             Op::Jump(label) => {
-                self.line(&format!("br label %L{}", label.0));
+                self.line(&format!("br label %{}", self.label(label.0)));
                 self.end_block();
             }
             Op::Branch { condition, otherwise } => {
@@ -812,7 +863,7 @@ impl Writer<'_, '_> {
 
     fn continue_if(&mut self, condition: &str, otherwise: u32) {
         let next = self.block();
-        self.branch(condition, &next, &format!("L{otherwise}"));
+        self.branch(condition, &next, &self.label(otherwise));
         self.start(&next);
     }
 
@@ -859,7 +910,7 @@ impl Writer<'_, '_> {
         self.start(&object);
         let kind = self.part_of_object(&value, "i64", TYPE);
         let is_err = self.value(&format!("icmp eq i64 {kind}, {ERR}"));
-        self.branch(&is_err, &format!("L{otherwise}"), &ok);
+        self.branch(&is_err, &self.label(otherwise), &ok);
         self.start(&ok);
     }
 
@@ -900,30 +951,34 @@ impl Writer<'_, '_> {
     }
 
     /// Small ints need no call.
-    fn direct(&mut self, operation: IntOperation, native: Native, words: &[String]) -> String {
+    fn direct(
+        &mut self,
+        operation: Direct,
+        native: Native,
+        words: &[String],
+        slots: &[Slot],
+    ) -> String {
         // `abs` has one argument.
         let (left, right) = (&words[0], words.last().expect("a method has `self`"));
         let (slow, fast_end, done) = (self.block(), self.block(), self.block());
-        let both = self.value(&format!("and i64 {left}, {right}"));
-        let is_small = self.value(&format!("trunc i64 {both} to i1"));
-        self.expect(&is_small, &slow);
+        let known: Vec<_> = words.iter().map(String::as_str).zip(slots.iter().copied()).collect();
+        self.expect_small(&known, &slow);
         let fast = match operation {
-            IntOperation::And => both,
-            IntOperation::Or => self.value(&format!("or i64 {left}, {right}")),
-            IntOperation::Xor => {
+            Direct::And => self.value(&format!("and i64 {left}, {right}")),
+            Direct::Or => self.value(&format!("or i64 {left}, {right}")),
+            Direct::Xor => {
                 let bits = self.value(&format!("xor i64 {left}, {right}"));
                 self.value(&format!("or i64 {bits}, 1"))
             }
-            IntOperation::Left | IntOperation::Right => self.shift(operation, left, right, &slow),
-            IntOperation::Div => self.floor_division(left, right, &slow).0,
+            Direct::Left | Direct::Right => self.shift(operation, left, right, &slow),
+            Direct::Div => self.floor_division(left, right, &slow).0,
             // Words of small ints have the order of the ints.
-            IntOperation::Min => {
-                self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})"))
+            Direct::Min => self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})")),
+            Direct::Max => self.value(&format!("call i64 @llvm.smax.i64(i64 {left}, i64 {right})")),
+            Direct::Abs => self.small_abs(left, &slow),
+            Direct::ToFloat | Direct::FloatAbs | Direct::Sqrt => {
+                unreachable!("`float_operation` does it")
             }
-            IntOperation::Max => {
-                self.value(&format!("call i64 @llvm.smax.i64(i64 {left}, i64 {right})"))
-            }
-            IntOperation::Abs => self.small_abs(left, &slow),
         };
         self.line(&format!("br label %{fast_end}"));
         self.start(&fast_end);
@@ -935,7 +990,7 @@ impl Writer<'_, '_> {
         self.start(&done);
         let joined =
             self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"));
-        if matches!(operation, IntOperation::And) {
+        if matches!(operation, Direct::And) {
             self.assume_small_when_masked(&joined, words);
         }
         joined
@@ -965,11 +1020,11 @@ impl Writer<'_, '_> {
     }
 
     /// Continues at `slow` when the count is not from 0 to 63, or the result is not small.
-    fn shift(&mut self, operation: IntOperation, value: &str, count: &str, slow: &str) -> String {
+    fn shift(&mut self, operation: Direct, value: &str, count: &str, slow: &str) -> String {
         let count = self.value(&format!("lshr i64 {count}, 1"));
         let is_valid = self.value(&format!("icmp ult i64 {count}, 64"));
         self.expect(&is_valid, slow);
-        let shifted = if matches!(operation, IntOperation::Left) {
+        let shifted = if matches!(operation, Direct::Left) {
             let even = self.value(&format!("sub i64 {value}, 1"));
             let shifted = self.value(&format!("shl i64 {even}, {count}"));
             let back = self.value(&format!("ashr i64 {shifted}, {count}"));
@@ -982,15 +1037,16 @@ impl Writer<'_, '_> {
         self.value(&format!("or i64 {shifted}, 1"))
     }
 
-    fn call(&mut self, callee: &Callee, mut words: Vec<String>) -> String {
+    fn call(&mut self, callee: &Callee, args: &[Slot]) -> String {
+        let mut words = self.load_all(args);
         match callee {
             Callee::Function(id) => {
-                let args: String = words.iter().map(|word| format!(", i64 {word}")).collect();
+                let words: String = words.iter().map(|word| format!(", i64 {word}")).collect();
                 let index = self.module.ids[id];
-                self.call_or_free(&format!("i64 @f{index}(ptr %t{args})"))
+                self.call_or_free(&format!("i64 @f{index}(ptr %t{words})"))
             }
             Callee::Native(native) => match self.module.direct.get(native) {
-                Some(operation) => self.direct(*operation, *native, &words),
+                Some(operation) => self.direct(*operation, *native, &words, args),
                 None => self.native(*native, &words),
             },
             Callee::Foreign(native) => {
@@ -1054,6 +1110,19 @@ impl Writer<'_, '_> {
                     self.end_float(*to, &result);
                 }
             }
+            Op::Call { to, callee: Callee::Native(native), args } => {
+                let Some(operation) = self.module.direct.get(native) else { return false };
+                let number = match operation {
+                    Direct::ToFloat => self.int_to_float(*native, args[0]),
+                    Direct::FloatAbs | Direct::Sqrt => {
+                        let name = if *operation == Direct::Sqrt { "sqrt" } else { "fabs" };
+                        let number = self.float(args[0].into());
+                        self.value(&format!("call double @llvm.{name}.f64(double {number})"))
+                    }
+                    _ => return false,
+                };
+                self.end_float(*to, &number);
+            }
             Op::Store { address, value } if self.floats.contains(*value) => {
                 let address = self.pointer(*address);
                 let number = self.load_float(*value);
@@ -1098,6 +1167,24 @@ impl Writer<'_, '_> {
         true
     }
 
+    fn int_to_float(&mut self, native: Native, slot: Slot) -> String {
+        let word = self.load(slot);
+        let (slow, done) = (self.block(), self.block());
+        self.expect_small(&[(&word, slot)], &slow);
+        let int = self.value(&format!("ashr i64 {word}, 1"));
+        let fast = self.value(&format!("sitofp i64 {int} to double"));
+        let fast_end = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        let object = self.native(native, &[word]);
+        let number = self.part_of_object(&object, "double", FLOAT);
+        self.line(&format!("call void @release(ptr %t, i64 {object})"));
+        let slow_end = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi double [ {fast}, %{fast_end} ], [ {number}, %{slow_end} ]"))
+    }
+
     fn load_float(&mut self, slot: Slot) -> String {
         self.value(&format!("load double, ptr %s{}", slot.0))
     }
@@ -1138,6 +1225,11 @@ impl Writer<'_, '_> {
     /// the runtime.
     fn equality(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
         let (left, right) = (&self.load(first.slot), &self.load(second.slot));
+        let compare = if operator == BinaryOp::Eq { "eq" } else { "ne" };
+        if self.small.contains(first.slot) && self.small.contains(second.slot) {
+            let same = self.value(&format!("icmp {compare} i64 {left}, {right}"));
+            return self.bool(&same);
+        }
         let operands = [(left, first), (right, second)];
         let (words, objects, done) = (self.block(), self.block(), self.block());
         let either = self.value(&format!("or i64 {left}, {right}"));
@@ -1145,7 +1237,6 @@ impl Writer<'_, '_> {
         let has_word = self.value(&format!("icmp ne i64 {bits}, 0"));
         self.branch(&has_word, &words, &objects);
         self.start(&words);
-        let compare = if operator == BinaryOp::Eq { "eq" } else { "ne" };
         let same = self.value(&format!("icmp {compare} i64 {left}, {right}"));
         let fast = self.bool(&same);
         for (word, operand) in operands {
@@ -1184,9 +1275,7 @@ impl Writer<'_, '_> {
             }
         };
         let (slow, done) = (self.block(), self.block());
-        let both = self.value(&format!("and i64 {left}, {right}"));
-        let both = self.value(&format!("trunc i64 {both} to i1"));
-        self.expect(&both, &slow);
+        self.expect_small(&operands.map(|(word, operand)| (word.as_str(), operand.slot)), &slow);
         let fast = if compare.is_empty() {
             self.arithmetic(operator, left, right, &slow)
         } else {
@@ -1209,18 +1298,18 @@ impl Writer<'_, '_> {
     /// The runtime ends the reference to each argument, so a value that stays needs one more.
     fn retain_kept(&mut self, operands: [(&String, Operand); 2]) {
         for (word, operand) in operands {
-            if operand.is_kept {
+            if operand.is_kept && !self.small.contains(operand.slot) {
                 self.line(&format!("call void @retain(i64 {word})"));
             }
         }
     }
 
-    fn item(&mut self, collection: Operand, index: Operand) -> String {
+    fn item(&mut self, is_list: bool, to: Slot, collection: Operand, index: Operand) -> String {
         let (list, position) = (self.load(collection.slot), self.load(index.slot));
         let (slow, done) = (self.block(), self.block());
-        let item = self.find_item(&list, &position, &slow);
+        let item = self.find_item(is_list, &list, (&position, index.slot), &slow);
         let fast = self.value(&format!("load i64, ptr {item}"));
-        self.line(&format!("call void @retain(i64 {fast})"));
+        self.retain(&fast, to);
         if !collection.is_kept {
             self.line(&format!("call void @release(ptr %t, i64 {list})"));
         }
@@ -1236,16 +1325,23 @@ impl Writer<'_, '_> {
     }
 
     /// The address of an item. Continues at `slow` in all cases except a list that has the item.
-    fn find_item(&mut self, list: &str, index: &str, slow: &str) -> String {
+    fn find_item(
+        &mut self,
+        is_list: bool,
+        list: &str,
+        (index, position): (&str, Slot),
+        slow: &str,
+    ) -> String {
         let (items, length) = list_layout();
-        let bits = self.value(&format!("and i64 {list}, 3"));
-        let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
-        self.expect(&is_object, slow);
-        let kind = self.part_of_object(list, "i32", TYPE);
-        let is_list = self.value(&format!("icmp eq i32 {kind}, {LIST}"));
-        self.expect(&is_list, slow);
-        let is_small = self.value(&format!("trunc i64 {index} to i1"));
-        self.expect(&is_small, slow);
+        if !is_list {
+            let bits = self.value(&format!("and i64 {list}, 3"));
+            let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
+            self.expect(&is_object, slow);
+            let kind = self.part_of_object(list, "i32", TYPE);
+            let is_list = self.value(&format!("icmp eq i32 {kind}, {LIST}"));
+            self.expect(&is_list, slow);
+        }
+        self.expect_small(&[(index, position)], slow);
         let index = self.value(&format!("ashr i64 {index}, 1"));
         let length = self.part_of_object(list, "i64", length);
         // A negative index is a large number here.
@@ -1259,6 +1355,16 @@ impl Writer<'_, '_> {
     fn is_own(&mut self, object: &str) -> String {
         let count = self.part_of_object(object, "i64", 0);
         self.value(&format!("icmp eq i64 {count}, 1"))
+    }
+
+    /// Continues at `slow` when a word is not a small int.
+    fn expect_small(&mut self, words: &[(&str, Slot)], slow: &str) {
+        for (word, slot) in words {
+            if !self.small.contains(*slot) {
+                let is_small = self.value(&format!("trunc i64 {word} to i1"));
+                self.expect(&is_small, slow);
+            }
+        }
     }
 
     /// Continues here in the usual case.

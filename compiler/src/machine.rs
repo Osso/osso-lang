@@ -542,7 +542,7 @@ impl Emitter<'_> {
                 self.slot_address(Rax, *slot);
                 self.store_slot(*to, Rax);
             }
-            Op::Item { to, collection, index } => self.item(*to, *collection, *index),
+            Op::Item { to, collection, index, .. } => self.item(*to, *collection, *index),
             Op::Peek { to, address } => {
                 self.load_slot(Rax, *address);
                 self.load(Rax, Rax, 0);
@@ -567,7 +567,7 @@ impl Emitter<'_> {
                 self.arrive(done);
                 self.store_slot(*to, Rax);
             }
-            Op::ItemAddress { to, collection, index, create } => {
+            Op::ItemAddress { to, collection, index, create, .. } => {
                 self.load_slot(Rdi, *collection);
                 self.load_slot(Rsi, *index);
                 self.load(Rax, Rdi, 0);

@@ -11,6 +11,7 @@ use crate::check::BodyId;
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
+use std::collections::HashMap;
 use std::fmt;
 use std::slice::from_ref;
 
@@ -128,6 +129,14 @@ pub enum Callee {
     },
 }
 
+/// What is known about the operands of an operation. In generic code nothing is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Numbers {
+    Ints,
+    Floats,
+    Unknown,
+}
+
 #[derive(Clone, Debug)]
 pub enum Op {
     /// A small int or a value without data.
@@ -204,8 +213,7 @@ pub enum Op {
     },
     Binary {
         operator: BinaryOp,
-        /// Whether the operands are known to be floats. In generic code they can be floats without it.
-        is_float: bool,
+        numbers: Numbers,
         to: Slot,
         left: Operand,
         right: Operand,
@@ -213,6 +221,8 @@ pub enum Op {
     /// A copy of the item at an index, or a panic.
     Item {
         to: Slot,
+        /// Whether the collection is known to be a list.
+        is_list: bool,
         collection: Operand,
         index: Operand,
     },
@@ -248,6 +258,7 @@ pub enum Op {
     /// The address of an item. `create` adds a missing map key.
     ItemAddress {
         to: Slot,
+        is_list: bool,
         collection: Slot,
         index: Slot,
         create: bool,
@@ -321,9 +332,47 @@ impl fmt::Debug for Label {
     }
 }
 
+/// A runtime function that release code does itself, for the ints only when they are small.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Direct {
+    And,
+    Or,
+    Xor,
+    Left,
+    Right,
+    Div,
+    Min,
+    Max,
+    Abs,
+    ToFloat,
+    FloatAbs,
+    Sqrt,
+}
+
+impl Direct {
+    /// `name` is the path in the prelude.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "int::bit_and" => Direct::And,
+            "int::bit_or" => Direct::Or,
+            "int::bit_xor" => Direct::Xor,
+            "int::shift_left" => Direct::Left,
+            "int::shift_right" => Direct::Right,
+            "int::div" => Direct::Div,
+            "int::min" => Direct::Min,
+            "int::max" => Direct::Max,
+            "int::abs" => Direct::Abs,
+            "int::to_float" => Direct::ToFloat,
+            "float::abs" => Direct::FloatAbs,
+            "float::sqrt" => Direct::Sqrt,
+            _ => return None,
+        })
+    }
+}
+
 /// The slots that can have a float as a plain number instead of a value: an operation on floats uses
 /// them, and nothing needs their address or looks at what kind of value they have.
-pub fn float_slots(function: &Function) -> Slots {
+pub fn float_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots {
     let mut floats = Slots::new(function.slots);
     // In this order, a value that moves to such a slot is found after the slot.
     for op in function.code.iter().rev() {
@@ -335,6 +384,14 @@ pub fn float_slots(function: &Function) -> Slots {
                     op.fills().into_iter().for_each(|slot| floats.insert(slot));
                 }
             }
+            Op::Call { to, callee: Callee::Native(native), args } => match direct.get(native) {
+                Some(Direct::ToFloat) => floats.insert(*to),
+                Some(Direct::FloatAbs | Direct::Sqrt) => {
+                    floats.insert(*to);
+                    floats.insert(args[0]);
+                }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -350,6 +407,48 @@ pub fn float_slots(function: &Function) -> Slots {
         }
     }
     floats
+}
+
+/// The slots that probably always have a small int: operations on ints use or fill them. The code
+/// that relies on it has to look at each value that it puts there.
+pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots {
+    let mut ints = Slots::new(function.slots);
+    for op in &function.code {
+        match op {
+            Op::Binary { numbers: Numbers::Ints, .. } => {
+                op.visit_uses(|slot| ints.insert(slot));
+                if !op.is_comparison() {
+                    op.fills().into_iter().for_each(|slot| ints.insert(slot));
+                }
+            }
+            Op::Call { to, callee: Callee::Native(native), args } => match direct.get(native) {
+                None | Some(Direct::FloatAbs | Direct::Sqrt) => {}
+                Some(Direct::ToFloat) => ints.insert(args[0]),
+                Some(_) => args.iter().chain([to]).for_each(|slot| ints.insert(*slot)),
+            },
+            Op::Item { is_list: true, index: Operand { slot, .. }, .. }
+            | Op::ItemAddress { is_list: true, index: slot, .. } => ints.insert(*slot),
+            _ => {}
+        }
+    }
+    // A value moves through few slots, so one pass in each direction finds nearly all.
+    for op in function.code.iter().rev().chain(&function.code) {
+        if let Op::Move { to, from } | Op::Take { to, from } | Op::Copy { to, from } = op
+            && (ints.contains(*to) || ints.contains(*from))
+        {
+            ints.insert(*to);
+            ints.insert(*from);
+        }
+    }
+    for op in &function.code {
+        match op {
+            Op::AddressOf { slot, .. }
+            | Op::IsItem { value: slot, .. }
+            | Op::Constant { to: slot, .. } => ints.remove(*slot),
+            _ => {}
+        }
+    }
+    ints
 }
 
 impl Op {
@@ -495,15 +594,16 @@ impl Op {
     /// Whether release code does this operation on floats without the runtime.
     pub fn is_on_floats(&self) -> bool {
         match self {
-            Op::Binary { operator, is_float, .. } => *is_float && *operator != BinaryOp::Rem,
+            Op::Binary { operator, numbers: Numbers::Floats, .. } => *operator != BinaryOp::Rem,
             Op::Negate { .. } => true,
             _ => false,
         }
     }
 
     fn is_comparison(&self) -> bool {
-        use BinaryOp::{Add, Div, Mul, Sub};
-        matches!(self, Op::Binary { operator, .. } if !matches!(operator, Add | Sub | Mul | Div))
+        use BinaryOp::{Add, Div, Mul, Rem, Sub};
+        let is_arithmetic = |operator: &_| matches!(operator, Add | Sub | Mul | Div | Rem);
+        matches!(self, Op::Binary { operator, .. } if !is_arithmetic(operator))
     }
 
     /// Whether a panic can pass through this operation.
@@ -529,7 +629,7 @@ impl Op {
 pub struct Slots(Vec<u64>);
 
 impl Slots {
-    fn new(count: u32) -> Self {
+    pub fn new(count: u32) -> Self {
         Self(vec![0; (count as usize).div_ceil(64)])
     }
 

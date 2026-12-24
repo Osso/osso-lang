@@ -6,7 +6,7 @@ use crate::check::{AttributePlace, BodyId};
 use crate::foreign::path_in_module;
 use crate::hir::{Body, LocalId};
 use crate::image::{Header, Image};
-use crate::ir::{Callee, Function, FunctionId, Native, Op};
+use crate::ir::{Callee, Direct, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
 use crate::lower::{Context, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
@@ -492,7 +492,7 @@ impl<'a> Linker<'a> {
         let natives = self.natives.known.keys();
         let direct = natives.filter_map(|native| {
             let (module, name) = native_name(self.program, self.analysis, *native);
-            let operation = llvm::IntOperation::from_name(&name).filter(|_| module == PRELUDE)?;
+            let operation = Direct::from_name(&name).filter(|_| module == PRELUDE)?;
             Some((*native, operation))
         });
         let program = llvm::Program {

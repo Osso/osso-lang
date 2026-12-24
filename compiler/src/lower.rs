@@ -10,7 +10,8 @@ use crate::check::BodyId;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
 use crate::ir::{
-    Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Operand, Position, Slot,
+    Callee, Constant, Function, FunctionId, Helper, Label, Native, Numbers, Op, Operand, Position,
+    Slot,
 };
 use crate::last_use::{Kept, take_at_last_use};
 use crate::literal;
@@ -76,7 +77,9 @@ pub struct Context<'a> {
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
     pub assert: ItemId,
     reflect: ItemId,
+    int: ItemId,
     float: ItemId,
+    list: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
     numbers: [ItemId; 4],
@@ -111,7 +114,9 @@ impl<'a> Context<'a> {
             implementations,
             assert,
             reflect,
+            int: item("int"),
             float,
+            list: item("List"),
             joined: ["str", "bytes", "List"].map(item),
             numbers: ["int", "num", "float", "bool"].map(item),
             resources: resources(program, &analysis.signatures, prelude),
@@ -122,6 +127,10 @@ impl<'a> Context<'a> {
     /// Whether `+` joins two values of this type.
     fn joins(&self, ty: &Type) -> bool {
         matches!(ty, Type::Named(named) if self.joined.contains(&named.item))
+    }
+
+    fn is_list(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named(named) if named.item == self.list)
     }
 
     /// Whether a variable of this type keeps its value to the end of its scope.
@@ -673,7 +682,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                     self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
                 let zero = self.word(ZERO);
                 self.at(expr.span);
-                self.operation(BinaryOp::Sub, zero, value)
+                let numbers = self.numbers(&expr.ty);
+                self.typed_operation(BinaryOp::Sub, numbers, zero, value)
             }
             ExprKind::Binary { operator, left, right } => {
                 self.binary(*operator, left, right, expr.span)
@@ -698,7 +708,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.at(expr.span);
                 self.take_operand(collection);
                 self.take_operand(index);
-                self.fill(|to| Op::Item { to, collection, index })
+                let is_list = self.shared.context.is_list(&value.ty);
+                self.fill(|to| Op::Item { to, is_list, collection, index })
             }
             ExprKind::Call { callee, receiver, args } => {
                 self.function_call(callee, receiver.as_deref(), args, expr.span)
@@ -873,7 +884,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let BinaryOp::And | BinaryOp::Or = operator {
             return self.short_circuit(operator, left, right);
         }
-        let is_float = self.is_float(&left.ty);
+        let numbers = self.numbers(&left.ty);
         let (left, right) = if operator == BinaryOp::Add && self.shared.context.joins(&left.ty) {
             // The left value can grow without a copy when this is its last use.
             (self.value(left).into(), self.value(right).into())
@@ -881,7 +892,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.operands(left, right)
         };
         self.at(span);
-        self.typed_operation(operator, is_float, left, right)
+        self.typed_operation(operator, numbers, left, right)
     }
 
     /// Two values that one operation reads. The first can stay in its variable only when the second
@@ -951,7 +962,15 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     fn is_float(&self, ty: &Type) -> bool {
-        matches!(ty, Type::Named(named) if named.item == self.shared.context.float)
+        self.numbers(ty) == Numbers::Floats
+    }
+
+    fn numbers(&self, ty: &Type) -> Numbers {
+        match ty {
+            Type::Named(named) if named.item == self.shared.context.int => Numbers::Ints,
+            Type::Named(named) if named.item == self.shared.context.float => Numbers::Floats,
+            _ => Numbers::Unknown,
+        }
     }
 
     fn operation(
@@ -960,20 +979,20 @@ impl<'s, 'a> Builder<'s, 'a> {
         left: impl Into<Operand>,
         right: impl Into<Operand>,
     ) -> Slot {
-        self.typed_operation(operator, false, left, right)
+        self.typed_operation(operator, Numbers::Unknown, left, right)
     }
 
     fn typed_operation(
         &mut self,
         operator: BinaryOp,
-        is_float: bool,
+        numbers: Numbers,
         left: impl Into<Operand>,
         right: impl Into<Operand>,
     ) -> Slot {
         let (left, right) = (left.into(), right.into());
         self.take_operand(left);
         self.take_operand(right);
-        self.fill(|to| Op::Binary { operator, is_float, to, left, right })
+        self.fill(|to| Op::Binary { operator, numbers, to, left, right })
     }
 
     fn short_circuit(
@@ -1112,12 +1131,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::Binary { operator, left, right }
                 if !matches!(operator, BinaryOp::And | BinaryOp::Or) =>
             {
-                let is_float = self.is_float(&left.ty);
+                let numbers = self.numbers(&left.ty);
                 let left = self.value(left);
                 let right = self.value(right);
                 sides = vec![left, right];
                 self.at(span);
-                self.typed_operation(*operator, is_float, Operand::kept(left), Operand::kept(right))
+                self.typed_operation(*operator, numbers, Operand::kept(left), Operand::kept(right))
             }
             _ => self.value(condition),
         };
@@ -1203,8 +1222,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                 place
             }
             ExprKind::Index { value, index } => {
+                let is_list = self.shared.context.is_list(&value.ty);
                 let mut place = self.place(value);
-                place.steps.push(Step::Index(self.value(index)));
+                place.steps.push(Step::Index { index: self.value(index), is_list });
                 place
             }
             _ => unreachable!("the checker allows only variables and their parts"),
@@ -1228,10 +1248,10 @@ impl<'s, 'a> Builder<'s, 'a> {
             let to = self.slot();
             match step {
                 Step::Field(index) => self.op(Op::FieldAddress { to, record: address, index }),
-                Step::Index(index) => {
+                Step::Index { index, is_list } => {
                     self.take(index);
                     let create = create && position + 1 == last;
-                    self.op(Op::ItemAddress { to, collection: address, index, create });
+                    self.op(Op::ItemAddress { to, is_list, collection: address, index, create });
                 }
             }
             address = to;
@@ -1290,7 +1310,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let span = place.span;
                 let context = self.shared.context;
                 let joins = context.joins(&place.ty);
-                let is_float = self.is_float(&place.ty);
+                let numbers = self.numbers(&place.ty);
                 let place = self.place(place);
                 let value = self.value(value);
                 self.at(span);
@@ -1300,7 +1320,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     let value = match operator {
                         None => value,
                         Some(operator) => {
-                            self.typed_operation(*operator, is_float, Operand::kept(slot), value)
+                            self.typed_operation(*operator, numbers, Operand::kept(slot), value)
                         }
                     };
                     self.take(value);
@@ -1322,7 +1342,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     Some(operator) => {
                         let old = self.slot();
                         self.op(Op::Peek { to: old, address });
-                        self.typed_operation(*operator, is_float, Operand::kept(old), value)
+                        self.typed_operation(*operator, numbers, Operand::kept(old), value)
                     }
                 };
                 self.take(value);
@@ -1594,12 +1614,18 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.op(Op::Label(next));
         self.at(span);
         let operator = if inclusive { BinaryOp::LessEq } else { BinaryOp::Less };
-        let has_next = self.operation(operator, Operand::kept(position), Operand::kept(last));
+        let has_next = self.typed_operation(
+            operator,
+            Numbers::Ints,
+            Operand::kept(position),
+            Operand::kept(last),
+        );
         self.take(has_next);
         self.op(Op::Branch { condition: has_next, otherwise: end });
         let value = self.fill(|to| Op::Copy { to, from: position });
         let one = self.word(ONE);
-        let after = self.operation(BinaryOp::Add, Operand::kept(position), one);
+        let after =
+            self.typed_operation(BinaryOp::Add, Numbers::Ints, Operand::kept(position), one);
         self.take(after);
         self.op(Op::Drop { slot: position });
         self.op(Op::Move { to: position, from: after });
@@ -1659,7 +1685,7 @@ struct Place {
 
 enum Step {
     Field(u32),
-    Index(Slot),
+    Index { index: Slot, is_list: bool },
 }
 
 // The words of `osso_runtime::value::Value`; a test keeps them equal.

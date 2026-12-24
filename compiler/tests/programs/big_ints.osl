@@ -1,0 +1,79 @@
+// Ints that leave the small range, and come back, in the middle of loops and calls.
+
+struct Counter {
+    value: int,
+    steps: List<int>,
+}
+
+fn factorial(n: int) -> int {
+    let mut product = 1;
+    for i in 1..=n {
+        product *= i;
+    }
+    product
+}
+
+fn digits(value: int) -> int {
+    let mut rest = value;
+    let mut count = 0;
+    while rest > 0 {
+        rest = rest.div(10);
+        count += 1;
+    }
+    count
+}
+
+fn collatz(start: int) -> int {
+    let mut n = start;
+    let mut steps = 0;
+    while n != 1 {
+        n = if n % 2 == 0 { n.div(2) } else { 3 * n + 1 };
+        steps += 1;
+    }
+    steps
+}
+
+fn gcd(a: int, b: int) -> int {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+fn main() {
+    print(factorial(30));
+    print(digits(factorial(30)));
+    print(factorial(30) / factorial(28));
+    print(collatz(1180591620717411303425));
+    print(gcd(factorial(25), 2432902008176640000 * 7));
+
+    let mut counter = Counter { value: 1, steps: [] };
+    for i in 0..5 {
+        counter.value *= 10000000;
+        counter.steps = counter.steps + [counter.value - i];
+    }
+    print(counter);
+
+    let mut total = 0;
+    for step in counter.steps {
+        total += step;
+    }
+    print(total);
+    print(total % 1000);
+
+    let near = 4611686018427387900;
+    for i in near..near + 8 {
+        print(i);
+    }
+
+    let mut low = -4611686018427387900;
+    let mut sums = [0, 0];
+    for i in 0..8 {
+        low -= 1;
+        sums[i % 2] += low;
+    }
+    print(low);
+    print(sums);
+
+    let scale = factorial(22);
+    let scaled = [1, 2, 3].map(x => x * scale);
+    print(scaled);
+    print(scaled[2].div(scale));
+}
