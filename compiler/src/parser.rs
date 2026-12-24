@@ -161,6 +161,7 @@ impl<'a> Parser<'a> {
                 "a variant has no number; write a method that gives it, with `match self { ... }`"
                     .into(),
             ),
+            ("`]`", Token::Colon) => Some("write `list.slice(0..n)`".into()),
             ("a type", Token::Mut) => Some(
                 "in a parameter, write `mut` before the name, as in `mut items: List<int>`. A \
                  function value cannot have `mut` parameters; use a trait method for that"

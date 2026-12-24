@@ -620,7 +620,12 @@ fn fields_have_default_values() {
     assert_eq!(with("P { x: 1 }; P { ...p, x: 1 }; E::A { w: 1 };"), NONE);
     assert_eq!(with("P { y: 1 };"), ["E0416 `P` needs a value for `x` [add `x: ...`]"]);
     assert_eq!(with("E::A {};"), ["E0416 `E::A` needs a value for `w` [add `w: ...`]"]);
-    assert_eq!(errors("struct Q { a: int = \"\" }"), ["E0401 expected `int`, found `str`"]);
+    assert_eq!(
+        errors("struct Q { a: int = \"\" }"),
+        [
+            "E0401 expected `int`, found `str` [`int::parse(text)` reads the number of a text; it gives an `Option`]"
+        ]
+    );
     assert_eq!(errors("struct Q { a: int, b: int = a }")[0][..5], *"E0400");
     assert_eq!(errors("fn now() -> int { 1 } struct Q { a: int = now() }")[0][..5], *"E0430");
 }
@@ -787,6 +792,19 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("let a = [1, \"b\"];", "declare an `enum`"),
         ("let a = [\"a\": 1, \"b\": \"c\"];", "declare an `enum`"),
         ("while true { break 1; }", "use `loop`"),
+        ("let m = Map::new();", "`[:]`"),
+        ("let m: Map<str, int> = {};", "`[:]`"),
+        ("let s = Set::new();", "`Set::from([])`"),
+        ("let s: Set<int> = [1, 2];", "`Set::from(list)`"),
+        ("let n: int = \"5\";", "`int::parse(text)`"),
+        ("let n: Option<int> = 5;", "`Some(value)`"),
+        ("if \"a\" { }", "`!value.is_empty()`"),
+        ("if [1] { }", "`!value.is_empty()`"),
+        ("if Some(1) { }", "`value.is_some()`"),
+        ("let s = \"a\" * 3;", "`text.repeat(count)`"),
+        ("let f: fn() -> int = 1;", "`() => value`"),
+        ("let f: fn() -> int ! E = e();", "`() => value`"),
+        ("assert_eq(1, 1);", "`assert(a == b);`"),
     ] {
         let found = errors(&format!("{types} fn main() {{ {body} }}"));
         assert!(found.len() == 1 && found[0].contains(text), "{body}: {found:?}");

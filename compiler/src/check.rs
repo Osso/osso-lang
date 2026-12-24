@@ -1224,8 +1224,16 @@ impl<'a> Checker<'a> {
                     self.show(&all)
                 ))
             }
+            (_, Type::Function { params, .. })
+                if params.is_empty() && !matches!(found, Type::Function { .. }) =>
+            {
+                error.help("write a closure, which runs later: `() => value`")
+            }
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error with `match` or `unwrap_or`, or pass it on with `?`")
+            }
+            _ if self.is(found, builtin.option) && self.is(wanted, builtin.bool) => {
+                error.help("write `if let Some(x) = value`, or `value.is_some()`")
             }
             _ if self.is(found, builtin.option) => {
                 error.help("handle `None` with `match`, `let ... else` or `unwrap_or`")
@@ -1238,6 +1246,28 @@ impl<'a> Checker<'a> {
             }
             _ if is_exact(found) && self.is(wanted, builtin.bool) => {
                 error.help("compare the number, such as `x != 0`")
+            }
+            _ if self.is(wanted, builtin.bool)
+                && [builtin.str, builtin.bytes, builtin.list, builtin.map, builtin.set]
+                    .iter()
+                    .any(|item| self.is(found, *item)) =>
+            {
+                error.help("write `!value.is_empty()`")
+            }
+            _ if self.is(found, builtin.str) && is_exact(wanted) => error.help(format!(
+                "`{}::parse(text)` reads the number of a text; it gives an `Option`",
+                self.show(wanted)
+            )),
+            _ if self.is(found, builtin.list) && self.is(wanted, builtin.set) => {
+                error.help("write `Set::from(list)`")
+            }
+            _ if *found == Type::unit() && self.is(wanted, builtin.map) => {
+                error.help("the empty map is `[:]`")
+            }
+            (_, Type::Named(option))
+                if option.item == builtin.option && option.args[0] == *found =>
+            {
+                error.help("write `Some(value)`")
             }
             _ if *wanted == Type::unit() => error.help(format!(
                 "if this is the result of the function, declare it: `-> {}`",

@@ -546,6 +546,10 @@ impl<'a> Checker<'a> {
             error.help(format!("compare with a variant, such as `{variant}`"))
         } else if self.is(left, option) || self.is(right, option) {
             error.help("handle `None` first with `match`, `let ... else` or `unwrap_or`")
+        } else if operator == BinaryOp::Mul
+            && [left, right].iter().any(|ty| self.is(ty, self.builtin().str))
+        {
+            error.help("write `text.repeat(count)`")
         } else if operator == BinaryOp::Add
             && (self.is(left, self.builtin().str) || self.is(right, self.builtin().str))
         {

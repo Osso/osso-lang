@@ -14,6 +14,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "def" | "function" | "func" | "fun" => "write `fn name(value: int) -> int { ... }`",
         "lambda" => "write a closure: `x => x + 1`",
         "self" => "add it to the parameters of the method: `fn name(self)`",
+        "assert_eq" | "assertEqual" => "write `assert(a == b);`",
         "where" => "write the bound at the type parameter: `fn name<T: Trait>(value: T)`",
         "..." => "a function has a fixed number of parameters; take a `List<T>`",
         "throws" => "write the error after the result type: `-> int ! Error`",

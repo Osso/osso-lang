@@ -258,6 +258,7 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("fn f<A>(a: A) where A: Show {}", "`fn name<T: Trait>(value: T)`"),
         ("fn f(...xs: int) {}", "take a `List<T>`"),
         ("fn f() { g(fn(x) { x }); }", "write a closure"),
+        ("fn f() { g(xs[0:1]); }", "`list.slice(0..n)`"),
         ("fn f() { g(1 if a else 2); }", "`if condition { a } else { b }`"),
         ("fn f() { g([x for x in xs]); }", "`list.map(x => ...)`"),
     ] {

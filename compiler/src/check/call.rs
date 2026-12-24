@@ -198,7 +198,19 @@ impl<'a> Checker<'a> {
         }
         let message = format!("`{}` has no `{}`", signature.name, name.text);
         let error = Diagnostic::new("E0404", name.span, message);
-        self.report(suggest(error, name, "names in it", &names));
+        let builtin = self.builtin();
+        self.report(match &*name.text {
+            "new" | "empty" if item == builtin.map => {
+                error.help("the empty map is `[:]`: `let mut map: Map<str, int> = [:];`")
+            }
+            "new" | "empty" if item == builtin.set => {
+                error.help("write `Set::from([])`: `let mut set: Set<int> = Set::from([]);`")
+            }
+            "new" | "empty" if item == builtin.list => {
+                error.help("the empty list is `[]`: `let mut list: List<int> = [];`")
+            }
+            _ => suggest(error, name, "names in it", &names),
+        });
         None
     }
 
@@ -688,7 +700,7 @@ impl<'a> Checker<'a> {
         };
         if params.len() != args.len() {
             let message =
-                format!("this function takes {} arguments, found {}", params.len(), args.len());
+                format!("this function takes {}, found {}", arguments(params.len()), args.len());
             self.report(Diagnostic::new("E0406", span, message));
             return self.invalid(span);
         }
@@ -808,7 +820,7 @@ impl<'a> Checker<'a> {
         if positional > signature.params.len() {
             let count = signature.params.len();
             let message =
-                format!("`{}` takes {count} arguments, found {positional}", signature.name);
+                format!("`{}` takes {}, found {positional}", signature.name, arguments(count));
             let params = signature.params.iter();
             let names: Vec<_> =
                 params.map(|p| format!("{}: {}", p.name, self.show(&p.ty))).collect();
@@ -1052,4 +1064,8 @@ impl<'a> Checker<'a> {
         }
         names
     }
+}
+
+fn arguments(count: usize) -> String {
+    format!("{count} argument{}", if count == 1 { "" } else { "s" })
 }
