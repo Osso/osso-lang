@@ -127,6 +127,8 @@ fn http_server_answers_requests() {
     let source = r#"use std::http;
 use std::http::{Exchange, HttpError, Received, Request, Response, Server};
 use std::json::DecodeError;
+use std::fs::IoError;
+use std::socket::Stream;
 use std::task;
 use std::task::Channel;
 
@@ -135,7 +137,7 @@ struct Item {
     size: int,
 }
 
-fn main() -> () ! HttpError | DecodeError {
+fn main() -> () ! HttpError | DecodeError | IoError {
     let server = Server::listen("127.0.0.1:0")?;
     let address = "http://127.0.0.1:{server.port()?}";
     let fast: Channel<()> = Channel::new();
@@ -162,12 +164,27 @@ fn main() -> () ! HttpError | DecodeError {
     print([exchange.respond(Response { status: 200 })]);
     print([client.join()]);
 
+    // The first client sends a length that is not a number, and the second one ends too early.
+    let body = task::spawn(() => next_body(one));
+    for length in ["no", "5000"] {
+        let stream = Stream::tcp("127.0.0.1:{port}")?;
+        stream.write("POST / HTTP/1.1\r\nConnection: Upgrade\r\nContent-Length: {length}\r\n\r\nabc")?;
+        if length == "no" {
+            print(stream.read_line()?);
+        }
+    }
+    print([body.join()]);
+
     match Server::listen("127.0.0.1:{server.port()?}") {
         Ok(_) => print("two servers"),
         Err(e) => print(e.message.starts_with("127.0.0.1:")),
     }
     let request = Received { method: "GET", path: "/", query: "a=%zz&b=1&b=2" };
     print("{request.parameter("a")} {request.parameter("b")} {request.parameter("c")}");
+}
+
+fn next_body(server: Server) -> Option<bytes> ! HttpError {
+    server.next()?.read(10000)
 }
 
 fn status(url: str) -> int ! HttpError {
@@ -203,9 +220,10 @@ fn answer(exchange: Exchange, fast: Channel<()>) -> () ! HttpError {
         _ => {
             let text = "{http::decode_part(request.path)} {request.parameter("name")} {request.parameter("empty")}";
             let response = Response::new(200, "text/plain", text);
-            let broken = Response { ...response, headers: [("x-kind", "a\r\nb")] };
-            if let Err(e) = exchange.respond(broken) {
-                print("refused");
+            for header in [("x-kind", "a\r\nb"), ("x-kind: a\r\nb", "c"), ("Content-Length", "3")] {
+                if let Err(e) = exchange.respond(Response { ...response, headers: [header] }) {
+                    print(e.message.lines()[0]);
+                }
             }
             exchange.respond(Response { ...response, headers: response.headers + [("X-Kind", "test")] })?;
         }
@@ -214,7 +232,9 @@ fn answer(exchange: Exchange, fast: Channel<()>) -> () ! HttpError {
 "#;
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("http_server.osl");
     std::fs::write(&file, source).unwrap();
-    let expected = r#"refused
+    let expected = r#"`x-kind: a
+`x-kind: a
+the server writes the header `Content-Length` itself; remove it
 200 Some("test") Some("text/plain") Some("/a b/") Some("x y&z") Some("")
 201 true
 413
@@ -225,6 +245,8 @@ GET / 127.0.0.1
 [Err(1 is not a status), ()]
 [Err(the request has its response already)]
 [200]
+Some("HTTP/1.1 400 Bad Request")
+[Err(the body ended too early, or `read` was called before)]
 true
 None Some("1") None
 "#;

@@ -50,6 +50,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### Files, programs, environment, time
 
 - [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`; `fs::list_lossy` gives these names separately, so a program that walks a tree can report them and continue.
+- [x] CHOSEN: an answer of `http::Server` cannot have its own `Content-Length` or `Transfer-Encoding`, or a header name with other characters than HTTP allows. A request with a wrong length gets the status 400 and does not reach the program.
 - [x] CHOSEN: `fs::copy` of a file to itself is an error and does not change the file, also when the target is a symbolic or hard link to it. An error of `copy` or `rename` names both paths, because the system does not tell which one it refused.
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
 - [x] CHOSEN: `IoError` has the path and one of five kinds, so a program can match "not found" without the text.

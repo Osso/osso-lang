@@ -163,12 +163,14 @@ pub struct Exchange {
     pub request: Received,
     waiting: Waiting,
 
-    /// Reads the body, once. `None` when it has more than `limit` bytes.
+    /// Reads the body, once. `None` when it has more than `limit` bytes. A body that ends too early is
+    /// an error, except when the client sends it in chunks: then the parts that came are the result.
     pub fn read(self, limit: int) -> Option<bytes> ! HttpError {
         let body = read_body(self.waiting, limit).map_err(to_http_error)?;
         if body.len() > limit { None } else { Some(body) }
     }
 
+    /// The server writes the length of the body itself.
     pub fn respond(self, response: Response) -> () ! HttpError {
         respond(self.waiting, response).map_err(to_http_error)?;
     }

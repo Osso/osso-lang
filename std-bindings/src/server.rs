@@ -39,8 +39,26 @@ pub fn port(server: Handle<Server>) -> Result<i64, String> {
     Ok(address.port().into())
 }
 
+/// Waits for a request. One with a wrong length gets its answer here, because its body is unknown.
 pub fn next(server: Handle<Server>) -> Result<Handle<Waiting>, std::io::Error> {
-    Ok(Handle::new(Waiting(Mutex::new(Some(server.0.recv()?)))))
+    loop {
+        let request = server.0.recv()?;
+        if find_header(&request, "Content-Length")
+            .is_none_or(|length| length.parse::<usize>().is_ok())
+        {
+            return Ok(Handle::new(Waiting(Mutex::new(Some(request)))));
+        }
+        // A client that is gone does not need the answer.
+        let _ = request.respond(tiny_http::Response::empty(400));
+    }
+}
+
+fn find_header<'request>(
+    request: &'request tiny_http::Request,
+    name: &'static str,
+) -> Option<&'request str> {
+    let mut headers = request.headers().iter();
+    headers.find(|header| header.field.equiv(name)).map(|header| header.value.as_str())
 }
 
 fn with_request<T>(
@@ -71,9 +89,18 @@ pub fn received(waiting: Handle<Waiting>) -> Result<Received, String> {
 pub fn read_body(waiting: Handle<Waiting>, limit: i64) -> Result<Bytes, String> {
     let limit = u64::try_from(limit).map_err(|_| "the limit is negative")?;
     with_request(&waiting, |request| {
+        // After `Connection: Upgrade`, the reader goes on after the end of the body.
+        let expected = match find_header(request, "Transfer-Encoding") {
+            Some(_) => None,
+            None => Some(request.body_length().unwrap_or(0) as u64),
+        };
+        let wanted = limit.saturating_add(1).min(expected.unwrap_or(u64::MAX));
         let mut body = Vec::new();
-        let mut reader = request.as_reader().take(limit.saturating_add(1));
+        let mut reader = request.as_reader().take(wanted);
         reader.read_to_end(&mut body).map_err(|error| error.to_string())?;
+        if expected.is_some() && (body.len() as u64) < wanted {
+            return Err("the body ended too early, or `read` was called before".into());
+        }
         Ok(Bytes(body))
     })
 }
@@ -81,12 +108,7 @@ pub fn read_body(waiting: Handle<Waiting>, limit: i64) -> Result<Bytes, String> 
 pub fn respond(waiting: Handle<Waiting>, response: Response) -> Result<(), String> {
     let status = u16::try_from(response.status).ok().filter(|status| (200..1000).contains(status));
     let status = status.ok_or_else(|| format!("{} is not a status", response.status))?;
-    let headers = response.headers.iter().map(|(name, value)| {
-        tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes())
-            .ok()
-            .filter(|_| !value.contains(['\r', '\n']))
-            .ok_or_else(|| format!("`{name}: {value}` is not a header"))
-    });
+    let headers = response.headers.iter().map(|(name, value)| header(name, value));
     let headers = headers.collect::<Result<Vec<_>, _>>()?;
     let request = waiting.0.lock().unwrap_or_else(PoisonError::into_inner).take();
     let request = request.ok_or("the request has its response already")?;
@@ -95,4 +117,16 @@ pub fn respond(waiting: Handle<Waiting>, response: Response) -> Result<(), Strin
         answer.add_header(header);
     }
     request.respond(answer).map_err(|error| error.to_string())
+}
+
+fn header(name: &str, value: &str) -> Result<tiny_http::Header, String> {
+    if ["content-length", "transfer-encoding"].contains(&name.to_ascii_lowercase().as_str()) {
+        return Err(format!("the server writes the header `{name}` itself; remove it"));
+    }
+    let is_name = |byte: u8| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte);
+    let is_valid = !name.is_empty() && name.bytes().all(is_name) && !value.contains(['\r', '\n']);
+    tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes())
+        .ok()
+        .filter(|_| is_valid)
+        .ok_or_else(|| format!("`{name}: {value}` is not a header"))
 }
