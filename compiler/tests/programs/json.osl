@@ -77,6 +77,25 @@ fn main() -> () ! DecodeError {
     print(reflect::field_attribute::<Renamed, Json>("name"));
     print(json::encode([Partial { a: None, b: None }, Partial { a: Some(1), b: Some(2) }]));
     print(json::decode::<Partial>(r"{}"));
+    keys_of_maps()?;
+}
+
+enum Color {
+    Red,
+    #[Json { name: "dark-green" }]
+    Green,
+}
+
+fn keys_of_maps() -> () ! DecodeError {
+    print(round_trip([Color::Red: 1, Color::Green: 2])?);
+    print(round_trip([-3: "a", 10.pow(20): "b"])?);
+    print(round_trip([(1, "a"): true, (2, "b"): false])?);
+    print(round_trip([Some(1): [0.5: 1, 2: 2], None: [3: 3]])?);
+    let empty: Map<(int, int), int> = [:];
+    print(round_trip(empty)?);
+    show_error::<Map<Color, int>>(r#"{"Blue": 1}"#);
+    show_error::<Map<(int, int), int>>(r#"{"a": 1}"#);
+    show_error::<Map<(int, int), int>>("[[[1, 2], true]]");
 }
 
 struct Renamed {

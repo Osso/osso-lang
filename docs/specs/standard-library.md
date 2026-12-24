@@ -8,7 +8,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: `decode::<T>` reads directly into a type. Its error has the path of the wrong value, such as `items[2].name`, and the problem.
 - [x] CHOSEN: numbers are exact. An `int` accepts only an integer, but `2.0` is one. An exponent over 10,000 is an error, and a number that is too large for a `float` too.
-- [x] CHOSEN: a struct is an object. Unknown keys are skipped. A `Map` keeps the order of the text. A missing field gets its default value, and without one a missing `Option` is `None`; another missing field is an error. `None` is written as `null`.
+- [x] CHOSEN: a struct is an object. Unknown keys are skipped. A `Map` keeps the order of the text. Its keys are texts when they are `str`, `int` or an enum without data; a map with other keys is an array of `[key, value]`, so `decode` reads everything that `encode` writes. A missing field gets its default value, and without one a missing `Option` is `None`; another missing field is an error. `None` is written as `null`.
 - [x] CHOSEN: a variant without data is its name; a variant with data is `{"Name": data}`.
 - [x] CHOSEN: `#[Json { name: "..." }]` changes the key of a field or variant.
 - [x] CHOSEN: `1/3` has no exact JSON form and is written as the nearest float. A `float` that is infinite or NaN is a panic.

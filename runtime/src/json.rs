@@ -64,6 +64,35 @@ impl Types {
         self.key(&variant.attributes, &variant.name)
     }
 
+    /// The key of a map entry as text. `None` for a type whose values are not just a name or a number.
+    fn key_text(self, key: &Value) -> Option<String> {
+        if let Some((ty, index)) = key.as_tag() {
+            return self
+                .is_names(ty)
+                .then(|| self.variant_key(&type_info(ty).variants[index as usize]).to_string());
+        }
+        let is_text = key.type_id() == TypeId::STR || key.type_id() == TypeId::INT;
+        is_text.then(|| show(key))
+    }
+
+    /// Whether every key of this type has a text.
+    fn has_text_keys(self, shape: &Shape) -> bool {
+        match shape {
+            Shape::Str | Shape::Int => true,
+            Shape::Declared(ty, _) => self.is_names(*ty),
+            _ => false,
+        }
+    }
+
+    /// Whether the type is an enum of the program where no variant has data.
+    fn is_names(self, ty: TypeId) -> bool {
+        let is_builtin = [TypeId::BOOL, TypeId::OPTION, TypeId::TUPLE, self.any].contains(&ty);
+        !is_builtin && {
+            let info = type_info(ty);
+            info.is_enum && info.variants.iter().all(|variant| variant.shapes.is_empty())
+        }
+    }
+
     fn field_keys(self, variant: &'static VariantInfo) -> impl Iterator<Item = &'static str> {
         let names = variant.fields.iter().flatten().zip(&variant.field_attributes);
         names.map(move |(name, attributes)| self.key(attributes, name))
@@ -122,10 +151,20 @@ impl Encoder {
     }
 
     fn map(&mut self, entries: &Ordered<Value>) {
-        self.items(('{', '}'), entries.iter(), |encoder, (key, value)| {
-            encoder.key(&show(key));
-            encoder.value(value);
-        });
+        let types = self.types;
+        let keys: Option<Vec<_>> = entries.keys().map(|key| types.key_text(key)).collect();
+        match keys {
+            Some(keys) => {
+                let entries = keys.into_iter().zip(entries.iter());
+                self.items(('{', '}'), entries, |encoder, (key, (_, value))| {
+                    encoder.key(&key);
+                    encoder.value(value);
+                });
+            }
+            None => self.items(('[', ']'), entries.iter(), |encoder, (key, value)| {
+                encoder.array(&[key.clone(), value.clone()]);
+            }),
+        }
     }
 
     fn text(&mut self, text: &str) {
@@ -634,15 +673,29 @@ impl<'a> Decoder<'a> {
     }
 
     fn map(&mut self, shape: &Shape, entry: &(Shape, Shape), args: &[Shape]) -> Decoded<Value> {
-        self.expect_kind("object", shape)?;
         let key_shape = entry.0.substitute(args);
         let mut entries = Ordered::default();
+        if !self.types.has_text_keys(&key_shape) && self.kind()? == "array" {
+            let pair = Shape::Tuple(vec![key_shape, entry.1.substitute(args)]);
+            for pair in self.list(shape, &pair, args)? {
+                let [key, value] = pair.fields() else { unreachable!("a pair has two values") };
+                entries.insert(key.clone(), value.clone());
+            }
+            return Ok(Value::map(entries));
+        }
+        self.expect_kind("object", shape)?;
         self.object(|decoder, text| {
             let key = match key_shape {
                 Shape::Str => Value::str(text.clone()),
-                Shape::Int => number::parse_int(&text)
+                Shape::Declared(ty, _) if decoder.types.has_text_keys(&key_shape) => {
+                    Value::tag(ty, decoder.variant_index(type_info(ty), &key_shape, &text)?)
+                }
+                Shape::Int | Shape::Num => number::parse_int(&text)
                     .ok_or_else(|| format!("expected an int as the key, found \"{text}\""))?,
-                _ => return Err("the keys of a map in JSON must be str or int".into()),
+                _ => {
+                    let shape = shape.substitute(args).show();
+                    return Err(format!("expected `{shape}` as an array of [key, value]"));
+                }
             };
             let value = decoder.at_key(text.into_owned().into(), &entry.1, args)?;
             entries.insert(key, value);
@@ -708,6 +761,16 @@ impl<'a> Decoder<'a> {
         Ok(fields)
     }
 
+    fn variant_index(&self, info: &'static TypeInfo, shape: &Shape, key: &str) -> Decoded<u32> {
+        let types = self.types;
+        let position = info.variants.iter().position(|v| types.variant_key(v) == key);
+        position.map(|index| index as u32).ok_or_else(|| {
+            let known = info.variants.iter().map(|v| format!("`{}`", types.variant_key(v)));
+            let known = known.collect::<Vec<_>>().join(", ");
+            format!("`{}` has no variant `{key}`; it has {known}", shape.show())
+        })
+    }
+
     fn variant(
         &mut self,
         ty: TypeId,
@@ -716,21 +779,13 @@ impl<'a> Decoder<'a> {
         args: &[Shape],
     ) -> Decoded<Value> {
         let types = self.types;
-        let find = |key: &str| {
-            let position = info.variants.iter().position(|v| types.variant_key(v) == key);
-            position.ok_or_else(|| {
-                let known = info.variants.iter().map(|v| format!("`{}`", types.variant_key(v)));
-                let known = known.collect::<Vec<_>>().join(", ");
-                format!("`{}` has no variant `{key}`; it has {known}", shape.show())
-            })
-        };
         if self.kind()? == "string" {
             let key = self.string()?;
-            let index = find(&key)?;
-            if !info.variants[index].shapes.is_empty() {
+            let index = self.variant_index(info, shape, &key)?;
+            if !info.variants[index as usize].shapes.is_empty() {
                 return Err(format!("the variant `{key}` needs its data: {{\"{key}\": ...}}"));
             }
-            return Ok(Value::tag(ty, index as u32));
+            return Ok(Value::tag(ty, index));
         }
         self.expect_kind("object", shape)?;
         let start = self.at;
@@ -739,9 +794,10 @@ impl<'a> Decoder<'a> {
             if found.is_some() {
                 return Err(format!("expected one key for `{}`, found more", shape.show()));
             }
-            let index = find(&key)?;
-            decoder.path.push(Step::Key(types.variant_key(&info.variants[index]).into()));
-            found = Some(decoder.variant_data(ty, index as u32, &info.variants[index], args)?);
+            let index = decoder.variant_index(info, shape, &key)?;
+            let variant = &info.variants[index as usize];
+            decoder.path.push(Step::Key(types.variant_key(variant).into()));
+            found = Some(decoder.variant_data(ty, index, variant, args)?);
             decoder.path.pop();
             Ok(())
         })?;
