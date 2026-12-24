@@ -1191,6 +1191,17 @@ impl<'a> Checker<'a> {
             _ if self.is_own_error(found) => {
                 error.help("the function can fail with this error: write `return Err(value);`")
             }
+            (
+                Type::Fallible { value, errors },
+                Type::Fallible { value: wanted, errors: declared },
+            ) if value == wanted => {
+                let all = Type::fallible((**value).clone(), [&declared[..], errors].concat());
+                error.help(format!(
+                    "declare the type `{}` for the variable or the function result, or handle the \
+                     error with `match`",
+                    self.show(&all)
+                ))
+            }
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error with `match` or `unwrap_or`, or pass it on with `?`")
             }

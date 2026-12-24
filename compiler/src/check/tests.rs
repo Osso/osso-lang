@@ -114,6 +114,14 @@ fn errors_cannot_be_ignored() {
         NONE,
         "a result with fewer errors fits"
     );
+    assert_eq!(
+        errors(&format!(
+            "{start} fn c() -> int ! A | B {{ let r = if true {{ a() }} else {{ b() }}; r? }}"
+        )),
+        [
+            "E0401 expected `int ! A`, found `int ! B` [declare the type `int ! A | B` for the variable or the function result, or handle the error with `match`]"
+        ]
+    );
 }
 
 #[test]
