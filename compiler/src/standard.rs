@@ -42,8 +42,11 @@ pub fn add_needed(sources: &mut Vec<Source>) {
     let mut next = 0;
     sources.extend(waiting.extract_if(.., |module| module.name == PRELUDE));
     while let Some(source) = sources.get(next) {
-        let named: Vec<_> =
-            waiting.extract_if(.., |module| source.text.contains(&module.name)).collect();
+        // Most files name none, so one search is enough for them.
+        let names_any = source.text.contains("std::");
+        let named: Vec<_> = waiting
+            .extract_if(.., |module| names_any && source.text.contains(&module.name))
+            .collect();
         sources.extend(named);
         next += 1;
     }

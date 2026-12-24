@@ -117,9 +117,9 @@ impl Lexer<'_> {
     }
 
     fn skip_while(&mut self, accept: impl Fn(u8) -> bool) {
-        while self.position < self.source.len() && accept(self.byte(0)) {
-            self.position += 1;
-        }
+        let rest = &self.source.as_bytes()[self.position..];
+        let end = rest.iter().position(|byte| !accept(*byte));
+        self.position += end.unwrap_or(rest.len());
     }
 
     fn next(&mut self) -> bool {
@@ -289,7 +289,16 @@ impl Lexer<'_> {
 }
 
 fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
+    const IS_WORD: [bool; 256] = {
+        let mut table = [false; 256];
+        let mut byte = 0;
+        while byte < 128 {
+            table[byte] = (byte as u8).is_ascii_alphanumeric() || byte as u8 == b'_';
+            byte += 1;
+        }
+        table
+    };
+    IS_WORD[byte as usize]
 }
 
 /// The offset after the closing quote of the string that opens at `open`.
