@@ -3,7 +3,7 @@
 //! Each one takes its arguments from the caller. An argument that it changes is the address of the
 //! caller's variable.
 
-use crate::code::{self, break_contract, call_value, panic};
+use crate::code::{break_contract, call_value, panic};
 use crate::number;
 use crate::operations::{compare, show, show_quoted_value};
 use crate::reflect::Shape;
@@ -757,10 +757,6 @@ pub mod helper {
 
     pub fn interpolate() -> Native {
         native!(|a| Value::str(a.all().iter().map(show).collect::<String>()))
-    }
-
-    pub fn computed() -> Native {
-        native!(|a| code::computed(&a.value(0)))
     }
 
     pub fn list() -> Native {

@@ -6,7 +6,7 @@ use crate::trace::{MAX_CALLS, Trace};
 use addr2line::gimli::{self, EndianSlice, LittleEndian};
 use object::{Object as _, ObjectSection, ObjectSymbol};
 use osso_binding::Library;
-use osso_runtime::code::{self, Frame, Panic, Tables};
+use osso_runtime::code::{self, Constant, Frame, Panic, Tables};
 use osso_runtime::operations::{set_hooks, set_types};
 use osso_runtime::task::STACK;
 use osso_runtime::{foreign, native, system};
@@ -281,7 +281,12 @@ fn prepare(
     set_types(header.types);
     set_hooks(header.hooks.into_iter().map(|(key, offset)| (key, address(offset))).collect());
     let methods = header.methods.into_iter().map(|(key, offset)| (key, address(offset))).collect();
-    code::set_tables(Tables { constants: header.constants, methods });
+    let place = |constant| match constant {
+        Constant::Computed(offset) => Constant::Computed(address(offset)),
+        other => other,
+    };
+    let constants = header.constants.into_iter().map(place).collect();
+    code::set_tables(Tables { constants, methods });
     Ok(address)
 }
 

@@ -326,6 +326,30 @@ fn a_panic_ends_the_program_with_a_report() {
 }
 
 #[test]
+fn a_panic_in_a_constant_names_the_constant_and_its_use() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("bad_constant.osl");
+    let program = file.with_extension("");
+    std::fs::write(&file, "const BAD: int = [1][3];\nfn main() { let n = 1; print(n + BAD); }\n")
+        .unwrap();
+    for mode in [&[][..], &["--release"]] {
+        let built = Command::new(env!("CARGO_BIN_EXE_osso"))
+            .arg("build")
+            .arg(&file)
+            .arg("-o")
+            .arg(&program)
+            .args(mode)
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        let report = text(&Command::new(&program).output().unwrap().stderr);
+        assert!(report.contains("bad_constant.osl:1:18 in a constant\n"), "{mode:?}: {report}");
+        assert!(report.contains("bad_constant.osl:2:34 in main\n"), "{mode:?}: {report}");
+    }
+    std::fs::remove_file(program).unwrap();
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn a_value_of_any_depth_gives_a_panic_and_no_crash() {
     let source = "\
 use std::json;

@@ -477,6 +477,11 @@ impl<'a> Linker<'a> {
             table.push(implementing_function(callee));
         }
         table.extend(self.field_defaults().into_iter().map(|(_, _, function)| function));
+        for op in functions.iter().flat_map(|function| &function.code) {
+            if let Op::Computed { function, .. } = op {
+                table.push(*function);
+            }
+        }
         self.offsets = table.iter().copied().zip(0..).collect();
         let source = |id| &self.program.module(id).source;
         let origin = |function: &Function| {
@@ -559,6 +564,9 @@ impl<'a> Linker<'a> {
             Target::Native(native) => self.natives.number(native),
             Target::Type(item) => self.types[&item].0,
             Target::Constant(constant) => self.constants.number(constant),
+            Target::Computed(function) => {
+                self.constants.number(Constant::Computed(self.offsets[&function]))
+            }
             Target::Foreign(native) => {
                 let declaration = self.declaration(native);
                 self.constants.number(Constant::Foreign(declaration))

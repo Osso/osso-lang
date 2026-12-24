@@ -28,6 +28,8 @@ pub enum Target {
     Tag(ItemId, u32),
     /// The number of a constant.
     Constant(Constant),
+    /// The number of the constant that this function computes.
+    Computed(FunctionId),
     /// The number of the constant that describes a type.
     Shape(Type),
     /// The number of the constant for a function of a Rust library.
@@ -453,6 +455,7 @@ impl Emitter<'_> {
             Op::Constant { to, constant } => {
                 self.constant(*to, Target::Constant(constant.clone()));
             }
+            Op::Computed { to, function } => self.constant(*to, Target::Computed(*function)),
             Op::Shape { to, ty } => self.constant(*to, Target::Shape(ty.clone())),
             Op::Closure { to, function, captures } => {
                 self.pass(captures.iter().copied());
@@ -850,7 +853,6 @@ impl Emitter<'_> {
 pub fn helper_entry(helper: Helper) -> Entry {
     match helper {
         Helper::Interpolate => Entry::Interpolate,
-        Helper::Computed => Entry::Computed,
         Helper::List => Entry::List,
         Helper::Map => Entry::Map,
         Helper::Range => Entry::Range,

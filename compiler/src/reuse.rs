@@ -185,7 +185,7 @@ impl Names<'_> {
         for fixup in &code.fixups {
             fixup.at.hash(&mut hasher);
             match &fixup.target {
-                Target::Function(id) => {
+                Target::Function(id) | Target::Computed(id) => {
                     uses.push(Part::Function(*id));
                     self.function_name(*id).hash(&mut hasher);
                 }

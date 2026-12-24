@@ -12,7 +12,7 @@ use crate::value::{Data, TypeId, Value};
 use foldhash::HashMap;
 use serde::{Deserialize, Serialize};
 use std::arch::naked_asm;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
@@ -31,8 +31,6 @@ pub struct Thread {
 const RESERVE: usize = 1024 * 1024;
 
 thread_local! {
-    /// The constants that need code for their value, by the address of that code.
-    static COMPUTED: RefCell<HashMap<usize, Value>> = RefCell::default();
     static THREAD: Cell<*const Thread> = const { Cell::new(std::ptr::null()) };
 }
 
@@ -48,6 +46,8 @@ pub enum Constant {
     /// The type for a `T: Reflect`.
     Shape(Shape),
     Foreign(Declaration),
+    /// The code that computes the value.
+    Computed(usize),
 }
 
 impl Constant {
@@ -62,6 +62,7 @@ impl Constant {
             Constant::Bool(value) => Value::bool(*value),
             Constant::Shape(shape) => shape.clone().into_value(),
             Constant::Foreign(declaration) => function_value(declaration),
+            Constant::Computed(code) => call(*code, Vec::new()),
         }
     }
 }
@@ -94,19 +95,6 @@ pub(crate) fn constant(index: usize) -> u64 {
     // SAFETY: `run` made the table with one word for each constant, for this thread only.
     unsafe { *(*THREAD.get()).constants.add(index) = word };
     word
-}
-
-/// The value of a constant. `function` computes it at the first use on this thread.
-pub(crate) fn computed(function: &Value) -> Value {
-    let Some(Data::Closure { code, .. }) = function.data() else {
-        unreachable!("the lowering passes a function")
-    };
-    if let Some(known) = COMPUTED.with_borrow(|computed| computed.get(code).cloned()) {
-        return known;
-    }
-    let value = call_value(function, Vec::new());
-    COMPUTED.with_borrow_mut(|computed| computed.insert(*code, value.clone()));
-    value
 }
 
 pub(crate) const STACK_IS_FULL: &str = "the stack is full; the recursion is too deep";
@@ -329,7 +317,6 @@ pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
     impl Drop for Restore {
         fn drop(&mut self) {
             THREAD.set(self.outer);
-            drop(COMPUTED.take());
             // SAFETY: the table lives longer than this, and owns each constant that it holds.
             unsafe {
                 for word in (*self.constants).iter().filter(|word| **word != 0) {

@@ -242,13 +242,7 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
             builder.live.push(slot);
         }
     }
-    let mut params = body.params.len() as u32;
-    if context.is_computed(id.item) {
-        // It is called as a function value, which is its own last argument.
-        let function = builder.slot();
-        builder.live.push(function);
-        params += 1;
-    }
+    let params = body.params.len() as u32;
     builder.finish(FunctionId::Body(id), params, address_params, &body.value, context.contracts);
     shared.done
 }
@@ -536,9 +530,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                 if !self.shared.context.is_computed(*item) {
                     return self.call(Callee::Function(function), Vec::new());
                 }
-                let captures = Vec::new();
-                let function = self.fill(|to| Op::Closure { to, function, captures });
-                self.call(Callee::Helper(Helper::Computed), vec![function])
+                // The function can panic.
+                self.at(self.span);
+                self.fill(|to| Op::Computed { to, function })
             }
             ExprKind::Function(callee) => self.function_value(callee, &expr.ty),
             ExprKind::Default { item, index } => {

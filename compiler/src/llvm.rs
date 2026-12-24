@@ -370,9 +370,7 @@ impl Writer<'_, '_> {
         let call = format!("{result} {function}({args})");
         // These only read or build values.
         match entry {
-            Entry::Constant | Entry::CodeOf | Entry::FindMethod => {
-                self.value(&format!("call {call}"))
-            }
+            Entry::CodeOf | Entry::FindMethod => self.value(&format!("call {call}")),
             _ => self.call_or_free(&call),
         }
     }
@@ -464,6 +462,10 @@ impl Writer<'_, '_> {
             }
             Op::Constant { to, constant } => {
                 let value = self.constant(Target::Constant(constant.clone()));
+                self.store(*to, &value);
+            }
+            Op::Computed { to, function } => {
+                let value = self.constant(Target::Computed(*function));
                 self.store(*to, &value);
             }
             Op::Shape { to, ty } => {

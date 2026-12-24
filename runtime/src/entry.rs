@@ -45,7 +45,6 @@ entries! {
     Greater = operation::greater,
     GreaterEqual = operation::greater_equal,
     Interpolate = helper::interpolate(),
-    Computed = helper::computed(),
     List = helper::list(),
     Map = helper::map(),
     Range = helper::range(),

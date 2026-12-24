@@ -37,7 +37,7 @@ An operator or an index reads a variable in its slot and does not change the cou
 ## Calls and panics
 
 - A caller puts the arguments at the bottom of its frame. They are the parameter slots of the called function, so nothing is copied. A runtime function gets a pointer to the same place.
-- `r15` points to the `Thread`: the stack limit, this thread's constants, and the addresses of the runtime functions for the language itself (`Entry`).
+- `r15` points to the `Thread`: the stack limit, this thread's constants (literals, types, and each `const` that is more than a literal, which its function computes at the first use), and the addresses of the runtime functions for the language itself (`Entry`).
 - Code does not depend on its address. Calls in the program are relative, and the image starts with one word for the address of each `std` function that it uses. The loader fills these words.
 - A panic is a Rust panic. One unwind rule covers all compiled code, because each frame keeps `rbp`.
 - A panic frees the values of each frame that it leaves. `Ownership` in `ir.rs` knows which slots own a value during each call. In dev code this is a table in the trace, and the unwinder calls `code::free_frame`, which reads it. In release code, LLVM has a cleanup block for each such set of slots.

@@ -94,8 +94,6 @@ impl From<Slot> for Operand {
 pub enum Helper {
     /// Joins the texts of all arguments.
     Interpolate,
-    /// The value of a constant. The argument is the function that computes it, once per thread.
-    Computed,
     List,
     /// Keys and values alternate.
     Map,
@@ -146,6 +144,11 @@ pub enum Op {
     Constant {
         to: Slot,
         constant: Constant,
+    },
+    /// The value of a constant that is more than a literal. The function computes it, once per thread.
+    Computed {
+        to: Slot,
+        function: FunctionId,
     },
     /// The description of a type, for `T: Reflect`.
     Shape {
@@ -340,6 +343,7 @@ impl Op {
             | Op::Tag { to, .. }
             | Op::Constant { to, .. }
             | Op::Shape { to, .. }
+            | Op::Computed { to, .. }
             | Op::Closure { to, .. }
             | Op::Copy { to, .. }
             | Op::Move { to, .. }
@@ -390,7 +394,11 @@ impl Op {
     pub fn can_panic(&self) -> bool {
         matches!(
             self,
-            Op::Call { .. } | Op::Binary { .. } | Op::Item { .. } | Op::ItemAddress { .. }
+            Op::Call { .. }
+                | Op::Computed { .. }
+                | Op::Binary { .. }
+                | Op::Item { .. }
+                | Op::ItemAddress { .. }
         )
     }
 
