@@ -63,6 +63,25 @@ pub enum TypeBody {
 }
 
 impl TypeBody {
+    /// The types of all fields.
+    pub fn types(&self) -> Vec<&Type> {
+        fn fields(fields: &[FieldSignature]) -> Vec<&Type> {
+            fields.iter().map(|field| &field.ty).collect()
+        }
+        match self {
+            TypeBody::Struct(declared) => fields(declared),
+            TypeBody::Enum(variants) => variants
+                .iter()
+                .flat_map(|(_, variant)| match variant {
+                    VariantFields::Unit => Vec::new(),
+                    VariantFields::Tuple(types) => types.iter().collect(),
+                    VariantFields::Record(declared) => fields(declared),
+                })
+                .collect(),
+            TypeBody::Trait => Vec::new(),
+        }
+    }
+
     /// The named fields of the struct or of each variant.
     pub fn records(&self) -> Vec<&[FieldSignature]> {
         match self {

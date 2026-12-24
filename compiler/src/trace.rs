@@ -2,6 +2,7 @@
 
 use crate::check::BodyId;
 use crate::ir::FunctionId;
+use crate::lower::UNIT;
 use crate::machine::{Code, Owned, Place};
 use crate::program::Program;
 use crate::signature::{Signature, Signatures};
@@ -110,7 +111,13 @@ fn show_variables(frame: &Frame, place: &Place, out: &mut String) {
         let address = frame.base.wrapping_add_signed(*offset as isize) as *const u64;
         // SAFETY: the compiler lists only variables that have a value at this position, and the
         // frame still exists. The frame keeps the ownership of the value.
-        let value = ManuallyDrop::new(unsafe { Value::from_word(address.read()) });
+        let word = unsafe { address.read() };
+        // It can also mean that the variable gave its value away at its last use.
+        if word == UNIT {
+            continue;
+        }
+        // SAFETY: as above.
+        let value = ManuallyDrop::new(unsafe { Value::from_word(word) });
         // A character has at most four bytes, so a longer text always reaches the limit.
         let text = describe(&value, 4 * MAX_VALUE + 1);
         let shown: String = text.chars().take(MAX_VALUE).collect();

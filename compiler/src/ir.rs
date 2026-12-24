@@ -169,6 +169,12 @@ pub enum Op {
         to: Slot,
         from: Slot,
     },
+    /// Moves the value of a variable that has no further use. The slot then holds `()`, so its drop
+    /// does nothing.
+    Take {
+        to: Slot,
+        from: Slot,
+    },
     Drop {
         slot: Slot,
     },
@@ -314,8 +320,7 @@ pub fn goes_to_floats(slot: Slot, next: &[Op]) -> bool {
         if op.takes().any(|taken| taken == slot) {
             return op.is_on_floats();
         }
-        let copies =
-            matches!(op, Op::Copy { from, .. } | Op::AddressOf { slot: from, .. } if *from == slot);
+        let copies = matches!(op, Op::Copy { from, .. } | Op::Take { from, .. } | Op::AddressOf { slot: from, .. } if *from == slot);
         if copies || op.ends_block() || op.keeps().any(|kept| kept == slot) {
             return false;
         }
@@ -358,6 +363,52 @@ impl Op {
         operands.into_iter().flatten().filter(|operand| operand.is_kept).map(|operand| operand.slot)
     }
 
+    /// Every slot that this operation uses: those that it takes, borrows or reads an address from.
+    pub fn visit_uses(&self, mut visit: impl FnMut(Slot)) {
+        match self {
+            Op::Closure { captures: slots, .. }
+            | Op::Record { fields: slots, .. }
+            | Op::Call { args: slots, .. } => slots.iter().copied().for_each(visit),
+            Op::Binary { left, right, .. } | Op::Item { collection: left, index: right, .. } => {
+                visit(left.slot);
+                visit(right.slot);
+            }
+            Op::ItemAddress { collection: first, index: second, .. }
+            | Op::Store { address: first, value: second } => {
+                visit(*first);
+                visit(*second);
+            }
+            Op::Copy { from: slot, .. }
+            | Op::Take { from: slot, .. }
+            | Op::Move { from: slot, .. }
+            | Op::CopyAddress { from: slot, .. }
+            | Op::Drop { slot }
+            | Op::AddressOf { slot, .. }
+            | Op::Err { error: slot, .. }
+            | Op::Negate { value: slot, .. }
+            | Op::Not { value: slot, .. }
+            | Op::Branch { condition: slot, .. }
+            | Op::Return { value: slot }
+            | Op::Field { record: slot, .. }
+            | Op::FieldAddress { record: slot, .. }
+            | Op::PeekField { record: slot, .. }
+            | Op::Load { address: slot, .. }
+            | Op::Peek { address: slot, .. }
+            | Op::IsVariant { value: slot, .. }
+            | Op::IsType { value: slot, .. }
+            | Op::IsItem { value: slot, .. }
+            | Op::IsOk { value: slot, .. } => visit(*slot),
+            Op::Word { .. }
+            | Op::Tag { .. }
+            | Op::Constant { .. }
+            | Op::Shape { .. }
+            | Op::Computed { .. }
+            | Op::Label(_)
+            | Op::Jump(_)
+            | Op::Unreachable => {}
+        }
+    }
+
     /// The slot that this operation fills.
     pub fn fills(&self) -> Option<Slot> {
         match self {
@@ -369,6 +420,7 @@ impl Op {
             | Op::Closure { to, .. }
             | Op::Copy { to, .. }
             | Op::Move { to, .. }
+            | Op::Take { to, .. }
             | Op::Record { to, .. }
             | Op::Err { to, .. }
             | Op::Field { to, .. }

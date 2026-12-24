@@ -11,6 +11,7 @@ pub mod hir;
 pub mod image;
 pub mod imports;
 pub mod ir;
+mod last_use;
 pub mod lexer;
 pub mod link;
 pub mod literal;

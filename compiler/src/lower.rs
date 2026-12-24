@@ -8,18 +8,63 @@ use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp};
 use crate::check::BodyId;
 use crate::foreign::{is_foreign, path_in_module};
-use crate::hir::{self, Body, Condition, ExprKind, LocalId, Part, Statement};
+use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
 use crate::ir::{
     Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Operand, Position, Slot,
 };
+use crate::last_use::{Kept, take_at_last_use};
 use crate::literal;
-use crate::program::Program;
+use crate::program::{ModuleId, Program};
 use crate::resolve::{ItemId, Meaning};
 use crate::signature::{FunctionSignature, Signature, Signatures, TypeBody};
 use crate::span::Span;
 use crate::standard::PRELUDE;
 use crate::types::{Named, Type};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// The types without fields, because Rust code can keep something in them, and all types that contain
+/// them.
+fn resources(program: &Program, signatures: &Signatures, prelude: ModuleId) -> HashSet<ItemId> {
+    let mut found = HashSet::new();
+    let mut open = Vec::new();
+    for module in program.ids().filter(|module| *module != prelude) {
+        for index in 0..program.module(module).tree.items.len() as u32 {
+            let item = ItemId { module, index };
+            let Some(signature) = signatures.of_type(item) else { continue };
+            let types = signature.body.types();
+            if !types.is_empty() {
+                open.push((item, types));
+            } else if matches!(signature.body, TypeBody::Struct(_)) {
+                found.insert(item);
+            }
+        }
+    }
+    loop {
+        let before = open.len();
+        open.retain(|(item, types)| {
+            let holds = types.iter().any(|ty| can_hold_resource(ty, &found));
+            if holds {
+                found.insert(*item);
+            }
+            !holds
+        });
+        if open.len() == before {
+            return found;
+        }
+    }
+}
+
+/// A generic function cannot know it, but then its caller still has the value.
+fn can_hold_resource(ty: &Type, resources: &HashSet<ItemId>) -> bool {
+    let any = |types: &[Type]| types.iter().any(|ty| can_hold_resource(ty, resources));
+    match ty {
+        Type::Named(named) => resources.contains(&named.item) || any(&named.args),
+        Type::Tuple(types) | Type::Union(types) => any(types),
+        Type::Fallible { value, errors } => can_hold_resource(value, resources) || any(errors),
+        Type::Function { .. } | Type::Traits(_) => true,
+        Type::Param(_) | Type::SelfType | Type::Variable(_) | Type::Unknown => false,
+    }
+}
 
 /// Everything that lowering reads besides the body itself.
 pub struct Context<'a> {
@@ -34,6 +79,9 @@ pub struct Context<'a> {
     float: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
+    numbers: [ItemId; 4],
+    /// The types whose values can hold something that closes, such as a socket.
+    resources: HashSet<ItemId>,
     /// The traits whose methods the runtime has for every type, `Show` and `Ord`. It finds the
     /// methods that a type has itself.
     automatic: [ItemId; 2],
@@ -65,8 +113,16 @@ impl<'a> Context<'a> {
             reflect,
             float,
             joined: ["str", "bytes", "List"].map(item),
+            numbers: ["int", "num", "float", "bool"].map(item),
+            resources: resources(program, &analysis.signatures, prelude),
             automatic: ["Show", "Ord"].map(item),
         }
+    }
+
+    /// Whether a variable of this type keeps its value to the end of its scope.
+    fn keeps(&self, ty: &Type) -> bool {
+        let is_number = matches!(ty, Type::Named(named) if self.numbers.contains(&named.item));
+        is_number || can_hold_resource(ty, &self.resources)
     }
 
     fn methods(&self, item: ItemId) -> &'a [FunctionSignature] {
@@ -288,6 +344,7 @@ struct Builder<'s, 'a> {
     /// The source position of the code that is lowered now.
     span: Span,
     names: Vec<(Slot, Box<str>)>,
+    kept: Kept,
     variables: HashMap<LocalId, Slot>,
     /// The slots of the items of a tuple that is not built.
     parts: HashMap<Slot, Vec<Slot>>,
@@ -314,6 +371,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             positions: Vec::new(),
             span: Span::new(0, 0),
             names: Vec::new(),
+            kept: Kept::default(),
             variables: HashMap::new(),
             parts: HashMap::new(),
             by_address: Vec::new(),
@@ -353,7 +411,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.take(result);
         self.drop_to(0);
         self.op(Op::Return { value: result });
-        let function = Function {
+        let mut function = Function {
             id,
             params,
             address_params,
@@ -363,12 +421,15 @@ impl<'s, 'a> Builder<'s, 'a> {
             positions: std::mem::take(&mut self.positions),
             names: std::mem::take(&mut self.names),
         };
+        take_at_last_use(&mut function, &self.kept);
         self.shared.done.push(function);
     }
 
     fn contract(&mut self, word: &str, condition: &'a hir::Expr) {
         self.at(condition.span);
+        let start = self.code.len();
         let holds = self.value(condition);
+        self.kept.conditions.push(start..self.code.len());
         let (failed, end) = (self.label(), self.label());
         self.take(holds);
         self.op(Op::Branch { condition: holds, otherwise: failed });
@@ -481,7 +542,10 @@ impl<'s, 'a> Builder<'s, 'a> {
     fn variable(&mut self, local: LocalId) -> Slot {
         let slot = self.slot();
         self.variables.insert(local, slot);
-        let name = &self.shared.body.locals[local.0 as usize].name;
+        let Local { name, ty, .. } = &self.shared.body.locals[local.0 as usize];
+        if self.shared.context.keeps(ty) {
+            self.kept.variables.push(slot);
+        }
         // `_` is the hidden variable of a pipe step.
         if &**name != "_" {
             self.names.push((slot, name.clone()));
@@ -925,7 +989,10 @@ impl<'s, 'a> Builder<'s, 'a> {
         span: Span,
     ) -> Slot {
         if callee.item == self.shared.context.assert {
-            return self.assert(&args[0].value, span);
+            let start = self.code.len();
+            let result = self.assert(&args[0].value, span);
+            self.kept.conditions.push(start..self.code.len());
+            return result;
         }
         let signature = self.shared.context.signature(callee);
         // Values first, in the written order. The addresses follow when no other code can run.
@@ -1200,7 +1267,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let place = self.place(place);
                 let value = self.value(value);
                 self.at(span);
-                if !joins && let Some(slot) = self.whole_variable(&place) {
+                if (operator.is_none() || !joins)
+                    && let Some(slot) = self.whole_variable(&place)
+                {
                     let value = match operator {
                         None => value,
                         Some(operator) => {
@@ -1567,7 +1636,7 @@ enum Step {
 }
 
 // The words of `osso_runtime::value::Value`; a test keeps them equal.
-const UNIT: u64 = 0b10;
+pub const UNIT: u64 = 0b10;
 const FALSE: u64 = (1 << 32) | 0b10;
 const TRUE: u64 = (1 << 32) | (1 << 2) | 0b10;
 const ZERO: u64 = 0b01;

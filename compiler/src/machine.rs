@@ -9,6 +9,7 @@ use crate::ir::{
     Callee, Function, FunctionId, Helper, Label, Native, Op, Operand, Ownership, Position, Slot,
     Slots,
 };
+use crate::lower::UNIT;
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
@@ -473,6 +474,12 @@ impl Emitter<'_> {
                 self.load_slot(Rax, *from);
                 self.retain(Rax);
                 self.store_slot(*to, Rax);
+            }
+            Op::Take { to, from } => {
+                self.load_slot(Rax, *from);
+                self.store_slot(*to, Rax);
+                self.immediate(Rax, UNIT);
+                self.store_slot(*from, Rax);
             }
             Op::Move { to, from } | Op::CopyAddress { to, from } => {
                 self.load_slot(Rax, *from);

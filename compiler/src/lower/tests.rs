@@ -1,7 +1,7 @@
 use super::{Context, FALSE, TRUE, UNIT, lower};
 use crate::analysis::analyze;
 use crate::bindings::Bindings;
-use crate::ir::{Function, verify};
+use crate::ir::{Function, Op, verify};
 use crate::program::{Program, Source};
 use crate::standard;
 use osso_runtime::value::Value;
@@ -140,4 +140,20 @@ fn a_custom_iterator_is_called_by_address() {
         } }
         fn sum() -> int { let mut sum = 0; for n in (Down { from: 3 }) { sum += n; } sum }",
     );
+}
+
+#[test]
+fn only_the_last_use_of_a_variable_takes_its_value() {
+    let all = |body: &str| {
+        let functions = lowered(&format!("fn f(items: List<int>, flag: bool) -> int {{ {body} }}"));
+        let ops = functions.iter().flat_map(|function| &function.code);
+        ops.filter(|op| matches!(op, Op::Take { .. })).count()
+    };
+    let in_std = all("0");
+    let count = |body: &str| all(body) - in_std;
+    assert_eq!(count("items.len()"), 1);
+    assert_eq!(count("items.len() + items.len()"), 1);
+    assert_eq!(count("if flag { items.len() } else { items.len() + 1 }"), 2);
+    assert_eq!(count("let mut sum = 0; for _ in 0..3 { sum += items.len(); } sum"), 0);
+    assert_eq!(count("assert(items.len() == 1); 2"), 0);
 }

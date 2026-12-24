@@ -10,6 +10,7 @@ use crate::ast::BinaryOp;
 use crate::ir::{
     Callee, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, goes_to_floats,
 };
+use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use osso_runtime::code::{Constant, Thread};
@@ -183,8 +184,8 @@ impl Module<'_> {
                 .unwrap();
         }
         out.push_str("declare ptr @llvm.frameaddress.p0(i32)\n");
-        // It runs the blocks that free values, and never stops a panic.
         out.push_str("declare void @llvm.assume(i1)\n");
+        // It runs the blocks that free values, and never stops a panic.
         out.push_str("declare i32 @__gcc_personality_v0(...)\n");
         // The runtime counts references with plain additions too: a value belongs to one thread.
         out.push_str(
@@ -584,6 +585,11 @@ impl Writer<'_, '_> {
                 let value = self.load(*from);
                 self.line(&format!("call void @retain(i64 {value})"));
                 self.store(*to, &value);
+            }
+            Op::Take { to, from } => {
+                let value = self.load(*from);
+                self.store(*to, &value);
+                self.store(*from, &UNIT.to_string());
             }
             Op::Move { to, from } | Op::CopyAddress { to, from } => {
                 let value = self.load(*from);

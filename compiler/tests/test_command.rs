@@ -249,8 +249,9 @@ failed: app "contract of caller" at src/main.osl:10
 
 failed: app "contract of joined" at src/main.osl:13
   the contract does not hold: ensures result < 3
+    with the input:
+      items = ["", "", ""]
     at src/main.osl:13:13 in joined
-         items = ["", "", ""]
 
 too few inputs: app "contract of rare" at src/main.osl:16
   too few generated inputs meet `requires`: 0; only a test that calls the function checks its contract

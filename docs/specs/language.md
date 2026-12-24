@@ -24,6 +24,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] PROPOSED: record literals with spread: `User { ...old, name: "Ada" }`. CHOSEN: the spread comes first and occurs at most once.
 - [x] PROPOSED: no lifetimes and no visible ownership; automatic reference counting; no hidden shared mutable state.
 - [x] CHOSEN: all data has value semantics. `let mut b = a; b.push(1)` never changes `a`. The runtime copies on write only when the storage is shared.
+- [x] CHOSEN: a variable gives its value away at its last use, in dev and in release builds. So `fn added(items: List<int>, item: int)` can change `items` without a copy when its caller does not use the list again, and a loop of such calls takes linear time. A value that can hold a resource, such as a socket or a database connection, stays in its variable to the end of the scope: a resource closes at a place that the reader can see. A value that is read from a field still shares its storage with the record.
 - [x] CHOSEN: a closure parameter can be a tuple pattern: `ages.entries().map(((name, age)) => ...)`. The inner parentheses show that the closure gets one value; `(name, age) => ...` always has two parameters.
 - [x] CHOSEN: closures capture values, not variables. A closure cannot assign to a captured variable.
 - [x] CHOSEN: a parameter is mutable only when it is declared `mut`, and a non-receiver call site repeats the word: `fn fill(mut buf: List<int>)`, `fill(mut xs)`. A `mut self` method needs a `let mut` receiver.

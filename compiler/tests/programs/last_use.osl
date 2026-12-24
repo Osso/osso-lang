@@ -1,0 +1,95 @@
+// A variable gives its value away at its last use. No copy that is still in use can change.
+
+struct Stack {
+    items: List<int>,
+
+    fn with(self, item: int) -> Stack {
+        let mut items = self.items;
+        items.push(item);
+        Stack { items }
+    }
+}
+
+fn added(items: List<int>, item: int) -> List<int> {
+    let mut all = items;
+    all.push(item);
+    all
+}
+
+fn append(mut items: List<int>, item: int) {
+    items = added(items, item);
+}
+
+fn branch(items: List<int>, twice: bool) -> List<int> {
+    if twice {
+        let once = added(items, 1);
+        return once + items;
+    }
+    added(items, 2)
+}
+
+fn in_loop(items: List<int>) -> List<List<int>> {
+    let mut all = [];
+    for number in 1..=3 {
+        if number == 2 {
+            continue;
+        }
+        all.push(added(items, number));
+    }
+    all
+}
+
+fn replaced(text: str) -> str {
+    let mut out = text;
+    for _ in 0..2 {
+        let old = out;
+        out = "new";
+        out += old;
+    }
+    out
+}
+
+fn first_or(items: List<str>, other: str) -> str {
+    match items.get(0) {
+        Some(item) if item != other => item,
+        Some(item) => item + other,
+        None => other,
+    }
+}
+
+fn main() {
+    let start = [0];
+    print(added(start, 1));
+    print(start);
+    let same = start;
+    print(added(same, 2) + start);
+
+    let mut items = [5];
+    append(mut items, 6);
+    append(mut items, 7);
+    print(items);
+
+    print(branch([9], true));
+    print(branch([9], false));
+    print(in_loop([4]));
+    print(replaced("old"));
+    print(first_or(["a"], "b"));
+    print(first_or(["b"], "b"));
+    print(first_or([], "b"));
+
+    let stack = Stack { items: [1] };
+    print(stack.with(2).with(3));
+    print(stack);
+
+    let text = "captured";
+    let show = (number: int) => "{text} {number}";
+    print(show(1));
+    print(show(2));
+
+    let mut grid = [[1], [2]];
+    let row = grid[0];
+    grid[0].push(3);
+    print("{row} {grid}");
+    let all = (0..5).to_list().fold([], (all, number) => all + [number]);
+    print(all);
+}
