@@ -135,8 +135,9 @@ impl Lexer<'_> {
                 self.out.comments.push(Span::new(start, self.position));
             }
             b'"' => self.string(start, Token::Str),
-            b'r' if self.rest().starts_with("r\"") => self.raw_string(start, 2, "\""),
-            b'r' if self.rest().starts_with("r#\"") => self.raw_string(start, 3, "\"#"),
+            b'r' if self.rest()[1..].trim_start_matches('#').starts_with('"') => {
+                self.raw_string(start);
+            }
             b'b' if self.byte(1) == b'"' => {
                 self.position += 1;
                 self.string(start, Token::Bytes);
@@ -257,9 +258,13 @@ impl Lexer<'_> {
         self.push(token, start);
     }
 
-    fn raw_string(&mut self, start: usize, open: usize, close: &str) {
-        self.position += open;
-        match self.rest().find(close) {
+    /// `r"..."`, or with the same number of `#` on both sides.
+    fn raw_string(&mut self, start: usize) {
+        self.position += 1;
+        self.skip_while(|byte| byte == b'#');
+        let close = format!("\"{}", "#".repeat(self.position - start - 1));
+        self.position += 1;
+        match self.rest().find(&close) {
             Some(length) => self.position += length + close.len(),
             None => {
                 self.position = self.source.len();
@@ -360,12 +365,13 @@ mod tests {
 
     #[test]
     fn strings_nest_inside_interpolations() {
-        let source = r##""a {f("}")} {{b" r#"{"x"}"# b"\"""##;
+        let source = r###""a {f("}")} {{b" r#"{"x"}"# r##"a"#"## b"\"""###;
         assert_eq!(
             texts(source),
             [
                 (Token::Str, r#""a {f("}")} {{b""#),
                 (Token::RawStr, r##"r#"{"x"}"#"##),
+                (Token::RawStr, r###"r##"a"#"##"###),
                 (Token::Bytes, r#"b"\"""#),
                 (Token::End, ""),
             ]

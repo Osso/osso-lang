@@ -17,7 +17,7 @@ INT      = digit { digit | '_' } | '0x' hex { hex | '_' } | '0o' octal { octal |
 NUM      = digits '.' digits [ exp ] | digits exp ;          (* exact: 0.1, 1e3 *)
 FLOAT    = ( digits | NUM ) 'f' ;                            (* 0.5f, 2f *)
 STR      = '"' { char | escape | '{{' | '}}' | '{' expr '}' } '"' ;
-RAWSTR   = 'r"' { char } '"' | 'r#"' { char } '"#' ;
+RAWSTR   = 'r"' { char } '"' | 'r#"' { char } '"#' | 'r##"' { char } '"##' | ... ;
 BYTES    = 'b"' { ascii | escape } '"' ;
 escape   = '\n' | '\r' | '\t' | '\0' | '\\' | '\"' | '\x' hex hex | '\u{' hex { hex } '}' ;
 comment  = '//' to end of line ;                             (* '///' documents the next item *)
@@ -131,7 +131,7 @@ An `IDENT` that names a variant without fields in scope is a compile error with 
 - [x] `x += 1` is a statement, not an expression.
 - [x] A `let ... else` block must leave the enclosing block.
 - [x] In an interpolation, a `"` starts a nested string.
-- [x] A string ends on its line. Only a raw string, `r"..."` or `r#"..."#`, can have several lines.
+- [x] A string ends on its line. Only a raw string, `r"..."` or `r#"..."#`, can have several lines. It has any number of `#`, the same on both sides.
 
 ## How it works
 

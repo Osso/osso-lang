@@ -47,6 +47,11 @@ fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
             out.extend(character.encode_utf8(&mut [0; 4]).as_bytes());
             return Ok(rest);
         }
+        '{' | '}' => {
+            return Err(format!(
+                "a brace has no `\\`: write `{kind}{kind}` in a text and `{kind}` in bytes"
+            ));
+        }
         _ => {
             return Err(format!(
                 "there is no escape `\\{kind}`; write `\\\\{kind}`, or a text without escapes: `r\"...\"`"
@@ -78,7 +83,7 @@ pub fn constant(literal: Literal, text: &str) -> Constant {
         }
         Literal::RawStr => {
             let text = text.trim_start_matches('r');
-            let marks = usize::from(text.starts_with('#')) + 1;
+            let marks = text.find('"').expect("the lexer checked it") + 1;
             Constant::Str(text[marks..text.len() - marks].into())
         }
         Literal::Bytes => {
@@ -139,7 +144,9 @@ mod tests {
         assert_eq!(plain_number("0xff"), "255");
         assert_eq!(plain_number("0b1010"), "10");
         assert_eq!(plain_number("0o600"), "384");
+        assert!(decode(r"a\{", true).unwrap_err().contains("write `{{` in a text"));
         assert_eq!(plain_number("0xffffffffffffffffffff"), "1208925819614629174706175");
         assert_eq!(constant(Literal::RawStr, r##"r#"a"b"#"##), Constant::Str("a\"b".into()));
+        assert_eq!(constant(Literal::RawStr, r###"r##""#"##"###), Constant::Str("\"#".into()));
     }
 }
