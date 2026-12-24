@@ -7,6 +7,7 @@ use crate::value::{Data, TypeId, Value};
 use foldhash::HashMap;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::fmt::Write;
 use std::sync::OnceLock;
 
 /// What the runtime needs to know about a declared type.
@@ -44,21 +45,48 @@ pub enum Hook {
 }
 
 static TYPES: OnceLock<Vec<TypeInfo>> = OnceLock::new();
-static HOOKS: OnceLock<HashMap<(TypeId, Hook), usize>> = OnceLock::new();
+static HOOKS: OnceLock<Hooks> = OnceLock::new();
+
+struct Hooks {
+    /// By the number of the type. A comparison looks here for each value, so it is not a hash map.
+    methods: Vec<Methods>,
+    defaults: HashMap<(TypeId, Hook), usize>,
+}
+
+/// The addresses of the methods that a type has itself.
+#[derive(Clone, Copy, Default)]
+struct Methods {
+    show: Option<usize>,
+    compare: Option<usize>,
+}
 
 /// Sets the addresses of the types' own `show` and `compare` methods, and of their defaults.
 pub fn set_hooks(hooks: HashMap<(TypeId, Hook), usize>) {
-    assert!(HOOKS.set(hooks).is_ok(), "the hooks of the program are already set");
+    let count = hooks.keys().map(|(ty, _)| ty.0 as usize + 1).max().unwrap_or(0);
+    let mut methods = vec![Methods::default(); count];
+    let mut defaults = HashMap::default();
+    for ((ty, hook), code) in hooks {
+        match hook {
+            Hook::Show => methods[ty.0 as usize].show = Some(code),
+            Hook::Compare => methods[ty.0 as usize].compare = Some(code),
+            Hook::Default { .. } => {
+                defaults.insert((ty, hook), code);
+            }
+        }
+    }
+    let is_new = HOOKS.set(Hooks { methods, defaults }).is_ok();
+    assert!(is_new, "the hooks of the program are already set");
 }
 
-fn hook(value: &Value, hook: Hook) -> Option<usize> {
-    HOOKS.get()?.get(&(value.record_type()?, hook)).copied()
+fn methods(value: &Value) -> Methods {
+    let find = || HOOKS.get()?.methods.get(value.record_type()?.0 as usize).copied();
+    find().unwrap_or_default()
 }
 
 /// The value of a field that has no other, or `None` when its declaration has no default.
 pub fn field_default(ty: TypeId, variant: u32, field: usize) -> Option<Value> {
     let hook = Hook::Default { variant, field: field as u32 };
-    let code = HOOKS.get()?.get(&(ty, hook))?;
+    let code = HOOKS.get()?.defaults.get(&(ty, hook))?;
     Some(call(*code, Vec::new()))
 }
 
@@ -83,10 +111,19 @@ pub fn type_named(module: &str, name: &str) -> TypeId {
 
 /// The text of a value on its own: a str has no quotes.
 pub fn show(value: &Value) -> String {
-    match value.data() {
-        Some(Data::Str(text)) => text.to_string(),
-        _ => show_quoted_value(value),
+    show_all(std::slice::from_ref(value))
+}
+
+/// The texts of some values, one after the other.
+pub fn show_all(values: &[Value]) -> String {
+    let mut out = Output { text: String::new(), limit: usize::MAX, calls_program: true };
+    for value in values {
+        match value.data() {
+            Some(Data::Str(text)) => out.push_str(text),
+            _ => show_part(value, &mut out),
+        }
     }
+    out.text
 }
 
 /// The text of a value as a part of another one, so a str has quotes.
@@ -130,12 +167,15 @@ fn show_part(value: &Value, out: &mut Output) {
         check_stack();
     }
     if out.calls_program
-        && let Some(code) = hook(value, Hook::Show)
+        && let Some(code) = methods(value).show
     {
         return out.push_str(call(code, vec![value.clone()]).as_str());
     }
     if let Some((ty, variant)) = value.as_tag() {
         return show_record(ty, variant, &[], out);
+    }
+    if let Some(int) = value.as_small() {
+        return write!(out.text, "{int}").expect("a String takes all text");
     }
     match value.data() {
         None | Some(Data::Big(_) | Data::Ratio(_)) => out.push_str(&number::show(value)),
@@ -262,7 +302,7 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     if let (Some(a), Some(b)) = (left.as_small(), right.as_small()) {
         return Some(a.cmp(&b));
     }
-    if let Some(code) = hook(left, Hook::Compare) {
+    if let Some(code) = methods(left).compare {
         let order = call(code, vec![left.clone(), right.clone()]);
         return number::compare(&order, &Value::int(0));
     }

@@ -329,6 +329,9 @@ pub fn from_float(value: f64) -> Option<Value> {
 
 /// An exact decimal when there is one, otherwise a fraction.
 pub fn show(value: &Value) -> String {
+    if let Some(int) = value.as_small() {
+        return int.to_string();
+    }
     let (numerator, denominator) = to_ratio(value);
     if denominator.is_one() {
         return numerator.to_string();

@@ -6,7 +6,7 @@
 use crate::base64;
 use crate::code::{break_contract, call_value, panic};
 use crate::number;
-use crate::operations::{compare, show, show_quoted_value};
+use crate::operations::{compare, show, show_all, show_quoted_value};
 use crate::ordered::Ordered;
 use crate::reflect::Shape;
 use crate::system::from_bytes;
@@ -876,7 +876,7 @@ pub mod helper {
     use super::*;
 
     pub fn interpolate() -> Native {
-        native!(|a| Value::str(a.all().iter().map(show).collect::<String>()))
+        native!(|a| Value::str(show_all(&a.all())))
     }
 
     pub fn list() -> Native {
