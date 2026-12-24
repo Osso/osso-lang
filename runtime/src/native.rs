@@ -95,7 +95,7 @@ fn index_of(value: &Value) -> Option<usize> {
 }
 
 /// A count from the program: a negative one is 0, and a huge one is the maximum.
-fn count_of(value: &Value) -> usize {
+pub(crate) fn count_of(value: &Value) -> usize {
     match value.as_small() {
         Some(count) => usize::try_from(count).unwrap_or(0),
         None if compare(value, &Value::int(0)) == Some(Ordering::Less) => 0,

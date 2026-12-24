@@ -1,0 +1,15 @@
+use std::terminal::{fit, width};
+
+fn main() {
+    let texts = ["", "abc", "é", "e\u{301}", "日本語", "😀!", "a\x07b"];
+    print(texts.map(width));
+    // A wide character that does not fit is left out, and an accent stays with its letter.
+    print((0..7).map(columns => fit("日本語", columns)));
+    print([
+        fit("e\u{301}x", 1) == "e\u{301}",
+        fit("abc", 0) == "",
+        fit("abc", 100000000000000000000) == "abc",
+    ]);
+    let line = "日本語 text";
+    print(line.slice_from(fit(line, 4).byte_len()));
+}

@@ -2,7 +2,7 @@
 
 use crate::code::panic;
 use crate::effect::Effect;
-use crate::native::{Native, native};
+use crate::native::{Native, count_of, native};
 use crate::operations::type_named;
 use crate::system::{from_bytes, result};
 use crate::value::Value;
@@ -12,6 +12,7 @@ use std::mem::zeroed;
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, Once, PoisonError};
+use unicode_width::UnicodeWidthChar;
 
 const TERMINAL: &str = "/dev/tty";
 /// The second screen, which has no history.
@@ -180,6 +181,20 @@ fn size() -> Option<Value> {
     is_known.then(|| Value::record(type_named("std::terminal", "Size"), 0, fields.into()))
 }
 
+/// The columns of a character. A character that controls the terminal has none.
+fn columns(char: char) -> usize {
+    char.width().unwrap_or(0)
+}
+
+fn fit(text: &str, limit: usize) -> &str {
+    let mut used = 0;
+    let end = text.char_indices().find(|(_, char)| {
+        used += columns(*char);
+        used > limit
+    });
+    &text[..end.map_or(text.len(), |(index, _)| index)]
+}
+
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "open" => native!(Effect::Input, |_| result("terminal", open(), |()| Value::UNIT)),
@@ -191,6 +206,13 @@ pub fn find(name: &str) -> Option<Native> {
             result("terminal", next_input(), |key| Value::option(key.map(from_bytes)))
         }),
         "size" => native!(Effect::Input, |_| Value::option(size())),
+        "width" => {
+            native!(|a| Value::int(a.value(0).as_str().chars().map(columns).sum::<usize>() as i64))
+        }
+        "fit" => native!(|a| {
+            let (text, limit) = (a.value(0), a.value(1));
+            Value::str(fit(text.as_str(), count_of(&limit)))
+        }),
         _ => return None,
     })
 }

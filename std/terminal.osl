@@ -35,6 +35,14 @@ pub struct Size {
 /// The size of the terminal that shows the standard output, or `None` when it goes to a file or a pipe.
 pub fn size() -> Option<Size>;
 
+/// The number of columns that a text takes: two for a character such as `語` or `😀`, and none for an
+/// accent that joins the character before it. Terminals differ for emoji of several characters.
+/// Escape codes, such as those of colors, have no place in the text.
+pub pure fn width(text: str) -> int;
+
+/// The longest start of a text that is not wider than `columns`.
+pub pure fn fit(text: str, columns: int) -> str;
+
 /// Gives `work` an empty screen and each key at once, without showing it. The screen and the settings
 /// from before come back when `work` ends, and also before a panic or `process::exit` ends the
 /// program. It is an error when the standard output is not a terminal.
