@@ -82,6 +82,9 @@ pub fn list_lossy(path: str) -> Listing ! IoError;
 /// Makes the directory and the ones above it that do not exist.
 pub fn create_dir(path: str) -> () ! IoError;
 
+/// Copies the content and the permissions of a file. It replaces a file at `to`.
+pub fn copy(from: str, to: str) -> () ! IoError;
+
 /// Moves a file or directory. It replaces a file with the new name.
 pub fn rename(from: str, to: str) -> () ! IoError;
 

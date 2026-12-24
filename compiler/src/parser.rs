@@ -113,6 +113,9 @@ impl<'a> Parser<'a> {
         let is_type = wanted == "a type" && self.text() != "?";
         self.fail(match self.habit() {
             _ if is_type && self.text() == "!" => error.help("write `Never`"),
+            _ if is_type && self.peek() == Token::Underscore => {
+                error.help("write the whole type; only a variable can leave its type out")
+            }
             _ if is_type => error,
             Some(help) => error.help(help),
             None => error,
@@ -162,6 +165,9 @@ impl<'a> Parser<'a> {
             }
             ("pub", "#") => Some("attributes come before `pub`"),
             ("+", "+") => Some("write `n += 1`"),
+            (_, "|") => Some(
+                "errors with `|` stand only after `!`, such as `int ! A | B`; a union has no name",
+            ),
             (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),
             (before, text) => habits::replacement(text).or_else(|| habits::replacement(before)),
         }

@@ -12,6 +12,8 @@ Listing { names: ["good"], lossy: ["a�b"] }
 the name a�b is not UTF-8
 [] true
 IoErrorKind::NotFound
+true
+Err("the copy would replace the file itself")
 true true
 0 Some("600\n")
 false

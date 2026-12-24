@@ -6,6 +6,7 @@ fn has_processor() -> bool {
 }
 
 fn main() {
+    print(Map::from([("a", 1), ("b", 2), ("a", 3)]));
     let words = ["pear", "fig", "apple", "kiwi", "plum", "grape"];
     print([words.position(word => word == "apple"), words.position(word => word == "x")]);
     for (index, word) in words.take(2).enumerate() {

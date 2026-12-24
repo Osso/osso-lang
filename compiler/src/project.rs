@@ -67,9 +67,17 @@ fn root_of(file: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 fn load_file(path: &Path) -> Result<Project, String> {
-    let name = module_part(path)?;
-    let source = read(path, name.clone())?;
-    Ok(Project { name, root: None, sources: vec![source], tests: Vec::new() })
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    let tested = stem.strip_suffix(TEST_SUFFIX).unwrap_or(stem);
+    let beside = |stem: &str| path.with_file_name(format!("{stem}.{EXTENSION}"));
+    let (source, test) = (beside(tested), beside(&format!("{tested}{TEST_SUFFIX}")));
+    let name = module_part(&source)?;
+    let sources = vec![read(&source, name.clone())?];
+    let tests = match test.is_file() {
+        true => vec![read(&test, format!("{name}{TEST_SUFFIX}"))?],
+        false => Vec::new(),
+    };
+    Ok(Project { name, root: None, sources, tests })
 }
 
 fn load_project(root: &Path) -> Result<Project, String> {

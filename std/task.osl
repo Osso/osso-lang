@@ -20,6 +20,7 @@ pub struct Channel<T> {
 }
 
 /// How many tasks can run at the same time on this computer, at least 1.
+/// A test that calls it `uses environment`.
 pub fn processor_count() -> int;
 
 pub fn spawn<T>(work: fn() -> T) -> Task<T>;

@@ -40,6 +40,10 @@ fn main() -> () ! IoError {
         Ok(_) => print("still there"),
         Err(e: IoError) => print(e.kind),
     }
+    fs::copy(file, "{file}.new")?;
+    print(fs::read_text("{file}.new")? == fs::read_text(file)?);
+    print(fs::copy(file, file).map_err(e => e.message));
+    fs::remove_file("{file}.new")?;
     fs::rename(file, "{file}.old")?;
     match fs::read_text(file) {
         Ok(_) => print("still there"),

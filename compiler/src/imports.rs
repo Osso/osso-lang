@@ -2,7 +2,7 @@
 //! possible meaning, sorts them, and removes `mut` from variables that never change.
 
 use crate::analysis::{Analysis, analyze_without_libraries};
-use crate::ast::{Module, Name, Use};
+use crate::ast::{ItemKind, Module, Name, Use};
 use crate::diagnostic::Diagnostic;
 use crate::parser::{Parsed, parse};
 use crate::program::{ModuleId, Program, Source, TEST_SUFFIX};
@@ -336,8 +336,13 @@ fn declaring_modules(
             continue;
         }
         let private = from.is_some_and(|from| from != id && program.sees_private(from, id));
+        // Only a type can stand before `::`.
+        let is_wanted = |kind: &ItemKind| {
+            !is_module || !matches!(kind, ItemKind::Function(_) | ItemKind::Const(_))
+        };
         let is_item = module.tree.items.iter().any(|item| {
             (item.public || private)
+                && is_wanted(&item.kind)
                 && declared_name(&item.kind).is_some_and(|name| &*name.text == word)
         });
         if is_item {

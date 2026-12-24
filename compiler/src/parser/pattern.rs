@@ -43,13 +43,31 @@ impl Parser<'_> {
             Token::Ident | Token::SelfType => self.named_pattern()?,
             Token::OpenBracket => {
                 let error = Diagnostic::new("E0156", self.span(), "a list has no pattern");
-                return self.fail(error.help(
+                self.report(error.help(
                     "use a condition, such as `items.is_empty()`, or match on `items.first()`",
                 ));
+                self.skip_brackets();
+                PatternKind::Wildcard
             }
             _ => return self.unexpected("a pattern"),
         };
         Ok(Pattern { kind, span: self.since(start) })
+    }
+
+    /// Continues after the `]` of the `[` here.
+    fn skip_brackets(&mut self) {
+        let mut depth = 0;
+        while self.peek() != Token::End {
+            match self.peek() {
+                Token::OpenBracket => depth += 1,
+                Token::CloseBracket => depth -= 1,
+                _ => {}
+            }
+            self.advance();
+            if depth == 0 {
+                return;
+            }
+        }
     }
 
     fn literal_pattern(&mut self, literal: Literal) -> PatternKind {

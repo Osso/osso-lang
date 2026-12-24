@@ -183,6 +183,12 @@ fn generic_calls_infer_their_types() {
         ]
     );
     assert_eq!(
+        body_errors("[1] < [2];"),
+        [
+            "E0402 `List<int>` does not implement `Ord` [numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key]"
+        ]
+    );
+    assert_eq!(
         errors("fn top<T>(a: T, b: T) -> bool { a > b }"),
         ["E0402 `T` does not implement `Ord` [add the bound: `T: Ord`]"]
     );

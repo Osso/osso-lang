@@ -46,6 +46,16 @@ pub(crate) fn result<T>(
     result.map_or_else(|error| io_error(path, &error), value)
 }
 
+/// `fs::copy` alone would first empty a file that is its own target.
+fn copy_file(from: &str, to: &str) -> io::Result<()> {
+    if let (Ok(source), Ok(target)) = (fs::canonicalize(from), fs::canonicalize(to))
+        && source == target
+    {
+        return Err(io::Error::other("the copy would replace the file itself"));
+    }
+    fs::copy(from, to).map(|_| ())
+}
+
 fn done(path: &str, outcome: io::Result<()>) -> Value {
     result(path, outcome, |()| Value::UNIT)
 }
@@ -208,6 +218,10 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "create_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::create_dir_all(path.as_str()))
+        }),
+        "copy" => native!(Effect::Files, |a| {
+            let (from, to) = (a.value(0), a.value(1));
+            done(from.as_str(), copy_file(from.as_str(), to.as_str()))
         }),
         "rename" => native!(Effect::Files, |a| {
             let (from, to) = (a.value(0), a.value(1));

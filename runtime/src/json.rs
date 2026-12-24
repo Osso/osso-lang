@@ -685,7 +685,7 @@ impl<'a> Decoder<'a> {
                 None => {
                     self.path.push(Step::Key(key.into()));
                     return Err(format!(
-                        "expected {}, found nothing",
+                        "the key is missing; expected {}",
                         shape.substitute(args).show()
                     ));
                 }

@@ -19,7 +19,7 @@ use crate::signature::{
     FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature, written_type,
 };
 use crate::span::Span;
-use crate::standard::PRELUDE;
+use crate::standard::{PRELUDE, is_standard};
 use crate::types::{Named, Type};
 use expression::Want;
 use infer::{Inference, any_variable};
@@ -951,6 +951,14 @@ impl<'a> Checker<'a> {
             }
             _ if wanted.item == self.builtin().hash => {
                 "a map key cannot contain a `float` or a function".into()
+            }
+            Type::Named(Named { item, .. })
+                if is_standard(&self.shared.program.module(item.module).source.name) =>
+            {
+                match wanted.item == self.builtin().ord {
+                    true => "numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key".into(),
+                    false => "a type of `std` has only the traits that its declaration names".into(),
+                }
             }
             _ => format!("name the trait in the header of the type: `struct Type: {trait_text}`"),
         };

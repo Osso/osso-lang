@@ -199,6 +199,8 @@ pub struct List<T> {
 
 /// Keeps the order in which keys were added.
 pub struct Map<K: Hash, V> {
+    /// A later pair replaces an earlier one with the same key.
+    pub pure fn from(entries: List<(K, V)>) -> Map<K, V>;
     pub pure fn len(self) -> int;
     pub pure fn is_empty(self) -> bool;
     pub pure fn get(self, key: K) -> Option<V>;

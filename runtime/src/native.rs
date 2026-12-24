@@ -666,6 +666,10 @@ fn list(method: &str) -> Option<Native> {
 
 fn map_functions(method: &str) -> Option<Native> {
     Some(match method {
+        "from" => native!(|a| {
+            let pair = |entry: &Value| (entry.fields()[0].clone(), entry.fields()[1].clone());
+            Value::map(a.value(0).as_list().iter().map(pair).collect())
+        }),
         "len" => native!(|a| len(map(&a.value(0)).len())),
         "is_empty" => native!(|a| Value::bool(map(&a.value(0)).is_empty())),
         "get" => native!(|a| Value::option(map(&a.value(0)).get(&a.value(1)).cloned())),

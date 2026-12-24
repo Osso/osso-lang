@@ -256,13 +256,12 @@ impl Lexer<'_> {
 
     fn string(&mut self, start: usize, token: Token) {
         match string_end(self.source, self.position, token == Token::Str) {
-            Some(end) => self.position = end,
-            None => {
+            Ok(end) => self.position = end,
+            Err(is_interpolation) => {
                 self.skip_while(|byte| byte != b'\n');
                 self.error("E0003", start, "this string has no end on its line");
                 let error = self.out.errors.last_mut().expect("the error is new");
-                let has_brace = self.source[start..self.position].contains('{');
-                let help = if token == Token::Str && has_brace {
+                let help = if is_interpolation {
                     "`{` starts an expression in a string; for a brace, write `{{` or a raw string `r#\"...\"#`"
                 } else {
                     "write `\"` at its end, and `\\n` for a line break; only a raw string `r\"...\"` can have several lines"
@@ -279,18 +278,19 @@ fn is_word(byte: u8) -> bool {
 }
 
 /// The offset after the closing quote of the string that opens at `open`.
-/// Interpolations can hold nested strings. A string cannot contain a line break.
-fn string_end(source: &str, open: usize, interpolates: bool) -> Option<usize> {
+/// Interpolations can hold nested strings. A string cannot contain a line break; the error then says
+/// whether the line ends inside an interpolation.
+fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, bool> {
     let bytes = source.as_bytes();
     let mut depth = 0;
     let mut at = open + 1;
     while at < bytes.len() {
         match bytes[at] {
-            b'\n' => return None,
+            b'\n' => break,
             b'\\' if depth == 0 && bytes.get(at + 1) != Some(&b'\n') => at += 1,
-            b'"' if depth == 0 => return Some(at + 1),
+            b'"' if depth == 0 => return Ok(at + 1),
             b'"' => {
-                at = string_end(source, at, true)?;
+                at = string_end(source, at, true).map_err(|_| true)?;
                 continue;
             }
             b'{' if interpolates && depth == 0 && bytes.get(at + 1) == Some(&b'{') => at += 1,
@@ -300,7 +300,7 @@ fn string_end(source: &str, open: usize, interpolates: bool) -> Option<usize> {
         }
         at += 1;
     }
-    None
+    Err(depth > 0)
 }
 
 #[cfg(test)]

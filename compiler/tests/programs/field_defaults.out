@@ -7,5 +7,5 @@ Pair { first: None, others: [] } 0 Pair { first: Some("x"), others: [] }
 Settings { name: "c", retries: 6, level: Level::High, tags: ["3"], note: None, place: Place { x: 5, y: 7 } }
 [Event::Start, Event::Move { x: 1, y: 3 }, Event::Wait { seconds: 0.5 }]
 Pair { first: None, others: [] }
-x: expected int, found nothing
+x: the key is missing; expected int
 Settings { name: "d", retries: 6, level: Level::High, tags: [], note: Some("none"), place: Place { x: 1, y: 7 } }

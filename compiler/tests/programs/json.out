@@ -15,7 +15,7 @@ Value::Array([Value::Null, Value::Number(1.5), Value::String("😀"), Value::Obj
 0.3333333333333333
 items[1].circle: expected num, found string
 items[0]: `Shape` has no variant `Oval`; it has `Empty`, `circle`, `Line`, `Box`
-items: expected List<int>, found nothing
+items: the key is missing; expected List<int>
 [1]: expected int, found 2.5
 : expected `,` or `]`, found the end at line 1, column 6
 : expected the end, found `x` at line 1, column 5

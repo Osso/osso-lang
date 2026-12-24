@@ -283,3 +283,16 @@ failed: app \"child\" at src/main.test.osl:3
     assert_eq!(project.test(&["--limit", "1"]), (expected.to_string(), 1));
     assert_eq!(project.test(&["--limit", "0"]).1, 2);
 }
+
+#[test]
+fn a_file_without_a_project_can_have_a_test_module() {
+    let test = "use one::hidden;\ntest \"hidden\" { assert(hidden() == 1); }\n";
+    let project = Project::new("single", &[("../one.osl", ""), ("../one.test.osl", test)]);
+    std::fs::remove_file(project.root.join("osso.toml")).unwrap();
+    project.write("../one.osl", "fn hidden() -> int { 2 }\nfn main() {}\n");
+    for file in ["one.osl", "one.test.osl"] {
+        let (text, code) = project.test(&[file]);
+        assert!(text.ends_with("0 passed, 1 failed, 0 unchanged since their last pass"), "{text}");
+        assert_eq!(code, 1);
+    }
+}
