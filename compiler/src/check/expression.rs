@@ -20,6 +20,9 @@ pub(super) enum Want<'t> {
     Type(&'t Type),
 }
 
+/// The help for an operator on a fallible value.
+const HANDLE_FIRST: &str = "handle the error first, for example with `?`";
+
 impl Want<'_> {
     /// The wanted type of a plain value, also when the place needs a fallible one.
     fn plain(self, checker: &Checker) -> Option<Type> {
@@ -488,7 +491,7 @@ impl<'a> Checker<'a> {
         let message = format!("`{}` does not work on `{}`", operator.text(), self.show(ty));
         let error = Diagnostic::new("E0412", span, message);
         self.report(match ty {
-            Type::Fallible { .. } => error.help("handle the error first, for example with `?`"),
+            Type::Fallible { .. } => error.help(HANDLE_FIRST),
             _ if operator == BinaryOp::Add => {
                 error.help("`+` joins numbers, `str`, `bytes` and lists")
             }
@@ -506,7 +509,10 @@ impl<'a> Checker<'a> {
         let has_float = self.is(left, float) || self.is(right, float);
         let is_equality = matches!(operator, BinaryOp::Eq | BinaryOp::NotEq);
         let option = self.builtin().option;
-        let error = if has_float && self.is_number(left) && self.is_number(right) {
+        let is_fallible = |ty: &Type| matches!(ty, Type::Fallible { .. });
+        let error = if is_fallible(left) || is_fallible(right) {
+            error.help(HANDLE_FIRST)
+        } else if has_float && self.is_number(left) && self.is_number(right) {
             error.help("convert the exact number with `to_float()`, or write a float such as `2f`")
         } else if is_equality && (self.is(left, option) || self.is(right, option)) {
             error.help("compare with `Some(value)` or `None`")

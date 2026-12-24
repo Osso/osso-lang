@@ -276,6 +276,15 @@ fn a_pattern_changes_parts_in_place() {
 }
 
 #[test]
+fn an_operator_on_a_fallible_value_asks_for_the_error() {
+    let start = "struct Bad {} fn read() -> int ! Bad { 1 }";
+    for body in ["read() == 1", "1 + read()", "read() == \"a\""] {
+        let found = errors(&format!("{start} fn f() -> bool {{ let _ = {body}; true }}"));
+        assert!(found[0].ends_with("[handle the error first, for example with `?`]"), "{found:?}");
+    }
+}
+
+#[test]
 fn only_mutable_variables_change() {
     assert_eq!(body_errors("let mut a = [1]; a.push(2); a[0] = 3;"), NONE);
     assert_eq!(body_errors("let a = [1]; a.push(2);"), ["E0408 `a` is not mutable <mut >"]);
