@@ -293,7 +293,7 @@ fn prepare(
 /// Runs a function without parameters.
 pub fn run_function(entry: usize) -> Outcome {
     let result = in_main_thread(move || {
-        let result = code::call(entry, Vec::new());
+        let result = code::call(entry, []);
         let error = || osso_runtime::operations::show(&result.fields()[0]);
         result.is_err().then(error)
     });

@@ -199,6 +199,8 @@ pub trait Shared: Send + Sync {
     fn as_any(&self) -> &dyn std::any::Any;
     /// The word that `show` prints between `<` and `>`.
     fn name(&self) -> &'static str;
+    /// The type that declares the value, which decides the methods of a trait.
+    fn type_id(&self) -> TypeId;
 }
 
 #[derive(Clone)]
@@ -473,7 +475,8 @@ impl Value {
             Some(Data::Map(_)) => TypeId::MAP,
             Some(Data::Set(_)) => TypeId::SET,
             Some(Data::Record { ty, .. }) => *ty,
-            Some(Data::Closure { .. } | Data::Iterator(_) | Data::Shared(_)) => TypeId::FUNCTION,
+            Some(Data::Shared(shared)) => shared.type_id(),
+            Some(Data::Closure { .. } | Data::Iterator(_)) => TypeId::FUNCTION,
         }
     }
 

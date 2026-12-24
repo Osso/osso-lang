@@ -81,7 +81,7 @@ enum Call {
 
 fn call(code: usize, args: &[Value]) -> Call {
     let args = args.to_vec();
-    let payload = match catch_unwind(AssertUnwindSafe(|| drop(code::call(code, args)))) {
+    let payload = match catch_unwind(AssertUnwindSafe(|| drop(code::call_with(code, args)))) {
         Ok(()) => return Call::Returned,
         Err(payload) => payload,
     };

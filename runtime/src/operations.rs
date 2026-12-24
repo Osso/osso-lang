@@ -86,7 +86,7 @@ fn methods(value: &Value) -> Methods {
 pub fn field_default(ty: TypeId, variant: u32, field: usize) -> Option<Value> {
     let hook = Hook::Default { variant, field: field as u32 };
     let code = HOOKS.get()?.defaults.get(&(ty, hook))?;
-    Some(call(*code, Vec::new()))
+    Some(call(*code, []))
 }
 
 /// Sets the declared types of the program, from `TypeId::FIRST_DECLARED` on. Call it once, before
@@ -175,7 +175,7 @@ fn show_part(value: &Value, out: &mut Output) {
     if out.calls_program
         && let Some(code) = methods(value).show
     {
-        return out.push_str(call(code, vec![value.clone()]).as_str());
+        return out.push_str(call(code, [value.clone()]).as_str());
     }
     if let Some((ty, variant)) = value.as_tag() {
         return show_record(ty, variant, &[], out);
@@ -318,7 +318,7 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
         _ => {}
     }
     if let Some(code) = methods(left).compare {
-        let order = call(code, vec![left.clone(), right.clone()]);
+        let order = call(code, [left.clone(), right.clone()]);
         return number::compare(&order, &Value::int(0));
     }
     if let (Some((_, a)), Some((_, b))) = (left.as_tag(), right.as_tag()) {

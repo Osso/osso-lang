@@ -5,10 +5,10 @@ use crate::effect::Effect;
 use crate::input::Input;
 use crate::native::{Native, bytes, count_of, native};
 use crate::number;
-use crate::operations::show;
+use crate::operations::{show, type_named};
 use crate::system::{from_bytes, result};
 use crate::task::{lock, shared};
-use crate::value::{Data, Shared, Value};
+use crate::value::{Data, Shared, TypeId, Value};
 use std::io::{self, ErrorKind, Read, Write};
 use std::mem::{offset_of, zeroed};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
@@ -64,6 +64,10 @@ impl Shared for Listener {
     fn name(&self) -> &'static str {
         "listener"
     }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::socket", "Listener")
+    }
 }
 
 impl Shared for Stream {
@@ -73,6 +77,10 @@ impl Shared for Stream {
 
     fn name(&self) -> &'static str {
         "stream"
+    }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::socket", "Stream")
     }
 }
 

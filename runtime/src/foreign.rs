@@ -37,6 +37,10 @@ impl Shared for Function {
     fn name(&self) -> &'static str {
         "function"
     }
+
+    fn type_id(&self) -> TypeId {
+        TypeId::FUNCTION
+    }
 }
 
 type Functions = HashMap<(String, String), (&'static Library, Call)>;
@@ -96,6 +100,7 @@ pub fn load(path: &Path) -> Result<Vec<&'static Library>, String> {
 
 /// A Rust value that the program holds.
 struct Handle {
+    ty: TypeId,
     address: u64,
     library: &'static Library,
 }
@@ -107,6 +112,10 @@ impl Shared for Handle {
 
     fn name(&self) -> &'static str {
         "handle"
+    }
+
+    fn type_id(&self) -> TypeId {
+        self.ty
     }
 }
 
@@ -199,7 +208,7 @@ impl Function {
                 let variant = if info.is_enum { input.word() as u32 } else { 0 };
                 let shapes = &info.variants[variant as usize].shapes;
                 if !info.is_enum && shapes.is_empty() {
-                    let handle = Handle { address: input.word(), library: self.library };
+                    let handle = Handle { ty: *ty, address: input.word(), library: self.library };
                     return Value::object(Data::Shared(Arc::new(handle)));
                 }
                 let fields = shapes.iter().map(|shape| self.read(shape, input)).collect();

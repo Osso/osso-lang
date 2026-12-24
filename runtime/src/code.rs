@@ -62,7 +62,7 @@ impl Constant {
             Constant::Bool(value) => Value::bool(*value),
             Constant::Shape(shape) => shape.clone().into_value(),
             Constant::Foreign(declaration) => function_value(declaration),
-            Constant::Computed(code) => call(*code, Vec::new()),
+            Constant::Computed(code) => call(*code, []),
         }
     }
 }
@@ -275,7 +275,12 @@ unsafe extern "C-unwind" fn enter(
 }
 
 /// Calls compiled code, which takes the arguments. The thread must be running a program.
-pub fn call(code: usize, args: Vec<Value>) -> Value {
+pub fn call<const N: usize>(code: usize, args: [Value; N]) -> Value {
+    call_words(code, &args.map(Value::into_word))
+}
+
+/// As `call`, for a number of arguments that only the running program knows.
+pub fn call_with(code: usize, args: Vec<Value>) -> Value {
     let words: Vec<u64> = args.into_iter().map(Value::into_word).collect();
     call_words(code, &words)
 }

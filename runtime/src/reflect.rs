@@ -103,6 +103,10 @@ impl Shared for Shape {
     fn name(&self) -> &'static str {
         "type"
     }
+
+    fn type_id(&self) -> TypeId {
+        TypeId::FUNCTION
+    }
 }
 
 /// The first attribute of this type.

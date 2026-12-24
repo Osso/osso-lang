@@ -4,7 +4,7 @@ use crate::code::{self, Panic, call_value, panic};
 use crate::effect::Effect;
 use crate::native::{Native, native};
 use crate::operations::type_named;
-use crate::value::{Data, Portable, Shared, Value};
+use crate::value::{Data, Portable, Shared, TypeId, Value};
 use std::any::Any;
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
@@ -35,6 +35,10 @@ impl Shared for Channel {
     fn name(&self) -> &'static str {
         "channel"
     }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::task", "Channel")
+    }
 }
 
 struct Task {
@@ -49,6 +53,10 @@ impl Shared for Task {
 
     fn name(&self) -> &'static str {
         "task"
+    }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::task", "Task")
     }
 }
 

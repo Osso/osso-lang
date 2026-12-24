@@ -1,0 +1,58 @@
+//! Values with hidden data are values of a trait too.
+use std::fs::{IoError, Reader};
+use std::process::Command;
+use std::sqlite::{Connection, SqlError};
+use std::task::{Channel, Task, TaskPanicked, spawn};
+
+trait Kind {
+    fn kind(self) -> str;
+}
+
+impl Kind for Reader {
+    fn kind(self) -> str {
+        "reader"
+    }
+}
+
+impl Kind for Connection {
+    fn kind(self) -> str {
+        "connection"
+    }
+}
+
+impl<T> Kind for Channel<T> {
+    fn kind(self) -> str {
+        "channel"
+    }
+}
+
+impl<T> Kind for Task<T> {
+    fn kind(self) -> str {
+        "task"
+    }
+}
+
+fn count<T>(items: Iterate<T>) -> int {
+    let mut count = 0;
+    for _ in items {
+        count += 1;
+    }
+    count
+}
+
+fn main() -> () ! IoError | SqlError | TaskPanicked {
+    let task = spawn(() => 1);
+    let channel: Channel<int> = Channel::new();
+    let values: List<Kind> = [
+        Reader::open("/dev/null")?,
+        Connection::open(":memory:")?,
+        channel,
+        task,
+    ];
+    for value in values {
+        print(value.kind());
+    }
+    print(task.join()?);
+    print(count(Reader::open("/dev/null")?));
+    print(count(Command::new("echo", ["a\nb"]).start()?));
+}

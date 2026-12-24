@@ -8,7 +8,7 @@ use crate::number::to_float;
 use crate::operations::{show, type_named};
 use crate::system::{data, from_bytes, io_error, result};
 use crate::task::{lock, shared};
-use crate::value::{Data, Shared, Value};
+use crate::value::{Data, Shared, TypeId, Value};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
@@ -65,6 +65,10 @@ impl Shared for Process {
 
     fn name(&self) -> &'static str {
         "process"
+    }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::process", "Process")
     }
 }
 

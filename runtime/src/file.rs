@@ -4,9 +4,10 @@ use crate::code::panic;
 use crate::effect::Effect;
 use crate::input::Input;
 use crate::native::{Native, bytes, count_of, native};
+use crate::operations::type_named;
 use crate::system::{from_bytes, result};
 use crate::task::{lock, shared};
-use crate::value::{Data, Shared, Value};
+use crate::value::{Data, Shared, TypeId, Value};
 use std::fs::File;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
@@ -31,6 +32,10 @@ impl Shared for Reader {
     fn name(&self) -> &'static str {
         "reader"
     }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::fs", "Reader")
+    }
 }
 
 impl Shared for Writer {
@@ -40,6 +45,10 @@ impl Shared for Writer {
 
     fn name(&self) -> &'static str {
         "writer"
+    }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::fs", "Writer")
     }
 }
 
