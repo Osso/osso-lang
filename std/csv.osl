@@ -17,102 +17,80 @@ pub struct SyntaxError: Show {
     }
 }
 
-enum State {
-    FieldStart,
-    Plain,
-    Quoted,
-    /// After a quote in a quoted field: the end of the field, or the first of two quotes.
-    QuoteSeen,
-}
-
-struct Reader {
-    state: State,
-    rows: List<Row>,
-    fields: List<str>,
-    field: str,
-    line: int,
-    row_line: int,
-
-    pure fn read(mut self, c: str) -> () ! SyntaxError {
-        match (self.state, c) {
-            (State::Quoted, "\"") => {
-                self.state = State::QuoteSeen;
-            }
-            (State::Quoted, _) => {
-                self.field += c;
-                if c == "\n" {
-                    self.line += 1;
-                }
-            }
-            (_, ",") => self.end_field(),
-            (_, "\n") => self.end_row(),
-            (State::FieldStart, "\"") => {
-                self.state = State::Quoted;
-            }
-            (State::QuoteSeen, "\"") => {
-                self.field += c;
-                self.state = State::Quoted;
-            }
-            (State::QuoteSeen, _) => {
-                return Err(self.error("text after the closing quote of a field"));
-            }
-            (_, "\"") => {
-                return Err(self.error("a quote in a field that does not start with one"));
-            }
-            _ => {
-                self.field += c;
-                self.state = State::Plain;
-            }
-        }
-    }
-
-    pure fn end_field(mut self) {
-        self.fields.push(self.field);
-        self.field = "";
-        self.state = State::FieldStart;
-    }
-
-    /// Ends the row at the end of a line. An empty line is not a row.
-    pure fn end_row(mut self) {
-        if self.is_in_row() {
-            self.end_field();
-            self.rows.push(Row { line: self.row_line, fields: self.fields });
-            self.fields = [];
-        }
-        self.line += 1;
-        self.row_line = self.line;
-    }
-
-    pure fn is_in_row(self) -> bool {
-        self.state != State::FieldStart || !self.fields.is_empty()
-    }
-
-    pure fn error(self, message: str) -> SyntaxError {
-        SyntaxError { line: self.row_line, message }
-    }
-}
-
 /// The rows of a text, with the header as the first one. A line ends with `\n` or `\r\n`. Empty lines
 /// are skipped, and rows can have different numbers of fields.
 pub pure fn parse(text: str) -> List<Row> ! SyntaxError {
-    let mut reader = Reader {
-        state: State::FieldStart,
-        rows: [],
-        fields: [],
-        field: "",
-        line: 1,
-        row_line: 1,
-    };
     // Spreadsheets write a byte order mark at the start.
     let text = text.strip_prefix("\u{feff}").unwrap_or(text);
-    for c in text.replace("\r\n", "\n").chars() {
-        reader.read(c)?;
+    let lines = text.replace("\r\n", "\n").split("\n");
+    let mut rows = [];
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        if line.contains("\"") {
+            let (fields, next) = quoted_row(lines, index)?;
+            rows.push(Row { line: index + 1, fields });
+            index = next;
+        } else {
+            if line != "" {
+                rows.push(Row { line: index + 1, fields: line.split(",") });
+            }
+            index += 1;
+        }
     }
-    if reader.state == State::Quoted {
-        return Err(reader.error("a quoted field has no closing quote"));
+    rows
+}
+
+/// The fields of the row that starts at the line `first`, and the line after the row. A field in
+/// quotes can have several lines.
+pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxError {
+    let error = (message: str) => SyntaxError { line: first + 1, message };
+    let mut fields = [];
+    let mut index = first;
+    let mut line = lines[index];
+    let mut at = 0;
+    loop {
+        let quote = line.find("\"", at);
+        if quote != Some(at) {
+            let end = line.find(",", at).unwrap_or(line.byte_len());
+            if quote.unwrap_or(end) < end {
+                return Err(error("a quote in a field that does not start with one"));
+            }
+            fields.push(line.slice(at..end));
+            at = end;
+        } else {
+            let mut field = "";
+            at += 1;
+            loop {
+                let Some(end) = line.find("\"", at) else {
+                    field += line.slice_from(at) + "\n";
+                    index += 1;
+                    if index == lines.len() {
+                        return Err(error("a quoted field has no closing quote"));
+                    }
+                    line = lines[index];
+                    at = 0;
+                    continue;
+                };
+                field += line.slice(at..end);
+                at = end + 1;
+                // Two quotes are one quote of the field.
+                if line.find("\"", at) != Some(at) {
+                    break;
+                }
+                field += "\"";
+                at += 1;
+            }
+            fields.push(field);
+        }
+        if at == line.byte_len() {
+            return (fields, index + 1);
+        }
+        if line.find(",", at) != Some(at) {
+            return Err(error("text after the closing quote of a field"));
+        }
+        at += 1;
     }
-    reader.end_row();
-    reader.rows
 }
 
 /// The text of rows of fields, with quotes where a field needs them. Each line ends with `\n`.
