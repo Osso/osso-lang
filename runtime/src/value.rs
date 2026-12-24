@@ -9,7 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::mem::ManuallyDrop;
 use std::num::NonZeroU64;
 use std::ops::{Deref, DerefMut};
-use std::ptr::NonNull;
+use std::ptr::{NonNull, null_mut};
 use std::sync::{Arc, LazyLock};
 
 /// One word that describes itself.
@@ -238,9 +238,12 @@ impl Value {
     }
 
     pub fn object(data: Data) -> Self {
-        let object = Box::new(Object { count: Cell::new(1), data });
-        // SAFETY: a box is never null.
-        unsafe { Value::from_word(Box::into_raw(object) as u64) }
+        let object = allocate(0);
+        // SAFETY: the new block has space for an object.
+        unsafe {
+            object.write(Object { count: Cell::new(1), data });
+            Value::from_word(object as u64)
+        }
     }
 
     pub fn str(text: impl Into<String>) -> Self {
@@ -310,14 +313,10 @@ impl Value {
         count: usize,
         data: impl FnOnce(Fields) -> Data,
     ) -> Self {
-        let layout = layout(count);
-        // SAFETY: the layout has the size of an object at least. The block has space for the object
-        // and `count` words after it, and nothing else refers to it.
+        let object = allocate(count);
+        // SAFETY: the block has space for the object and `count` words after it, and nothing else
+        // refers to it.
         unsafe {
-            let object = alloc(layout).cast::<Object>();
-            if object.is_null() {
-                handle_alloc_error(layout);
-            }
             let fields = object.add(1).cast::<Value>();
             std::ptr::copy_nonoverlapping(first.cast(), fields, count);
             let data = data(Fields { first: NonNull::new_unchecked(fields), count });
@@ -570,6 +569,50 @@ fn copy(data: &Data) -> Value {
     })
 }
 
+thread_local! {
+    /// The last free block for an object with no field after it, and for one with one field. Programs
+    /// make and free such objects in turns, and this block is still in the cache of the processor.
+    static SPARE: [Cell<*mut Object>; 2] = const { [const { Cell::new(null_mut()) }; 2] };
+}
+
+/// A block for an object and `count` words after it.
+fn allocate(count: usize) -> *mut Object {
+    if count < 2 {
+        let spare = SPARE.with(|spare| spare[count].replace(null_mut()));
+        if !spare.is_null() {
+            return spare;
+        }
+    }
+    let layout = layout(count);
+    // SAFETY: the layout has the size of an object at least.
+    let object = unsafe { alloc(layout) }.cast::<Object>();
+    if object.is_null() {
+        handle_alloc_error(layout);
+    }
+    object
+}
+
+/// # Safety
+/// The block comes from `allocate` with the same count, and its object is dropped.
+unsafe fn give_back(object: *mut Object, count: usize) {
+    if count < 2 && SPARE.with(|spare| spare[count].get().is_null()) {
+        return SPARE.with(|spare| spare[count].set(object));
+    }
+    // SAFETY: as the caller promises.
+    unsafe { dealloc(object.cast(), layout(count)) }
+}
+
+/// Gives the spare blocks of this thread to the allocator, because the thread can end.
+pub(crate) fn give_back_spares() {
+    for count in 0..2 {
+        let spare = SPARE.with(|spare| spare[count].replace(null_mut()));
+        if !spare.is_null() {
+            // SAFETY: `give_back` put it here, with the same count.
+            unsafe { dealloc(spare.cast(), layout(count)) };
+        }
+    }
+}
+
 /// Drops an object and gives back its memory.
 ///
 /// # Safety
@@ -582,7 +625,7 @@ unsafe fn destroy(object: *mut Object) {
             _ => 0,
         };
         std::ptr::drop_in_place(object);
-        dealloc(object.cast(), layout(count));
+        give_back(object, count);
     }
 }
 

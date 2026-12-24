@@ -322,7 +322,7 @@ pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
         constants: words.as_mut_ptr(),
         entries: Entry::addresses(),
     };
-    /// Restores the outer thread state and frees the constants, also after a panic.
+    /// Restores the outer thread state and frees the memory of this one, also after a panic.
     struct Restore {
         outer: *const Thread,
         constants: *const [u64],
@@ -336,6 +336,7 @@ pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
                     drop(Value::from_word(*word));
                 }
             }
+            crate::value::give_back_spares();
         }
     }
     let _restore =
