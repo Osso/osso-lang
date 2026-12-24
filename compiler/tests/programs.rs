@@ -577,6 +577,26 @@ panic: the index 1 is outside a list of length 1
     assert_eq!((report, code), (expected, 101));
 }
 
+/// LLVM would join the two failures, and a joined call has no line.
+#[test]
+fn a_release_panic_after_a_similar_check_has_its_line() {
+    let source = "\
+fn main() {
+    let all = [1].repeat(3);
+    assert(all.contains(1));
+    assert(all.contains(2));
+}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("similar_checks.osl");
+    std::fs::write(&file, source).unwrap();
+    let output = run_release("similar_checks", file.to_str().unwrap(), &[]);
+    let expected = format!(
+        "panic: the assertion is false: assert(all.contains(2))\n  at {}:4:5 in main\n",
+        file.display()
+    );
+    assert_eq!((text(&output.stderr), output.status.code()), (expected, Some(101)));
+}
+
 #[test]
 fn an_error_from_main_gives_exit_code_1() {
     let source = "struct Bad { why: str } fn main() -> () ! Bad { print(1); return Err(Bad { why: \"no\" }); }";

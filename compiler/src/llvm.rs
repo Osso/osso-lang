@@ -553,8 +553,10 @@ impl Writer<'_, '_> {
         self.current = block.to_string();
     }
 
-    /// A call that a panic can pass through.
+    /// A call that a panic can pass through. LLVM does not join two of them: the joined call has no line for
+    /// the message.
     fn call_or_free(&mut self, call: &str) -> String {
+        let call = format!("{call} nomerge");
         let Some(pad) = &self.pad else { return self.value(&format!("call {call}")) };
         let invoke = format!("invoke {call} to label %");
         let end = format!(" unwind label %{pad}");
