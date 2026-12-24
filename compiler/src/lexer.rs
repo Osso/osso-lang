@@ -57,6 +57,17 @@ tokens! {
     }
 }
 
+/// For each byte, the position in `SYMBOLS` of the first symbol that starts with it.
+const FIRST_SYMBOL: [u8; 256] = {
+    let mut first = [SYMBOLS.len() as u8; 256];
+    let mut index = SYMBOLS.len();
+    while index > 0 {
+        index -= 1;
+        first[SYMBOLS[index].0.as_bytes()[0] as usize] = index as u8;
+    }
+    first
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lexeme {
     pub token: Token,
@@ -142,10 +153,10 @@ impl Lexer<'_> {
     }
 
     fn symbol(&mut self, start: usize) {
-        // Most symbols differ in the first byte, which is much cheaper to compare than a text.
         let first = self.byte(0);
         let is_here = |text: &str| text.as_bytes()[0] == first && self.rest().starts_with(text);
-        let found = SYMBOLS.iter().find(|(text, _)| is_here(text));
+        let candidates = &SYMBOLS[FIRST_SYMBOL[first as usize] as usize..];
+        let found = candidates.iter().find(|(text, _)| is_here(text));
         if let Some(&(text, token)) = found {
             self.position += text.len();
             self.push(token, start);
