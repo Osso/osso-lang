@@ -124,6 +124,7 @@ An `IDENT` that names a variant without fields in scope is a compile error with 
 
 ## Restrictions
 
+- [x] CHOSEN: a block is the whole body of a closure, as in a match arm. `() => { a }.f()` is an error, because a reader cannot see what `.f()` belongs to. `({ a }.f())` is correct.
 - [x] `_` as an expression occurs exactly once in each pipe step, and never outside one. It cannot be inside a closure in the step.
 - [x] Comparisons do not chain: `a < b < c` is an error.
 - [x] There is no `as`, `&x`, `*x`, lifetime, `dyn`, `async`, `unsafe`, `macro!()` or `mod`. Each gives a diagnostic that names the replacement.

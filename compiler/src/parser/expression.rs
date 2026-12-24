@@ -124,9 +124,23 @@ impl Parser<'_> {
         self.expect(Token::FatArrow)?;
         // A hole belongs to the step itself, not to a function that runs later.
         let holes = self.holes.take();
-        let body = self.nested(Self::value_only);
+        let body = self.nested(Self::closure_body);
         self.holes = holes;
         Ok(ExprKind::Closure { params, body: Box::new(body?) })
+    }
+
+    /// A block is the whole body. In `() => { a }.f()`, a reader cannot see what `.f()` belongs to.
+    fn closure_body(&mut self) -> Parse<Expr> {
+        let is_block = self.peek() == Token::OpenBrace;
+        let body = self.value_only()?;
+        if is_block && !matches!(body.kind, ExprKind::Block(_)) {
+            let error =
+                Diagnostic::new("E0160", body.span, "the body of a closure ends at its `}`")
+                    .help("put the whole body in parentheses: `x => ({ ... }.f())`")
+                    .fix(body.span, format!("({})", body.span.text(self.source)));
+            self.report(error);
+        }
+        Ok(body)
     }
 
     /// A name, `_` for a parameter that the closure does not use, or a tuple with its parts.
