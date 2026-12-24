@@ -16,6 +16,11 @@ fn main() -> () ! IoError {
     print("{fs::parent("a/b")} {fs::file_name("a/b.c")} {fs::parent("/")} {fs::join("a", "/b")}");
     let link = fs::join(directory, "link");
     fs::create_link("a/note.txt", link)?;
+    print(fs::read_link(link)?);
+    match fs::read_link(file) {
+        Ok(_) => print("read a file as a link"),
+        Err(e: IoError) => print("{e.kind} {e.path == file}"),
+    }
     for path in [file, directory, link, "/dev/null"] {
         print(fs::metadata(path)?.kind);
     }

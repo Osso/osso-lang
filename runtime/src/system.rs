@@ -208,6 +208,10 @@ pub fn find_fs(name: &str) -> Option<Native> {
             let (target, path) = (a.value(0), a.value(1));
             done(path.as_str(), symlink(target.as_str(), path.as_str()))
         }),
+        "read_link" => native!(Effect::Files, |a| {
+            let path = a.value(0);
+            result(path.as_str(), fs::read_link(path.as_str()).and_then(utf8_path), Value::str)
+        }),
         "create_temp_dir" => native!(Effect::Files, |_| {
             let base = std::env::temp_dir();
             result(&base.to_string_lossy(), create_temp_dir(), Value::str)

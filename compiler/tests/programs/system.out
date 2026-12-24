@@ -1,6 +1,8 @@
 ["one", "two"]
 ["b", "note.txt"]
 Some("a") Some("b.c") None /b
+a/note.txt
+IoErrorKind::Other true
 FileKind::File
 FileKind::Dir
 FileKind::Link

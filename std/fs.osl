@@ -107,6 +107,10 @@ pub fn canonical(path: str) -> str ! IoError;
 /// Makes the symbolic link `path`, which leads to `target`.
 pub fn create_link(target: str, path: str) -> () ! IoError;
 
+/// The target of a symbolic link as it was written. It can be relative to the directory of the link,
+/// and nothing need be there. A path that is not a link is an error.
+pub fn read_link(path: str) -> str ! IoError;
+
 /// Makes a new empty directory for temporary files and gives its path. The program must remove it.
 pub fn create_temp_dir() -> str ! IoError;
 
