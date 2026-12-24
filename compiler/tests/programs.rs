@@ -295,7 +295,7 @@ fn eval_can_use_the_modules_of_the_project() {
     };
     assert_eq!(eval(r#"store::item(["x", "y"], 1)"#), ("y\n".into(), String::new()));
     let (_, message) = eval("store::missing()");
-    assert!(message.contains("there is no public `missing`"), "{message}");
+    assert!(message.contains("there is no `missing`"), "{message}");
     std::fs::remove_dir_all(root).unwrap();
 }
 

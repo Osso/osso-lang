@@ -546,7 +546,12 @@ impl<'a> Checker<'a> {
             (Type::Variable(_), _) => {
                 error.help("write the type of the value where it is declared")
             }
-            _ => error,
+            _ => match self.method_names(&ty) {
+                methods if methods.is_empty() => error,
+                methods => {
+                    error.help(format!("it has only methods: `{}`", methods.join("()`, `") + "()"))
+                }
+            },
         };
         self.report(error);
         self.invalid(span)

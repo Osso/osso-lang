@@ -7,7 +7,7 @@ use crate::exhaustive::{Case, Constructor, Shape, Space, is_useful, missing};
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::Constant;
 use crate::literal;
-use crate::resolve::{ItemId, closest};
+use crate::resolve::{ItemId, suggest};
 use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
@@ -314,15 +314,8 @@ impl<'a> Checker<'a> {
     pub(super) fn unknown_field(&mut self, name: &Name, declared: &[FieldSignature]) {
         let message = format!("there is no field `{}`", name.text);
         let error = Diagnostic::new("E0405", name.span, message);
-        let error = match closest(&name.text, declared.iter().map(|field| &*field.name)) {
-            Some(near) => error.fix(name.span, near),
-            None => {
-                let names: Vec<_> =
-                    declared.iter().map(|field| format!("`{}`", field.name)).collect();
-                error.help(format!("the fields are {}", names.join(", ")))
-            }
-        };
-        self.report(error);
+        let names: Vec<_> = declared.iter().map(|field| &*field.name).collect();
+        self.report(suggest(error, name, "fields", &names));
     }
 
     fn group_pattern(

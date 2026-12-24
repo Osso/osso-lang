@@ -77,6 +77,34 @@ pub fn declared_name(kind: &ItemKind) -> Option<&Name> {
     }
 }
 
+/// The error for a name that other modules cannot use from this module: it is private or missing.
+pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagnostic {
+    let declares = |module: ModuleId| {
+        let items = program.module(module).tree.items.iter();
+        items.filter_map(|item| Some((&*declared_name(&item.kind)?.text, item.public)))
+    };
+    let source = &program.module(module).source;
+    if declares(module).any(|(declared, _)| declared == &*name.text) {
+        let message = format!("`{}` is private in `{}`", name.text, source.name);
+        let help = format!("write `pub` before its declaration in {}", source.file);
+        return Diagnostic::new("E0202", name.span, message).help(help);
+    }
+    let message = format!("there is no `{}` in `{}`", name.text, source.name);
+    let error = Diagnostic::new("E0201", name.span, message);
+    if let Some(tests) = program.find(&format!("{}{TEST_SUFFIX}", source.name))
+        && declares(tests).any(|(declared, _)| declared == &*name.text)
+    {
+        return error.help(format!(
+            "`{}` is in {}, and no module can import from a test file; move it to a module",
+            name.text,
+            program.module(tests).source.file
+        ));
+    }
+    let public: Vec<_> =
+        declares(module).filter(|(_, public)| *public).map(|(name, _)| name).collect();
+    suggest(error, name, "public names in it", &public)
+}
+
 struct Resolver<'a> {
     program: &'a Program,
     /// The items that each module declares.
@@ -199,30 +227,12 @@ impl<'a> Resolver<'a> {
             if parsed.tree.items[index as usize].public || self.program.sees_private(from, module) {
                 return Ok(Meaning::Item(ItemId { module, index }));
             }
-            let message = format!("`{}` is private in `{module_name}`", name.text);
-            let help = format!("write `pub` before its declaration in {}", parsed.source.file);
-            return Err(Diagnostic::new("E0202", name.span, message).help(help));
+            return Err(not_in_module(self.program, module, name));
         }
         if let Some(child) = self.program.find(&format!("{module_name}::{}", name.text)) {
             return Ok(Meaning::Module(child));
         }
-        let message = format!("there is no `{}` in `{module_name}`", name.text);
-        let error = Diagnostic::new("E0201", name.span, message);
-        let public = items.iter().filter(|(_, index)| parsed.tree.items[**index as usize].public);
-        Err(match closest(&name.text, public.map(|(name, _)| *name)) {
-            Some(near) => error.fix(name.span, near),
-            None => match self.program.find(&format!("{module_name}{TEST_SUFFIX}")) {
-                Some(tests) if self.items[tests.0 as usize].contains_key(&*name.text) => {
-                    let file = &self.program.module(tests).source.file;
-                    error.help(format!(
-                        "`{}` is in {file}, and no module can import from a test file; move it to a \
-                         module",
-                        name.text
-                    ))
-                }
-                _ => error,
-            },
-        })
+        Err(not_in_module(self.program, module, name))
     }
 
     /// Orders the modules by their imports and reports each cycle once.
@@ -284,6 +294,15 @@ impl Visit<'_> {
         path.pop();
         self.states[module.0 as usize] = State::Done;
         self.order.push(module);
+    }
+}
+
+/// Completes the error for an unknown name with the fix, or with all names that it can be.
+pub fn suggest(error: Diagnostic, name: &Name, kind: &str, known: &[&str]) -> Diagnostic {
+    match closest(&name.text, known.iter().copied()) {
+        Some(near) => error.fix(name.span, near),
+        None if known.is_empty() => error,
+        None => error.help(format!("the {kind} are `{}`", known.join("`, `"))),
     }
 }
 

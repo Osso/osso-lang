@@ -5,7 +5,7 @@ use crate::diagnostic::Diagnostic;
 use crate::habits;
 use crate::imports::{full_path_error, import_help, possible_imports};
 use crate::program::{ModuleId, Program};
-use crate::resolve::{ItemId, Meaning, Resolved, closest};
+use crate::resolve::{ItemId, Meaning, Resolved, closest, not_in_module};
 use crate::span::Span;
 use crate::standard::{PRELUDE, is_standard};
 use crate::types::{Named, Type};
@@ -588,10 +588,7 @@ impl Collector<'_> {
                         Some(item)
                     }
                     _ => {
-                        let module_name = &parsed.source.name;
-                        let message =
-                            format!("there is no public `{}` in `{module_name}`", name.text);
-                        self.report(Diagnostic::new("E0201", name.span, message));
+                        self.report(not_in_module(self.program, module, name));
                         None
                     }
                 }

@@ -10,7 +10,7 @@ use crate::hir::{self, Arg, Callee, Conversion, ExprKind};
 use crate::imports::{full_path_error, import_help};
 use crate::literal;
 use crate::program::ModuleId;
-use crate::resolve::{ItemId, Meaning, closest};
+use crate::resolve::{ItemId, Meaning, not_in_module, suggest};
 use crate::signature::{FunctionSignature, Signature, TypeBody, VariantFields, look_up};
 use crate::span::Span;
 use crate::types::{Named, Type};
@@ -132,9 +132,7 @@ impl<'a> Checker<'a> {
         if let Some(Meaning::Item(item)) = self.public_item(module, &last.text) {
             return self.aliased(item).map(Target::Type).or_else(|| self.item_target(item));
         }
-        let module = &self.shared.program.module(module).source.name;
-        let message = format!("there is no public `{}` in `{module}`", last.text);
-        self.report(Diagnostic::new("E0201", last.span, message));
+        self.report(not_in_module(self.shared.program, module, last));
         None
     }
 
@@ -149,7 +147,11 @@ impl<'a> Checker<'a> {
     /// `Type::Variant` or `Type::function`.
     fn type_member(&mut self, item: ItemId, name: &Name) -> Option<Target<'a>> {
         let signature = self.type_signature(item)?;
-        let functions = signature.methods.iter().filter(|method| method.receiver.is_none());
+        let sees_private = self.shared.program.sees_private(self.module, item.module);
+        let functions = signature
+            .methods
+            .iter()
+            .filter(|method| method.receiver.is_none() && (method.public || sees_private));
         let mut names: Vec<&str> = functions.map(|method| &*method.name).collect();
         if let TypeBody::Enum(variants) = &signature.body {
             if let Some(index) = variants.iter().position(|(variant, _)| *variant == name.text) {
@@ -173,10 +175,7 @@ impl<'a> Checker<'a> {
         }
         let message = format!("`{}` has no `{}`", signature.name, name.text);
         let error = Diagnostic::new("E0404", name.span, message);
-        self.report(match closest(&name.text, names.into_iter()) {
-            Some(near) => error.fix(name.span, near),
-            None => error,
-        });
+        self.report(suggest(error, name, "names in it", &names));
         None
     }
 
@@ -757,11 +756,8 @@ impl<'a> Checker<'a> {
     fn unknown_parameter(&mut self, signature: &FunctionSignature, name: &Name) {
         let message = format!("`{}` has no parameter `{}`", signature.name, name.text);
         let error = Diagnostic::new("E0406", name.span, message);
-        let names = signature.params.iter().map(|param| &*param.name);
-        self.report(match closest(&name.text, names) {
-            Some(near) => error.fix(name.span, near),
-            None => error,
-        });
+        let names: Vec<_> = signature.params.iter().map(|param| &*param.name).collect();
+        self.report(suggest(error, name, "parameters", &names));
     }
 
     fn check_argument_count(
@@ -941,9 +937,9 @@ impl<'a> Checker<'a> {
     }
 
     fn similar_method(&self, error: Diagnostic, ty: &Type, name: &Name) -> Diagnostic {
-        let Type::Named(Named { item, .. }) = ty else { return error };
-        let Some(signature) = self.type_signature(*item) else { return error };
-        if let TypeBody::Struct(fields) = &signature.body
+        if let Type::Named(Named { item, .. }) = ty
+            && let Some(signature) = self.type_signature(*item)
+            && let TypeBody::Struct(fields) = &signature.body
             && fields.iter().any(|field| field.name == name.text)
         {
             return error.help(format!(
@@ -951,9 +947,26 @@ impl<'a> Checker<'a> {
                 name.text
             ));
         }
-        match closest(&name.text, signature.methods.iter().map(|method| &*method.name)) {
-            Some(near) => error.fix(name.span, near),
-            None => error,
+        suggest(error, name, "methods", &self.method_names(ty))
+    }
+
+    /// The methods that code in this module can call on a value of the type.
+    pub(super) fn method_names(&self, ty: &Type) -> Vec<&'a str> {
+        let own = if let Type::Named(named) = ty { Some(named.item) } else { None };
+        let traits = self.declared_traits(ty);
+        let mut names = Vec::new();
+        for item in own.into_iter().chain(traits.iter().map(|named| named.item)) {
+            let sees_private = self.shared.program.sees_private(self.module, item.module);
+            let methods = self.type_signature(item).into_iter().flat_map(|found| &found.methods);
+            let callable = methods.filter(|method| {
+                method.receiver.is_some() && (method.public || sees_private || Some(item) != own)
+            });
+            for method in callable {
+                if !names.contains(&&*method.name) {
+                    names.push(&*method.name);
+                }
+            }
         }
+        names
     }
 }

@@ -311,6 +311,19 @@ fn rust_methods_name_the_replacement() {
         body_errors("let a = [1].pusch(2);"),
         ["E0404 `List<int>` has no method `pusch` <push>"]
     );
+    let own =
+        "struct P { x: int, pub fn walk(self, speed: int) {} fn make() {} } enum E { One, Two }";
+    let in_own = |body: &str| check_all(&[("app", &format!("{own}\nfn f(p: P) {{ {body} }}"))]);
+    assert_eq!(in_own("p.run();"), ["E0404 `P` has no method `run` [the methods are `walk`]"]);
+    assert_eq!(
+        in_own("p.walk(distance: 2);")[1],
+        "E0406 `walk` has no parameter `distance` [the parameters are `speed`]"
+    );
+    assert_eq!(in_own("P::build();"), ["E0404 `P` has no `build` [the names in it are `make`]"]);
+    assert_eq!(
+        in_own("print(E::Three);"),
+        ["E0404 `E` has no `Three` [the names in it are `One`, `Two`]"]
+    );
     assert_eq!(
         body_errors("let a = Some(1).ok_or(2);"),
         ["E0404 `Option<int>` has no method `ok_or` <or_error>"]
