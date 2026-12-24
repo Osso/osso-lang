@@ -398,6 +398,10 @@ impl<'a> Checker<'a> {
             let message = "a function with a `mut` parameter cannot be a value";
             self.report(Diagnostic::new("E0433", span, message).help("call it from a closure"));
         }
+        if callee.item == self.builtin().assert {
+            let help = "call it from a closure: `condition => assert(condition)`";
+            self.report(Diagnostic::new("E0433", span, "`assert` cannot be a value").help(help));
+        }
         let one = |ty: &Type| ty.substitute(&callee.type_args, None);
         let params = signature.params.iter().map(|param| one(&param.ty)).collect();
         let ty = Type::Function { params, result: one(&signature.result).into() };

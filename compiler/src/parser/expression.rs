@@ -510,6 +510,10 @@ impl Parser<'_> {
                 b'{' => {
                     parts.push(StringPart::Text(Span::new(text_start, at)));
                     let close = self.interpolation_end(at, end);
+                    if close == end {
+                        // The lexer reported E0003: the string has no end.
+                        return Ok(Vec::new());
+                    }
                     if self.source[at + 1..close].trim().is_empty() {
                         let span = Span::new(at, close + 1);
                         let error =

@@ -77,7 +77,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 - [x] USER: `.` for methods, `|>` for non-methods. CHOSEN: a plain call `f(x)` stays valid; the pipe is optional.
 - [x] PROPOSED: `_` is mandatory, occurs exactly once per pipe step, and is valid only there: `title.trim() |> slugify(_) |> find_post(db, _)?`.
-- [x] CHOSEN: a function with a `mut` parameter cannot be a value (E0433). A table of such functions is a list of values of a trait whose method has the `mut` parameter.
+- [x] CHOSEN: a function with a `mut` parameter cannot be a value (E0433), and neither can `assert`. A table of such functions is a list of values of a trait whose method has the `mut` parameter.
 - [x] PROPOSED: no general partial calls. Short closures `u => u.active`, functions as values, named arguments.
 - [x] CHOSEN: positional arguments come before named ones. A parameter can have a constant default. For a call through a trait, the default of the trait counts.
 

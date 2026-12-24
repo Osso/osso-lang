@@ -97,6 +97,7 @@ struct Builtin {
     reflect: ItemId,
     iterate: ItemId,
     include_text: ItemId,
+    assert: ItemId,
 }
 
 impl Builtin {
@@ -126,6 +127,7 @@ impl Builtin {
             reflect: item("Reflect"),
             iterate: item("Iterate"),
             include_text: item("include_text"),
+            assert: item("assert"),
         }
     }
 }

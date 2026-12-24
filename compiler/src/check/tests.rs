@@ -199,6 +199,15 @@ fn a_variant_with_values_is_not_a_function() {
 }
 
 #[test]
+fn assert_is_not_a_value() {
+    let help = "[call it from a closure: `condition => assert(condition)`]";
+    assert_eq!(
+        errors("fn f() { let check = assert; check(true); }"),
+        [format!("E0433 `assert` cannot be a value {help}")]
+    );
+}
+
+#[test]
 fn a_pattern_changes_parts_in_place() {
     let start = "let mut a = Some([1]);";
     let body = |code: &str| body_errors(&format!("{start} {code}"));
