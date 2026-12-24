@@ -4,7 +4,7 @@ use crate::ast::{ItemKind, Name, Path, Use};
 use crate::diagnostic::Diagnostic;
 use crate::program::{ModuleId, Program, TEST_SUFFIX};
 use crate::span::Span;
-use crate::standard;
+use crate::standard::{self, PRELUDE};
 use std::collections::HashMap;
 
 /// A top-level item: its module and its index in `Module::items`.
@@ -134,11 +134,27 @@ impl<'a> Resolver<'a> {
         self.errors.push((module, Diagnostic::new("E0203", name.span, message).help(help)));
     }
 
+    /// Reports a name of the prelude, which has the same meaning in each module.
+    fn is_of_prelude(&mut self, module: ModuleId, name: &Name) -> bool {
+        let prelude = self.program.find(PRELUDE).filter(|prelude| *prelude != module);
+        let is_taken =
+            prelude.is_some_and(|prelude| self.items[prelude.0 as usize].contains_key(&*name.text));
+        if is_taken {
+            let message = format!("`{}` has a fixed meaning in every module", name.text);
+            let error = Diagnostic::new("E0206", name.span, message);
+            self.errors.push((module, error.help("give this another name")));
+        }
+        is_taken
+    }
+
     fn scope(&mut self, module: ModuleId) -> (Scope, Vec<Import>) {
         let mut scope = Scope::default();
         let program = self.program;
         for (index, item) in program.module(module).tree.items.iter().enumerate() {
             if let Some(name) = declared_name(&item.kind) {
+                if self.is_of_prelude(module, name) {
+                    continue;
+                }
                 let meaning = Meaning::Item(ItemId { module, index: index as u32 });
                 scope.names.entry(name.text.clone()).or_insert((meaning, name.span));
             }
@@ -151,6 +167,9 @@ impl<'a> Resolver<'a> {
                     Meaning::Item(item) => item.module,
                 };
                 imports.push((target, import.span));
+                if self.is_of_prelude(module, name) {
+                    continue;
+                }
                 if scope.names.contains_key(&name.text) {
                     self.duplicate(module, name);
                 } else {
@@ -378,6 +397,20 @@ mod tests {
         assert_eq!(scope.get("load"), Some(Meaning::Item(ItemId { module: store, index: 1 })));
         assert_eq!(scope.get("hidden"), None);
         assert_eq!(resolved.order, [store, program.find("app").unwrap()]);
+    }
+
+    #[test]
+    fn names_of_the_prelude_are_not_declared_again() {
+        let prelude = (PRELUDE, "pub struct int {}\npub fn print() {}");
+        let app = ("app", "use app::other::print;\nstruct int {}\nfn main() {}");
+        assert_eq!(
+            errors(&[prelude, app, ("app::other", "pub fn print() {}")]),
+            [
+                "app E0206 `int` has a fixed meaning in every module",
+                "app E0206 `print` has a fixed meaning in every module",
+                "app::other E0206 `print` has a fixed meaning in every module",
+            ]
+        );
     }
 
     #[test]

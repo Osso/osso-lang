@@ -98,7 +98,7 @@ pure fn after(n: int) -> int
 pure fn first(items: List<str>) -> str
     ensures true
 { items[0] }
-pure fn bytes(text: str) -> str
+pure fn echo(text: str) -> str
     ensures result.byte_len() == text.char_count() + 1 || text != \"é\"
 { text + \"x\" }
 fn main() {}
@@ -128,9 +128,9 @@ disproved: disproved "first" at disproved.osl:15
   the index 0 is outside a list of length 0
     at disproved.osl:16:3 in first
          items = []
-disproved: disproved "bytes" at disproved.osl:18
+disproved: disproved "echo" at disproved.osl:18
   the contract does not hold: ensures result.byte_len() == text.char_count() + 1 || text != "é"
-    at disproved.osl:18:13 in bytes
+    at disproved.osl:18:13 in echo
          text = "é"
 "#,
     );
