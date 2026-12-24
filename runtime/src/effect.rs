@@ -49,10 +49,14 @@ impl Effect {
 
     /// Panics in a test that does not declare this use.
     pub(crate) fn require(self) {
-        if ALLOWED.get().is_some_and(|allowed| !allowed.contains(&self)) {
-            let name = self.name();
+        if let Some(allowed) = ALLOWED.get()
+            && !allowed.contains(&self)
+        {
+            let uses: Vec<_> = allowed.iter().chain([&self]).map(|effect| effect.name()).collect();
             panic(format!(
-                "the test uses {name} and does not declare it; write `test \"...\" uses {name} {{ ... }}`"
+                "the test uses {} and does not declare it; write `test \"...\" uses {} {{ ... }}`",
+                self.name(),
+                uses.join(", ")
             ));
         }
     }

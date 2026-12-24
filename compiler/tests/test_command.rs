@@ -62,6 +62,7 @@ test "private" { print("seen"); assert(hidden().count == 8); }
 test "files" { print(fs::exists("/")); }
 test "declared" uses files { assert(fs::exists("/")); }
 test "exit" uses processes { process::exit(0); }
+test "two" uses processes, clock { print(fs::exists("/")); }
 test "signal" uses processes { Command::new("sh", ["-c", "kill -9 $PPID"]).status()?; }
 test "error" uses files { fs::read_text("missing")?; }
 test "task" { spawn(() => 1).join().unwrap(); }
@@ -89,16 +90,20 @@ failed: app::store "files" at src/store.test.osl:8
 failed: app::store "exit" at src/store.test.osl:10
   the test ended the program with exit code 0
 
-failed: app::store "signal" at src/store.test.osl:11
+failed: app::store "two" at src/store.test.osl:11
+  the test uses files and does not declare it; write `test "..." uses processes, clock, files { ... }`
+    at src/store.test.osl:11:42 in a test
+
+failed: app::store "signal" at src/store.test.osl:12
   signal 9 ended the test
 
-failed: app::store "error" at src/store.test.osl:12
+failed: app::store "error" at src/store.test.osl:13
   error: missing: No such file or directory (os error 2)
 
-3 passed, 5 failed, 0 unchanged since their last pass"#;
+3 passed, 6 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.into(), 1));
     // Passes of tests with uses are not kept.
-    assert!(project.test(&[]).0.ends_with("1 passed, 5 failed, 2 unchanged since their last pass"));
+    assert!(project.test(&[]).0.ends_with("1 passed, 6 failed, 2 unchanged since their last pass"));
     let one = "0 passed, 0 failed, 1 unchanged since their last pass";
     assert_eq!(project.test(&["--only", "good"]), (one.into(), 0));
 }
