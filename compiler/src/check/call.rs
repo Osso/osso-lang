@@ -934,7 +934,7 @@ impl<'a> Checker<'a> {
                 error.help("first handle the error with `match`, `?` or `unwrap_or`")
             }
             _ if self.is(ty, self.builtin().range) => error
-                .help("a range has only `map`; `(0..9).map(n => n)` is a list with all methods"),
+                .help("a range has only `map` and `to_list`; `(0..9).to_list()` is a list with all methods"),
             _ => self.similar_method(error, ty, name),
         };
         self.report(error);

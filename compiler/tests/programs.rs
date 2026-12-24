@@ -315,6 +315,10 @@ fn a_panic_ends_the_program_with_a_report() {
         failing("p7", "print(\"ab\".repeat(2.pow(60)));").1,
         "there is no memory for a text of 2 bytes 1152921504606846976 times"
     );
+    assert_eq!(
+        failing("p10", "print([1, 2].repeat(2.pow(60)));").1,
+        "there is no memory for a list of 2 items 1152921504606846976 times"
+    );
     let inside = failing("p8", r#"print("é".slice_from(1));"#).1;
     assert_eq!(inside, "the position 1 is inside a character");
     let outside = failing("p9", r#"print("é".find("é", 3));"#).1;

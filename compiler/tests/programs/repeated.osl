@@ -1,0 +1,10 @@
+fn main() {
+    let mut rows = [[0].repeat(3)].repeat(2);
+    rows[0][1] = 5;
+    print(rows);
+    print(([1, 2].repeat(2), [1].repeat(0), [1].repeat(-3)));
+    let none: List<int> = [];
+    print(none.repeat(1_000_000_000_000).len());
+    print(((2..5).to_list(), (0..=3).to_list(), (3..1).to_list()));
+    print((2.pow(70)..2.pow(70) + 2).to_list().len());
+}

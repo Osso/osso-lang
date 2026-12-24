@@ -326,6 +326,11 @@ fn prelude(name: &str) -> Option<Native> {
         ("Option", _) => option(method)?,
         ("Fallible", _) => fallible(method)?,
         ("Range", "next") => native!(|a| next_in_range(a.place(0))),
+        ("Range", "to_list") => native!(|a| {
+            let mut range = a.value(0);
+            let next = || next_in_range(&mut range).fields().first().cloned();
+            Value::list(std::iter::from_fn(next).collect())
+        }),
         ("Range", "map") => native!(|a| {
             let (mut range, change) = (a.value(0), a.value(1));
             let mut items = Vec::new();
@@ -504,6 +509,19 @@ fn repeat(text: &str, count: usize) -> String {
     result
 }
 
+fn repeat_items(items: &[Value], count: usize) -> Vec<Value> {
+    let mut result = Vec::new();
+    let size = items.len().checked_mul(count);
+    if size.is_none_or(|size| result.try_reserve_exact(size).is_err()) {
+        panic(format!("there is no memory for a list of {} items {count} times", items.len()));
+    }
+    // An empty list can have any count.
+    while result.len() < items.len() * count {
+        result.extend_from_slice(items);
+    }
+    result
+}
+
 /// The spaces that a text needs for a width in characters.
 fn padding(text: &Value, width: &Value, fill: &Value) -> String {
     let fill = fill.as_str();
@@ -609,6 +627,9 @@ fn list(method: &str) -> Option<Native> {
         }),
         "reversed" => {
             native!(|a| Value::list(a.value(0).as_list().iter().rev().cloned().collect()))
+        }
+        "repeat" => {
+            native!(|a| Value::list(repeat_items(a.value(0).as_list(), count_of(&a.value(1)))))
         }
         "contains" => native!(|a| Value::bool(a.value(0).as_list().contains(&a.value(1)))),
         "push" => native!(|a| {
