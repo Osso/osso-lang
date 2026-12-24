@@ -108,7 +108,7 @@ while    = 'while' cond block ;
 for      = 'for' pattern 'in' head_expr block ;
 ```
 
-`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional.
+`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional, and also after an arm that starts with a block, `if`, `match` or a loop: such an arm ends at its `}`, as a statement does. `({ ... } + 1)` needs the parentheses.
 
 ### Patterns
 

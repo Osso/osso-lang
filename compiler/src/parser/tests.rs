@@ -178,6 +178,17 @@ fn a_keyword_is_not_a_name() {
 }
 
 #[test]
+fn an_arm_ends_at_the_brace_of_its_block() {
+    for next in ["(2, _)", "-1"] {
+        let arms = format!("1 => if a {{ 1 }} else {{ 2 }} {next} => 3, _ => 4");
+        assert_eq!(body_codes(&format!("match b {{ {arms} }}")), Vec::<&str>::new());
+    }
+    let source = "fn f() { match b { 1 => if a { 1 } else { 2 } + 1, _ => 4 } }";
+    let about_blocks = parse(source).errors[0].help.clone().unwrap_or_default();
+    assert!(about_blocks.contains("put the block in `(...)`"), "{about_blocks}");
+}
+
+#[test]
 fn a_separator_has_one_error() {
     assert_eq!(codes("struct A { fn f(self) {}; fn g(self) {} }"), ["E0100"]);
     assert_eq!(codes("trait T { ; }"), ["E0100"]);

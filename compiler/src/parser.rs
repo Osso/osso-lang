@@ -178,6 +178,9 @@ impl<'a> Parser<'a> {
             }
             ("pub", "#") => Some("attributes come before `pub`"),
             ("+", "+") => Some("write `n += 1`"),
+            ("}", "+" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||") => {
+                Some("a statement or an arm ends at the `}` of its block; put the block in `(...)`")
+            }
             ("<", "<") => Some("write `a.shift_left(b)`"),
             (">", ">") => Some("write `a.shift_right(b)`"),
             (_, "|") => Some(

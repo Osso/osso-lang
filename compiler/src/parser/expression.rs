@@ -814,9 +814,14 @@ impl Parser<'_> {
         let pattern = self.pattern()?;
         let guard = if self.eat(Token::If) { Some(self.head_expr()?) } else { None };
         self.expect(Token::FatArrow)?;
-        // As in a statement, a block arm ends at its `}`.
-        let body =
-            if self.peek() == Token::OpenBrace { self.primary()? } else { self.value_only()? };
+        let body = if self.peek() == Token::OpenBrace {
+            self.primary()?
+        } else {
+            match self.leading_block()? {
+                Some(body) => body,
+                None => self.value_only()?,
+            }
+        };
         Ok(Arm { pattern, guard, body, span: self.since(start) })
     }
 
@@ -870,21 +875,9 @@ impl Parser<'_> {
             let kind = self.let_statement()?;
             return Ok(Step::Statement(Statement { kind, span: self.since(start) }));
         }
-        let block_like = matches!(
-            self.peek(),
-            Token::OpenBrace | Token::If | Token::Match | Token::Loop | Token::While | Token::For
-        );
-        // As in Rust, a statement that starts with a block-like expression ends at its `}`,
-        // unless a method call or `?` follows.
-        let value = if block_like {
-            let value = self.primary()?;
-            if matches!(self.peek(), Token::Dot | Token::Question) {
-                self.continue_postfix(value)?
-            } else {
-                value
-            }
-        } else {
-            self.expr()?
+        let value = match self.leading_block()? {
+            Some(value) => value,
+            None => self.expr()?,
         };
         if self.peek() == Token::CloseBrace {
             return Ok(Step::Value(value));
@@ -903,6 +896,23 @@ impl Parser<'_> {
         }
         let kind = StatementKind::Expr { value, semicolon: semicolon || needs_semicolon };
         Ok(Step::Statement(Statement { kind, span: self.since(start) }))
+    }
+
+    /// As in Rust, a statement or an arm that starts with a block-like expression ends at its `}`,
+    /// unless a method call or `?` follows.
+    fn leading_block(&mut self) -> Parse<Option<Expr>> {
+        let is_block_like = matches!(
+            self.peek(),
+            Token::OpenBrace | Token::If | Token::Match | Token::Loop | Token::While | Token::For
+        );
+        if !is_block_like {
+            return Ok(None);
+        }
+        let value = self.primary()?;
+        if matches!(self.peek(), Token::Dot | Token::Question) {
+            return self.continue_postfix(value).map(Some);
+        }
+        Ok(Some(value))
     }
 
     fn check_place(&mut self, place: &Expr) {
