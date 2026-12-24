@@ -384,9 +384,11 @@ fn leads_to(program: &Program, from: &str, to: &str) -> bool {
         if seen.insert(name) {
             for import in &program.module(id).tree.uses {
                 let path = path_text(import);
-                // The path can end with an item.
-                open.extend(path.rsplit_once("::").map(|(module, _)| module.to_string()));
-                open.push(path);
+                let is_item = program.find(&path).is_none();
+                match path.rsplit_once("::") {
+                    Some((module, _)) if is_item => open.push(module.to_string()),
+                    _ => open.push(path),
+                }
             }
         }
     }
@@ -513,6 +515,19 @@ fn main() { show(load()); }\n";
         // `time` is another module here.
         let other = format!("use app::time;\n\nfn g() {{ time::g(); }}\n{main}");
         assert_eq!(fixed(&[("app", &other), ("app::time", "pub fn g() {}\n")]), other);
+    }
+
+    #[test]
+    fn the_main_module_imports_modules_that_import_each_other() {
+        let main = "fn main() { a::load(); }\n";
+        let a = "use app::b;\n\npub fn load() { b::load() }\n";
+        let b = "pub fn load() {}\n";
+        let expected = format!("use app::a;\n\n{main}");
+        assert_eq!(fixed(&[("app", main), ("app::a", a), ("app::b", b)]), expected);
+        // Here the import would make a cycle.
+        let a = "use app::start;\n\npub fn load() { start() }\n";
+        let main = format!("{main}pub fn start() {{}}\n");
+        assert_eq!(fixed(&[("app", &main), ("app::a", a)]), main);
     }
 
     #[test]
