@@ -6,7 +6,7 @@ pub struct Help {
     pub text: str,
 }
 
-/// One letter for an option: `-l` besides `--limit`.
+/// One letter for an option: `-l` besides `--limit`. Letters can be joined: `-vl 5` is `-v -l 5`.
 pub struct Short {
     pub letter: str,
 }

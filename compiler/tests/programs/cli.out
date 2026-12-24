@@ -1,5 +1,8 @@
 Global { verbose: false, config: None, command: Action::Feed { limit: 25, sort_by: Sort::New } }
 Global { verbose: true, config: Some("a.toml"), command: Action::Feed { limit: 5, sort_by: Sort::MostVoted } }
+Global { verbose: true, config: Some("a.toml"), command: Action::Status }
+Global { verbose: true, config: Some("a.toml"), command: Action::Status }
+wrong: the option `--verbose` has no value
 Global { verbose: false, config: None, command: Action::Sms(Sms::Send { number: "555", words: ["hello", "--there"] }) }
 Global { verbose: false, config: None, command: Action::Sms(Sms::Move { x: -1, y: -2.5 }) }
 Global { verbose: false, config: None, command: Action::Status }
@@ -44,12 +47,12 @@ A tool for tests
 usage: tool [options] <command>
 
 options:
-  -v, --verbose     Print more
-  --config <value>
+  -v, --verbose         Print more
+  -c, --config <value>
 
 commands:
-  feed              Show a list
-  sms               Text messages
+  feed                  Show a list
+  sms                   Text messages
   status
   open
   keep

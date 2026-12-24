@@ -218,8 +218,11 @@ impl Types {
                     return Err(wrong(format!("the option `--{}` is there twice", field.name)));
                 }
                 if field.form == Form::Flag {
-                    if attached.is_some() {
-                        return Err(wrong(format!("the option `--{}` has no value", field.name)));
+                    if let Some(attached) = attached {
+                        let joined = joined_option(fields, &word, &attached).ok_or_else(|| {
+                            wrong(format!("the option `--{}` has no value", field.name))
+                        })?;
+                        args.words.push_front(joined);
                     }
                     values[index] = Some(Value::TRUE);
                     continue;
@@ -380,6 +383,13 @@ fn find_option(fields: &[Field], word: &str) -> Option<(usize, Option<String>)> 
         is_named(field).then(|| (!rest.is_empty()).then(|| rest.to_string()))
     };
     fields.iter().enumerate().find_map(|(index, field)| Some((index, matching(field)?)))
+}
+
+/// The next option in a word of joined letters: `-n5` after the `v` of `-vn5`.
+fn joined_option(fields: &[Field], word: &str, rest: &str) -> Option<String> {
+    let next = format!("-{rest}");
+    let is_known = is_help(&next) || find_option(fields, &next).is_some();
+    (!word.starts_with("--") && !rest.starts_with('-') && is_known).then_some(next)
 }
 
 fn read_value(field: &Field, text: &str) -> Result<Value, String> {

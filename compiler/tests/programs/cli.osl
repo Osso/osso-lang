@@ -10,6 +10,7 @@ struct Global {
     #[Help { text: "Print more" }]
     #[Short { letter: "v" }]
     verbose: bool,
+    #[Short { letter: "c" }]
     config: Option<str>,
     command: Action,
 }
@@ -57,6 +58,9 @@ fn try(line: str) {
 fn main() {
     try("feed");
     try("-v --config=a.toml feed -l5 --sort-by most-voted");
+    try("-vca.toml status");
+    try("-vc a.toml status");
+    try("-vx status");
     try("sms send 555 hello -- --there");
     try("sms move -1 -2.5");
     try("status");
