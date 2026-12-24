@@ -139,13 +139,17 @@ impl Reader {
         let end = self.started.iter().position(|byte| *byte == b'\n');
         let end = end.map_or(self.started.len(), |end| end + 1).min(limit.saturating_add(2));
         let mut line: Vec<u8> = self.started.drain(..end).collect();
-        if line.ends_with(b"\n") {
+        let has_end = line.ends_with(b"\n");
+        if has_end {
             line.pop();
             if line.ends_with(b"\r") {
                 line.pop();
             }
         }
         if line.len() > limit {
+            if has_end {
+                self.started.insert(0, b'\n');
+            }
             return Err(io::Error::other(format!("a line has more than {limit} bytes")));
         }
         let text = String::from_utf8(line);

@@ -27,7 +27,7 @@ pub struct Stream {
     pub fn unix(path: str) -> Stream ! IoError;
 
     /// The next line without its end. `None` means that the other program has ended its text. A line
-    /// of more than `limit` bytes is an error, and its rest is still to come.
+    /// of more than `limit` bytes is an error, and its rest is still to come. The rest can be empty.
     pub fn read_line(self, limit: int = 1048576) -> Option<str> ! IoError;
 
     /// Waits for data and gives what is there, at most `limit` bytes. It is empty only at the end.

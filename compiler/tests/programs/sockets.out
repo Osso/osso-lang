@@ -14,7 +14,7 @@ Some("start end")
 [b"abcd", b"ef"]
 true
 true
-[Some("1234"), None]
+[Some(""), Some("1234"), None]
 b""
 [b"", b"a"]
 IoErrorKind::TimedOut

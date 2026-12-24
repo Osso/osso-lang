@@ -113,6 +113,7 @@ fn partial_reads() -> () ! IoError {
     print(fails(server.read_line()));
     print(fails(server.read_line(4)));
     client.end()?;
-    print([server.read_line(4), server.read_line(4)]);
+    // First comes the empty rest of the line that was too long.
+    print([server.read_line(4), server.read_line(4), server.read_line(4)]);
     print(server.read()?);
 }
