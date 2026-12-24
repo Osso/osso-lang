@@ -7,7 +7,7 @@
 //!   uses for dev code and goes on to `fNa`. The 8 bytes before it have the distance to `fNa`.
 
 use crate::ast::BinaryOp;
-use crate::ir::{Callee, Function, FunctionId, Op, Operand, Ownership, Slot, Slots};
+use crate::ir::{Callee, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots};
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use osso_runtime::code::Thread;
@@ -38,13 +38,46 @@ pub struct Program<'a> {
     /// The functions that the header names.
     pub entries: Vec<FunctionId>,
     pub natives: usize,
+    /// The runtime functions that have a direct form for small ints.
+    pub bits: HashMap<Native, Bits>,
+}
+
+/// An operation on the bits of two ints.
+#[derive(Clone, Copy, Debug)]
+pub enum Bits {
+    And,
+    Or,
+    Xor,
+    Left,
+    Right,
+}
+
+impl Bits {
+    /// `name` is the path in the prelude.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "int::bit_and" => Bits::And,
+            "int::bit_or" => Bits::Or,
+            "int::bit_xor" => Bits::Xor,
+            "int::shift_left" => Bits::Left,
+            "int::shift_right" => Bits::Right,
+            _ => return None,
+        })
+    }
 }
 
 /// `number` gives the number of each target except a function.
 pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> String {
     let ids = program.functions.iter().map(|function| function.id).zip(0..).collect();
     let files = program.files.iter().map(|(_, text)| line_starts(text)).collect();
-    let mut module = Module { out: String::new(), debug: Debug::new(program), files, ids, number };
+    let mut module = Module {
+        out: String::new(),
+        debug: Debug::new(program),
+        files,
+        ids,
+        bits: &program.bits,
+        number,
+    };
     let mut addressed: Vec<usize> = program.entries.iter().map(|id| module.ids[id]).collect();
     for function in program.functions {
         for op in &function.code {
@@ -73,6 +106,7 @@ struct Module<'a> {
     /// The offsets at which the lines of each file start.
     files: Vec<Vec<u32>>,
     ids: HashMap<FunctionId, usize>,
+    bits: &'a HashMap<Native, Bits>,
     number: &'a mut dyn FnMut(Target) -> u64,
 }
 
@@ -735,6 +769,59 @@ impl Writer<'_, '_> {
         value
     }
 
+    fn native(&mut self, native: Native, words: &[String]) -> String {
+        let index = self.number(Target::Native(native));
+        let place = self.value(&format!("getelementptr ptr, ptr @{NATIVES}, i64 {index}"));
+        let function = self.value(&format!("load ptr, ptr {place}, !invariant.load !{{}}"));
+        let args = self.pass(words);
+        self.call_or_free(&format!("i64 {function}(ptr {args}, i64 {})", words.len()))
+    }
+
+    /// An operation on bits. Small ints need no call.
+    fn bits(&mut self, operation: Bits, native: Native, words: &[String]) -> String {
+        let (left, right) = (&words[0], &words[1]);
+        let (slow, fast_end, done) = (self.block(), self.block(), self.block());
+        let both = self.value(&format!("and i64 {left}, {right}"));
+        let is_small = self.value(&format!("trunc i64 {both} to i1"));
+        self.expect(&is_small, &slow);
+        let fast = match operation {
+            Bits::And => both,
+            Bits::Or => self.value(&format!("or i64 {left}, {right}")),
+            Bits::Xor => {
+                let bits = self.value(&format!("xor i64 {left}, {right}"));
+                self.value(&format!("or i64 {bits}, 1"))
+            }
+            Bits::Left | Bits::Right => self.shift(operation, left, right, &slow),
+        };
+        self.line(&format!("br label %{fast_end}"));
+        self.start(&fast_end);
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        let result = self.native(native, words);
+        let slow_end = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"))
+    }
+
+    /// Continues at `slow` when the count is not from 0 to 63, or the result is not small.
+    fn shift(&mut self, operation: Bits, value: &str, count: &str, slow: &str) -> String {
+        let count = self.value(&format!("lshr i64 {count}, 1"));
+        let is_valid = self.value(&format!("icmp ult i64 {count}, 64"));
+        self.expect(&is_valid, slow);
+        let shifted = if matches!(operation, Bits::Left) {
+            let even = self.value(&format!("sub i64 {value}, 1"));
+            let shifted = self.value(&format!("shl i64 {even}, {count}"));
+            let back = self.value(&format!("ashr i64 {shifted}, {count}"));
+            let fits = self.value(&format!("icmp eq i64 {back}, {even}"));
+            self.expect(&fits, slow);
+            shifted
+        } else {
+            self.value(&format!("ashr i64 {value}, {count}"))
+        };
+        self.value(&format!("or i64 {shifted}, 1"))
+    }
+
     fn call(&mut self, callee: &Callee, mut words: Vec<String>) -> String {
         match callee {
             Callee::Function(id) => {
@@ -742,13 +829,10 @@ impl Writer<'_, '_> {
                 let index = self.module.ids[id];
                 self.call_or_free(&format!("i64 @f{index}(ptr %t{args})"))
             }
-            Callee::Native(native) => {
-                let index = self.number(Target::Native(*native));
-                let place = self.value(&format!("getelementptr ptr, ptr @{NATIVES}, i64 {index}"));
-                let function = self.value(&format!("load ptr, ptr {place}, !invariant.load !{{}}"));
-                let args = self.pass(&words);
-                self.call_or_free(&format!("i64 {function}(ptr {args}, i64 {})", words.len()))
-            }
+            Callee::Native(native) => match self.module.bits.get(native) {
+                Some(operation) => self.bits(*operation, *native, &words),
+                None => self.native(*native, &words),
+            },
             Callee::Foreign(native) => {
                 // The function itself is the first argument.
                 words.insert(0, self.constant(Target::Foreign(*native)));

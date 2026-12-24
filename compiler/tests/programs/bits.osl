@@ -10,6 +10,7 @@ fn main() {
     print((3.shift_left(61), (-3).shift_left(61), 3.shift_left(60)));
     print((-5).shift_right(1) == (-5).div(2));
     print((7.shift_right(1000), (-7).shift_right(1000), 0.shift_left(1000)));
+    print(((-5).shift_right(63), 5.shift_right(64), 1.shift_left(63), (-1).shift_left(62)));
     let mut sum = 0;
     for byte in b"a\xff" {
         if byte == 0 {
