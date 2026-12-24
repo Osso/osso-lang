@@ -359,6 +359,13 @@ fn random_values_need_a_possible_count_and_range() {
 }
 
 #[test]
+fn toml_loses_no_entry_that_is_none() {
+    let source = "use std::toml; fn main() { print(toml::encode([\"a\": None, \"b\": Some(1)])); }";
+    let message = panic_message("toml_none", source).1;
+    assert_eq!(message, "TOML has no `null`: only a field of a struct can be `None`");
+}
+
+#[test]
 fn a_panic_in_a_constant_names_the_constant_and_its_use() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("bad_constant.osl");
     let program = file.with_extension("");

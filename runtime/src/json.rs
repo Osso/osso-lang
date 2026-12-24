@@ -54,10 +54,9 @@ impl Types {
         }
     }
 
-    /// Whether the attributes of a field keep this value out of the text.
-    fn omits(self, attributes: &'static [Attribute], value: &Value) -> bool {
-        let is_none = value.type_id() == TypeId::OPTION && value.fields().is_empty();
-        is_none && find_attribute(attributes, self.omit_none).is_some()
+    /// Whether the attributes of a field keep `None` out of the text.
+    fn omits_none(self, attributes: &'static [Attribute]) -> bool {
+        find_attribute(attributes, self.omit_none).is_some()
     }
 
     fn variant_key(self, variant: &'static VariantInfo) -> &'static str {
@@ -106,6 +105,8 @@ struct Encoder {
     out: String,
     /// The current indentation, when the text has one value on each line.
     indentation: Option<usize>,
+    /// Whether each field that is `None` stays out of the text, also without `OmitNone`.
+    omits_none: bool,
 }
 
 impl Encoder {
@@ -226,6 +227,8 @@ impl Encoder {
             TypeId::BOOL => self.out.push_str(if variant == 1 { "true" } else { "false" }),
             TypeId::TUPLE | TypeId::OPTION if fields.is_empty() => self.out.push_str("null"),
             TypeId::TUPLE => self.array(fields),
+            // `Some(None)` is `[null]`, because `null` is `None`.
+            TypeId::OPTION if fields[0].type_id() == TypeId::OPTION => self.array(fields),
             TypeId::OPTION => self.value(&fields[0]),
             _ if ty == self.types.any => match fields {
                 [value] => self.value(value),
@@ -262,7 +265,11 @@ impl Encoder {
     fn fields(&mut self, variant: &'static VariantInfo, fields: &[Value]) {
         let types = self.types;
         let all = types.field_keys(variant).zip(&variant.field_attributes).zip(fields);
-        let written = all.filter(|((_, attributes), value)| !types.omits(attributes, value));
+        let omits_none = self.omits_none;
+        let written = all.filter(|((_, attributes), value)| {
+            let is_none = value.type_id() == TypeId::OPTION && value.fields().is_empty();
+            !(is_none && (omits_none || types.omits_none(attributes)))
+        });
         let fields: Vec<_> = written.map(|((key, _), value)| (key, value)).collect();
         self.items(('{', '}'), fields.into_iter(), |encoder, (key, value)| {
             encoder.key(key);
@@ -272,9 +279,18 @@ impl Encoder {
 }
 
 fn encode(value: &Value, indentation: Option<usize>) -> Value {
-    let mut encoder = Encoder { types: Types::find(), out: String::new(), indentation };
+    Value::str(text(value, indentation, false))
+}
+
+/// JSON text in which only `None` outside a field is `null`.
+pub fn text_without_none_fields(value: &Value) -> String {
+    text(value, None, true)
+}
+
+fn text(value: &Value, indentation: Option<usize>, omits_none: bool) -> String {
+    let mut encoder = Encoder { types: Types::find(), out: String::new(), indentation, omits_none };
     encoder.value(value);
-    Value::str(encoder.out)
+    encoder.out
 }
 
 // Reading
@@ -622,6 +638,11 @@ impl<'a> Decoder<'a> {
             Shape::Option(_) if self.peek() == Some(b'n') => {
                 self.word("null")?;
                 Ok(Value::option(None))
+            }
+            Shape::Option(item) if matches!(item.substitute(args), Shape::Option(_)) => {
+                self.expect_kind("array", shape)?;
+                let mut items = self.tuple(std::slice::from_ref(&**item), args)?;
+                Ok(Value::option(items.pop()))
             }
             Shape::Option(item) => self.value(item, args).map(Value::some),
             Shape::List(item) => self.list(shape, item, args).map(Value::list),

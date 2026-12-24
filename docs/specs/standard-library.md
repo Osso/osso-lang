@@ -8,12 +8,12 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: `decode::<T>` reads directly into a type. Its error has the path of the wrong value, such as `items[2].name`, and the problem.
 - [x] CHOSEN: numbers are exact. An `int` accepts only an integer, but `2.0` is one. An exponent over 10,000 is an error, and a number that is too large for a `float` too.
-- [x] CHOSEN: a struct is an object. Unknown keys are skipped. A `Map` keeps the order of the text. Its keys are texts when they are `str`, `int` or an enum without data; a map with other keys is an array of `[key, value]`, so `decode` reads everything that `encode` writes. A missing field gets its default value, and without one a missing `Option` is `None`; another missing field is an error. `None` is written as `null`.
+- [x] CHOSEN: a struct is an object. Unknown keys are skipped. A `Map` keeps the order of the text. Its keys are texts when they are `str`, `int` or an enum without data; a map with other keys is an array of `[key, value]`, so `decode` reads everything that `encode` writes. A missing field gets its default value, and without one a missing `Option` is `None`; another missing field is an error. `None` is written as `null`. An `Option` directly in an `Option` is an array with one item, so `Some(None)` is `[null]`. Two values do not come back as they were: a fraction such as `1/3`, and `Some(Value::Null)`, which becomes `None`.
 - [x] CHOSEN: a variant without data is its name; a variant with data is `{"Name": data}`.
 - [x] CHOSEN: `#[Json { name: "..." }]` changes the key of a field or variant.
 - [x] CHOSEN: `1/3` has no exact JSON form and is written as the nearest float. A `float` that is infinite or NaN is a panic.
 - [x] CHOSEN: text with more than 128 levels is an error, so input cannot fill the stack.
-- [x] CHOSEN: `None` is `null` in the text. `#[OmitNone]` leaves the field out.
+- [x] CHOSEN: `None` is `null` in the text. `#[OmitNone]` leaves the field out. A field that is left out reads back as its default when it has one, so do not combine `OmitNone`, or TOML, with a default other than `None`.
 - [x] CHOSEN: with `#[NoUnknownKeys]` on a struct, an unknown key is an error that names the known keys. It is not the default, because an API can add keys.
 
 ### HTTP (`std::http`)
@@ -71,7 +71,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### TOML (`std::toml`)
 
 - [x] CHOSEN: for configuration files, because Rust programs of the user have them. A type has the same form as in JSON, with the same attributes, so a type can have both. A date is a `str`.
-- [x] CHOSEN: `None` is left out. `None` in a list, an integer over 64 bits, and a value that is not a struct or map are a panic in `encode`. An infinite number is a `SyntaxError` in `decode`.
+- [x] CHOSEN: a field that is `None` is left out. `None` in another place (a list, a map, the data of a variant), an integer over 64 bits, and a value that is not a struct or map are a panic in `encode`. An infinite number is a `SyntaxError` in `decode`.
 - [x] CHOSEN: `SyntaxError` and `DecodeError` have the line in the file, so a program can print `site.toml:12: ...`. In JSON, `DecodeError.line` is the line in the text. A missing key has the line where its table or object starts.
 - [x] CHOSEN: comments and the layout are not kept, so a program should not write a file that a person edits.
 

@@ -1,6 +1,7 @@
 //! `std::toml`. The text becomes JSON or comes from it, so `std::json` alone knows the types.
 
 use crate::code::panic;
+use crate::json::text_without_none_fields;
 use crate::native::{Native, native};
 use crate::operations::type_named;
 use crate::value::{TypeId, Value};
@@ -77,10 +78,9 @@ fn integer(number: &DeInteger) -> BigInt {
     BigInt::parse_bytes(number.as_str().as_bytes(), number.radix()).expect("the parser checked it")
 }
 
-/// `None` has no form in TOML, so the field is left out.
-fn from_json(value: Json) -> Option<Toml> {
-    Some(match value {
-        Json::Null => return None,
+fn from_json(value: Json) -> Toml {
+    match value {
+        Json::Null => panic("TOML has no `null`: only a field of a struct can be `None`"),
         Json::Bool(value) => Toml::Boolean(value),
         Json::Number(number) => match number.as_i64() {
             Some(number) => Toml::Integer(number),
@@ -88,16 +88,11 @@ fn from_json(value: Json) -> Option<Toml> {
             None => panic(format!("TOML has no integer as large as {number}")),
         },
         Json::String(text) => Toml::String(text),
-        Json::Array(items) => {
-            let item =
-                |item| from_json(item).unwrap_or_else(|| panic("TOML has no `None` in a list"));
-            Toml::Array(items.into_iter().map(item).collect())
-        }
+        Json::Array(items) => Toml::Array(items.into_iter().map(from_json).collect()),
         Json::Object(fields) => {
-            let field = |(name, value)| Some((name, from_json(value)?));
-            Toml::Table(fields.into_iter().filter_map(field).collect())
+            Toml::Table(fields.into_iter().map(|(name, value)| (name, from_json(value))).collect())
         }
-    })
+    }
 }
 
 fn decode(text: &str) -> Result<(String, Vec<usize>), Wrong> {
@@ -113,9 +108,7 @@ fn decode(text: &str) -> Result<(String, Vec<usize>), Wrong> {
 fn encode(json: &str) -> String {
     let value = serde_json::from_str(json).expect("`std::json` wrote it");
     match from_json(value) {
-        Some(Toml::Table(table)) => {
-            toml::to_string_pretty(&table).expect("a table has a TOML form")
-        }
+        Toml::Table(table) => toml::to_string_pretty(&table).expect("a table has a TOML form"),
         _ => panic("a TOML text is a struct or a map with `str` keys"),
     }
 }
@@ -137,7 +130,10 @@ pub fn find(name: &str) -> Option<Native> {
                 }
             }
         }),
-        "from_json" => native!(|a| Value::str(encode(a.value(0).as_str()))),
+        "encode" => native!(|a| {
+            drop(a.value(1));
+            Value::str(encode(&text_without_none_fields(&a.value(0))))
+        }),
         _ => return None,
     })
 }

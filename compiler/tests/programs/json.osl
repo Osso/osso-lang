@@ -91,8 +91,10 @@ fn keys_of_maps() -> () ! DecodeError {
     print(round_trip([-3: "a", 10.pow(20): "b"])?);
     print(round_trip([(1, "a"): true, (2, "b"): false])?);
     print(round_trip([Some(1): [0.5: 1, 2: 2], None: [3: 3]])?);
+    print(round_trip([Some(Some(1)), Some(None), None])?);
     let empty: Map<(int, int), int> = [:];
     print(round_trip(empty)?);
+    show_error::<Option<Option<int>>>("[1, 2]");
     show_error::<Map<Color, int>>(r#"{"Blue": 1}"#);
     show_error::<Map<(int, int), int>>(r#"{"a": 1}"#);
     show_error::<Map<(int, int), int>>("[[[1, 2], true]]");

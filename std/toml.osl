@@ -22,13 +22,9 @@ pub pure fn decode<T: Reflect>(text: str) -> T ! SyntaxError | DecodeError {
     json::decode(json).map_err(e => DecodeError { ...e, line: lines[e.line - 1] })?
 }
 
-/// The text of a struct or a map. A field that is `None` is left out. TOML has no `None` in a list and
-/// no integer over 64 bits, so these are a panic.
-pub pure fn encode<T: Reflect>(value: T) -> str {
-    from_json(json::encode(value))
-}
+/// The text of a struct or a map. A field that is `None` is left out. TOML has no `None` in another
+/// place, such as a list or a map, and no integer over 64 bits, so these are a panic.
+pub pure fn encode<T: Reflect>(value: T) -> str;
 
 /// Each entry of a table or an array has its own line of JSON. The list has the TOML line of each.
 pure fn to_json(text: str) -> (str, List<int>) ! SyntaxError;
-
-pure fn from_json(text: str) -> str;
