@@ -4,7 +4,7 @@ use crate::code::check_stack;
 use crate::ordered::Ordered;
 use num_bigint::BigInt;
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
 use std::mem::ManuallyDrop;
 use std::num::NonZeroU64;
@@ -532,10 +532,15 @@ impl Drop for Value {
     }
 }
 
+/// An object is freed inside the `free` of the object that held it, while it is in the cache of the
+/// processor, but only to this depth. A deep tree would otherwise need one stack frame for each link.
+const MAX_DEPTH: u32 = 32;
+
 thread_local! {
-    /// Objects to free, while a `free` is running. A long chain of objects, such as a deep tree,
-    /// would otherwise need one stack frame for each link.
-    static PENDING: Cell<Option<Vec<*mut Object>>> = const { Cell::new(None) };
+    /// The number of `free` calls that run.
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+    /// Objects below `MAX_DEPTH`, which the outer `free` takes.
+    static PENDING: RefCell<Vec<*mut Object>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A new object with the same parts.
@@ -646,24 +651,20 @@ fn free(object: *mut Object) {
         unsafe { destroy(object) };
         return;
     }
-    // An outer `free` on this thread takes the object from the queue.
-    if let Some(mut pending) = PENDING.take() {
-        pending.push(object);
-        PENDING.set(Some(pending));
-        return;
+    let depth = DEPTH.get();
+    if depth == MAX_DEPTH {
+        return PENDING.with_borrow_mut(|pending| pending.push(object));
     }
-    PENDING.set(Some(Vec::new()));
-    let mut next = Some(object);
-    while let Some(object) = next {
-        // SAFETY: the count reached zero, so nothing else refers to this pointer from `object`.
-        unsafe { destroy(object) };
-        next = PENDING.take().and_then(|mut pending| {
-            let object = pending.pop();
-            PENDING.set(Some(pending));
-            object
-        });
+    DEPTH.set(depth + 1);
+    // SAFETY: the count reached zero, so nothing else refers to `object`.
+    unsafe { destroy(object) };
+    if depth == 0 {
+        while let Some(object) = PENDING.with_borrow_mut(Vec::pop) {
+            // SAFETY: as above, for each object that the limit put here.
+            unsafe { destroy(object) };
+        }
     }
-    PENDING.set(None);
+    DEPTH.set(depth);
 }
 
 /// Structural equality. A float follows IEEE 754, so NaN is not equal to itself.
