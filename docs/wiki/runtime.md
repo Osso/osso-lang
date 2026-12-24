@@ -29,7 +29,7 @@ Consequences:
 
 ## Changes
 
-A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle. `+=` on text, bytes or a list takes the old value out of its place first, so its count is 1 and it grows without a copy. `text = text + part` copies each time.
+A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle. `+=` on text, bytes or a list takes the old value out of its place first, so its count is 1 and it grows without a copy. `text = text + part` copies each time. In the same way, `map[key].push(item)` changes the list in the map, but a list from `map.get(key)` has a count above 1, so its first `push` copies it.
 
 ## Direct paths
 

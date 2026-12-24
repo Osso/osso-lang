@@ -264,6 +264,8 @@ pub struct Map<K: Hash, V> {
     pub pure fn from(entries: List<(K, V)>) -> Map<K, V>;
     pub pure fn len(self) -> int;
     pub pure fn is_empty(self) -> bool;
+    /// A copy of the value. To change the value in the map, write `map[key].push(item)`: this does not
+    /// copy a list, but the key must exist.
     pub pure fn get(self, key: K) -> Option<V>;
     pub pure fn has(self, key: K) -> bool;
     pub pure fn keys(self) -> List<K>;
