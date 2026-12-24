@@ -153,6 +153,7 @@ pub struct str: Show & Ord & Hash {
 pub struct bytes: Show & Ord & Hash {
     pub pure fn show(self) -> str;
     pub pure fn compare(self, other: bytes) -> int;
+    pub pure fn is_empty(self) -> bool;
     pub pure fn len(self) -> int;
     pub pure fn get(self, index: int) -> Option<int>;
     /// It panics when the range is not inside the bytes.

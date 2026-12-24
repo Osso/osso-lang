@@ -336,6 +336,7 @@ pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
                     drop(Value::from_word(*word));
                 }
             }
+            crate::reflect::clear_known();
             crate::value::give_back_spares();
         }
     }

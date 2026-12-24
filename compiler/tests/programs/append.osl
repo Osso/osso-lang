@@ -6,6 +6,7 @@ struct Page {
 }
 
 fn main() {
+    print((b"".is_empty(), b"\0".is_empty()));
     let start = "a";
     let mut text = start;
     text += "b";

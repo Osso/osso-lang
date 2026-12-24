@@ -683,6 +683,7 @@ fn byte_functions(method: &str) -> Option<Native> {
                 format!("{size} bytes")
             })))
         }),
+        "is_empty" => native!(|a| Value::bool(bytes(&a.value(0)).is_empty())),
         "split" => native!(|a| split_bytes(bytes(&a.value(0)), bytes(&a.value(1)))),
         "from_hex" => {
             native!(|a| { Value::option(decode_hex(a.value(0).as_str()).map(from_bytes)) })

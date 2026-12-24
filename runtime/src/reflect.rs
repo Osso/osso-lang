@@ -6,6 +6,8 @@ use crate::operations::{VariantInfo, show, type_info, type_named};
 use crate::ordered::Ordered;
 use crate::value::{Data, Shared, TypeId, Value};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -231,7 +233,31 @@ fn type_id(value: &Value) -> TypeId {
     TypeId(number_of(value))
 }
 
+thread_local! {
+    /// The values of attributes, by the address of the attribute.
+    static ATTRIBUTES: RefCell<HashMap<*const Attribute, Value>> = RefCell::default();
+    /// The fields of the variants of types without arguments. A codec asks for them for each value.
+    static FIELDS: RefCell<HashMap<(Value, Value), Value>> = RefCell::default();
+}
+
+/// Frees what this thread keeps. `run` calls it, because when the thread itself ends, the stores that
+/// `free` needs can be gone.
+pub(crate) fn clear_known() {
+    ATTRIBUTES.take();
+    FIELDS.take();
+}
+
 fn fields(id: &Value, variant: &Value, args: &[Shape]) -> Value {
+    if !args.is_empty() {
+        return describe_fields(id, variant, args);
+    }
+    let key = (id.clone(), variant.clone());
+    FIELDS.with_borrow_mut(|known| {
+        known.entry(key).or_insert_with(|| describe_fields(id, variant, args)).clone()
+    })
+}
+
+fn describe_fields(id: &Value, variant: &Value, args: &[Shape]) -> Value {
     let info = &type_info(type_id(id)).variants[number_of(variant) as usize];
     let (field, types) = (type_named("std::reflect", "Field"), Types::find());
     let describe = |(index, shape): (usize, &Shape)| {
@@ -252,8 +278,8 @@ fn attribute(info: &'static VariantInfo, field: &Value, wanted: &Shape) -> Optio
     };
     let Shape::Declared(ty, _) = wanted else { return None };
     let attribute = find_attribute(attributes, *ty)?;
-    let values = attribute.fields.iter().map(Constant::value).collect();
-    Some(Value::record(*ty, 0, values))
+    let value = || Value::record(*ty, 0, attribute.fields.iter().map(Constant::value).collect());
+    ATTRIBUTES.with_borrow_mut(|known| Some(known.entry(attribute).or_insert_with(value).clone()))
 }
 
 /// The value of `Data` for a value of this type.
