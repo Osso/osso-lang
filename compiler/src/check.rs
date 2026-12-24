@@ -996,22 +996,42 @@ impl<'a> Checker<'a> {
     fn missing_trait(&mut self, ty: &Type, wanted: &Named, span: Span) {
         let (ty_text, trait_text) = (self.show(ty), self.show_named(wanted));
         let message = format!("`{ty_text}` does not implement `{trait_text}`");
-        let help = match ty {
+        let help = self.missing_trait_help(ty, wanted);
+        self.report(Diagnostic::new("E0402", span, message).help(help));
+    }
+
+    fn missing_trait_help(&self, ty: &Type, wanted: &Named) -> String {
+        let (ty_text, trait_text) = (self.show(ty), self.show_named(wanted));
+        let builtin = self.builtin();
+        let is_order = wanted.item == builtin.ord;
+        match ty {
             Type::Param(_) => format!("add the bound: `{ty_text}: {trait_text}`"),
-            _ if wanted.item == self.builtin().reflect => {
+            _ if wanted.item == builtin.reflect => {
                 "only plain data has a description: no functions, trait values, tasks or channels"
                     .into()
             }
-            _ if wanted.item == self.builtin().hash => {
+            _ if wanted.item == builtin.hash => {
                 "a map key cannot contain a `float` or a function".into()
+            }
+            Type::Tuple(items) if is_order => {
+                let missing = items.iter().find(|item| !self.implements(item, wanted));
+                let item = missing.expect("a tuple of items with an order has one");
+                format!(
+                    "`{}` has no order: {}",
+                    self.show(item),
+                    self.missing_trait_help(item, wanted)
+                )
+            }
+            Type::Named(named) if is_order && named.item == builtin.float => {
+                "a `float` can be NaN; compare a `num`, such as `x.to_num().unwrap_or(0)`".into()
             }
             Type::Named(named)
                 if is_standard(&self.shared.program.module(named.item.module).source.name) =>
             {
                 let is_own =
                     !is_standard(&self.shared.program.module(wanted.item.module).source.name);
-                if wanted.item == self.builtin().ord {
-                    "numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key".into()
+                if is_order {
+                    "`int`, `num`, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key".into()
                 } else if let Some((arg, bound)) = self.missing_bound(named, wanted) {
                     format!("`{}` must implement `{}`", self.show(&arg), self.show_named(&bound))
                 } else if is_own {
@@ -1022,9 +1042,11 @@ impl<'a> Checker<'a> {
                     "a type of `std` has only the traits that its declaration names".into()
                 }
             }
-            _ => format!("name the trait in the header of the type: `struct Type: {trait_text}`"),
-        };
-        self.report(Diagnostic::new("E0402", span, message).help(help));
+            Type::Named(_) => {
+                format!("name the trait in the header of the type: `struct Type: {trait_text}`")
+            }
+            _ => "write a struct that holds the value, and name the trait in its header".into(),
+        }
     }
 
     fn require(&mut self, ty: &Type, implemented: Named, span: Span) {

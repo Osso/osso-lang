@@ -334,7 +334,19 @@ fn generic_calls_infer_their_types() {
     assert_eq!(
         body_errors("[1] < [2];"),
         [
-            "E0402 `List<int>` does not implement `Ord` [numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key]"
+            "E0402 `List<int>` does not implement `Ord` [`int`, `num`, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key]"
+        ]
+    );
+    assert_eq!(
+        body_errors("[1].sorted_by(x => (x, 0.5f));"),
+        [
+            "E0402 `(int, float)` does not implement `Ord` [`float` has no order: a `float` can be NaN; compare a `num`, such as `x.to_num().unwrap_or(0)`]"
+        ]
+    );
+    assert_eq!(
+        errors("trait T {} fn run<A: T>(a: A) {} fn f() { run((1, 2)); }"),
+        [
+            "E0402 `(int, int)` does not implement `T` [write a struct that holds the value, and name the trait in its header]"
         ]
     );
     assert_eq!(
