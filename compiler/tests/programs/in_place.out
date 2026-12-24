@@ -1,0 +1,16 @@
+(true, true, false)
+true
+(Data::Empty, Data::Items([1, 2]), Data::Items([1, 2, 3]))
+1
+(0, 11, Data::Pair { left: [1, 10, 11], right: Some(11) }, Data::Pair { left: [1], right: Some(9) })
+([1, 2, 3, 4], Some("a2"))
+Some(6)
+Some(7)
+Some(0)
+[(0, Some(10)), (70, None)]
+[1, 2]
+Err(NoNumbers { reason: "none!" })
+(5, Some([1]))
+25
+(1, 2)
+200000

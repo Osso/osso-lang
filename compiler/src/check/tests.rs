@@ -144,6 +144,44 @@ fn a_variant_name_is_not_a_variable() {
 }
 
 #[test]
+fn a_pattern_changes_parts_in_place() {
+    let start = "let mut a = Some([1]);";
+    let body = |code: &str| body_errors(&format!("{start} {code}"));
+    assert_eq!(body("if let Some(x) = mut a { x.push(2); } a = None;"), NONE);
+    assert_eq!(body("match mut a { Some(x) => x.push(2), None => { a = Some([]); } }"), NONE);
+    assert_eq!(body("if let Some(x) = mut a { x.push(2); } else { a = None; }"), NONE);
+    assert_eq!(
+        body("if let Some(x) = mut a { a = None; x.push(2); }"),
+        [
+            "E0435 `a` cannot be used while `x` is a part of it [read what you need from `a` before the pattern, or use it after]"
+        ]
+    );
+    assert_eq!(body("if let Some(x) = mut a && a == None { x.push(2); }").len(), 1);
+    assert_eq!(body("if let Some(x) = mut a { let f = () => a; }").len(), 1);
+    assert_eq!(
+        body("match mut a { None if a == None => {} _ => {} }"),
+        [
+            "E0435 a guard of `match mut` cannot use `a` [read what you need from `a` before the pattern, or use it after]"
+        ]
+    );
+    assert_eq!(
+        body("match mut a { Some(x) if x.pop() == None => {} _ => {} }"),
+        ["E0408 a guard of `match mut` cannot change `x` [change it in the body of the arm]"]
+    );
+    assert_eq!(
+        body("match a { Some(x) => x.push(2), None => {} }"),
+        [
+            "E0408 `x` is not mutable [change a copy: `let mut x = x;`; or change the matched value itself: `match mut value` or `= mut value`]"
+        ]
+    );
+    assert_eq!(
+        body_errors("let a = Some(1); if let Some(x) = mut a { x += 1; }"),
+        ["E0408 `a` is not mutable <mut >"]
+    );
+    assert_eq!(codes("if let Some(x) = mut Some(1) { x += 1; }"), ["E0408"]);
+}
+
+#[test]
 fn only_mutable_variables_change() {
     assert_eq!(body_errors("let mut a = [1]; a.push(2); a[0] = 3;"), NONE);
     assert_eq!(body_errors("let a = [1]; a.push(2);"), ["E0408 `a` is not mutable <mut >"]);

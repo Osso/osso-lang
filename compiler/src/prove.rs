@@ -108,6 +108,7 @@ type Flows<T> = Vec<(State, Exit<T>)>;
 /// Evaluates what follows a condition that holds or does not hold.
 type Side<'s, S> = &'s mut dyn FnMut(&mut S, State, bool) -> Step<Flows<Term>>;
 
+const IN_PLACE: &str = "it changes a part of a value with `match mut` or `= mut`";
 const MAX_FLOWS: usize = 200;
 
 #[derive(Clone, Copy)]
@@ -884,7 +885,8 @@ impl<'a> Prover<'a> {
                     if holds { this.eval(frame, then, state) } else { otherwise(this, state) }
                 })
             }
-            ExprKind::Match { value, arms } => {
+            ExprKind::Match { in_place: true, .. } => unknown(IN_PLACE),
+            ExprKind::Match { value, arms, .. } => {
                 let of = self.ty(frame, &value.ty);
                 let flows = self.eval(frame, value, state)?;
                 self.then(flows, |this, state, value| {
@@ -957,7 +959,8 @@ impl<'a> Prover<'a> {
     ) -> Step<Flows<Term>> {
         match condition {
             Condition::Value(condition) => self.decide(frame, condition, state, side),
-            Condition::Let { pattern, value } => {
+            Condition::Let { in_place: true, .. } => unknown(IN_PLACE),
+            Condition::Let { pattern, value, .. } => {
                 let of = self.ty(frame, &value.ty);
                 let flows = self.eval(frame, value, state)?;
                 self.then(flows, |this, state, value| {

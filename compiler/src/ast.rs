@@ -405,6 +405,8 @@ pub enum ExprKind {
     },
     Match {
         value: Box<Expr>,
+        /// `match mut value`: the names in the patterns are the parts of the value themselves.
+        in_place: bool,
         arms: Vec<Arm>,
     },
     Loop(Block),
@@ -440,7 +442,12 @@ impl ExprKind {
 #[derive(Debug)]
 pub enum Condition {
     Value(Expr),
-    Let { pattern: Pattern, value: Expr },
+    /// `in_place` as in `Match`.
+    Let {
+        pattern: Pattern,
+        value: Expr,
+        in_place: bool,
+    },
     And(Box<Condition>, Box<Condition>),
 }
 

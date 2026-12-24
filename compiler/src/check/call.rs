@@ -314,7 +314,10 @@ impl<'a> Checker<'a> {
     ) -> hir::Expr {
         let span = path.span;
         let (kind, ty) = match target {
-            Target::Local(local) => (ExprKind::Local(local), self.local_type(local)),
+            Target::Local(local) => {
+                self.check_not_in_place(local, span);
+                (ExprKind::Local(local), self.local_type(local))
+            }
             Target::Const(item) => {
                 let Signature::Const(ty) = self.shared.signatures.get(item) else {
                     return self.invalid(span);

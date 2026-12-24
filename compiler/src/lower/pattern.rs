@@ -128,6 +128,63 @@ impl<'a> Builder<'_, 'a> {
         }
     }
 
+    /// Declares the variables of a pattern that matches as the parts of the value at `address`.
+    pub(super) fn bind_in_place(&mut self, pattern: &'a Pattern, address: Slot) {
+        match &pattern.kind {
+            PatternKind::Wildcard | PatternKind::Literal(_) | PatternKind::Range { .. } => {}
+            PatternKind::Binding(local) => {
+                self.variables.insert(*local, address);
+                self.by_address.push(*local);
+            }
+            PatternKind::Variant { fields, .. } | PatternKind::Product(fields) => {
+                self.bind_fields_in_place(fields, address);
+            }
+            PatternKind::Ok(inner) | PatternKind::Member { pattern: inner, .. } => {
+                self.bind_in_place(inner, address);
+            }
+            PatternKind::Err(inner) => {
+                self.bind_fields_in_place(std::slice::from_ref(inner), address);
+            }
+            PatternKind::Or(choices) => self.bind_choice_in_place(choices, address),
+        }
+    }
+
+    fn bind_fields_in_place(&mut self, fields: &'a [Pattern], record: Slot) {
+        for (index, field) in fields.iter().enumerate() {
+            if has_variables(field) {
+                let to = self.slot();
+                self.op(Op::FieldAddress { to, record, index: index as u32 });
+                self.bind_in_place(field, to);
+            }
+        }
+    }
+
+    /// As `bind_choice`, but the shared slots get addresses.
+    fn bind_choice_in_place(&mut self, choices: &'a [Pattern], address: Slot) {
+        let mut locals = Vec::new();
+        variables(&choices[0], &mut locals);
+        if locals.is_empty() {
+            return;
+        }
+        let end = self.label();
+        let shared: Vec<_> = locals.iter().map(|_| self.slot()).collect();
+        for choice in choices {
+            let next = self.label();
+            let value = self.peek_at(address);
+            self.test(choice, value, next);
+            self.bind_in_place(choice, address);
+            for (local, to) in locals.iter().zip(&shared) {
+                self.op(Op::CopyAddress { to: *to, from: self.variables[local] });
+            }
+            self.op(Op::Jump(end));
+            self.op(Op::Label(next));
+        }
+        // One of the choices matches, because `test` accepted the whole pattern.
+        self.op(Op::Unreachable);
+        self.op(Op::Label(end));
+        self.variables.extend(locals.into_iter().zip(shared));
+    }
+
     /// All choices fill the same variables, so each path moves its values to shared slots.
     fn bind_choice(&mut self, choices: &'a [Pattern], value: Slot) {
         if !choices.iter().any(has_variables) {

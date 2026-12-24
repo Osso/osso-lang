@@ -72,7 +72,9 @@ impl Formatter<'_> {
             ExprKind::If { condition, then, otherwise } => {
                 self.if_expr(condition, then, otherwise.as_deref(), true)
             }
-            ExprKind::Match { value, arms } => self.match_expr(value, arms, expr.span.end),
+            ExprKind::Match { value, in_place, arms } => {
+                self.match_expr(value, *in_place, arms, expr.span.end)
+            }
             ExprKind::Loop(body) => concat([text("loop "), self.block(body)]),
             ExprKind::While { condition, body } => {
                 concat([text("while "), self.condition(condition), self.block(body)])
@@ -266,8 +268,9 @@ impl Formatter<'_> {
                 first
             }
             Condition::Value(value) => self.expr(value),
-            Condition::Let { pattern, value } => {
-                concat([text("let "), self.pattern(pattern), text(" = "), self.expr(value)])
+            Condition::Let { pattern, value, in_place } => {
+                let equals = text(if *in_place { " = mut " } else { " = " });
+                concat([text("let "), self.pattern(pattern), equals, self.expr(value)])
             }
         }
     }
@@ -320,8 +323,12 @@ impl Formatter<'_> {
         alone.then_some(value)
     }
 
-    fn match_expr(&mut self, value: &Expr, arms: &[Arm], end: u32) -> Doc {
-        let head = concat([text("match "), self.expr(value), text(" ")]);
+    fn match_expr(&mut self, value: &Expr, in_place: bool, arms: &[Arm], end: u32) -> Doc {
+        let head = concat([
+            text(if in_place { "match mut " } else { "match " }),
+            self.expr(value),
+            text(" "),
+        ]);
         let arms = self.lines(
             arms,
             |arm| arm.span,

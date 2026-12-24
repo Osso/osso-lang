@@ -1,6 +1,6 @@
 //! Expressions and statements.
 
-use super::{Checker, LoopContext};
+use super::{Checker, InPlace, LoopContext};
 use crate::ast::{self, BinaryOp, Literal};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, Conversion, ExprKind, LocalId, Part, Statement};
@@ -95,7 +95,9 @@ impl<'a> Checker<'a> {
             E::If { condition, then, otherwise } => {
                 return self.if_expr(condition, then, otherwise.as_deref(), span, want);
             }
-            E::Match { value, arms } => return self.match_expr(value, arms, span, want),
+            E::Match { value, in_place, arms } => {
+                return self.match_expr((value, *in_place), arms, span, want);
+            }
             E::Loop(body) => {
                 self.loops.push(LoopContext { result: None, has_value: true });
                 let body = Box::new(self.block(body, Want::Discard));
@@ -891,10 +893,10 @@ impl<'a> Checker<'a> {
                 let bool = self.bool();
                 hir::Condition::Value(self.expect(value, &bool))
             }
-            ast::Condition::Let { pattern, value } => {
-                let value = self.infer(value, Want::Any);
-                let pattern = self.pattern(pattern, &value.ty, false);
-                hir::Condition::Let { pattern, value }
+            ast::Condition::Let { pattern, value, in_place } => {
+                let value = self.matched_value(value, *in_place);
+                let pattern = self.matched_pattern(pattern, &value, *in_place);
+                hir::Condition::Let { pattern, value, in_place: *in_place }
             }
             ast::Condition::And(left, right) => {
                 let left = Box::new(self.condition(left));
@@ -935,19 +937,18 @@ impl<'a> Checker<'a> {
 
     fn match_expr(
         &mut self,
-        value: &'a ast::Expr,
+        (value, in_place): (&'a ast::Expr, bool),
         arms: &'a [ast::Arm],
         span: Span,
         want: Want,
     ) -> hir::Expr {
-        let value = self.infer(value, Want::Any);
+        let value = self.matched_value(value, in_place);
         let mut heads = Vec::new();
         let mut bodies = Vec::new();
         for arm in arms {
             let (pattern, guard, body) = self.scoped(|checker| {
-                let pattern = checker.pattern(&arm.pattern, &value.ty, false);
-                let bool = checker.bool();
-                let guard = arm.guard.as_ref().map(|guard| checker.expect(guard, &bool));
+                let pattern = checker.matched_pattern(&arm.pattern, &value, in_place);
+                let guard = checker.guard(arm, &value, in_place);
                 (pattern, guard, checker.branch(&arm.body, want))
             });
             heads.push((pattern, guard));
@@ -966,7 +967,76 @@ impl<'a> Checker<'a> {
         let (bodies, ty) = self.join(bodies, want);
         let arms = heads.into_iter().zip(bodies);
         let arms = arms.map(|((pattern, guard), body)| hir::Arm { pattern, guard, body }).collect();
-        hir::Expr { kind: ExprKind::Match { value: Box::new(value), arms }, ty, span }
+        hir::Expr { kind: ExprKind::Match { value: Box::new(value), in_place, arms }, ty, span }
+    }
+
+    fn guard(&mut self, arm: &'a ast::Arm, value: &hir::Expr, in_place: bool) -> Option<hir::Expr> {
+        let guard = arm.guard.as_ref()?;
+        let bool = self.bool();
+        if !in_place {
+            return Some(self.expect(guard, &bool));
+        }
+        // A change here could give a value that no later arm covers.
+        let outer = self.in_place.len();
+        if let Some(variable) = place_variable(value) {
+            self.in_place.push(InPlace { variable, part: None });
+        }
+        self.set_parts_mutable(false);
+        let guard = self.expect(guard, &bool);
+        self.set_parts_mutable(true);
+        self.in_place.truncate(outer);
+        Some(guard)
+    }
+
+    /// Changes the variables of the innermost scope, which are those of a pattern.
+    fn set_parts_mutable(&mut self, mutable: bool) {
+        for (_, part) in self.scopes.last().expect("a scope is open") {
+            self.locals[part.0 as usize].mutable = mutable;
+        }
+    }
+
+    fn matched_value(&mut self, value: &'a ast::Expr, in_place: bool) -> hir::Expr {
+        let value = self.infer(value, Want::Any);
+        if in_place {
+            self.check_mutable(&value);
+        }
+        value
+    }
+
+    /// Checks a pattern. With `in_place`, its variables are parts of the value, so the variable with
+    /// the value cannot be used in this scope.
+    fn matched_pattern(
+        &mut self,
+        pattern: &'a ast::Pattern,
+        value: &hir::Expr,
+        in_place: bool,
+    ) -> hir::Pattern {
+        let first = self.locals.len();
+        let pattern = self.pattern(pattern, &value.ty, in_place);
+        if !in_place {
+            self.matched.extend((first..self.locals.len()).map(|index| LocalId(index as u32)));
+        }
+        if in_place
+            && let Some(part) = self.locals.get(first)
+            && let Some(variable) = place_variable(value)
+        {
+            self.in_place.push(InPlace { variable, part: Some(part.name.clone()) });
+        }
+        pattern
+    }
+
+    /// Reports the use of a variable while a pattern changes a part of it.
+    pub(super) fn check_not_in_place(&mut self, local: LocalId, span: Span) {
+        let Some(place) = self.in_place.iter().find(|place| place.variable == local) else {
+            return;
+        };
+        let name = &self.locals[local.0 as usize].name;
+        let message = match &place.part {
+            Some(part) => format!("`{name}` cannot be used while `{part}` is a part of it"),
+            None => format!("a guard of `match mut` cannot use `{name}`"),
+        };
+        let help = format!("read what you need from `{name}` before the pattern, or use it after");
+        self.report(Diagnostic::new("E0435", span, message).help(help));
     }
 
     fn loop_body(&mut self, body: &'a ast::Block) -> hir::Expr {
@@ -1159,6 +1229,12 @@ impl<'a> Checker<'a> {
             let help = "return the new value from the closure, or use a `for` loop";
             self.report(Diagnostic::new("E0409", place.span, message).help(help));
         } else if !declared.mutable {
+            if self.in_place.iter().any(|place| place.part.is_none()) {
+                let message = format!("a guard of `match mut` cannot change `{name}`");
+                let help = "change it in the body of the arm";
+                self.report(Diagnostic::new("E0408", place.span, message).help(help));
+                return;
+            }
             let start = declared_at.start as usize;
             let message = format!("`{name}` is not mutable");
             let error = Diagnostic::new("E0408", place.span, message);
@@ -1167,8 +1243,22 @@ impl<'a> Checker<'a> {
             self.report(if &*name == "self" || before.ends_with("let") {
                 error.fix(Span::new(start, start), "mut ")
             } else {
-                error.help(format!("change a copy: `let mut {name} = {name};`"))
+                let copy = format!("change a copy: `let mut {name} = {name};`");
+                error.help(if self.matched.contains(&local) {
+                    format!("{copy}; or change the matched value itself: `match mut value` or `= mut value`")
+                } else {
+                    copy
+                })
             });
         }
+    }
+}
+
+/// The variable that a place is a part of.
+fn place_variable(place: &hir::Expr) -> Option<LocalId> {
+    match &place.kind {
+        ExprKind::Field { value, .. } | ExprKind::Index { value, .. } => place_variable(value),
+        ExprKind::Local(local) => Some(*local),
+        _ => None,
     }
 }

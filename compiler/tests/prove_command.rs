@@ -219,6 +219,9 @@ pure fn call(get: fn(int) -> int) -> int
 fn show(n: int)
     requires n > 0
 { print(n); }
+pure fn change(value: Option<int>) -> int
+    ensures result == 0
+{ let mut own = value; if let Some(n) = mut own { n += 1; } 0 }
 fn main() {}
 ",
         r#"unknown: unknown "never" at unknown.osl:2
@@ -229,6 +232,8 @@ unknown: unknown "counted" at unknown.osl:9
   `count` is recursive; give it an `ensures`
 unknown: unknown "all" at unknown.osl:12
   it uses a function as a value
+unknown: unknown "change" at unknown.osl:26
+  it changes a part of a value with `match mut` or `= mut`
 unknown: unknown "One::one" at unknown.osl:16
   it is a method of a trait, for every type that implements it
 unknown: unknown "call" at unknown.osl:20

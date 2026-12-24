@@ -1,0 +1,193 @@
+enum Data {
+    Empty,
+    Text(str),
+    Items(List<int>),
+    Pair { left: List<int>, right: Option<int> },
+}
+
+struct Entry {
+    name: str,
+    data: Data,
+}
+
+struct Store {
+    entries: Map<str, Entry>,
+    changes: int,
+
+    fn push(mut self, key: str, item: int) -> bool {
+        match mut self.entries[key].data {
+            Data::Items(items) => {
+                items.push(item);
+                self_check(items);
+                true
+            }
+            Data::Empty => {
+                // This arm has no parts, so it can use the whole variable.
+                self.entries[key].data = Data::Items([item]);
+                self.changes += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+fn self_check(items: List<int>) {
+    assert(!items.is_empty());
+}
+
+fn add_all(mut items: List<int>, more: List<int>) {
+    for item in more {
+        items.push(item);
+    }
+}
+
+fn early(mut data: Data) -> int {
+    if let Data::Pair { left, right: Some(number) } = mut data {
+        number += 1;
+        left.push(number);
+        if number > 10 {
+            return number;
+        }
+    }
+    0
+}
+
+enum Tree {
+    Leaf,
+    Node(Tree, int, Tree),
+
+    fn insert(mut self, value: int) {
+        match mut self {
+            Tree::Leaf => {
+                self = Tree::Node(Tree::Leaf, value, Tree::Leaf);
+            }
+            Tree::Node(left, here, right) => {
+                if value < here {
+                    left.insert(value);
+                } else {
+                    right.insert(value);
+                }
+            }
+        }
+    }
+
+    fn sum(self) -> int {
+        match self {
+            Tree::Leaf => 0,
+            Tree::Node(left, here, right) => left.sum() + here + right.sum(),
+        }
+    }
+}
+
+struct NoNumbers {
+    reason: str,
+}
+
+fn numbers(exist: bool) -> List<int> ! NoNumbers {
+    if !exist {
+        return Err(NoNumbers { reason: "none" });
+    }
+    [1]
+}
+
+fn main() {
+    let mut store = Store {
+        entries: ["a": Entry { name: "first", data: Data::Empty }],
+        changes: 0,
+    };
+    store.entries.insert("t", Entry { name: "text", data: Data::Text("x") });
+    let before = store;
+    print((store.push("a", 1), store.push("a", 2), store.push("t", 3)));
+    let middle = store;
+    print(store.push("a", 3));
+    print((before.entries["a"].data, middle.entries["a"].data, store.entries["a"].data));
+    print(store.changes);
+
+    // A copy of a shared value keeps its own parts.
+    let mut data = Data::Pair { left: [1], right: Some(9) };
+    let copy = data;
+    print((early(mut data), early(mut data), data, copy));
+
+    // The variable itself, a tuple, and a nested pattern.
+    let mut pair = ([1, 2], Some("a"));
+    if let (numbers, Some(text)) = mut pair {
+        let old = numbers;
+        add_all(mut numbers, [3, 4]);
+        text = "{text}{old.len()}";
+    }
+    print(pair);
+
+    // A guard only reads the parts.
+    let mut number = Some(5);
+    for _ in 0..3 {
+        match mut number {
+            Some(n) if n > 6 => {
+                n = 0;
+            }
+            Some(n) => {
+                n += 1;
+            }
+            None => {}
+        }
+        print(number);
+    }
+
+    // Each choice changes the part that it found.
+    let mut sides: List<(int, Option<int>)> = [(0, Some(1)), (7, None)];
+    for index in 0..2 {
+        match mut sides[index] {
+            (0, Some(n)) | (n, None) => {
+                n *= 10;
+            }
+            _ => {}
+        }
+    }
+    print(sides);
+
+    // Errors and results.
+    let mut result = numbers(true);
+    if let Ok(items) = mut result {
+        items.push(2);
+    }
+    print(result);
+    let mut failure = numbers(false);
+    match mut failure {
+        Ok(items) => items.push(2),
+        Err(NoNumbers { reason }) => {
+            reason += "!";
+        }
+    }
+    print(failure);
+
+    let mut stack = Some([1, 2, 3]);
+    let mut total = 0;
+    while let Some(items) = mut stack && total < 5 {
+        total += items.pop().unwrap_or(0);
+    }
+    print((total, stack));
+
+    let mut tree = Tree::Leaf;
+    for value in [5, 2, 8, 1, 9] {
+        tree.insert(value);
+    }
+    print(tree.sum());
+
+    // A closure gets a copy of a part.
+    let mut names = Some(["a"]);
+    if let Some(list) = mut names {
+        let count = () => list.len();
+        list.push("b");
+        print((count(), list.len()));
+    }
+
+    let mut big = Data::Items([]);
+    for n in 0..200000 {
+        if let Data::Items(items) = mut big {
+            items.push(n);
+        }
+    }
+    if let Data::Items(items) = big {
+        print(items.len());
+    }
+}

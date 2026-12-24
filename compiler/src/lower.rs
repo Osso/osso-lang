@@ -648,7 +648,8 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::If { condition, then, otherwise } => {
                 self.if_expr(condition, then, otherwise.as_deref())
             }
-            ExprKind::Match { value, arms } => self.match_expr(value, arms),
+            ExprKind::Match { value, in_place: true, arms } => self.match_in_place(value, arms),
+            ExprKind::Match { value, arms, .. } => self.match_expr(value, arms),
             ExprKind::Loop(body) => self.loop_expr(body),
             ExprKind::While { condition, body } => self.while_loop(condition, body),
             ExprKind::For { pattern, values, iterate, body } => {
@@ -813,9 +814,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 if !self.by_address.contains(local) {
                     return Some(slot);
                 }
-                let to = self.slot();
-                self.op(Op::Peek { to, address: slot });
-                Some(to)
+                Some(self.peek_at(slot))
             }
             ExprKind::Field { value, index } => {
                 let record = self.peek(value)?;
@@ -825,6 +824,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             }
             _ => None,
         }
+    }
+
+    fn peek_at(&mut self, address: Slot) -> Slot {
+        let to = self.slot();
+        self.op(Op::Peek { to, address });
+        to
     }
 
     /// Whether this expression certainly changes no variable and does not leave the function.
@@ -1245,7 +1250,14 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.take(holds);
                 self.op(Op::Branch { condition: holds, otherwise: failed });
             }
-            Condition::Let { pattern, value } => {
+            Condition::Let { pattern, value, in_place: true } => {
+                let place = self.place(value);
+                let address = self.address(place, false);
+                let value = self.peek_at(address);
+                self.test(pattern, value, failed);
+                self.bind_in_place(pattern, address);
+            }
+            Condition::Let { pattern, value, .. } => {
                 let value = self.value(value);
                 let (no_match, matches) = (self.label(), self.label());
                 self.test(pattern, value, no_match);
@@ -1313,20 +1325,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             let next = self.label();
             self.test(&arm.pattern, value, next);
             self.bind(&arm.pattern, value);
-            if let Some(guard) = &arm.guard {
-                let holds = self.value(guard);
-                self.take(holds);
-                let (failed, passed) = (self.label(), self.label());
-                self.op(Op::Branch { condition: holds, otherwise: failed });
-                self.op(Op::Jump(passed));
-                self.op(Op::Label(failed));
-                self.drop_for_exit(depth);
-                self.op(Op::Jump(next));
-                self.op(Op::Label(passed));
-            }
-            self.branch(result, &arm.body, depth);
-            self.op(Op::Jump(end));
-            self.op(Op::Label(next));
+            self.finish_arm(arm, result, depth, next, end);
         }
         // The arms cover every value.
         self.op(Op::Unreachable);
@@ -1334,6 +1333,54 @@ impl<'s, 'a> Builder<'s, 'a> {
         for slot in self.parts.remove(&value).unwrap_or_else(|| vec![value]).into_iter().rev() {
             self.drop(slot);
         }
+        self.live.push(result);
+        result
+    }
+
+    /// Lowers the guard and the body of an arm, whose variables are above `depth`.
+    fn finish_arm(
+        &mut self,
+        arm: &'a hir::Arm,
+        result: Slot,
+        depth: usize,
+        next: Label,
+        end: Label,
+    ) {
+        if let Some(guard) = &arm.guard {
+            let holds = self.value(guard);
+            self.take(holds);
+            let (failed, passed) = (self.label(), self.label());
+            self.op(Op::Branch { condition: holds, otherwise: failed });
+            self.op(Op::Jump(passed));
+            self.op(Op::Label(failed));
+            self.drop_for_exit(depth);
+            self.op(Op::Jump(next));
+            self.op(Op::Label(passed));
+        }
+        self.branch(result, &arm.body, depth);
+        self.op(Op::Jump(end));
+        self.op(Op::Label(next));
+    }
+
+    /// A `match mut`. The checker makes sure that the place stays where it is while an arm has the
+    /// addresses of its parts.
+    fn match_in_place(&mut self, value: &'a hir::Expr, arms: &'a [hir::Arm]) -> Slot {
+        let place = self.place(value);
+        let address = self.address(place, false);
+        let result = self.slot();
+        let end = self.label();
+        let depth = self.live.len();
+        for arm in arms {
+            let next = self.label();
+            // The addresses of an earlier arm can have replaced a shared value with a copy.
+            let value = self.peek_at(address);
+            self.test(&arm.pattern, value, next);
+            self.bind_in_place(&arm.pattern, address);
+            self.finish_arm(arm, result, depth, next, end);
+        }
+        // The arms cover every value.
+        self.op(Op::Unreachable);
+        self.op(Op::Label(end));
         self.live.push(result);
         result
     }

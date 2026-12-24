@@ -27,6 +27,10 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] CHOSEN: a closure parameter can be a tuple pattern: `ages.entries().map(((name, age)) => ...)`. The inner parentheses show that the closure gets one value; `(name, age) => ...` always has two parameters.
 - [x] CHOSEN: closures capture values, not variables. A closure cannot assign to a captured variable.
 - [x] CHOSEN: a parameter is mutable only when it is declared `mut`, and a non-receiver call site repeats the word: `fn fill(mut buf: List<int>)`, `fill(mut xs)`. A `mut self` method needs a `let mut` receiver.
+- [x] CHOSEN: `match mut place { Data::Items(items) => items.push(x), ... }`, `if let Some(n) = mut place` and `while let` change the parts of a value in place: each name of the pattern is the part itself, not a copy. Rules:
+  - The place is a `let mut` variable or a part of one, as for a `mut` argument.
+  - While a pattern has names, the variable that holds the value cannot be used (E0435). An arm without names can use and replace it, and so can `else`.
+  - A guard cannot use that variable or change a part, because then no later arm could match.
 - [x] CHOSEN: data cannot form reference cycles, because no value can be changed through a second reference. This closes the open cycle question for data: no weak references and no collector. A channel that is sent through itself can leak; the documentation must say so.
 
 ### Numbers and text
@@ -135,6 +139,7 @@ None known.
 | 2026-12-23 | Copy messages between tasks | Non-atomic counts keep single-task code fast |
 | 2026-12-23 | `pure fn` can have `mut` parameters | The first rule forbade it, so pure code could not build a list with `push`. Value semantics makes such a parameter an extra result |
 | 2026-12-23 | Automatic structural equality and display | Removes `derive`, the most common macro in Rust programs |
+| 2026-12-23 | `match mut` | Without it, a list in an enum was copied for each `push`: 100,000 pushes took minutes in a key-value server. To take the value out and put it back hides the intention |
 | 2026-12-23 | Fields can have default values | Real programs had two structs for one configuration file, and `std::cli` had defaults as unchecked text. Parameters already had defaults |
 
 ## Out of scope

@@ -419,6 +419,10 @@ struct Checker<'a> {
     depths: Vec<usize>,
     depth: usize,
     scopes: Vec<Vec<(Box<str>, LocalId)>>,
+    /// The variables whose parts the patterns around this point change in place.
+    in_place: Vec<InPlace>,
+    /// The variables of patterns that take a value apart without a change to it.
+    matched: Vec<LocalId>,
     /// The declared result of the function, or the result of the closure around this point.
     result: Type,
     loops: Vec<LoopContext>,
@@ -433,6 +437,13 @@ struct Checker<'a> {
     constants: Vec<Use>,
     obligations: Vec<Obligation>,
     errors: Vec<Diagnostic>,
+}
+
+/// A variable that the program cannot use now, because a pattern has the address of a part of it.
+struct InPlace {
+    variable: LocalId,
+    /// A name for the part.
+    part: Option<Box<str>>,
 }
 
 impl<'a> Checker<'a> {
@@ -464,6 +475,8 @@ impl<'a> Checker<'a> {
             depths: Vec::new(),
             depth: 0,
             scopes: vec![Vec::new()],
+            in_place: Vec::new(),
+            matched: Vec::new(),
             result: Type::unit(),
             loops: Vec::new(),
             holes: Vec::new(),
@@ -986,8 +999,10 @@ impl<'a> Checker<'a> {
 
     fn scoped<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
         self.scopes.push(Vec::new());
+        let outer = self.in_place.len();
         let result = work(self);
         self.scopes.pop();
+        self.in_place.truncate(outer);
         result
     }
 

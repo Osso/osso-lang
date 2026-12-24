@@ -160,6 +160,8 @@ pub enum ExprKind {
     },
     Match {
         value: Box<Expr>,
+        /// The value is a place, and the variables of the patterns are its parts themselves.
+        in_place: bool,
         arms: Vec<Arm>,
     },
     Loop(Box<Expr>),
@@ -184,7 +186,12 @@ pub enum ExprKind {
 #[derive(Debug)]
 pub enum Condition {
     Value(Expr),
-    Let { pattern: Pattern, value: Expr },
+    /// `in_place` as in `Match`.
+    Let {
+        pattern: Pattern,
+        value: Expr,
+        in_place: bool,
+    },
     And(Box<Condition>, Box<Condition>),
 }
 
@@ -271,7 +278,7 @@ impl Condition {
     fn change_types(&mut self, change: &mut impl FnMut(&mut Type, Span)) {
         match self {
             Condition::Value(value) => value.change_types(change),
-            Condition::Let { pattern, value } => {
+            Condition::Let { pattern, value, .. } => {
                 pattern.change_types(change);
                 value.change_types(change);
             }
@@ -358,7 +365,7 @@ impl Expr {
                 then.change_types(change);
                 otherwise.iter_mut().for_each(|value| value.change_types(change));
             }
-            ExprKind::Match { value, arms } => {
+            ExprKind::Match { value, arms, .. } => {
                 value.change_types(change);
                 for arm in arms {
                     arm.pattern.change_types(change);

@@ -584,7 +584,7 @@ impl Writer<'_, '_> {
                 self.line(&format!("call void @retain(i64 {value})"));
                 self.store(*to, &value);
             }
-            Op::Move { to, from } => {
+            Op::Move { to, from } | Op::CopyAddress { to, from } => {
                 let value = self.load(*from);
                 self.store(*to, &value);
             }

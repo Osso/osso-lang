@@ -221,6 +221,11 @@ pub enum Op {
         to: Slot,
         slot: Slot,
     },
+    /// Copies an address to a slot that several paths fill.
+    CopyAddress {
+        to: Slot,
+        from: Slot,
+    },
     /// The address of a field. A shared record is copied first.
     FieldAddress {
         to: Slot,
@@ -375,6 +380,7 @@ impl Op {
             | Op::Not { to, .. }
             | Op::Call { to, .. }
             | Op::AddressOf { to, .. }
+            | Op::CopyAddress { to, .. }
             | Op::FieldAddress { to, .. }
             | Op::ItemAddress { to, .. }
             | Op::Load { to, .. } => Some(*to),
@@ -387,6 +393,7 @@ impl Op {
         matches!(
             self,
             Op::AddressOf { .. }
+                | Op::CopyAddress { .. }
                 | Op::FieldAddress { .. }
                 | Op::ItemAddress { .. }
                 | Op::Peek { .. }

@@ -199,6 +199,13 @@ fn a_long_union_has_one_error_on_each_line() {
 }
 
 #[test]
+fn a_match_in_place_keeps_its_mut() {
+    for source in ["match mut a.b {\n    _ => {}\n}", "if let Some(x) = mut a {\n    f(x);\n}"] {
+        assert_eq!(in_main(source), source);
+    }
+}
+
+#[test]
 fn the_block_after_a_long_condition_starts_on_its_own_line() {
     let long = "a".repeat(50);
     for operator in ["&&", "||"] {

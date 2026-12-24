@@ -474,7 +474,7 @@ impl Emitter<'_> {
                 self.retain(Rax);
                 self.store_slot(*to, Rax);
             }
-            Op::Move { to, from } => {
+            Op::Move { to, from } | Op::CopyAddress { to, from } => {
                 self.load_slot(Rax, *from);
                 self.store_slot(*to, Rax);
             }

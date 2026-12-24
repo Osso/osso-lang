@@ -398,6 +398,11 @@ impl Parser<'_> {
             name = Some(self.name()?);
             self.advance();
         }
+        Ok(Argument { name, mutable: self.eat_mut(), value: self.expr()? })
+    }
+
+    /// Reads the `mut` before a place that changes. Also accepts the Rust habit `&mut`, with a report.
+    fn eat_mut(&mut self) -> bool {
         let start = self.span();
         let is_reference = self.peek() == Token::And && self.ahead(1) == Token::Mut;
         if is_reference {
@@ -407,7 +412,7 @@ impl Parser<'_> {
         if is_reference {
             self.report_reference(self.since(start), "there are no references", "mut ");
         }
-        Ok(Argument { name, mutable, value: self.expr()? })
+        mutable
     }
 
     fn primary(&mut self) -> Parse<Expr> {
@@ -743,7 +748,8 @@ impl Parser<'_> {
         }
         let pattern = self.pattern()?;
         self.expect(Token::Eq)?;
-        Ok(Condition::Let { pattern, value: self.condition_value()? })
+        let in_place = self.eat_mut();
+        Ok(Condition::Let { pattern, value: self.condition_value()?, in_place })
     }
 
     /// The next `&&` starts another condition.
@@ -775,6 +781,7 @@ impl Parser<'_> {
 
     fn match_expr(&mut self) -> Parse<ExprKind> {
         self.advance();
+        let in_place = self.eat_mut();
         let value = Box::new(self.head_expr()?);
         self.expect(Token::OpenBrace)?;
         let mut arms = Vec::new();
@@ -790,7 +797,7 @@ impl Parser<'_> {
             return self.unexpected("`,` or `}`");
         }
         self.advance();
-        Ok(ExprKind::Match { value, arms })
+        Ok(ExprKind::Match { value, in_place, arms })
     }
 
     fn arm(&mut self) -> Parse<Arm> {
