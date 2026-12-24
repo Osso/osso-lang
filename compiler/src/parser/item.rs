@@ -47,6 +47,12 @@ impl Parser<'_> {
                 );
             }
             self.expect(Token::OpenBrace)?;
+            if self.peek() == Token::SelfValue {
+                let module = &self.source[path.span.start as usize..path.span.end as usize];
+                let help = format!("import the module on its own line: `use {module};`");
+                let message = "`self` cannot be imported";
+                return self.fail(Diagnostic::new("E0130", self.span(), message).help(help));
+            }
             names = Some(self.list(Token::CloseBrace, Self::name)?);
         }
         self.expect_semicolon();

@@ -100,6 +100,15 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
             program.module(tests).source.file
         ));
     }
+    let declares_publicly =
+        |module: &ModuleId| declares(*module).any(|item| item == (&*name.text, true));
+    if let Some(other) = program.ids().find(declares_publicly) {
+        let other = &program.module(other).source.name;
+        return error.help(match &**other {
+            PRELUDE => format!("every module has `{}` without an import", name.text),
+            _ => format!("it is in another module: `use {other}::{};`", name.text),
+        });
+    }
     let public: Vec<_> =
         declares(module).filter(|(_, public)| *public).map(|(name, _)| name).collect();
     suggest(error, name, "public names in it", &public)
@@ -409,6 +418,27 @@ mod tests {
                 "app E0206 `int` has a fixed meaning in every module",
                 "app E0206 `print` has a fixed meaning in every module",
                 "app::other E0206 `print` has a fixed meaning in every module",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_of_another_module_gives_its_place() {
+        let program = program(&[
+            (PRELUDE, "pub struct int {}"),
+            ("app", "use app::b::{int, load, hidden};\nfn main() {}"),
+            ("app::a", "pub fn load() {}\nfn hidden() {}"),
+            ("app::b", "pub fn other() {}"),
+        ]);
+        let errors = resolve(&program).errors;
+        let helps: Vec<_> =
+            errors.iter().map(|(_, error)| error.help.as_deref().unwrap()).collect();
+        assert_eq!(
+            helps,
+            [
+                "every module has `int` without an import",
+                "it is in another module: `use app::a::load;`",
+                "the public names in it are `other`",
             ]
         );
     }
