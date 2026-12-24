@@ -1,0 +1,24 @@
+use std::time;
+use std::time::Date;
+
+fn main() {
+    // Each day of 1,200 years, compared with the calendar of the system.
+    let mut wrong = 0;
+    for number in -219162..219146 {
+        let date = Date::from_day_number(number);
+        let system = time::utc(number * 86400);
+        let is_same = (date.year, date.month, date.day) == (system.year, system.month, system.day);
+        if !is_same || date.day_number() != number || date.weekday() != system.weekday {
+            wrong += 1;
+        }
+    }
+    print("wrong: {wrong}");
+
+    let leap = Date { year: 2024, month: 2, day: 28 }.plus_days(2);
+    print("{leap} {leap > Date { year: 2024, month: 2, day: 29 }}");
+    for text in ["2024-02-29", "2026-02-29", "2026-13-01", "2026-1-31", "2026-01-31x", "today"] {
+        print("{text}: {Date::parse(text).map(date => date.show()).unwrap_or("no date")}");
+    }
+    let start = Date::new(2026, 1, 31).unwrap_or(leap);
+    print("{Date::new(2026, 4, 31)} {time::utc(0).date().day_number() - start.day_number()}");
+}

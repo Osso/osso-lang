@@ -15,6 +15,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "lambda" => "write a closure: `x => x + 1`",
         "class" | "record" => "write `struct Name { field: int, fn method(self) { ... } }`",
         "interface" | "protocol" => "write `trait Name { fn method(self); }`",
+        "implements" | "extends" => "write `struct Name: Trait { ... }`; there is no inheritance",
         "raise" | "throw" => "return an error with `return Err(error)`, or stop with `panic(text)`",
         "try" | "except" | "catch" | "finally" => {
             "an error is a value: handle it with `match`, or pass it on with `?`"
@@ -155,6 +156,8 @@ mod tests {
             "enum E { A } fn f(e: E) { match e { A => {} } }",
             "struct Tag {} #[Tag {}] pub test \"x\" {}",
             "struct A { fn f(self) {}; fn g(self) {} }",
+            "struct A: Hash, Reflect + Ord { pure fn compare(self, other: A) -> int { 0 } }",
+            "fn f<T: Show + Ord, U: Show>(a: T, b: U) {}",
             "fn f() -> int { let x = 1; let y = &mut x; y }",
             "fn g(mut a: int) { a = 2; } fn f() { let mut x = 1; g(&mut x); }",
             r"fn f() -> str { '\x41' }",

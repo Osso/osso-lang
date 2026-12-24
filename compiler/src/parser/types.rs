@@ -77,10 +77,23 @@ impl Parser<'_> {
     /// `A & B`
     pub(super) fn bounds(&mut self) -> Parse<Vec<PathType>> {
         let mut bounds = vec![self.path_type()?];
-        while self.eat(Token::And) {
+        loop {
+            match self.peek() {
+                Token::And => {
+                    self.advance();
+                }
+                Token::Plus => self.wrong_trait_separator("&"),
+                _ => return Ok(bounds),
+            }
             bounds.push(self.path_type()?);
         }
-        Ok(bounds)
+    }
+
+    /// Habit of other languages: `A + B` and `A, B`. Reports it and continues after the separator.
+    pub(super) fn wrong_trait_separator(&mut self, fix: &str) {
+        let span = self.advance();
+        let message = "several traits are joined with `&`";
+        self.report(Diagnostic::new("E0100", span, message).fix(span, fix));
     }
 
     pub(super) fn path_type(&mut self) -> Parse<PathType> {

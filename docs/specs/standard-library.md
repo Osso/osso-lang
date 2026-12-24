@@ -65,6 +65,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: a started program stays in the process group of its parent, so Ctrl-C stops both. When the parent ends in another way, the program continues.
 - [x] CHOSEN: when the directory of a `Command` is the cause of the error, `IoError` has the path of the directory, not of the program.
 - [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
+- [x] CHOSEN: `Date` is a day of the calendar without a time zone, with pure functions: read, compare, add days, weekday. Reason: three programs filled a `DateTime` with false parts only to check a day. The days between two dates are the difference of their `day_number()`. There are no named time zones, because only one program needed them.
 
 ### TOML (`std::toml`)
 

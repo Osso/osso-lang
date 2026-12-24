@@ -209,12 +209,22 @@ impl Parser<'_> {
         }
         self.list(Token::Greater, |parser| {
             let name = parser.name()?;
-            Ok(Generic { name, bounds: parser.header_traits()? })
+            Ok(Generic { name, bounds: parser.colon_traits()? })
         })
     }
 
-    /// `: A & B`, or nothing.
+    /// The traits before the body of a type or trait.
     fn header_traits(&mut self) -> Parse<Vec<PathType>> {
+        let mut traits = self.colon_traits()?;
+        while !traits.is_empty() && self.peek() == Token::Comma {
+            self.wrong_trait_separator(" &");
+            traits.extend(self.bounds()?);
+        }
+        Ok(traits)
+    }
+
+    /// `: A & B`, or nothing.
+    fn colon_traits(&mut self) -> Parse<Vec<PathType>> {
         if self.eat(Token::Colon) { self.bounds() } else { Ok(Vec::new()) }
     }
 

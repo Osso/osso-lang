@@ -19,9 +19,8 @@ pub struct DateTime {
     /// The seconds to add to UTC.
     pub offset: int,
 
-    /// Such as `2026-01-31`.
-    pub pure fn date(self) -> str {
-        "{self.year.show().pad_start(4, "0")}-{two(self.month)}-{two(self.day)}"
+    pub pure fn date(self) -> Date {
+        Date { year: self.year, month: self.month, day: self.day }
     }
 
     /// Such as `09:05:00`.
@@ -32,6 +31,77 @@ pub struct DateTime {
     /// The seconds since the start of 1970 in UTC.
     pub pure fn to_unix(self) -> int {
         unix_seconds(self)
+    }
+}
+
+/// A day of the calendar, without a time zone. Its text is such as `2026-01-31`.
+pub struct Date: Show & Ord {
+    pub year: int,
+    pub month: int,
+    pub day: int,
+
+    /// `None` when the calendar does not have this day.
+    pub pure fn new(year: int, month: int, day: int) -> Option<Date> {
+        let date = Date { year, month, day };
+        if Date::from_day_number(date.day_number()) == date {
+            Some(date)
+        } else {
+            None
+        }
+    }
+
+    /// Reads a text such as `2026-01-31`.
+    pub pure fn parse(text: str) -> Option<Date> {
+        let parts = text.split("-").map(part => int::parse(part).unwrap_or(0));
+        if parts.len() != 3 {
+            return None;
+        }
+        match Date::new(parts[0], parts[1], parts[2]) {
+            // Another form, such as `2026-1-31`, has another text.
+            Some(date) if date.show() == text => Some(date),
+            _ => None,
+        }
+    }
+
+    pub pure fn show(self) -> str {
+        "{self.year.show().pad_start(4, "0")}-{two(self.month)}-{two(self.day)}"
+    }
+
+    pub pure fn compare(self, other: Date) -> int {
+        (self.year, self.month, self.day).compare((other.year, other.month, other.day))
+    }
+
+    /// The days since the first of January 1970. The difference of two numbers is the days between
+    /// two dates.
+    pub pure fn day_number(self) -> int {
+        // A year that starts in March has its extra day at the end.
+        let year = if self.month > 2 { self.year } else { self.year - 1 };
+        let day_of_year = (153 * ((self.month + 9) % 12) + 2).div(5) + self.day - 1;
+        year * 365 + year.div(4) - year.div(100) + year.div(400) + day_of_year - 719468
+    }
+
+    pub pure fn from_day_number(number: int) -> Date {
+        let days = number + 719468;
+        // The calendar repeats after 400 years, which are 146097 days.
+        let rest = days % 146097;
+        let year = (rest - rest.div(1460) + rest.div(36524) - rest.div(146096)).div(365);
+        let day_of_year = rest - (365 * year + year.div(4) - year.div(100));
+        let month = (5 * day_of_year + 2).div(153);
+        let is_next_year = month >= 10;
+        Date {
+            year: days.div(146097) * 400 + year + if is_next_year { 1 } else { 0 },
+            month: if is_next_year { month - 9 } else { month + 3 },
+            day: day_of_year - (153 * month + 2).div(5) + 1,
+        }
+    }
+
+    pub pure fn plus_days(self, days: int) -> Date {
+        Date::from_day_number(self.day_number() + days)
+    }
+
+    /// 0 is Monday.
+    pub pure fn weekday(self) -> int {
+        (self.day_number() + 3) % 7
     }
 }
 
