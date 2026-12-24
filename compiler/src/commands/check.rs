@@ -3,6 +3,7 @@ use crate::FAILURE;
 use osso::analysis::analyze;
 use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
+use osso::link::wrong_main;
 use osso::program::Source;
 use osso::project::load;
 use osso::span::line_column;
@@ -30,7 +31,13 @@ pub fn run(args: &[&str]) -> ExitCode {
         Err(message) => return fail(message),
     };
     let program = parse([project.sources, project.tests].concat());
-    let Err(errors) = analyze(&program, &bindings.interfaces()) else { return ExitCode::SUCCESS };
+    let errors = match analyze(&program, &bindings.interfaces()) {
+        Ok(analysis) => match wrong_main(&program, &analysis, &project.name) {
+            Some(error) => vec![error],
+            None => return ExitCode::SUCCESS,
+        },
+        Err(errors) => errors,
+    };
     if as_json {
         for (module, error) in &errors {
             println!("{}", to_json(&program.module(*module).source, error));

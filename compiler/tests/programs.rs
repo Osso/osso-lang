@@ -197,6 +197,24 @@ fn check_gives_errors_as_json() {
 }
 
 #[test]
+fn check_and_run_report_a_wrong_main() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("wrong_main.osl");
+    for (source, message) in [
+        ("fn main(args: List<str>) {}", "`main` takes no parameters"),
+        ("fn main() -> int { 3 }", "`main` gives no value"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        for command in ["check", "run"] {
+            let result = osso(&[command, file.to_str().unwrap()]);
+            assert_eq!(result.status.code(), Some(2), "{command} {source}");
+            assert!(text(&result.stderr).starts_with(&format!("error[E0314]: {message}")));
+        }
+    }
+    std::fs::write(&file, "pub fn of_a_library() {}").unwrap();
+    assert_eq!(osso(&["check", file.to_str().unwrap()]).status.code(), Some(0));
+}
+
+#[test]
 fn eval_prints_the_value() {
     let eval = |expression: &str| {
         let result = osso(&["eval", expression]);

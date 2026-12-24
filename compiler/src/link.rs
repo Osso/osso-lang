@@ -3,6 +3,7 @@
 use crate::analysis::Analysis;
 use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
+use crate::diagnostic::Diagnostic;
 use crate::foreign::path_in_module;
 use crate::hir::{Body, LocalId};
 use crate::image::{Header, Image};
@@ -10,7 +11,7 @@ use crate::ir::{Callee, Direct, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
 use crate::lower::{Context, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
-use crate::program::{Program, TEST_SUFFIX, map_parallel};
+use crate::program::{ModuleId, Program, TEST_SUFFIX, map_parallel};
 use crate::resolve::{ItemId, Meaning};
 use crate::reuse::keys;
 use crate::signature::{FunctionSignature, Signature, TypeBody, TypeSignature, VariantFields};
@@ -169,21 +170,48 @@ fn find_tests(program: &Program) -> Vec<Test> {
     tests
 }
 
+/// The error of a function `main` that cannot start a program. A library has no `main`.
+pub fn wrong_main(
+    program: &Program,
+    analysis: &Analysis,
+    name: &str,
+) -> Option<(ModuleId, Diagnostic)> {
+    let module = program.find(name)?;
+    let items = &program.module(module).tree.items;
+    let (index, function) =
+        items.iter().enumerate().find_map(|(index, item)| match &item.kind {
+            ItemKind::Function(function) if &*function.name.text == "main" => {
+                Some((index, function))
+            }
+            _ => None,
+        })?;
+    let item = ItemId { module, index: index as u32 };
+    let Signature::Function(signature) = analysis.signatures.get(item) else { return None };
+    let value = match &signature.result {
+        Type::Fallible { value, .. } => value,
+        value => value,
+    };
+    let (message, help) = if !signature.params.is_empty() || !signature.generics.is_empty() {
+        ("`main` takes no parameters", "read the arguments with `args()` of `std::env`")
+    } else if *value != Type::unit() {
+        (
+            "`main` gives no value",
+            "leave the result out, or write `() ! Error`; `exit(code)` of `std::process` gives an exit code",
+        )
+    } else {
+        return None;
+    };
+    Some((module, Diagnostic::new("E0314", function.name.span, message).help(help)))
+}
+
 fn find_main(program: &Program, analysis: &Analysis, name: &str) -> Result<BodyId, String> {
     let module = program.find(name).ok_or_else(|| format!("there is no module `{name}`"))?;
     let item = match analysis.resolved.scopes[module.0 as usize].get("main") {
         Some(Meaning::Item(item)) if item.module == module => item,
         _ => return Err(format!("the module `{name}` has no function `main`")),
     };
-    let Signature::Function(signature) = analysis.signatures.get(item) else {
+    if !matches!(analysis.signatures.get(item), Signature::Function(_)) {
         return Err("`main` is not a function".into());
-    };
-    let value = match &signature.result {
-        Type::Fallible { value, .. } => value,
-        value => value,
-    };
-    if !signature.params.is_empty() || !signature.generics.is_empty() || *value != Type::unit() {
-        return Err("`main` takes no parameters and returns nothing, or `() ! Error`; read the arguments with `args()` of `std::env`, and give an exit code with `exit(code)` of `std::process`".into());
     }
     Ok(BodyId { item, method: None })
 }

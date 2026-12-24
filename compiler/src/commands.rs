@@ -75,6 +75,10 @@ struct Compiled {
 fn compile(project: Project, mode: Mode) -> Result<Compiled, ExitCode> {
     let name = project.name.clone();
     let (program, analysis, bindings) = analyze_project(project)?;
+    if let Some(error) = link::wrong_main(&program, &analysis, &name) {
+        report(&program, &[error]);
+        return Err(ExitCode::from(FAILURE));
+    }
     // Not freed: that is a tenth of the work for a large project, and the process ends with the run.
     let (program, analysis) = (ManuallyDrop::new(program), ManuallyDrop::new(analysis));
     let image = link::build(&program, &analysis, &name, mode).map_err(fail)?;
