@@ -152,8 +152,10 @@ impl<'a> Checker<'a> {
 
     /// A failure must not disappear.
     fn reject_fallible(&mut self, value: &hir::Expr) {
-        let ty = self.inference.shallow(&value.ty);
-        if let Type::Fallible { errors, .. } = &ty {
+        let ty = self.inference.resolve(&value.ty);
+        if let Type::Fallible { errors, .. } = &ty
+            && !errors.is_empty()
+        {
             let message =
                 format!("the error `{}` is not handled", self.show(&Type::union(errors.to_vec())));
             let help = "handle it with `match`, or pass it on with `?`";
@@ -718,8 +720,17 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        if let Type::Variable(_) = self.inference.shallow(&result) {
-            self.inference.unify(&result, &body.ty);
+        match self.inference.shallow(&result) {
+            Type::Variable(_) => {
+                self.inference.unify(&result, &body.ty);
+            }
+            // A body that never ends decides no value type, and nothing after it can.
+            Type::Fallible { value, .. } if self.is_never(&body.ty) => {
+                if let Type::Variable(_) = self.inference.shallow(&value) {
+                    self.inference.unify(&value, &body.ty);
+                }
+            }
+            _ => {}
         }
         self.loops = outer_loops;
         self.result = outer_result;

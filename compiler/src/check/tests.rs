@@ -144,6 +144,16 @@ fn a_variant_name_is_not_a_variable() {
 }
 
 #[test]
+fn a_fallible_closure_can_run_for_ever() {
+    let start = "fn both<T, E>(work: fn() -> T ! E) -> T ! E { work() }";
+    let check = |body: &str| errors(&format!("{start} fn f() {{ {body} }}"));
+    assert_eq!(check("both(() => { loop { print(1); } });"), NONE);
+    assert_eq!(check("let n: int = both(() => { loop { return 3; } })?;"), NONE);
+    assert_eq!(check("both(() => panic(\"no\"));"), NONE);
+    assert_eq!(check("both(() => { print(1); }); print(\"{both(() => 1)}\");"), NONE);
+}
+
+#[test]
 fn a_variant_with_values_is_not_a_function() {
     assert_eq!(
         errors("enum E { One(int) } fn f() { [1].map(E::One); }"),
