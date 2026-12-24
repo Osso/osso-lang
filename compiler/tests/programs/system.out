@@ -8,6 +8,11 @@ FileKind::Dir
 FileKind::Link
 FileKind::Other
 8 true
+1600000000.123456789
+-1.25
+7
+1600000000.123456789
+Err(IoErrorKind::NotFound)
 true
 0
 Listing { names: ["good"], lossy: ["a�b"] }

@@ -27,6 +27,13 @@ fn main() -> () ! IoError {
     let known = fs::metadata(file)?;
     assert(known.mode == 0o600);
     print("{known.size} {(time::now() - known.modified).abs() < 60}");
+    // Before 1970, with all nanoseconds, and a link that has its own time.
+    for (path, moment) in [(file, 1600000000.123456789), (directory, -1.25), (link, 7)] {
+        fs::set_modified(path, moment)?;
+        print(fs::metadata(path)?.modified);
+    }
+    print(fs::metadata(file)?.modified);
+    print(fs::set_modified("{file}.none", 0).map_err(e => e.kind));
     print(fs::canonical(link)? == fs::canonical(file)?);
     let temporary = fs::create_temp_dir()?;
     let strange = Command::new("sh", ["-c", r"touch $(printf 'a\377b') good", "sh"]);

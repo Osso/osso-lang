@@ -76,6 +76,12 @@ pub struct Writer {
 /// `mode` is not from 0 to `0o7777`.
 pub fn set_mode(path: str, mode: int) -> () ! IoError;
 
+/// Sets the time of the last change, as `metadata` gives it; the system keeps whole nanoseconds. A
+/// symbolic link gets the time itself, not what it leads to. A later change of the content sets the
+/// time again, and for a directory each new or removed name does. It panics when the time does not
+/// fit in 64 bits of seconds.
+pub fn set_modified(path: str, modified: num) -> () ! IoError;
+
 /// Whether there is something at the path. A link to nothing gives `false`.
 pub fn exists(path: str) -> bool;
 

@@ -159,6 +159,26 @@ fn set_mode(path: &str, mode: &Value) -> io::Result<()> {
     }
 }
 
+/// Sets the time of the path itself, also when it is a symbolic link.
+fn set_modified(path: &str, modified: &Value) -> io::Result<()> {
+    let whole = number::floor(modified);
+    let part = number::subtract(modified, &whole);
+    let nanoseconds = number::floor(&number::multiply(&part, &Value::int(NANOSECONDS)));
+    let (Some(seconds), Some(nanoseconds)) = (whole.as_small(), nanoseconds.as_small()) else {
+        panic(format!("{} is not a valid time", show(modified)))
+    };
+    let access = libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT };
+    let times = [access, libc::timespec { tv_sec: seconds, tv_nsec: nanoseconds }];
+    let name = CString::new(path)?;
+    let flags = libc::AT_SYMLINK_NOFOLLOW;
+    // SAFETY: the name ends with a zero byte, and `times` has the two times that the call reads.
+    if unsafe { libc::utimensat(libc::AT_FDCWD, name.as_ptr(), times.as_ptr(), flags) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 fn path_text(path: Option<&OsStr>) -> Value {
     // A part of a str that is cut at `/` is UTF-8.
     Value::option(path.and_then(OsStr::to_str).filter(|text| !text.is_empty()).map(Value::str))
@@ -189,6 +209,10 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "set_mode" => native!(Effect::Files, |a| {
             let (path, mode) = (a.value(0), a.value(1));
             done(path.as_str(), set_mode(path.as_str(), &mode))
+        }),
+        "set_modified" => native!(Effect::Files, |a| {
+            let (path, modified) = (a.value(0), a.value(1));
+            done(path.as_str(), set_modified(path.as_str(), &modified))
         }),
         "exists" => {
             native!(Effect::Files, |a| Value::bool(Path::new(a.value(0).as_str()).exists()))
