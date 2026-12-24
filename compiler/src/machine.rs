@@ -367,9 +367,12 @@ impl Emitter<'_> {
         }
         self.arrive(overflow);
         self.own(&Ownership::new(function).owned);
-        // At the first position, only the parameters have a value.
-        if let Some(position) = function.positions.first() {
-            self.place(position);
+        // Only the parameters have a value, also when the first position is after a `let`.
+        if let Some(mut position) = function.positions.first().cloned() {
+            position
+                .variables
+                .retain(|index| function.names[*index as usize].0.0 < function.params);
+            self.place(&position);
         }
         self.call_entry(Entry::StackOverflow);
         for (at, label) in std::mem::take(&mut self.jumps) {

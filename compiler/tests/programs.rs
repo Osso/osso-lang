@@ -548,6 +548,25 @@ fn main() { print(down(0)); }
 }
 
 #[test]
+fn a_report_of_a_full_stack_shows_only_the_parameters() {
+    let source = "\
+fn down(n: int) {
+    let mut next = n;
+    if n > 1 { next = 3; }
+    down(next);
+    print(next);
+}
+
+fn main() { down(2); }
+";
+    let (_, report, code) = run("full_stack", source);
+    assert_eq!(code, 101, "{report}");
+    let lines: Vec<_> = report.lines().take(4).collect();
+    assert_eq!(lines[2], "       n = 3", "{report}");
+    assert!(lines[3].starts_with("  at "), "`next` has no value yet: {report}");
+}
+
+#[test]
 fn a_panic_report_shows_the_calls_and_the_variables() {
     let source = "\
 fn price(prices: List<num>, index: int) -> num {
