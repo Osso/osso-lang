@@ -7,13 +7,13 @@ Measured 2026-12-24 with `bench/rust/compare.py` on a shared host at a load of 3
 | `ints` | 795 ms | 369 ms | 2.2 | 1.4 | < 15 MB | < 15 MB | 3.5 |
 | `floats` | 170 ms | 41 ms | 4.2 | 4.8 | < 15 MB | < 15 MB | 12.3 |
 | `lists` | 553 ms | 73 ms | 7.5 | 4.4 | 89 MB | 17 MB | 1.5 |
-| `maps` | 1231 ms | 215 ms | 5.7 | 3.0 | 20 MB | < 15 MB | 1.2 |
-| `text` | 298 ms | 72 ms | 4.1 | 2.6 | 64 MB | 17 MB | 0.9 |
-| `records` | 818 ms | 209 ms | 3.9 | 3.3 | 117 MB | 47 MB | 0.9 |
+| `maps` | 1231 ms | 215 ms | 5.7 | 2.7 | 20 MB | < 15 MB | 1.2 |
+| `text` | 298 ms | 72 ms | 4.1 | 2.5 | 64 MB | 17 MB | 0.9 |
+| `records` | 818 ms | 209 ms | 3.9 | 3.0 | 117 MB | 47 MB | 0.9 |
 | `trees` | 617 ms | 985 ms | 0.6 | 0.5 | 24 MB | 18 MB | 0.5 |
 | `tasks` | 199 ms | 104 ms | 1.9 | 1.5 | < 15 MB | < 15 MB | 3.5 |
 
-The geometric mean of the release instruction ratios is 2.21; it was 2.95 in the morning of the same day. The times in the table are from a run at a ratio of 2.35, before `same_place.rs` and the faster text of ints. The geometric mean of the time ratios is 3.0 here. Runs on the same day gave 2.5 to 3.0, also for programs with unchanged instructions, so the time shows no clear effect of these two changes. At the first measurement of the day it was 4.6, and `floats` was 60.6.
+The geometric mean of the release instruction ratios is 2.15; it was 2.95 in the morning of the same day. The times in the table are from a run at a ratio of 2.35, before `same_place.rs` and the faster text of ints. The geometric mean of the time ratios is 3.0 here. Runs on the same day gave 2.5 to 3.0, also for programs with unchanged instructions, so the time shows no clear effect of these two changes. At the first measurement of the day it was 4.6, and `floats` was 60.6.
 
 - **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
