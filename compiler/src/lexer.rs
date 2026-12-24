@@ -42,7 +42,7 @@ tokens! {
         Break = "break", Const = "const", Continue = "continue", Else = "else", Enum = "enum",
         False = "false", Fn = "fn", For = "for", If = "if", Impl = "impl", In = "in", Let = "let",
         Loop = "loop", Match = "match", Mut = "mut", Pub = "pub", Pure = "pure", Return = "return",
-        SelfValue = "self", SelfType = "Self", Struct = "struct", Test = "test", Trait = "trait",
+        SelfValue = "self", SelfType = "Self", Struct = "struct", Trait = "trait",
         True = "true", Type = "type", Use = "use", While = "while", Underscore = "_",
     }
     symbols {

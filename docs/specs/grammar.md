@@ -25,7 +25,7 @@ comment  = '//' to end of line ;                             (* '///' documents 
 
 A `.` belongs to a number only when a digit follows it, so `1.max(2)` and `0..10` need no spaces.
 
-Keywords: `break const continue else enum false fn for if impl in let loop match mut pub pure return self Self struct test trait true type use while`. The words `requires`, `ensures` and `uses` are keywords only in their positions below.
+Keywords: `break const continue else enum false fn for if impl in let loop match mut pub pure return self Self struct trait true type use while`. The words `test`, `requires`, `ensures` and `uses` are keywords only in their positions below.
 
 ### Items
 

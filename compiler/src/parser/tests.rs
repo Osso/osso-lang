@@ -106,6 +106,7 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("unsafe { f(); }")[..1], ["E0150"]);
     assert_eq!(body_codes("f(P { a: 1, ...p }.a);"), ["E0150"]);
     assert_eq!(body_codes("f(P { ..p, a: 1 }.a);"), ["E0150"]);
+    assert_eq!(body_codes("f([1, ...a, ...b]); f([...a]);"), ["E0150"; 3]);
     assert_eq!(body_codes("if let Some(x) = a && x > 1 && (b || c) { f(); }"), [""; 0]);
     assert_eq!(body_codes("if a || b && let Some(x) = c { f(); }"), ["E0157"]);
     assert_eq!(body_codes("if let Some(x) = c || b { f(); }"), ["E0157"]);
@@ -155,9 +156,16 @@ fn rust_words_can_be_names() {
 }
 
 #[test]
+fn test_is_a_name_inside_other_items() {
+    assert_eq!(codes("fn test(test: int) -> int { test + 1 } test \"one\" { test(1); }"), [""; 0]);
+    let two = parse("fn f( { } test \"a\" { assert(true); } fn g() {}");
+    assert_eq!((two.errors.len(), two.module.items.len()), (1, 2));
+}
+
+#[test]
 fn a_keyword_is_not_a_name() {
     let help = |source: &str| parse(source).errors[0].help.clone().unwrap_or_default();
-    assert_eq!(help("fn f() { let test = 1; }"), "`test` is a keyword; use another name");
+    assert_eq!(help("fn f() { let match = 1; }"), "`match` is a keyword; use another name");
     assert_eq!(help("fn loop() {}"), "`loop` is a keyword; use another name");
     assert_eq!(
         help("fn f() { let (mut a, b) = c; }"),

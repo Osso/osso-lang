@@ -274,9 +274,9 @@ impl<'a> Parser<'a> {
     }
 
     /// Skips to a token that `stop` accepts, outside any bracket opened on the way.
-    fn skip_until(&mut self, stop: impl Fn(Token) -> bool) {
+    fn skip_until(&mut self, stop: impl Fn(&Self) -> bool) {
         let mut depth = 0usize;
-        while self.peek() != Token::End && !(depth == 0 && stop(self.peek())) {
+        while self.peek() != Token::End && !(depth == 0 && stop(self)) {
             match self.peek() {
                 Token::OpenBrace | Token::OpenParen | Token::OpenBracket => depth += 1,
                 Token::CloseBrace | Token::CloseParen | Token::CloseBracket => {

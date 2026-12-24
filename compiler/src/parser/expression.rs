@@ -696,7 +696,7 @@ impl Parser<'_> {
         if self.eat(Token::CloseBracket) {
             return Ok(ExprKind::List(Vec::new()));
         }
-        let first = self.expr()?;
+        let first = self.list_item()?;
         if self.eat(Token::Colon) {
             let mut entries = vec![(first, self.expr()?)];
             if self.eat(Token::Comma) {
@@ -708,11 +708,20 @@ impl Parser<'_> {
         }
         let mut items = vec![first];
         if self.eat(Token::Comma) {
-            items.extend(self.list(Token::CloseBracket, Self::expr)?);
+            items.extend(self.list(Token::CloseBracket, Self::list_item)?);
         } else if !self.eat(Token::CloseBracket) {
             return self.unexpected("`,` or `]`");
         }
         Ok(ExprKind::List(items))
+    }
+
+    fn list_item(&mut self) -> Parse<Expr> {
+        if self.peek() == Token::Spread {
+            let error = Diagnostic::new("E0150", self.span(), "a list has no spread");
+            self.report(error.help("add the lists: `[first] + others`"));
+            self.advance();
+        }
+        self.expr()
     }
 
     fn map_entry(&mut self) -> Parse<(Expr, Expr)> {
@@ -849,7 +858,9 @@ impl Parser<'_> {
         if self.position == before {
             self.advance();
         }
-        self.skip_until(|token| matches!(token, Token::Semicolon | Token::CloseBrace | Token::Let));
+        self.skip_until(|parser| {
+            matches!(parser.peek(), Token::Semicolon | Token::CloseBrace | Token::Let)
+        });
         self.eat(Token::Semicolon);
     }
 

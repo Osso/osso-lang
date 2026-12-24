@@ -3,15 +3,17 @@ use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
 
-fn starts_item(token: Token) -> bool {
-    use Token::*;
-    matches!(
-        token,
-        Pub | Pure | Fn | Struct | Enum | Trait | Impl | Const | Type | Test | Hash | Use
-    )
-}
-
 impl Parser<'_> {
+    fn starts_item(&self) -> bool {
+        use Token::*;
+        // `test` is a name anywhere else.
+        self.at_word("test") && self.ahead(1) == Str
+            || matches!(
+                self.peek(),
+                Pub | Pure | Fn | Struct | Enum | Trait | Impl | Const | Type | Hash | Use
+            )
+    }
+
     pub(super) fn module(&mut self) -> Module {
         let mut module = Module::default();
         while self.peek() != Token::End {
@@ -26,7 +28,7 @@ impl Parser<'_> {
                 if self.position == before {
                     self.advance();
                 }
-                self.skip_until(starts_item);
+                self.skip_until(Self::starts_item);
             }
         }
         module
@@ -73,7 +75,7 @@ impl Parser<'_> {
             Token::Impl => ItemKind::Impl(self.implementation()?),
             Token::Const => ItemKind::Const(self.constant()?),
             Token::Type => ItemKind::Alias(self.alias()?),
-            Token::Test => ItemKind::Test(self.test()?),
+            Token::Ident if self.at_word("test") => ItemKind::Test(self.test()?),
             _ => return self.unknown_item(),
         };
         if public && matches!(kind, ItemKind::Impl(_) | ItemKind::Test(_)) {
@@ -141,7 +143,7 @@ impl Parser<'_> {
     }
 
     fn skip_attribute(&mut self) -> crate::span::Span {
-        self.skip_until(|token| token == Token::CloseBracket);
+        self.skip_until(|parser| parser.peek() == Token::CloseBracket);
         self.advance()
     }
 
@@ -401,7 +403,7 @@ impl Parser<'_> {
         let ty = self.ty()?;
         self.expect_semicolon();
         if self.peek() == Token::Or {
-            self.skip_until(|token| token == Token::Semicolon);
+            self.skip_until(|parser| parser.peek() == Token::Semicolon);
             self.advance();
         }
         Ok(Alias { name, generics, ty })
