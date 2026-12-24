@@ -212,3 +212,19 @@ fn the_block_after_a_long_condition_starts_on_its_own_line() {
         format!("while f(\n    {long},\n    {long},\n) {{\n    g();\n}}")
     );
 }
+
+#[test]
+fn a_long_list_of_numbers_fills_its_lines() {
+    let numbers =
+        |from: i32, to: i32| (from..to).map(|n| (-n).to_string()).collect::<Vec<_>>().join(", ");
+    let expected = format!(
+        "const A: List<int> = [\n    {},\n    {},\n];\n",
+        numbers(100, 116),
+        numbers(116, 120)
+    );
+    assert_eq!(formatted(&format!("const A: List<int> = [{}];", numbers(100, 120))), expected);
+    let short = "const A: List<int> = [1, 2];\n";
+    assert_eq!(formatted(short), short);
+    let with_comment = "const A: List<int> = [\n    1, // one\n    2,\n    3,\n];\n";
+    assert_eq!(formatted(with_comment), with_comment);
+}

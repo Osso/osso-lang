@@ -1,4 +1,6 @@
-use super::doc::{Doc, broken_group, concat, group, indent, indent_if_broken, short_group, text};
+use super::doc::{
+    Doc, broken_group, concat, filled, group, indent, indent_if_broken, short_group, text,
+};
 use super::{Formatter, join};
 use crate::ast::*;
 
@@ -27,7 +29,8 @@ impl Formatter<'_> {
             ExprKind::Tuple(items) => self.tuple(items, |item| item.span, Self::expr),
             ExprKind::Paren(inner) => concat([text("("), self.expr(inner), text(")")]),
             ExprKind::List(items) => {
-                self.list(("[", "]"), false, items, |item| item.span, Self::expr)
+                let list = self.list(("[", "]"), false, items, |item| item.span, Self::expr);
+                if items.iter().all(is_number) { filled(list) } else { list }
             }
             ExprKind::Map(entries) if entries.is_empty() => text("[:]"),
             ExprKind::Map(entries) => {
@@ -480,6 +483,16 @@ fn opens_body(value: &Expr, only: bool) -> bool {
         ExprKind::Closure { body, .. } => body.kind.is_block_like(),
         ExprKind::Record { .. } | ExprKind::List(_) | ExprKind::Map(_) => only,
         kind => only && kind.is_block_like(),
+    }
+}
+
+fn is_number(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Literal(literal) => {
+            matches!(literal, Literal::Int | Literal::Num | Literal::Float)
+        }
+        ExprKind::Unary { operator: UnaryOp::Negate, operand } => is_number(operand),
+        _ => false,
     }
 }
 

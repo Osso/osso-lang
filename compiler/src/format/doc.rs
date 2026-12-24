@@ -10,6 +10,8 @@ pub enum Doc {
     Line,
     /// Nothing, or a line break in a broken group.
     SoftLine,
+    /// A space, or a line break in a broken group when the text before the next one does not fit.
+    FillLine,
     /// Always a line break.
     HardLine,
     /// An empty line. It does not count as a line break itself.
@@ -56,10 +58,21 @@ pub fn broken_group(doc: Doc) -> Doc {
     Doc::Group { doc: Box::new(doc), broken: true, width: WIDTH }
 }
 
+/// The group, with as many items on each line as fit. A group with a comment keeps its lines.
+pub fn filled(doc: Doc) -> Doc {
+    match doc {
+        Doc::Line => Doc::FillLine,
+        Doc::Concat(docs) => concat(docs.into_iter().map(filled)),
+        Doc::Indent(doc) => indent(filled(*doc)),
+        Doc::Group { doc, broken: false, .. } => group(filled(*doc)),
+        other => other,
+    }
+}
+
 /// The document without its possible line breaks. A group with a comment keeps them.
 pub fn on_one_line(doc: Doc) -> Doc {
     match doc {
-        Doc::Line => text(" "),
+        Doc::Line | Doc::FillLine => text(" "),
         Doc::SoftLine | Doc::IfBroken(_) => concat([]),
         Doc::Concat(docs) => concat(docs.into_iter().map(on_one_line)),
         Doc::Indent(doc) => indent(on_one_line(*doc)),
@@ -92,6 +105,14 @@ pub fn print(doc: &Doc) -> String {
             Doc::Line if entry.flat => {
                 out.push(' ');
                 column += 1;
+            }
+            Doc::FillLine => {
+                let next = stack.last().copied();
+                let room = WIDTH.saturating_sub(column + 1);
+                let is_same_line = entry.flat
+                    || next.is_none_or(|next| fits(next, &stack[..stack.len() - 1], room));
+                out.push(if is_same_line { ' ' } else { '\n' });
+                column = if is_same_line { column + 1 } else { 0 };
             }
             Doc::SoftLine if entry.flat => {}
             Doc::Line | Doc::SoftLine | Doc::HardLine => {
@@ -134,9 +155,11 @@ fn fits(first: Entry, rest: &[Entry], room: usize) -> bool {
         let Some(entry) = stack.pop().or_else(|| rest.next().copied()) else { return true };
         match entry.doc {
             Doc::Text(text) => room -= text.chars().count() as isize,
-            Doc::Line if entry.flat => room -= 1,
+            Doc::Line | Doc::FillLine if entry.flat => room -= 1,
             Doc::SoftLine if entry.flat => {}
-            Doc::Line | Doc::SoftLine | Doc::HardLine | Doc::BlankLine => return true,
+            Doc::Line | Doc::FillLine | Doc::SoftLine | Doc::HardLine | Doc::BlankLine => {
+                return true;
+            }
             Doc::IfBroken(text) if !entry.flat => room -= text.len() as isize,
             Doc::IfBroken(_) => {}
             Doc::Concat(docs) => stack.extend(docs.iter().rev().map(|doc| Entry { doc, ..entry })),
