@@ -86,7 +86,11 @@ impl<'a> Checker<'a> {
             E::Method { value, name, type_args, args } => {
                 return self.method_call(value, name, type_args, args, span, want);
             }
-            E::Closure { params, body } => self.closure(params, body, span, want),
+            E::Closure { params, body, has_try } => {
+                let result = has_try
+                    .then(|| Type::fallible(self.inference.fresh(), vec![self.inference.fresh()]));
+                self.closure(params, body, result, span, want)
+            }
             E::Block(block) => return self.block(block, want),
             E::If { condition, then, otherwise } => {
                 return self.if_expr(condition, then, otherwise.as_deref(), span, want);
@@ -659,7 +663,11 @@ impl<'a> Checker<'a> {
                 self.show(&Type::union(errors.to_vec())),
                 self.show(&result)
             );
-            let help = format!("declare the result as `{}`, or handle the error", self.show(&all));
+            let help = if self.depth == 0 {
+                format!("declare the result as `{}`, or handle the error", self.show(&all))
+            } else {
+                "handle the error in the closure with `match` or `unwrap_or`, or use a `for` loop in place of the closure".into()
+            };
             self.report(Diagnostic::new("E0411", span, message).help(help));
         }
         hir::Expr { ty: Type::clone(ok), kind: ExprKind::Try(Box::new(value)), span }
@@ -669,6 +677,7 @@ impl<'a> Checker<'a> {
         &mut self,
         params: &'a [ast::ClosureParam],
         body: &'a ast::Expr,
+        fallible: Option<Type>,
         span: Span,
         want: Want,
     ) -> (ExprKind, Type) {
@@ -687,9 +696,10 @@ impl<'a> Checker<'a> {
         self.depth += 1;
         self.scopes.push(Vec::new());
         let (locals, types, parts) = self.closure_params(params, hints);
-        let result = wanted
-            .as_ref()
-            .map_or_else(|| self.inference.fresh(), |(_, result)| Type::clone(result));
+        let mut result = match &wanted {
+            Some((_, result)) => Type::clone(result),
+            None => fallible.unwrap_or_else(|| self.inference.fresh()),
+        };
         let outer_result = std::mem::replace(&mut self.result, result.clone());
         let outer_loops = std::mem::take(&mut self.loops);
         let errors = self.open_errors_of(&result);
@@ -700,6 +710,10 @@ impl<'a> Checker<'a> {
             // A closure without errors: the variable stands for no error.
             if self.inference.variable(&Type::Variable(errors), &[]).is_some() {
                 self.inference.unify(&Type::Variable(errors), &Type::Union([].into()));
+                if wanted.is_none() {
+                    // Each `?` was wrong, and has its error.
+                    result = Type::Unknown;
+                }
             }
         }
         if let Type::Variable(_) = self.inference.shallow(&result) {

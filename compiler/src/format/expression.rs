@@ -67,7 +67,7 @@ impl Formatter<'_> {
             | ExprKind::Index { .. }
             | ExprKind::Call { .. }
             | ExprKind::Method { .. } => self.chain(expr),
-            ExprKind::Closure { params, body } => self.closure(params, body),
+            ExprKind::Closure { params, body, .. } => self.closure(params, body),
             ExprKind::Block(block) => self.block(block),
             ExprKind::If { condition, then, otherwise } => {
                 self.if_expr(condition, then, otherwise.as_deref(), true)

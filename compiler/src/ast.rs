@@ -394,6 +394,8 @@ pub enum ExprKind {
     Closure {
         params: Vec<ClosureParam>,
         body: Box<Expr>,
+        /// Whether the body has a `?` outside inner closures, so that a call can return an error.
+        has_try: bool,
     },
     Block(Block),
     If {

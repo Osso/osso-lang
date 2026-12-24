@@ -124,9 +124,11 @@ impl Parser<'_> {
         self.expect(Token::FatArrow)?;
         // A hole belongs to the step itself, not to a function that runs later.
         let holes = self.holes.take();
+        let outer_try = std::mem::take(&mut self.has_try);
         let body = self.nested(Self::closure_body);
         self.holes = holes;
-        Ok(ExprKind::Closure { params, body: Box::new(body?) })
+        let has_try = std::mem::replace(&mut self.has_try, outer_try);
+        Ok(ExprKind::Closure { params, body: Box::new(body?), has_try })
     }
 
     /// A block is the whole body. In `() => { a }.f()`, a reader cannot see what `.f()` belongs to.
@@ -311,6 +313,7 @@ impl Parser<'_> {
             let kind = match self.peek() {
                 Token::Question => {
                     self.advance();
+                    self.has_try = true;
                     ExprKind::Try(Box::new(value))
                 }
                 Token::Dot => {

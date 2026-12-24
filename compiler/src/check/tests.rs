@@ -448,6 +448,24 @@ fn a_test_can_return_every_error() {
 }
 
 #[test]
+fn a_closure_with_a_question_mark_returns_its_errors() {
+    let start = "struct A {} struct B {} fn a() -> int ! A { 1 } fn b() -> int ! B { 1 }\n";
+    let with =
+        |result: &str, body: &str| errors(&format!("{start}fn f() -> int{result} {{ {body} }}"));
+    assert_eq!(with(" ! A | B", "let g = () => a()? + b()?; g()?"), NONE);
+    assert_eq!(with(" ! B", "let g = () => { let h = () => b()?; h()? + 1 }; g()?"), NONE);
+    assert_eq!(with("", "let g = () => 1; let h: fn() -> int = g; h() + g()"), NONE);
+    assert_eq!(with("", "let g = () => 1?; g() + 1").len(), 1);
+    assert_eq!(
+        with("", "[1].map(_ => a()?).len()"),
+        [
+            "E0411 `?` returns `A`, which the result type `_` does not have [handle the error in the \
+          closure with `match` or `unwrap_or`, or use a `for` loop in place of the closure]"
+        ]
+    );
+}
+
+#[test]
 fn an_error_parameter_can_be_a_union() {
     let source = "struct A {} struct B {}
         fn f() -> int ! A | B { 1 }

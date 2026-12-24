@@ -41,11 +41,21 @@ struct Parser<'a> {
     records_allowed: bool,
     /// Holes seen in the current pipe step; `None` outside a step.
     holes: Option<Vec<Span>>,
+    /// Whether the current closure had a `?`.
+    has_try: bool,
 }
 
 impl<'a> Parser<'a> {
     fn new(source: &'a str, lexemes: Vec<Lexeme>, errors: Vec<Diagnostic>) -> Self {
-        Self { source, lexemes, position: 0, errors, records_allowed: true, holes: None }
+        Self {
+            source,
+            lexemes,
+            position: 0,
+            errors,
+            records_allowed: true,
+            holes: None,
+            has_try: false,
+        }
     }
 
     fn peek(&self) -> Token {
