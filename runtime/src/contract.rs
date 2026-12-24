@@ -7,7 +7,7 @@ use crate::code::{self, Panic};
 use crate::number;
 use crate::operations::{describe, type_info};
 use crate::reflect::Shape;
-use crate::value::{Data, Value};
+use crate::value::{Data, TypeId, Value};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::{Duration, Instant};
 
@@ -136,29 +136,28 @@ fn smaller_failure(
     None
 }
 
-/// Whether `check` can make values of this type. `fields` gives the shapes inside a declared type.
-pub fn can_generate(shape: &Shape, fields: &dyn Fn(&Shape) -> Vec<Shape>) -> bool {
-    let mut open = vec![shape.clone()];
+/// Whether `check` can make values of this type. `fields` gives the shapes inside a declared type, as
+/// its declaration writes them.
+pub fn can_generate<'a>(shape: &'a Shape, fields: &dyn Fn(TypeId) -> Vec<&'a Shape>) -> bool {
+    let mut open = vec![shape];
+    // Each declaration is read once, because a generic type can contain itself with larger arguments.
     let mut seen = Vec::new();
     while let Some(shape) = open.pop() {
-        if seen.contains(&shape) {
-            continue;
-        }
-        match &shape {
-            Shape::Param(_) | Shape::Opaque => return false,
-            Shape::Option(item) | Shape::List(item) | Shape::Set(item) => {
-                open.push((**item).clone());
+        match shape {
+            Shape::Opaque => return false,
+            Shape::Option(item) | Shape::List(item) | Shape::Set(item) => open.push(item),
+            Shape::Map(entry) => open.extend([&entry.0, &entry.1]),
+            Shape::Tuple(items) => open.extend(items),
+            Shape::Declared(ty, args) => {
+                open.extend(args);
+                if !seen.contains(ty) {
+                    seen.push(*ty);
+                    open.extend(fields(*ty));
+                }
             }
-            Shape::Map(entry) => open.extend([entry.0.clone(), entry.1.clone()]),
-            Shape::Tuple(items) => open.extend(items.iter().cloned()),
-            Shape::Declared(..) => open.extend(fields(&shape)),
+            // A parameter stands for a type argument, which has its own check.
             _ => {}
         }
-        // A generic type can contain itself with larger arguments, without an end.
-        if seen.len() == 1000 {
-            return false;
-        }
-        seen.push(shape);
     }
     true
 }
@@ -248,7 +247,7 @@ impl Source {
             Shape::Tuple(items) => {
                 let fields =
                     items.iter().map(|item| self.value(item, next)).collect::<Option<_>>()?;
-                Value::record(crate::value::TypeId::TUPLE, 0, fields)
+                Value::record(TypeId::TUPLE, 0, fields)
             }
             Shape::Declared(ty, args) => {
                 let variants = &type_info(*ty).variants;

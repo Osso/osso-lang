@@ -318,11 +318,9 @@ impl<'a> Linker<'a> {
     }
 
     /// The types of the data in a declared type.
-    fn shapes_in(&self, shape: &Shape) -> Vec<Shape> {
-        let Shape::Declared(ty, args) = shape else { return Vec::new() };
+    fn shapes_in(&self, ty: TypeId) -> Vec<&Shape> {
         let info = &self.declared[(ty.0 - TypeId::FIRST_DECLARED.0) as usize];
-        let shapes = info.variants.iter().flat_map(|variant| &variant.shapes);
-        shapes.map(|shape| shape.substitute(args)).collect()
+        info.variants.iter().flat_map(|variant| &variant.shapes).collect()
     }
 
     /// Gives each struct and enum a number and returns what the runtime needs to know about them.

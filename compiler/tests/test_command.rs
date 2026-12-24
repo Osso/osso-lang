@@ -268,6 +268,25 @@ failed: app "contract of stops" at src/main.osl:22
     assert_eq!(project.test(&["--release"]), (nothing.to_string(), 0));
 }
 
+/// The types in `Chain<int>` have no end, but its values have one.
+#[test]
+fn contracts_get_inputs_of_a_type_that_contains_itself_with_a_larger_argument() {
+    let main = "struct Chain<A> { item: A, next: Option<Chain<(A,)>> }
+pure fn second(chain: Chain<int>) -> int
+    ensures result < 3
+{ match chain.next { Some(next) => next.item.0, None => 0 } }
+fn main() {}
+";
+    let project = Project::new("growing", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert!(report.contains("the contract does not hold: ensures result < 3"), "{report}");
+    assert!(
+        report.contains("chain = Chain { item: 0, next: Some(Chain { item: (3,), next: None }) }"),
+        "{report}"
+    );
+    assert_eq!(code, 1, "{report}");
+}
+
 #[test]
 fn a_test_that_does_not_end_fails() {
     let tests = "use std::process::Command;
