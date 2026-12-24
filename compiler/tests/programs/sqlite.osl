@@ -39,6 +39,8 @@ fn main() -> () ! SqlError {
     print(message(db.query::<Book>("SELECT title FROM books", ())));
     print(message(db.query::<int>("SELECT title FROM books", ())));
     print(message(db.query::<int>("SELECT nothing", ())));
+    print(message(db.query::<Book>("SELECT *, 1 AS year FROM books", ())));
+    print(message(db.query::<num>("SELECT ?", 10.pow(400) + 0.5)));
     print(message(Connection::open_read_only("/does/not/exist.db")));
     print(message(Connection::open_existing("/does/not/exist.db")));
     let tasks = [1, 2, 3].map(

@@ -1,8 +1,9 @@
 //! `std::sqlite`: between values of the program and values of a database.
 
+use crate::code::panic;
 use crate::native::{Native, native};
 use crate::number;
-use crate::operations::{type_info, type_named};
+use crate::operations::{show_quoted_value, type_info, type_named};
 use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
 
@@ -27,26 +28,28 @@ fn cell(value: &Value, cells: TypeId) -> Result<Value, String> {
             };
         }
         TypeId::INT => (Kind::Int, value.clone()),
-        TypeId::RATIO => (Kind::Float, Value::object(Data::Float(number::to_float(value)))),
+        TypeId::RATIO => {
+            let float = number::to_float(value);
+            if float.is_infinite() {
+                return Err("a `num` is too large for a database".into());
+            }
+            (Kind::Float, Value::object(Data::Float(float)))
+        }
         TypeId::FLOAT => (Kind::Float, value.clone()),
         TypeId::STR => (Kind::Text, value.clone()),
         TypeId::BYTES => (Kind::Blob, value.clone()),
         ty if ty == cells => return Ok(value.clone()),
-        _ => return Err(crate::operations::show_quoted_value(value)),
+        _ => panic(format!("a database cannot hold {}", show_quoted_value(value))),
     };
     Ok(Value::record(cells, kind as u32, vec![value]))
 }
 
-fn values_of(params: &Value) -> Value {
+fn values_of(params: &Value) -> Result<Value, String> {
     let cells = type_named("std::sqlite", "Value");
     let is_tuple = params.type_id() == TypeId::TUPLE;
     let all = if is_tuple { params.fields() } else { std::slice::from_ref(params) };
     let values = all.iter().map(|value| cell(value, cells));
-    Value::list(
-        values
-            .collect::<Result<_, _>>()
-            .unwrap_or_else(|shown| crate::code::panic(format!("a database cannot hold {shown}"))),
-    )
+    Ok(Value::list(values.collect::<Result<_, _>>()?))
 }
 
 /// Reads a cell as a value of the type `shape`.
@@ -106,8 +109,15 @@ fn plan(shape: &Shape, columns: &[Value]) -> Result<Plan, String> {
             let variant = &type_info(*ty).variants[0];
             let mut parts = Vec::new();
             for (name, shape) in variant.fields.iter().flatten().zip(&variant.shapes) {
-                let column = columns.iter().position(|column| column.as_str() == name);
-                let column = column.ok_or_else(|| format!("the query has no column `{name}`"))?;
+                let is_wanted = |index: &usize| columns[*index].as_str() == name;
+                let mut found = (0..columns.len()).filter(is_wanted);
+                let column =
+                    found.next().ok_or_else(|| format!("the query has no column `{name}`"))?;
+                if found.next().is_some() {
+                    return Err(format!(
+                        "the query has several columns `{name}`; name each column that you need"
+                    ));
+                }
                 parts.push((column, shape.substitute(args)));
             }
             Ok(Plan::Parts(*ty, parts))
@@ -135,18 +145,22 @@ fn read_rows(rows: &Value, shape: &Shape) -> Result<Value, String> {
     Ok(Value::list(rows.as_list().iter().map(read_row).collect::<Result<_, String>>()?))
 }
 
+fn or_sql_error(result: Result<Value, String>) -> Value {
+    result.unwrap_or_else(|message| {
+        let ty = type_named("std::sqlite", "SqlError");
+        Value::err(Value::record(ty, 0, vec![Value::str(message)]))
+    })
+}
+
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "values_of" => native!(|a| {
             drop(a.value(1));
-            values_of(&a.value(0))
+            or_sql_error(values_of(&a.value(0)))
         }),
-        "read_rows" => native!(|a| {
-            read_rows(&a.value(0), Shape::from_value(&a.value(1))).unwrap_or_else(|message| {
-                let ty = type_named("std::sqlite", "SqlError");
-                Value::err(Value::record(ty, 0, vec![Value::str(message)]))
-            })
-        }),
+        "read_rows" => {
+            native!(|a| or_sql_error(read_rows(&a.value(0), Shape::from_value(&a.value(1)))))
+        }
         _ => return None,
     })
 }

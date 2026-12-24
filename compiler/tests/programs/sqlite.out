@@ -11,6 +11,8 @@ UNIQUE constraint failed: books.title
 the query has no column `year`
 column `title`: expected int, found text
 near "nothing": syntax error in SELECT nothing at offset 7
+the query has several columns `year`; name each column that you need
+a `num` is too large for a database
 unable to open database file: /does/not/exist.db
 unable to open database file: /does/not/exist.db
 no error

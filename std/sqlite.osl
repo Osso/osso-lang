@@ -45,7 +45,7 @@ pub struct Connection {
     /// so it keeps the nearest `float` of a `num` that is not an integer. As a `num`, a query gives
     /// the digits of that float: 0.1 comes back as 0.1, but 1 / 3 as 0.3333333333333333.
     pub fn execute<P: Reflect>(self, sql: str, params: P) -> int ! SqlError {
-        run(self, sql, values_of(params)).map_err(to_sql_error)?
+        run(self, sql, values_of(params)?).map_err(to_sql_error)?
     }
 
     /// Runs several statements without parameters.
@@ -53,10 +53,10 @@ pub struct Connection {
         run_script(self, sql).map_err(to_sql_error)?;
     }
 
-    /// The rows of a query. A struct `T` takes the columns with the names of its fields, a tuple
+    /// The rows of a query. A struct `T` takes the columns with the names of its fields, and two columns with such a name are an error. A tuple
     /// takes them in order, and another type takes the only column.
     pub fn query<T: Reflect, P: Reflect>(self, sql: str, params: P) -> List<T> ! SqlError {
-        read_rows::<T>(select(self, sql, values_of(params)).map_err(to_sql_error)?)
+        read_rows::<T>(select(self, sql, values_of(params)?).map_err(to_sql_error)?)
     }
 
     /// The first row of a query, if there is one.
@@ -101,7 +101,7 @@ fn connect(path: str, access: Access) -> Connection ! SqlError {
 }
 
 /// The parts of a tuple, or one value, as values of a database.
-pure fn values_of<P: Reflect>(params: P) -> List<Value>;
+pure fn values_of<P: Reflect>(params: P) -> List<Value> ! SqlError;
 
 pure fn read_rows<T: Reflect>(rows: Rows) -> List<T> ! SqlError;
 
