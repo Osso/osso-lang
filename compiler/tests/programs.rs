@@ -331,6 +331,27 @@ fn a_program_reads_input_that_is_not_text() {
 }
 
 #[test]
+fn a_program_reads_messages_with_a_length() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_exact.osl");
+    let source = "use std::fs::IoError; use std::io;
+        fn main() -> () ! IoError {
+            while let Some(line) = io::read_line()? {
+                print(io::read_exact(int::parse(line).unwrap_or(0))?.to_str());
+            }
+        }";
+    std::fs::write(&file, source).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_osso"));
+    command.arg("run").arg(&file).stdin(Stdio::piped());
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"3\na\nb0\n9\nabc").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.stdout, b"Some(\"a\\nb\")\nSome(\"\")\n");
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("the data ends after 3 of 9 bytes"), "{error}");
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
 fn output_that_cannot_be_written() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("output.osl");
     std::fs::write(&file, "fn main() { print_error(\"a\"); print(\"b\"); }").unwrap();

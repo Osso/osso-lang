@@ -2,7 +2,7 @@
 
 use crate::code::panic;
 use crate::effect::Effect;
-use crate::native::{Native, native};
+use crate::native::{Native, count_of, native};
 use crate::number;
 use crate::operations::{show, type_named};
 use crate::value::{Data, Value};
@@ -288,6 +288,15 @@ pub fn find_env(name: &str) -> Option<Native> {
     })
 }
 
+/// Data that ends before the wanted count is an error.
+pub(crate) fn require_count(found: usize, count: usize) -> io::Result<()> {
+    if found < count {
+        let message = format!("the data ends after {found} of {count} bytes");
+        return Err(io::Error::new(ErrorKind::UnexpectedEof, message));
+    }
+    Ok(())
+}
+
 fn read_line() -> io::Result<Option<String>> {
     let mut line = String::new();
     if io::stdin().lock().read_line(&mut line)? == 0 {
@@ -315,8 +324,17 @@ pub fn find_io(name: &str) -> Option<Native> {
             Value::UNIT
         }),
         "read_line" => {
-            native!(|_| { result(INPUT, read_line(), |line| Value::option(line.map(Value::str))) })
+            native!(Effect::Input, |_| {
+                result(INPUT, read_line(), |line| Value::option(line.map(Value::str)))
+            })
         }
+        "read_exact" => native!(Effect::Input, |a| {
+            let count = count_of(&a.value(0));
+            let mut bytes = Vec::new();
+            let read = io::stdin().lock().take(count as u64).read_to_end(&mut bytes);
+            let complete = read.and_then(|found| require_count(found, count));
+            result(INPUT, complete.map(|()| bytes), from_bytes)
+        }),
         "read_all" => native!(Effect::Input, |_| {
             let mut text = String::new();
             let read = io::stdin().lock().read_to_string(&mut text);

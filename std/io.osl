@@ -9,6 +9,10 @@ pub fn write_bytes(data: bytes);
 /// The next line of standard input without its end, or `None` at the end of the input.
 pub fn read_line() -> Option<str> ! IoError;
 
+/// Waits for exactly `count` bytes of standard input, for messages that give their length. An earlier
+/// end is an error.
+pub fn read_exact(count: int) -> bytes ! IoError;
+
 /// All text of standard input.
 pub fn read_all() -> str ! IoError;
 

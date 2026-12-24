@@ -5,7 +5,7 @@ use crate::effect::Effect;
 use crate::native::{Native, bytes, count_of, native};
 use crate::number;
 use crate::operations::show;
-use crate::system::{from_bytes, result};
+use crate::system::{from_bytes, require_count, result};
 use crate::task::{lock, shared};
 use crate::value::{Data, Shared, Value};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
@@ -160,11 +160,7 @@ impl Reader {
     fn exact(&mut self, count: usize) -> io::Result<Vec<u8>> {
         let missing = count.saturating_sub(self.started.len());
         (&mut self.source).take(missing as u64).read_to_end(&mut self.started)?;
-        let found = self.started.len();
-        if found < count {
-            let message = format!("the data ends after {found} of {count} bytes");
-            return Err(io::Error::new(ErrorKind::UnexpectedEof, message));
-        }
+        require_count(self.started.len(), count)?;
         let rest = self.started.split_off(count);
         Ok(std::mem::replace(&mut self.started, rest))
     }
