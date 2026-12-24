@@ -496,9 +496,7 @@ impl<'a> Checker<'a> {
             return self.result_value(name, args, span, want);
         }
         let Some(target) = self.target(path) else {
-            args.iter().for_each(|arg| {
-                self.infer(&arg.value, Want::Any);
-            });
+            self.check_stray(args);
             return self.invalid(span);
         };
         let (item, method, signature, outer) = match target {
@@ -644,9 +642,7 @@ impl<'a> Checker<'a> {
     ) -> hir::Expr {
         let ty = self.inference.shallow(&callee.ty);
         let Type::Function { params, result } = &ty else {
-            args.iter().for_each(|arg| {
-                self.infer(&arg.value, Want::Any);
-            });
+            self.check_stray(args);
             if ty != Type::Unknown {
                 let message = format!("`{}` cannot be called", self.show(&ty));
                 self.report(Diagnostic::new("E0434", callee.span, message));
@@ -731,11 +727,7 @@ impl<'a> Checker<'a> {
         }
         if !self.check_argument_count(signature, args, &positions, span) {
             // It is not clear which parameter each value belongs to.
-            let plain =
-                |arg: &&ast::Argument| !matches!(arg.value.kind, ast::ExprKind::Closure { .. });
-            for arg in args.iter().filter(plain) {
-                self.infer(&arg.value, Want::Any);
-            }
+            self.check_stray(args);
             return Vec::new();
         }
         let mut values: Vec<Option<Arg>> = args.iter().map(|_| None).collect();
@@ -752,7 +744,7 @@ impl<'a> Checker<'a> {
                         Some(Arg { param: position as u32, mutable, value })
                     }
                     None => {
-                        self.infer(&arg.value, Want::Any);
+                        self.check_stray(std::slice::from_ref(arg));
                         None
                     }
                 };
@@ -824,6 +816,14 @@ impl<'a> Checker<'a> {
         value
     }
 
+    /// Finds the errors in arguments that have no parameter. A type that only the parameter gives,
+    /// such as the one of a closure parameter, is not another error.
+    fn check_stray(&mut self, args: &'a [ast::Argument]) {
+        for arg in args {
+            self.infer(&arg.value, Want::Type(&Type::Unknown));
+        }
+    }
+
     // Methods
 
     pub(super) fn method_call(
@@ -847,9 +847,7 @@ impl<'a> Checker<'a> {
             }
         }
         let Some(Method { mut callee, signature }) = found else {
-            args.iter().for_each(|arg| {
-                self.infer(&arg.value, Want::Any);
-            });
+            self.check_stray(args);
             if ty != Type::Unknown {
                 self.unknown_method(&receiver, &ty, name, span);
             }

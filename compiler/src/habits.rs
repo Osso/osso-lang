@@ -127,6 +127,8 @@ mod tests {
             ("let x: int[] = [];", "`List<T>`"),
             ("let mut n = 1; n++;", "`n += 1`"),
             ("# note", "`//`"),
+            ("assert 1 == 1;", "`assert(condition);`"),
+            ("print \"a\";", "`print(value);`"),
             ("let x = None;", "`let name: Option<int> = None;`"),
             ("print(1, 2);", "(value: Show)"),
             ("continue;", "`loop`, `while` or `for`"),

@@ -269,6 +269,22 @@ fn a_closure_parameter_without_a_type_gets_the_exact_help() {
 }
 
 #[test]
+fn a_wrong_call_gives_no_errors_about_the_types_of_its_arguments() {
+    for call in [
+        "l.sort_by(e => e.x)",
+        "none(e => e.x)",
+        "l.map(e => e.x, 1)",
+        "l.map(e => e, other: f => f.x)",
+        "1(e => e.x)",
+        "l.sort_by([])",
+    ] {
+        let found = errors(&format!("fn f(l: List<int>) {{ let g = {call}; }}"));
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+    }
+    assert_eq!(codes("let l = [1]; l.sort_by(e => missing);"), ["E0404", "E0400"]);
+}
+
+#[test]
 fn constants_cannot_need_each_other() {
     let found =
         errors("const A: int = B + 1; const B: int = [C][0]; const C: int = A; const D: int = A;");

@@ -184,6 +184,8 @@ impl<'a> Parser<'a> {
                 "errors with `|` stand only after `!`, such as `int ! A | B`; a union has no name. \
                  For the bits of two ints, write `a.bit_or(b)`",
             ),
+            ("assert", _) => Some("write `assert(condition);`"),
+            ("print", _) => Some("write `print(value);`"),
             (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),
             (before, text) => habits::replacement(text).or_else(|| habits::replacement(before)),
         }

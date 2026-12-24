@@ -693,11 +693,13 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         // After a wrong count, the closure still has the wanted type, so there is one error.
+        let is_stray = matches!(want.plain(self), Some(Type::Unknown));
         let hints = match &wanted {
             Some((wanted, _)) if wanted.len() != params.len() => {
                 self.wrong_parameter_count(params, wanted, span)
             }
             Some((wanted, _)) => wanted.to_vec(),
+            None if is_stray => vec![Type::Unknown; params.len()],
             None => params.iter().map(|_| self.inference.fresh()).collect(),
         };
         self.depth += 1;
