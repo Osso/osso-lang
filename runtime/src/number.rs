@@ -153,6 +153,10 @@ pub fn remainder(left: &Value, right: &Value) -> Option<Value> {
     if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
         return Some(float(a % b));
     }
+    if !is_ratio(left) && !is_ratio(right) {
+        let (a, b) = (to_big(left), to_big(right));
+        return (!b.is_zero()).then(|| Value::big(a.mod_floor(&b)));
+    }
     let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
     let (left, right) = (a * &d, c * &b);
     (!right.is_zero()).then(|| from_ratio(left.mod_floor(&right), b * d))
