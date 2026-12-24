@@ -188,6 +188,13 @@ fn a_string_with_braces_and_no_value_becomes_raw() {
 }
 
 #[test]
+fn a_text_over_several_lines_does_not_break_the_line_before_it() {
+    let line = "word ".repeat(15);
+    let source = format!("const A: List<str> = r\"{line}\n    {line}\".words();\n");
+    assert_eq!(formatted(&source), source);
+}
+
+#[test]
 fn a_long_union_has_one_error_on_each_line() {
     let errors = ["FirstLongError", "SecondLongError", "ThirdLongError", "FourthLongError"];
     let one_line = format!("fn f(a: int) -> int ! {} {{\n    a\n}}\n", errors[..2].join(" | "));

@@ -144,6 +144,14 @@ fn a_variant_name_is_not_a_variable() {
 }
 
 #[test]
+fn a_variant_with_values_is_not_a_function() {
+    assert_eq!(
+        errors("enum E { One(int) } fn f() { [1].map(E::One); }"),
+        ["E0422 this variant has values: `E::One(_)` [as a function: `value => E::One(value)`]"]
+    );
+}
+
+#[test]
 fn a_pattern_changes_parts_in_place() {
     let start = "let mut a = Some([1]);";
     let body = |code: &str| body_errors(&format!("{start} {code}"));

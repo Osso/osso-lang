@@ -347,7 +347,12 @@ impl<'a> Checker<'a> {
                     let name = self.text(span);
                     let form = super::pattern::variant_form(name, &variants[index].1);
                     let message = format!("this variant has values: `{form}`");
-                    self.report(Diagnostic::new("E0422", span, message));
+                    let mut error = Diagnostic::new("E0422", span, message);
+                    if matches!(&variants[index].1, VariantFields::Tuple(types) if types.len() == 1)
+                    {
+                        error = error.help(format!("as a function: `value => {name}(value)`"));
+                    }
+                    self.report(error);
                     return self.invalid(span);
                 }
                 let args = self.variant_arguments(item, path, type_args);

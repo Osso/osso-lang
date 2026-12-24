@@ -812,7 +812,8 @@ impl<'a> Checker<'a> {
                 format!("fn({}) -> {}", list(&params, ", "), self.show(&result))
             }
             Type::Fallible { value, errors } => {
-                format!("{} ! {}", self.show(&value), list(&errors, " | "))
+                let errors = if errors.is_empty() { "{}".into() } else { list(&errors, " | ") };
+                format!("{} ! {errors}", self.show(&value))
             }
             Type::Union(members) => list(&members, " | "),
             Type::Param(index) => {

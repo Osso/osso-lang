@@ -100,7 +100,10 @@ pub fn print(doc: &Doc) -> String {
                     column = entry.indent;
                 }
                 out.push_str(text);
-                column += text.chars().count();
+                column = match text.rsplit_once('\n') {
+                    Some((_, last)) => last.chars().count(),
+                    None => column + text.chars().count(),
+                };
             }
             Doc::Line if entry.flat => {
                 out.push(' ');
@@ -154,7 +157,13 @@ fn fits(first: Entry, rest: &[Entry], room: usize) -> bool {
     while room >= 0 {
         let Some(entry) = stack.pop().or_else(|| rest.next().copied()) else { return true };
         match entry.doc {
-            Doc::Text(text) => room -= text.chars().count() as isize,
+            Doc::Text(text) => {
+                let mut lines = text.split('\n');
+                room -= lines.next().map_or(0, |line| line.chars().count()) as isize;
+                if lines.next().is_some() {
+                    return room >= 0;
+                }
+            }
             Doc::Line | Doc::FillLine if entry.flat => room -= 1,
             Doc::SoftLine if entry.flat => {}
             Doc::Line | Doc::FillLine | Doc::SoftLine | Doc::HardLine | Doc::BlankLine => {
