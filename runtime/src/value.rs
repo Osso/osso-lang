@@ -1,5 +1,6 @@
 //! The representation of values and their reference counts.
 
+use crate::code::check_stack;
 use indexmap::IndexMap;
 use num_bigint::BigInt;
 use std::cell::Cell;
@@ -81,6 +82,21 @@ pub enum Data {
         code: usize,
         captures: Box<[Value]>,
     },
+}
+
+impl Data {
+    /// Whether it holds other values, which can hold others again.
+    fn has_parts(&self) -> bool {
+        !matches!(
+            self,
+            Data::Big(_)
+                | Data::Ratio(_)
+                | Data::Float(_)
+                | Data::Str(_)
+                | Data::Bytes(_)
+                | Data::Shared(_)
+        )
+    }
 }
 
 /// The offset in an `Object` of the address of the fields of a record, or of the captured values of a
@@ -232,6 +248,9 @@ impl Value {
 
     fn separate(&self) -> Value {
         let Some(data) = self.data() else { return Value(self.0) };
+        if data.has_parts() {
+            check_stack();
+        }
         let portable = |(key, value): (&Value, &Value)| (key.separate(), value.separate());
         let all = |values: &[Value]| values.iter().map(Value::separate).collect::<Vec<_>>();
         Value::object(match data {
@@ -399,6 +418,9 @@ impl PartialEq for Value {
         let (Some(left), Some(right)) = (self.data(), other.data()) else {
             return self.0 == other.0;
         };
+        if left.has_parts() {
+            check_stack();
+        }
         match (left, right) {
             (Data::Big(a), Data::Big(b)) => a == b,
             (Data::Ratio(a), Data::Ratio(b)) => a == b,
@@ -414,6 +436,10 @@ impl PartialEq for Value {
                 Data::Record { ty: a_type, variant: a_variant, fields: a },
                 Data::Record { ty: b_type, variant: b_variant, fields: b },
             ) => a_type == b_type && a_variant == b_variant && a == b,
+            (
+                Data::Closure { code: a_code, captures: a },
+                Data::Closure { code: b_code, captures: b },
+            ) => a_code == b_code && a == b,
             _ => false,
         }
     }
@@ -425,6 +451,9 @@ impl Eq for Value {}
 impl Hash for Value {
     fn hash<H: Hasher>(&self, state: &mut H) {
         let Some(data) = self.data() else { return self.0.hash(state) };
+        if data.has_parts() {
+            check_stack();
+        }
         match data {
             Data::Big(value) => value.hash(state),
             Data::Ratio(value) => value.hash(state),

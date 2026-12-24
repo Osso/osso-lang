@@ -304,6 +304,57 @@ fn a_panic_ends_the_program_with_a_report() {
 }
 
 #[test]
+fn a_value_of_any_depth_gives_a_panic_and_no_crash() {
+    let source = "\
+use std::json;
+use std::task;
+
+enum Chain { End, Link(int, Chain) }
+
+fn chain() -> Chain {
+    let mut all = Chain::End;
+    for n in 0..3_000_000 { all = Chain::Link(n, all); }
+    all
+}
+
+fn main() {
+    let work: List<fn() -> int> = [
+        () => \"{chain()}\".byte_len(),
+        () => json::encode(chain()).byte_len(),
+        () => Set::from([chain()]).len(),
+        () => if chain() == chain() { 1 } else { 0 },
+        () => { let all = chain(); task::spawn(() => if all == Chain::End { 1 } else { 0 }).join().unwrap_or(2) },
+        () => { chain(); 3 },
+    ];
+    let tasks = work.map(run => task::spawn(run));
+    print(tasks.map(task => task.join().unwrap_or(-1)));
+}
+";
+    let (out, report, code) = run("deep_values", source);
+    assert_eq!((out.as_str(), code), ("[-1, -1, -1, -1, -1, 3]\n", 0), "{report}");
+    assert_eq!(report.matches("panic: the stack is full; the recursion is too deep").count(), 5);
+    assert_eq!(report.matches("in a closure in main\n").count(), 5, "{report}");
+}
+
+#[test]
+fn a_full_stack_shows_only_variables_that_have_a_value() {
+    let source = "\
+fn down(n: int) -> int {
+    let text = \"{n}\";
+    let rest = down(n + 1);
+    rest + text.byte_len()
+}
+
+fn main() { print(down(0)); }
+";
+    let (_, report, code) = run("deep_calls", source);
+    assert_eq!(code, 101, "{report}");
+    let lines: Vec<_> = report.lines().take(4).collect();
+    assert!(lines[2].starts_with("       n = "), "{report}");
+    assert!(lines[3].starts_with("  at "), "only `n` has a value: {report}");
+}
+
+#[test]
 fn a_panic_report_shows_the_calls_and_the_variables() {
     let source = "\
 fn price(prices: List<num>, index: int) -> num {

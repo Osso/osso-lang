@@ -890,7 +890,7 @@ pub mod operation {
     }
 
     pub extern "C-unwind" fn stack_overflow() -> ! {
-        panic("the stack is full; the recursion is too deep")
+        panic(crate::code::STACK_IS_FULL)
     }
 
     /// Whether the value is a failure.

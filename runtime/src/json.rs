@@ -1,6 +1,6 @@
 //! `std::json`: text to typed values and back.
 
-use crate::code::{Constant, panic};
+use crate::code::{Constant, check_stack, panic};
 use crate::native::{Native, native};
 use crate::number;
 use crate::operations::{
@@ -14,8 +14,6 @@ use std::fmt::Write;
 
 /// Deeper text is an error, so that hostile input cannot fill the stack.
 const MAX_DEPTH: usize = 128;
-/// A larger exponent would make a number with millions of digits.
-const MAX_EXPONENT: i32 = 10_000;
 
 /// The variants of `std::json::Value`, in the order of the declaration.
 #[repr(u32)]
@@ -153,6 +151,7 @@ impl Encoder {
     }
 
     fn value(&mut self, value: &Value) {
+        check_stack();
         if let Some((ty, variant)) = value.as_tag() {
             return self.record(ty, variant, &[]);
         }
@@ -362,7 +361,7 @@ impl<'a> Decoder<'a> {
         let text = self.number()?;
         let exponent = text.split_once(['e', 'E']).map_or(Ok(0i32), |(_, digits)| digits.parse());
         match exponent {
-            Ok(exponent) if exponent.abs() <= MAX_EXPONENT => {
+            Ok(exponent) if exponent.abs() <= number::MAX_EXPONENT => {
                 Ok(number::parse_num(text).expect("a JSON number is a number of the language"))
             }
             _ => Err(format!("the exponent of {text} is too large")),

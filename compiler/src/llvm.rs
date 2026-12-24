@@ -419,6 +419,7 @@ impl Writer<'_, '_> {
         let mut ownership = Ownership::new(function);
         if function.code.iter().any(can_recurse) {
             self.pad = self.pad_for(&ownership.owned);
+            self.locate(place, function.positions.first().map(|position| position.span));
             self.check_stack();
         }
         let mut positions = function.positions.iter().peekable();

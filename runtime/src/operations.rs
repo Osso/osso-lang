@@ -1,6 +1,6 @@
 //! Operations that work on every value: text and order.
 
-use crate::code::call;
+use crate::code::{call, check_stack};
 use crate::number;
 use crate::reflect::{Attribute, Shape};
 use crate::value::{Data, TypeId, Value};
@@ -85,24 +85,53 @@ pub fn type_named(module: &str, name: &str) -> TypeId {
 pub fn show(value: &Value) -> String {
     match value.data() {
         Some(Data::Str(text)) => text.to_string(),
-        _ => {
-            let mut out = String::new();
-            show_part(value, &mut out);
-            out
-        }
+        _ => show_quoted_value(value),
     }
 }
 
 /// The text of a value as a part of another one, so a str has quotes.
 pub fn show_quoted_value(value: &Value) -> String {
-    let mut out = String::new();
+    let mut out = Output { text: String::new(), limit: usize::MAX, calls_program: true };
     show_part(value, &mut out);
-    out
+    out.text
+}
+
+/// The structure of a value for a report about a panic, and nothing more after `limit` bytes. It
+/// calls no code of the program, which could panic again.
+pub fn describe(value: &Value, limit: usize) -> String {
+    let mut out = Output { text: String::new(), limit, calls_program: false };
+    show_part(value, &mut out);
+    out.text
+}
+
+struct Output {
+    text: String,
+    limit: usize,
+    /// Whether a type shows itself with its own `show`.
+    calls_program: bool,
+}
+
+impl Output {
+    fn push(&mut self, character: char) {
+        self.text.push(character);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.text.push_str(text);
+    }
 }
 
 /// The text of a value inside another one: a str has quotes, so its limits are clear.
-fn show_part(value: &Value, out: &mut String) {
-    if let Some(code) = hook(value, Hook::Show) {
+fn show_part(value: &Value, out: &mut Output) {
+    if out.text.len() >= out.limit {
+        return;
+    }
+    if out.calls_program {
+        check_stack();
+    }
+    if out.calls_program
+        && let Some(code) = hook(value, Hook::Show)
+    {
         return out.push_str(call(code, vec![value.clone()]).as_str());
     }
     if let Some((ty, variant)) = value.as_tag() {
@@ -116,7 +145,7 @@ fn show_part(value: &Value, out: &mut String) {
             out.push_str("b\"");
             for byte in bytes.iter() {
                 match byte {
-                    b'"' | b'\\' => out.extend(['\\', *byte as char]),
+                    b'"' | b'\\' => out.push_str(&format!("\\{}", *byte as char)),
                     b'\n' => out.push_str("\\n"),
                     b' '..=b'~' => out.push(*byte as char),
                     _ => out.push_str(&format!("\\x{byte:02x}")),
@@ -154,7 +183,7 @@ pub(crate) fn show_float(value: f64) -> String {
     }
 }
 
-fn show_quoted(text: &str, out: &mut String) {
+fn show_quoted(text: &str, out: &mut Output) {
     out.push('"');
     for character in text.chars() {
         match character {
@@ -173,7 +202,7 @@ fn show_quoted(text: &str, out: &mut String) {
 fn show_items<'a>(
     brackets: (&str, &str),
     items: impl Iterator<Item = &'a Value>,
-    out: &mut String,
+    out: &mut Output,
 ) {
     out.push_str(brackets.0);
     for (index, item) in items.enumerate() {
@@ -185,7 +214,7 @@ fn show_items<'a>(
     out.push_str(brackets.1);
 }
 
-fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut String) {
+fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut Output) {
     match ty {
         TypeId::TUPLE => {
             let close = if fields.len() == 1 { ",)" } else { ")" };
@@ -241,6 +270,7 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
         (Some(Data::Str(a)), Some(Data::Str(b))) => Some(a.cmp(b)),
         (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => Some(a.cmp(b)),
         (Some(Data::Record { fields: a, .. }), Some(Data::Record { fields: b, .. })) => {
+            check_stack();
             for (a, b) in a.iter().zip(b) {
                 match compare(a, b) {
                     Some(Ordering::Equal) => {}

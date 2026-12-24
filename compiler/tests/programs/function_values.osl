@@ -1,0 +1,17 @@
+// Function values from the same place are equal when they captured equal values.
+struct Rule {
+    apply: fn(int) -> int,
+}
+
+fn add(n: int) -> Rule {
+    Rule { apply: x => x + n }
+}
+
+fn main() {
+    let rule = add(1);
+    assert(rule == rule);
+    assert([rule].contains(add(1)));
+    assert(rule != add(2));
+    assert(rule != Rule { apply: x => x + 1 });
+    print((num::parse("1e10000").is_some(), num::parse("1e10001"), num::parse("1e-10001")));
+}

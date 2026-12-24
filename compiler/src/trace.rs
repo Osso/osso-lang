@@ -7,7 +7,7 @@ use crate::program::Program;
 use crate::signature::{Signature, Signatures};
 use crate::span::line_column;
 use osso_runtime::code::Frame;
-use osso_runtime::operations::show_quoted_value;
+use osso_runtime::operations::describe;
 use osso_runtime::value::Value;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
@@ -106,7 +106,8 @@ fn show_variables(frame: &Frame, place: &Place, out: &mut String) {
         // SAFETY: the compiler lists only variables that have a value at this position, and the
         // frame still exists. The frame keeps the ownership of the value.
         let value = ManuallyDrop::new(unsafe { Value::from_word(address.read()) });
-        let text = show_quoted_value(&value);
+        // A character has at most four bytes, so a longer text always reaches the limit.
+        let text = describe(&value, 4 * MAX_VALUE + 1);
         let shown: String = text.chars().take(MAX_VALUE).collect();
         let more = if shown.len() < text.len() { "..." } else { "" };
         writeln!(out, "       {name} = {shown}{more}").unwrap();

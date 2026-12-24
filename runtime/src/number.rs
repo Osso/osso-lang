@@ -304,6 +304,9 @@ pub fn parse_hex(text: &str) -> Option<Value> {
     if !valid { None } else { BigInt::parse_bytes(text.as_bytes(), 16).map(Value::big) }
 }
 
+/// A larger exponent in a text would make a number with millions of digits.
+pub(crate) const MAX_EXPONENT: i32 = 10_000;
+
 /// Reads `12`, `-0.5`, `1e-3` or `1/3`.
 pub fn parse_num(text: &str) -> Option<Value> {
     if let Some((numerator, denominator)) = text.split_once('/') {
@@ -311,7 +314,9 @@ pub fn parse_num(text: &str) -> Option<Value> {
         return divide(&parse_int(numerator)?, &denominator);
     }
     let (number, exponent) = match text.split_once(['e', 'E']) {
-        Some((number, exponent)) => (number, exponent.parse::<i32>().ok()?),
+        Some((number, exponent)) => {
+            (number, exponent.parse().ok().filter(|value: &i32| value.abs() <= MAX_EXPONENT)?)
+        }
         None => (text, 0),
     };
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));

@@ -109,6 +109,8 @@ pub(crate) fn computed(function: &Value) -> Value {
     value
 }
 
+pub(crate) const STACK_IS_FULL: &str = "the stack is full; the recursion is too deep";
+
 /// What a panic carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Panic {
@@ -197,7 +199,7 @@ fn end_task(message: String, is_requires: bool) -> ! {
     std::panic::resume_unwind(Box::new(Panic { message, trace, is_requires }))
 }
 
-/// Enough for the runtime's own frames and the newest calls of the program.
+/// Enough for the newest calls of the program and frames of libraries between them.
 const MAX_FRAMES: usize = 100;
 /// The number of `rbp` in the unwind format.
 const RBP: i32 = 6;
@@ -211,7 +213,18 @@ unsafe extern "C-unwind" {
     fn _Unwind_GetGR(context: *mut c_void, register: i32) -> usize;
 }
 
-/// The frames of this thread, the newest first.
+unsafe extern "C" {
+    /// The linker puts these at the start of this executable and at the end of its code.
+    static __executable_start: u8;
+    static etext: u8;
+}
+
+/// Whether the address is in the code of the runtime. The loader puts compiled code elsewhere.
+fn is_runtime(address: usize) -> bool {
+    ((&raw const __executable_start).addr()..(&raw const etext).addr()).contains(&address)
+}
+
+/// The newest frames of this thread outside the runtime, the newest first.
 fn frames() -> Vec<Frame> {
     extern "C-unwind" fn visit(context: *mut c_void, data: *mut c_void) -> i32 {
         // SAFETY: `data` is the list below, and the unwinder gives a valid context.
@@ -219,7 +232,9 @@ fn frames() -> Vec<Frame> {
             let base = _Unwind_GetGR(context, RBP);
             (&mut *data.cast::<Vec<Frame>>(), Frame { address: _Unwind_GetIP(context), base })
         };
-        frames.push(frame);
+        if !is_runtime(frame.address) {
+            frames.push(frame);
+        }
         // Zero continues; any other value stops the walk.
         i32::from(frames.len() == MAX_FRAMES)
     }
@@ -283,6 +298,17 @@ pub fn call_value(function: &Value, mut args: Vec<Value>) -> Value {
     };
     args.push(function.clone());
     call(*code, args)
+}
+
+/// Ends the task when the stack is almost full. Functions that follow a value of any depth call this
+/// at each level, as compiled code does.
+pub(crate) fn check_stack() {
+    let thread = THREAD.get();
+    let here = std::ptr::from_ref(&thread).addr();
+    // SAFETY: a thread that is set lives until `run` ends.
+    if !thread.is_null() && here < unsafe { (*thread).stack_limit } {
+        panic(STACK_IS_FULL);
+    }
 }
 
 /// Runs `work` with this thread prepared for compiled code. `stack` is the usable size of this

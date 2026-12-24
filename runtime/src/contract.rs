@@ -5,7 +5,7 @@
 
 use crate::code::{self, Panic};
 use crate::number;
-use crate::operations::{show_quoted_value, type_info};
+use crate::operations::{describe, type_info};
 use crate::reflect::Shape;
 use crate::value::{Data, Value};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -102,7 +102,7 @@ fn smallest(code: usize, inputs: &[Input], mut args: Vec<Value>, mut panic: Pani
         |text: &String| !is_direct || !panic.trace.lines().any(|line| line.trim_start() == text);
     let values = inputs.iter().zip(&args);
     let lines =
-        values.map(|(input, value)| format!("{} = {}", input.name, show_quoted_value(value)));
+        values.map(|(input, value)| format!("{} = {}", input.name, describe(value, usize::MAX)));
     let lines: String = lines.filter(is_shown).map(|line| format!("\n    {line}")).collect();
     let input = if lines.is_empty() { lines } else { format!("\n  with the input:{lines}") };
     format!("{}{input}\n{}", panic.message, panic.trace)
