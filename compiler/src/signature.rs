@@ -388,7 +388,9 @@ impl Collector<'_> {
             _ => {
                 let name = path.span.text(&self.program.module(self.module).source.text);
                 let message = format!("`{name}` is not a trait");
-                self.report(Diagnostic::new("E0302", path.span, message));
+                let help =
+                    "there is no inheritance: put the other value in a field, or declare a `trait`";
+                self.report(Diagnostic::new("E0302", path.span, message).help(help));
                 None
             }
         }

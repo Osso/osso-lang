@@ -183,7 +183,7 @@ fn find_main(program: &Program, analysis: &Analysis, name: &str) -> Result<BodyI
         value => value,
     };
     if !signature.params.is_empty() || !signature.generics.is_empty() || *value != Type::unit() {
-        return Err("`main` takes no parameters and returns nothing, or `() ! Error`".into());
+        return Err("`main` takes no parameters and returns nothing, or `() ! Error`; read the arguments with `args()` of `std::env`, and give an exit code with `exit(code)` of `std::process`".into());
     }
     Ok(BodyId { item, method: None })
 }

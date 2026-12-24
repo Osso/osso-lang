@@ -561,7 +561,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The first variant without fields of an enum, as the source writes it.
-    fn first_variant(&self, ty: &Type) -> Option<String> {
+    pub(super) fn first_variant(&self, ty: &Type) -> Option<String> {
         let Type::Named(named) = ty else { return None };
         let TypeBody::Enum(variants) = &self.type_signature(named.item)?.body else { return None };
         let (name, _) =

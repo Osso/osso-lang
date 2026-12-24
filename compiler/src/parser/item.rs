@@ -36,7 +36,23 @@ impl Parser<'_> {
 
     fn import(&mut self, at_top: bool) -> Parse<Use> {
         let start = self.advance();
+        if matches!(self.peek(), Token::Str | Token::Dot | Token::SelfValue) {
+            let error =
+                Diagnostic::new("E0100", self.span(), "an import needs the full name of a module");
+            return self.fail(
+                error.help("write `use project::module;`; `project` is the name in `osso.toml`"),
+            );
+        }
         let path = self.path()?;
+        if self.peek() == Token::Dot {
+            let error =
+                Diagnostic::new("E0100", self.span(), "the parts of a path are joined with `::`");
+            return self.fail(error.fix(self.span(), "::"));
+        }
+        if self.text() == "as" {
+            let error = Diagnostic::new("E0100", self.span(), "an imported name cannot change");
+            return self.fail(error.help("import the module and write `module::name`"));
+        }
         let mut names = None;
         if self.eat(Token::PathSep) {
             if self.peek() == Token::Star {
@@ -123,6 +139,17 @@ impl Parser<'_> {
                 let help = "write a constant with its type: `const NAME: int = 1;`";
                 return self.fail(Diagnostic::new("E0133", self.span(), message).help(help));
             }
+            "use" => {
+                let error = Diagnostic::new("E0132", self.span(), "an import cannot be public");
+                return self.fail(error.help(
+                    "remove `pub`; each module imports a name from the module that declares it",
+                ));
+            }
+            "requires" | "ensures" => {
+                let error =
+                    Diagnostic::new("E0100", self.span(), "a contract stands before the body");
+                return self.fail(error.help("write `fn f(x: int) -> int requires x > 0 { ... }`"));
+            }
             _ => return self.unexpected("an item such as `fn`, `struct` or `enum`"),
         };
         let message = format!("`{}` does not exist in this language", self.text());
@@ -154,6 +181,18 @@ impl Parser<'_> {
                         .fix(span, ""),
                 );
                 continue;
+            }
+            if self.peek() == Token::OpenParen {
+                let error = Diagnostic::new(
+                    "E0100",
+                    self.span(),
+                    "the fields of an attribute stand in braces",
+                );
+                return self.fail(error.help("write `#[Name { field: value }]`"));
+            }
+            if &*path.segments[0].text == "test" {
+                let error = Diagnostic::new("E0136", path.span, "a test has no attribute");
+                return self.fail(error.help("write `test \"name\" { assert(condition); }`"));
             }
             let fields = if self.eat(Token::OpenBrace) {
                 self.list(Token::CloseBrace, Self::field_init)?
@@ -262,6 +301,14 @@ impl Parser<'_> {
             };
             self.advance();
             contracts.push(Contract { kind, condition: self.head_expr()? });
+            if matches!(self.peek(), Token::Comma | Token::Arrow) {
+                let message =
+                    "a contract stands after the result type, and each condition has its own word";
+                let error = Diagnostic::new("E0100", self.span(), message);
+                return self.fail(
+                    error.help("write `fn f(x: int) -> int requires x > 0 requires x < 5 { ... }`"),
+                );
+            }
         }
     }
 

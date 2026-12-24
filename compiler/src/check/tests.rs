@@ -804,6 +804,7 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("let s = \"a\" * 3;", "`text.repeat(count)`"),
         ("let f: fn() -> int = 1;", "`() => value`"),
         ("let f: fn() -> int ! E = e();", "`() => value`"),
+        ("let k = K.A;", "`K::A`"),
         ("assert_eq(1, 1);", "`assert(a == b);`"),
     ] {
         let found = errors(&format!("{types} fn main() {{ {body} }}"));

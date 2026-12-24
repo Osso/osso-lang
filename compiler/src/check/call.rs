@@ -115,7 +115,8 @@ impl<'a> Checker<'a> {
                 Some(Meaning::Item(item)) => self.item_target(item),
                 Some(Meaning::Module(_)) => {
                     let message = format!("`{}` is a module, not a value", last.text);
-                    self.report(Diagnostic::new("E0400", last.span, message));
+                    let help = format!("write a name in it: `{}::name`", last.text);
+                    self.report(Diagnostic::new("E0400", last.span, message).help(help));
                     None
                 }
                 None => {
@@ -397,9 +398,12 @@ impl<'a> Checker<'a> {
                 self.guide(&ty, want);
                 (ExprKind::Variant { item, variant: index as u32, fields: Vec::new() }, ty)
             }
-            Target::Type(_) => {
+            Target::Type(item) => {
                 let message = format!("`{}` is a type, not a value", self.text(span));
-                let help = "build a value with `Type { field: value }`";
+                let help = match self.first_variant(&self.generic(item, Vec::new())) {
+                    Some(variant) => format!("write a variant, such as `{variant}`"),
+                    None => "build a value with `Type { field: value }`".to_string(),
+                };
                 self.report(Diagnostic::new("E0400", span, message).help(help));
                 return self.invalid(span);
             }

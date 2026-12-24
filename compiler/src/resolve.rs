@@ -185,8 +185,14 @@ impl<'a> Resolver<'a> {
                 if self.is_of_prelude(module, name) {
                     continue;
                 }
-                if scope.names.contains_key(&name.text) {
-                    self.duplicate(module, name);
+                if let Some((known, _)) = scope.names.get(&name.text) {
+                    if *known == meaning {
+                        let message = format!("`{}` is already imported", name.text);
+                        let error = Diagnostic::new("E0203", name.span, message);
+                        self.errors.push((module, error.help("remove this import")));
+                    } else {
+                        self.duplicate(module, name);
+                    }
                 } else {
                     scope.names.insert(name.text.clone(), (meaning, name.span));
                 }
@@ -243,14 +249,34 @@ impl<'a> Resolver<'a> {
         self.program.find(&name).ok_or_else(|| {
             let span = segments[0].span.to(segments[length - 1].span);
             let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
+            let full = self.full_names(&name);
             match closest(&name, self.program.names().chain(standard::names())) {
-                Some(near) => error.fix(span, near),
-                None if standard::names().any(|known| known == format!("std::{name}")) => {
-                    error.fix(span, format!("std::{name}"))
+                _ if full.len() == 1 => error.fix(span, full[0]),
+                _ if full.len() > 1 => {
+                    error.help(format!("write the full path: `{}`", full.join("` or `")))
                 }
+                Some(near) => error.fix(span, near),
                 None => error.help("paths are absolute and start with the project name or `std`"),
             }
         })
+    }
+
+    /// The modules that a path means which is relative, as in Rust: `shape`, `crate::shape`.
+    fn full_names(&self, name: &str) -> Vec<&'a str> {
+        let mut rest = name;
+        while let Some(("crate" | "super", after)) = rest.split_once("::") {
+            rest = after;
+        }
+        let own = self.program.names().filter(|known| !standard::is_standard(known));
+        let ending = format!("::{rest}");
+        let all: Vec<_> = own.chain(standard::names()).collect();
+        let exact: Vec<_> = all.iter().copied().filter(|known| known.ends_with(&ending)).collect();
+        if !exact.is_empty() || name.contains("::") {
+            return exact;
+        }
+        let last = |known: &&'a str| known.rsplit("::").next().unwrap_or(known);
+        let near = closest(rest, all.iter().map(last));
+        all.iter().copied().filter(|known| near == Some(last(known))).collect()
     }
 
     fn member(&self, module: ModuleId, name: &Name, from: ModuleId) -> Result<Meaning, Diagnostic> {
@@ -505,6 +531,31 @@ mod tests {
         let program = program(&[("a", "use b::laod;"), ("b", "pub fn load() {}")]);
         let fix = resolve(&program).errors[0].1.fix.clone().unwrap();
         assert_eq!(fix.replacement, "load");
+    }
+
+    #[test]
+    fn a_relative_path_has_the_full_name_as_its_fix() {
+        let fix = |import: &str| {
+            let text = format!("use {import};");
+            let program = program(&[("app", &text), ("app::shape", "pub fn make() {}")]);
+            let errors = resolve(&program).errors;
+            let error = &errors[0].1;
+            assert_eq!((errors.len(), error.code), (1, "E0200"), "{import}");
+            error.fix.as_ref().map(|fix| fix.replacement.clone()).unwrap_or_default()
+        };
+        for import in
+            ["shape", "shape::make", "crate::shape", "super::super::shape::make", "shapes"]
+        {
+            assert_eq!(fix(import), "app::shape", "{import}");
+        }
+        assert_eq!(fix("json"), "std::json");
+        assert_eq!(fix("nothing_like_it"), "");
+    }
+
+    #[test]
+    fn the_same_import_two_times_is_not_a_name_conflict() {
+        let app = ("app", "use app::store;\nuse app::store;");
+        assert_eq!(errors(&[app, ("app::store", "")]), ["app E0203 `store` is already imported"]);
     }
 
     #[test]
