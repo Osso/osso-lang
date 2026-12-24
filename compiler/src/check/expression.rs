@@ -684,16 +684,19 @@ impl<'a> Checker<'a> {
         };
         let accepts_all = self.is_test && self.depth == 0;
         if result != Type::Unknown && !accepts_all && !self.widens(errors, &declared) {
+            let place = match &declared_value {
+                Type::Variable(_) if self.depth > 0 => "the result of the closure".into(),
+                _ => format!("the result type `{}`", self.show(&result)),
+            };
             let all = Type::fallible(declared_value, [&declared[..], errors].concat());
             let message = format!(
-                "`?` returns `{}`, which the result type `{}` does not have",
+                "`?` returns `{}`, which {place} does not have",
                 self.show(&Type::union(errors.to_vec())),
-                self.show(&result)
             );
             let help = if self.depth == 0 {
                 format!("declare the result as `{}`, or handle the error", self.show(&all))
             } else {
-                "handle the error in the closure with `match` or `unwrap_or`, or use a `for` loop in place of the closure".into()
+                "handle the error in the closure with `match` or `unwrap_or`, use a `for` loop in place of the closure, or move the body to a function that declares the error".into()
             };
             self.report(Diagnostic::new("E0411", span, message).help(help));
         }

@@ -640,8 +640,9 @@ fn a_closure_with_a_question_mark_returns_its_errors() {
     assert_eq!(
         with("", "[1].map(_ => a()?).len()"),
         [
-            "E0411 `?` returns `A`, which the result type `_` does not have [handle the error in the \
-          closure with `match` or `unwrap_or`, or use a `for` loop in place of the closure]"
+            "E0411 `?` returns `A`, which the result of the closure does not have [handle the error in \
+          the closure with `match` or `unwrap_or`, use a `for` loop in place of the closure, or move \
+          the body to a function that declares the error]"
         ]
     );
 }
