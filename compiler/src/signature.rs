@@ -270,7 +270,7 @@ impl Collector<'_> {
             ItemKind::Alias(item) => {
                 let generics: Vec<_> = item.generics.iter().collect();
                 let context = Context { generics: &generics, self_type: None };
-                Signature::Alias(self.ty(&item.ty, context), generics.len())
+                Signature::Alias(self.bound_or_type(&item.ty, context, 0), generics.len())
             }
             ItemKind::Test(_) => Signature::Test,
         }
@@ -288,11 +288,19 @@ impl Collector<'_> {
 
     fn implementation(&mut self, item: &ast::Impl) -> Signature {
         let generics: Vec<_> = item.generics.iter().collect();
-        let target = self.ty(&item.target, Context { generics: &generics, self_type: None });
+        let own = Context { generics: &generics, self_type: None };
+        let target = self.bound_or_type(&item.target, own, 0);
         let context = Context { generics: &generics, self_type: Some(&target) };
-        let Some(implemented) = self.trait_named(&item.implemented, context) else {
+        let Some(traits) = self.traits_named(&item.implemented, context) else {
             return Signature::Invalid;
         };
+        let [implemented] = &traits[..] else {
+            let message = "an `impl` is for one trait, and this alias has several";
+            let error = Diagnostic::new("E0302", item.implemented.span, message);
+            self.report(error.help("write one `impl` for each trait"));
+            return Signature::Invalid;
+        };
+        let implemented = implemented.clone();
         if implemented.item.module != self.module {
             let message = "an `impl` belongs in the module that declares the trait";
             let help =
@@ -378,12 +386,13 @@ impl Collector<'_> {
     }
 
     fn traits(&mut self, traits: &[PathType], context: Context) -> Vec<Named> {
-        traits.iter().filter_map(|path| self.trait_named(path, context)).collect()
+        traits.iter().filter_map(|path| self.traits_named(path, context)).flatten().collect()
     }
 
-    fn trait_named(&mut self, path: &PathType, context: Context) -> Option<Named> {
+    /// One trait, or all traits of an alias.
+    fn traits_named(&mut self, path: &PathType, context: Context) -> Option<Vec<Named>> {
         match self.path_type(path, context, 0) {
-            Type::Traits(traits) => Some(traits[0].clone()),
+            Type::Traits(traits) => Some(traits.to_vec()),
             Type::Unknown => None,
             _ => {
                 let name = path.span.text(&self.program.module(self.module).source.text);
@@ -483,7 +492,63 @@ impl Collector<'_> {
         self.ty_at(ty, context, 0)
     }
 
+    /// The type of a value.
     fn ty_at(&mut self, ty: &ast::Type, context: Context, depth: usize) -> Type {
+        let found = self.bound_or_type(ty, context, depth);
+        if let Type::Traits(traits) = &found {
+            self.check_trait_value(traits, ty.span);
+        }
+        found
+    }
+
+    /// A value of a trait type hides its own type, so a trait that needs to know it is only a bound.
+    fn check_trait_value(&mut self, traits: &[Named], span: Span) {
+        let mut checked = Vec::new();
+        let found = traits.iter().find_map(|named| {
+            let reason = self.bound_only(named.item, &mut checked)?;
+            Some((self.trait_tree(named.item)?.name.text.clone(), reason))
+        });
+        if let Some((name, reason)) = found {
+            let message = format!("`{name}` cannot be the type of a value: {reason}");
+            let help = format!("write a type parameter, as in `fn f<T: {name}>(value: T)`");
+            self.report(Diagnostic::new("E0317", span, message).help(help));
+        }
+    }
+
+    /// Why a trait can only be a bound, from its own methods or those of its parents.
+    fn bound_only(&self, item: ItemId, checked: &mut Vec<ItemId>) -> Option<String> {
+        if checked.contains(&item) {
+            return None;
+        }
+        checked.push(item);
+        let tree = self.trait_tree(item)?;
+        if Some(item.module) == self.program.find(PRELUDE) && &*tree.name.text == "Reflect" {
+            return Some("a description belongs to one type".into());
+        }
+        let takes_self = |method: &&ast::Method| {
+            let function = &method.function;
+            function.params.iter().any(|param| has_self(&param.ty))
+                || function.result.as_ref().is_some_and(returns_function_with_self)
+        };
+        if let Some(method) = tree.methods.iter().find(takes_self) {
+            let name = &method.function.name.text;
+            return Some(format!("`{name}` needs two values of the same type"));
+        }
+        let mut inner = Collector { module: item.module, errors: Vec::new(), ..*self };
+        let generics: Vec<_> = tree.generics.iter().collect();
+        let context = Context { generics: &generics, self_type: Some(&Type::SelfType) };
+        let parents = inner.traits(&tree.parents, context);
+        parents.iter().find_map(|parent| self.bound_only(parent.item, checked))
+    }
+
+    fn trait_tree(&self, item: ItemId) -> Option<&ast::Trait> {
+        match &self.program.module(item.module).tree.items[item.index as usize].kind {
+            ItemKind::Trait(tree) => Some(tree),
+            _ => None,
+        }
+    }
+
+    fn bound_or_type(&mut self, ty: &ast::Type, context: Context, depth: usize) -> Type {
         let mut all = |types: &[ast::Type]| {
             types.iter().map(|ty| self.ty_at(ty, context, depth)).collect::<Vec<_>>()
         };
@@ -492,9 +557,9 @@ impl Collector<'_> {
                 [path] => self.path_type(path, context, depth),
                 _ => {
                     let traits: Vec<_> =
-                        bounds.iter().filter_map(|path| self.trait_named(path, context)).collect();
+                        bounds.iter().filter_map(|path| self.traits_named(path, context)).collect();
                     let complete = traits.len() == bounds.len();
-                    if complete { Type::traits(traits) } else { Type::Unknown }
+                    if complete { Type::traits(traits.concat()) } else { Type::Unknown }
                 }
             },
             TypeKind::Tuple(items) => Type::Tuple(all(items).into()),
@@ -596,7 +661,7 @@ impl Collector<'_> {
         };
         let generics: Vec<_> = alias.generics.iter().collect();
         let context = Context { generics: &generics, self_type: None };
-        let target = inner.ty_at(&alias.ty, context, depth + 1);
+        let target = inner.bound_or_type(&alias.ty, context, depth + 1);
         if let Some(cycle) = inner.errors.into_iter().find(|error| error.code == "E0305") {
             self.report(Diagnostic { span: used_at, ..cycle });
             return Type::Unknown;
@@ -708,10 +773,12 @@ fn check_traits(
             }
             _ => continue,
         };
-        // An unknown trait is already reported, and the positions would not match.
-        if traits.len() != header.len() {
-            continue;
-        }
+        let (Some(first), Some(last)) = (header.first(), header.last()) else { continue };
+        // An alias can give several traits, and an unknown name none.
+        let is_one_each = traits.len() == header.len();
+        let place = |index: usize| {
+            if is_one_each { header[index].span } else { first.span.to(last.span) }
+        };
         let check = Conformance { program, signatures, own, methods, self_type: &self_type };
         let mut report = |error| errors.push((module, error));
         if let ItemKind::Impl(_) = &item.kind {
@@ -721,8 +788,8 @@ fn check_traits(
             continue;
         }
         let mut seen: Vec<Named> = Vec::new();
-        for (implemented, path) in traits.iter().zip(header) {
-            check.implements_all(implemented, path.span, &mut seen, &mut report);
+        for (index, implemented) in traits.iter().enumerate() {
+            check.implements_all(implemented, place(index), &mut seen, &mut report);
         }
     }
     errors
@@ -935,6 +1002,38 @@ fn check_reflect_bounds(
     errors
 }
 
+/// Whether `Self` is anywhere in a type.
+fn has_self(ty: &ast::Type) -> bool {
+    match &ty.kind {
+        TypeKind::Named(paths) => paths.iter().any(|path| {
+            let is_self = matches!(&path.path.segments[..], [name] if &*name.text == "Self");
+            is_self || path.args.iter().any(has_self)
+        }),
+        TypeKind::Tuple(items) => items.iter().any(has_self),
+        TypeKind::Function { params, result } => {
+            params.iter().any(has_self) || result.as_deref().is_some_and(has_self)
+        }
+        TypeKind::Fallible { value, errors } => has_self(value) || errors.iter().any(has_self),
+    }
+}
+
+/// Whether a result has a function that takes `Self`. A plain `Self` in a result is no problem: it is
+/// again a value of the trait.
+fn returns_function_with_self(ty: &ast::Type) -> bool {
+    match &ty.kind {
+        TypeKind::Named(paths) => {
+            paths.iter().any(|path| path.args.iter().any(returns_function_with_self))
+        }
+        TypeKind::Tuple(items) => items.iter().any(returns_function_with_self),
+        TypeKind::Function { params, result } => {
+            params.iter().any(has_self) || result.as_deref().is_some_and(returns_function_with_self)
+        }
+        TypeKind::Fallible { value, errors } => {
+            returns_function_with_self(value) || errors.iter().any(returns_function_with_self)
+        }
+    }
+}
+
 /// Traits with a structural implementation when the type does not write its own.
 fn is_automatic(name: &str) -> bool {
     matches!(name, "Show" | "Hash" | "Reflect")
@@ -1114,6 +1213,45 @@ mod tests {
         assert!(
             cycle.iter().all(|error| error.starts_with("E0305")) && !cycle.is_empty(),
             "{cycle:?}"
+        );
+    }
+
+    #[test]
+    fn a_trait_that_needs_the_type_of_its_value_is_only_a_bound() {
+        let two = |name: &str, method: &str| {
+            format!(
+                "E0317 `{name}` cannot be the type of a value: `{method}` needs two values of the same type"
+            )
+        };
+        assert_eq!(errors("fn f(a: Ord) {}"), [two("Ord", "compare")]);
+        assert_eq!(
+            errors("type Key = Ord & Hash;\nfn f(a: List<Key>) {}"),
+            [two("Ord", "compare")]
+        );
+        assert_eq!(
+            errors("fn f(a: Reflect) {}"),
+            ["E0317 `Reflect` cannot be the type of a value: a description belongs to one type"]
+        );
+        let same = "trait Same { fn same(self, other: List<Self>); }\ntrait Big: Same {}\n";
+        assert_eq!(errors(&format!("{same}struct A {{ a: Big }}")), [two("Big", "same")]);
+        assert_eq!(errors(&format!("{same}fn f<T: Big>(a: T) {{}}")), [""; 0]);
+        let result = "trait T { fn t(self) -> fn(Self) -> int; }\nfn f(a: T) {}";
+        assert_eq!(errors(result), [two("T", "t")]);
+        let safe = "trait T { fn a(self) -> (Self, int); fn b(self) -> fn(int) -> Self; }
+            fn f(a: T, b: Show, c: Hash, d: Iterate<int>) {}";
+        assert_eq!(errors(safe), [""; 0]);
+    }
+
+    #[test]
+    fn an_alias_of_traits_is_a_bound_with_all_of_them() {
+        let both = "trait A { fn a(self); }\ntrait B { fn b(self); }\ntype Both = A & B;\n";
+        assert_eq!(
+            errors(&format!("{both}struct P: Both {{ fn a(self) {{}} }}")),
+            ["E0303 the method `b` of `B` is missing"]
+        );
+        assert_eq!(
+            errors(&format!("{both}impl Both for int {{ fn a(self) {{}} fn b(self) {{}} }}")),
+            ["E0302 an `impl` is for one trait, and this alias has several"]
         );
     }
 
