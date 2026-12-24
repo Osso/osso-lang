@@ -668,11 +668,19 @@ fn free(object: *mut Object) {
 
 /// Structural equality. A float follows IEEE 754, so NaN is not equal to itself.
 impl PartialEq for Value {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
         // Equal words are equal, except that an object can contain a NaN.
-        let (Some(left), Some(right)) = (self.data(), other.data()) else {
-            return self.0 == other.0;
-        };
+        match (self.data(), other.data()) {
+            (Some(left), Some(right)) => left.is_equal(right),
+            _ => self.0 == other.0,
+        }
+    }
+}
+
+impl Data {
+    fn is_equal(&self, other: &Self) -> bool {
+        let (left, right) = (self, other);
         if left.has_parts() {
             check_stack();
         }
