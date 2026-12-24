@@ -1283,10 +1283,25 @@ impl<'a> Checker<'a> {
                 (self.assign(place, *operator, value, statement.span), false)
             }
             ast::StatementKind::Expr { value, .. } => {
+                self.reject_err_statement(value);
                 let value = self.branch(value, Want::Discard);
                 let never = self.is_never(&value.ty);
                 (Statement::Expr(value), never)
             }
+        }
+    }
+
+    /// `Err(e)?;`: nothing gives the type of the value that is never there.
+    fn reject_err_statement(&mut self, statement: &ast::Expr) {
+        if let ast::ExprKind::Try(value) = &statement.kind
+            && let ast::ExprKind::Call { callee, .. } = &value.kind
+            && let ast::ExprKind::Path { path, .. } = &callee.kind
+            && let [name] = &path.segments[..]
+            && &*name.text == "Err"
+        {
+            let message = "`Err(...)?` is not a statement";
+            let help = "write `return Err(...);`";
+            self.report(Diagnostic::new("E0403", statement.span, message).help(help));
         }
     }
 

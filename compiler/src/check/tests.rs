@@ -412,6 +412,14 @@ fn a_function_of_a_generic_type_can_ignore_its_parameter() {
 }
 
 #[test]
+fn an_err_as_a_statement_names_return() {
+    let start = "fn f(n: int) -> int ! str { if n > 1 {";
+    let expected = "E0403 `Err(...)?` is not a statement [write `return Err(...);`]";
+    assert_eq!(errors(&format!("{start} Err(\"x\")?; }} n }}")), [expected]);
+    assert_eq!(errors(&format!("{start} return Err(\"x\"); }} n }}")), NONE);
+}
+
+#[test]
 fn a_closure_parameter_without_a_type_gets_the_exact_help() {
     let help = "[write the type of `e`: `(e: Type) => ...` for a closure, or `let e: Type = ...`]";
     for body in ["e.show()", "e.x", "e.0"] {
