@@ -130,6 +130,32 @@ fn a_match_covers_every_value() {
 }
 
 #[test]
+fn a_constant_in_a_pattern_stands_for_its_value() {
+    let matching = |arms: &str| {
+        errors(&format!(
+            "const ONE: int = 1; const TWO: int = ONE + 1; const NAME: str = \"a\";
+            fn f(n: int) {{ match n {{ {arms} }} }}"
+        ))
+    };
+    assert_eq!(matching("ONE => {} _ => {}"), NONE);
+    assert_eq!(matching("ONE => {}")[0][..5], *"E0426");
+    assert_eq!(matching("ONE => {} 1 => {} _ => {}")[0][..5], *"E0427");
+    assert_eq!(matching("NAME => {} _ => {}")[0][..5], *"E0401");
+    assert_eq!(
+        matching("TWO => {} _ => {}"),
+        [
+            "E0436 the value of `TWO` is not a literal, so it is not a pattern [compare it in a condition: `value if value == TWO => ...`]"
+        ]
+    );
+    assert_eq!(
+        matching("OEN => {}"),
+        [
+            "E0436 there is no constant or variant `OEN` [the name of a new variable starts with a small letter]"
+        ]
+    );
+}
+
+#[test]
 fn a_variant_name_is_not_a_variable() {
     let source = "enum E { X, Y } fn f(e: E) { match e { X => {} } }";
     assert_eq!(errors(source), ["E0420 `X` is a variant of `E`, not a name here <E::X>"]);

@@ -38,8 +38,16 @@ impl<'a> Checker<'a> {
 
     /// The struct, enum or trait that the segments name, without a report.
     pub(super) fn type_at(&self, segments: &[Name]) -> Option<ItemId> {
+        if let [name] = segments
+            && &*name.text == "Self"
+        {
+            return self.self_item();
+        }
+        self.aliased(self.item_at(segments)?)
+    }
+
+    fn item_at(&self, segments: &[Name]) -> Option<ItemId> {
         let meaning = match segments {
-            [name] if &*name.text == "Self" => return self.self_item(),
             [name] => self.meaning(&name.text)?,
             [module, name] => match self.meaning(&module.text)? {
                 Meaning::Module(module) => self.public_item(module, &name.text)?,
@@ -48,7 +56,16 @@ impl<'a> Checker<'a> {
             _ => return None,
         };
         let Meaning::Item(item) = meaning else { return None };
-        self.aliased(item)
+        Some(item)
+    }
+
+    /// The constant that the segments name, and its type.
+    pub(super) fn const_at(&self, segments: &[Name]) -> Option<(ItemId, &'a Type)> {
+        let item = self.item_at(segments)?;
+        match self.shared.signatures.get(item) {
+            Signature::Const(ty) => Some((item, ty)),
+            _ => None,
+        }
     }
 
     /// The type behind an alias, or the type itself.

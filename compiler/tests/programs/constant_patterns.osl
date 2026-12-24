@@ -1,0 +1,26 @@
+const STOP: str = "stop\n";
+const ON: bool = true;
+const READ: int = 63;
+const BAD: int = -1;
+const HALF: num = 0.5;
+
+pure fn name(code: int) -> str {
+    match code {
+        READ | 64 => "file",
+        BAD => "bad",
+        _ => "other",
+    }
+}
+
+fn main() {
+    print([63, 64, -1, 0].map(name));
+    let text = "stop\n";
+    if let STOP = text {
+        print("stopped");
+    }
+    match (false, 0.5) {
+        (ON, _) => print("on"),
+        (false, HALF) => print("half"),
+        (false, _) => print("off"),
+    }
+}

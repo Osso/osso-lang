@@ -33,6 +33,9 @@ impl<'a> Checker<'a> {
         {
             return kind;
         }
+        if let Some(kind) = self.const_pattern(pattern, ty) {
+            return kind;
+        }
         match &pattern.kind {
             P::Wildcard => PatternKind::Wildcard,
             P::Literal(literal) => {
@@ -59,6 +62,7 @@ impl<'a> Checker<'a> {
                     self.same_type(&written, ty, pattern.span);
                 } else {
                     self.reject_variant_name(name, ty);
+                    self.reject_capital(name, ty);
                 }
                 PatternKind::Binding(self.declare(&name.text, ty.clone(), mutable, name.span))
             }
@@ -77,6 +81,38 @@ impl<'a> Checker<'a> {
             }
             P::Group(items) => self.group_pattern(items, ty, pattern.span, mutable),
             P::Or(choices) => self.or_pattern(choices, ty, mutable),
+        }
+    }
+
+    /// The name of a constant stands for its value.
+    fn const_pattern(&mut self, pattern: &ast::Pattern, ty: &Type) -> Option<PatternKind> {
+        let segments = match &pattern.kind {
+            ast::PatternKind::Binding { name, ty: None } => std::slice::from_ref(name),
+            ast::PatternKind::Path(path) => &path.segments,
+            _ => return None,
+        };
+        let (item, const_type) = self.const_at(segments)?;
+        self.literal_pattern(pattern.span, const_type, ty);
+        let module = self.shared.program.module(item.module);
+        let ast::ItemKind::Const(declared) = &module.tree.items[item.index as usize].kind else {
+            unreachable!("the signature is one of a constant");
+        };
+        let value = constant_literal(&declared.value, &module.source.text);
+        if value.is_none() {
+            let name = pattern.span.text(self.source);
+            let message = format!("the value of `{name}` is not a literal, so it is not a pattern");
+            let help = format!("compare it in a condition: `value if value == {name} => ...`");
+            self.report(Diagnostic::new("E0436", pattern.span, message).help(help));
+        }
+        Some(value.map_or(PatternKind::Wildcard, PatternKind::Literal))
+    }
+
+    /// `WRTIE` with a wrong letter would be a new variable that matches everything.
+    fn reject_capital(&mut self, name: &Name, ty: &Type) {
+        if name.text.starts_with(char::is_uppercase) && self.enum_with(name, ty).is_none() {
+            let message = format!("there is no constant or variant `{}`", name.text);
+            let help = "the name of a new variable starts with a small letter";
+            self.report(Diagnostic::new("E0436", name.span, message).help(help));
         }
     }
 
@@ -537,5 +573,24 @@ fn rename(pattern: &mut Pattern, from: crate::hir::LocalId, to: crate::hir::Loca
             rename(inner, from, to);
         }
         _ => {}
+    }
+}
+
+/// The value of `5`, `-5`, `true` or `"text"`.
+fn constant_literal(value: &ast::Expr, source: &str) -> Option<Constant> {
+    let text = value.span.text(source);
+    match &value.kind {
+        ast::ExprKind::Literal(ast::Literal::Bytes) => None,
+        ast::ExprKind::Literal(kind) => Some(literal::constant(*kind, text)),
+        ast::ExprKind::Unary { operator: ast::UnaryOp::Negate, operand } => match operand.kind {
+            ast::ExprKind::Literal(kind) => Some(literal::constant(kind, text)),
+            _ => None,
+        },
+        ast::ExprKind::String(parts)
+            if parts.iter().all(|part| matches!(part, ast::StringPart::Text(_))) =>
+        {
+            Some(literal::string(&text[1..text.len() - 1]))
+        }
+        _ => None,
     }
 }

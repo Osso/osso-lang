@@ -115,12 +115,12 @@ for      = 'for' pattern 'in' head_expr block ;
 ```ebnf
 pattern  = single { '|' single } ;
 single   = '_' | [ '-' ] literal | [ '-' ] INT '..=' [ '-' ] INT
-         | IDENT [ ':' type ]                                (* Err(e: HttpError) *)
+         | IDENT [ ':' type ]                                (* Err(e: HttpError), or a constant *)
          | path [ '(' list(pattern) ')' | '{' list( IDENT [ ':' pattern ] ) [ '..' ] '}' ]
          | '(' list(pattern) ')' ;
 ```
 
-An `IDENT` that names a variant without fields in scope is a compile error with the qualified form as its fix; it never becomes a new binding. `None`, `Some`, `Ok` and `Err` are always in scope.
+An `IDENT` that names a variant without fields in scope is a compile error with the qualified form as its fix; it never becomes a new binding. The name of a constant stands for its value, which must be a literal (E0436); so the compiler still knows which values an arm covers. Any other name that starts with a capital letter is E0436 too: a typing error would otherwise match everything. `None`, `Some`, `Ok` and `Err` are always in scope.
 
 ## Restrictions
 
