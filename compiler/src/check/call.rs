@@ -615,7 +615,15 @@ impl<'a> Checker<'a> {
             let all = Type::fallible(value.clone(), [&errors[..], &members].concat());
             let (error_text, all_text) = (self.show(&error_type), self.show(&all));
             let message = format!("the result type does not have the error `{error_text}`");
-            let help = format!("declare the result as `{all_text}`");
+            let result = self.inference.resolve(&self.result.clone());
+            let is_result = matches!(&result, Type::Fallible { errors: declared, .. } if declared[..] == errors[..]);
+            let help = if self.depth > 0 {
+                "a closure cannot declare its errors: write `Err(...)?` here, and the other results without `Ok`".into()
+            } else if is_result {
+                format!("declare the result as `{all_text}`")
+            } else {
+                format!("write the type before the value: `let name: {all_text} = ...`")
+            };
             self.report(Diagnostic::new("E0411", span, message).help(help));
         }
         let ty = Type::Fallible { value: value.into(), errors: errors.into() };

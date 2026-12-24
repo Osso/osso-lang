@@ -105,6 +105,36 @@ fn errors_cannot_be_ignored() {
             "E0411 `?` returns `B`, which the result type `int ! A` does not have [declare the result as `int ! A | B`, or handle the error]"
         ]
     );
+    let choice = "match a { 1 => Ok(1), _ => Err(A {}) }";
+    assert_eq!(
+        errors(&format!("{start} fn c() -> int ! B {{ Err(A {{}}) }}")),
+        ["E0411 the result type does not have the error `A` [declare the result as `int ! A | B`]"]
+    );
+    assert_eq!(
+        errors(&format!("{start} fn c(a: int) {{ let b = {choice}; }}")),
+        [
+            "E0401 expected `int ! {}`, found `int ! A` [declare the type `int ! A` for the variable or the function result, or handle the error with `match`]"
+        ]
+    );
+    assert_eq!(errors(&format!("{start} fn c(a: int) {{ let b: int ! A = {choice}; }}")), NONE);
+    assert_eq!(
+        errors(&format!("{start} fn c() {{ let b: int ! B = Err(A {{}}); }}")),
+        [
+            "E0411 the result type does not have the error `A` [write the type before the value: `let name: int ! A | B = ...`]"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{start} fn c() {{ let b = a => {choice}; b(1); }}")),
+        [
+            "E0411 the result type does not have the error `A` [a closure cannot declare its errors: write `Err(...)?` here, and the other results without `Ok`]"
+        ]
+    );
+    assert_eq!(
+        errors(&format!(
+            "{start} fn c() -> int ! A {{ let b = a => match a {{ 1 => 1, _ => Err(A {{}})? }}; b(1)? }}"
+        )),
+        NONE
+    );
     assert_eq!(
         errors(&format!("{start} fn c() {{ a(); }}")),
         ["E0410 the error `A` is not handled [handle it with `match`, or pass it on with `?`]"]

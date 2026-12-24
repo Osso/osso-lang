@@ -1216,8 +1216,8 @@ impl<'a> Checker<'a> {
             (
                 Type::Fallible { value, errors },
                 Type::Fallible { value: wanted, errors: declared },
-            ) if value == wanted => {
-                let all = Type::fallible((**value).clone(), [&declared[..], errors].concat());
+            ) if value == wanted || matches!(**value, Type::Variable(_)) => {
+                let all = Type::fallible((**wanted).clone(), [&declared[..], errors].concat());
                 error.help(format!(
                     "declare the type `{}` for the variable or the function result, or handle the \
                      error with `match`",
