@@ -466,6 +466,14 @@ fn random_values_need_a_possible_count_and_range() {
 }
 
 #[test]
+fn only_one_list_takes_all_other_arguments() {
+    let source = "use std::cli; struct Args { files: List<str>, tag: List<str> }
+fn main() { let _ = cli::parse::<Args>(\"x\", \"\"); }";
+    let message = panic_message("cli_lists", source).1;
+    assert!(message.contains("write `#[Named {}]` at `tag`"), "{message}");
+}
+
+#[test]
 fn toml_loses_no_entry_that_is_none() {
     let source = "use std::toml; fn main() { print(toml::encode([\"a\": None, \"b\": Some(1)])); }";
     let message = panic_message("toml_none", source).1;

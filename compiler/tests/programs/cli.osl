@@ -38,6 +38,11 @@ enum Action {
         #[AtMost { value: 9 }] level: Option<int>,
         then: Option<Sort>,
     },
+    Mark {
+        files: List<str>,
+        #[Named] #[Short { letter: "t" }] #[Help { text: "A word to add" }] tag: List<str>,
+        #[Named] #[Required] size: List<int>,
+    },
 }
 
 enum Sms {
@@ -91,4 +96,9 @@ fn main() {
     try("feed --help");
     try("sms --help");
     try("sms send -h");
+    try("mark a --tag x --size 1 b -ty --size=2 c");
+    try("mark --size 1");
+    try("mark a");
+    try("mark --size 1 --size x");
+    try("mark --help");
 }

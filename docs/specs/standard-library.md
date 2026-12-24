@@ -103,7 +103,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: the arguments are a typed value. A struct gives values and options, and an enum gives commands. `Help` and `Short` are attributes, letters of options can be joined (`-vn 3`), and a field with a default value is an option. The default of a `bool` can only be `false`. This needs no macro. An option of the outer struct comes before the command, as the usage line shows: `tool [options] <command>`.
 - [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
 - [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`. `AtMost` is the largest.
-- [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there. `#[Positional {}]` makes an `Option`, or a field with a default value, a value in order that can be missing: `[url]`.
+- [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there, and a `List` an option that can come several times: `--tag a --tag b`. Only one `List` without it is possible, because it takes all other values; a second one is a panic. `#[Positional {}]` makes an `Option`, or a field with a default value, a value in order that can be missing: `[url]`.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
 
 ## Sources

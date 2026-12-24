@@ -53,9 +53,7 @@ enum Form {
     /// A value in order.
     Value,
     /// All other values.
-    Rest {
-        required: bool,
-    },
+    Rest,
     Command,
 }
 
@@ -64,12 +62,21 @@ struct Field {
     shape: Shape,
     form: Form,
     help: &'static str,
+    /// A list needs at least one value.
+    required: bool,
     default: Option<Value>,
     short: Option<&'static str>,
     /// The smallest number.
     least: Option<Value>,
     /// The largest number.
     most: Option<Value>,
+}
+
+impl Field {
+    /// It collects values: all other ones, or those of an option that can come several times.
+    fn is_list(&self) -> bool {
+        matches!(self.shape, Shape::List(_))
+    }
 }
 
 /// One command: the program itself or a variant of an enum.
@@ -139,8 +146,8 @@ impl Types {
             };
             let form = match &shape {
                 Shape::Bool => Form::Flag,
+                Shape::List(_) if !has(self.named) => Form::Rest,
                 _ if has(self.positional) => Form::Value,
-                Shape::List(_) => Form::Rest { required: has(self.required) },
                 shape if is_command(shape) => Form::Command,
                 Shape::Option(_) => Form::Option,
                 _ if default.is_some() || has(self.named) => Form::Option,
@@ -149,9 +156,17 @@ impl Types {
             let help = attribute(attributes, self.help).unwrap_or_default();
             let short = attribute(attributes, self.short);
             let (least, most) = (number(self.at_least), number(self.at_most));
-            Field { name: kebab(name), shape, form, help, default, short, least, most }
+            let required = has(self.required);
+            Field { name: kebab(name), shape, form, help, required, default, short, least, most }
         };
-        parts.map(field).collect()
+        let fields: Vec<_> = parts.map(field).collect();
+        if let Some(second) = fields.iter().filter(|field| field.form == Form::Rest).nth(1) {
+            panic(format!(
+                "only one list can take all other values; write `#[Named {{}}]` at `{}` for an option that can come several times",
+                second.name
+            ));
+        }
+        fields
     }
 
     /// Reads a struct or an enum of commands.
@@ -201,7 +216,7 @@ impl Types {
             |message: String| Problem::Wrong(format!("{message}\n\n{}", self.usage(command)));
         let fields = &command.fields;
         let mut values: Vec<Option<Value>> = fields.iter().map(|_| None).collect();
-        let mut rest: Vec<Value> = Vec::new();
+        let mut lists: Vec<Vec<Value>> = fields.iter().map(|_| Vec::new()).collect();
         while let Some(word) = args.words.pop_front() {
             if !args.only_values && word == "--" {
                 args.only_values = true;
@@ -230,7 +245,12 @@ impl Types {
                 let text = attached.or_else(|| args.words.pop_front());
                 let text = text
                     .ok_or_else(|| wrong(format!("the option `--{}` needs a value", field.name)))?;
-                values[index] = Some(read_value(field, &text).map_err(wrong)?);
+                let value = read_value(field, &text).map_err(wrong)?;
+                if field.is_list() {
+                    lists[index].push(value);
+                } else {
+                    values[index] = Some(value);
+                }
                 continue;
             }
             let next = (0..fields.len()).find(|index| {
@@ -246,35 +266,35 @@ impl Types {
                 } else {
                     values[index] = Some(read_value(field, &word).map_err(wrong)?);
                 }
-            } else if let Some(field) =
-                fields.iter().find(|field| matches!(field.form, Form::Rest { .. }))
-            {
-                rest.push(read_value(field, &word).map_err(wrong)?);
+            } else if let Some(index) = fields.iter().position(|field| field.form == Form::Rest) {
+                lists[index].push(read_value(&fields[index], &word).map_err(wrong)?);
             } else {
                 return Err(wrong(format!("the argument `{word}` is one too many")));
             }
         }
-        let finish = |(field, value): (&Field, Option<Value>)| match (value, &field.form) {
-            (Some(value), _) => Ok(value),
-            (None, Form::Flag) => Ok(Value::FALSE),
-            (None, Form::Rest { required: true }) if rest.is_empty() => {
-                Err(wrong(format!("the argument `<{}...>` is missing", field.name)))
+        let finish = |((field, value), list): ((&Field, Option<Value>), Vec<Value>)| {
+            if let Some(value) = value {
+                return Ok(value);
             }
-            (None, Form::Rest { .. }) if rest.is_empty() && field.default.is_some() => {
-                Ok(field.default.clone().unwrap())
+            if !list.is_empty() {
+                return Ok(Value::list(list));
             }
-            (None, Form::Rest { .. }) => Ok(Value::list(std::mem::take(&mut rest))),
-            (None, form @ (Form::Option | Form::Value)) => match &field.default {
-                Some(value) => Ok(value.clone()),
-                None if matches!(field.shape, Shape::Option(_)) => Ok(Value::option(None)),
-                None if *form == Form::Value => {
-                    Err(wrong(format!("the argument `<{}>` is missing", field.name)))
-                }
-                None => Err(wrong(format!("the option `--{}` is missing", field.name))),
-            },
-            (None, Form::Command) => Err(wrong("a command is missing".into())),
+            if let Some(default) = &field.default {
+                return Ok(default.clone());
+            }
+            if field.is_list() && !field.required {
+                return Ok(Value::list(list));
+            }
+            match field.form {
+                Form::Flag => Ok(Value::FALSE),
+                Form::Command => Err(wrong("a command is missing".into())),
+                _ if matches!(field.shape, Shape::Option(_)) => Ok(Value::option(None)),
+                Form::Option => Err(wrong(format!("the option `--{}` is missing", field.name))),
+                Form::Value => Err(wrong(format!("the argument `<{}>` is missing", field.name))),
+                Form::Rest => Err(wrong(format!("the argument `<{}...>` is missing", field.name))),
+            }
         };
-        fields.iter().zip(values).map(finish).collect()
+        fields.iter().zip(values).zip(lists).map(finish).collect()
     }
 
     // Help
@@ -304,17 +324,24 @@ impl Types {
                     write!(line, " {text}").unwrap();
                     values.push((text, help_text(field)));
                 }
-                Form::Rest { required } => {
+                Form::Rest => {
                     let name = &field.name;
-                    let text =
-                        if required { format!("<{name}...>") } else { format!("[{name}...]") };
+                    let text = if field.required {
+                        format!("<{name}...>")
+                    } else {
+                        format!("[{name}...]")
+                    };
                     rest = Some(text.clone());
                     values.push((text, help_text(field)));
                 }
                 Form::Command => line.push_str(" <command>"),
                 Form::Flag | Form::Option => {
                     let short = field.short.map_or(String::new(), |letter| format!("-{letter}, "));
-                    let value = if field.form == Form::Option { " <value>" } else { "" };
+                    let value = match field.form {
+                        Form::Flag => "",
+                        _ if field.is_list() => " <value>...",
+                        _ => " <value>",
+                    };
                     options.push((format!("{short}--{}{value}", field.name), help_text(field)));
                 }
             }
@@ -438,7 +465,9 @@ fn expected(shape: &Shape) -> String {
 }
 
 fn can_be_missing(field: &Field) -> bool {
-    field.default.is_some() || matches!(field.shape, Shape::Option(_))
+    field.default.is_some()
+        || matches!(field.shape, Shape::Option(_))
+        || (field.is_list() && !field.required)
 }
 
 fn help_text(field: &Field) -> String {

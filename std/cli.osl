@@ -21,7 +21,8 @@ pub struct AtMost {
     pub value: num,
 }
 
-/// Makes a field an option that must be there: `--keep newest` instead of `newest`.
+/// Makes a field an option that must be there: `--keep newest` instead of `newest`. A `List` becomes
+/// an option that can come several times: `--tag a --tag b`.
 pub struct Named {}
 
 /// Makes an `Option`, or a field with a default, a value in order: `[url]` instead of `--url <value>`.
@@ -40,7 +41,7 @@ pub enum CliError {
 /// Reads the arguments of the program. It ends the program after `--help` or wrong arguments.
 ///
 /// A field of the struct `T` is a value in order. A `bool`, an `Option` and a field with a default
-/// are options with the name of the field: `--max-depth 3`. A `List` takes all other values. An enum
+/// are options with the name of the field: `--max-depth 3`. One `List` takes all other values. An enum
 /// whose variants are only names is a value such as `most-voted`, also in an `Option`. An enum
 /// whose variants have data gives the commands: the variant `Sms(Sms)` is `sms`, with its own
 /// arguments. With a `version`, the only argument `--version` prints it.
