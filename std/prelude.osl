@@ -211,7 +211,8 @@ pub struct List<T> {
     pub pure fn slice(self, range: Range) -> List<T>;
     /// The first `count` items, or all when there are fewer.
     pub pure fn take(self, count: int) -> List<T>;
-    /// All items after the first `count`. The list is empty when there are fewer.
+    /// All items after the first `count`. The list is empty when there are fewer. It copies all of
+    /// them, so use `slice` for a small part of a long list.
     pub pure fn skip(self, count: int) -> List<T>;
     pub pure fn reversed(self) -> List<T>;
     /// All items, `count` times. `[0].repeat(8)` has eight zeros.

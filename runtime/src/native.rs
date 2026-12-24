@@ -153,6 +153,18 @@ fn len(count: usize) -> Value {
     Value::int(count as i64)
 }
 
+thread_local! {
+    /// The texts of the ASCII characters. Without them, `chars` allocates twice for each character.
+    static ASCII: [Value; 128] = std::array::from_fn(|code| Value::str(code as u8 as char));
+}
+
+fn character(char: char) -> Value {
+    match char.is_ascii() {
+        true => ASCII.with(|texts| texts[char as usize].clone()),
+        false => Value::str(char),
+    }
+}
+
 fn strings<'a>(parts: impl std::iter::Iterator<Item = &'a str>) -> Value {
     Value::list(parts.map(Value::str).collect())
 }
@@ -476,7 +488,7 @@ fn text(method: &str) -> Option<Native> {
         }),
         "chars" => native!(|a| {
             let text = a.value(0);
-            strings(text.as_str().split("").filter(|part| !part.is_empty()))
+            Value::list(text.as_str().chars().map(character).collect())
         }),
         "lines" => native!(|a| strings(a.value(0).as_str().lines())),
         "words" => native!(|a| strings(a.value(0).as_str().split_whitespace())),
