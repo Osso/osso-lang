@@ -22,7 +22,7 @@ OSSO = TARGET / "release/osso"
 WORK = TARGET / "compare"
 PROGRAMS = ["ints", "floats", "lists", "maps", "text", "records", "trees", "tasks"]
 RUNS = 5
-COPIES = 30
+COPIES = 10
 EDITS = 7
 
 

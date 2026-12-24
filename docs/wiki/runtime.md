@@ -44,9 +44,11 @@ An operator or an index reads a variable in its slot and does not change the cou
 
 ## Release code
 
-`llvm.rs` writes the same operations as LLVM text, and `clang` makes a shared object that the program loads from memory. Each function takes its arguments as values, so LLVM can put it into its callers. The bit operations of `int` need no call when both values are small ints (`llvm::Bits`). Code that the runtime or a function value calls has an entry in the dev form, with the distance to the direct form in the 8 bytes before it. Panic positions come from the line tables of the object.
+`llvm.rs` writes the same operations as LLVM text, and `clang` makes a shared object that the program loads from memory. Each function takes its arguments as values, so LLVM can put it into its callers. The functions in `ir::Direct` need no call: the bit operations, `min`, `max`, `abs` and `to_float` of small ints, and `abs` and `sqrt` of `float`. Code that the runtime or a function value calls has an entry in the dev form, with the distance to the direct form in the 8 bytes before it. Panic positions come from the line tables of the object.
 
 A `for` loop that makes an iterator asks the runtime for the next item and gets the word 0 at the end. This word is not a value.
+
+A function with int operations has two versions in release code. `ir::int_slots` gives the slots that probably always have a small int. The fast version relies on that: it does not test these slots before an operation and does not count references for them. It looks at each value when it puts it into such a slot. For a big int it jumps to the same operation of the general version, which uses the same slots, and does not come back during that call. So a wrong guess costs speed, not correctness.
 
 ## Tasks
 

@@ -23,6 +23,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::mem::offset_of;
 
+/// The number of operations from which a function stays a function. LLVM would put each function with
+/// one caller into that caller, and its time grows faster than the size of a function.
+const LARGE: usize = 100;
+
 /// The addresses of the code that the header names, in its order.
 pub const CODE: &str = "osso_code";
 /// One word for the address of each runtime function.
@@ -296,7 +300,8 @@ other:
         let params: String = (0..function.params).map(|param| format!(", i64 %a{param}")).collect();
         let program = origin.map(|origin| self.subprogram(origin));
         let debug = program.map_or(String::new(), |program| format!(" !dbg !{program}"));
-        writeln!(self.out, "define internal i64 @f{index}(ptr %t{params}) uwtable personality ptr @__gcc_personality_v0{debug} {{")
+        let inline = if function.code.len() > LARGE { " noinline" } else { "" };
+        writeln!(self.out, "define internal i64 @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
         let mut writer = Writer {
             module: self,
