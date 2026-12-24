@@ -262,10 +262,21 @@ impl Lexer<'_> {
     fn raw_string(&mut self, start: usize) {
         self.position += 1;
         self.skip_while(|byte| byte == b'#');
-        let close = format!("\"{}", "#".repeat(self.position - start - 1));
+        let hashes = "#".repeat(self.position - start - 1);
+        let close = format!("\"{hashes}");
         self.position += 1;
         match self.rest().find(&close) {
-            Some(length) => self.position += length + close.len(),
+            Some(length) => {
+                self.position += length + close.len();
+                if self.rest().bytes().next().is_some_and(is_word) {
+                    let end = self.position - close.len();
+                    self.error("E0003", end, format!("this `{close}` ends the raw string"));
+                    let error = self.out.errors.last_mut().expect("the error is new");
+                    error.help = Some(format!(
+                        "for a raw string with `{close}` in it, write one more `#` on both sides: `r#{hashes}\"...\"#{hashes}`"
+                    ));
+                }
+            }
             None => {
                 self.position = self.source.len();
                 self.error("E0003", start, "this string has no end");
@@ -384,6 +395,19 @@ mod tests {
         let codes: Vec<_> = lexed.errors.iter().map(|e| e.code).collect();
         assert_eq!(codes, ["E0002", "E0001", "E0003"]);
         assert_eq!(lexed.lexemes[lexed.lexemes.len() - 2].token, Token::Ident);
+    }
+
+    #[test]
+    fn a_raw_string_that_ends_too_early_names_the_next_form() {
+        let lexed = lex(r###"r#"<a fill="#fff">"#"###);
+        assert_eq!(lexed.errors[0].code, "E0003");
+        assert_eq!(
+            lexed.errors[0].help.as_deref(),
+            Some(
+                r###"for a raw string with `"#` in it, write one more `#` on both sides: `r##"..."##`"###
+            )
+        );
+        assert!(lex(r##"r#"a"# r"b""##).errors.is_empty());
     }
 
     #[test]
