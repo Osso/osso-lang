@@ -18,14 +18,16 @@ pub struct Input {
 
 pub enum Checked {
     Holds,
-    /// No generated input met `requires`.
-    Unmet,
+    /// The check had only this number of inputs that meet `requires`, so it says little.
+    TooFew(usize),
     Broken(String),
 }
 
 /// The check stops after this number of inputs that meet `requires`, or of all inputs.
 const ENOUGH: usize = 500;
 const MOST: usize = 10_000;
+/// With fewer inputs than this, the check says little.
+const LEAST: usize = 20;
 const TIME: Duration = Duration::from_secs(2);
 /// The largest number, and the number of inputs before each larger one.
 const MAX_SIZE: usize = 100;
@@ -54,7 +56,7 @@ pub fn check(code: usize, inputs: &[Input]) -> Checked {
             break;
         }
     }
-    if accepted == 0 { Checked::Unmet } else { Checked::Holds }
+    if accepted < LEAST { Checked::TooFew(accepted) } else { Checked::Holds }
 }
 
 /// Calls the function with one input. Gives the failure, if there is one.

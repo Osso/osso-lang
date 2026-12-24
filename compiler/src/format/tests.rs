@@ -197,3 +197,18 @@ fn a_long_union_has_one_error_on_each_line() {
     let expected = errors.concat().join("\n    | ");
     assert!(formatted(&source).contains(&format!("int ! {expected} {{")));
 }
+
+#[test]
+fn the_block_after_a_long_condition_starts_on_its_own_line() {
+    let long = "a".repeat(50);
+    for operator in ["&&", "||"] {
+        assert_eq!(
+            in_main(&format!("if {long} {operator} {long} {{ f(); }}")),
+            format!("if {long}\n    {operator} {long}\n{{\n    f();\n}}")
+        );
+    }
+    assert_eq!(
+        in_main(&format!("while f({long}, {long}) {{ g(); }}")),
+        format!("while f(\n    {long},\n    {long},\n) {{\n    g();\n}}")
+    );
+}

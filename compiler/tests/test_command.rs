@@ -225,6 +225,9 @@ pure fn joined(items: List<str>) -> int
 pure fn rare(n: int) -> int
     requires n == 123456789
 { n }
+pure fn pair(a: int, b: int) -> int
+    requires a == b && a > 50
+{ a + b }
 pure fn stops(n: int) -> int
     ensures true
 { panic(\"the contract does not hold: requires n > 0\"); }
@@ -249,12 +252,15 @@ failed: app "contract of joined" at src/main.osl:13
     at src/main.osl:13:13 in joined
          items = ["", "", ""]
 
-not checked: app "contract of rare" at src/main.osl:16
-  no generated input meets `requires`; write a test that calls the function
+too few inputs: app "contract of rare" at src/main.osl:16
+  too few generated inputs meet `requires`: 0; write a test that calls the function
 
-failed: app "contract of stops" at src/main.osl:19
+too few inputs: app "contract of pair" at src/main.osl:19
+  too few generated inputs meet `requires`: 9; write a test that calls the function
+
+failed: app "contract of stops" at src/main.osl:22
   the contract does not hold: requires n > 0
-    at src/main.osl:20:3 in stops
+    at src/main.osl:23:3 in stops
          n = 0
 
 1 passed, 4 failed, 0 unchanged since their last pass"#;

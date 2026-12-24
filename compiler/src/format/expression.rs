@@ -72,7 +72,7 @@ impl Formatter<'_> {
             ExprKind::Match { value, arms } => self.match_expr(value, arms, expr.span.end),
             ExprKind::Loop(body) => concat([text("loop "), self.block(body)]),
             ExprKind::While { condition, body } => {
-                concat([text("while "), self.condition(condition), text(" "), self.block(body)])
+                concat([text("while "), self.condition(condition), self.block(body)])
             }
             ExprKind::For { pattern, values, body } => concat([
                 text("for "),
@@ -236,10 +236,21 @@ impl Formatter<'_> {
         concat([params, text(" => "), self.expr(body)])
     }
 
+    /// The condition and the space before its block. After a condition of several lines, the `{` is on
+    /// its own line, so that the block does not look like a part of the condition.
     fn condition(&mut self, condition: &Condition) -> Doc {
         let mut rest = Vec::new();
         let first = self.conditions(condition, &mut rest);
-        group(concat([first, indent_if_broken(concat(rest))]))
+        let has_parts = match condition {
+            Condition::And(..) => true,
+            Condition::Value(value) => matches!(
+                value.kind,
+                ExprKind::Binary { operator: BinaryOp::And | BinaryOp::Or, .. }
+            ),
+            Condition::Let { .. } => false,
+        };
+        let space = if has_parts { Doc::Line } else { text(" ") };
+        group(concat([first, indent_if_broken(concat(rest)), space]))
     }
 
     fn conditions(&mut self, condition: &Condition, rest: &mut Vec<Doc>) -> Doc {
@@ -271,13 +282,13 @@ impl Formatter<'_> {
             && let (Some(first), Some(second)) = (self.lone_value(then), self.lone_value(other))
         {
             let condition = self.condition(condition);
-            let mut docs = vec![text("if "), condition, text(" ")];
+            let mut docs = vec![text("if "), condition];
             docs.extend(self.short_block(first));
             docs.push(text(" else "));
             docs.extend(self.short_block(second));
             return short_group(concat(docs), SHORT_IF);
         }
-        let mut docs = vec![text("if "), self.condition(condition), text(" "), self.block(then)];
+        let mut docs = vec![text("if "), self.condition(condition), self.block(then)];
         if let Some(otherwise) = otherwise {
             docs.push(text(" else "));
             docs.push(match &otherwise.kind {

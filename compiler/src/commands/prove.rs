@@ -75,7 +75,7 @@ fn prove_functions(function: &str, path: &str) -> Result<bool, ExitCode> {
     if !examples.is_empty() {
         let address = load::load(image, &bindings.libraries).map_err(fail)?;
         for failure in test_run::run(&tests, &examples, &address, test_run::LIMIT).map_err(fail)? {
-            if !failure.is_unmet {
+            if !failure.is_undecided {
                 disproved.insert(tests[failure.test].body, failure.reason);
             }
         }

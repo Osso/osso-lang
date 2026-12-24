@@ -18,8 +18,8 @@ pub struct Failure {
     /// Index of the test.
     pub test: usize,
     pub reason: String,
-    /// The test decided nothing: no generated input met the `requires` of the function.
-    pub is_unmet: bool,
+    /// The test decided nothing: the check had too few inputs that meet `requires`.
+    pub is_undecided: bool,
     /// What the test wrote to standard output and standard error.
     pub output: String,
 }
@@ -38,7 +38,7 @@ struct Running {
 }
 
 const PASSED: &str = "passed";
-const UNMET: &str = "no generated input meets `requires`; write a test that calls the function";
+const TOO_FEW: &str = "too few generated inputs meet `requires`";
 
 /// Runs the tests with these indexes. `address` finds their code. A test
 /// that runs longer than `limit` has failed. This process must have
@@ -70,8 +70,8 @@ pub fn run(
                     let mut test = running.swap_remove(index);
                     if reason != PASSED {
                         let output = read_all(&mut test.output)?;
-                        let is_unmet = reason == UNMET;
-                        failures.push(Failure { test: test.test, reason, is_unmet, output });
+                        let is_undecided = reason.starts_with(TOO_FEW);
+                        failures.push(Failure { test: test.test, reason, is_undecided, output });
                     }
                 }
                 None => index += 1,
@@ -129,12 +129,14 @@ fn check_contract(code: usize, inputs: &[Input], example: Option<&[String]>) -> 
     let check = || {
         let Some(example) = example else { return contract::check(code, inputs) };
         let args = inputs.iter().zip(example).map(|(input, text)| read_value(&input.shape, text));
-        let Some(args) = args.collect() else { return Checked::Unmet };
+        let Some(args) = args.collect() else { return Checked::TooFew(0) };
         contract::check_input(code, inputs, args).map_or(Checked::Holds, Checked::Broken)
     };
     match in_main_thread(check) {
         Ok(Checked::Holds) => PASSED.to_string(),
-        Ok(Checked::Unmet) => UNMET.to_string(),
+        Ok(Checked::TooFew(count)) => {
+            format!("{TOO_FEW}: {count}; write a test that calls the function")
+        }
         Ok(Checked::Broken(reason)) => reason,
         Err(panic) => panic.message,
     }
