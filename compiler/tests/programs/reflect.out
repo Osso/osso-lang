@@ -1,0 +1,7 @@
+Some(Column { name: "id", unique: false, size: -1.5 })
+Some(Column { name: "next", unique: true, size: 2 })
+None
+[Field { name: "item", type_name: "int" }, Field { name: "next", type_name: "Option<Grow<(int,)>>" }]
+{"item":1,"next":{"item":[2],"next":null}}
+true
+1

@@ -1,0 +1,31 @@
+use std::json;
+use std::json::DecodeError;
+use std::reflect;
+
+struct Column {
+    name: str,
+    unique: bool = false,
+    size: num = -1.5,
+}
+
+/// Contains itself with another argument, so it has no end of types.
+struct Grow<A> {
+    #[Column { name: "id" }]
+    item: A,
+    #[Column { name: "next", unique: true, size: 2 }]
+    next: Option<Grow<(A,)>>,
+}
+
+fn main() -> () ! DecodeError {
+    // A default that the attribute leaves out is a literal too.
+    print(reflect::field_attribute::<Grow<int>, Column>("item"));
+    print(reflect::field_attribute::<Grow<int>, Column>("next"));
+    print(reflect::field_attribute::<Grow<int>, Column>("other"));
+    print(reflect::fields::<Grow<int>>());
+    let value = Grow { item: 1, next: Some(Grow { item: (2,), next: None }) };
+    let text = json::encode(value);
+    print(text);
+    let back: Grow<int> = json::decode(text)?;
+    print(back == value);
+    print(Set::from([value, value]).len());
+}

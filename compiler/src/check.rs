@@ -941,19 +941,27 @@ impl<'a> Checker<'a> {
             return matches!(ty, Type::Tuple(items) if all(items));
         }
         let is_structural = [builtin.hash, builtin.reflect].contains(&wanted.item);
-        is_structural && self.has_parts_with(ty, wanted, &mut Vec::new())
+        is_structural && self.has_parts_with(ty, wanted, &mut Vec::new(), false)
     }
 
-    /// Every part has the trait `Hash` or `Reflect`. `open` holds the types around this one, for recursive types.
-    fn has_parts_with(&self, ty: &Type, wanted: &Named, open: &mut Vec<Type>) -> bool {
-        use crate::signature::{TypeBody, VariantFields};
-        if open.contains(ty) {
-            return true;
-        }
+    /// Every part has the trait `Hash` or `Reflect`: the type arguments, and the fields as the
+    /// declaration writes them. `checked` holds the declarations so far, so each one is read once,
+    /// also when a type contains itself with other arguments. The first part without the trait ends
+    /// the whole check.
+    fn has_parts_with(
+        &self,
+        ty: &Type,
+        wanted: &Named,
+        checked: &mut Vec<ItemId>,
+        in_declaration: bool,
+    ) -> bool {
+        let mut all = |types: &[Type]| {
+            types.iter().all(|ty| self.has_parts_with(ty, wanted, checked, in_declaration))
+        };
         let named = match ty {
-            Type::Tuple(items) | Type::Union(items) => {
-                return items.iter().all(|item| self.has_parts_with(item, wanted, open));
-            }
+            Type::Tuple(items) | Type::Union(items) => return all(items),
+            // It stands for a type argument, which has its own check.
+            Type::Param(_) if in_declaration => return true,
             Type::Named(named) => named,
             _ => return self.declared_traits(ty).contains(wanted),
         };
@@ -962,8 +970,12 @@ impl<'a> Checker<'a> {
         if named.item == builtin.float {
             return is_reflect;
         }
-        if [builtin.list, builtin.map, builtin.set].contains(&named.item) {
-            return named.args.iter().all(|arg| self.has_parts_with(arg, wanted, open));
+        if !all(&named.args) {
+            return false;
+        }
+        let collections = [builtin.list, builtin.map, builtin.set];
+        if collections.contains(&named.item) || checked.contains(&named.item) {
+            return true;
         }
         let Some(signature) = self.type_signature(named.item) else { return true };
         let plain = [builtin.bool, builtin.int, builtin.num, builtin.str, builtin.bytes];
@@ -976,28 +988,9 @@ impl<'a> Checker<'a> {
         if self.declared_traits(ty).contains(wanted) {
             return true;
         }
-        let mut parts: Vec<&Type> = Vec::new();
-        match &signature.body {
-            TypeBody::Struct(fields) => parts.extend(fields.iter().map(|field| &field.ty)),
-            TypeBody::Trait => {}
-            TypeBody::Enum(variants) => {
-                for (_, fields) in variants {
-                    match fields {
-                        VariantFields::Unit => {}
-                        VariantFields::Tuple(types) => parts.extend(types),
-                        VariantFields::Record(fields) => {
-                            parts.extend(fields.iter().map(|field| &field.ty));
-                        }
-                    }
-                }
-            }
-        }
-        open.push(ty.clone());
-        let result = parts
-            .into_iter()
-            .all(|part| self.has_parts_with(&part.substitute(&named.args, Some(ty)), wanted, open));
-        open.pop();
-        result
+        checked.push(named.item);
+        let parts = signature.body.types();
+        parts.into_iter().all(|part| self.has_parts_with(part, wanted, checked, true))
     }
 
     fn missing_trait(&mut self, ty: &Type, wanted: &Named, span: Span) {

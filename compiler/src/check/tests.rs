@@ -199,6 +199,28 @@ fn a_variant_with_values_is_not_a_function() {
 }
 
 #[test]
+fn a_type_has_hash_when_its_declaration_and_arguments_have_it() {
+    let start = "struct S<A> { a: A } struct F { f: float }
+        struct Grow<A> { a: A, next: Option<Grow<(A,)>> }";
+    let key = |ty: &str| {
+        errors(&format!("{start} fn f<T, K: Hash>() {{ let m: Set<{ty}> = Set::from([]); }}"))
+    };
+    for ty in ["S<int>", "S<(str, S<bool>)>", "Grow<int>", "Grow<K>", "(S<int>, K)"] {
+        assert_eq!(key(ty), NONE, "{ty}");
+    }
+    for ty in ["S<float>", "S<F>", "Grow<float>", "Grow<T>", "(S<int>, T)", "(S<int>, S<float>)"] {
+        let found = key(ty);
+        assert!(found.iter().any(|error| error.starts_with("E0402")), "{ty}: {found:?}");
+    }
+    // Each type uses the one before it two times, which is 2^40 types without a memory.
+    let mut many = String::from("struct T0<A> { a: A }");
+    for n in 1..40 {
+        many += &format!("struct T{n}<A> {{ a: T{0}<A>, b: T{0}<(A,)> }}", n - 1);
+    }
+    assert_eq!(errors(&format!("{many} fn f() {{ let m: Set<T39<int>> = Set::from([]); }}")), NONE);
+}
+
+#[test]
 fn assert_is_not_a_value() {
     let help = "[call it from a closure: `condition => assert(condition)`]";
     assert_eq!(
