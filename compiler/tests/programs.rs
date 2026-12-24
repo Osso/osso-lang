@@ -162,6 +162,26 @@ fn main() { print(half(3)); }
     assert_eq!((text(&unchecked.stdout).as_str(), unchecked.status.code()), ("1\n", Some(0)));
 }
 
+/// A unit with only functions that nothing uses as values has no list of them.
+#[test]
+fn a_release_program_can_have_a_unit_of_plain_functions() {
+    const COUNT: usize = 300;
+    let mut source = String::from("fn main() { print(f0(9)); }\n");
+    for n in 0..COUNT {
+        let next = if n + 1 < COUNT { format!("f{}(x)", n + 1) } else { "x".to_string() };
+        source += &format!(
+            "fn f{n}(a: int) -> int {{\n\
+             let mut x = a;\n\
+             for i in 0..3 {{ x = if x > {n} {{ x - i }} else {{ x * 3 }}; }}\n\
+             {next}\n}}\n"
+        );
+    }
+    let expected = output("plain_units", &source);
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plain_units.osl");
+    let release = run_release("plain_units", file.to_str().unwrap(), &[]);
+    assert_eq!(text(&release.stdout), expected);
+}
+
 #[test]
 fn check_gives_errors_as_json() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors_as_json.osl");

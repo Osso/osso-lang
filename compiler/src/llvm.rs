@@ -280,13 +280,16 @@ impl Module<'_> {
         let out = &mut self.out;
         out.push_str("target triple = \"x86_64-pc-linux-gnu\"\n");
         let used: Vec<_> = addressed.iter().map(|index| format!("ptr @f{index}a")).collect();
-        writeln!(
-            out,
-            "@llvm.compiler.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"",
-            used.len(),
-            used.join(", ")
-        )
-        .unwrap();
+        // LLVM does not accept an empty list here.
+        if !used.is_empty() {
+            writeln!(
+                out,
+                "@llvm.compiler.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"",
+                used.len(),
+                used.join(", ")
+            )
+            .unwrap();
+        }
         for name in ["sadd", "ssub", "smul"] {
             writeln!(out, "declare {{ i64, i1 }} @llvm.{name}.with.overflow.i64(i64, i64)")
                 .unwrap();
