@@ -71,6 +71,17 @@ fn numbers_convert_only_where_it_is_exact() {
         ]
     );
     assert_eq!(
+        check_all(&[(
+            "app",
+            "enum E { One }\nfn f() { print(E::One == \"One\"); print(Some(1) == 1); print(\"1\" == 1); }"
+        )]),
+        [
+            "E0412 `==` cannot combine `E` and `str` [compare with a variant, such as `E::One`]",
+            "E0412 `==` cannot combine `Option<int>` and `int` [compare with `Some(value)` or `None`]",
+            "E0412 `==` cannot combine `str` and `int` [convert one side to the type of the other]"
+        ]
+    );
+    assert_eq!(
         body_errors("let a = 0.5f + 1;"),
         [
             "E0412 `+` cannot combine `float` and `int` [convert the exact number with `to_float()`, or write a float such as `2f`]"

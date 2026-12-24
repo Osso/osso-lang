@@ -5,7 +5,7 @@ use crate::ast::{self, BinaryOp, Literal};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, Conversion, ExprKind, LocalId, Part, Statement};
 use crate::literal;
-use crate::signature::{FieldSignature, TypeBody};
+use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
 use std::sync::Arc;
@@ -503,14 +503,33 @@ impl<'a> Checker<'a> {
         let error = Diagnostic::new("E0412", span, message);
         let float = self.builtin().float;
         let has_float = self.is(left, float) || self.is(right, float);
+        let is_equality = matches!(operator, BinaryOp::Eq | BinaryOp::NotEq);
+        let option = self.builtin().option;
         let error = if has_float && self.is_number(left) && self.is_number(right) {
             error.help("convert the exact number with `to_float()`, or write a float such as `2f`")
-        } else if self.is(left, self.builtin().str) || self.is(right, self.builtin().str) {
+        } else if is_equality && (self.is(left, option) || self.is(right, option)) {
+            error.help("compare with `Some(value)` or `None`")
+        } else if is_equality
+            && let Some(variant) = self.first_variant(left).or_else(|| self.first_variant(right))
+        {
+            error.help(format!("compare with a variant, such as `{variant}`"))
+        } else if operator == BinaryOp::Add
+            && (self.is(left, self.builtin().str) || self.is(right, self.builtin().str))
+        {
             error.help("build text with an interpolation: `\"{first}{second}\"`")
         } else {
             error.help("convert one side to the type of the other")
         };
         self.report(error);
+    }
+
+    /// The first variant without fields of an enum, as the source writes it.
+    fn first_variant(&self, ty: &Type) -> Option<String> {
+        let Type::Named(named) = ty else { return None };
+        let TypeBody::Enum(variants) = &self.type_signature(named.item)?.body else { return None };
+        let (name, _) =
+            variants.iter().find(|(_, fields)| matches!(fields, VariantFields::Unit))?;
+        Some(format!("{}::{name}", self.show(ty)))
     }
 
     // Access
