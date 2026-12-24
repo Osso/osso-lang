@@ -124,6 +124,7 @@ pub enum Signature {
     /// The target of an alias, with its number of generic parameters.
     Alias(Type, usize),
     Impl {
+        generics: Vec<GenericSignature>,
         implemented: Named,
         target: Type,
         methods: Vec<FunctionSignature>,
@@ -286,8 +287,9 @@ impl Collector<'_> {
     }
 
     fn implementation(&mut self, item: &ast::Impl) -> Signature {
-        let target = self.ty(&item.target, Context { generics: &[], self_type: None });
-        let context = Context { generics: &[], self_type: Some(&target) };
+        let generics: Vec<_> = item.generics.iter().collect();
+        let target = self.ty(&item.target, Context { generics: &generics, self_type: None });
+        let context = Context { generics: &generics, self_type: Some(&target) };
         let Some(implemented) = self.trait_named(&item.implemented, context) else {
             return Signature::Invalid;
         };
@@ -302,8 +304,20 @@ impl Collector<'_> {
             let message = "an `impl` is only for a struct or enum of `std`";
             self.report(Diagnostic::new("E0307", item.target.span, message).help(help));
         }
+        for (index, generic) in item.generics.iter().enumerate() {
+            let param = Type::Param(index as u32);
+            if matches!(&target, Type::Named(named) if !named.args.contains(&param)) {
+                let name = &generic.name.text;
+                let message = format!("the parameter `{name}` is not an argument of the type");
+                let help = format!(
+                    "write it there, as in `impl<{name}> Trait for List<{name}>`, or remove it"
+                );
+                self.report(Diagnostic::new("E0313", generic.name.span, message).help(help));
+            }
+        }
+        let generics = self.generics(&item.generics, context);
         let methods = self.methods(&item.methods, context, true);
-        Signature::Impl { implemented, target, methods }
+        Signature::Impl { generics, implemented, target, methods }
     }
 
     /// What to do instead of an `impl` for this type, when it cannot have one.
@@ -687,7 +701,7 @@ fn check_traits(
                 let self_type = Type::Named(Named { item: id, args });
                 (&signature.traits[..], &signature.methods, self_type)
             }
-            Signature::Impl { implemented, target, methods } => {
+            Signature::Impl { implemented, target, methods, .. } => {
                 (std::slice::from_ref(implemented), methods, target.clone())
             }
             _ => continue,
@@ -823,11 +837,15 @@ fn check_reflect_bounds(
             ItemKind::Struct(tree) => &tree.generics,
             ItemKind::Enum(tree) => &tree.generics,
             ItemKind::Trait(tree) => &tree.generics,
+            ItemKind::Impl(tree) => &tree.generics,
             _ => continue,
         };
-        let id = ItemId { module, index: index as u32 };
-        let Some(signature) = signatures.of_type(id) else { continue };
-        for (generic, tree) in signature.generics.iter().zip(generics) {
+        let signature = match signatures.get(ItemId { module, index: index as u32 }) {
+            Signature::Type(signature) => &signature.generics,
+            Signature::Impl { generics, .. } => generics,
+            _ => continue,
+        };
+        for (generic, tree) in signature.iter().zip(generics) {
             let is_reflect = |bound: &Named| {
                 Some(bound.item.module) == program.find(PRELUDE)
                     && signatures.of_type(bound.item).is_some_and(|ty| &*ty.name == "Reflect")
@@ -988,6 +1006,7 @@ mod tests {
         let message = "E0311 a type cannot have a parameter with the bound `Reflect`";
         assert_eq!(errors("struct A<T: Reflect> { a: T }"), [message]);
         assert_eq!(errors("struct A<T> { a: T, fn f<U: Reflect>(self) {} }"), [""; 0]);
+        assert_eq!(errors("trait T {} impl<A: Reflect> T for List<A> {}"), [message]);
     }
 
     #[test]
@@ -1018,6 +1037,11 @@ mod tests {
         assert_eq!(
             errors(&format!("{source} impl T for List<str> {{ fn t(self) {{}} }}")),
             ["E0309 the trait already has an implementation for `List`"]
+        );
+        assert_eq!(errors("trait T {} impl<A: T> T for List<A> {}"), [""; 0]);
+        assert_eq!(
+            errors("trait T {} impl<A> T for int {}"),
+            ["E0313 the parameter `A` is not an argument of the type"]
         );
     }
 

@@ -304,6 +304,7 @@ impl Parser<'_> {
 
     fn implementation(&mut self) -> Parse<Impl> {
         let start = self.advance();
+        let generics = self.generics()?;
         let implemented = self.path_type()?;
         if self.peek() == Token::OpenBrace {
             let message = "methods belong in the body of the type, not in an `impl` block";
@@ -317,7 +318,7 @@ impl Parser<'_> {
         let target = self.ty()?;
         self.expect(Token::OpenBrace)?;
         let methods = self.methods()?;
-        Ok(Impl { implemented, target, methods })
+        Ok(Impl { generics, implemented, target, methods })
     }
 
     /// Fields or variants, up to the first method or `}`.

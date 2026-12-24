@@ -1,0 +1,9 @@
+[int 1]
+[a] [a]
+[[int 1], [int 2, int 3]] [[int 1], [int 2, int 3]]
+a = [int 1, nothing] a = [int 1, nothing]
+[int 1] and b [int 1] and b
+[int 1]
+a
+[b]
+int 2 = [c]

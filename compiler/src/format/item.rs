@@ -243,7 +243,9 @@ impl Formatter<'_> {
 
     fn implementation(&mut self, item: &Impl, end: u32) -> Doc {
         concat([
-            text("impl "),
+            text("impl"),
+            self.generics(&item.generics),
+            text(" "),
             self.path_type(&item.implemented),
             text(" for "),
             self.ty(&item.target),

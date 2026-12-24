@@ -235,7 +235,9 @@ impl<'a> Context<'a> {
         };
         let implemented = |item: &&ItemId| match self.signatures.get(**item) {
             Signature::Impl { implemented, target, .. } => {
-                implemented.item == callee.item && target == implementer
+                // A trait has one implementation for all arguments of a type.
+                implemented.item == callee.item
+                    && matches!(target, Type::Named(target) if target.item == named.item)
             }
             _ => false,
         };

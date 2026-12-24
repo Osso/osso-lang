@@ -241,7 +241,7 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
             ItemKind::Struct(item) => (&item.generics[..], &item.methods),
             ItemKind::Enum(item) => (&item.generics[..], &item.methods),
             ItemKind::Trait(item) => (&item.generics[..], &item.methods),
-            ItemKind::Impl(item) => (&[][..], &item.methods),
+            ItemKind::Impl(item) => (&item.generics[..], &item.methods),
         };
         let (signatures, bounds, self_type) = match signature {
             Signature::Type(ty) => {
@@ -250,7 +250,9 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
                 let named = Type::Named(Named { item: id, args });
                 (&ty.methods, &ty.generics[..], if is_trait { Type::SelfType } else { named })
             }
-            Signature::Impl { target, methods, .. } => (methods, &[][..], target.clone()),
+            Signature::Impl { generics, target, methods, .. } => {
+                (methods, &generics[..], target.clone())
+            }
             _ => continue,
         };
         if let Signature::Type(ty) = signature {
@@ -853,19 +855,40 @@ impl<'a> Checker<'a> {
         all
     }
 
+    /// The trait that this `impl` gives to the type, and the bounds that arguments of the type miss.
+    fn implemented_by(&self, item: ItemId, ty: &Named) -> Option<(Named, Vec<(Type, Named)>)> {
+        let Signature::Impl { generics, implemented, target: Type::Named(target), .. } =
+            self.shared.signatures.get(item)
+        else {
+            return None;
+        };
+        let args = target.arguments_for(ty, generics.len())?;
+        let bounds = args.iter().zip(generics).flat_map(|(arg, generic)| {
+            generic.bounds.iter().map(|bound| (arg.clone(), bound.substitute(&args, None)))
+        });
+        let missing = bounds.filter(|(arg, bound)| !self.implements(arg, bound)).collect();
+        Some((implemented.substitute(&args, None), missing))
+    }
+
+    /// The first bound that keeps an `impl` of the trait from this type.
+    fn missing_bound(&self, ty: &Named, wanted: &Named) -> Option<(Type, Named)> {
+        let mut implementations = self.shared.implementations.iter();
+        implementations.find_map(|item| {
+            let (implemented, missing) = self.implemented_by(*item, ty)?;
+            missing.into_iter().next().filter(|_| implemented == *wanted)
+        })
+    }
+
     /// The traits that a type declares. Automatic traits are not in the list.
     fn declared_traits(&self, ty: &Type) -> Vec<Named> {
         match ty {
             Type::Named(named) => {
                 let Some(signature) = self.type_signature(named.item) else { return Vec::new() };
                 let own = signature.traits.iter().map(|t| t.substitute(&named.args, Some(ty)));
-                let foreign = self.shared.implementations.iter().filter_map(|item| {
-                    match self.shared.signatures.get(*item) {
-                        Signature::Impl { implemented, target, .. } if target == ty => {
-                            Some(implemented.clone())
-                        }
-                        _ => None,
-                    }
+                let implementations = self.shared.implementations.iter();
+                let foreign = implementations.filter_map(|item| {
+                    let (implemented, missing) = self.implemented_by(*item, named)?;
+                    missing.is_empty().then_some(implemented)
                 });
                 self.with_parents(&own.chain(foreign).collect::<Vec<_>>())
             }
@@ -966,12 +989,21 @@ impl<'a> Checker<'a> {
             _ if wanted.item == self.builtin().hash => {
                 "a map key cannot contain a `float` or a function".into()
             }
-            Type::Named(Named { item, .. })
-                if is_standard(&self.shared.program.module(item.module).source.name) =>
+            Type::Named(named)
+                if is_standard(&self.shared.program.module(named.item.module).source.name) =>
             {
-                match wanted.item == self.builtin().ord {
-                    true => "numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key".into(),
-                    false => "a type of `std` has only the traits that its declaration names".into(),
+                let is_own =
+                    !is_standard(&self.shared.program.module(wanted.item.module).source.name);
+                if wanted.item == self.builtin().ord {
+                    "numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key".into()
+                } else if let Some((arg, bound)) = self.missing_bound(named, wanted) {
+                    format!("`{}` must implement `{}`", self.show(&arg), self.show_named(&bound))
+                } else if is_own {
+                    format!(
+                        "write `impl {trait_text} for {ty_text} {{ ... }}` in the module of the trait"
+                    )
+                } else {
+                    "a type of `std` has only the traits that its declaration names".into()
                 }
             }
             _ => format!("name the trait in the header of the type: `struct Type: {trait_text}`"),

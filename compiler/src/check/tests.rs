@@ -277,6 +277,21 @@ fn generic_calls_infer_their_types() {
 }
 
 #[test]
+fn an_impl_with_parameters_needs_its_bounds() {
+    let source = "trait T { fn t(self); } impl<A: T> T for List<A> { fn t(self) {} }
+        impl T for int { fn t(self) {} } struct P {} fn run<A: T>(a: A) {}";
+    let calls = |body: &str| errors(&format!("{source} fn f() {{ {body} }}"));
+    assert_eq!(calls("run([1]); run([[1]]); [[1]].t();"), NONE);
+    assert_eq!(
+        calls("run([P {}]); run(Set::from([1]));"),
+        [
+            "E0402 `List<P>` does not implement `T` [`P` must implement `T`]",
+            "E0402 `Set<int>` does not implement `T` [write `impl T for Set<int> { ... }` in the module of the trait]"
+        ]
+    );
+}
+
+#[test]
 fn a_function_of_a_generic_type_can_ignore_its_parameter() {
     let start = "struct S<T> { x: T, pure fn n() -> int { 2 } pure fn both() -> int { Self::n() }
         pure fn empty() -> List<T> { [] } }";

@@ -324,7 +324,7 @@ impl Random {
                 format!("enum A {{ B, C({types}), D {{ {} }}, {method} }}\n", self.list(3, field))
             }
             2 => format!("trait A: Show {{ {} {method} }}\n", self.function(";")),
-            3 => format!("impl Show for List<int> {{ {method} }}\n"),
+            3 => format!("impl<T: Show> Show for List<T> {{ {method} }}\n"),
             4 => format!("const A: {} = {};\n", self.ty(1), self.expr(2, false)),
             5 => format!("test \"a\" uses files, network {}\n", self.block(2)),
             6 => format!("type A<T> = {};\n", self.ty(2)),

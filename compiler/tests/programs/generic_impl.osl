@@ -1,0 +1,71 @@
+// An `impl` with parameters gives a trait to a type of `std` for all arguments that have the bounds.
+
+trait Name {
+    pure fn name(self) -> str;
+
+    pure fn twice(self) -> str {
+        "{self.name()} {self.name()}"
+    }
+}
+
+impl Name for int {
+    pure fn name(self) -> str {
+        "int {self}"
+    }
+}
+
+impl Name for str {
+    pure fn name(self) -> str {
+        self
+    }
+}
+
+impl<T: Name> Name for List<T> {
+    pure fn name(self) -> str {
+        "[" + self.map(item => item.name()).join(", ") + "]"
+    }
+}
+
+impl<K: Name & Hash, V: Name> Name for Map<K, V> {
+    pure fn name(self) -> str {
+        let mut parts = [];
+        for (key, value) in self {
+            parts.push("{key.name()} = {value.name()}");
+        }
+        parts.join("; ")
+    }
+}
+
+impl<T: Name> Name for Option<T> {
+    pure fn name(self) -> str {
+        match self {
+            Some(value) => value.name(),
+            None => "nothing",
+        }
+    }
+}
+
+struct Pair<A: Name, B: Name>: Name {
+    a: A,
+    b: B,
+
+    pure fn name(self) -> str {
+        "{self.a.name()} and {self.b.name()}"
+    }
+}
+
+fn show<T: Name>(value: T) -> str {
+    value.twice()
+}
+
+fn main() {
+    print([1].name());
+    print(["a"].twice());
+    print(show([[1], [2, 3]]));
+    print(show(["a": [Some(1), None]]));
+    print(show(Pair { a: [1], b: Some("b") }));
+    let values: List<Name> = [[1], "a", ["b"], [2: ["c"]]];
+    for value in values {
+        print(value.name());
+    }
+}

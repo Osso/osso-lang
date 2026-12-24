@@ -171,6 +171,7 @@ pub struct Trait {
 
 #[derive(Debug)]
 pub struct Impl {
+    pub generics: Vec<Generic>,
     pub implemented: PathType,
     pub target: Type,
     pub methods: Vec<Method>,

@@ -97,6 +97,17 @@ fn union_members(errors: Vec<Type>) -> Vec<Type> {
 }
 
 impl Named {
+    /// The values of the `count` parameters for which this type is `other`. Each parameter is an
+    /// argument of this type.
+    pub fn arguments_for(&self, other: &Named, count: usize) -> Option<Vec<Type>> {
+        let argument = |index| {
+            let place = self.args.iter().position(|arg| *arg == Type::Param(index as u32))?;
+            other.args.get(place).cloned()
+        };
+        let args: Vec<_> = (0..count).map(argument).collect::<Option<_>>()?;
+        (self.substitute(&args, None) == *other).then_some(args)
+    }
+
     pub fn substitute(&self, args: &[Type], self_type: Option<&Type>) -> Named {
         let new_args = self.args.iter().map(|arg| arg.substitute(args, self_type));
         Named { item: self.item, args: new_args.collect() }
