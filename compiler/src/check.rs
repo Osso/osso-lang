@@ -362,6 +362,19 @@ fn written_attributes(
     parts.into_iter().flat_map(|(place, all)| all.iter().map(move |one| (place, one))).collect()
 }
 
+impl Shared<'_> {
+    /// The default of a struct field, if it is a literal. Its own check reports its errors.
+    fn default_literal(&self, item: ItemId, index: u32, ty: &Type) -> Option<Constant> {
+        let module = self.program.module(item.module);
+        let fields = declared_fields(&module.tree.items[item.index as usize].kind);
+        let default = fields[index as usize].default.as_ref()?;
+        let mut checker = Checker::new(self, item.module, &[], None);
+        let value = checker.expect(default, ty);
+        let (body, _) = checker.finish(Body::plain(value));
+        literal_value(&body.value, &module.source.text)
+    }
+}
+
 /// The value of a literal, also with a minus or as a num.
 fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
     match &expr.kind {
@@ -556,7 +569,7 @@ impl<'a> Checker<'a> {
     fn attribute(mut self, attribute: &'a ast::Attribute) -> (Option<Attribute>, Vec<Diagnostic>) {
         let value =
             self.record(&attribute.path, None, &attribute.fields, attribute.span, Want::Any);
-        let source = self.source;
+        let (source, shared) = (self.source, self.shared);
         let (body, mut errors) = self.finish(Body::plain(value));
         if !errors.is_empty() {
             return (None, errors);
@@ -568,11 +581,19 @@ impl<'a> Checker<'a> {
         };
         fields.sort_by_key(|(index, _)| *index);
         let mut constants = Vec::new();
-        for (_, value) in &fields {
-            match literal_value(value, source) {
+        let signature = shared.signatures.of_type(item).expect("a struct value has a struct type");
+        let names = signature.body.records()[0];
+        for (index, value) in &fields {
+            let constant = match value.kind {
+                ExprKind::Default { item, index } => shared.default_literal(item, index, &value.ty),
+                _ => literal_value(value, source),
+            };
+            match constant {
                 Some(constant) => constants.push(constant),
                 None => {
-                    let message = "the value of an attribute field must be a literal";
+                    let name = &names[*index as usize].name;
+                    let message =
+                        format!("the attribute field `{name}` needs a literal as its value");
                     errors.push(Diagnostic::new("E0440", value.span, message));
                 }
             }

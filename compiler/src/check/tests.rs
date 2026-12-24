@@ -646,7 +646,7 @@ fn attributes_are_structs_of_literals() {
     assert_eq!(field("#[Json { name: \"b\" }]"), NONE);
     assert_eq!(
         field("#[Json { name: NAME }]"),
-        ["E0440 the value of an attribute field must be a literal"]
+        ["E0440 the attribute field `name` needs a literal as its value"]
     );
     assert_eq!(
         field("#[Json { name: 1 }]"),
