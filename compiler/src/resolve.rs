@@ -342,13 +342,26 @@ pub fn suggest(error: Diagnostic, name: &Name, kind: &str, known: &[&str]) -> Di
 
 /// The candidate that is most like `name`, if it is close enough to be a typing error.
 pub fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    // Two names with one or two letters have nothing in common.
-    let limit = name.chars().count() / 3;
-    candidates
-        .map(|candidate| (edit_distance(name, candidate), candidate))
-        .filter(|(distance, _)| *distance <= limit)
-        .min()
-        .map(|(_, candidate)| candidate)
+    let near = candidates.filter_map(|candidate| {
+        let (own, other) = without_common_words(name, candidate);
+        // Two names with one or two letters have nothing in common, but after a common word they do.
+        let limit =
+            (own.chars().count() / 3).max(usize::from(own.len() < name.len() && own.len() > 1));
+        let distance = edit_distance(own, other);
+        (distance <= limit).then_some((distance, candidate))
+    });
+    near.min().map(|(_, candidate)| candidate)
+}
+
+/// `to_text` and `to_hex` differ in a word, not in a letter, so equal words at the start do not count.
+fn without_common_words<'a>(mut a: &'a str, mut b: &'a str) -> (&'a str, &'a str) {
+    while let (Some((word, rest)), Some((other, other_rest))) =
+        (a.split_once('_'), b.split_once('_'))
+        && word == other
+    {
+        (a, b) = (rest, other_rest);
+    }
+    (a, b)
 }
 
 /// The number of insertions, deletions, replacements and swaps of neighbours between two names.
@@ -375,6 +388,15 @@ fn edit_distance(from: &str, to: &str) -> usize {
 mod tests {
     use super::*;
     use crate::program::Source;
+
+    #[test]
+    fn a_name_is_close_when_a_word_has_a_typing_error() {
+        let near = |name| closest(name, ["to_hex", "read_all", "split_once"].into_iter());
+        assert_eq!(near("read_al"), Some("read_all"));
+        assert_eq!(near("splt_once"), Some("split_once"));
+        assert_eq!(near("to_hxe"), Some("to_hex"));
+        assert_eq!(near("to_text"), None);
+    }
 
     fn program(modules: &[(&str, &str)]) -> Program {
         let source = |(name, text): &(&str, &str)| Source {
