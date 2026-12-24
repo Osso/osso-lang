@@ -84,7 +84,8 @@ fn main() -> () ! HttpError | DecodeError {{
     print(request.json([1, 2]).send()?.json::<Echo>()?);
     let missing = http::get("{address}/missing")?;
     print("{{missing.status}} {{missing.is_success()}}");
-    print(http::get("{address}/moved")?.json::<Echo>()?.path);
+    let moved = http::get("{address}/moved")?;
+    print("{{moved.json::<Echo>()?.path}} {{moved.url == "{address}/items"}}");
     let once = Request {{ ...Request::new("GET", "{address}/moved"), follow_redirects: false }};
     let moved = once.send()?;
     print("{{moved.status}} {{moved.header("location")}}");
@@ -101,7 +102,7 @@ fn main() -> () ! HttpError | DecodeError {{
 Echo { method: "GET", path: "/items?q=a%20b%2F%C3%A9", token: "", body: "" }
 Echo { method: "PATCH", path: "/items", token: "t1", body: "[1,2]" }
 404 false
-/items
+/items true
 302 Some("/items")
 true
 "#;

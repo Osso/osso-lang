@@ -2,6 +2,7 @@ use crate::server::{Received, listen, next, port, read_body, received, respond};
 use osso_binding::{Bytes, data, library};
 use std::sync::LazyLock;
 use std::time::Duration;
+use ureq::ResponseExt;
 
 data! {
     pub struct Request {
@@ -13,7 +14,12 @@ data! {
         follow_redirects: bool,
     }
 
-    pub struct Response { status: i64, headers: Vec<(String, String)>, body: Bytes }
+    pub struct Response {
+        status: i64,
+        url: String,
+        headers: Vec<(String, String)>,
+        body: Bytes,
+    }
 }
 
 /// Keeps connections open between requests. The program gets every status, also 404.
@@ -52,7 +58,8 @@ fn send(request: Request) -> Result<Response, String> {
     let headers = headers.collect();
     let body = response.body_mut().with_config().limit(MAX_BODY).read_to_vec();
     let body = body.map_err(|error| format!("{}: {error}", request.url))?;
-    Ok(Response { status: response.status().as_u16().into(), headers, body: Bytes(body) })
+    let status = response.status().as_u16().into();
+    Ok(Response { status, url: response.get_uri().to_string(), headers, body: Bytes(body) })
 }
 
 fn run<Body: ureq::AsSendBody>(

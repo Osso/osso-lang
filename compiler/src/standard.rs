@@ -25,6 +25,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("std::terminal", include_str!("../../std/terminal.osl")),
     ("std::time", include_str!("../../std/time.osl")),
     ("std::toml", include_str!("../../std/toml.osl")),
+    ("std::url", include_str!("../../std/url.osl")),
 ];
 
 pub fn sources() -> impl Iterator<Item = Source> {

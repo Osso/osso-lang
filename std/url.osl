@@ -1,0 +1,98 @@
+//! Addresses, and links relative to an address (RFC 3986).
+
+use std::regex::Regex;
+
+/// The parts of `https://example.com:80/a/b?page=2#top`. They stay as the text has them; for a value
+/// with `%`, see `decode_part` in `std::http`.
+pub struct Url: Show {
+    /// In lower case, without the `:`.
+    pub scheme: Option<str> = None,
+    /// The host, with its port if there is one: `example.com:80`.
+    pub authority: Option<str> = None,
+    pub path: str = "",
+    /// The text after `?`.
+    pub query: Option<str> = None,
+    /// The text after `#`.
+    pub fragment: Option<str> = None,
+
+    /// Every text is an address, perhaps a relative one.
+    pub pure fn parse(text: str) -> Url {
+        let groups = PARTS.find(text).map(found => found.groups).unwrap_or([]);
+        let part = (index: int) => groups.get(index).unwrap_or(None);
+        Url {
+            scheme: part(0).map(scheme => scheme.lower()),
+            authority: part(1),
+            path: part(2).unwrap_or(""),
+            query: part(3),
+            fragment: part(4),
+        }
+    }
+
+    pub pure fn show(self) -> str {
+        let scheme = self.scheme.map(text => "{text}:").unwrap_or("");
+        let authority = self.authority.map(text => "//{text}").unwrap_or("");
+        let query = self.query.map(text => "?{text}").unwrap_or("");
+        let fragment = self.fragment.map(text => "#{text}").unwrap_or("");
+        scheme + authority + self.path + query + fragment
+    }
+
+    /// The address of `link` in a document with this address.
+    pub pure fn resolve(self, link: str) -> Url {
+        let link = Url::parse(link);
+        if link.scheme.is_some() {
+            return Url { ...link, path: without_dots(link.path) };
+        }
+        if link.authority.is_some() {
+            return Url { ...link, scheme: self.scheme, path: without_dots(link.path) };
+        }
+        if link.path == "" {
+            let query = if link.query.is_some() { link.query } else { self.query };
+            return Url { ...self, query, fragment: link.fragment };
+        }
+        let path = if link.path.starts_with("/") {
+            link.path
+        } else {
+            self.directory() + link.path
+        };
+        Url { ...self, path: without_dots(path), query: link.query, fragment: link.fragment }
+    }
+
+    /// The path up to its last `/`.
+    pure fn directory(self) -> str {
+        if self.authority.is_some() && self.path == "" {
+            return "/";
+        }
+        let parts = self.path.split("/");
+        parts.take(parts.len() - 1).map(part => part + "/").join("")
+    }
+}
+
+const PARTS: Regex = Regex {
+    pattern: r"(?s)^(?:([A-Za-z][A-Za-z0-9+.-]*):)?(?://([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$",
+};
+
+/// The path without `.` and `..` as parts.
+pure fn without_dots(path: str) -> str {
+    let mut kept = [];
+    let parts = path.split("/");
+    for (index, part) in parts.enumerate() {
+        let is_last = index == parts.len() - 1;
+        match part {
+            "." => {}
+            ".." => {
+                // The first part is the empty text before the first `/`.
+                if kept.len() > 1 || (kept.len() == 1 && kept[0] != "") {
+                    kept.pop();
+                }
+            }
+            _ => {
+                kept.push(part);
+                continue;
+            }
+        }
+        if is_last {
+            kept.push("");
+        }
+    }
+    kept.join("/")
+}

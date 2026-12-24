@@ -1,0 +1,17 @@
+use std::url::Url;
+
+fn main() {
+    let url = Url::parse("HTTPS://example.com:80/a%20b/c?page=2&t=1:2#top");
+    print(url);
+    print([url.scheme, url.authority, Some(url.path), url.query, url.fragment]);
+    print(Url::parse("page.html?t=1:2").scheme);
+
+    // Most examples of RFC 3986, section 5.4.
+    let base = Url::parse("http://a/b/c/d;p?q");
+    let links = r"g:h g ./g g/ /g //g ?y g?y #s g#s g?y#s ;x . ./ .. ../ ../g ../.. ../../g ../../../g
+        /./g /../g g. .g ..g ./../g ./g/. g/./h g/../h g;x=1/../y g?y/../x g#s/../x";
+    for link in links.words() + [""] {
+        print("{link} -> {base.resolve(link)}");
+    }
+    print(Url::parse("http://a").resolve("b"));
+}

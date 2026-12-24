@@ -54,6 +54,9 @@ pub struct Request {
 
 pub struct Response {
     pub status: int,
+    /// The address that answered: after a redirect, not the one of the request. A `Server` does not
+    /// use it.
+    pub url: str = "",
     /// The names are in lower case.
     pub headers: List<(str, str)> = [],
     pub body: bytes = b"",
