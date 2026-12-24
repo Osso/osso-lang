@@ -979,7 +979,12 @@ impl Parser<'_> {
             };
         }
         let message = "this expression cannot be assigned to";
-        let help = "assign to a variable, a field or an element";
+        let help = match &place.kind {
+            ExprKind::Tuple(_) => {
+                "take the value apart, then assign each part: `let (x, y) = ...; a = x; b = y;`"
+            }
+            _ => "assign to a variable, a field or an element",
+        };
         self.report(Diagnostic::new("E0151", place.span, message).help(help));
     }
 

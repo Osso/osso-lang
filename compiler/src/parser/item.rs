@@ -2,6 +2,7 @@ use super::{Failed, IMPORTED_SELF, Parse, Parser};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
+use crate::span::Span;
 
 impl Parser<'_> {
     fn starts_item(&self) -> bool {
@@ -205,7 +206,7 @@ impl Parser<'_> {
         Ok(attributes)
     }
 
-    fn skip_attribute(&mut self) -> crate::span::Span {
+    fn skip_attribute(&mut self) -> Span {
         self.skip_until(|parser| parser.peek() == Token::CloseBracket);
         self.advance()
     }
@@ -224,6 +225,12 @@ impl Parser<'_> {
         self.expect(Token::OpenParen)?;
         let receiver = self.receiver()?;
         let params = self.list(Token::CloseParen, Self::param)?;
+        if self.peek() == Token::Not {
+            let start = self.span().start as usize;
+            let at = Span::new(start, start);
+            let message = "a function that can fail needs a result type before `!`";
+            return self.fail(Diagnostic::new("E0165", self.span(), message).fix(at, "-> () "));
+        }
         let result = if self.eat(Token::Arrow) { Some(self.ty()?) } else { None };
         let contracts = self.contracts()?;
         let body = if self.eat(Token::Semicolon) { None } else { Some(self.block()?) };

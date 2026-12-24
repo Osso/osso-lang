@@ -137,6 +137,7 @@ mod tests {
             ("print \"a\";", "`print(value);`"),
             ("let x = None;", "`let name: Option<int> = None;`"),
             ("print(1, 2);", "(value: Show)"),
+            ("let mut a = 1; let mut b = 2; (a, b) = (b, a);", "`let (x, y) = ...; a = x; b = y;`"),
             ("continue;", "`loop`, `while` or `for`"),
             ("print(str(1));", "`\"{value}\"`"),
             ("if 1 in [1] {}", "`has(value)`"),
@@ -166,6 +167,7 @@ mod tests {
             "fn f() -> int { let x = 1; let y = &mut x; y }",
             "fn g(mut a: int) { a = 2; } fn f() { let mut x = 1; g(&mut x); }",
             r"fn f() -> str { '\x41' }",
+            "struct E {} fn f() ! E {}",
         ] {
             let mut text = source.to_string();
             // One error can hide another one.
