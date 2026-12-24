@@ -3,8 +3,11 @@
 use crate::code::check_stack;
 use indexmap::IndexMap;
 use num_bigint::BigInt;
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
+use std::ops::{Deref, DerefMut};
+use std::ptr::NonNull;
 use std::sync::Arc;
 
 /// One word that describes itself.
@@ -54,11 +57,10 @@ pub struct Object {
 
 /// The layout is fixed, because compiled code reads fields directly; see `FIELDS`. Large data is in
 /// a `Box`, because the largest variant gives the size of every object.
-#[derive(Clone)]
 #[repr(u32)]
 pub enum Data {
     /// An int that does not fit in a small int.
-    Big(BigInt),
+    Big(Box<BigInt>),
     /// A num that is not an integer, in lowest terms with a positive denominator.
     Ratio(Box<(BigInt, BigInt)>),
     Float(f64),
@@ -72,7 +74,7 @@ pub enum Data {
     Record {
         ty: TypeId,
         variant: u32,
-        fields: Box<[Value]>,
+        fields: Fields,
     } = RECORD,
     /// Something that several values and threads refer to.
     Shared(Arc<dyn Shared>),
@@ -81,7 +83,7 @@ pub enum Data {
     /// The code address and the captured values.
     Closure {
         code: usize,
-        captures: Box<[Value]>,
+        captures: Fields,
     },
 }
 
@@ -108,9 +110,47 @@ pub const VARIANT: usize = TYPE + 8;
 pub const ERR: u64 = RECORD as u64 | (TypeId::ERR.0 as u64) << 32;
 const RECORD: u32 = 8;
 
-/// The offset in an `Object` of the address of the fields of a record, or of the captured values of a
-/// closure: after the number of the variant, two more numbers or one address.
-pub const FIELDS: usize = TYPE + 16;
+/// The offset from an `Object` to the first field of a record, or to the first captured value of a
+/// closure. They are in the same memory block, after the object.
+pub const FIELDS: usize = size_of::<Object>();
+
+/// The values after an object, which owns them. Only `Value::with_fields` makes this, so it never
+/// moves to another object.
+pub struct Fields {
+    first: NonNull<Value>,
+    count: usize,
+}
+
+impl Deref for Fields {
+    type Target = [Value];
+
+    fn deref(&self) -> &[Value] {
+        // SAFETY: `with_fields` wrote `count` values at `first`, and they live as long as this.
+        unsafe { std::slice::from_raw_parts(self.first.as_ptr(), self.count) }
+    }
+}
+
+impl DerefMut for Fields {
+    fn deref_mut(&mut self) -> &mut [Value] {
+        // SAFETY: as in `deref`, and this is the only reference to the values.
+        unsafe { std::slice::from_raw_parts_mut(self.first.as_ptr(), self.count) }
+    }
+}
+
+impl Drop for Fields {
+    fn drop(&mut self) {
+        // SAFETY: this owns the values, and nothing uses them after it.
+        unsafe { std::ptr::drop_in_place(&raw mut **self) }
+    }
+}
+
+/// The memory of an object with this number of fields.
+fn layout(fields: usize) -> Layout {
+    let fields = Layout::array::<Value>(fields).expect("the fields were in memory before");
+    let (layout, first) = Layout::new::<Object>().extend(fields).expect("as above");
+    debug_assert_eq!(first, FIELDS);
+    layout
+}
 
 /// A channel, a task or a foreign object. Copies of the value are the same object.
 pub trait Shared: Send + Sync {
@@ -151,14 +191,14 @@ impl Value {
     }
 
     pub fn int(value: i64) -> Self {
-        Value::small(value).unwrap_or_else(|| Value::object(Data::Big(value.into())))
+        Value::small(value).unwrap_or_else(|| Value::big(value.into()))
     }
 
     /// A big int only when the number does not fit in the small form, so equal ints look equal.
     pub fn big(value: BigInt) -> Self {
         match i64::try_from(&value).ok().and_then(Value::small) {
             Some(small) => small,
-            None => Value::object(Data::Big(value)),
+            None => Value::object(Data::Big(Box::new(value))),
         }
     }
 
@@ -186,27 +226,59 @@ impl Value {
         if fields.is_empty() {
             return Value::tag(ty, variant);
         }
-        Value::object(Data::Record { ty, variant, fields: fields.into() })
+        Value::with_values(fields, |fields| Data::Record { ty, variant, fields })
     }
 
-    /// Makes a record with fields that compiled code gives up.
+    fn with_values(mut values: Vec<Value>, data: impl FnOnce(Fields) -> Data) -> Self {
+        let count = values.len();
+        // SAFETY: the list gives up its values, which are words.
+        unsafe {
+            values.set_len(0);
+            Value::with_fields(values.as_ptr().cast(), count, data)
+        }
+    }
+
+    /// Makes a record from the fields at `first`.
     ///
     /// # Safety
-    /// `first` has `count` owned words.
-    pub(crate) unsafe fn record_of(
-        ty: TypeId,
-        variant: u32,
+    /// `first` has `count` words, and gives up their ownership.
+    pub unsafe fn record_of(ty: TypeId, variant: u32, first: *const u64, count: usize) -> Self {
+        // SAFETY: as the caller promises.
+        unsafe { Value::with_fields(first, count, |fields| Data::Record { ty, variant, fields }) }
+    }
+
+    /// Makes a function value from the captured values at `first`.
+    ///
+    /// # Safety
+    /// As for `record_of`, and `code` is the address of a compiled closure.
+    pub unsafe fn closure_of(code: usize, first: *const u64, count: usize) -> Self {
+        // SAFETY: as the caller promises.
+        unsafe { Value::with_fields(first, count, |captures| Data::Closure { code, captures }) }
+    }
+
+    /// Makes an object and the values after it in one block.
+    ///
+    /// # Safety
+    /// As for `record_of`.
+    unsafe fn with_fields(
         first: *const u64,
         count: usize,
+        data: impl FnOnce(Fields) -> Data,
     ) -> Self {
-        let mut fields = Box::new_uninit_slice(count);
-        // SAFETY: a value is one word, both areas have `count` of them, and this copy fills the
-        // new one.
-        let fields = unsafe {
-            std::ptr::copy_nonoverlapping(first.cast(), fields.as_mut_ptr().cast::<Value>(), count);
-            fields.assume_init()
-        };
-        Value::object(Data::Record { ty, variant, fields })
+        let layout = layout(count);
+        // SAFETY: the layout has the size of an object at least. The block has space for the object
+        // and `count` words after it, and nothing else refers to it.
+        unsafe {
+            let object = alloc(layout).cast::<Object>();
+            if object.is_null() {
+                handle_alloc_error(layout);
+            }
+            let fields = object.add(1).cast::<Value>();
+            std::ptr::copy_nonoverlapping(first.cast(), fields, count);
+            let data = data(Fields { first: NonNull::new_unchecked(fields), count });
+            object.write(Object { count: Cell::new(1), data });
+            Value(object as u64)
+        }
     }
 
     pub fn some(value: Value) -> Self {
@@ -259,7 +331,7 @@ impl Value {
     pub fn data_mut(&mut self) -> Option<&mut Data> {
         let object = self.as_object()?;
         if object.count.get() > 1 {
-            *self = Value::object(object.data.clone());
+            *self = copy(&object.data);
         }
         // SAFETY: the count is 1, so this value is the only reference to the object, and the
         // exclusive borrow of the value covers the object.
@@ -283,16 +355,17 @@ impl Value {
         let portable = |(key, value): (&Value, &Value)| (key.separate(), value.separate());
         let all = |values: &[Value]| values.iter().map(Value::separate).collect::<Vec<_>>();
         Value::object(match data {
+            Data::Record { ty, variant, fields } => {
+                return Value::record(*ty, *variant, all(fields));
+            }
+            Data::Closure { code, captures } => {
+                let data = |captures| Data::Closure { code: *code, captures };
+                return Value::with_values(all(captures), data);
+            }
             Data::List(items) => Data::List(all(items)),
             Data::Map(entries) => Data::Map(Box::new(entries.iter().map(portable).collect())),
             Data::Set(items) => {
                 Data::Set(Box::new(items.keys().map(|item| (item.separate(), ())).collect()))
-            }
-            Data::Record { ty, variant, fields } => {
-                Data::Record { ty: *ty, variant: *variant, fields: all(fields).into() }
-            }
-            Data::Closure { code, captures } => {
-                Data::Closure { code: *code, captures: all(captures).into() }
             }
             Data::Iterator(Iterator::Items(items)) => Data::Iterator(Iterator::Items(all(items))),
             Data::Iterator(Iterator::List(list, next)) => {
@@ -306,7 +379,7 @@ impl Value {
             | Data::Float(_)
             | Data::Str(_)
             | Data::Bytes(_)
-            | Data::Shared(_) => data.clone(),
+            | Data::Shared(_) => return copy(data),
         })
     }
 
@@ -412,12 +485,59 @@ thread_local! {
     static PENDING: Cell<Option<Vec<*mut Object>>> = const { Cell::new(None) };
 }
 
+/// A new object with the same parts.
+fn copy(data: &Data) -> Value {
+    // The words of the copy are the same, and each of them counts as a new reference.
+    let words = |values: &Fields| {
+        values.iter().for_each(|value| std::mem::forget(value.clone()));
+        (values.as_ptr().cast(), values.len())
+    };
+    Value::object(match data {
+        Data::Record { ty, variant, fields } => {
+            let (first, count) = words(fields);
+            // SAFETY: the new references belong to the copy.
+            return unsafe { Value::record_of(*ty, *variant, first, count) };
+        }
+        Data::Closure { code, captures } => {
+            let (first, count) = words(captures);
+            // SAFETY: as above, and the address comes from a closure.
+            return unsafe { Value::closure_of(*code, first, count) };
+        }
+        Data::Big(value) => Data::Big(value.clone()),
+        Data::Ratio(value) => Data::Ratio(value.clone()),
+        Data::Float(value) => Data::Float(*value),
+        Data::Str(text) => Data::Str(text.clone()),
+        Data::Bytes(bytes) => Data::Bytes(bytes.clone()),
+        Data::List(items) => Data::List(items.clone()),
+        Data::Map(entries) => Data::Map(entries.clone()),
+        Data::Set(items) => Data::Set(items.clone()),
+        Data::Shared(shared) => Data::Shared(shared.clone()),
+        Data::Iterator(iterator) => Data::Iterator(iterator.clone()),
+    })
+}
+
+/// Drops an object and gives back its memory.
+///
+/// # Safety
+/// Nothing else refers to `object`, which comes from `Value`.
+unsafe fn destroy(object: *mut Object) {
+    // SAFETY: as the caller promises. The layout is the one that made the object.
+    unsafe {
+        let count = match &(*object).data {
+            Data::Record { fields, .. } | Data::Closure { captures: fields, .. } => fields.len(),
+            _ => 0,
+        };
+        std::ptr::drop_in_place(object);
+        dealloc(object.cast(), layout(count));
+    }
+}
+
 fn free(object: *mut Object) {
     // SAFETY: the count reached zero, so nothing else refers to `object`.
     if let Data::Str(_) | Data::Bytes(_) | Data::Float(_) = unsafe { &(*object).data } {
         // It holds no other values, so it needs no queue.
         // SAFETY: as above.
-        drop(unsafe { Box::from_raw(object) });
+        unsafe { destroy(object) };
         return;
     }
     // SAFETY: as above.
@@ -426,7 +546,7 @@ fn free(object: *mut Object) {
     {
         // It frees nothing else, so it needs no queue.
         // SAFETY: as above.
-        drop(unsafe { Box::from_raw(object) });
+        unsafe { destroy(object) };
         return;
     }
     // An outer `free` on this thread takes the object from the queue.
@@ -439,7 +559,7 @@ fn free(object: *mut Object) {
     let mut next = Some(object);
     while let Some(object) = next {
         // SAFETY: the count reached zero, so nothing else refers to this pointer from `object`.
-        drop(unsafe { Box::from_raw(object) });
+        unsafe { destroy(object) };
         next = PENDING.take().and_then(|mut pending| {
             let object = pending.pop();
             PENDING.set(Some(pending));
@@ -473,11 +593,11 @@ impl PartialEq for Value {
             (
                 Data::Record { ty: a_type, variant: a_variant, fields: a },
                 Data::Record { ty: b_type, variant: b_variant, fields: b },
-            ) => a_type == b_type && a_variant == b_variant && a == b,
+            ) => a_type == b_type && a_variant == b_variant && **a == **b,
             (
                 Data::Closure { code: a_code, captures: a },
                 Data::Closure { code: b_code, captures: b },
-            ) => a_code == b_code && a == b,
+            ) => a_code == b_code && **a == **b,
             _ => false,
         }
     }
@@ -501,7 +621,7 @@ impl Hash for Value {
             // Equal maps can have different orders, so only the size counts.
             Data::Map(entries) => entries.len().hash(state),
             Data::Set(items) => items.len().hash(state),
-            Data::Record { ty, variant, fields } => (ty, variant, fields).hash(state),
+            Data::Record { ty, variant, fields } => (ty, variant, &**fields).hash(state),
             Data::Shared(shared) => Arc::as_ptr(shared).cast::<()>().hash(state),
             Data::Float(_) | Data::Closure { .. } | Data::Iterator(_) => {
                 unreachable!("the type checker allows no float or function in a key")
@@ -526,13 +646,12 @@ mod tests {
 
     #[test]
     fn compiled_code_finds_the_fields() {
-        let closure = Data::Closure { code: 1, captures: Box::new([Value::int(7)]) };
-        for value in [Value::some(Value::int(7)), Value::object(closure)] {
-            // SAFETY: the test checks that this is the address of the fields.
-            let fields = unsafe { *((value.0 as usize + FIELDS) as *const *const Value) };
-            assert_eq!(fields, value.fields().as_ptr());
+        let data = |captures| Data::Closure { code: 1, captures };
+        let closure = Value::with_values(vec![Value::int(7)], data);
+        for value in [Value::some(Value::int(7)), closure] {
+            assert_eq!(value.0 as usize + FIELDS, value.fields().as_ptr().addr());
         }
-        assert_eq!(size_of::<Object>(), 48);
+        assert_eq!(size_of::<Object>(), 40);
     }
 
     #[test]

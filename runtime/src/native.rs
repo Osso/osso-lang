@@ -960,7 +960,8 @@ pub mod operation {
     /// # Safety
     /// `first` has `count` owned words, and `code` is the address of a compiled closure.
     pub unsafe extern "C-unwind" fn closure(first: *mut u64, count: usize, code: usize) -> Value {
-        Value::object(Data::Closure { code, captures: Args::new(first, count).all().into() })
+        // SAFETY: as the caller promises.
+        unsafe { Value::closure_of(code, first, count) }
     }
 
     /// The code address of a function value.

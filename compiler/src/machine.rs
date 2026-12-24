@@ -489,8 +489,7 @@ impl Emitter<'_> {
             }
             Op::Field { to, record, index } => {
                 self.load_slot(Rax, *record);
-                self.load(Rax, Rax, FIELDS as i32);
-                self.load(Rax, Rax, 8 * *index as i32);
+                self.load(Rax, Rax, FIELDS as i32 + 8 * *index as i32);
                 self.retain(Rax);
                 self.store_slot(*to, Rax);
             }

@@ -245,7 +245,7 @@ fn write(value: &Value, out: &mut Vec<u8>) -> Result<(), String> {
     let (ty, variant) = match value.data() {
         None => value.as_tag().expect("a word is a number or a tag"),
         Some(Data::Big(number)) => {
-            let number = i64::try_from(number)
+            let number = i64::try_from(&**number)
                 .map_err(|_| format!("the int {number} does not fit in 64 bits"))?;
             write_word(out, number.cast_unsigned());
             return Ok(());

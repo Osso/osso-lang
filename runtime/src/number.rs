@@ -13,7 +13,7 @@ type Ratio = (BigInt, BigInt);
 pub fn to_big(value: &Value) -> BigInt {
     match (value.as_small(), value.data()) {
         (Some(small), _) => small.into(),
-        (_, Some(Data::Big(big))) => big.clone(),
+        (_, Some(Data::Big(big))) => BigInt::clone(big),
         _ => unreachable!("the type checker allows only an int here"),
     }
 }

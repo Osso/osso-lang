@@ -499,9 +499,7 @@ impl Writer<'_, '_> {
             Op::Err { to, error } => self.record(*to, TypeId::ERR.0.into(), 0, &[*error]),
             Op::Field { to, record, index } => {
                 let record = self.load(*record);
-                let fields = self.part_of_object(&record, "ptr", FIELDS);
-                let place = self.value(&format!("getelementptr i64, ptr {fields}, i64 {index}"));
-                let value = self.value(&format!("load i64, ptr {place}"));
+                let value = self.part_of_object(&record, "i64", FIELDS + 8 * *index as usize);
                 self.line(&format!("call void @retain(i64 {value})"));
                 self.store(*to, &value);
             }

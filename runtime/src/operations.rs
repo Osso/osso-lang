@@ -274,7 +274,7 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
         (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => Some(a.cmp(b)),
         (Some(Data::Record { fields: a, .. }), Some(Data::Record { fields: b, .. })) => {
             check_stack();
-            for (a, b) in a.iter().zip(b) {
+            for (a, b) in a.iter().zip(b.iter()) {
                 match compare(a, b) {
                     Some(Ordering::Equal) => {}
                     other => return other,

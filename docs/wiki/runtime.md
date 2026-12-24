@@ -10,7 +10,7 @@ Every value is one 64-bit word that describes itself:
 |---|---|
 | `...1` | A small int in the upper 63 bits |
 | `..10` | A value without data, such as `true`, `()` or `Tree::Leaf`: type in the upper 32 bits, variant in bits 2 to 31 |
-| `..00` | A pointer to an object with a reference count |
+| `..00` | A pointer to an object with a reference count. The fields of a record and the captured values of a closure are in the same memory block, directly after the object |
 
 Consequences:
 
