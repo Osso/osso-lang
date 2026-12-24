@@ -1,5 +1,6 @@
 use std::json;
 use std::json::DecodeError;
+use std::url::Url;
 
 /// There is no complete response or no server: a wrong address, a timeout or a lost connection.
 pub struct HttpError: Show {
@@ -13,6 +14,8 @@ pub struct HttpError: Show {
 /// The seconds until a request without its own limit fails.
 const TIMEOUT: float = 30f;
 
+const MAX_REDIRECTS: int = 10;
+
 pub struct Request {
     pub method: str,
     pub url: str,
@@ -21,7 +24,8 @@ pub struct Request {
     /// The limit for the whole exchange.
     pub timeout_seconds: float,
     /// Whether an answer such as 302 leads to a request to its new address, up to 10 times. Without
-    /// it, that answer is the response.
+    /// it, that answer is the response. The new request has no `authorization` and no `cookie`. It
+    /// has the same method and body after 307 and 308, and is a `GET` after the others.
     pub follow_redirects: bool,
 
     pub pure fn new(method: str, url: str) -> Request {
@@ -48,7 +52,39 @@ pub struct Request {
 
     /// Sends the request. Every status is a response, also 404 and 500.
     pub fn send(self) -> Response ! HttpError {
-        send(self).map_err(to_http_error)?
+        let mut request = self;
+        for _ in 0..MAX_REDIRECTS + 1 {
+            let exchanged = send(request).map_err(to_http_error)?;
+            let response = exchanged.response;
+            let Some(next) = request.after(response) else {
+                return response;
+            };
+            let left = (request.timeout_seconds - exchanged.seconds).max(0f);
+            request = Request { ...next, timeout_seconds: left };
+        }
+        return Err(HttpError { message: "{self.url}: more than {MAX_REDIRECTS} redirects" })
+    }
+
+    /// The request that a redirect asks for.
+    pure fn after(self, response: Response) -> Option<Request> {
+        if !self.follow_redirects || ![301, 302, 303, 307, 308].contains(response.status) {
+            return None;
+        }
+        let Some(location) = response.header("location") else {
+            return None;
+        };
+        let url = Url::parse(response.url).resolve(location).show();
+        let headers = self.without(["authorization", "cookie", "content-length", "host"]);
+        let is_same = response.status >= 307 || self.method == "GET" || self.method == "HEAD";
+        if is_same {
+            return Some(Request { ...self, url, headers });
+        }
+        let next = Request { ...self, method: "GET", url, headers, body: b"" };
+        Some(Request { ...next, headers: next.without(["content-type"]) })
+    }
+
+    pure fn without(self, names: List<str>) -> List<(str, str)> {
+        self.headers.filter(header => !names.contains(header.0.lower()))
     }
 }
 
@@ -178,6 +214,12 @@ pure fn to_http_error(error: ForeignError) -> HttpError {
 
 struct Waiting {}
 
+struct Exchanged {
+    response: Response,
+    /// How long the exchange took.
+    seconds: float,
+}
+
 fn listen(address: str) -> Server ! ForeignError;
 
 fn port(server: Server) -> int ! ForeignError;
@@ -191,4 +233,5 @@ fn read_body(waiting: Waiting, limit: int) -> bytes ! ForeignError;
 
 fn respond(waiting: Waiting, response: Response) -> () ! ForeignError;
 
-fn send(request: Request) -> Response ! ForeignError;
+/// Sends one request, without a redirect.
+fn send(request: Request) -> Exchanged ! ForeignError;

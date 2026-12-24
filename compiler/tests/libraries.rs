@@ -41,12 +41,13 @@ fn echo_server(count: usize) -> (String, std::thread::JoinHandle<()>) {
             let status = match request[1] {
                 "/missing" => "404 Not Found",
                 "/moved" => "302 Found\r\nLocation: /items",
+                "/kept" => "307 Temporary Redirect\r\nLocation: items",
                 _ => "200 OK",
             };
             let reply = serde_json::json!({
                 "method": request[0],
                 "path": request[1],
-                "token": header("x-token"),
+                "token": header("x-token") + &header("authorization"),
                 "body": String::from_utf8(body).unwrap(),
             })
             .to_string();
@@ -62,7 +63,7 @@ fn echo_server(count: usize) -> (String, std::thread::JoinHandle<()>) {
 
 #[test]
 fn http_sends_requests_and_reads_responses() {
-    let (address, server) = echo_server(6);
+    let (address, server) = echo_server(11);
     let source = format!(
         r#"use std::http;
 use std::http::{{HttpError, Request}};
@@ -89,6 +90,13 @@ fn main() -> () ! HttpError | DecodeError {{
     let once = Request {{ ...Request::new("GET", "{address}/moved"), follow_redirects: false }};
     let moved = once.send()?;
     print("{{moved.status}} {{moved.header("location")}}");
+    // The new address gets the body again, but not the secret.
+    let secret = request.header("Authorization", "+secret");
+    print(secret.json([3]).send()?.json::<Echo>()?);
+    for path in ["moved", "kept"] {{
+        print(Request {{ ...secret.json([3]), method: "POST", url: "{address}/{{path}}" }}.send()?.json::<Echo>()?);
+    }}
+    print(http::get("http://127.0.0.1:70000/"));
     match http::get("http://127.0.0.1:1/") {{
         Ok(_) => print("connected"),
         Err(e: HttpError) => print(e.message.starts_with("http://127.0.0.1:1/: ")),
@@ -104,6 +112,10 @@ Echo { method: "PATCH", path: "/items", token: "t1", body: "[1,2]" }
 404 false
 /items true
 302 Some("/items")
+Echo { method: "PATCH", path: "/items", token: "t1+secret", body: "[3]" }
+Echo { method: "GET", path: "/items", token: "t1", body: "" }
+Echo { method: "POST", path: "/items", token: "t1", body: "[3]" }
+Err(`http://127.0.0.1:70000/` is not an address: the port `70000` is not from 0 to 65535)
 true
 "#;
     assert_eq!(osso(&["run", file.to_str().unwrap()]), (expected.into(), String::new(), 0));
