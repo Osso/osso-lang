@@ -62,9 +62,33 @@ impl Args {
         unsafe { &mut *(self.word(index) as *mut Value) }
     }
 
+    /// Every argument, as `all` but without a copy.
+    pub(crate) fn taken(&self) -> Taken<'_> {
+        // SAFETY: a `Value` is one word, and the caller gives up its ownership of every value.
+        Taken(unsafe { std::slice::from_raw_parts_mut(self.first.cast(), self.count) })
+    }
+
     pub(crate) fn all(&self) -> Vec<Value> {
         // SAFETY: as in `value`; this takes each value once.
         (0..self.count).map(|index| unsafe { Value::from_word(self.word(index)) }).collect()
+    }
+}
+
+/// Arguments that stay where the caller put them, and are dropped with this.
+pub(crate) struct Taken<'call>(&'call mut [Value]);
+
+impl std::ops::Deref for Taken<'_> {
+    type Target = [Value];
+
+    fn deref(&self) -> &[Value] {
+        self.0
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        // SAFETY: nothing reads the words again; the caller gave the values away.
+        unsafe { std::ptr::drop_in_place(self.0) }
     }
 }
 
@@ -876,7 +900,7 @@ pub mod helper {
     use super::*;
 
     pub fn interpolate() -> Native {
-        native!(|a| Value::str(show_all(&a.all())))
+        native!(|a| Value::str(show_all(&a.taken())))
     }
 
     pub fn list() -> Native {

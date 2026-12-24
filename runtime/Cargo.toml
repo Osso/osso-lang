@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+# The text of small ints; `serde_json` uses it too.
+itoa = "1"
 osso-binding = { path = "../binding" }
 # Exact arithmetic beyond 63 bits.
 num-bigint = "0.4"

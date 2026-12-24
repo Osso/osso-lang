@@ -7,7 +7,6 @@ use crate::value::{Data, TypeId, Value};
 use foldhash::HashMap;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::fmt::Write;
 use std::sync::OnceLock;
 
 /// What the runtime needs to know about a declared type.
@@ -118,9 +117,12 @@ pub fn show(value: &Value) -> String {
 pub fn show_all(values: &[Value]) -> String {
     let mut out = Output { text: String::new(), limit: usize::MAX, calls_program: true };
     for value in values {
-        match value.data() {
-            Some(Data::Str(text)) => out.push_str(text),
-            _ => show_part(value, &mut out),
+        if let Some(int) = value.as_small() {
+            out.push_int(int);
+        } else if let Some(Data::Str(text)) = value.data() {
+            out.push_str(text);
+        } else {
+            show_part(value, &mut out);
         }
     }
     out.text
@@ -156,6 +158,10 @@ impl Output {
     fn push_str(&mut self, text: &str) {
         self.text.push_str(text);
     }
+
+    fn push_int(&mut self, int: i64) {
+        self.text.push_str(itoa::Buffer::new().format(int));
+    }
 }
 
 /// The text of a value inside another one: a str has quotes, so its limits are clear.
@@ -175,7 +181,7 @@ fn show_part(value: &Value, out: &mut Output) {
         return show_record(ty, variant, &[], out);
     }
     if let Some(int) = value.as_small() {
-        return write!(out.text, "{int}").expect("a String takes all text");
+        return out.push_int(int);
     }
     match value.data() {
         None | Some(Data::Big(_) | Data::Ratio(_)) => out.push_str(&number::show(value)),
@@ -313,7 +319,9 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
         (Some(Data::Str(a)), Some(Data::Str(b))) => Some(a.cmp(b)),
         (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => Some(a.cmp(b)),
         (Some(Data::Record { fields: a, .. }), Some(Data::Record { fields: b, .. })) => {
-            check_stack();
+            if a.iter().any(|part| part.data().is_some()) {
+                check_stack();
+            }
             for (a, b) in a.iter().zip(b.iter()) {
                 match compare(a, b) {
                     Some(Ordering::Equal) => {}
