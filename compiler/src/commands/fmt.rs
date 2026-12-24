@@ -1,6 +1,6 @@
 use crate::FAILURE;
 use osso::format::format;
-use osso::imports::{fix_sources, with_blocks};
+use osso::imports::{fix_sources, with_certain_fixes};
 use osso::program::Source;
 use osso::project::{self, Project, collect_files};
 use std::collections::HashMap;
@@ -58,7 +58,7 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     let name = path.display().to_string();
     let source =
         std::fs::read_to_string(path).map_err(|error| format!("error: {name}: {error}"))?;
-    let fixed = projects.fixed(path).unwrap_or_else(|| with_blocks(&source));
+    let fixed = projects.fixed(path).unwrap_or_else(|| with_certain_fixes(&source));
     let formatted = format(&fixed).map_err(|errors| {
         errors.iter().map(|error| error.render(&name, &fixed)).collect::<Vec<_>>().join("\n")
     })?;

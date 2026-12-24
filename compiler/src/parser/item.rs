@@ -1,4 +1,4 @@
-use super::{Failed, Parse, Parser};
+use super::{Failed, IMPORTED_SELF, Parse, Parser};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
@@ -47,13 +47,7 @@ impl Parser<'_> {
                 );
             }
             self.expect(Token::OpenBrace)?;
-            if self.peek() == Token::SelfValue {
-                let module = &self.source[path.span.start as usize..path.span.end as usize];
-                let help = format!("import the module on its own line: `use {module};`");
-                let message = "`self` cannot be imported";
-                return self.fail(Diagnostic::new("E0130", self.span(), message).help(help));
-            }
-            names = Some(self.list(Token::CloseBrace, Self::name)?);
+            names = Some(self.imported_names(&path)?);
         }
         self.expect_semicolon();
         let span = self.since(start);
@@ -62,6 +56,30 @@ impl Parser<'_> {
             self.report(Diagnostic::new("E0131", span, message).help("move this line to the top"));
         }
         Ok(Use { path, names, span })
+    }
+
+    /// The names up to `}`. As in Rust, `self` can stand for the module, but this is an error with a fix.
+    fn imported_names(&mut self, path: &Path) -> Parse<Vec<Name>> {
+        let mut module_at = None;
+        let names = self.list(Token::CloseBrace, |parser| {
+            if parser.peek() == Token::SelfValue {
+                module_at = Some(parser.advance());
+                return Ok(None);
+            }
+            parser.name().map(Some)
+        })?;
+        let names: Vec<_> = names.into_iter().flatten().collect();
+        if let Some(at) = module_at {
+            let module = path.span.text(self.source);
+            let others: Vec<_> = names.iter().map(|name| &*name.text).collect();
+            let lines = match &others[..] {
+                [] => module.to_string(),
+                _ => format!("{module};\nuse {module}::{{{}}}", others.join(", ")),
+            };
+            let error = Diagnostic::new(IMPORTED_SELF, at, "a module has its own import line");
+            self.report(error.fix(self.since(path.span), lines));
+        }
+        Ok(names)
     }
 
     fn item(&mut self) -> Parse<Item> {

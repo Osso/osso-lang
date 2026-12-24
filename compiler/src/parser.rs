@@ -29,7 +29,11 @@ pub fn parse(source: &str) -> Parsed {
 }
 
 /// The code of an assignment in the place of a value.
-pub const ASSIGNED_VALUE: &str = "E0155";
+const ASSIGNED_VALUE: &str = "E0155";
+/// The code of `self` in the names of an import.
+const IMPORTED_SELF: &str = "E0161";
+/// The syntax errors with one certain meaning. `fmt` applies their fixes.
+pub const CERTAIN: [&str; 2] = [ASSIGNED_VALUE, IMPORTED_SELF];
 
 /// The error is already in `Parser::errors`; the caller recovers or passes it on.
 struct Failed;

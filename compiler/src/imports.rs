@@ -1,11 +1,11 @@
 //! Fixes source files for `osso fmt`: removes imports that nothing uses, adds those that have only one
-//! possible meaning, sorts them, removes `mut` from variables that never change, and puts an assignment
-//! in the place of a value in a block.
+//! possible meaning, sorts them, removes `mut` from variables that never change, and corrects
+//! the syntax errors with one certain meaning.
 
 use crate::analysis::{Analysis, analyze_without_libraries};
 use crate::ast::{ItemKind, Module, Name, Use};
 use crate::diagnostic::Diagnostic;
-use crate::parser::{ASSIGNED_VALUE, Parsed, parse};
+use crate::parser::{CERTAIN, Parsed, parse};
 use crate::program::{ModuleId, Program, Source, TEST_SUFFIX};
 use crate::resolve::declared_name;
 use crate::span::Span;
@@ -19,7 +19,7 @@ const FULL_PATH: &str = "E0205";
 /// in a program with any error, because the code that changes the variable can be the wrong part.
 pub fn fix_sources(sources: &mut [Source]) {
     for source in sources.iter_mut() {
-        source.text = without_unused(&with_blocks(&source.text));
+        source.text = without_unused(&with_certain_fixes(&source.text));
     }
     // An error in a declaration hides those in bodies, and an import can reveal more names.
     while add_missing(sources) {}
@@ -31,15 +31,15 @@ pub fn fix_sources(sources: &mut [Source]) {
     }
 }
 
-/// Puts each assignment that stands in the place of a value in a block. This is the only syntax error with
-/// one certain meaning.
-pub fn with_blocks(source: &str) -> String {
+/// Applies the fixes of the syntax errors with one certain meaning: an assignment in the place of a value
+/// goes in a block, and `use a::{self, b};` becomes two lines.
+pub fn with_certain_fixes(source: &str) -> String {
     let mut text = source.to_string();
     // One at a time, because an assignment can stand inside another one.
     while let Some(fix) = parse(&text)
         .errors
         .into_iter()
-        .find_map(|error| if error.code == ASSIGNED_VALUE { error.fix } else { None })
+        .find_map(|error| if CERTAIN.contains(&error.code) { error.fix } else { None })
     {
         text.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.replacement);
     }
@@ -504,6 +504,17 @@ fn main() { show(load()); }\n";
             "use app::store::{User};\nfn main() { let user: User = load(); print(user.name); }\n";
         let expected = "use app::store::{User, load};\nfn main() { let user: User = load(); print(user.name); }\n";
         assert_eq!(fixed(&[("app", main), ("app::store", store)]), expected);
+    }
+
+    #[test]
+    fn an_imported_self_becomes_a_line() {
+        let store = "pub fn load() -> int { 1 }\npub fn save() {}\n";
+        let body = "fn main() { store::save(); print(load()); }\n";
+        let expected = format!("use app::store;\nuse app::store::load;\n{body}");
+        for names in ["self, load", "load, self,"] {
+            let main = format!("use app::store::{{{names}}};\n{body}");
+            assert_eq!(fixed(&[("app", &main), ("app::store", store)]), expected);
+        }
     }
 
     #[test]

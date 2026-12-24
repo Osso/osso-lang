@@ -101,7 +101,7 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(codes("#[derive(Debug, Clone)] struct A {}"), ["E0136"]);
     assert_eq!(codes("mod tests;"), ["E0133"]);
     assert_eq!(codes("use a::*;"), ["E0130"]);
-    assert_eq!(codes("use a::{self, b};"), ["E0130"]);
+    assert_eq!(codes("use a::{self, b};"), ["E0161"]);
     assert_eq!(body_codes("println!(\"x\");"), ["E0149"]);
     assert_eq!(body_codes("let a = (b += 1);"), ["E0100"]);
     assert_eq!(body_codes("unsafe { f(); }")[..1], ["E0150"]);
