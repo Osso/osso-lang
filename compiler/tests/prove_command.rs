@@ -27,9 +27,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 20, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 21, "{report}");
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("20 passed, 0 failed") && code == 0, "{report}");
+    assert!(report.starts_with("21 passed, 0 failed") && code == 0, "{report}");
 }
 
 #[test]
@@ -72,7 +72,7 @@ proved: proved "swap" at proved.osl:10
   trusts the runtime functions: List::len
 proved: proved "weak" at proved.osl:19
 unknown: proved "uses_weak" at proved.osl:22
-  the solver found the input `n = 0`, but the function works with it; a contract that it uses says too little
+  the solver found the input `n = 0`, but the function works with it; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
 "#,
     );
 }
@@ -97,6 +97,9 @@ pure fn after(n: int) -> int
 pure fn first(items: List<str>) -> str
     ensures true
 { items[0] }
+pure fn bytes(text: str) -> str
+    ensures result.byte_len() == text.char_count() + 1 || text != \"é\"
+{ text + \"x\" }
 fn main() {}
 ",
         r#"disproved: disproved "far" at disproved.osl:2
@@ -124,6 +127,10 @@ disproved: disproved "first" at disproved.osl:15
   the index 0 is outside a list of length 0
     at disproved.osl:16:3 in first
          items = []
+disproved: disproved "bytes" at disproved.osl:18
+  the contract does not hold: ensures result.byte_len() == text.char_count() + 1 || text != "é"
+    at disproved.osl:18:13 in bytes
+         text = "é"
 "#,
     );
 }

@@ -58,6 +58,14 @@ pure fn text(a: str, b: str) -> str
     a + b
 }
 
+pure fn text_bytes(a: str, b: str) -> str
+    ensures result.byte_len() == a.byte_len() + b.byte_len() + 3
+    ensures a.byte_len() >= a.char_count() && a.byte_len() <= 4 * a.char_count()
+    ensures (a.byte_len() == 0) == a.is_empty()
+{
+    a + "é-" + b
+}
+
 pure fn parts(items: List<int>, count: int) -> List<int>
     ensures result == items
     ensures items.take(-1) == [] && items.skip(-1) == items && items.skip(items.len()) == []

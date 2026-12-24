@@ -20,6 +20,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: `prove` names every contract of the project. One that it cannot take, for example of a function that is not `pure`, is `unknown` with the reason.
 - [x] CHOSEN: a contract is checked in the body of its function, so a function without a body cannot have one. An implementation of a trait has its own contract, not that of the default method.
 - [x] CHOSEN: `prove` knows `all`, `any`, `filter`, `find` and `map` of a list, and `map` of an `Option`, when the argument is a closure in the call. A closure that calls a function with a contract gives `unknown`, except in a contract.
+- [x] CHOSEN: about `byte_len` of a text, `prove` knows that each character has 1 to 4 bytes and an ASCII character has 1, the length of a literal, and the length of a sum. It does not know the bytes of each other character, so a wrong contract can give `unknown`.
 - [x] CHOSEN: contradictory `requires` give `unknown`, not `proved`.
 
 ### What `prove` knows
@@ -29,7 +30,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | Types | `bool`, `int`, `num`, `float`, `str`, `List`, `Option`, tuples, structs, enums, errors and unions | maps, sets, bytes, ranges, functions and traits as values, type parameters of the proved function |
 | Control | `if`, `match` with all patterns and guards, `let`-`else`, `?`, `return`, assignment to fields and items, recursion with a contract | `for`, `while`, `loop` |
 | Operators | all on `int` and `num`; `+ - * /` and comparison on `float`; `+` and `==` on text and lists | `%` on `float`, order of text, `==` on data that contains a float, values inside a text |
-| Runtime functions | `div abs min max floor ceil is_nan`, `is_empty char_count contains starts_with ends_with`, `len get first last take skip push` of lists, `is_some is_none unwrap_or` | all others, such as `fold`, so `prove` cannot show a sum of a list, and `show` of a number |
+| Runtime functions | `div abs min max floor ceil is_nan`, `is_empty char_count byte_len contains starts_with ends_with`, `len get first last take skip push` of lists, `is_some is_none unwrap_or` | all others, such as `fold`, so `prove` cannot show a sum of a list, and `show` of a number |
 
 ## How it works
 

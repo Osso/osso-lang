@@ -692,7 +692,7 @@ impl<'a> Prover<'a> {
                 [hir::Part::Text(span)] => {
                     let text = literal::decode(span.text(frame.source), true);
                     let text = String::from_utf8(text.expect("the checker checked it"));
-                    one(state, text_term(&text.expect("the checker checked it"))?)
+                    one(state, self.literal(&text.expect("the checker checked it"))?)
                 }
                 _ => unknown("it puts values into a text"),
             },
@@ -911,12 +911,12 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn constant(&self, constant: &Constant, ty: &Type) -> Step<Term> {
+    fn constant(&mut self, constant: &Constant, ty: &Type) -> Step<Term> {
         match constant {
             Constant::Bool(value) => Ok(value.to_string()),
             Constant::Number(text) => Ok(number_term(text, matches!(self.kind(ty)?, Kind::Num))),
             Constant::Float(bits) => Ok(float_term(*bits)),
-            Constant::Str(text) => text_term(text),
+            Constant::Str(text) => self.literal(text),
             _ => unknown("it uses bytes"),
         }
     }
@@ -1066,7 +1066,12 @@ impl<'a> Prover<'a> {
                 };
                 return Ok(if operator == BinaryOp::Eq { equal } else { format!("(not {equal})") });
             }
-            (BinaryOp::Add, Kind::Str) => "str.++",
+            (BinaryOp::Add, Kind::Str) => {
+                let sum = format!("(str.++ {a} {b})");
+                let (first, second) = (self.byte_len(a)?, self.byte_len(b)?);
+                self.tell(&format!("(assert (= (byte_len {sum}) (+ {first} {second})))"))?;
+                return Ok(sum);
+            }
             (BinaryOp::Add, Kind::List(_)) => "seq.++",
             (BinaryOp::Add, Kind::Int | Kind::Num) => "+",
             (BinaryOp::Sub, Kind::Int | Kind::Num) => "-",
@@ -1655,6 +1660,22 @@ impl<'a> Prover<'a> {
         })
     }
 
+    fn literal(&mut self, text: &str) -> Step<Term> {
+        let term = text_term(text)?;
+        self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
+        Ok(term)
+    }
+
+    /// The solver counts characters, so it only knows facts about the bytes: each character has 1 to 4,
+    /// and 1 only in ASCII, a literal has its length, and a sum of texts has the sum of the lengths.
+    fn byte_len(&mut self, text: &str) -> Step<Term> {
+        let bytes = format!("(byte_len {text})");
+        self.tell(&format!("(assert (<= (str.len {text}) {bytes} (* 4 (str.len {text}))))"))?;
+        let ascii = r#"(str.in_re {} (re.* (re.range "\u{0}" "\u{7f}")))"#.replacen("{}", text, 1);
+        self.tell(&format!("(assert (= {ascii} (= {bytes} (str.len {text}))))"))?;
+        Ok(bytes)
+    }
+
     /// What a runtime function gives.
     fn native(
         &mut self,
@@ -1684,6 +1705,7 @@ impl<'a> Prover<'a> {
             "num::ceil" => format!("(- (to_int (- {a})))"),
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
+            "str::byte_len" => self.byte_len(a)?,
             "str::contains" => format!("(str.contains {a} {b})"),
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),

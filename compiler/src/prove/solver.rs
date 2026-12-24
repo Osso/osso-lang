@@ -39,6 +39,7 @@ impl Solver {
         solver.tell(&format!("(set-option :timeout {TIMEOUT})"))?;
         // Without `let` in the values of a model.
         solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
+        solver.tell("(declare-fun byte_len (String) Int)")?;
         Ok(solver)
     }
 

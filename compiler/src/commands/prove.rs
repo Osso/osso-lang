@@ -170,7 +170,8 @@ impl Report<'_> {
             }
             Verdict::Example(values) => Some(format!(
                 "the solver found the input `{}`, but the function works with it; a contract that \
-                 it uses says too little",
+                 it uses says too little, or `prove` knows a runtime function that it uses only \
+                 in part",
                 self.example(body, values)
             )),
         }
