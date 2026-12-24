@@ -353,6 +353,11 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             value
         }
     }
+    fn shift(a: Args, by: fn(&Value, &Value) -> Option<Value>) -> Value {
+        let (value, count) = (a.value(0), a.value(1));
+        by(&value, &count)
+            .unwrap_or_else(|| panic(format!("{} is not a valid number of bits", show(&count))))
+    }
     Some(match (ty, method) {
         ("float", "abs") => native!(|a| Value::object(Data::Float(float(&a.value(0)).abs()))),
         ("float", "sqrt") => native!(|a| Value::object(Data::Float(float(&a.value(0)).sqrt()))),
@@ -382,6 +387,11 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             number::power(&base, &exponent)
                 .unwrap_or_else(|| panic(format!("{} is not a valid exponent", show(&exponent))))
         }),
+        ("int", "bit_and") => native!(|a| number::bit_and(&a.value(0), &a.value(1))),
+        ("int", "bit_or") => native!(|a| number::bit_or(&a.value(0), &a.value(1))),
+        ("int", "bit_xor") => native!(|a| number::bit_xor(&a.value(0), &a.value(1))),
+        ("int", "shift_left") => native!(|a| shift(a, number::shift_left)),
+        ("int", "shift_right") => native!(|a| shift(a, number::shift_right)),
         ("num", "floor") => native!(|a| number::floor(&a.value(0))),
         ("num", "ceil") => native!(|a| number::ceil(&a.value(0))),
         ("num", "round") => native!(|a| number::round(&a.value(0))),
@@ -787,6 +797,9 @@ pub mod helper {
             if values.is_shared() && matches!(values.data(), Some(Data::List(_))) {
                 return Value::object(Data::Iterator(Iterator::List(values, 0)));
             }
+            if matches!(values.data(), Some(Data::Bytes(_))) {
+                return Value::object(Data::Iterator(Iterator::Bytes(values, 0)));
+            }
             if let Some(Data::List(items)) = values.data_mut() {
                 let mut items = std::mem::take(items);
                 items.reverse();
@@ -817,6 +830,10 @@ pub mod helper {
                 Some(Data::Iterator(Iterator::List(list, next))) => {
                     *next += 1;
                     list.as_list().get(*next - 1).cloned()
+                }
+                Some(Data::Iterator(Iterator::Bytes(data, next))) => {
+                    *next += 1;
+                    bytes(data).get(*next - 1).map(|byte| Value::int(i64::from(*byte)))
                 }
                 Some(Data::Iterator(Iterator::Range(next, end))) => advance(next, end),
                 _ => unreachable!("only `iterate` makes an iterator"),

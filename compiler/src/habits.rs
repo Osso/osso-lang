@@ -32,6 +32,9 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "range" => "write a range: `0..n`",
         "console" | "puts" | "echo" | "printf" => "write `print(value)`",
         "public" | "export" => "write `pub`",
+        "&" => "for the bits of two ints, write `a.bit_and(b)`; a condition has `&&`",
+        "^" => "for the bits of two ints, write `a.bit_xor(b)`; for a power, `a.pow(b)`",
+        "~" => "for all other bits, write `-1 - a`",
         "#" => "a comment starts with `//`",
         "async" | "await" => {
             "there is no async; write a plain `fn` and use `spawn` for concurrency"

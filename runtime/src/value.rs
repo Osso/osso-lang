@@ -187,6 +187,8 @@ pub enum Iterator {
     Items(Vec<Value>),
     /// A list that something else also uses, and the position of the next item.
     List(Value, usize),
+    /// The data and the position of the next byte.
+    Bytes(Value, usize),
     /// The next int and the end, which is not included.
     Range(Value, Value),
 }
@@ -392,6 +394,9 @@ impl Value {
             Data::Iterator(Iterator::Items(items)) => Data::Iterator(Iterator::Items(all(items))),
             Data::Iterator(Iterator::List(list, next)) => {
                 Data::Iterator(Iterator::List(list.separate(), *next))
+            }
+            Data::Iterator(Iterator::Bytes(data, next)) => {
+                Data::Iterator(Iterator::Bytes(data.separate(), *next))
             }
             Data::Iterator(Iterator::Range(next, end)) => {
                 Data::Iterator(Iterator::Range(next.separate(), end.separate()))

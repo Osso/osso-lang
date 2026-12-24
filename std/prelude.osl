@@ -35,6 +35,17 @@ pub struct int: Show & Ord & Hash {
     pub pure fn div(self, divisor: int) -> int;
     pub pure fn abs(self) -> int;
     pub pure fn pow(self, exponent: int) -> int;
+    /// The bits that both numbers have. For all bit operations, a negative number starts with endless
+    /// ones: `(-1).bit_and(255)` is 255.
+    pub pure fn bit_and(self, other: int) -> int;
+    /// The bits that one of the numbers or both have.
+    pub pure fn bit_or(self, other: int) -> int;
+    /// The bits that exactly one of the numbers has.
+    pub pure fn bit_xor(self, other: int) -> int;
+    /// The same as `self * 2.pow(count)`. No bit is lost. It panics when `count` is negative.
+    pub pure fn shift_left(self, count: int) -> int;
+    /// The same as `self.div(2.pow(count))`. It panics when `count` is negative.
+    pub pure fn shift_right(self, count: int) -> int;
     pub pure fn min(self, other: int) -> int;
     pub pure fn max(self, other: int) -> int;
     pub pure fn to_float(self) -> float;

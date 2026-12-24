@@ -926,12 +926,15 @@ impl<'a> Checker<'a> {
             }
             "len" if is_str => error.help("use `char_count()` or `byte_len()`"),
             "push_str" | "push" if is_str => error.help("add text with `text += \"more\"`"),
+            "ok_or" | "ok_or_else" => error.fix(name.span, "or_error"),
             "unwrap" | "expect" => error.help(
                 "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that can fail",
             ),
             _ if matches!(ty, Type::Fallible { .. }) => {
                 error.help("first handle the error with `match`, `?` or `unwrap_or`")
             }
+            _ if self.is(ty, self.builtin().range) => error
+                .help("a range has only `map`; `(0..9).map(n => n)` is a list with all methods"),
             _ => self.similar_method(error, ty, name),
         };
         self.report(error);

@@ -972,14 +972,16 @@ impl<'a> Checker<'a> {
                 named.args[0].clone()
             }
             Type::Named(named) if named.item == builtin.map => Type::Tuple(named.args.clone()),
-            Type::Named(named) if named.item == builtin.range => self.int(),
+            Type::Named(named) if [builtin.range, builtin.bytes].contains(&named.item) => {
+                self.int()
+            }
             Type::Unknown => Type::Unknown,
             _ => {
                 iterate = self.declared_traits(&ty).into_iter().find(|t| t.item == builtin.iterate);
                 iterate.as_ref().map(|found| found.args[0].clone()).unwrap_or_else(|| {
                     let message = format!("`for` cannot read the values of `{}`", self.show(&ty));
                     let help =
-                        "use a `List`, `Map`, `Set`, range, or a type that implements `Iterate`";
+                        "use a `List`, `Map`, `Set`, `bytes`, range, or a type that implements `Iterate`";
                     self.report(Diagnostic::new("E0419", values.span, message).help(help));
                     Type::Unknown
                 })

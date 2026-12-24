@@ -165,8 +165,11 @@ impl<'a> Parser<'a> {
             }
             ("pub", "#") => Some("attributes come before `pub`"),
             ("+", "+") => Some("write `n += 1`"),
+            ("<", "<") => Some("write `a.shift_left(b)`"),
+            (">", ">") => Some("write `a.shift_right(b)`"),
             (_, "|") => Some(
-                "errors with `|` stand only after `!`, such as `int ! A | B`; a union has no name",
+                "errors with `|` stand only after `!`, such as `int ! A | B`; a union has no name. \
+                 For the bits of two ints, write `a.bit_or(b)`",
             ),
             (")", ":") => Some("write `-> Type` for the result, and `{ ... }` for the body"),
             (before, text) => habits::replacement(text).or_else(|| habits::replacement(before)),
@@ -280,7 +283,18 @@ impl<'a> Parser<'a> {
         let position = std::mem::replace(&mut self.position, 0);
         let result = self.nested(|parser| {
             let value = parse(parser)?;
-            if parser.peek() != Token::End { parser.unexpected("`}`") } else { Ok(value) }
+            match parser.peek() {
+                Token::End => Ok(value),
+                Token::Colon => {
+                    let error =
+                        Diagnostic::new("E0100", parser.span(), "a value in a text has no format");
+                    parser.fail(error.help(
+                        "use a method: `{name.pad_end(8)}`, `{count.show().pad_start(8)}` or \
+                         `{price.fixed(2)}`",
+                    ))
+                }
+                _ => parser.unexpected("`}`"),
+            }
         });
         self.lexemes = lexemes;
         self.position = position;

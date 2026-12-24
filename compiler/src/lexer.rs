@@ -1,4 +1,5 @@
 use crate::diagnostic::Diagnostic;
+use crate::habits;
 use crate::literal::radix;
 use crate::span::Span;
 
@@ -162,7 +163,10 @@ impl Lexer<'_> {
             '`' => {
                 error.help("a text has double quotes and can contain `{value}`: `\"a {value}\"`")
             }
-            _ => error,
+            _ => match habits::replacement(character.encode_utf8(&mut [0; 4])) {
+                Some(help) => error.help(help),
+                None => error,
+            },
         });
     }
 

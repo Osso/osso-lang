@@ -147,6 +147,53 @@ pub fn power(base: &Value, exponent: &Value) -> Option<Value> {
     Some(Value::big(to_big(base).pow(exponent)))
 }
 
+/// A bit operation on two ints. A negative int is as in two's complement with endless ones, so the
+/// result does not depend on a size.
+fn bits(
+    left: &Value,
+    right: &Value,
+    small: fn(i64, i64) -> i64,
+    big: fn(BigInt, BigInt) -> BigInt,
+) -> Value {
+    match (left.as_small(), right.as_small()) {
+        (Some(a), Some(b)) => Value::int(small(a, b)),
+        _ => Value::big(big(to_big(left), to_big(right))),
+    }
+}
+
+pub fn bit_and(left: &Value, right: &Value) -> Value {
+    bits(left, right, |a, b| a & b, |a, b| a & b)
+}
+
+pub fn bit_or(left: &Value, right: &Value) -> Value {
+    bits(left, right, |a, b| a | b, |a, b| a | b)
+}
+
+pub fn bit_xor(left: &Value, right: &Value) -> Value {
+    bits(left, right, |a, b| a ^ b, |a, b| a ^ b)
+}
+
+/// `None` when `count` is negative or too large.
+pub fn shift_left(value: &Value, count: &Value) -> Option<Value> {
+    let count = u32::try_from(count.as_small()?).ok()?;
+    if let Some(small) = value.as_small()
+        && count < i64::BITS
+        && (small << count) >> count == small
+    {
+        return Some(Value::int(small << count));
+    }
+    Some(Value::big(to_big(value) << count))
+}
+
+/// Rounds down. `None` when `count` is negative or too large.
+pub fn shift_right(value: &Value, count: &Value) -> Option<Value> {
+    let count = u32::try_from(count.as_small()?).ok()?;
+    Some(match value.as_small() {
+        Some(small) => Value::int(small >> count.min(i64::BITS - 1)),
+        None => Value::big(to_big(value) >> count),
+    })
+}
+
 pub fn floor(value: &Value) -> Value {
     let (numerator, denominator) = to_ratio(value);
     Value::big(numerator.div_floor(&denominator))

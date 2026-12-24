@@ -1,0 +1,24 @@
+fn main() {
+    let big = 2.pow(100);
+    print((12.bit_and(10), 12.bit_or(10), 12.bit_xor(10)));
+    // A negative number starts with endless ones.
+    print(((-1).bit_and(255), (-8).bit_or(3), (-1).bit_xor(255)));
+    print((big + 5).bit_and(7));
+    print((-big).bit_and(big * 2 - 1) == big);
+    print((big + 1).bit_xor(big));
+    print((1.shift_left(100) == big, big.shift_right(99), (-big).shift_right(101)));
+    print((3.shift_left(61), (-3).shift_left(61), 3.shift_left(60)));
+    print((-5).shift_right(1) == (-5).div(2));
+    print((7.shift_right(1000), (-7).shift_right(1000), 0.shift_left(1000)));
+    let mut sum = 0;
+    for byte in b"a\xff" {
+        if byte == 0 {
+            break;
+        }
+        sum += byte;
+    }
+    for byte in b"" {
+        sum += byte + 1;
+    }
+    print(sum);
+}

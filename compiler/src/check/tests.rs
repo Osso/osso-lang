@@ -311,6 +311,16 @@ fn rust_methods_name_the_replacement() {
         body_errors("let a = [1].pusch(2);"),
         ["E0404 `List<int>` has no method `pusch` <push>"]
     );
+    assert_eq!(
+        body_errors("let a = Some(1).ok_or(2);"),
+        ["E0404 `Option<int>` has no method `ok_or` <or_error>"]
+    );
+    assert_eq!(
+        body_errors("let a = (0..9).filter(n => n > 1);"),
+        [
+            "E0404 `Range` has no method `filter` [a range has only `map`; `(0..9).map(n => n)` is a list with all methods]"
+        ]
+    );
 }
 
 #[test]

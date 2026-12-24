@@ -117,6 +117,27 @@ fn rust_habits_name_the_replacement() {
 }
 
 #[test]
+fn bit_operators_name_the_method() {
+    for (operator, method) in [
+        ("&", "bit_and"),
+        ("|", "bit_or"),
+        ("^", "bit_xor"),
+        ("<<", "shift_left"),
+        (">>", "shift_right"),
+    ] {
+        let parsed = parse(&format!("fn f() {{ g(a {operator} b); }}"));
+        let help = parsed.errors[0].help.clone().unwrap_or_default();
+        assert!(help.contains(method), "{operator}: {help}");
+    }
+}
+
+#[test]
+fn a_format_in_a_text_names_the_methods() {
+    let parsed = parse("fn f() { g(\"{a:>10}\"); }");
+    assert!(parsed.errors[0].help.clone().unwrap().contains("pad_start(8)"));
+}
+
+#[test]
 fn a_struct_without_braces_has_a_fix() {
     let error = &parse("struct Refused;").errors[0];
     assert_eq!(error.fix.as_ref().map(|fix| &*fix.replacement), Some(" {}"));
