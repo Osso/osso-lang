@@ -6,6 +6,7 @@ use num_bigint::BigInt;
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
+use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 use std::sync::{Arc, LazyLock};
@@ -257,6 +258,14 @@ impl Value {
         Value::with_values(fields, |fields| Data::Record { ty, variant, fields })
     }
 
+    /// As `record`, for a fixed number of fields, which need no list of their own.
+    pub fn small_record<const N: usize>(ty: TypeId, variant: u32, fields: [Value; N]) -> Self {
+        const { assert!(N > 0, "a value without fields is a tag") };
+        let fields = ManuallyDrop::new(fields);
+        // SAFETY: the array has `N` words, and does not drop them.
+        unsafe { Value::record_of(ty, variant, fields.as_ptr().cast(), N) }
+    }
+
     fn with_values(mut values: Vec<Value>, data: impl FnOnce(Fields) -> Data) -> Self {
         let count = values.len();
         // SAFETY: the list gives up its values, which are words.
@@ -310,7 +319,7 @@ impl Value {
     }
 
     pub fn some(value: Value) -> Self {
-        Value::record(TypeId::OPTION, SOME, vec![value])
+        Value::small_record(TypeId::OPTION, SOME, [value])
     }
 
     pub fn option(value: Option<Value>) -> Self {
@@ -318,12 +327,12 @@ impl Value {
     }
 
     pub fn err(error: Value) -> Self {
-        Value::record(TypeId::ERR, 0, vec![error])
+        Value::small_record(TypeId::ERR, 0, [error])
     }
 
     /// Gives up ownership; compiled code or `from_word` continues with it.
     pub fn into_word(self) -> u64 {
-        std::mem::ManuallyDrop::new(self).0
+        ManuallyDrop::new(self).0
     }
 
     /// # Safety

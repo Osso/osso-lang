@@ -195,7 +195,7 @@ fn strings<'a>(parts: impl std::iter::Iterator<Item = &'a str>) -> Value {
 }
 
 fn pair(first: Value, second: Value) -> Value {
-    Value::record(TypeId::TUPLE, 0, vec![first, second])
+    Value::small_record(TypeId::TUPLE, 0, [first, second])
 }
 
 fn order(left: &Value, right: &Value) -> Value {

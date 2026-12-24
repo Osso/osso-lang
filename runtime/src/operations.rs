@@ -308,6 +308,15 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     if let (Some(a), Some(b)) = (left.as_small(), right.as_small()) {
         return Some(a.cmp(&b));
     }
+    // Text and tuples have no `compare` of the program.
+    match (left.data(), right.data()) {
+        (Some(Data::Str(a)), Some(Data::Str(b))) => return Some(a.cmp(b)),
+        (
+            Some(Data::Record { ty: TypeId::TUPLE, fields: a, .. }),
+            Some(Data::Record { fields: b, .. }),
+        ) => return compare_parts(a, b),
+        _ => {}
+    }
     if let Some(code) = methods(left).compare {
         let order = call(code, vec![left.clone(), right.clone()]);
         return number::compare(&order, &Value::int(0));
@@ -316,22 +325,27 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
         return Some(a.cmp(&b));
     }
     match (left.data(), right.data()) {
-        (Some(Data::Str(a)), Some(Data::Str(b))) => Some(a.cmp(b)),
         (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => Some(a.cmp(b)),
         (Some(Data::Record { fields: a, .. }), Some(Data::Record { fields: b, .. })) => {
-            if a.iter().any(|part| part.data().is_some()) {
-                check_stack();
-            }
-            for (a, b) in a.iter().zip(b.iter()) {
-                match compare(a, b) {
-                    Some(Ordering::Equal) => {}
-                    other => return other,
-                }
-            }
-            Some(Ordering::Equal)
+            compare_parts(a, b)
         }
         _ => number::compare(left, right),
     }
+}
+
+fn compare_parts(left: &[Value], right: &[Value]) -> Option<Ordering> {
+    for (a, b) in left.iter().zip(right) {
+        let order = if let (Some(a), Some(b)) = (a.as_small(), b.as_small()) {
+            Some(a.cmp(&b))
+        } else {
+            check_stack();
+            compare(a, b)
+        };
+        if order != Some(Ordering::Equal) {
+            return order;
+        }
+    }
+    Some(Ordering::Equal)
 }
 
 #[cfg(test)]
