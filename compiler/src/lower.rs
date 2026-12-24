@@ -17,6 +17,7 @@ use crate::last_use::{Kept, take_at_last_use};
 use crate::literal;
 use crate::program::{ModuleId, Program};
 use crate::resolve::{ItemId, Meaning};
+use crate::same_place::reuse_addresses;
 use crate::signature::{FunctionSignature, Signature, Signatures, TypeBody};
 use crate::span::Span;
 use crate::standard::PRELUDE;
@@ -438,6 +439,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             names: std::mem::take(&mut self.names),
         };
         take_at_last_use(&mut function, &self.kept);
+        reuse_addresses(&mut function);
         self.shared.done.push(function);
     }
 

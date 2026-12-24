@@ -1,0 +1,16 @@
+[Cell { name: "s", count: 1, share: 1.5, parts: [1, 2] }, Cell { name: "s", count: 10, share: 1.0, parts: [1, 2] }, Cell { name: "c", count: 0, share: 0.5, parts: [1, 2] }]
+Cell { name: "c", count: 11, share: 3.0, parts: [1, 2] }
+Cell { name: "s", count: 8, share: 0.5, parts: [11, 6] }
+[Cell { name: "s", count: 8, share: 1.5, parts: [11, 2] }, Cell { name: "s", count: 0, share: 0.5, parts: [5, 6] }, Cell { name: "c", count: 11, share: 3.0, parts: [1, 2] }]
+Cell { name: "s", count: 0, share: 0.5, parts: [1, 2] }
+[11, 2]
+[11, 23]
+[[Cell { name: "s", count: 20, share: 1.5, parts: [11, 2] }, Cell { name: "s", count: 0, share: 0.5, parts: [5, 6] }, Cell { name: "c", count: 11, share: 3.0, parts: [1, 2] }], [Cell { name: "s", count: 21, share: 1.5, parts: [11, 2] }]]
+Cell { name: "s", count: 22, share: 1.5, parts: [11, 24] }
+[[50, 10], [20, 4], [60, 40]]
+[30, 10]
+101
+101
+[99]
+102
+101

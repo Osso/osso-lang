@@ -25,6 +25,7 @@ pub mod project;
 pub mod prove;
 pub mod resolve;
 pub mod reuse;
+pub mod same_place;
 pub mod signature;
 pub mod span;
 pub mod standard;

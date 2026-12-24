@@ -655,7 +655,7 @@ impl Slots {
         Self(vec![0; (count as usize).div_ceil(64)])
     }
 
-    fn insert(&mut self, slot: Slot) {
+    pub fn insert(&mut self, slot: Slot) {
         self.0[slot.0 as usize / 64] |= 1 << (slot.0 % 64);
     }
 

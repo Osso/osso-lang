@@ -1,0 +1,114 @@
+// Several writes to one place, with changes between them that make it another place or another object.
+struct Cell {
+    name: str,
+    count: int,
+    share: float,
+    parts: List<int>,
+}
+
+fn cell(name: str) -> Cell {
+    Cell { name: name, count: 0, share: 0.5f, parts: [1, 2] }
+}
+
+fn plain(mut cells: List<Cell>, i: int, j: int) {
+    cells[i].count += 1;
+    cells[j].count += 10;
+    cells[i].share += 1.0f;
+    cells[j].share *= 2.0f;
+}
+
+/// With `i == j`, the write to `cells[j]` replaces the object of `cells[i]`.
+fn replaced(mut cells: List<Cell>, i: int, j: int, other: Cell) {
+    cells[i].count = 7;
+    cells[j] = other;
+    cells[i].count = 8;
+    cells[i].parts[0] = 9;
+    cells[j].parts = [5, 6];
+    cells[i].parts[0] = 11;
+}
+
+/// The copies must keep their old values.
+fn copied(mut cells: List<Cell>) -> List<List<Cell>> {
+    let mut old = [];
+    cells[0].count = 20;
+    let first = cells;
+    cells[0].count = 21;
+    let one = cells[0];
+    cells[0].count = 22;
+    let parts = cells[0].parts;
+    cells[0].parts[1] = 23;
+    let more = cells[0].parts;
+    cells[0].parts[1] = 24;
+    old.push(first);
+    old.push([one]);
+    print(parts);
+    print(more);
+    old
+}
+
+fn moving() {
+    let mut numbers = [[1, 2], [3, 4], [5, 6]];
+    let mut i = 0;
+    numbers[i][0] = 10;
+    i += 1;
+    numbers[i][0] = 20;
+    i = 2;
+    numbers[i][0] = 30;
+    numbers[i][1] = numbers[0][0];
+    let kept = numbers[i];
+    numbers[i][1] = 40;
+    numbers[0] = kept;
+    numbers[0][0] = 50;
+    numbers[i][0] = 60;
+    print(numbers);
+    print(kept);
+}
+
+fn growing() {
+    let mut rows = [[0]];
+    for n in 0..100 {
+        rows[0][0] = n;
+        rows.push([n]);
+        rows[0][0] += 1;
+        rows[0].push(n);
+        rows[0][0] += 1;
+    }
+    print(rows[0].len());
+    print(rows[0][0]);
+    print(rows[100]);
+}
+
+fn mapped() {
+    let mut table = ["a": cell("a")];
+    let mut list = [table];
+    list[0]["a"].count = 1;
+    for n in 0..50 {
+        list[0]["a"].count += 1;
+        list[0]["k{n}"] = cell("k");
+        list[0]["a"].count += 1;
+    }
+    table["a"].count = 5;
+    table = list[0];
+    table["a"].count += 1;
+    print(table["a"].count);
+    print(list[0]["a"].count);
+}
+
+fn main() {
+    let shared = cell("s");
+    let mut cells = [shared, shared, cell("c")];
+    plain(mut cells, 0, 1);
+    print(cells);
+    plain(mut cells, 2, 2);
+    print(cells[2]);
+    replaced(mut cells, 1, 1, shared);
+    print(cells[1]);
+    replaced(mut cells, 0, 1, shared);
+    print(cells);
+    print(shared);
+    print(copied(mut cells));
+    print(cells[0]);
+    moving();
+    growing();
+    mapped();
+}
