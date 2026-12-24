@@ -10,8 +10,8 @@ mod choice;
 
 use crate::ast::BinaryOp;
 use crate::ir::{
-    Callee, Direct, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, float_slots,
-    int_slots, word_slots,
+    Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Ownership, Slot,
+    Slots, float_slots, int_slots, word_slots,
 };
 use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
@@ -20,7 +20,7 @@ use foldhash::{HashMap, HashSet};
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
 use osso_runtime::value::{
-    ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, list_layout,
+    ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, bytes_layout, list_layout,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -203,6 +203,8 @@ enum Memory {
     Header,
     Count,
     Float,
+    /// One item of `bytes`.
+    Byte,
 }
 
 /// The metadata for the positions. With `LineTablesOnly`, LLVM would leave out the names of
@@ -231,7 +233,7 @@ impl Debug {
         writeln!(debug.out, "!llvm.dbg.cu = !{{!{unit}}}\n!llvm.module.flags = !{{!{version}}}")
             .unwrap();
         let root = debug.add("!{!\"osso\"}");
-        let types = ["value", "header", "count", "float"]
+        let types = ["value", "header", "count", "float", "byte"]
             .map(|name| debug.add(&format!("!{{!\"{name}\", !{root}, i64 0}}")));
         debug.memory = debug.next;
         for ty in types {
@@ -896,8 +898,12 @@ impl Writer<'_, '_> {
                 let value = self.peek_item(*collection, *index);
                 self.store(*to, &value);
             }
-            Op::Item { to, is_list, collection, index, .. } => {
-                let value = self.item(*is_list, *to, *collection, *index);
+            Op::Item { to, items: Items::Bytes, collection, index, .. } => {
+                let value = self.byte(*collection, *index);
+                self.store(*to, &value);
+            }
+            Op::Item { to, items, collection, index, .. } => {
+                let value = self.item(*items == Items::List, *to, *collection, *index);
                 self.store(*to, &value);
             }
             Op::Peek { to, address } => {
@@ -1252,6 +1258,7 @@ impl Writer<'_, '_> {
                 words.insert(0, self.constant(Target::Foreign(*native)));
                 self.call_with_area(Entry::Foreign, &words)
             }
+            Callee::Helper(Helper::SetByte) => self.set_byte(&words, args),
             Callee::Helper(helper) => self.call_with_area(helper_entry(*helper), &words),
             Callee::Value => {
                 let function = self.borrowed(&words[0]);
@@ -1579,14 +1586,76 @@ impl Writer<'_, '_> {
             let is_list = self.value(&format!("icmp eq i32 {kind}, {LIST}"));
             self.expect(&is_list, slow);
         }
+        self.address_inside(list, ("i64", items, length), (index, position), slow)
+    }
+
+    /// The address of an item in the memory of a list or of `bytes`. Continues at `slow` when there is
+    /// no such item.
+    fn address_inside(
+        &mut self,
+        collection: &str,
+        (ty, items, length): (&str, usize, usize),
+        (index, position): (&str, Slot),
+        slow: &str,
+    ) -> String {
         self.expect_small(&[(index, position)], slow);
         let index = self.value(&format!("ashr i64 {index}, 1"));
-        let length = self.part_of_object(Memory::Header, list, "i64", length);
+        let length = self.part_of_object(Memory::Header, collection, "i64", length);
         // A negative index is a large number here.
         let is_inside = self.value(&format!("icmp ult i64 {index}, {length}"));
         self.expect(&is_inside, slow);
-        let items = self.part_of_object(Memory::Header, list, "ptr", items);
-        self.value(&format!("getelementptr i64, ptr {items}, i64 {index}"))
+        let items = self.part_of_object(Memory::Header, collection, "ptr", items);
+        self.value(&format!("getelementptr {ty}, ptr {items}, i64 {index}"))
+    }
+
+    fn byte_address(&mut self, data: &str, index: (&str, Slot), slow: &str) -> String {
+        let (items, length) = bytes_layout();
+        self.address_inside(data, ("i8", items, length), index, slow)
+    }
+
+    /// One item of `bytes`. When there is no such item, the runtime panics.
+    fn byte(&mut self, data: Operand, index: Operand) -> String {
+        let (words, slow) = ([self.load(data.slot), self.load(index.slot)], self.block());
+        let place = self.byte_address(&words[0], (&words[1], index.slot), &slow);
+        let tag = self.module.debug.tag(Memory::Byte);
+        let byte = self.value(&format!("load i8, ptr {place}{tag}"));
+        let byte = self.value(&format!("zext i8 {byte} to i64"));
+        let value = self.small_int(&byte);
+        if !data.is_kept {
+            self.line(&format!("call void @release(ptr %t, i64 {})", words[0]));
+        }
+        let done = self.block();
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        self.retain_kept([(&words[0], data), (&words[1], index)]);
+        self.call_with_area(Entry::Index, &words);
+        self.line("unreachable");
+        self.start(&done);
+        value
+    }
+
+    /// `Helper::SetByte`. The runtime copies shared `bytes`, and panics for a wrong index or value.
+    fn set_byte(&mut self, words: &[String], args: &[Slot]) -> String {
+        let [address, index, value] = words else { unreachable!("the helper has three arguments") };
+        let (slow, done) = (self.block(), self.block());
+        let variable = self.value(&format!("inttoptr i64 {address} to ptr"));
+        let data = self.load_word(&variable);
+        let place = self.byte_address(&data, (index, args[1]), &slow);
+        self.expect_small(&[(value, args[2])], &slow);
+        let byte = self.value(&format!("ashr i64 {value}, 1"));
+        let is_byte = self.value(&format!("icmp ult i64 {byte}, 256"));
+        self.expect(&is_byte, &slow);
+        let is_own = self.is_own(&data);
+        self.expect(&is_own, &slow);
+        let byte = self.value(&format!("trunc i64 {byte} to i8"));
+        let tag = self.module.debug.tag(Memory::Byte);
+        self.line(&format!("store i8 {byte}, ptr {place}{tag}"));
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        self.call_with_area(Entry::SetByte, words);
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        UNIT.to_string()
     }
 
     /// Whether this object has only one reference, so that it can change.

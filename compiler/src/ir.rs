@@ -90,6 +90,14 @@ impl From<Slot> for Operand {
     }
 }
 
+/// What is known about the collection of an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Items {
+    List,
+    Bytes,
+    Other,
+}
+
 /// Functions that the language itself needs. All take ownership of their arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Helper {
@@ -223,8 +231,7 @@ pub enum Op {
     /// A copy of the item at an index, or a panic.
     Item {
         to: Slot,
-        /// Whether the collection is known to be a list.
-        is_list: bool,
+        items: Items,
         collection: Operand,
         index: Operand,
         /// The slot gets no reference of its own, as in `Peek`. Only for lists.
@@ -449,7 +456,14 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
                 Some(Direct::ToFloat) => ints.insert(args[0]),
                 Some(_) => args.iter().chain([to]).for_each(|slot| ints.insert(*slot)),
             },
-            Op::Item { is_list: true, index: Operand { slot, .. }, .. }
+            Op::Item { items: Items::Bytes, to, index, .. } => {
+                ints.insert(*to);
+                ints.insert(index.slot);
+            }
+            Op::Call { callee: Callee::Helper(Helper::SetByte), args, .. } => {
+                args[1..].iter().for_each(|slot| ints.insert(*slot));
+            }
+            Op::Item { items: Items::List, index: Operand { slot, .. }, .. }
             | Op::ItemAddress { is_list: true, index: slot, .. } => ints.insert(*slot),
             _ => {}
         }

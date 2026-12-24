@@ -69,7 +69,8 @@ pub enum Data {
     Ratio(Box<(BigInt, BigInt)>),
     Float(f64) = FLOAT_KIND,
     Str(String),
-    Bytes(Vec<u8>),
+    /// Compiled code reads and changes the items; see `bytes_layout`.
+    Bytes(Vec<u8>) = BYTES,
     /// Compiled code reads the items; see `list_layout`.
     List(Vec<Value>) = LIST,
     Map(Box<Ordered<Value>>),
@@ -115,6 +116,8 @@ pub const VARIANT: usize = TYPE + 8;
 pub const FLOAT: usize = TYPE + 8;
 /// The 32 bits at `TYPE` in a float.
 pub const FLOAT_KIND: u32 = 2;
+/// The 32 bits at `TYPE` in `bytes`.
+pub const BYTES: u32 = 4;
 /// The 32 bits at `TYPE` in a list.
 pub const LIST: u32 = 5;
 /// The word at `TYPE` in a failure.
@@ -130,18 +133,27 @@ pub const FIELDS: usize = size_of::<Object>();
 /// Rust does not promise the layout of a `Vec`, so this looks for the parts in a known one. The compiler
 /// and the runtime of a program come from the same Rust compiler.
 pub fn list_layout() -> (usize, usize) {
-    static LAYOUT: LazyLock<(usize, usize)> = LazyLock::new(|| {
-        let mut items = Vec::with_capacity(2);
-        items.push(Value::UNIT);
-        // SAFETY: a `Vec` has three words: an address, a number of items and a capacity.
-        let words: [usize; 3] = unsafe { std::mem::transmute_copy(&items) };
-        let offset = |part| {
-            let index = words.iter().position(|word| *word == part);
-            TYPE + 8 + 8 * index.expect("a `Vec` has this part")
-        };
-        (offset(items.as_ptr() as usize), offset(items.len()))
-    });
+    static LAYOUT: LazyLock<(usize, usize)> = LazyLock::new(|| vec_layout(Value::UNIT));
     *LAYOUT
+}
+
+/// The same for `bytes`.
+pub fn bytes_layout() -> (usize, usize) {
+    static LAYOUT: LazyLock<(usize, usize)> = LazyLock::new(|| vec_layout(0_u8));
+    *LAYOUT
+}
+
+fn vec_layout<T>(item: T) -> (usize, usize) {
+    // The capacity differs from the number of items.
+    let mut items = Vec::with_capacity(16);
+    items.push(item);
+    // SAFETY: a `Vec` has three words: an address, a number of items and a capacity.
+    let words: [usize; 3] = unsafe { std::mem::transmute_copy(&items) };
+    let offset = |part| {
+        let index = words.iter().position(|word| *word == part);
+        TYPE + 8 + 8 * index.expect("a `Vec` has this part")
+    };
+    (offset(items.as_ptr() as usize), offset(items.len()))
 }
 
 /// The values after an object, which owns them. Only `Value::with_fields` makes this, so it never

@@ -10,8 +10,8 @@ use crate::check::BodyId;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
 use crate::ir::{
-    Callee, Constant, Function, FunctionId, Helper, Label, Native, Numbers, Op, Operand, Position,
-    Slot,
+    Callee, Constant, Function, FunctionId, Helper, Items, Label, Native, Numbers, Op, Operand,
+    Position, Slot,
 };
 use crate::last_use::{Kept, take_at_last_use};
 use crate::literal;
@@ -138,6 +138,16 @@ impl<'a> Context<'a> {
 
     fn is_bytes(&self, ty: &Type) -> bool {
         matches!(ty, Type::Named(named) if named.item == self.bytes)
+    }
+
+    fn items(&self, ty: &Type) -> Items {
+        if self.is_list(ty) {
+            Items::List
+        } else if self.is_bytes(ty) {
+            Items::Bytes
+        } else {
+            Items::Other
+        }
     }
 
     /// Whether a variable of this type keeps its value to the end of its scope.
@@ -716,8 +726,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.at(expr.span);
                 self.take_operand(collection);
                 self.take_operand(index);
-                let is_list = self.shared.context.is_list(&value.ty);
-                self.fill(|to| Op::Item { to, is_list, collection, index, is_peek: false })
+                let items = self.shared.context.items(&value.ty);
+                self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
             }
             ExprKind::Call { callee, receiver, args } => {
                 self.function_call(callee, receiver.as_deref(), args, expr.span)
@@ -942,7 +952,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.at(expr.span);
                 self.take_operand(index);
                 let to = self.slot();
-                self.op(Op::Item { to, is_list: true, collection, index, is_peek: true });
+                self.op(Op::Item { to, items: Items::List, collection, index, is_peek: true });
                 Some(to)
             }
             _ => None,
@@ -1399,8 +1409,13 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let Some(operator) = operator {
             let collection = Operand::kept(self.peek_at(address));
             let index = Operand::kept(index);
-            let old =
-                self.fill(|to| Op::Item { to, is_list: false, collection, index, is_peek: false });
+            let old = self.fill(|to| Op::Item {
+                to,
+                items: Items::Bytes,
+                collection,
+                index,
+                is_peek: false,
+            });
             value = self.typed_operation(operator, Numbers::Ints, old, value);
         }
         let done = self.call(Callee::Helper(Helper::SetByte), vec![address, index, value]);
