@@ -611,7 +611,6 @@ impl Parser<'_> {
         if self.peek() != Token::OpenBrace {
             return false;
         }
-        // The arm `name: Type => ...` of a `match` looks the same, but nothing matches on a type.
         let is_type = || {
             path.span.text(self.source).contains(char::is_lowercase)
                 && path
@@ -619,8 +618,15 @@ impl Parser<'_> {
                     .last()
                     .is_some_and(|name| name.span.text(self.source).starts_with(char::is_uppercase))
         };
+        // After a constant, `name: Type => ...` is an arm of a `match`. A field has no `=>`.
+        let is_field = || {
+            let ends = [Token::FatArrow, Token::Comma, Token::CloseBrace, Token::End];
+            (3..).map(|n| self.ahead(n)).find(|token| ends.contains(token)) != Some(Token::FatArrow)
+        };
         self.ahead(1) == Token::Spread
-            || (self.ahead(1) == Token::Ident && self.ahead(2) == Token::Colon && is_type())
+            || (self.ahead(1) == Token::Ident
+                && self.ahead(2) == Token::Colon
+                && (is_type() || is_field()))
     }
 
     /// Rust habit: `println!("...")`.

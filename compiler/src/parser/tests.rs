@@ -113,6 +113,10 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("if let Some(x) = c || b { f(); }"), ["E0157"]);
     assert_eq!(body_codes("for x in P { ...p, a: 1 }.all() { f(); }"), ["E0158"]);
     assert_eq!(body_codes("if p == Point { a: 1 } { f(); }"), ["E0158"]);
+    assert_eq!(body_codes("if p == P { a: n } { f(); }"), ["E0158"]);
+    assert_eq!(body_codes("match P { a: [1] }.a { x => f(), }"), ["E0158"]);
+    assert_eq!(codes("fn f(n: int) -> P ensures result == P { a: n } { P { a: n } }"), ["E0158"]);
+    assert_eq!(body_codes("match LIMIT { a: List<int> => f(), b => g(), }"), [""; 0]);
     assert_eq!(body_codes("if p == Color::Red { [:] } else { [:] }"), [""; 0]);
     assert_eq!(body_codes("f(return { a });"), [""; 0]);
     assert_eq!(body_codes("f(\"a{}b{ }\");"), ["E0159", "E0159"]);
