@@ -1,9 +1,9 @@
 use crate::FAILURE;
+use foldhash::HashMap;
 use osso::format::format;
 use osso::imports::{fix_sources, with_certain_fixes};
 use osso::program::Source;
 use osso::project::{self, Project, collect_files};
-use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

@@ -18,6 +18,7 @@ use crate::span::line_column;
 use crate::standard::{PRELUDE, is_standard};
 use crate::trace::{Trace, body_of, function_name};
 use crate::types::Type;
+use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::contract::{Input, can_generate};
 use osso_runtime::effect::Effect;
@@ -25,7 +26,6 @@ use osso_runtime::foreign::Declaration;
 use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
 use osso_runtime::reflect::{self, Shape};
 use osso_runtime::value::{TypeId, Value};
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::Path;
@@ -213,7 +213,7 @@ struct Numbers<T> {
 
 impl<T: std::hash::Hash + Eq> Numbers<T> {
     fn new() -> Self {
-        Self { known: HashMap::new() }
+        Self { known: HashMap::default() }
     }
 
     fn number(&mut self, value: T) -> u32 {
@@ -233,12 +233,12 @@ impl<'a> Linker<'a> {
         let mut linker = Self {
             program,
             analysis,
-            types: HashMap::new(),
+            types: HashMap::default(),
             declared: Vec::new(),
             methods: Numbers::new(),
             constants: Numbers::new(),
             natives: Numbers::new(),
-            offsets: HashMap::new(),
+            offsets: HashMap::default(),
         };
         linker.declared = linker.number_types();
         linker
@@ -343,7 +343,7 @@ impl<'a> Linker<'a> {
                 }
             }
         }
-        let mut attributes: Attributes = HashMap::new();
+        let mut attributes: Attributes = HashMap::default();
         for (place, attribute) in &self.analysis.attributes {
             let ty = self.types[&attribute.item];
             let attribute = reflect::Attribute { ty, fields: attribute.fields.clone() };
@@ -612,8 +612,8 @@ impl<'a> Linker<'a> {
 
     /// The code of the trait methods for each type, and of the methods that the runtime calls.
     fn method_tables(&mut self, implementations: &[Implementation]) -> (Methods, Hooks) {
-        let mut methods = Methods::new();
-        let mut hooks = Hooks::new();
+        let mut methods = Methods::default();
+        let mut hooks = Hooks::default();
         for (item, method, implementer, callee) in implementations {
             let Type::Named(named) = implementer else { continue };
             let ty = self.types[&named.item];

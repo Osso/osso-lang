@@ -4,11 +4,11 @@
 //! the runtime that its code was made for, and the command that starts sees the image and runs it.
 
 use crate::trace::Trace;
+use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::operations::{Hook, TypeInfo};
 use osso_runtime::value::TypeId;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fs::{File, Permissions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::PermissionsExt;

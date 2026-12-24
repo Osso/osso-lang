@@ -5,7 +5,7 @@ use crate::diagnostic::Diagnostic;
 use crate::program::{ModuleId, Program, TEST_SUFFIX};
 use crate::span::Span;
 use crate::standard::{self, PRELUDE};
-use std::collections::HashMap;
+use foldhash::HashMap;
 
 /// A top-level item: its module and its index in `Module::items`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -47,7 +47,7 @@ pub struct Resolved {
 pub fn resolve(program: &Program) -> Resolved {
     let mut resolver = Resolver {
         program,
-        items: program.ids().map(|_| HashMap::new()).collect(),
+        items: program.ids().map(|_| HashMap::default()).collect(),
         errors: Vec::new(),
     };
     for module in program.ids() {

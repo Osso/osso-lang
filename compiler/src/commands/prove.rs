@@ -1,5 +1,6 @@
 use super::{analyze_project, fail};
 use crate::FAILURE;
+use foldhash::HashMap;
 use osso::check::BodyId;
 use osso::link::{Contract, Mode, Test, build_tests, contracts};
 use osso::load;
@@ -8,7 +9,6 @@ use osso::prove::{Proof, Verdict, prove, read_value};
 use osso::test_run;
 use osso_runtime::contract::Input;
 use osso_runtime::operations::describe;
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::process::ExitCode;
@@ -63,7 +63,7 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         all.iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
     let unknown: Vec<(&Contract, &str)> = unknown.collect();
 
-    let mut proofs: HashMap<BodyId, Proof> = HashMap::new();
+    let mut proofs: HashMap<BodyId, Proof> = HashMap::default();
     let mut open = wanted.clone();
     while let Some(body) = open.pop() {
         if let Entry::Vacant(entry) = proofs.entry(body) {
@@ -80,7 +80,7 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
             examples.push(index);
         }
     }
-    let mut disproved = HashMap::new();
+    let mut disproved = HashMap::default();
     if !examples.is_empty() {
         let address = load::load(image, &bindings.libraries).map_err(fail)?;
         for failure in test_run::run(&tests, &examples, &address, test_run::LIMIT).map_err(fail)? {

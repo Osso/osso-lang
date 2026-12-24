@@ -11,7 +11,7 @@ use crate::check::BodyId;
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
-use std::collections::HashMap;
+use foldhash::HashMap;
 use std::fmt;
 use std::slice::from_ref;
 
@@ -413,7 +413,7 @@ pub fn float_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slo
 
 /// The slots that one operation fills, with a word that is in the code. They have this word at each use.
 pub fn word_slots(function: &Function) -> HashMap<Slot, u64> {
-    let mut words = HashMap::new();
+    let mut words = HashMap::default();
     let mut others = Slots::new(function.slots);
     (0..function.params).for_each(|param| others.insert(Slot(param)));
     for op in &function.code {

@@ -22,12 +22,12 @@ use crate::signature::{FunctionSignature, Signature, Signatures, TypeBody};
 use crate::span::Span;
 use crate::standard::PRELUDE;
 use crate::types::{Named, Type};
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashSet};
 
 /// The types without fields, because Rust code can keep something in them, and all types that contain
 /// them.
 fn resources(program: &Program, signatures: &Signatures, prelude: ModuleId) -> HashSet<ItemId> {
-    let mut found = HashSet::new();
+    let mut found = HashSet::default();
     let mut open = Vec::new();
     for module in program.ids().filter(|module| *module != prelude) {
         for index in 0..program.module(module).tree.items.len() as u32 {
@@ -389,8 +389,8 @@ impl<'s, 'a> Builder<'s, 'a> {
             span: Span::new(0, 0),
             names: Vec::new(),
             kept: Kept::default(),
-            variables: HashMap::new(),
-            parts: HashMap::new(),
+            variables: HashMap::default(),
+            parts: HashMap::default(),
             by_address: Vec::new(),
             live: Vec::new(),
             loops: Vec::new(),

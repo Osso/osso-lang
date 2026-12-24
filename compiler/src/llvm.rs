@@ -14,12 +14,13 @@ use crate::ir::{
 use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
+use foldhash::{HashMap, HashSet};
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
 use osso_runtime::value::{
     ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, list_layout,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::mem::offset_of;
 use std::ops::Range;
@@ -440,12 +441,12 @@ other:
             location: String::new(),
             current: String::new(),
             pad: None,
-            pads: HashMap::new(),
+            pads: HashMap::default(),
             floats: Slots::default(),
             small: Slots::default(),
-            exits: HashSet::new(),
+            exits: HashSet::default(),
             is_fast: false,
-            words: HashMap::new(),
+            words: HashMap::default(),
             position: 0,
         };
         let place = program.zip(origin.map(|origin| origin.file));
@@ -569,7 +570,7 @@ impl Writer<'_, '_> {
         // The same program gives the same text.
         pads.sort_by(|(_, a), (_, b)| a.cmp(b));
         // Most sets differ in their newest values only, so the code after those is shared.
-        let mut frees = HashMap::new();
+        let mut frees = HashMap::default();
         for (mut owned, block) in pads {
             self.start(&block);
             let panic = self.value("landingpad { ptr, i32 } cleanup");

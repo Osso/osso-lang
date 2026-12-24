@@ -22,10 +22,10 @@ use crate::span::Span;
 use crate::standard::{PRELUDE, is_standard};
 use crate::types::{Named, Type};
 use expression::Want;
+use foldhash::{HashMap, HashSet};
 use infer::{Inference, any_variable};
 use osso_runtime::code::Constant;
 use osso_runtime::effect::Effect;
-use std::collections::{HashMap, HashSet};
 
 /// Identifies a function body: a function, a method (by position), a constant or a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -157,7 +157,7 @@ fn find_implementations(program: &Program, signatures: &Signatures) -> Vec<ItemI
 fn cycles(program: &Program, constants: &[(ItemId, Vec<Use>)]) -> Vec<Diagnostic> {
     let uses: HashMap<ItemId, &[Use]> =
         constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
-    let mut reported = HashSet::new();
+    let mut reported = HashSet::default();
     let mut errors = Vec::new();
     for (first, _) in constants {
         if let Some(path) = path_to_itself(&uses, *first)
@@ -172,7 +172,7 @@ fn cycles(program: &Program, constants: &[(ItemId, Vec<Use>)]) -> Vec<Diagnostic
 
 /// The uses that lead from a constant back to it. The first entry is the constant itself.
 fn path_to_itself(uses: &HashMap<ItemId, &[Use]>, first: ItemId) -> Option<Vec<Use>> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut paths = vec![vec![(first, Span::new(0, 0))]];
     while let Some(path) = paths.pop() {
         let last = path[path.len() - 1].0;

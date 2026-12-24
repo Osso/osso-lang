@@ -15,7 +15,7 @@ use crate::resolve::{ItemId, declared_name};
 use crate::signature::{Signature, TypeBody, VariantFields};
 use crate::standard::is_standard;
 use crate::types::{Named, Type};
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A part of a program that other parts use.

@@ -27,13 +27,13 @@ use crate::standard::PRELUDE;
 use crate::trace::function_name;
 use crate::types::{Named, Type};
 use closures::Closure;
+use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::number;
 use osso_runtime::operations::show;
 use osso_runtime::value::{NONE, SOME};
 pub use solver::read_value;
 use solver::{Answer, Solver};
-use std::collections::HashMap;
 
 pub enum Verdict {
     /// Holds if the contracts of the functions in `Proof::uses` hold.
@@ -62,7 +62,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         open: 0,
         pending: Vec::new(),
         names: 0,
-        updates: HashMap::new(),
+        updates: HashMap::default(),
         params: Vec::new(),
         stack: vec![id],
         assumes: false,
@@ -213,7 +213,7 @@ fn float_term(bits: u64) -> Term {
 impl<'a> Prover<'a> {
     fn function(&mut self, id: BodyId) -> Step<()> {
         let frame = self.frame(id, &[])?;
-        let mut state = State { path: Vec::new(), locals: HashMap::new() };
+        let mut state = State { path: Vec::new(), locals: HashMap::default() };
         for param in &frame.body.params {
             let value = self.symbol(&frame.body.locals[param.0 as usize].ty)?;
             self.params.push(value.clone());
@@ -704,7 +704,7 @@ impl<'a> Prover<'a> {
             ExprKind::Const(item) => {
                 let id = BodyId { item: *item, method: None };
                 let inner = self.frame(id, &[])?;
-                self.inline(inner, HashMap::new(), state, &ty)
+                self.inline(inner, HashMap::default(), state, &ty)
             }
             ExprKind::Default { item, index } => {
                 let signature = self.analysis.signatures.of_type(*item).expect("it is a type");
@@ -713,7 +713,7 @@ impl<'a> Prover<'a> {
                 }
                 let owner = self.frame(BodyId { item: *item, method: None }, &[])?;
                 let value = owner.body.defaults[*index as usize].as_ref();
-                let start = State { path: state.path.clone(), locals: HashMap::new() };
+                let start = State { path: state.path.clone(), locals: HashMap::default() };
                 let (next, value) =
                     self.condition(owner, value.expect("it has a default"), start)?;
                 one(State { path: next.path, ..state }, value)
@@ -1479,7 +1479,7 @@ impl<'a> Prover<'a> {
             let types = this.method_types(&callee, id);
             // A proof is short, so the few lists stay until the end of the process.
             let inner = this.frame(id, Vec::leak(types))?;
-            let mut locals = HashMap::new();
+            let mut locals = HashMap::default();
             let defaults =
                 this.frame(BodyId { item: callee.item, method: callee.method }, inner.types);
             for (index, value) in all.into_iter().enumerate() {
@@ -1491,7 +1491,7 @@ impl<'a> Prover<'a> {
                             Err(_) => return unknown("a default value has no body"),
                         };
                         let value = owner.body.defaults[index].as_ref().expect("it has a default");
-                        let start = State { path: state.path.clone(), locals: HashMap::new() };
+                        let start = State { path: state.path.clone(), locals: HashMap::default() };
                         let (next, value) = this.condition(owner, value, start)?;
                         state.path = next.path;
                         value

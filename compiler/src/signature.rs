@@ -357,7 +357,7 @@ impl Collector<'_> {
     }
 
     fn unique<'n>(&mut self, what: &str, names: impl Iterator<Item = &'n Name>) {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = foldhash::HashSet::default();
         for name in names {
             if !seen.insert(&name.text) {
                 let message = format!("the {what} `{}` is already declared", name.text);

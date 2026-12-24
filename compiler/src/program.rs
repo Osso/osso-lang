@@ -3,7 +3,7 @@
 use crate::ast::Module;
 use crate::diagnostic::Diagnostic;
 use crate::parser::parse;
-use std::collections::HashMap;
+use foldhash::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

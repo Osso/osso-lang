@@ -479,6 +479,7 @@ name = "osso"
 version = "0.1.0"
 dependencies = [
  "addr2line",
+ "foldhash",
  "libc",
  "mimalloc",
  "object 0.41.1",

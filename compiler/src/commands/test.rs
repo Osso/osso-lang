@@ -1,10 +1,10 @@
 use super::{analyze_project, fail, take_mode};
 use crate::FAILURE;
+use foldhash::HashSet;
 use osso::link::{Mode, Test, build_tests};
 use osso::load;
 use osso::project::{ARTIFACTS, load as load_project};
 use osso::test_run::{self, Failure};
-use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -124,7 +124,7 @@ impl Passes {
                 bytes.as_chunks().0.iter().map(|key| u64::from_le_bytes(*key)).collect()
             }
             Some(Err(error)) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => HashSet::new(),
+            _ => HashSet::default(),
         };
         Ok(Self { file, known, environment: hasher.finish() })
     }
@@ -138,7 +138,7 @@ impl Passes {
     /// After a run of all tests, only their keys stay, so the file does not grow.
     fn save<'t>(&self, good: impl Iterator<Item = &'t Test>, is_all: bool) -> io::Result<()> {
         let Some(file) = &self.file else { return Ok(()) };
-        let mut keys: HashSet<u64> = if is_all { HashSet::new() } else { self.known.clone() };
+        let mut keys: HashSet<u64> = if is_all { HashSet::default() } else { self.known.clone() };
         keys.extend(good.filter(|test| test.uses.is_empty()).map(|test| self.key(test)));
         if keys == self.known {
             return Ok(());

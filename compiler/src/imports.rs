@@ -10,7 +10,8 @@ use crate::program::{ModuleId, Program, Source, TEST_SUFFIX};
 use crate::resolve::declared_name;
 use crate::span::Span;
 use crate::standard;
-use std::collections::{BTreeSet, HashSet};
+use foldhash::HashSet;
+use std::collections::BTreeSet;
 
 /// The code of `full_path_error`.
 const FULL_PATH: &str = "E0205";
@@ -101,7 +102,7 @@ fn words<'a>(text: &'a str, parsed: &Parsed) -> HashSet<&'a str> {
     let uses = parsed.module.uses.iter().map(|import| import.span);
     let mut skipped: Vec<_> = uses.chain(parsed.comments.iter().copied()).collect();
     skipped.sort_by_key(|span| span.start);
-    let mut words = HashSet::new();
+    let mut words = HashSet::default();
     let mut start = 0;
     for span in skipped {
         words.extend(text[start..(span.start as usize).max(start)].split(|c| !is_word(c)));
@@ -182,7 +183,7 @@ fn add_missing(sources: &mut [Source]) -> bool {
         Err(errors) => errors,
     };
     let library = Program::parse(standard::sources().collect());
-    let mut changed = HashSet::new();
+    let mut changed = HashSet::default();
     for (module, error) in errors {
         let name = &program.module(module).source.name;
         let Some(source) = sources.iter_mut().find(|source| source.name == *name) else { continue };
@@ -375,7 +376,7 @@ fn declaring_modules(
 /// would then make a cycle.
 fn leads_to(program: &Program, from: &str, to: &str) -> bool {
     let mut open = vec![from.to_string()];
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(name) = open.pop() {
         if name == to {
             return true;
