@@ -1,6 +1,7 @@
 //! Runs whole programs with the installed command.
 
-use std::io::Write;
+use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -78,6 +79,39 @@ fn programs_of_the_standard_library_give_their_expected_output() {
     check_programs("tests/programs", 5);
 }
 
+/// A release build compiles this program in more than one unit. Each large function calls a small and
+/// a large one that can be in another unit, and the last one panics for a big start.
+fn program_of_many_functions() -> String {
+    const COUNT: usize = 120;
+    let mut source = String::new();
+    for n in 0..COUNT {
+        write!(
+            source,
+            "fn small{n}(value: int) -> int {{ value * 3 + {n} }}
+fn large{n}(items: List<int>, depth: int) -> int {{
+    let mut sum = depth;
+    for item in items {{
+        if item % 2 == 0 {{ sum += small{next}(item); }} else {{ sum -= item.min({n}); }}
+    }}
+    let more = items.map(item => small{n}(item) % 1000 + depth);
+    sum % 1000 + large{next}(more, depth + 1)
+}}
+",
+            next = n + 1
+        )
+        .unwrap();
+    }
+    write!(
+        source,
+        "fn small{COUNT}(value: int) -> int {{ value }}
+fn large{COUNT}(items: List<int>, depth: int) -> int {{ items[depth - {COUNT}] }}
+fn main() {{ print(large0([1, 2, 3], 0)); print(large0([1, 2, 3], 7)); }}
+"
+    )
+    .unwrap();
+    source
+}
+
 #[test]
 fn a_release_program_panics_like_a_dev_program() {
     let programs = [
@@ -109,6 +143,7 @@ fn main() { print(half(3)); }
             "release_error",
             "struct E { why: str }\nfn main() -> () ! E { return Err(E { why: \"no\" }); }\n",
         ),
+        ("release_units", &program_of_many_functions()),
     ];
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     for (name, source) in programs {

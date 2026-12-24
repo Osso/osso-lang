@@ -26,7 +26,9 @@ use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
 use osso_runtime::reflect::{self, Shape};
 use osso_runtime::value::{TypeId, Value};
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// How to make the code of a program.
@@ -507,8 +509,8 @@ impl<'a> Linker<'a> {
             entries: table,
             natives: self.natives.known.len(),
         };
-        let text = llvm::generate(&program, &mut |target| self.word(target));
-        let code = compile_object(&text)?;
+        let texts = llvm::generate(&program, &mut |target| self.word(target));
+        let code = compile_object(&texts)?;
         let trace = Trace::default();
         Ok((self.image(implementations, code, trace, true), (0..entries.len()).collect()))
     }
@@ -675,26 +677,59 @@ fn implementing_function(callee: &Callee) -> FunctionId {
     }
 }
 
-/// Runs `clang` on a program for LLVM and gives the shared object.
-fn compile_object(text: &str) -> Result<Vec<u8>, String> {
-    let output = std::env::temp_dir().join(format!("osso-{}.so", std::process::id()));
+/// Compiles the units of a program for LLVM, all at the same time, and gives the shared object.
+fn compile_object(units: &[String]) -> Result<Vec<u8>, String> {
+    let directory = std::env::temp_dir().join(format!("osso-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+    let result = compile_units(units, &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    result
+}
+
+fn compile_units(units: &[String], directory: &Path) -> Result<Vec<u8>, String> {
+    let output = directory.join("program.so");
+    let shared = ["-shared", "-nostdlib"];
+    if let [unit] = units {
+        clang(&[&shared[..], &LLVM_INPUT].concat(), &output, unit)?;
+    } else {
+        let objects: Vec<_> =
+            (0..units.len()).map(|index| directory.join(format!("{index}.o"))).collect();
+        std::thread::scope(|scope| {
+            let units = units.iter().zip(&objects);
+            let running: Vec<_> = units
+                .map(|(unit, object)| {
+                    scope.spawn(move || clang(&[&["-c"], &LLVM_INPUT[..]].concat(), object, unit))
+                })
+                .collect();
+            running.into_iter().try_for_each(|unit| unit.join().expect("it does not panic"))
+        })?;
+        let mut args = shared.map(OsStr::new).to_vec();
+        args.extend(objects.iter().map(|object| object.as_os_str()));
+        clang(&args, &output, "")?;
+    }
+    std::fs::read(&output).map_err(|error| format!("{}: {error}", output.display()))
+}
+
+const LLVM_INPUT: [&str; 5] = ["-O2", "-fPIC", "-x", "ir", "-"];
+
+fn clang(args: &[impl AsRef<OsStr>], output: &Path, input: &str) -> Result<(), String> {
     let fail = |error: std::io::Error| format!("a release build needs `clang` 23: {error}");
     let mut clang = Command::new("clang")
-        .args(["-O2", "-shared", "-fPIC", "-nostdlib", "-x", "ir", "-", "-o"])
-        .arg(&output)
+        .args(args)
+        .arg("-o")
+        .arg(output)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(fail)?;
     // `clang` can stop before it reads everything. Its errors say why.
-    let _ = clang.stdin.take().expect("it is a pipe").write_all(text.as_bytes());
+    let _ = clang.stdin.take().expect("it is a pipe").write_all(input.as_bytes());
     let result = clang.wait_with_output().map_err(fail)?;
-    let object = std::fs::read(&output);
-    let _ = std::fs::remove_file(&output);
-    if !result.status.success() {
-        return Err(format!("`clang` failed:\n{}", String::from_utf8_lossy(&result.stderr)));
+    if result.status.success() {
+        return Ok(());
     }
-    object.map_err(|error| format!("{}: {error}", output.display()))
+    Err(format!("`clang` failed:\n{}", String::from_utf8_lossy(&result.stderr)))
 }
 
 type Methods = HashMap<(TypeId, u32), usize>;

@@ -44,7 +44,7 @@ An operator or an index reads a variable in its slot and does not change the cou
 
 ## Release code
 
-`llvm.rs` writes the same operations as LLVM text, and `clang` makes a shared object that the program loads from memory. Each function takes its arguments as values, so LLVM can put it into its callers. The functions in `ir::Direct` need no call: the bit operations, `min`, `max`, `abs` and `to_float` of small ints, and `abs` and `sqrt` of `float`. Code that the runtime or a function value calls has an entry in the dev form, with the distance to the direct form in the 8 bytes before it. Panic positions come from the line tables of the object.
+`llvm.rs` writes the same operations as LLVM text, and `clang` makes a shared object that the program loads from memory. Each function takes its arguments as values, so LLVM can put it into its callers. A large program becomes up to 16 units that `clang` compiles at the same time (`llvm::generate`). A unit has copies of the small functions of other units that it calls. A function with more than 100 operations is never put into its caller: LLVM would do that to each function with one caller, and its time grows faster than the size of a function. The functions in `ir::Direct` need no call: the bit operations, `min`, `max`, `abs` and `to_float` of small ints, and `abs` and `sqrt` of `float`. Code that the runtime or a function value calls has an entry in the dev form, with the distance to the direct form in the 8 bytes before it. Panic positions come from the line tables of the object.
 
 A `for` loop that makes an iterator asks the runtime for the next item and gets the word 0 at the end. This word is not a value.
 

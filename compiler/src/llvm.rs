@@ -19,9 +19,10 @@ use osso_runtime::entry::Entry;
 use osso_runtime::value::{
     ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, list_layout,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::mem::offset_of;
+use std::ops::Range;
 
 /// The number of operations from which a function stays a function. LLVM would put each function with
 /// one caller into that caller, and its time grows faster than the size of a function.
@@ -52,46 +53,135 @@ pub struct Program<'a> {
     pub direct: HashMap<Native, Direct>,
 }
 
-/// `number` gives the number of each target except a function.
-pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> String {
-    let ids = program.functions.iter().map(|function| function.id).zip(0..).collect();
-    let files = program.files.iter().map(|(_, text)| line_starts(text)).collect();
-    let mut module = Module {
-        out: String::new(),
-        debug: Debug::new(program),
-        files,
-        ids,
-        direct: &program.direct,
-        number,
-    };
-    let mut addressed: Vec<usize> = program.entries.iter().map(|id| module.ids[id]).collect();
+/// The number of operations of one unit. More units use more processors, but a unit does not know the
+/// large functions of the others.
+const UNIT_SIZE: usize = 3000;
+const MAX_UNITS: usize = 16;
+/// The number of operations up to which a unit has a copy of a function of another unit, so that LLVM
+/// can put it into its callers.
+const COPIED: usize = 40;
+
+/// Writes the program as texts that can be compiled at the same time. `number` gives the number of
+/// each target except a function.
+pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec<String> {
+    let ids: HashMap<FunctionId, usize> =
+        program.functions.iter().map(|function| function.id).zip(0..).collect();
+    let files: Vec<_> = program.files.iter().map(|(_, text)| line_starts(text)).collect();
+    let entries: Vec<usize> = program.entries.iter().map(|id| ids[id]).collect();
+    let mut addressed: BTreeSet<usize> = entries.iter().copied().collect();
+    let mut calls = Vec::new();
+    let mut closures = Vec::new();
     for function in program.functions {
+        let (mut called, mut made) = (BTreeSet::new(), BTreeSet::new());
         for op in &function.code {
-            if let Op::Closure { function, .. } = op {
-                addressed.push(module.ids[function]);
+            match op {
+                Op::Call { callee: Callee::Function(id), .. } => called.insert(ids[id]),
+                Op::Closure { function, .. } => made.insert(ids[function]),
+                _ => false,
+            };
+        }
+        addressed.extend(&made);
+        calls.push(called);
+        closures.push(made);
+    }
+    let units = units(program.functions);
+    let is_copied = |index: usize| program.functions[index].code.len() <= COPIED;
+    let foreign: Vec<_> = units.iter().map(|unit| foreign(unit, &calls, is_copied)).collect();
+    let shared: BTreeSet<usize> = foreign.iter().flatten().copied().collect();
+    let mut texts = Vec::new();
+    for (position, unit) in units.iter().enumerate() {
+        let mut module = Module {
+            out: String::new(),
+            debug: Debug::new(program),
+            files: &files,
+            ids: &ids,
+            direct: &program.direct,
+            number: &mut *number,
+        };
+        let own: Vec<usize> = addressed.range(unit.clone()).copied().collect();
+        let mut codes: BTreeSet<usize> = own.iter().copied().collect();
+        module.head(&own);
+        if position == 0 {
+            module.tables(program.natives, &entries);
+            codes.extend(&entries);
+        } else {
+            writeln!(module.out, "@{NATIVES} = external global [{} x ptr]", program.natives)
+                .unwrap();
+        }
+        let foreign = &foreign[position];
+        let copied = foreign.iter().copied().filter(|index| is_copied(*index));
+        for index in unit.clone().chain(copied) {
+            codes.extend(&closures[index]);
+        }
+        for index in unit.clone() {
+            let linkage = if shared.contains(&index) { "hidden" } else { "internal" };
+            module.function(
+                index,
+                &program.functions[index],
+                program.origins[index].as_ref(),
+                linkage,
+            );
+        }
+        for &index in foreign {
+            let function = &program.functions[index];
+            if is_copied(index) {
+                let linkage = "available_externally hidden";
+                module.function(index, function, program.origins[index].as_ref(), linkage);
+            } else {
+                let params = ", i64".repeat(function.params as usize);
+                writeln!(module.out, "declare hidden i64 @f{index}(ptr{params})").unwrap();
+            }
+        }
+        for index in own {
+            module.entry(index, program.functions[index].params, program.origins[index].as_ref());
+        }
+        for index in codes {
+            writeln!(module.out, "declare hidden void @f{index}e()").unwrap();
+        }
+        texts.push(module.out + &module.debug.out);
+    }
+    texts
+}
+
+/// The functions of other units that a unit calls, also from its copies of such functions.
+fn foreign(
+    unit: &Range<usize>,
+    calls: &[BTreeSet<usize>],
+    is_copied: impl Fn(usize) -> bool,
+) -> BTreeSet<usize> {
+    let mut foreign = BTreeSet::new();
+    let mut open: Vec<usize> = unit.clone().collect();
+    while let Some(index) = open.pop() {
+        for &called in calls[index].iter().filter(|called| !unit.contains(called)) {
+            if foreign.insert(called) && is_copied(called) {
+                open.push(called);
             }
         }
     }
-    let codes: Vec<_> =
-        addressed[..program.entries.len()].iter().map(|n| format!("ptr @f{n}e")).collect();
-    addressed.sort_unstable();
-    addressed.dedup();
-    module.head(program.natives, &codes, &addressed);
-    for (index, function) in program.functions.iter().enumerate() {
-        module.function(index, function, program.origins[index].as_ref());
+    foreign
+}
+
+/// Splits the functions into ranges with nearly the same number of operations.
+fn units(functions: &[Function]) -> Vec<Range<usize>> {
+    let total: usize = functions.iter().map(|function| function.code.len()).sum();
+    let size = UNIT_SIZE.max(total.div_ceil(MAX_UNITS));
+    let (mut units, mut start, mut operations) = (Vec::new(), 0, 0);
+    for (index, function) in functions.iter().enumerate() {
+        operations += function.code.len();
+        if operations >= size || index + 1 == functions.len() {
+            units.push(start..index + 1);
+            (start, operations) = (index + 1, 0);
+        }
     }
-    for index in addressed {
-        module.entry(index, program.functions[index].params, program.origins[index].as_ref());
-    }
-    module.out + &module.debug.out
+    units
 }
 
 struct Module<'a> {
     out: String,
     debug: Debug,
     /// The offsets at which the lines of each file start.
-    files: Vec<Vec<u32>>,
-    ids: HashMap<FunctionId, usize>,
+    files: &'a [Vec<u32>],
+    ids: &'a HashMap<FunctionId, usize>,
     direct: &'a HashMap<Native, Direct>,
     number: &'a mut dyn FnMut(Target) -> u64,
 }
@@ -145,15 +235,21 @@ fn quoted(text: &str) -> String {
 }
 
 impl Module<'_> {
-    fn head(&mut self, natives: usize, codes: &[String], addressed: &[usize]) {
-        let out = &mut self.out;
-        out.push_str("target triple = \"x86_64-pc-linux-gnu\"\n");
+    /// The tables that the program header describes.
+    fn tables(&mut self, natives: usize, entries: &[usize]) {
         writeln!(
-            out,
+            self.out,
             "@{NATIVES} = externally_initialized global [{natives} x ptr] zeroinitializer"
         )
         .unwrap();
-        writeln!(out, "@{CODE} = constant [{} x ptr] [{}]", codes.len(), codes.join(", ")).unwrap();
+        let codes: Vec<_> = entries.iter().map(|index| format!("ptr @f{index}e")).collect();
+        writeln!(self.out, "@{CODE} = constant [{} x ptr] [{}]", codes.len(), codes.join(", "))
+            .unwrap();
+    }
+
+    fn head(&mut self, addressed: &[usize]) {
+        let out = &mut self.out;
+        out.push_str("target triple = \"x86_64-pc-linux-gnu\"\n");
         let used: Vec<_> = addressed.iter().map(|index| format!("ptr @f{index}a")).collect();
         writeln!(
             out,
@@ -266,7 +362,6 @@ other:
         }
         writeln!(self.out, "  %r = call i64 @f{index}({args}){location}\n  ret i64 %r\n}}")
             .unwrap();
-        writeln!(self.out, "declare hidden void @f{index}e()").unwrap();
         for line in [
             ".text".into(),
             ".p2align 4".into(),
@@ -296,12 +391,18 @@ other:
         ))
     }
 
-    fn function(&mut self, index: usize, function: &Function, origin: Option<&Origin>) {
+    fn function(
+        &mut self,
+        index: usize,
+        function: &Function,
+        origin: Option<&Origin>,
+        linkage: &str,
+    ) {
         let params: String = (0..function.params).map(|param| format!(", i64 %a{param}")).collect();
         let program = origin.map(|origin| self.subprogram(origin));
         let debug = program.map_or(String::new(), |program| format!(" !dbg !{program}"));
         let inline = if function.code.len() > LARGE { " noinline" } else { "" };
-        writeln!(self.out, "define internal i64 @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
+        writeln!(self.out, "define {linkage} i64 @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
         let mut writer = Writer {
             module: self,
