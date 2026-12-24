@@ -53,6 +53,9 @@ fn main() -> () ! IoError {
         Ok(_) => print("still there"),
         Err(e: IoError) => print(e.kind),
     }
+    fs::sync(file)?;
+    fs::sync(directory)?;
+    print(fs::sync("{file}.none").map_err(e => e.kind));
     fs::copy(file, "{file}.new")?;
     print(fs::read_text("{file}.new")? == fs::read_text(file)?);
     // A hard link has another path but is the same file.

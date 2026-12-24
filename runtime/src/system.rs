@@ -265,6 +265,10 @@ pub fn find_fs(name: &str) -> Option<Native> {
             let moved = fs::rename(from.as_str(), to.as_str());
             done(from.as_str(), between("move", to.as_str(), moved))
         }),
+        "sync" => native!(Effect::Files, |a| {
+            let path = a.value(0);
+            done(path.as_str(), fs::File::open(path.as_str()).and_then(|file| file.sync_all()))
+        }),
         "remove_file" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::remove_file(path.as_str()))

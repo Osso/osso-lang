@@ -144,6 +144,11 @@ pub fn rename(from: str, to: str) -> () ! IoError;
 
 pub fn remove_file(path: str) -> () ! IoError;
 
+/// Waits until a file or directory is on the disk, so that a power failure cannot remove it. To replace
+/// a file safely, write a new file, `sync` it, `rename` it, and then `sync` its directory, which has the
+/// name. This is slow, and a program that is stopped does not need it.
+pub fn sync(path: str) -> () ! IoError;
+
 /// Removes a directory with everything in it.
 pub fn remove_dir(path: str) -> () ! IoError;
 
