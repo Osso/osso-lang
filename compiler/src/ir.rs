@@ -12,6 +12,7 @@ use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
 use std::fmt;
+use std::slice::from_ref;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Slot(pub u32);
@@ -260,10 +261,10 @@ impl fmt::Debug for Label {
 impl Op {
     /// The slots that this operation takes a value from.
     pub fn takes(&self) -> impl Iterator<Item = Slot> {
-        let (many, one): (&[Slot], [Option<Slot>; 2]) = match self {
+        let (first, second): (&[Slot], &[Slot]) = match self {
             Op::Closure { captures: slots, .. }
             | Op::Record { fields: slots, .. }
-            | Op::Call { args: slots, .. } => (slots, [None, None]),
+            | Op::Call { args: slots, .. } => (slots, &[]),
             Op::Move { from: slot, .. }
             | Op::Drop { slot }
             | Op::Err { error: slot, .. }
@@ -272,11 +273,11 @@ impl Op {
             | Op::Store { value: slot, .. }
             | Op::Branch { condition: slot, .. }
             | Op::ItemAddress { index: slot, .. }
-            | Op::Return { value: slot } => (&[], [Some(*slot), None]),
-            Op::Binary { left, right, .. } => (&[], [Some(*left), Some(*right)]),
-            _ => (&[], [None, None]),
+            | Op::Return { value: slot } => (from_ref(slot), &[]),
+            Op::Binary { left, right, .. } => (from_ref(left), from_ref(right)),
+            _ => (&[], &[]),
         };
-        many.iter().copied().chain(one.into_iter().flatten())
+        first.iter().chain(second).copied()
     }
 
     /// The slot that this operation fills.
