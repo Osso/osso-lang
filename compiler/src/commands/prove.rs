@@ -73,17 +73,22 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         }
     }
 
-    let mut examples = Vec::new();
+    // Without an answer from the solver, a function runs with generated inputs, as in `osso test`.
+    let mut not_proved = Vec::new();
     for (index, test) in tests.iter_mut().enumerate() {
-        if let Some(Proof { verdict: Verdict::Example(values), .. }) = proofs.get(&test.body) {
-            test.example = Some(values.clone());
-            examples.push(index);
+        match proofs.get(&test.body).map(|proof| &proof.verdict) {
+            Some(Verdict::Example(values)) => test.example = Some(values.clone()),
+            Some(Verdict::Unknown(_)) => {}
+            Some(Verdict::Holds) | None => continue,
         }
+        not_proved.push(index);
     }
     let mut disproved = HashMap::default();
-    if !examples.is_empty() {
+    if !not_proved.is_empty() {
         let address = load::load(image, &bindings.libraries).map_err(fail)?;
-        for failure in test_run::run(&tests, &examples, &address, test_run::LIMIT).map_err(fail)? {
+        for failure in
+            test_run::run(&tests, &not_proved, &address, test_run::LIMIT).map_err(fail)?
+        {
             if !failure.is_undecided {
                 disproved.insert(tests[failure.test].body, failure.reason);
             }
@@ -109,7 +114,7 @@ fn name(test: &Test) -> &str {
 struct Report<'a> {
     tests: &'a [Test],
     proofs: &'a HashMap<BodyId, Proof>,
-    /// How the function fails with the example from the solver.
+    /// How the function fails with the example from the solver or with a generated input.
     disproved: &'a HashMap<BodyId, String>,
 }
 
@@ -172,12 +177,12 @@ impl Report<'_> {
 
     /// Why the contract of a function is not proved by its own code.
     fn problem(&self, body: BodyId) -> Option<String> {
+        if self.disproved.contains_key(&body) {
+            return Some("it is disproved".into());
+        }
         match &self.proofs[&body].verdict {
             Verdict::Holds => None,
             Verdict::Unknown(reason) => Some(reason.clone()),
-            Verdict::Example(_) if self.disproved.contains_key(&body) => {
-                Some("it is disproved".into())
-            }
             Verdict::Example(values) => Some(format!(
                 "the solver found the input `{}`, but the function works with it; a contract that \
                  it uses says too little, or `prove` knows a runtime function that it uses only \

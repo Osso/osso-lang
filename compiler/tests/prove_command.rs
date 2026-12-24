@@ -153,6 +153,9 @@ pure fn small(n: int) -> int
 pure fn contract(items: List<int>) -> List<int>
     ensures result == items
 { items.map(n => small(n)) }
+pure fn smaller(items: List<int>) -> List<int>
+    ensures result.len() == items.len()
+{ items.map(n => small(n)) }
 fn main() {}
 ";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("closures.osl");
@@ -164,7 +167,9 @@ fn main() {}
         "disproved: closures \"same\" at closures.osl:5",
         "disproved: closures \"kept\" at closures.osl:8",
         "proved: closures \"small\" at closures.osl:11",
-        "unknown: closures \"contract\" at closures.osl:14",
+        // The solver does not know a closure that uses a contract; a generated input shows the error.
+        "disproved: closures \"contract\" at closures.osl:14",
+        "unknown: closures \"smaller\" at closures.osl:17",
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);
