@@ -9,7 +9,7 @@
 use crate::ast::BinaryOp;
 use crate::ir::{
     Callee, Direct, Function, FunctionId, Native, Op, Operand, Ownership, Slot, Slots, float_slots,
-    int_slots,
+    int_slots, word_slots,
 };
 use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
@@ -190,16 +190,30 @@ fn line_starts(text: &str) -> Vec<u32> {
     std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at as u32 + 1)).collect()
 }
 
+/// Memory that the code reads and writes. Two kinds have no address in common, so a store to one does
+/// not change what was read from another.
+#[derive(Clone, Copy)]
+enum Memory {
+    /// The word of a value: in a slot, a field or an item.
+    Value,
+    /// The kind of an object, and the place and length of its data.
+    Header,
+    Count,
+    Float,
+}
+
 /// The metadata for the positions. With `LineTablesOnly`, LLVM would leave out the names of
 /// functions that contain no other function.
 struct Debug {
     out: String,
     next: usize,
+    /// The number of the first tag of `Memory`.
+    memory: usize,
 }
 
 impl Debug {
     fn new(program: &Program) -> Self {
-        let mut debug = Self { out: String::new(), next: 0 };
+        let mut debug = Self { out: String::new(), next: 0, memory: 0 };
         for (name, _) in &program.files {
             debug.add(&format!("!DIFile(filename: {}, directory: \"\")", quoted(name)));
         }
@@ -213,7 +227,18 @@ impl Debug {
         let version = debug.add("!{i32 2, !\"Debug Info Version\", i32 3}");
         writeln!(debug.out, "!llvm.dbg.cu = !{{!{unit}}}\n!llvm.module.flags = !{{!{version}}}")
             .unwrap();
+        let root = debug.add("!{!\"osso\"}");
+        let types = ["value", "header", "count", "float"]
+            .map(|name| debug.add(&format!("!{{!\"{name}\", !{root}, i64 0}}")));
+        debug.memory = debug.next;
+        for ty in types {
+            debug.add(&format!("!{{!{ty}, !{ty}, i64 0}}"));
+        }
         debug
+    }
+
+    fn tag(&self, memory: Memory) -> String {
+        format!(", !tbaa !{}", self.memory + memory as usize)
     }
 
     fn add(&mut self, text: &str) -> usize {
@@ -248,6 +273,9 @@ impl Module<'_> {
     }
 
     fn head(&mut self, addressed: &[usize]) {
+        let [value, header, count, float] =
+            [Memory::Value, Memory::Header, Memory::Count, Memory::Float]
+                .map(|memory| self.debug.tag(memory));
         let out = &mut self.out;
         out.push_str("target triple = \"x86_64-pc-linux-gnu\"\n");
         let used: Vec<_> = addressed.iter().map(|index| format!("ptr @f{index}a")).collect();
@@ -267,21 +295,22 @@ impl Module<'_> {
         // It runs the blocks that free values, and never stops a panic.
         out.push_str("declare i32 @__gcc_personality_v0(...)\n");
         // The runtime counts references with plain additions too: a value belongs to one thread.
-        out.push_str(
-            "define internal void @retain(i64 %v) alwaysinline {
+        write!(
+            out,
+            "define internal void @retain(i64 %v) alwaysinline {{
   %bits = and i64 %v, 3
   %no = icmp ne i64 %bits, 0
   br i1 %no, label %done, label %count
 count:
   %p = inttoptr i64 %v to ptr
-  %old = load i64, ptr %p
+  %old = load i64, ptr %p{count}
   %new = add i64 %old, 1
-  store i64 %new, ptr %p
+  store i64 %new, ptr %p{count}
   br label %done
 done:
   ret void
-}
-define internal void @retain_int(i64 %v) alwaysinline {
+}}
+define internal void @retain_int(i64 %v) alwaysinline {{
   %small = trunc i64 %v to i1
   br i1 %small, label %done, label %big
 big:
@@ -289,23 +318,24 @@ big:
   br label %done
 done:
   ret void
-}
-define internal void @release(ptr %t, i64 %v) alwaysinline {
+}}
+define internal void @release(ptr %t, i64 %v) alwaysinline {{
   %bits = and i64 %v, 3
   %no = icmp ne i64 %bits, 0
   br i1 %no, label %done, label %count
 count:
   %p = inttoptr i64 %v to ptr
-  %old = load i64, ptr %p
+  %old = load i64, ptr %p{count}
   %last = icmp eq i64 %old, 1
   br i1 %last, label %free, label %less
 less:
   %new = sub i64 %old, 1
-  store i64 %new, ptr %p
+  store i64 %new, ptr %p{count}
   br label %done
 free:
 ",
-        );
+        )
+        .unwrap();
         writeln!(out, "  {}", load_entry("%f", Entry::Free)).unwrap();
         out.push_str("  call void %f(i64 %v)\n  br label %done\ndone:\n  ret void\n}\n");
         out.push_str("define internal i64 @float(ptr %t, double %d) alwaysinline {\n");
@@ -315,26 +345,26 @@ free:
         writeln!(
             out,
             "define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
-  %v = load i64, ptr %to
+  %v = load i64, ptr %to{value}
   %bits = and i64 %v, 3
   %is_object = icmp eq i64 %bits, 0
   br i1 %is_object, label %object, label %other
 object:
   %p = inttoptr i64 %v to ptr
-  %count = load i64, ptr %p
+  %count = load i64, ptr %p{count}
   %is_own = icmp eq i64 %count, 1
   %kind_place = getelementptr i8, ptr %p, i64 {TYPE}
-  %kind = load i32, ptr %kind_place
+  %kind = load i32, ptr %kind_place{header}
   %is_float = icmp eq i32 %kind, {FLOAT_KIND}
   %is_free = and i1 %is_own, %is_float
   br i1 %is_free, label %same, label %other
 same:
   %place = getelementptr i8, ptr %p, i64 {FLOAT}
-  store double %d, ptr %place
+  store double %d, ptr %place{float}
   ret void
 other:
   %w = call i64 @float(ptr %t, double %d)
-  store i64 %w, ptr %to
+  store i64 %w, ptr %to{value}
   call void @release(ptr %t, i64 %v)
   ret void
 }}"
@@ -415,6 +445,8 @@ other:
             small: Slots::default(),
             exits: HashSet::new(),
             is_fast: false,
+            words: HashMap::new(),
+            position: 0,
         };
         let place = program.zip(origin.map(|origin| origin.file));
         writer.locate(place, None);
@@ -464,6 +496,10 @@ struct Writer<'a, 'm> {
     /// The slots that have a small int in the fast version; see `version`.
     small: Slots,
     is_fast: bool,
+    /// The slots that always have the same word; see `word_slots`.
+    words: HashMap<Slot, u64>,
+    /// The index of the current operation.
+    position: usize,
     /// The operations of the general version where the fast version can continue.
     exits: HashSet<usize>,
 }
@@ -565,17 +601,20 @@ impl Writer<'_, '_> {
             let number = self.load_float(slot);
             return self.value(&format!("call i64 @float(ptr %t, double {number})"));
         }
-        self.value(&format!("load i64, ptr %s{}", slot.0))
+        if let Some(word) = self.words.get(&slot) {
+            return word.cast_signed().to_string();
+        }
+        self.load_word(&format!("%s{}", slot.0))
     }
 
     /// Puts a value in a slot, which then owns it.
     fn store(&mut self, slot: Slot, value: &str) {
         if self.floats.contains(slot) {
-            let number = self.part_of_object(value, "double", FLOAT);
+            let number = self.part_of_object(Memory::Float, value, "double", FLOAT);
             self.store_float(slot, &number);
             return self.line(&format!("call void @release(ptr %t, i64 {value})"));
         }
-        self.line(&format!("store i64 {value}, ptr %s{}", slot.0));
+        self.store_word(value, &format!("%s{}", slot.0));
     }
 
     fn entry(&mut self, entry: Entry, result: &str, args: &str) -> String {
@@ -626,6 +665,7 @@ impl Writer<'_, '_> {
     fn body(&mut self, function: &Function, place: Option<(usize, usize)>) {
         let area = function.code.iter().map(outgoing).max().unwrap_or(0);
         self.floats = float_slots(function, self.module.direct);
+        self.words = word_slots(function);
         for slot in 0..function.slots {
             let ty = if self.floats.contains(Slot(slot)) { "double" } else { "i64" };
             self.line(&format!("%s{slot} = alloca {ty}"));
@@ -674,6 +714,7 @@ impl Writer<'_, '_> {
                 self.line(&format!("br label %G{index}"));
                 self.start(&format!("G{index}"));
             }
+            self.position = index;
             ownership.before(op);
             let owned = ownership.owned.without(&self.floats).without(&self.small);
             self.pad = if op.can_panic() { self.pad_for(&owned) } else { None };
@@ -697,6 +738,14 @@ impl Writer<'_, '_> {
             Op::Word { word, .. } => word & 1 == 1,
             Op::Move { from, .. } | Op::Take { from, .. } | Op::Copy { from, .. } => {
                 self.small.contains(*from)
+            }
+            // The other results left the fast version; see `join`.
+            Op::Item { .. } => true,
+            Op::Binary { operator, .. } => {
+                matches!(operator, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Rem)
+            }
+            Op::Call { callee: Callee::Native(native), .. } => {
+                self.module.direct.contains_key(native)
             }
             _ => false,
         }
@@ -797,7 +846,12 @@ impl Writer<'_, '_> {
             Op::Err { to, error } => self.record(*to, TypeId::ERR.0.into(), 0, &[*error]),
             Op::Field { to, record, index } => {
                 let record = self.load(*record);
-                let value = self.part_of_object(&record, "i64", FIELDS + 8 * *index as usize);
+                let value = self.part_of_object(
+                    Memory::Value,
+                    &record,
+                    "i64",
+                    FIELDS + 8 * *index as usize,
+                );
                 self.retain(&value, *to);
                 self.store(*to, &value);
             }
@@ -805,14 +859,14 @@ impl Writer<'_, '_> {
                 let (own, shared, done) = (self.block(), self.block(), self.block());
                 let record = self.load(*record);
                 let offset = FIELDS + 8 * *index as usize;
-                let value = self.part_of_object(&record, "i64", offset);
+                let value = self.part_of_object(Memory::Value, &record, "i64", offset);
                 self.store(*to, &value);
                 let is_own = self.is_own(&record);
                 self.branch(&is_own, &own, &shared);
                 self.start(&own);
                 let field = self.value(&format!("add i64 {record}, {offset}"));
                 let field = self.value(&format!("inttoptr i64 {field} to ptr"));
-                self.line(&format!("store i64 {UNIT}, ptr {field}"));
+                self.store_word(&UNIT.to_string(), &field);
                 self.line(&format!("br label %{done}"));
                 self.start(&shared);
                 self.line(&format!("call void @retain(i64 {value})"));
@@ -820,7 +874,7 @@ impl Writer<'_, '_> {
                 self.start(&done);
             }
             Op::Binary { operator, to, left, right, .. } => {
-                let value = self.binary(*operator, *left, *right);
+                let value = self.binary(*operator, *to, *left, *right);
                 self.store(*to, &value);
             }
             Op::Item { to, is_list, collection, index } => {
@@ -829,12 +883,17 @@ impl Writer<'_, '_> {
             }
             Op::Peek { to, address } => {
                 let address = self.pointer(*address);
-                let value = self.value(&format!("load i64, ptr {address}"));
+                let value = self.load_word(&address);
                 self.store(*to, &value);
             }
             Op::PeekField { to, record, index } => {
                 let record = self.load(*record);
-                let value = self.part_of_object(&record, "i64", FIELDS + 8 * *index as usize);
+                let value = self.part_of_object(
+                    Memory::Value,
+                    &record,
+                    "i64",
+                    FIELDS + 8 * *index as usize,
+                );
                 self.store(*to, &value);
             }
             Op::Negate { to, value } => {
@@ -848,7 +907,7 @@ impl Writer<'_, '_> {
                 self.store(*to, &value);
             }
             Op::Call { to, callee, args } => {
-                let value = self.call(callee, args);
+                let value = self.call(callee, *to, args);
                 self.store(*to, &value);
             }
             Op::AddressOf { to, slot } => {
@@ -858,7 +917,7 @@ impl Writer<'_, '_> {
             Op::FieldAddress { to, record, index } => {
                 let (own, shared, done) = (self.block(), self.block(), self.block());
                 let place = self.pointer(*record);
-                let record = self.value(&format!("load i64, ptr {place}"));
+                let record = self.load_word(&place);
                 let is_own = self.is_own(&record);
                 self.branch(&is_own, &own, &shared);
                 self.start(&own);
@@ -877,7 +936,7 @@ impl Writer<'_, '_> {
                 let (own, slow, done) = (self.block(), self.block(), self.block());
                 let place = self.pointer(*collection);
                 let index = self.load(*index_slot);
-                let list = self.value(&format!("load i64, ptr {place}"));
+                let list = self.load_word(&place);
                 let item = self.find_item(*is_list, &list, (&index, *index_slot), &slow);
                 let is_own = self.is_own(&list);
                 self.branch(&is_own, &own, &slow);
@@ -894,15 +953,15 @@ impl Writer<'_, '_> {
             }
             Op::Load { to, address } => {
                 let address = self.pointer(*address);
-                let value = self.value(&format!("load i64, ptr {address}"));
+                let value = self.load_word(&address);
                 self.retain(&value, *to);
                 self.store(*to, &value);
             }
             Op::Store { address, value } => {
                 let address = self.pointer(*address);
                 let value = self.load(*value);
-                let old = self.value(&format!("load i64, ptr {address}"));
-                self.line(&format!("store i64 {value}, ptr {address}"));
+                let old = self.load_word(&address);
+                self.store_word(&value, &address);
                 self.line(&format!("call void @release(ptr %t, i64 {old})"));
             }
             Op::Label(label) => {
@@ -927,7 +986,7 @@ impl Writer<'_, '_> {
                         let low = writer.value(&format!("trunc i64 {value} to i32"));
                         writer.value(&format!("lshr i32 {low}, 2"))
                     },
-                    |writer, value| writer.part_of_object(value, "i32", VARIANT),
+                    |writer, value| writer.part_of_object(Memory::Header, value, "i32", VARIANT),
                 );
                 let is_variant = self.value(&format!("icmp eq i32 {found}, {variant}"));
                 self.continue_if(&is_variant, otherwise.0);
@@ -978,11 +1037,23 @@ impl Writer<'_, '_> {
         self.value(&format!("inttoptr i64 {address} to ptr"))
     }
 
+    /// The word of a value that is in a slot, a field or an item.
+    fn load_word(&mut self, place: &str) -> String {
+        let tag = self.module.debug.tag(Memory::Value);
+        self.value(&format!("load i64, ptr {place}{tag}"))
+    }
+
+    fn store_word(&mut self, word: &str, place: &str) {
+        let tag = self.module.debug.tag(Memory::Value);
+        self.line(&format!("store i64 {word}, ptr {place}{tag}"));
+    }
+
     /// The part at an offset in the object of this value.
-    fn part_of_object(&mut self, value: &str, ty: &str, offset: usize) -> String {
+    fn part_of_object(&mut self, memory: Memory, value: &str, ty: &str, offset: usize) -> String {
         let object = self.value(&format!("inttoptr i64 {value} to ptr"));
         let place = self.value(&format!("getelementptr i8, ptr {object}, i64 {offset}"));
-        self.value(&format!("load {ty}, ptr {place}"))
+        let tag = self.module.debug.tag(memory);
+        self.value(&format!("load {ty}, ptr {place}{tag}"))
     }
 
     /// A number from a value: `read` finds it in a value without data, `other_part` in the others.
@@ -1014,7 +1085,7 @@ impl Writer<'_, '_> {
         let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
         self.branch(&is_object, &object, &ok);
         self.start(&object);
-        let kind = self.part_of_object(&value, "i64", TYPE);
+        let kind = self.part_of_object(Memory::Header, &value, "i64", TYPE);
         let is_err = self.value(&format!("icmp eq i64 {kind}, {ERR}"));
         self.branch(&is_err, &self.label(otherwise), &ok);
         self.start(&ok);
@@ -1061,6 +1132,7 @@ impl Writer<'_, '_> {
         &mut self,
         operation: Direct,
         native: Native,
+        to: Slot,
         words: &[String],
         slots: &[Slot],
     ) -> String {
@@ -1091,11 +1163,7 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&slow);
         let result = self.native(native, words);
-        let slow_end = self.current.clone();
-        self.line(&format!("br label %{done}"));
-        self.start(&done);
-        let joined =
-            self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"));
+        let joined = self.join(to, (&fast, &fast_end), &result, &done);
         if matches!(operation, Direct::And) {
             self.assume_small_when_masked(&joined, words);
         }
@@ -1143,7 +1211,7 @@ impl Writer<'_, '_> {
         self.value(&format!("or i64 {shifted}, 1"))
     }
 
-    fn call(&mut self, callee: &Callee, args: &[Slot]) -> String {
+    fn call(&mut self, callee: &Callee, to: Slot, args: &[Slot]) -> String {
         let mut words = self.load_all(args);
         match callee {
             Callee::Function(id) => {
@@ -1152,7 +1220,7 @@ impl Writer<'_, '_> {
                 self.call_or_free(&format!("i64 @f{index}(ptr %t{words})"))
             }
             Callee::Native(native) => match self.module.direct.get(native) {
-                Some(operation) => self.direct(*operation, *native, &words, args),
+                Some(operation) => self.direct(*operation, *native, to, &words, args),
                 None => self.native(*native, &words),
             },
             Callee::Foreign(native) => {
@@ -1259,13 +1327,18 @@ impl Writer<'_, '_> {
             | Op::TakeField { to, record, index }
             | Op::PeekField { to, record, index } => {
                 let record = self.load(*record);
-                let value = self.part_of_object(&record, "i64", FIELDS + 8 * *index as usize);
-                (to, self.part_of_object(&value, "double", FLOAT))
+                let value = self.part_of_object(
+                    Memory::Value,
+                    &record,
+                    "i64",
+                    FIELDS + 8 * *index as usize,
+                );
+                (to, self.part_of_object(Memory::Float, &value, "double", FLOAT))
             }
             Op::Load { to, address } | Op::Peek { to, address } => {
                 let address = self.pointer(*address);
-                let value = self.value(&format!("load i64, ptr {address}"));
-                (to, self.part_of_object(&value, "double", FLOAT))
+                let value = self.load_word(&address);
+                (to, self.part_of_object(Memory::Float, &value, "double", FLOAT))
             }
             _ => return false,
         };
@@ -1283,7 +1356,7 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&slow);
         let object = self.native(native, &[word]);
-        let number = self.part_of_object(&object, "double", FLOAT);
+        let number = self.part_of_object(Memory::Float, &object, "double", FLOAT);
         self.line(&format!("call void @release(ptr %t, i64 {object})"));
         let slow_end = self.current.clone();
         self.line(&format!("br label %{done}"));
@@ -1305,7 +1378,7 @@ impl Writer<'_, '_> {
             return self.load_float(operand.slot);
         }
         let value = self.load(operand.slot);
-        let number = self.part_of_object(&value, "double", FLOAT);
+        let number = self.part_of_object(Memory::Float, &value, "double", FLOAT);
         if !operand.is_kept {
             self.line(&format!("call void @release(ptr %t, i64 {value})"));
         }
@@ -1361,7 +1434,7 @@ impl Writer<'_, '_> {
     }
 
     /// Small ints are handled here, everything else in the runtime.
-    fn binary(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
+    fn binary(&mut self, operator: BinaryOp, to: Slot, first: Operand, second: Operand) -> String {
         if matches!(operator, BinaryOp::Eq | BinaryOp::NotEq) {
             return self.equality(operator, first, second);
         }
@@ -1395,13 +1468,28 @@ impl Writer<'_, '_> {
         self.start(&slow);
         self.retain_kept(operands);
         let result = self.entry(entry, "i64", &slow_args);
-        let slow = self.current.clone();
-        self.line(&format!("br label %{done}"));
-        self.start(&done);
-        self.value(&format!("phi i64 [ {fast}, %{end} ], [ {result}, %{slow} ]"))
+        self.join(to, (&fast, &end), &result, &done)
     }
 
     /// The runtime ends the reference to each argument, so a value that stays needs one more.
+    /// Ends the slow path of an operation, whose fast path ended in a block with a word. For a slot with
+    /// a small int, the slow path nearly always has a big one, so it continues in the general version.
+    /// Then the fast version has no call there, and no second test of the result.
+    fn join(&mut self, to: Slot, (fast, end): (&str, &str), slow: &str, done: &str) -> String {
+        if self.small.contains(to) {
+            self.store(to, slow);
+            let next = self.position + 1;
+            self.line(&format!("br label %G{next}"));
+            self.exits.insert(next);
+            self.start(done);
+            return fast.to_string();
+        }
+        let last = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(done);
+        self.value(&format!("phi i64 [ {fast}, %{end} ], [ {slow}, %{last} ]"))
+    }
+
     fn retain_kept(&mut self, operands: [(&String, Operand); 2]) {
         for (word, operand) in operands {
             if operand.is_kept && !self.small.contains(operand.slot) {
@@ -1414,8 +1502,13 @@ impl Writer<'_, '_> {
         let (list, position) = (self.load(collection.slot), self.load(index.slot));
         let (slow, done) = (self.block(), self.block());
         let item = self.find_item(is_list, &list, (&position, index.slot), &slow);
-        let fast = self.value(&format!("load i64, ptr {item}"));
-        self.retain(&fast, to);
+        let fast = self.load_word(&item);
+        if self.small.contains(to) {
+            let is_small = self.value(&format!("trunc i64 {fast} to i1"));
+            self.expect(&is_small, &slow);
+        } else {
+            self.retain(&fast, to);
+        }
         if !collection.is_kept {
             self.line(&format!("call void @release(ptr %t, i64 {list})"));
         }
@@ -1424,10 +1517,7 @@ impl Writer<'_, '_> {
         self.start(&slow);
         self.retain_kept([(&list, collection), (&position, index)]);
         let result = self.call_with_area(Entry::Index, &[list, position]);
-        let slow = self.current.clone();
-        self.line(&format!("br label %{done}"));
-        self.start(&done);
-        self.value(&format!("phi i64 [ {fast}, %{found} ], [ {result}, %{slow} ]"))
+        self.join(to, (&fast, &found), &result, &done)
     }
 
     /// The address of an item. Continues at `slow` in all cases except a list that has the item.
@@ -1443,23 +1533,23 @@ impl Writer<'_, '_> {
             let bits = self.value(&format!("and i64 {list}, 3"));
             let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
             self.expect(&is_object, slow);
-            let kind = self.part_of_object(list, "i32", TYPE);
+            let kind = self.part_of_object(Memory::Header, list, "i32", TYPE);
             let is_list = self.value(&format!("icmp eq i32 {kind}, {LIST}"));
             self.expect(&is_list, slow);
         }
         self.expect_small(&[(index, position)], slow);
         let index = self.value(&format!("ashr i64 {index}, 1"));
-        let length = self.part_of_object(list, "i64", length);
+        let length = self.part_of_object(Memory::Header, list, "i64", length);
         // A negative index is a large number here.
         let is_inside = self.value(&format!("icmp ult i64 {index}, {length}"));
         self.expect(&is_inside, slow);
-        let items = self.part_of_object(list, "ptr", items);
+        let items = self.part_of_object(Memory::Header, list, "ptr", items);
         self.value(&format!("getelementptr i64, ptr {items}, i64 {index}"))
     }
 
     /// Whether this object has only one reference, so that it can change.
     fn is_own(&mut self, object: &str) -> String {
-        let count = self.part_of_object(object, "i64", 0);
+        let count = self.part_of_object(Memory::Count, object, "i64", 0);
         self.value(&format!("icmp eq i64 {count}, 1"))
     }
 
@@ -1489,6 +1579,14 @@ impl Writer<'_, '_> {
         let is_positive = self.value(&format!("icmp sgt i64 {right}, 1"));
         self.expect(&is_positive, slow);
         let left = self.value(&format!("ashr i64 {left}, 1"));
+        // LLVM does not find this form of a division by a power of two.
+        let divisor = right.parse::<i64>().map_or(0, |word| word >> 1);
+        if divisor.cast_unsigned().is_power_of_two() {
+            let shift = divisor.trailing_zeros();
+            let quotient = self.value(&format!("ashr i64 {left}, {shift}"));
+            let rest = self.value(&format!("and i64 {left}, {}", divisor - 1));
+            return (self.small_int(&quotient), self.small_int(&rest));
+        }
         let right = self.value(&format!("ashr i64 {right}, 1"));
         let quotient = self.value(&format!("sdiv i64 {left}, {right}"));
         let rest = self.value(&format!("srem i64 {left}, {right}"));

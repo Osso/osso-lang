@@ -48,7 +48,9 @@ An operator or an index reads a variable in its slot and does not change the cou
 
 A `for` loop that makes an iterator asks the runtime for the next item and gets the word 0 at the end. This word is not a value.
 
-A function with int operations has two versions in release code. `ir::int_slots` gives the slots that probably always have a small int. The fast version relies on that: it does not test these slots before an operation and does not count references for them. It looks at each value when it puts it into such a slot. For a big int it jumps to the same operation of the general version, which uses the same slots, and does not come back during that call. So a wrong guess costs speed, not correctness.
+A function with int operations has two versions in release code. `ir::int_slots` gives the slots that probably always have a small int. The fast version relies on that: it does not test these slots before an operation and does not count references for them. It looks at each value when it puts it into such a slot. For a big int it jumps to the same operation of the general version, which uses the same slots, and does not come back during that call. So a wrong guess costs speed, not correctness. The slow path of an operation whose result goes into such a slot also continues in the general version (`join`), so the fast version has no call there and no second test of the result.
+
+A slot that only one operation fills, with a word from the code, is read as that constant (`ir::word_slots`). A division by a constant power of two is then a shift. Loads and stores have `!tbaa` tags (`Memory`): values, object headers, reference counts and floats have no address in common.
 
 ## Tasks
 

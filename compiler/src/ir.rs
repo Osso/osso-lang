@@ -409,15 +409,34 @@ pub fn float_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slo
     floats
 }
 
+/// The slots that one operation fills, with a word that is in the code. They have this word at each use.
+pub fn word_slots(function: &Function) -> HashMap<Slot, u64> {
+    let mut words = HashMap::new();
+    let mut others = Slots::new(function.slots);
+    (0..function.params).for_each(|param| others.insert(Slot(param)));
+    for op in &function.code {
+        match op {
+            Op::Word { to, word } if words.insert(*to, *word).is_none() => {}
+            Op::AddressOf { to, slot } => {
+                [to, slot].into_iter().for_each(|slot| others.insert(*slot))
+            }
+            _ => op.fills().into_iter().for_each(|slot| others.insert(slot)),
+        }
+    }
+    words.retain(|slot, _| !others.contains(*slot));
+    words
+}
+
 /// The slots that probably always have a small int: operations on ints use or fill them. The code
 /// that relies on it has to look at each value that it puts there.
 pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots {
     let mut ints = Slots::new(function.slots);
     for op in &function.code {
         match op {
-            Op::Binary { numbers: Numbers::Ints, .. } => {
+            Op::Binary { numbers: Numbers::Ints, operator, .. } => {
                 op.visit_uses(|slot| ints.insert(slot));
-                if !op.is_comparison() {
+                // A quotient is a `num`.
+                if !op.is_comparison() && *operator != BinaryOp::Div {
                     op.fills().into_iter().for_each(|slot| ints.insert(slot));
                 }
             }
