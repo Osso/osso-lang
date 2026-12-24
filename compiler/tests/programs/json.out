@@ -13,15 +13,17 @@ Page { items: [Shape::Empty], next: Some(Page { items: [], next: None }) }
 }
 Value::Array([Value::Null, Value::Number(1.5), Value::String("😀"), Value::Object(["a": Value::Bool(false)])])
 0.3333333333333333
-items[1].circle: expected num, found string
-items[0]: `Shape` has no variant `Oval`; it has `Empty`, `circle`, `Line`, `Box`
-items: the key is missing; expected List<int>
-[1]: expected int, found 2.5
-: expected `,` or `]`, found the end at line 1, column 6
-: expected the end, found `x` at line 1, column 5
-: expected 2 items, found 1
-: 1e400 is too large for a float
-: the exponent of 1e10001 is too large
+1: items[1].circle: expected num, found string
+1: items[0]: `Shape` has no variant `Oval`; it has `Empty`, `circle`, `Line`, `Box`
+1: items: the key is missing; expected List<int>
+1: [1]: expected int, found 2.5
+1: : expected `,` or `]`, found the end at line 1, column 6
+1: : expected the end, found `x` at line 1, column 5
+1: : expected 2 items, found 1
+3: [1]: expected 2 items, found 1
+3: items[1]: expected int, found bool
+1: : 1e400 is too large for a float
+1: : the exponent of 1e10001 is too large
 [Field { name: "items", type_name: "List<int>" }, Field { name: "next", type_name: "Option<Page<int>>" }]
 Map<str, Page<Shape>>
 [Some(1.5)]: List<Option<num>>

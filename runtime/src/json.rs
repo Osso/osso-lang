@@ -267,11 +267,22 @@ impl<'a> Decoder<'a> {
         }
     }
 
+    /// The line of the current position; the first is 1.
+    fn line(&self) -> usize {
+        self.text[..self.at].matches('\n').count() + 1
+    }
+
+    /// Fails at an earlier position, where the wrong value starts.
+    fn fail_at<T>(&mut self, start: usize, message: String) -> Decoded<T> {
+        self.at = start;
+        Err(message)
+    }
+
     fn syntax<T>(&self, expected: &str) -> Decoded<T> {
         let rest = &self.text[self.at..];
         let found = rest.chars().next().map_or("the end".into(), |next| format!("`{next}`"));
         let before = &self.text[..self.at];
-        let line = before.matches('\n').count() + 1;
+        let line = self.line();
         let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
         Err(format!("expected {expected}, found {found} at line {line}, column {column}"))
     }
@@ -640,6 +651,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn tuple(&mut self, shapes: &[Shape], args: &[Shape]) -> Decoded<Vec<Value>> {
+        let start = self.at;
         let mut values = Vec::new();
         self.array(|decoder, index| {
             if let Some(shape) = shapes.get(index) {
@@ -650,7 +662,8 @@ impl<'a> Decoder<'a> {
             Err(format!("expected {} items, found more", shapes.len()))
         })?;
         if values.len() < shapes.len() {
-            return Err(format!("expected {} items, found {}", shapes.len(), values.len()));
+            let message = format!("expected {} items, found {}", shapes.len(), values.len());
+            return self.fail_at(start, message);
         }
         Ok(values)
     }
@@ -661,6 +674,7 @@ impl<'a> Decoder<'a> {
         let keys: Vec<_> = self.types.field_keys(variant).collect();
         let is_strict = find_attribute(&variant.attributes, self.types.no_unknown_keys).is_some();
         let mut values: Vec<Option<Value>> = vec![None; keys.len()];
+        let start = self.at;
         self.object(|decoder, key| {
             let Some(index) = keys.iter().position(|known| *known == key) else {
                 if !is_strict {
@@ -684,10 +698,9 @@ impl<'a> Decoder<'a> {
                 None if is_option(shape) => Value::option(None),
                 None => {
                     self.path.push(Step::Key(key.into()));
-                    return Err(format!(
-                        "the key is missing; expected {}",
-                        shape.substitute(args).show()
-                    ));
+                    let expected = shape.substitute(args).show();
+                    let message = format!("the key is missing; expected {expected}");
+                    return self.fail_at(start, message);
                 }
             });
         }
@@ -719,6 +732,7 @@ impl<'a> Decoder<'a> {
             return Ok(Value::tag(ty, index as u32));
         }
         self.expect_kind("object", shape)?;
+        let start = self.at;
         let mut found = None;
         self.object(|decoder, key| {
             if found.is_some() {
@@ -730,7 +744,8 @@ impl<'a> Decoder<'a> {
             decoder.path.pop();
             Ok(())
         })?;
-        found.ok_or_else(|| format!("expected one key for `{}`, found none", shape.show()))
+        let message = || format!("expected one key for `{}`, found none", shape.show());
+        found.map_or_else(|| self.fail_at(start, message()), Ok)
     }
 
     fn variant_data(
@@ -782,7 +797,8 @@ impl<'a> Decoder<'a> {
 fn decode(text: &str, shape: &Shape) -> Value {
     let mut decoder = Decoder { types: Types::find(), text, at: 0, depth: 0, path: Vec::new() };
     decoder.whole(shape).unwrap_or_else(|message| {
-        let fields = vec![Value::str(decoder.show_path()), Value::str(message)];
+        let line = Value::int(decoder.line() as i64);
+        let fields = vec![Value::str(decoder.show_path()), line, Value::str(message)];
         Value::err(Value::record(type_named("std::json", "DecodeError"), 0, fields))
     })
 }

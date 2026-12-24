@@ -7,8 +7,8 @@ use std::json::DecodeError;
 /// The text is not TOML. The message shows the line.
 pub struct SyntaxError: Show {
     pub message: str,
-    /// The first line is 1. `None` for the message about `inf` or `nan`.
-    pub line: Option<int>,
+    /// The first line is 1.
+    pub line: int,
 
     pub pure fn show(self) -> str {
         self.message
@@ -18,7 +18,8 @@ pub struct SyntaxError: Show {
 /// Reads a value of type `T`. Unknown keys are skipped, except with `NoUnknownKeys`, and a missing `Option` is `None`. A date or
 /// time is a `str`.
 pub pure fn decode<T: Reflect>(text: str) -> T ! SyntaxError | DecodeError {
-    json::decode(to_json(text)?)?
+    let (json, lines) = to_json(text)?;
+    json::decode(json).map_err(e => DecodeError { ...e, line: lines[e.line - 1] })?
 }
 
 /// The text of a struct or a map. A field that is `None` is left out. TOML has no `None` in a list and
@@ -27,6 +28,7 @@ pub pure fn encode<T: Reflect>(value: T) -> str {
     from_json(json::encode(value))
 }
 
-pure fn to_json(text: str) -> str ! SyntaxError;
+/// Each entry of a table or an array has its own line of JSON. The list has the TOML line of each.
+pure fn to_json(text: str) -> (str, List<int>) ! SyntaxError;
 
 pure fn from_json(text: str) -> str;

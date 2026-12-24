@@ -50,7 +50,7 @@ fn read(text: str) {
     match toml::decode::<Config>(text) {
         Ok(config) => print(config),
         Err(e: SyntaxError) => print("syntax: {e.line} {e}"),
-        Err(e: DecodeError) => print("form: {e}"),
+        Err(e: DecodeError) => print("form: {e.line} {e}"),
     }
 }
 
@@ -65,5 +65,6 @@ fn main() -> () ! SyntaxError | DecodeError {
     read(TEXT.replace("port = 2", "port = 2\ntime_limit = 1"));
     read("");
     read("ratio = inf");
+    read(TEXT.replace("port = 2", ""));
     print(toml::encode(["token": "a \"b\" \\ c"]));
 }

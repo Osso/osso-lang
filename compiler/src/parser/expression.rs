@@ -627,7 +627,10 @@ impl Parser<'_> {
             }
             let fields = parser.list(Token::CloseBrace, |parser| {
                 if matches!(parser.peek(), Token::Spread | Token::Range) {
-                    let message = "the spread comes first in a record";
+                    let message = match parser.peek() {
+                        Token::Range => "a spread is written `...`, not `..`",
+                        _ => "the spread comes first in a record",
+                    };
                     let help = "write `Type { ...old, field: value }`";
                     let error = Diagnostic::new("E0150", parser.span(), message).help(help);
                     parser.report(error);

@@ -14,6 +14,8 @@ pub struct NoUnknownKeys {}
 /// The place of the wrong value, such as `items[2].name`, and the problem.
 pub struct DecodeError: Show {
     pub path: str,
+    /// The line of the text where the value starts; the first is 1.
+    pub line: int,
     pub message: str,
 
     pub pure fn show(self) -> str {

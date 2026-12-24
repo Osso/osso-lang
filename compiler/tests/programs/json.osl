@@ -28,7 +28,7 @@ fn page_of<T: Reflect>(text: str) -> Page<T> ! DecodeError {
 fn show_error<T: Reflect>(text: str) {
     match json::decode::<T>(text) {
         Ok(value) => print("ok {json::encode(value)}"),
-        Err(e: DecodeError) => print("{e.path}: {e.message}"),
+        Err(e: DecodeError) => print("{e.line}: {e.path}: {e.message}"),
     }
 }
 
@@ -63,6 +63,11 @@ fn main() -> () ! DecodeError {
     show_error::<List<int>>("[1, 2");
     show_error::<List<int>>("[1] x");
     show_error::<(int, str)>("[1]");
+    show_error::<List<(int, str)>>("[\n  [1, \"a\"],\n  [\n    2\n  ]\n]");
+    show_error::<Page<int>>(r#"{"items": [
+  1,
+  true
+]}"#);
     show_error::<float>("1e400");
     show_error::<num>("1e10001");
     print(reflect::fields::<Page<int>>());

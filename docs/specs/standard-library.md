@@ -49,6 +49,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: for configuration files, because Rust programs of the user have them. A type has the same form as in JSON, with the same attributes, so a type can have both. A date is a `str`.
 - [x] CHOSEN: `None` is left out. `None` in a list, an integer over 64 bits, and a value that is not a struct or map are a panic in `encode`. An infinite number is a `SyntaxError` in `decode`.
+- [x] CHOSEN: `SyntaxError` and `DecodeError` have the line in the file, so a program can print `site.toml:12: ...`. In JSON, `DecodeError.line` is the line in the text. A missing key has the line where its table or object starts.
 - [x] CHOSEN: comments and the layout are not kept, so a program should not write a file that a person edits.
 
 ### CSV (`std::csv`)
