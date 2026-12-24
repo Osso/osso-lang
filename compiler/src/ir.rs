@@ -466,6 +466,14 @@ impl Slots {
         self.0[slot.0 as usize / 64] &= !(1 << (slot.0 % 64));
     }
 
+    /// Removes the newest slot.
+    pub fn pop(&mut self) -> Option<Slot> {
+        let index = self.0.iter().rposition(|word| *word != 0)?;
+        let slot = Slot(index as u32 * 64 + self.0[index].ilog2());
+        self.remove(slot);
+        Some(slot)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = Slot> {
         self.0.iter().zip(0..).flat_map(|(word, index)| {
             // Each step removes the lowest bit.

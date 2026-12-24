@@ -32,6 +32,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ### Runtime
 
 - [x] PROPOSED: automatic reference counting. CHOSEN: counts are non-atomic; each task owns its values.
+- [x] CHOSEN: a panic frees the newest value of a function first. So the cleanup code of a release build is shared, and its size grows with the length of the function, not with the square of it.
 - [x] CHOSEN: a panic frees all values of its task, so a file, a lock or a database of a Rust library does not stay open. Measured: program speed does not change; the compiler does 5% more work for a dev build and 31% more for a release build of `phone`, whose image is 4% larger.
 - [x] CHOSEN: every value is one 64-bit word that describes itself, so generic code needs no hidden type arguments. This replaces the PROPOSED method tables in dev: one copy of generic code is enough without them. Format: [runtime.md](../wiki/runtime.md).
 - [x] CHOSEN: `int` is a tagged 64-bit word: a 63-bit value or a pointer to a big integer. Overflow moves to the big form and never wraps.

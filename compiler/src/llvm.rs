@@ -420,14 +420,30 @@ impl Writer<'_, '_> {
         let mut pads: Vec<_> = std::mem::take(&mut self.pads).into_iter().collect();
         // The same program gives the same text.
         pads.sort_by(|(_, a), (_, b)| a.cmp(b));
-        for (owned, block) in pads {
+        // Most sets differ in their newest values only, so the code after those is shared.
+        let mut frees = HashMap::new();
+        for (mut owned, block) in pads {
             self.start(&block);
             let panic = self.value("landingpad { ptr, i32 } cleanup");
-            for slot in owned.iter() {
+            self.line(&format!("store {{ ptr, i32 }} {panic}, ptr %panic"));
+            loop {
+                let known = frees.get(&owned).cloned();
+                let is_known = known.is_some();
+                let free = known.unwrap_or_else(|| self.block());
+                self.line(&format!("br label %{free}"));
+                if is_known {
+                    break;
+                }
+                self.start(&free);
+                frees.insert(owned.clone(), free);
+                let Some(slot) = owned.pop() else {
+                    let panic = self.value("load { ptr, i32 }, ptr %panic");
+                    self.line(&format!("resume {{ ptr, i32 }} {panic}"));
+                    break;
+                };
                 let value = self.load(slot);
                 self.line(&format!("call void @release(ptr %t, i64 {value})"));
             }
-            self.line(&format!("resume {{ ptr, i32 }} {panic}"));
         }
     }
 
@@ -490,6 +506,7 @@ impl Writer<'_, '_> {
             self.line(&format!("%s{slot} = alloca i64"));
         }
         self.line("%borrowed = alloca i64");
+        self.line("%panic = alloca { ptr, i32 }");
         self.line(&format!("%args = alloca [{area} x i64]"));
         for param in 0..function.params {
             self.store(Slot(param), &format!("%a{param}"));

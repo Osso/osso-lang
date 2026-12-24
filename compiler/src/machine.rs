@@ -385,6 +385,8 @@ impl Emitter<'_> {
                 let offset = self.offset(slot);
                 self.owned.offsets.push(offset);
             }
+            // A panic frees the newest value first, as in a release build.
+            self.owned.offsets[start as usize..].reverse();
             let end = self.owned.offsets.len() as u32;
             self.owned.parts.push((self.bytes.len() as u32, start, end));
             self.last_owned.clone_from(slots);
