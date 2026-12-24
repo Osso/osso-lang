@@ -369,8 +369,11 @@ fn a_project_can_use_its_own_rust_library() {
     assert!(errors.contains("the Rust code panicked") || errors.ends_with(too_large), "{errors}");
     assert_eq!(code, 1);
 
-    // The library is built once, and only the shared object stays.
-    let (out, errors, _) = osso(&["run", project]);
+    // The library is built once, also for a moved project, and only the shared object stays.
+    let moved = root.with_file_name("moved-libraries");
+    std::fs::rename(&root, &moved).unwrap();
+    let (out, errors, _) = osso(&["run", moved.to_str().unwrap()]);
+    std::fs::rename(&moved, &root).unwrap();
     assert_eq!(out, OUTPUT);
     assert!(!errors.contains("building"), "{errors}");
     assert_eq!(files_in(&root.join(".osso/bindings")), 1);

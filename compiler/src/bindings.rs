@@ -104,11 +104,12 @@ fn object_name(source: &Path) -> Result<String, String> {
     Ok(format!("lib{}.so", name.replace('-', "_")))
 }
 
-/// Changes with the files of the crate and with the version of `osso-binding`.
-fn hash_files(directory: &Path) -> io::Result<u64> {
+/// Changes with the files of the crate and with the version of `osso-binding`, but not with the place
+/// of the project.
+fn hash_files(root: &Path) -> io::Result<u64> {
     let mut hasher = DefaultHasher::new();
     SUPPORT.hash(&mut hasher);
-    let mut open = vec![directory.to_path_buf()];
+    let mut open = vec![root.to_path_buf()];
     while let Some(directory) = open.pop() {
         let entries = directory.read_dir()?.map(|entry| Ok(entry?.path()));
         let mut entries = entries.collect::<io::Result<Vec<_>>>()?;
@@ -120,7 +121,7 @@ fn hash_files(directory: &Path) -> io::Result<u64> {
                     open.push(entry);
                 }
             } else {
-                entry.hash(&mut hasher);
+                entry.strip_prefix(root).unwrap_or(&entry).hash(&mut hasher);
                 std::fs::read(&entry)?.hash(&mut hasher);
             }
         }
