@@ -167,7 +167,7 @@ pub fn collect(program: &Program, resolved: &Resolved) -> Signatures {
     let mut conformance = Vec::new();
     for module in program.ids() {
         conformance.extend(check_traits(program, &signatures, module));
-        conformance.extend(check_number_implementations(program, &signatures, module));
+        conformance.extend(check_unique_implementations(program, &signatures, module));
         conformance.extend(check_reflect_bounds(program, &signatures, module));
     }
     signatures.errors.extend(conformance);
@@ -298,15 +298,31 @@ impl Collector<'_> {
             let span = item.implemented.span;
             self.report(Diagnostic::new("E0306", span, message).help(help));
         }
-        if let Type::Named(named) = &target
-            && !self.program.module(named.item.module).source.name.starts_with("std::")
-        {
-            let message = "an `impl` is only for a type of `std`";
-            let help = "name the trait in the header of the type: `struct Type: Trait { ... }`, and move the methods there";
+        if let Some(help) = self.wrong_target(&target) {
+            let message = "an `impl` is only for a struct or enum of `std`";
             self.report(Diagnostic::new("E0307", item.target.span, message).help(help));
         }
         let methods = self.methods(&item.methods, context, true);
         Signature::Impl { implemented, target, methods }
+    }
+
+    /// What to do instead of an `impl` for this type, when it cannot have one.
+    fn wrong_target(&self, target: &Type) -> Option<&'static str> {
+        let other = "write a struct that holds the value, and name the trait in its header";
+        let named = match target {
+            Type::Named(named) => named,
+            // It is already reported.
+            Type::Unknown => return None,
+            _ => return Some(other),
+        };
+        let module = self.program.module(named.item.module);
+        if !module.source.name.starts_with("std::") {
+            return Some(
+                "name the trait in the header of the type: `struct Type: Trait { ... }`, and move the methods there",
+            );
+        }
+        let kind = &module.tree.items[named.item.index as usize].kind;
+        matches!(kind, ItemKind::Trait(_)).then_some(other)
     }
 
     /// A contract is checked in the body of its function, so without one nothing checks it.
@@ -752,36 +768,44 @@ impl Conformance<'_> {
     }
 }
 
-/// An int and an integral num look the same at run time, so a trait value could not choose between
-/// two implementations.
-fn check_number_implementations(
+/// A trait has one implementation for a type. A value does not know its type arguments, and an int and
+/// an integral num look the same at run time, so nothing could choose between two of them.
+fn check_unique_implementations(
     program: &Program,
     signatures: &Signatures,
     module: ModuleId,
 ) -> Vec<(ModuleId, Diagnostic)> {
     let mut errors = Vec::new();
-    let mut seen: Vec<(&Named, &str)> = Vec::new();
+    let prelude = program.find(PRELUDE);
+    let mut seen: Vec<(ItemId, ItemId, &str)> = Vec::new();
     for (index, item) in program.module(module).tree.items.iter().enumerate() {
         let ItemKind::Impl(tree) = &item.kind else { continue };
         let signature = signatures.get(ItemId { module, index: index as u32 });
         let Signature::Impl { implemented, target: Type::Named(target), .. } = signature else {
             continue;
         };
-        if Some(target.item.module) != program.find(PRELUDE) {
-            continue;
-        }
         let name = signatures.of_type(target.item).map_or("", |signature| &signature.name);
-        let other = match name {
-            "int" => "num",
-            "num" => "int",
-            _ => continue,
+        let is_number = |item: ItemId, name: &str| {
+            Some(item.module) == prelude && ["int", "num"].contains(&name)
         };
-        if seen.contains(&(implemented, other)) {
-            let message = "a trait cannot have implementations for both `int` and `num`";
-            let help = "keep the one for `num`; an int converts to it";
+        let same = seen.iter().find(|(known, ty, other)| {
+            let are_numbers = is_number(*ty, other) && is_number(target.item, name);
+            *known == implemented.item && (*ty == target.item || are_numbers)
+        });
+        if let Some((_, _, other)) = same {
+            let (message, help) = if *other == name {
+                let message = format!("the trait already has an implementation for `{name}`");
+                (
+                    message,
+                    "keep one; a value does not know its type arguments, so they cannot choose",
+                )
+            } else {
+                let message = "a trait cannot have implementations for both `int` and `num`";
+                (message.to_string(), "keep the one for `num`; an int converts to it")
+            };
             errors.push((module, Diagnostic::new("E0309", tree.target.span, message).help(help)));
         }
-        seen.push((implemented, name));
+        seen.push((implemented.item, target.item, name));
     }
     errors
 }
@@ -930,12 +954,20 @@ mod tests {
             errors("struct A {}\nimpl Ord for A { pure fn compare(self, other: A) -> int { 0 } }"),
             [
                 "E0306 an `impl` belongs in the module that declares the trait",
-                "E0307 an `impl` is only for a type of `std`"
+                "E0307 an `impl` is only for a struct or enum of `std`"
             ]
         );
         assert_eq!(
             errors("trait T {}\nstruct A {}\nimpl T for A {}"),
-            ["E0307 an `impl` is only for a type of `std`"]
+            ["E0307 an `impl` is only for a struct or enum of `std`"]
+        );
+        assert_eq!(
+            errors("trait T {}\nimpl T for (int, int) {}"),
+            ["E0307 an `impl` is only for a struct or enum of `std`"]
+        );
+        assert_eq!(
+            errors("trait T {}\nimpl T for Ord {}"),
+            ["E0307 an `impl` is only for a struct or enum of `std`"]
         );
     }
 
@@ -980,6 +1012,12 @@ mod tests {
         assert_eq!(
             errors(&format!("{source} impl T for num {{ fn t(self) {{}} }}")),
             ["E0309 a trait cannot have implementations for both `int` and `num`"]
+        );
+        let source = "trait T { fn t(self); } impl T for List<int> { fn t(self) {} }";
+        assert_eq!(errors(source), [""; 0]);
+        assert_eq!(
+            errors(&format!("{source} impl T for List<str> {{ fn t(self) {{}} }}")),
+            ["E0309 the trait already has an implementation for `List`"]
         );
     }
 
