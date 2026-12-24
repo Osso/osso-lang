@@ -3,7 +3,7 @@
 pub const WIDTH: usize = 100;
 const INDENT: usize = 4;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Doc {
     Text(String),
     /// A space, or a line break in a broken group.

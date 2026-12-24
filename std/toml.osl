@@ -7,6 +7,8 @@ use std::json::DecodeError;
 /// The text is not TOML. The message shows the line.
 pub struct SyntaxError: Show {
     pub message: str,
+    /// The first line is 1. `None` for the message about `inf` or `nan`.
+    pub line: Option<int>,
 
     pub pure fn show(self) -> str {
         self.message

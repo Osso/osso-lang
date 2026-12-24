@@ -9,8 +9,14 @@ impl Formatter<'_> {
     pub(super) fn expr(&mut self, expr: &Expr) -> Doc {
         match &expr.kind {
             // Strings keep their text, including interpolated expressions.
-            ExprKind::Literal(_) | ExprKind::String(_) | ExprKind::Hole => {
-                self.source_text(expr.span)
+            ExprKind::Literal(_) | ExprKind::Hole => self.source_text(expr.span),
+            ExprKind::String(parts) => {
+                let is_text = |part: &StringPart| matches!(part, StringPart::Text(_));
+                let raw = raw_with_braces(expr.span.text(self.source));
+                match raw.filter(|_| parts.iter().all(is_text)) {
+                    Some(raw) => text(raw),
+                    None => self.source_text(expr.span),
+                }
             }
             ExprKind::Path { path, type_args } => {
                 concat([self.path(path), self.turbofish(type_args)])
@@ -464,4 +470,12 @@ fn opens_body(value: &Expr, only: bool) -> bool {
         ExprKind::Record { .. } | ExprKind::List(_) | ExprKind::Map(_) => only,
         kind => only && kind.is_block_like(),
     }
+}
+
+/// The raw form of a string that has `{{` or `}}`, so the text reads as it is. `None` when it has none
+/// of them, or an escape.
+fn raw_with_braces(string: &str) -> Option<String> {
+    let has_braces = string.contains("{{") || string.contains("}}");
+    (has_braces && !string.contains('\\'))
+        .then(|| format!("r{}", string.replace("{{", "{").replace("}}", "}")))
 }

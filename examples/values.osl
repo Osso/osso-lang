@@ -16,5 +16,5 @@ fn main() {
     print("{ada.name}: {ada.tags}");
     print("{bob.name}: {bob.tags}");
     print(ada == User { ...bob, name: "Ada", tags: ["admin"] });
-    print("{{braces}}");
+    print(r"{braces}");
 }

@@ -47,9 +47,14 @@ fn from_json(value: Json) -> Option<Toml> {
     })
 }
 
-fn decode(text: &str) -> Result<String, String> {
-    let table: toml::Table = toml::from_str(text).map_err(|error| error.to_string())?;
-    Ok(to_json(Toml::Table(table))?.to_string())
+/// An error has a message, and the line when it is known.
+fn decode(text: &str) -> Result<String, (String, Option<i64>)> {
+    let table: toml::Table = toml::from_str(text).map_err(|error| {
+        let line = |start: usize| 1 + text[..start].matches('\n').count() as i64;
+        (error.to_string(), error.span().map(|span| line(span.start)))
+    })?;
+    let json = to_json(Toml::Table(table)).map_err(|message| (message, None))?;
+    Ok(json.to_string())
 }
 
 fn encode(json: &str) -> String {
@@ -66,9 +71,10 @@ pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "to_json" => native!(|a| match decode(a.value(0).as_str()) {
             Ok(json) => Value::str(json),
-            Err(message) => {
-                let message = vec![Value::str(message.trim_end())];
-                Value::err(Value::record(type_named("std::toml", "SyntaxError"), 0, message))
+            Err((message, line)) => {
+                let line = Value::option(line.map(Value::int));
+                let fields = vec![Value::str(message.trim_end()), line];
+                Value::err(Value::record(type_named("std::toml", "SyntaxError"), 0, fields))
             }
         }),
         "from_json" => native!(|a| Value::str(encode(a.value(0).as_str()))),

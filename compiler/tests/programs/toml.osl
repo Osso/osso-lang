@@ -49,7 +49,7 @@ port = 2
 fn read(text: str) {
     match toml::decode::<Config>(text) {
         Ok(config) => print(config),
-        Err(e: SyntaxError) => print("syntax: {e}"),
+        Err(e: SyntaxError) => print("syntax: {e.line} {e}"),
         Err(e: DecodeError) => print("form: {e}"),
     }
 }

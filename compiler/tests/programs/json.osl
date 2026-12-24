@@ -71,7 +71,7 @@ fn main() -> () ! DecodeError {
     print(reflect::field_attribute::<Renamed, Json>("id"));
     print(reflect::field_attribute::<Renamed, Json>("name"));
     print(json::encode([Partial { a: None, b: None }, Partial { a: Some(1), b: Some(2) }]));
-    print(json::decode::<Partial>("{{}}"));
+    print(json::decode::<Partial>(r"{}"));
 }
 
 struct Renamed {

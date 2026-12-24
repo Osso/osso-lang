@@ -1,7 +1,10 @@
-use super::doc::{Doc, concat, group, indent, on_one_line, text};
+use super::doc::{Doc, concat, group, indent, indent_if_broken, on_one_line, print, text};
 use super::{Formatter, join};
 use crate::ast::*;
 use crate::span::Span;
+
+/// A result type up to this width stays on one line after parameters.
+const LONG_RESULT: usize = 70;
 
 enum Entry<'a> {
     Use(&'a Use),
@@ -122,8 +125,10 @@ impl Formatter<'_> {
         ];
         if let Some(result) = &function.result {
             let result = self.ty(result);
-            // Broken parameters are easier to read than a broken result.
-            let result = if function.params.is_empty() { result } else { on_one_line(result) };
+            // Broken parameters are easier to read than a broken result, if it is not very long.
+            let one_line = on_one_line(result.clone());
+            let is_long = print(&one_line).len() > LONG_RESULT;
+            let result = if function.params.is_empty() || is_long { result } else { one_line };
             docs.extend([text(" -> "), result]);
         }
         for contract in &function.contracts {
@@ -342,7 +347,9 @@ impl Formatter<'_> {
             }
             TypeKind::Fallible { value, errors } => {
                 let errors = errors.iter().map(|error| self.plain_type(error)).collect();
-                concat([self.plain_type(value), text(" ! "), join(errors, " | ")])
+                let mut docs = vec![self.plain_type(value), text(" ! ")];
+                docs.push(indent_if_broken(union(errors)));
+                group(concat(docs))
             }
         }
     }
@@ -371,4 +378,13 @@ impl Formatter<'_> {
         }
         self.list(("(", ")"), false, items, span, print)
     }
+}
+
+/// The errors of a union, each on its own line when they do not fit on one.
+fn union(errors: Vec<Doc>) -> Doc {
+    let separated = |(index, error)| match index {
+        0 => error,
+        _ => concat([Doc::Line, text("| "), error]),
+    };
+    concat(errors.into_iter().enumerate().map(separated))
 }

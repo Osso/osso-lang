@@ -24,7 +24,7 @@ z = [
 ]
 "a b" = [16]
 
-syntax: TOML parse error at line 2, column 9
+syntax: Some(2) TOML parse error at line 2, column 9
   |
 2 | ratio = 
   |         ^
@@ -32,6 +32,6 @@ string values must be quoted, expected literal string
 form: servers[1].port: expected int, found 2.5
 form: servers[1]: there is no key `time_limit`; the keys are `host`, `port`, `time-limit`
 form: servers: the key is missing; expected List<Server>
-syntax: the number `inf` is not finite
+syntax: None the number `inf` is not finite
 token = 'a "b" \ c'
 

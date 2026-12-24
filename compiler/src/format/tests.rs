@@ -178,3 +178,22 @@ fn a_file_with_errors_is_not_formatted() {
     assert!(format("fn main( {").is_err());
     assert_eq!(formatted(""), "");
 }
+
+#[test]
+fn a_string_with_braces_and_no_value_becomes_raw() {
+    let source = r#"fn main() { print("a {{ }} b", "{{\n", "{{{1}}}"); }"#;
+    let expected = "fn main() {\n    print(r\"a { } b\", \"{{\\n\", \"{{{1}}}\");\n}\n";
+    assert_eq!(format(source).unwrap(), expected);
+    assert_eq!(formatted(expected), expected);
+}
+
+#[test]
+fn a_long_union_has_one_error_on_each_line() {
+    let errors = ["FirstLongError", "SecondLongError", "ThirdLongError", "FourthLongError"];
+    let one_line = format!("fn f(a: int) -> int ! {} {{\n    a\n}}\n", errors[..2].join(" | "));
+    assert_eq!(formatted(&one_line), one_line);
+    let errors = [errors, ["FifthLongError", "SixthLongError", "SeventhError", "EighthError"]];
+    let source = format!("fn f(a: int) -> int ! {} {{ a }}", errors.concat().join(" | "));
+    let expected = errors.concat().join("\n    | ");
+    assert!(formatted(&source).contains(&format!("int ! {expected} {{")));
+}
