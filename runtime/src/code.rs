@@ -258,10 +258,13 @@ unsafe extern "C-unwind" fn enter(
         "lea rcx, [rdx*8 + 15]",
         "and rcx, -16",
         "sub rsp, rcx",
-        "mov rcx, rdx",
-        "mov rdi, rsp",
-        "cld",
-        "rep movsq",
+        "2:",
+        "sub rdx, 1",
+        "jb 3f",
+        "mov rcx, [rsi + rdx*8]",
+        "mov [rsp + rdx*8], rcx",
+        "jmp 2b",
+        "3:",
         "call rax",
         "mov r15, [rbp - 8]",
         "leave",
@@ -273,21 +276,29 @@ unsafe extern "C-unwind" fn enter(
 
 /// Calls compiled code, which takes the arguments. The thread must be running a program.
 pub fn call(code: usize, args: Vec<Value>) -> Value {
+    let words: Vec<u64> = args.into_iter().map(Value::into_word).collect();
+    call_words(code, &words)
+}
+
+/// Calls compiled code, which takes the values in `words`.
+fn call_words(code: usize, words: &[u64]) -> Value {
     let thread = THREAD.get();
     assert!(!thread.is_null(), "compiled code runs only inside `run`");
-    let words: Vec<u64> = args.into_iter().map(Value::into_word).collect();
     // SAFETY: the compiler gives only addresses of its functions, with the right number of
     // arguments, and the words are owned.
     unsafe { Value::from_word(enter(code, words.as_ptr(), words.len(), thread)) }
 }
 
 /// Calls a function value, which gets itself as its last argument.
-pub fn call_value(function: &Value, mut args: Vec<Value>) -> Value {
+pub fn call_value<const N: usize>(function: &Value, args: [Value; N]) -> Value {
     let Some(Data::Closure { code, .. }) = function.data() else {
         unreachable!("the type checker allows only a function here")
     };
-    args.push(function.clone());
-    call(*code, args)
+    let mut words = [0; 3];
+    for (word, value) in words.iter_mut().zip(args.into_iter().chain([function.clone()])) {
+        *word = value.into_word();
+    }
+    call_words(*code, &words[..=N])
 }
 
 /// Ends the task when the stack is almost full. Functions that follow a value of any depth call this

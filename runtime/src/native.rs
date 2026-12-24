@@ -202,12 +202,11 @@ fn slice(list: Value, range: std::ops::Range<usize>) -> Value {
 }
 
 fn is_true(function: &Value, item: &Value) -> bool {
-    call_value(function, vec![item.clone()]).is_true()
+    call_value(function, [item.clone()]).is_true()
 }
 
 fn sorted_by(list: &Value, key: &Value) -> Value {
-    let keys =
-        list.as_list().iter().map(|item| (call_value(key, vec![item.clone()]), item.clone()));
+    let keys = list.as_list().iter().map(|item| (call_value(key, [item.clone()]), item.clone()));
     let mut keyed: Vec<_> = keys.collect();
     keyed.sort_by(|(a, _), (b, _)| compare(a, b).unwrap_or(Ordering::Equal));
     Value::list(keyed.into_iter().map(|(_, item)| item).collect())
@@ -216,7 +215,7 @@ fn sorted_by(list: &Value, key: &Value) -> Value {
 /// The first item whose key has no better one: `wanted` is the order of a better key to the best.
 fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Value {
     let mut items = list.as_list().iter();
-    let key_of = |item: &Value| call_value(key, vec![item.clone()]);
+    let key_of = |item: &Value| call_value(key, [item.clone()]);
     let first = items.next().map(|item| (key_of(item), item));
     let best = items.fold(first, |best, item| {
         let found = key_of(item);
@@ -379,7 +378,7 @@ fn prelude(name: &str) -> Option<Native> {
             let (mut range, change) = (a.value(0), a.value(1));
             let mut items = Vec::new();
             while let Some(number) = next_in_range(&mut range).fields().first() {
-                items.push(call_value(&change, vec![number.clone()]));
+                items.push(call_value(&change, [number.clone()]));
             }
             Value::list(items)
         }),
@@ -667,7 +666,7 @@ fn option(method: &str) -> Option<Native> {
         }),
         "map" => native!(|a| {
             let (option, change) = (a.value(0), a.value(1));
-            Value::option(inner(&option).map(|value| call_value(&change, vec![value])))
+            Value::option(inner(&option).map(|value| call_value(&change, [value])))
         }),
         "or_error" => native!(|a| {
             let (option, error) = (a.value(0), a.value(1));
@@ -686,7 +685,7 @@ fn fallible(method: &str) -> Option<Native> {
         "map_err" => native!(|a| {
             let (value, change) = (a.value(0), a.value(1));
             if value.is_err() {
-                Value::err(call_value(&change, vec![value.fields()[0].clone()]))
+                Value::err(call_value(&change, [value.fields()[0].clone()]))
             } else {
                 value
             }
@@ -756,7 +755,7 @@ fn list(method: &str) -> Option<Native> {
         }),
         "map" => native!(|a| {
             let (list, change) = (a.value(0), a.value(1));
-            let items = list.as_list().iter().map(|item| call_value(&change, vec![item.clone()]));
+            let items = list.as_list().iter().map(|item| call_value(&change, [item.clone()]));
             Value::list(items.collect())
         }),
         "filter" => native!(|a| {
@@ -796,7 +795,7 @@ fn list(method: &str) -> Option<Native> {
         "fold" => native!(|a| {
             let (list, start, combine) = (a.value(0), a.value(1), a.value(2));
             let items = list.as_list().iter();
-            items.fold(start, |sum, item| call_value(&combine, vec![sum, item.clone()]))
+            items.fold(start, |sum, item| call_value(&combine, [sum, item.clone()]))
         }),
         "sorted_by" => native!(|a| sorted_by(&a.value(0), &a.value(1))),
         "join" => native!(|a| {

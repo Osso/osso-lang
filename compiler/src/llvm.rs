@@ -41,29 +41,31 @@ pub struct Program<'a> {
     /// The functions that the header names.
     pub entries: Vec<FunctionId>,
     pub natives: usize,
-    /// The runtime functions that have a direct form for small ints.
-    pub bits: HashMap<Native, Bits>,
+    /// The runtime functions that have a direct form.
+    pub direct: HashMap<Native, IntOperation>,
 }
 
-/// An operation on the bits of two ints.
+/// An operation on two ints that has a direct form for small ints.
 #[derive(Clone, Copy, Debug)]
-pub enum Bits {
+pub enum IntOperation {
     And,
     Or,
     Xor,
     Left,
     Right,
+    Div,
 }
 
-impl Bits {
+impl IntOperation {
     /// `name` is the path in the prelude.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
-            "int::bit_and" => Bits::And,
-            "int::bit_or" => Bits::Or,
-            "int::bit_xor" => Bits::Xor,
-            "int::shift_left" => Bits::Left,
-            "int::shift_right" => Bits::Right,
+            "int::bit_and" => IntOperation::And,
+            "int::bit_or" => IntOperation::Or,
+            "int::bit_xor" => IntOperation::Xor,
+            "int::shift_left" => IntOperation::Left,
+            "int::shift_right" => IntOperation::Right,
+            "int::div" => IntOperation::Div,
             _ => return None,
         })
     }
@@ -78,7 +80,7 @@ pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Str
         debug: Debug::new(program),
         files,
         ids,
-        bits: &program.bits,
+        direct: &program.direct,
         number,
     };
     let mut addressed: Vec<usize> = program.entries.iter().map(|id| module.ids[id]).collect();
@@ -109,7 +111,7 @@ struct Module<'a> {
     /// The offsets at which the lines of each file start.
     files: Vec<Vec<u32>>,
     ids: HashMap<FunctionId, usize>,
-    bits: &'a HashMap<Native, Bits>,
+    direct: &'a HashMap<Native, IntOperation>,
     number: &'a mut dyn FnMut(Target) -> u64,
 }
 
@@ -867,21 +869,22 @@ impl Writer<'_, '_> {
         self.call_or_free(&format!("i64 {function}(ptr {args}, i64 {})", words.len()))
     }
 
-    /// An operation on bits. Small ints need no call.
-    fn bits(&mut self, operation: Bits, native: Native, words: &[String]) -> String {
+    /// Small ints need no call.
+    fn direct(&mut self, operation: IntOperation, native: Native, words: &[String]) -> String {
         let (left, right) = (&words[0], &words[1]);
         let (slow, fast_end, done) = (self.block(), self.block(), self.block());
         let both = self.value(&format!("and i64 {left}, {right}"));
         let is_small = self.value(&format!("trunc i64 {both} to i1"));
         self.expect(&is_small, &slow);
         let fast = match operation {
-            Bits::And => both,
-            Bits::Or => self.value(&format!("or i64 {left}, {right}")),
-            Bits::Xor => {
+            IntOperation::And => both,
+            IntOperation::Or => self.value(&format!("or i64 {left}, {right}")),
+            IntOperation::Xor => {
                 let bits = self.value(&format!("xor i64 {left}, {right}"));
                 self.value(&format!("or i64 {bits}, 1"))
             }
-            Bits::Left | Bits::Right => self.shift(operation, left, right, &slow),
+            IntOperation::Left | IntOperation::Right => self.shift(operation, left, right, &slow),
+            IntOperation::Div => self.floor_division(left, right, &slow).0,
         };
         self.line(&format!("br label %{fast_end}"));
         self.start(&fast_end);
@@ -893,7 +896,7 @@ impl Writer<'_, '_> {
         self.start(&done);
         let joined =
             self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"));
-        if matches!(operation, Bits::And) {
+        if matches!(operation, IntOperation::And) {
             self.assume_small_when_masked(&joined, words);
         }
         joined
@@ -914,11 +917,11 @@ impl Writer<'_, '_> {
     }
 
     /// Continues at `slow` when the count is not from 0 to 63, or the result is not small.
-    fn shift(&mut self, operation: Bits, value: &str, count: &str, slow: &str) -> String {
+    fn shift(&mut self, operation: IntOperation, value: &str, count: &str, slow: &str) -> String {
         let count = self.value(&format!("lshr i64 {count}, 1"));
         let is_valid = self.value(&format!("icmp ult i64 {count}, 64"));
         self.expect(&is_valid, slow);
-        let shifted = if matches!(operation, Bits::Left) {
+        let shifted = if matches!(operation, IntOperation::Left) {
             let even = self.value(&format!("sub i64 {value}, 1"));
             let shifted = self.value(&format!("shl i64 {even}, {count}"));
             let back = self.value(&format!("ashr i64 {shifted}, {count}"));
@@ -938,8 +941,8 @@ impl Writer<'_, '_> {
                 let index = self.module.ids[id];
                 self.call_or_free(&format!("i64 @f{index}(ptr %t{args})"))
             }
-            Callee::Native(native) => match self.module.bits.get(native) {
-                Some(operation) => self.bits(*operation, *native, &words),
+            Callee::Native(native) => match self.module.direct.get(native) {
+                Some(operation) => self.direct(*operation, *native, &words),
                 None => self.native(*native, &words),
             },
             Callee::Foreign(native) => {
@@ -1054,20 +1057,50 @@ impl Writer<'_, '_> {
         self.value(&format!("select i1 {condition}, i64 {yes}, i64 {no}"))
     }
 
+    /// `==` and `!=`: an object is never equal to a word that is no object, so only two objects need
+    /// the runtime.
+    fn equality(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
+        let (left, right) = (&self.load(first.slot), &self.load(second.slot));
+        let operands = [(left, first), (right, second)];
+        let (words, objects, done) = (self.block(), self.block(), self.block());
+        let either = self.value(&format!("or i64 {left}, {right}"));
+        let bits = self.value(&format!("and i64 {either}, 3"));
+        let has_word = self.value(&format!("icmp ne i64 {bits}, 0"));
+        self.branch(&has_word, &words, &objects);
+        self.start(&words);
+        let compare = if operator == BinaryOp::Eq { "eq" } else { "ne" };
+        let same = self.value(&format!("icmp {compare} i64 {left}, {right}"));
+        let fast = self.bool(&same);
+        for (word, operand) in operands {
+            if !operand.is_kept {
+                self.line(&format!("call void @release(ptr %t, i64 {word})"));
+            }
+        }
+        self.line(&format!("br label %{done}"));
+        self.start(&objects);
+        self.retain_kept(operands);
+        let slow = self.entry(operation(operator), "i64", &format!("i64 {left}, i64 {right}"));
+        let objects = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i64 [ {fast}, %{words} ], [ {slow}, %{objects} ]"))
+    }
+
     /// Small ints are handled here, everything else in the runtime.
     fn binary(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
+        if matches!(operator, BinaryOp::Eq | BinaryOp::NotEq) {
+            return self.equality(operator, first, second);
+        }
         let entry = operation(operator);
         let (left, right) = (&self.load(first.slot), &self.load(second.slot));
         let operands = [(left, first), (right, second)];
         let slow_args = format!("i64 {left}, i64 {right}");
         let compare = match operator {
-            BinaryOp::Eq => "eq",
-            BinaryOp::NotEq => "ne",
             BinaryOp::Less => "slt",
             BinaryOp::LessEq => "sle",
             BinaryOp::Greater => "sgt",
             BinaryOp::GreaterEq => "sge",
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => "",
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Rem => "",
             _ => {
                 self.retain_kept(operands);
                 return self.entry(entry, "i64", &slow_args);
@@ -1161,8 +1194,34 @@ impl Writer<'_, '_> {
         self.start(&next);
     }
 
+    /// The quotient, rounded down, and the remainder of two small ints. Continues at `slow` when the
+    /// divisor is not positive.
+    fn floor_division(&mut self, left: &str, right: &str, slow: &str) -> (String, String) {
+        let is_positive = self.value(&format!("icmp sgt i64 {right}, 1"));
+        self.expect(&is_positive, slow);
+        let left = self.value(&format!("ashr i64 {left}, 1"));
+        let right = self.value(&format!("ashr i64 {right}, 1"));
+        let quotient = self.value(&format!("sdiv i64 {left}, {right}"));
+        let rest = self.value(&format!("srem i64 {left}, {right}"));
+        let is_below = self.value(&format!("icmp slt i64 {rest}, 0"));
+        let one_less = self.value(&format!("sub i64 {quotient}, 1"));
+        let one_more = self.value(&format!("add i64 {rest}, {right}"));
+        let quotient = self.value(&format!("select i1 {is_below}, i64 {one_less}, i64 {quotient}"));
+        let rest = self.value(&format!("select i1 {is_below}, i64 {one_more}, i64 {rest}"));
+        (self.small_int(&quotient), self.small_int(&rest))
+    }
+
+    /// The word of a number that fits in the small form.
+    fn small_int(&mut self, number: &str) -> String {
+        let double = self.value(&format!("shl i64 {number}, 1"));
+        self.value(&format!("or i64 {double}, 1"))
+    }
+
     /// The word of a small int `n` is `2n + 1`.
     fn arithmetic(&mut self, operator: BinaryOp, left: &str, right: &str, slow: &str) -> String {
+        if operator == BinaryOp::Rem {
+            return self.floor_division(left, right, slow).1;
+        }
         let even = self.value(&format!("sub i64 {left}, 1"));
         let (name, right) = match operator {
             BinaryOp::Add => ("sadd", self.value(&format!("sub i64 {right}, 1"))),

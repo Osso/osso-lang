@@ -1,0 +1,35 @@
+struct Pair {
+    left: Option<int>,
+    right: str,
+}
+
+enum Color {
+    Red,
+    Mixed(int),
+}
+
+fn main() {
+    let values = [
+        0, 1, -1, 7, -7, 8, -8, 2305843009213693952, -2305843009213693952, 4611686018427387903,
+        -4611686018427387904, 4611686018427387904, -4611686018427387905, 1180591620717411303427,
+        -1180591620717411303427,
+    ];
+    let divisors = [
+        1, 2, 3, 8, -1, -3, 4611686018427387903, 4611686018427387904, -1180591620717411303424,
+    ];
+    for value in values {
+        print(divisors.map(divisor => (value.div(divisor), value % divisor)));
+        // A constant divisor has its own machine code in a release build.
+        print((value.div(8), value % 8, value.div(3), value % 3, value.div(-3), value % -3));
+    }
+    print((7.5 % 2, -7.5 % 2, 7 % 2.5, 7.5f % 2f, -7.5f % 2f));
+
+    let some = [Some(3), None];
+    print(some.map(value => (value == None, value != None, value == Some(3), Some(3) != value)));
+    let colors = [Color::Red, Color::Mixed(1), Color::Mixed(2)];
+    print(colors.map(color => (color == Color::Red, color != Color::Mixed(1))));
+    print((true == false, 1 == 4611686018427387904, 4611686018427387904 == 4611686018427387904));
+    print((0.5 == 1, 0.5 != 1, "" == "a", "a" + "b" == "ab", [1] == [], 1.5f == 1.5f));
+    let pair = Pair { left: None, right: "x" };
+    print((pair == Pair { left: None, right: "x" }, pair != Pair { ...pair, left: Some(0) }));
+}

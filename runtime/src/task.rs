@@ -100,7 +100,7 @@ fn spawn(work: &Value) -> Value {
         let work = || {
             code::run(STACK - (64 << 10), || {
                 let work = work.into_value();
-                call_value(&work, Vec::new()).deep_copy()
+                call_value(&work, []).deep_copy()
             })
         };
         std::panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|payload| {

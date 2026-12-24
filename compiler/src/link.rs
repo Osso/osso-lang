@@ -490,13 +490,13 @@ impl<'a> Linker<'a> {
             Some(Origin { file: body.item.module.0 as usize, name })
         };
         let natives = self.natives.known.keys();
-        let bits = natives.filter_map(|native| {
+        let direct = natives.filter_map(|native| {
             let (module, name) = native_name(self.program, self.analysis, *native);
-            let operation = llvm::Bits::from_name(&name).filter(|_| module == PRELUDE)?;
+            let operation = llvm::IntOperation::from_name(&name).filter(|_| module == PRELUDE)?;
             Some((*native, operation))
         });
         let program = llvm::Program {
-            bits: bits.collect(),
+            direct: direct.collect(),
             origins: functions.iter().map(origin).collect(),
             files: self
                 .program

@@ -821,12 +821,9 @@ impl Emitter<'_> {
         slow
     }
 
-    /// Computes into `rax` when both `rdi` and `rsi` are small ints. The code after this handles
-    /// the other cases.
+    /// Computes into `rax` when both `rdi` and `rsi` are small ints, or for `==` and `!=` when both are
+    /// no objects. The code after this handles the other cases.
     fn small_ints(&mut self, operator: BinaryOp) -> Option<Jump> {
-        // The low bit of the `and` is set only when both are small ints.
-        self.copy(Rdx, Rdi);
-        self.registers(&[0x21], Rsi as u8, Rdx);
         let mut slow = Vec::new();
         let compare = match operator {
             BinaryOp::Div | BinaryOp::Rem | BinaryOp::And | BinaryOp::Or => return None,
@@ -838,8 +835,19 @@ impl Emitter<'_> {
             BinaryOp::GreaterEq => Some(When::GreaterEq),
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => None,
         };
-        self.test_bits(Rdx, 1);
-        slow.push(self.jump_if(When::Zero));
+        if matches!(operator, BinaryOp::Eq | BinaryOp::NotEq) {
+            // Words that are not objects are equal only when they are the same.
+            for register in [Rdi, Rsi] {
+                self.test_bits(register, 3);
+                slow.push(self.jump_if(When::Zero));
+            }
+        } else {
+            // The low bit of the `and` is set only when both are small ints.
+            self.copy(Rdx, Rdi);
+            self.registers(&[0x21], Rsi as u8, Rdx);
+            self.test_bits(Rdx, 1);
+            slow.push(self.jump_if(When::Zero));
+        }
         if let Some(when) = compare {
             // cmp rdi, rsi
             self.registers(&[0x39], Rsi as u8, Rdi);
