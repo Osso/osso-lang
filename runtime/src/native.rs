@@ -546,6 +546,17 @@ fn byte_functions(method: &str) -> Option<Native> {
         "to_str_lossy" => {
             native!(|a| Value::str(String::from_utf8_lossy(bytes(&a.value(0)))))
         }
+        "push" => native!(|a| {
+            let byte = a.value(1);
+            let Some(small) = byte.as_small().and_then(|byte| u8::try_from(byte).ok()) else {
+                panic(format!("{} is not a byte; a byte is from 0 to 255", show(&byte)));
+            };
+            let Some(Data::Bytes(bytes)) = a.place(0).data_mut() else {
+                unreachable!("the type checker allows only bytes here")
+            };
+            bytes.push(small);
+            changed()
+        }),
         "split" => native!(|a| split_bytes(bytes(&a.value(0)), bytes(&a.value(1)))),
         "to_hex" => native!(|a| {
             Value::str(

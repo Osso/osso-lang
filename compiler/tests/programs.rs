@@ -319,6 +319,10 @@ fn a_panic_ends_the_program_with_a_report() {
         failing("p10", "print([1, 2].repeat(2.pow(60)));").1,
         "there is no memory for a list of 2 items 1152921504606846976 times"
     );
+    for byte in ["256", "-1", "2.pow(70)"] {
+        let message = failing("p11", &format!("let mut data = b\"\"; data.push({byte});")).1;
+        assert!(message.ends_with("is not a byte; a byte is from 0 to 255"), "{message}");
+    }
     let inside = failing("p8", r#"print("é".slice_from(1));"#).1;
     assert_eq!(inside, "the position 1 is inside a character");
     let outside = failing("p9", r#"print("é".find("é", 3));"#).1;

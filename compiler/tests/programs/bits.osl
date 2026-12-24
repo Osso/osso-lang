@@ -22,4 +22,9 @@ fn main() {
         sum += byte + 1;
     }
     print(sum);
+    let mut data = b"a";
+    let before = data;
+    data.push(0);
+    data.push(255);
+    print((data, before));
 }

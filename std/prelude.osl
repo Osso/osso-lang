@@ -142,6 +142,8 @@ pub struct bytes: Show & Ord & Hash {
     /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
     pub pure fn to_str_lossy(self) -> str;
     pub pure fn split(self, separator: bytes) -> List<bytes>;
+    /// It panics when `byte` is not from 0 to 255.
+    pub pure fn push(mut self, byte: int);
     /// Two lowercase digits for each byte.
     pub pure fn to_hex(self) -> str;
 }
