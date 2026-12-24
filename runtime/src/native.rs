@@ -174,6 +174,16 @@ fn limits(range: &Value, length: usize) -> std::ops::Range<usize> {
     }
 }
 
+/// The text from a position in bytes to the end.
+fn rest<'a>(text: &'a str, start: &Value) -> &'a str {
+    match index_of(start) {
+        Some(at) if at <= text.len() => text
+            .get(at..)
+            .unwrap_or_else(|| panic(format!("the position {at} is inside a character"))),
+        _ => panic(format!("the position {} is outside a length of {}", show(start), text.len())),
+    }
+}
+
 fn slice(list: Value, range: std::ops::Range<usize>) -> Value {
     Value::list(list.as_list()[range].to_vec())
 }
@@ -406,9 +416,12 @@ fn text(method: &str) -> Option<Native> {
         "byte_len" => native!(|a| len(a.value(0).as_str().len())),
         "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
         "find" => native!(|a| {
-            let position = a.value(0).as_str().find(a.value(1).as_str());
-            Value::option(position.map(len))
+            let (text, part, start) = (a.value(0), a.value(1), a.value(2));
+            let rest = rest(text.as_str(), &start);
+            let skipped = text.as_str().len() - rest.len();
+            Value::option(rest.find(part.as_str()).map(|at| len(skipped + at)))
         }),
+        "slice_from" => native!(|a| Value::str(rest(a.value(0).as_str(), &a.value(1)))),
         "slice" => native!(|a| {
             let (text, range) = (a.value(0), a.value(1));
             let range = limits(&range, text.as_str().len());

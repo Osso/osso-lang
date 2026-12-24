@@ -20,4 +20,13 @@ fn main() {
         Err(e) => print(e),
     }
     print((text.find("1999"), text.find("x"), "é".slice(0..2)));
+    print(
+        (
+            "é-é-".find("-", 3),
+            "é-é-".find("-", 2),
+            "é".find("", 2),
+            "é-é".slice_from(3),
+            "é".slice_from(2),
+        ),
+    );
 }

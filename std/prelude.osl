@@ -92,10 +92,12 @@ pub struct str: Show & Ord & Hash {
     pub pure fn split(self, separator: str) -> List<str>;
     /// The parts between white space of any length. No part is empty.
     pub pure fn words(self) -> List<str>;
-    /// The position of the first `part`, in bytes.
-    pub pure fn find(self, part: str) -> Option<int>;
+    /// The position of the first `part` at `start` or after it, in bytes.
+    pub pure fn find(self, part: str, start: int = 0) -> Option<int>;
     /// The text between two positions in bytes. It panics when a position is inside a character.
     pub pure fn slice(self, range: Range) -> str;
+    /// The text from a position in bytes to the end. It panics when the position is inside a character.
+    pub pure fn slice_from(self, start: int) -> str;
     /// The parts before and after the first `separator`.
     pub pure fn split_once(self, separator: str) -> Option<(str, str)>;
     pub pure fn trim(self) -> str;
