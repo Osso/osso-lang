@@ -602,3 +602,13 @@ fn attributes_are_structs_of_literals() {
     );
     assert_eq!(field("#[Json { }]"), ["E0416 `Json` needs a value for `name` [add `name: ...`]"]);
 }
+
+#[test]
+fn a_returned_error_needs_err() {
+    assert_eq!(
+        errors("struct E {} fn f() -> int ! E { return E {}; }"),
+        [
+            "E0401 expected `int`, found `E` [the function can fail with this error: write `return Err(value);`]"
+        ]
+    );
+}

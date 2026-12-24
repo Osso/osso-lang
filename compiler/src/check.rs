@@ -1123,12 +1123,23 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether the function around this point has `ty` as an error.
+    fn is_own_error(&self, ty: &Type) -> bool {
+        match self.inference.resolve(&self.result) {
+            Type::Fallible { errors, .. } => self.members(&errors).contains(ty),
+            _ => false,
+        }
+    }
+
     fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {
         let message = format!("expected `{}`, found `{}`", self.show(wanted), self.show(found));
         let builtin = self.builtin();
         let error = Diagnostic::new("E0401", span, message);
         let is_exact = |ty| self.is(ty, builtin.int) || self.is(ty, builtin.num);
         let error = match (found, wanted) {
+            _ if self.is_own_error(found) => {
+                error.help("the function can fail with this error: write `return Err(value);`")
+            }
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error with `match` or `unwrap_or`, or pass it on with `?`")
             }
