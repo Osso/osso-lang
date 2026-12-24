@@ -35,6 +35,12 @@ impl Terminal {
         let status =
             unsafe { libc::openpty(&mut user, &mut program, null_mut(), null_mut(), &size) };
         assert_eq!(status, 0);
+        // The program must not have the side of the user: it would never see that the user has gone,
+        // and it would stay for ever after a stopped test.
+        for side in [user, program] {
+            // SAFETY: the descriptor is open.
+            assert_eq!(unsafe { libc::fcntl(side, libc::F_SETFD, libc::FD_CLOEXEC) }, 0);
+        }
         // SAFETY: the system just made both descriptors.
         let (user, program) = unsafe { (File::from_raw_fd(user), File::from_raw_fd(program)) };
         let mut command = Command::new(env!("CARGO_BIN_EXE_osso"));
