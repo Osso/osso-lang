@@ -184,6 +184,7 @@ impl Module<'_> {
         }
         out.push_str("declare ptr @llvm.frameaddress.p0(i32)\n");
         // It runs the blocks that free values, and never stops a panic.
+        out.push_str("declare void @llvm.assume(i1)\n");
         out.push_str("declare i32 @__gcc_personality_v0(...)\n");
         // The runtime counts references with plain additions too: a value belongs to one thread.
         out.push_str(
@@ -866,7 +867,26 @@ impl Writer<'_, '_> {
         let slow_end = self.current.clone();
         self.line(&format!("br label %{done}"));
         self.start(&done);
-        self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"))
+        let joined =
+            self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"));
+        if matches!(operation, Bits::And) {
+            self.assume_small_when_masked(&joined, words);
+        }
+        joined
+    }
+
+    /// `x.bit_and(mask)` is from 0 to `mask` when the mask is not negative. With a constant mask, LLVM
+    /// then knows that the result is never a big number, so its uses need no other path.
+    fn assume_small_when_masked(&mut self, result: &str, masks: &[String]) {
+        let is_small = self.value(&format!("trunc i64 {result} to i1"));
+        for mask in masks {
+            let tag = self.value(&format!("trunc i64 {mask} to i1"));
+            let is_positive = self.value(&format!("icmp sge i64 {mask}, 0"));
+            let is_mask = self.value(&format!("and i1 {tag}, {is_positive}"));
+            let is_other = self.value(&format!("xor i1 {is_mask}, true"));
+            let holds = self.value(&format!("or i1 {is_other}, {is_small}"));
+            self.line(&format!("call void @llvm.assume(i1 {holds})"));
+        }
     }
 
     /// Continues at `slow` when the count is not from 0 to 63, or the result is not small.
