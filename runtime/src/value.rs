@@ -1,7 +1,7 @@
 //! The representation of values and their reference counts.
 
 use crate::code::check_stack;
-use indexmap::IndexMap;
+use crate::ordered::Ordered;
 use num_bigint::BigInt;
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::cell::Cell;
@@ -68,8 +68,8 @@ pub enum Data {
     Bytes(Vec<u8>),
     /// Compiled code reads the items; see `list_layout`.
     List(Vec<Value>) = LIST,
-    Map(Box<IndexMap<Value, Value>>),
-    Set(Box<IndexMap<Value, ()>>),
+    Map(Box<Ordered<Value>>),
+    Set(Box<Ordered<()>>),
     /// A struct, tuple, variant or error with its fields.
     /// Compiled code reads the first three numbers too; see `TYPE` and `VARIANT`.
     Record {
@@ -240,11 +240,11 @@ impl Value {
         Value::object(Data::List(items))
     }
 
-    pub fn map(entries: IndexMap<Value, Value>) -> Self {
+    pub fn map(entries: Ordered<Value>) -> Self {
         Value::object(Data::Map(Box::new(entries)))
     }
 
-    pub fn set(items: IndexMap<Value, ()>) -> Self {
+    pub fn set(items: Ordered<()>) -> Self {
         Value::object(Data::Set(Box::new(items)))
     }
 

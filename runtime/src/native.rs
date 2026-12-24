@@ -7,10 +7,10 @@ use crate::base64;
 use crate::code::{break_contract, call_value, panic};
 use crate::number;
 use crate::operations::{compare, show, show_quoted_value};
+use crate::ordered::Ordered;
 use crate::reflect::Shape;
 use crate::system::from_bytes;
 use crate::value::{Data, Iterator, TypeId, Value};
-use indexmap::IndexMap;
 use sha2::Digest;
 use std::cmp::Ordering;
 use std::io::Write;
@@ -111,28 +111,28 @@ fn list_mut(value: &mut Value) -> &mut Vec<Value> {
     }
 }
 
-fn map(value: &Value) -> &IndexMap<Value, Value> {
+fn map(value: &Value) -> &Ordered<Value> {
     match value.data() {
         Some(Data::Map(entries)) => entries,
         _ => unreachable!("the type checker allows only a map here"),
     }
 }
 
-fn map_mut(value: &mut Value) -> &mut IndexMap<Value, Value> {
+fn map_mut(value: &mut Value) -> &mut Ordered<Value> {
     match value.data_mut() {
         Some(Data::Map(entries)) => entries,
         _ => unreachable!("the type checker allows only a map here"),
     }
 }
 
-fn set(value: &Value) -> &IndexMap<Value, ()> {
+fn set(value: &Value) -> &Ordered<()> {
     match value.data() {
         Some(Data::Set(items)) => items,
         _ => unreachable!("the type checker allows only a set here"),
     }
 }
 
-fn set_mut(value: &mut Value) -> &mut IndexMap<Value, ()> {
+fn set_mut(value: &mut Value) -> &mut Ordered<()> {
     match value.data_mut() {
         Some(Data::Set(items)) => items,
         _ => unreachable!("the type checker allows only a set here"),
@@ -830,7 +830,7 @@ fn map_functions(method: &str) -> Option<Native> {
             Value::option(map_mut(a.place(0)).insert(key, value))
         }),
         // The other entries keep their order.
-        "remove" => native!(|a| Value::option(map_mut(a.place(0)).shift_remove(&a.value(1)))),
+        "remove" => native!(|a| Value::option(map_mut(a.place(0)).remove(&a.value(1)))),
         _ => return None,
     })
 }
@@ -846,7 +846,7 @@ fn set_functions(method: &str) -> Option<Native> {
         "values" => native!(|a| Value::list(set(&a.value(0)).keys().cloned().collect())),
         "insert" => native!(|a| Value::bool(set_mut(a.place(0)).insert(a.value(1), ()).is_none())),
         "remove" => {
-            native!(|a| Value::bool(set_mut(a.place(0)).shift_remove(&a.value(1)).is_some()))
+            native!(|a| Value::bool(set_mut(a.place(0)).remove(&a.value(1)).is_some()))
         }
         _ => return None,
     })
@@ -886,7 +886,7 @@ pub mod helper {
 
     pub fn map() -> Native {
         native!(|a| {
-            let mut entries = IndexMap::new();
+            let mut entries = Ordered::default();
             let mut values = a.all().into_iter();
             while let (Some(key), Some(value)) = (values.next(), values.next()) {
                 entries.insert(key, value);
@@ -1119,7 +1119,7 @@ pub mod operation {
             missing_item(collection, &index);
         }
         match collection.data_mut() {
-            Some(Data::Map(entries)) => &raw mut *entries.entry(index).or_insert(Value::UNIT),
+            Some(Data::Map(entries)) => &raw mut *entries.get_or_insert(index, Value::UNIT),
             Some(Data::List(items)) => &raw mut items[index_of(&index).expect("it is in the list")],
             _ => unreachable!("only a list or a map has items"),
         }

@@ -3,9 +3,9 @@
 use crate::effect::Effect;
 use crate::native::{Native, native};
 use crate::operations::{type_info, type_named};
+use crate::ordered::Ordered;
 use crate::reflect::Shape;
 use crate::value::{Data, Shared, TypeId, Value};
-use indexmap::IndexMap;
 use osso_binding::{Buffer, Call, Input, Interface, Library, OK, write_sized, write_word};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -188,7 +188,7 @@ impl Function {
             Shape::Map(entry) => {
                 let entries = (0..input.word())
                     .map(|_| (self.read(&entry.0, input), self.read(&entry.1, input)));
-                Value::map(entries.collect::<IndexMap<_, _>>())
+                Value::map(entries.collect::<Ordered<_>>())
             }
             Shape::Tuple(items) => {
                 let items = items.iter().map(|item| self.read(item, input)).collect();

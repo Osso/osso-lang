@@ -6,9 +6,9 @@ use crate::number;
 use crate::operations::{
     TypeInfo, VariantInfo, field_default, show, show_float, type_info, type_named,
 };
+use crate::ordered::Ordered;
 use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::value::{Data, TypeId, Value};
-use indexmap::IndexMap;
 use std::borrow::Cow;
 use std::fmt::Write;
 
@@ -91,16 +91,17 @@ impl Encoder {
     fn items<T>(
         &mut self,
         brackets: (char, char),
-        items: impl ExactSizeIterator<Item = T>,
+        items: impl Iterator<Item = T>,
         mut write: impl FnMut(&mut Self, T),
     ) {
         self.out.push(brackets.0);
-        let is_empty = items.len() == 0;
+        let mut is_empty = true;
         self.indentation = self.indentation.map(|depth| depth + 1);
         for (index, item) in items.enumerate() {
             if index > 0 {
                 self.out.push(',');
             }
+            is_empty = false;
             self.line();
             write(self, item);
         }
@@ -120,7 +121,7 @@ impl Encoder {
         self.items(('[', ']'), items.iter(), Self::value);
     }
 
-    fn map(&mut self, entries: &IndexMap<Value, Value>) {
+    fn map(&mut self, entries: &Ordered<Value>) {
         self.items(('{', '}'), entries.iter(), |encoder, (key, value)| {
             encoder.key(&show(key));
             encoder.value(value);
@@ -534,7 +535,7 @@ impl<'a> Decoder<'a> {
                 (Any::Array, Value::list(items))
             }
             _ => {
-                let mut entries = IndexMap::new();
+                let mut entries = Ordered::default();
                 self.object(|decoder, key| {
                     decoder.path.push(Step::Key(key.clone().into_owned().into()));
                     let value = decoder.any()?;
@@ -635,7 +636,7 @@ impl<'a> Decoder<'a> {
     fn map(&mut self, shape: &Shape, entry: &(Shape, Shape), args: &[Shape]) -> Decoded<Value> {
         self.expect_kind("object", shape)?;
         let key_shape = entry.0.substitute(args);
-        let mut entries = IndexMap::new();
+        let mut entries = Ordered::default();
         self.object(|decoder, text| {
             let key = match key_shape {
                 Shape::Str => Value::str(text.clone()),
