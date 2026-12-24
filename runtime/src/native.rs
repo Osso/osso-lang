@@ -508,7 +508,9 @@ fn text(method: &str) -> Option<Native> {
         "replace" => native!(|a| {
             Value::str(a.value(0).as_str().replace(a.value(1).as_str(), a.value(2).as_str()))
         }),
-        "repeat" => native!(|a| Value::str(repeat(a.value(0).as_str(), count_of(&a.value(1))))),
+        "repeat" => {
+            native!(|a| Value::str(repeat_text(a.value(0).as_str(), count_of(&a.value(1)))))
+        }
         "pad_start" => native!(|a| {
             let text = a.value(0);
             Value::str(padding(&text, &a.value(1), &a.value(2)) + text.as_str())
@@ -524,30 +526,23 @@ fn text(method: &str) -> Option<Native> {
     })
 }
 
-fn repeat(text: &str, count: usize) -> String {
-    let mut result = String::new();
-    let size = text.len().checked_mul(count);
-    if size.is_none_or(|size| result.try_reserve_exact(size).is_err()) {
-        panic(format!("there is no memory for a text of {} bytes {count} times", text.len()));
-    }
-    // An empty text can have any count.
-    while result.len() < text.len() * count {
-        result.push_str(text);
-    }
-    result
-}
-
-fn repeat_items(items: &[Value], count: usize) -> Vec<Value> {
+/// `name` describes items of this number, for the message.
+fn repeat<T: Clone>(items: &[T], count: usize, name: fn(usize) -> String) -> Vec<T> {
     let mut result = Vec::new();
     let size = items.len().checked_mul(count);
     if size.is_none_or(|size| result.try_reserve_exact(size).is_err()) {
-        panic(format!("there is no memory for a list of {} items {count} times", items.len()));
+        panic(format!("there is no memory for {} {count} times", name(items.len())));
     }
-    // An empty list can have any count.
+    // Something empty can have any count.
     while result.len() < items.len() * count {
         result.extend_from_slice(items);
     }
     result
+}
+
+fn repeat_text(text: &str, count: usize) -> String {
+    let bytes = repeat(text.as_bytes(), count, |size| format!("a text of {size} bytes"));
+    String::from_utf8(bytes).expect("each part is UTF-8")
 }
 
 /// The spaces that a text needs for a width in characters.
@@ -556,7 +551,7 @@ fn padding(text: &Value, width: &Value, fill: &Value) -> String {
     if fill.chars().count() != 1 {
         panic(format!("the text that fills must be one character, not {fill:?}"));
     }
-    repeat(fill, count_of(width).saturating_sub(text.as_str().chars().count()))
+    repeat_text(fill, count_of(width).saturating_sub(text.as_str().chars().count()))
 }
 
 fn byte_functions(method: &str) -> Option<Native> {
@@ -584,6 +579,12 @@ fn byte_functions(method: &str) -> Option<Native> {
             };
             bytes.push(small);
             changed()
+        }),
+        "repeat" => native!(|a| {
+            let count = count_of(&a.value(1));
+            Value::object(Data::Bytes(repeat(bytes(&a.value(0)), count, |size| {
+                format!("{size} bytes")
+            })))
         }),
         "split" => native!(|a| split_bytes(bytes(&a.value(0)), bytes(&a.value(1)))),
         "to_hex" => native!(|a| {
@@ -668,7 +669,12 @@ fn list(method: &str) -> Option<Native> {
             native!(|a| Value::list(a.value(0).as_list().iter().rev().cloned().collect()))
         }
         "repeat" => {
-            native!(|a| Value::list(repeat_items(a.value(0).as_list(), count_of(&a.value(1)))))
+            native!(|a| {
+                let count = count_of(&a.value(1));
+                Value::list(repeat(a.value(0).as_list(), count, |size| {
+                    format!("a list of {size} items")
+                }))
+            })
         }
         "contains" => native!(|a| Value::bool(a.value(0).as_list().contains(&a.value(1)))),
         "push" => native!(|a| {

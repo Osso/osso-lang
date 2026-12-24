@@ -3,6 +3,7 @@ fn main() {
     rows[0][1] = 5;
     print(rows);
     print(([1, 2].repeat(2), [1].repeat(0), [1].repeat(-3)));
+    print((b"ab".repeat(2), b"ab".repeat(0), "é".repeat(2)));
     let none: List<int> = [];
     print(none.repeat(1_000_000_000_000).len());
     print(((2..5).to_list(), (0..=3).to_list(), (3..1).to_list()));
