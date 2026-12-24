@@ -28,7 +28,7 @@ A change to an object with a count above 1 copies the object first (`Value::data
 
 Compiled code does the usual case of these operations itself. All other cases go to the runtime.
 
-- Arithmetic and comparisons of two small ints.
+- Arithmetic and comparisons of two small ints. `-x` is `0 - x`, except for a `float`.
 - An item of a list, and a field: to read it, or to change it when the object has a count of 1. The place of the address and the length in a `Vec` comes from `value::list_layout`.
 - A `for` loop over a range that is written in the loop. It counts with the operations above and makes no iterator.
 

@@ -31,6 +31,7 @@ pub struct Context<'a> {
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
     pub assert: ItemId,
     reflect: ItemId,
+    float: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
     /// The traits whose methods the runtime has for every type, `Show` and `Ord`. It finds the
@@ -46,7 +47,7 @@ impl<'a> Context<'a> {
             Some(Meaning::Item(item)) => item,
             _ => panic!("the prelude declares `{name}`"),
         };
-        let (assert, reflect) = (item("assert"), item("Reflect"));
+        let (assert, reflect, float) = (item("assert"), item("Reflect"), item("float"));
         let implementations = program
             .ids()
             .flat_map(|module| {
@@ -62,6 +63,7 @@ impl<'a> Context<'a> {
             implementations,
             assert,
             reflect,
+            float,
             joined: ["str", "bytes", "List"].map(item),
             automatic: ["Show", "Ord"].map(item),
         }
@@ -589,9 +591,18 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill(|to| Op::Not { to, value })
             }
             ExprKind::Negate(value) => {
-                let value = self.value(value);
-                self.take(value);
-                self.fill(|to| Op::Negate { to, value })
+                if matches!(&value.ty, Type::Named(named) if named.item == self.shared.context.float)
+                {
+                    let value = self.value(value);
+                    self.take(value);
+                    return self.fill(|to| Op::Negate { to, value });
+                }
+                // A subtraction of small ints has a direct path. For a `float`, `0 - 0` has the wrong sign.
+                let value =
+                    self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
+                let zero = self.word(ZERO);
+                self.at(expr.span);
+                self.operation(BinaryOp::Sub, zero, value)
             }
             ExprKind::Binary { operator, left, right } => {
                 self.binary(*operator, left, right, expr.span)
@@ -1500,6 +1511,7 @@ enum Step {
 const UNIT: u64 = 0b10;
 const FALSE: u64 = (1 << 32) | 0b10;
 const TRUE: u64 = (1 << 32) | (1 << 2) | 0b10;
+const ZERO: u64 = 0b01;
 const ONE: u64 = 0b11;
 /// The position of `Some` in `Option`.
 const SOME: u32 = 1;
