@@ -65,6 +65,30 @@ pub struct Native {
     pub method: Option<u32>,
 }
 
+/// A value that an operation reads.
+#[derive(Clone, Copy, Debug)]
+pub struct Operand {
+    pub slot: Slot,
+    /// The value stays in its slot. If not, the operation takes it.
+    pub is_kept: bool,
+}
+
+impl Operand {
+    pub fn kept(slot: Slot) -> Self {
+        Self { slot, is_kept: true }
+    }
+
+    fn taken(&self) -> &[Slot] {
+        if self.is_kept { &[] } else { from_ref(&self.slot) }
+    }
+}
+
+impl From<Slot> for Operand {
+    fn from(slot: Slot) -> Self {
+        Self { slot, is_kept: false }
+    }
+}
+
 /// Functions that the language itself needs. All take ownership of their arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Helper {
@@ -77,8 +101,6 @@ pub enum Helper {
     Map,
     /// `start`, `end`, `inclusive`.
     Range,
-    /// The item at an index, or a panic.
-    Index,
     /// An iterator over a list, map, set or range.
     Iterate,
     /// The next item of the iterator at an address, or the word 0, which is not a value.
@@ -167,8 +189,14 @@ pub enum Op {
     Binary {
         operator: BinaryOp,
         to: Slot,
-        left: Slot,
-        right: Slot,
+        left: Operand,
+        right: Operand,
+    },
+    /// A copy of the item at an index, or a panic.
+    Item {
+        to: Slot,
+        collection: Operand,
+        index: Operand,
     },
     Negate {
         to: Slot,
@@ -204,6 +232,18 @@ pub enum Op {
     Load {
         to: Slot,
         address: Slot,
+    },
+    /// The value at an address, without a reference of its own: it is never dropped, and the program
+    /// cannot change the variable while it is in use.
+    Peek {
+        to: Slot,
+        address: Slot,
+    },
+    /// A field, as in `Peek`.
+    PeekField {
+        to: Slot,
+        record: Slot,
+        index: u32,
     },
     /// Drops the old value.
     Store {
@@ -274,10 +314,23 @@ impl Op {
             | Op::Branch { condition: slot, .. }
             | Op::ItemAddress { index: slot, .. }
             | Op::Return { value: slot } => (from_ref(slot), &[]),
-            Op::Binary { left, right, .. } => (from_ref(left), from_ref(right)),
+            Op::Binary { left, right, .. } | Op::Item { collection: left, index: right, .. } => {
+                (left.taken(), right.taken())
+            }
             _ => (&[], &[]),
         };
         first.iter().chain(second).copied()
+    }
+
+    /// The slots that keep the value that this operation reads.
+    fn keeps(&self) -> impl Iterator<Item = Slot> {
+        let operands = match self {
+            Op::Binary { left, right, .. } | Op::Item { collection: left, index: right, .. } => {
+                [Some(left), Some(right)]
+            }
+            _ => [None, None],
+        };
+        operands.into_iter().flatten().filter(|operand| operand.is_kept).map(|operand| operand.slot)
     }
 
     /// The slot that this operation fills.
@@ -294,6 +347,9 @@ impl Op {
             | Op::Err { to, .. }
             | Op::Field { to, .. }
             | Op::Binary { to, .. }
+            | Op::Item { to, .. }
+            | Op::Peek { to, .. }
+            | Op::PeekField { to, .. }
             | Op::Negate { to, .. }
             | Op::Not { to, .. }
             | Op::Call { to, .. }
@@ -305,9 +361,16 @@ impl Op {
         }
     }
 
-    /// Whether the slot that this operation fills holds an address instead of a value.
+    /// Whether the slot that this operation fills holds an address, or a value that it does not own.
     pub fn fills_address(&self) -> bool {
-        matches!(self, Op::AddressOf { .. } | Op::FieldAddress { .. } | Op::ItemAddress { .. })
+        matches!(
+            self,
+            Op::AddressOf { .. }
+                | Op::FieldAddress { .. }
+                | Op::ItemAddress { .. }
+                | Op::Peek { .. }
+                | Op::PeekField { .. }
+        )
     }
 
     /// The label that this operation can continue at.
@@ -325,7 +388,10 @@ impl Op {
 
     /// Whether a panic can pass through this operation.
     pub fn can_panic(&self) -> bool {
-        matches!(self, Op::Call { .. } | Op::Binary { .. } | Op::ItemAddress { .. })
+        matches!(
+            self,
+            Op::Call { .. } | Op::Binary { .. } | Op::Item { .. } | Op::ItemAddress { .. }
+        )
     }
 
     /// Whether the next operation can follow this one.
@@ -461,6 +527,9 @@ pub fn verify(function: &Function) -> Result<(), String> {
                     break;
                 }
                 known.clone_from(&slots);
+            }
+            if let Some(slot) = op.keeps().find(|slot| slots[slot.0 as usize] == State::Empty) {
+                return fail(at, format!("{slot:?} has no value"));
             }
             for slot in op.takes() {
                 // A call can also get addresses, which it does not take.

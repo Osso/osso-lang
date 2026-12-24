@@ -24,6 +24,16 @@ Consequences:
 
 A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle. `+=` on text, bytes or a list takes the old value out of its place first, so its count is 1 and it grows without a copy. `text = text + part` copies each time.
 
+## Direct paths
+
+Compiled code does the usual case of these operations itself. All other cases go to the runtime.
+
+- Arithmetic and comparisons of two small ints.
+- An item of a list, and a field: to read it, or to change it when the object has a count of 1. The place of the address and the length in a `Vec` comes from `value::list_layout`.
+- A `for` loop over a range that is written in the loop. It counts with the operations above and makes no iterator.
+
+An operator or an index reads a variable in its slot and does not change the count (`Operand::is_kept`). This is safe for the left operand only when the right one cannot change a variable (`changes_nothing` in `lower.rs`). A runtime function always takes its arguments, so the path to the runtime first adds a reference.
+
 ## Calls and panics
 
 - A caller puts the arguments at the bottom of its frame. They are the parameter slots of the called function, so nothing is copied. A runtime function gets a pointer to the same place.
@@ -36,7 +46,7 @@ A change to an object with a count above 1 copies the object first (`Value::data
 
 `llvm.rs` writes the same operations as LLVM text, and `clang` makes a shared object that the program loads from memory. Each function takes its arguments as values, so LLVM can put it into its callers. Code that the runtime or a function value calls has an entry in the dev form, with the distance to the direct form in the 8 bytes before it. Panic positions come from the line tables of the object.
 
-A `for` loop asks the runtime for the next item and gets the word 0 at the end. This word is not a value.
+A `for` loop that makes an iterator asks the runtime for the next item and gets the word 0 at the end. This word is not a value.
 
 ## Tasks
 

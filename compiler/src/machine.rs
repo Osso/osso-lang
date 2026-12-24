@@ -6,14 +6,15 @@
 
 use crate::ast::BinaryOp;
 use crate::ir::{
-    Callee, Function, FunctionId, Helper, Label, Native, Op, Ownership, Position, Slot, Slots,
+    Callee, Function, FunctionId, Helper, Label, Native, Op, Operand, Ownership, Position, Slot,
+    Slots,
 };
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, TYPE, VARIANT};
+use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, list_layout};
 use serde::{Deserialize, Serialize};
 
 /// A number that only the linker knows.
@@ -104,6 +105,7 @@ use Register::*;
 enum When {
     Overflow = 0,
     Below = 2,
+    AboveEq = 3,
     Zero = 4,
     NotZero = 5,
     Less = 12,
@@ -179,6 +181,7 @@ fn outgoing(function: &Function) -> usize {
         Op::Call { args: slots, .. }
         | Op::Record { fields: slots, .. }
         | Op::Closure { captures: slots, .. } => slots.len(),
+        Op::Item { .. } => 2,
         Op::Err { .. } => 1,
         _ => 0,
     };
@@ -510,17 +513,46 @@ impl Emitter<'_> {
                 self.slot_address(Rax, *slot);
                 self.store_slot(*to, Rax);
             }
+            Op::Item { to, collection, index } => self.item(*to, *collection, *index),
+            Op::Peek { to, address } => {
+                self.load_slot(Rax, *address);
+                self.load(Rax, Rax, 0);
+                self.store_slot(*to, Rax);
+            }
+            Op::PeekField { to, record, index } => {
+                self.load_slot(Rax, *record);
+                self.load(Rax, Rax, FIELDS as i32 + 8 * *index as i32);
+                self.store_slot(*to, Rax);
+            }
             Op::FieldAddress { to, record, index } => {
                 self.load_slot(Rdi, *record);
+                self.load(Rax, Rdi, 0);
+                // cmp qword [rax], 1
+                self.bytes.extend([0x48, 0x83, 0x38, 1]);
+                let shared = self.jump_if(When::NotZero);
+                self.address(Rax, Rax, FIELDS as i32 + 8 * *index as i32);
+                let done = self.jump();
+                self.arrive(shared);
                 self.immediate(Rsi, (*index).into());
                 self.call_entry(Entry::FieldAddress);
+                self.arrive(done);
                 self.store_slot(*to, Rax);
             }
             Op::ItemAddress { to, collection, index, create } => {
                 self.load_slot(Rdi, *collection);
                 self.load_slot(Rsi, *index);
+                self.load(Rax, Rdi, 0);
+                let mut slow = self.find_item();
+                // cmp qword [rax], 1
+                self.bytes.extend([0x48, 0x83, 0x38, 1]);
+                slow.push(self.jump_if(When::NotZero));
+                // lea rax, [rdx + rcx*8]
+                self.bytes.extend([0x48, 0x8d, 0x04, 0xca]);
+                let done = self.jump();
+                slow.into_iter().for_each(|jump| self.arrive(jump));
                 self.immediate(Rdx, u64::from(*create));
                 self.call_entry(Entry::ItemAddress);
+                self.arrive(done);
                 self.store_slot(*to, Rax);
             }
             Op::Load { to, address } => {
@@ -691,15 +723,73 @@ impl Emitter<'_> {
     }
 
     /// Small ints are handled here, everything else in the runtime.
-    fn binary(&mut self, operator: BinaryOp, to: Slot, left: Slot, right: Slot) {
-        self.load_slot(Rdi, left);
-        self.load_slot(Rsi, right);
+    fn binary(&mut self, operator: BinaryOp, to: Slot, left: Operand, right: Operand) {
+        self.load_slot(Rdi, left.slot);
+        self.load_slot(Rsi, right.slot);
         let fast = self.small_ints(operator);
+        self.retain_kept([(Rdi, left), (Rsi, right)]);
         self.call_entry(operation(operator));
         if let Some(done) = fast {
             self.arrive(done);
         }
         self.store_slot(to, Rax);
+    }
+
+    /// The runtime ends the reference to each argument, so a value that stays needs one more.
+    fn retain_kept(&mut self, operands: [(Register, Operand); 2]) {
+        for (register, operand) in operands {
+            if operand.is_kept {
+                self.retain(register);
+            }
+        }
+    }
+
+    fn item(&mut self, to: Slot, collection: Operand, index: Operand) {
+        self.load_slot(Rax, collection.slot);
+        self.load_slot(Rsi, index.slot);
+        let slow = self.find_item();
+        // mov rax, [rdx + rcx*8]
+        self.bytes.extend([0x48, 0x8b, 0x04, 0xca]);
+        self.retain(Rax);
+        self.store_slot(to, Rax);
+        if !collection.is_kept {
+            self.load_slot(Rdi, collection.slot);
+            self.release();
+        }
+        let done = self.jump();
+        slow.into_iter().for_each(|jump| self.arrive(jump));
+        let operands = [(Rdi, collection), (Rsi, index)];
+        self.load_slot(Rdi, collection.slot);
+        self.retain_kept(operands);
+        self.store(Rsp, 0, Rdi);
+        self.store(Rsp, 8, Rsi);
+        self.copy(Rdi, Rsp);
+        self.immediate(Rsi, 2);
+        self.call_entry(Entry::Index);
+        self.store_slot(to, Rax);
+        self.arrive(done);
+    }
+
+    /// For the value in `rax` and the index in `rsi`: puts the address of the first item in `rdx` and
+    /// the position in `rcx`. The jumps are for all cases except a list that has the item.
+    fn find_item(&mut self) -> Vec<Jump> {
+        let (items, length) = list_layout();
+        let mut slow = Vec::new();
+        self.test_bits(Rax, 3);
+        slow.push(self.jump_if(When::NotZero));
+        // cmp dword [rax + TYPE], LIST
+        self.bytes.extend([0x83, 0x78, TYPE as u8, LIST as u8]);
+        slow.push(self.jump_if(When::NotZero));
+        self.test_bits(Rsi, 1);
+        slow.push(self.jump_if(When::Zero));
+        self.copy(Rcx, Rsi);
+        // sar rcx, 1
+        self.bytes.extend([0x48, 0xd1, 0xf9]);
+        // cmp rcx, [rax + length]; a negative position is a large number here.
+        self.memory(&[0x3b], Rcx as u8, Rax, length as i32);
+        slow.push(self.jump_if(When::AboveEq));
+        self.load(Rdx, Rax, items as i32);
+        slow
     }
 
     /// Computes into `rax` when both `rdi` and `rsi` are small ints. The code after this handles
@@ -764,7 +854,6 @@ pub fn helper_entry(helper: Helper) -> Entry {
         Helper::List => Entry::List,
         Helper::Map => Entry::Map,
         Helper::Range => Entry::Range,
-        Helper::Index => Entry::Index,
         Helper::Iterate => Entry::Iterate,
         Helper::Next => Entry::Next,
         Helper::Shape => Entry::Shape,

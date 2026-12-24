@@ -129,8 +129,8 @@ impl<'a> Parser<'a> {
                 Some("bind the part without `mut`, then write `let mut part = part;`".into())
             }
             ("a type", Token::Mut) => Some(
-                "a function with a `mut` parameter cannot be a value; use a trait with a method \
-                 that has this parameter"
+                "in a parameter, write `mut` before the name, as in `mut items: List<int>`. A \
+                 function value cannot have `mut` parameters; use a trait method for that"
                     .into(),
             ),
             ("a name" | "a pattern", token)

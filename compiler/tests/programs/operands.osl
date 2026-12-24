@@ -1,0 +1,110 @@
+// Operators and items read a variable in place. These are the cases where that could go wrong.
+struct Point {
+    x: int,
+    items: List<int>,
+}
+
+struct Outer {
+    point: Point,
+}
+
+const BIG: int = 9223372036854775807;
+
+fn change(mut items: List<int>, by: int) -> int {
+    let old = items;
+    items[0] += by;
+    items[1] = items[0] + old[0];
+    items[0] += items[0];
+    old[0]
+}
+
+fn grow(mut n: int) -> int {
+    n += n;
+    n *= n;
+    n
+}
+
+fn main() {
+    // The right operand changes the variable on the left.
+    let mut n = 3;
+    print(n + {
+            n = 10;
+            n
+        });
+    print(n - grow(mut n));
+    let mut list = [1, 2, 3];
+    print(list[{
+            list = [7, 8, 9];
+            1
+        }]);
+    print(list[0] + change(mut list, 5));
+    print(list);
+
+    // The same variable on both sides, with large ints too.
+    let mut big = BIG;
+    big += big;
+    big = big;
+    big = big - BIG;
+    print(big == BIG);
+    print(big * big);
+    let copy = big;
+    big += 1;
+    print("{copy} {big}");
+
+    // Lists that share their items, in lists and structs.
+    let mut rows = [[BIG, 1], [2, BIG + 1]];
+    let before = rows;
+    rows[0][0] += 1;
+    rows[1][1] = rows[0][0] + rows[1][0];
+    rows[1] = rows[0];
+    rows[1][1] = 5;
+    print(before);
+    print(rows);
+    let mut outer = Outer { point: Point { x: BIG, items: [BIG, 4] } };
+    let old = outer;
+    outer.point.items[1] += outer.point.x;
+    outer.point.x += outer.point.items[1];
+    print(old);
+    print(outer);
+    print(outer.point.items[0] == old.point.items[0]);
+
+    // Maps and texts do not use the direct path.
+    let mut counts = ["a": 1];
+    counts["a"] += counts["a"];
+    counts["b"] = counts["a"] + 1;
+    print(counts);
+    let mut text = "a";
+    text += text;
+    text = text + text;
+    print(text);
+
+    // Ranges: the bounds are read once, and each step has its own variable.
+    let mut end = 3;
+    for i in 0..end {
+        end += 10;
+        if i == 1 {
+            continue;
+        }
+        let mut i = i;
+        i += 100;
+        print("{i} {end}");
+    }
+    for i in 2..=4 {
+        if i == 4 {
+            break;
+        }
+        print(i);
+    }
+    for i in BIG - 1..=BIG + 1 {
+        print(i);
+    }
+    for _ in 3..1 {
+        print("never");
+    }
+    let functions = (0..3).map(i => () => i);
+    let mut sum = 0;
+    for i in 0..functions.len() {
+        sum += functions[i]();
+    }
+    print(sum);
+}

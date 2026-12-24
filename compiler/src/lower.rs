@@ -10,7 +10,7 @@ use crate::check::BodyId;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, LocalId, Part, Statement};
 use crate::ir::{
-    Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Position, Slot,
+    Callee, Constant, Function, FunctionId, Helper, Label, Native, Op, Operand, Position, Slot,
 };
 use crate::literal;
 use crate::program::Program;
@@ -598,7 +598,10 @@ impl<'s, 'a> Builder<'s, 'a> {
             }
             ExprKind::Field { value, index } => {
                 let index = *index;
-                let (record, owned) = self.borrow(value);
+                let (record, owned) = match self.peek(value) {
+                    Some(record) => (record, false),
+                    None => (self.value(value), true),
+                };
                 let field = self.fill(|to| Op::Field { to, record, index });
                 if owned {
                     self.drop(record);
@@ -606,10 +609,11 @@ impl<'s, 'a> Builder<'s, 'a> {
                 field
             }
             ExprKind::Index { value, index } => {
-                let collection = self.value(value);
-                let index = self.value(index);
+                let (collection, index) = self.operands(value, index);
                 self.at(expr.span);
-                self.call(Callee::Helper(Helper::Index), vec![collection, index])
+                self.take_operand(collection);
+                self.take_operand(index);
+                self.fill(|to| Op::Item { to, collection, index })
             }
             ExprKind::Call { callee, receiver, args } => {
                 self.function_call(callee, receiver.as_deref(), args, expr.span)
@@ -690,17 +694,6 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// A slot for the result of code that never ends. The code after it cannot run.
     fn after_exit(&mut self) -> Slot {
         self.unit()
-    }
-
-    /// The value of an expression that is only read. Also returns whether the slot is new.
-    fn borrow(&mut self, expr: &'a hir::Expr) -> (Slot, bool) {
-        if let ExprKind::Local(local) = expr.kind
-            && let Some(&slot) = self.variables.get(&local)
-            && !self.by_address.contains(&local)
-        {
-            return (slot, false);
-        }
-        (self.value(expr), true)
     }
 
     fn literal(&mut self, constant: Constant) -> Slot {
@@ -788,15 +781,82 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let BinaryOp::And | BinaryOp::Or = operator {
             return self.short_circuit(operator, left, right);
         }
-        let left = self.value(left);
-        let right = self.value(right);
+        let (left, right) = self.operands(left, right);
         self.at(span);
         self.operation(operator, left, right)
     }
 
-    fn operation(&mut self, operator: BinaryOp, left: Slot, right: Slot) -> Slot {
-        self.take(left);
-        self.take(right);
+    /// Two values that one operation reads. The first can stay in its variable only when the second
+    /// cannot change it.
+    fn operands(&mut self, first: &'a hir::Expr, second: &'a hir::Expr) -> (Operand, Operand) {
+        let first = match self.peek(first) {
+            Some(slot) if self.changes_nothing(second) => Operand::kept(slot),
+            _ => self.value(first).into(),
+        };
+        let second = match self.peek(second) {
+            Some(slot) => Operand::kept(slot),
+            None => self.value(second).into(),
+        };
+        (first, second)
+    }
+
+    /// A slot with the value of a variable or of its field, without a reference of its own.
+    fn peek(&mut self, expr: &hir::Expr) -> Option<Slot> {
+        match &expr.kind {
+            ExprKind::Local(local) => {
+                let slot = *self.variables.get(local)?;
+                if !self.by_address.contains(local) {
+                    return Some(slot);
+                }
+                let to = self.slot();
+                self.op(Op::Peek { to, address: slot });
+                Some(to)
+            }
+            ExprKind::Field { value, index } => {
+                let record = self.peek(value)?;
+                let to = self.slot();
+                self.op(Op::PeekField { to, record, index: *index });
+                Some(to)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether this expression certainly changes no variable and does not leave the function.
+    fn changes_nothing(&self, expr: &hir::Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Literal(_) | ExprKind::Local(_) | ExprKind::Const(_) => true,
+            ExprKind::Not(value) | ExprKind::Negate(value) | ExprKind::Field { value, .. } => {
+                self.changes_nothing(value)
+            }
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index { value: left, index: right } => {
+                self.changes_nothing(left) && self.changes_nothing(right)
+            }
+            ExprKind::Call { callee, receiver, args } => {
+                self.shared.context.signature(callee).receiver != Some(true)
+                    && receiver.iter().all(|receiver| self.changes_nothing(receiver))
+                    && args.iter().all(|arg| !arg.mutable && self.changes_nothing(&arg.value))
+            }
+            _ => false,
+        }
+    }
+
+    fn take_operand(&mut self, operand: Operand) {
+        if !operand.is_kept {
+            self.take(operand.slot);
+        }
+    }
+
+    fn operation(
+        &mut self,
+        operator: BinaryOp,
+        left: impl Into<Operand>,
+        right: impl Into<Operand>,
+    ) -> Slot {
+        let (left, right) = (left.into(), right.into());
+        self.take_operand(left);
+        self.take_operand(right);
         self.fill(|to| Op::Binary { operator, to, left, right })
     }
 
@@ -937,9 +997,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let right = self.value(right);
                 sides = vec![left, right];
                 self.at(span);
-                let left = self.fill(|to| Op::Copy { to, from: left });
-                let right = self.fill(|to| Op::Copy { to, from: right });
-                self.operation(*operator, left, right)
+                self.operation(*operator, Operand::kept(left), Operand::kept(right))
             }
             _ => self.value(condition),
         };
@@ -1033,6 +1091,12 @@ impl<'s, 'a> Builder<'s, 'a> {
         }
     }
 
+    /// The slot of a variable, when the place is all of it.
+    fn whole_variable(&self, place: &Place) -> Option<Slot> {
+        let is_whole = place.steps.is_empty() && !self.by_address.contains(&place.local);
+        is_whole.then(|| self.variables.get(&place.local).copied()).flatten()
+    }
+
     /// The address of a place. With `create`, the last step can add a map key.
     fn address(&mut self, place: Place, create: bool) -> Slot {
         let slot =
@@ -1110,18 +1174,31 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let place = self.place(place);
                 let value = self.value(value);
                 self.at(span);
+                if !joins && let Some(slot) = self.whole_variable(&place) {
+                    let value = match operator {
+                        None => value,
+                        Some(operator) => self.operation(*operator, Operand::kept(slot), value),
+                    };
+                    self.take(value);
+                    self.op(Op::Drop { slot });
+                    self.op(Op::Move { to: slot, from: value });
+                    return;
+                }
                 let address = self.address(place, operator.is_none());
                 let value = match operator {
                     None => value,
-                    Some(operator) => {
+                    // The place gives its value away, so the value can grow without a copy.
+                    Some(operator) if joins => {
                         let old = self.fill(|to| Op::Load { to, address });
-                        if joins {
-                            // The place gives its value away, so the value can grow without a copy.
-                            let empty = self.unit();
-                            self.take(empty);
-                            self.op(Op::Store { address, value: empty });
-                        }
+                        let empty = self.unit();
+                        self.take(empty);
+                        self.op(Op::Store { address, value: empty });
                         self.operation(*operator, old, value)
+                    }
+                    Some(operator) => {
+                        let old = self.slot();
+                        self.op(Op::Peek { to: old, address });
+                        self.operation(*operator, Operand::kept(old), value)
                     }
                 };
                 self.take(value);
@@ -1297,6 +1374,9 @@ impl<'s, 'a> Builder<'s, 'a> {
         is_custom: bool,
         body: &'a hir::Expr,
     ) -> Slot {
+        if let ExprKind::Range { start, end, inclusive } = &values.kind {
+            return self.count(pattern, (start, end, *inclusive), body, values.span);
+        }
         let values_type = &values.ty;
         let values = self.value(values);
         let iterator = if is_custom {
@@ -1320,6 +1400,59 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.op(Op::IsItem { value: item, otherwise: finished });
             item
         };
+        self.for_body(pattern, value, body, Loop { next, end, result: None, depth });
+        self.op(Op::Label(finished));
+        if is_custom {
+            self.op(Op::Drop { slot: item });
+        }
+        self.op(Op::Label(end));
+        self.drop(iterator);
+        self.unit()
+    }
+
+    /// A `for` loop over the ints of a range that has no other use, so it needs no iterator.
+    fn count(
+        &mut self,
+        pattern: &'a hir::Pattern,
+        (start, last, inclusive): (&'a hir::Expr, &'a hir::Expr, bool),
+        body: &'a hir::Expr,
+        span: Span,
+    ) -> Slot {
+        let start = self.value(start);
+        let last = self.value(last);
+        let position = self.slot();
+        self.move_to(position, start);
+        self.live.push(position);
+        let (next, end) = (self.label(), self.label());
+        let depth = self.live.len();
+        self.op(Op::Label(next));
+        self.at(span);
+        let operator = if inclusive { BinaryOp::LessEq } else { BinaryOp::Less };
+        let has_next = self.operation(operator, Operand::kept(position), Operand::kept(last));
+        self.take(has_next);
+        self.op(Op::Branch { condition: has_next, otherwise: end });
+        let value = self.fill(|to| Op::Copy { to, from: position });
+        let one = self.word(ONE);
+        let after = self.operation(BinaryOp::Add, Operand::kept(position), one);
+        self.take(after);
+        self.op(Op::Drop { slot: position });
+        self.op(Op::Move { to: position, from: after });
+        self.for_body(pattern, value, body, Loop { next, end, result: None, depth });
+        self.op(Op::Label(end));
+        self.drop(position);
+        self.drop(last);
+        self.unit()
+    }
+
+    /// One step of a `for` loop, and the jump to the next one.
+    fn for_body(
+        &mut self,
+        pattern: &'a hir::Pattern,
+        value: Slot,
+        body: &'a hir::Expr,
+        context: Loop,
+    ) {
+        let (next, depth) = (context.next, context.depth);
         if let hir::PatternKind::Binding(local) = pattern.kind {
             let to = self.variable(local);
             self.move_to(to, value);
@@ -1328,19 +1461,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.bind(pattern, value);
             self.drop(value);
         }
-        self.loops.push(Loop { next, end, result: None, depth });
+        self.loops.push(context);
         let result = self.value(body);
         self.drop(result);
         self.loops.pop();
         self.drop_to(depth);
         self.op(Op::Jump(next));
-        self.op(Op::Label(finished));
-        if is_custom {
-            self.op(Op::Drop { slot: item });
-        }
-        self.op(Op::Label(end));
-        self.drop(iterator);
-        self.unit()
     }
 
     /// The `next` method of a type that implements `Iterate`.
@@ -1374,5 +1500,6 @@ enum Step {
 const UNIT: u64 = 0b10;
 const FALSE: u64 = (1 << 32) | 0b10;
 const TRUE: u64 = (1 << 32) | (1 << 2) | 0b10;
+const ONE: u64 = 0b11;
 /// The position of `Some` in `Option`.
 const SOME: u32 = 1;

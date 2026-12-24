@@ -7,12 +7,12 @@
 //!   uses for dev code and goes on to `fNa`. The 8 bytes before it have the distance to `fNa`.
 
 use crate::ast::BinaryOp;
-use crate::ir::{Callee, Function, FunctionId, Op, Ownership, Slot, Slots};
+use crate::ir::{Callee, Function, FunctionId, Op, Operand, Ownership, Slot, Slots};
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use osso_runtime::code::Thread;
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, TYPE, TypeId, VARIANT, Value};
+use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, TypeId, VARIANT, Value, list_layout};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::mem::offset_of;
@@ -504,8 +504,21 @@ impl Writer<'_, '_> {
                 self.store(*to, &value);
             }
             Op::Binary { operator, to, left, right } => {
-                let (left, right) = (self.load(*left), self.load(*right));
-                let value = self.binary(*operator, &left, &right);
+                let value = self.binary(*operator, *left, *right);
+                self.store(*to, &value);
+            }
+            Op::Item { to, collection, index } => {
+                let value = self.item(*collection, *index);
+                self.store(*to, &value);
+            }
+            Op::Peek { to, address } => {
+                let address = self.pointer(*address);
+                let value = self.value(&format!("load i64, ptr {address}"));
+                self.store(*to, &value);
+            }
+            Op::PeekField { to, record, index } => {
+                let record = self.load(*record);
+                let value = self.part_of_object(&record, "i64", FIELDS + 8 * *index as usize);
                 self.store(*to, &value);
             }
             Op::Negate { to, value } => {
@@ -528,16 +541,41 @@ impl Writer<'_, '_> {
                 self.store(*to, &address);
             }
             Op::FieldAddress { to, record, index } => {
-                let record = self.load(*record);
-                let args = format!("i64 {record}, i64 {index}");
+                let (own, shared, done) = (self.block(), self.block(), self.block());
+                let place = self.pointer(*record);
+                let record = self.value(&format!("load i64, ptr {place}"));
+                let is_own = self.is_own(&record);
+                self.branch(&is_own, &own, &shared);
+                self.start(&own);
+                let offset = FIELDS + 8 * *index as usize;
+                let address = self.value(&format!("add i64 {record}, {offset}"));
+                self.store(*to, &address);
+                self.line(&format!("br label %{done}"));
+                self.start(&shared);
+                let args = format!("ptr {place}, i64 {index}");
                 let address = self.entry(Entry::FieldAddress, "i64", &args);
                 self.store(*to, &address);
+                self.line(&format!("br label %{done}"));
+                self.start(&done);
             }
             Op::ItemAddress { to, collection, index, create } => {
-                let (collection, index) = (self.load(*collection), self.load(*index));
-                let args = format!("i64 {collection}, i64 {index}, i1 zeroext {create}");
+                let (own, slow, done) = (self.block(), self.block(), self.block());
+                let place = self.pointer(*collection);
+                let index = self.load(*index);
+                let list = self.value(&format!("load i64, ptr {place}"));
+                let item = self.find_item(&list, &index, &slow);
+                let is_own = self.is_own(&list);
+                self.branch(&is_own, &own, &slow);
+                self.start(&own);
+                let address = self.value(&format!("ptrtoint ptr {item} to i64"));
+                self.store(*to, &address);
+                self.line(&format!("br label %{done}"));
+                self.start(&slow);
+                let args = format!("ptr {place}, i64 {index}, i1 zeroext {create}");
                 let address = self.entry(Entry::ItemAddress, "i64", &args);
                 self.store(*to, &address);
+                self.line(&format!("br label %{done}"));
+                self.start(&done);
             }
             Op::Load { to, address } => {
                 let address = self.pointer(*address);
@@ -751,8 +789,10 @@ impl Writer<'_, '_> {
     }
 
     /// Small ints are handled here, everything else in the runtime.
-    fn binary(&mut self, operator: BinaryOp, left: &str, right: &str) -> String {
+    fn binary(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
         let entry = operation(operator);
+        let (left, right) = (&self.load(first.slot), &self.load(second.slot));
+        let operands = [(left, first), (right, second)];
         let slow_args = format!("i64 {left}, i64 {right}");
         let compare = match operator {
             BinaryOp::Eq => "eq",
@@ -762,13 +802,15 @@ impl Writer<'_, '_> {
             BinaryOp::Greater => "sgt",
             BinaryOp::GreaterEq => "sge",
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => "",
-            _ => return self.entry(entry, "i64", &slow_args),
+            _ => {
+                self.retain_kept(operands);
+                return self.entry(entry, "i64", &slow_args);
+            }
         };
-        let (small, slow, done) = (self.block(), self.block(), self.block());
+        let (slow, done) = (self.block(), self.block());
         let both = self.value(&format!("and i64 {left}, {right}"));
         let both = self.value(&format!("trunc i64 {both} to i1"));
-        self.branch(&both, &small, &slow);
-        self.start(&small);
+        self.expect(&both, &slow);
         let fast = if compare.is_empty() {
             self.arithmetic(operator, left, right, &slow)
         } else {
@@ -781,11 +823,77 @@ impl Writer<'_, '_> {
         self.start(&end);
         self.line(&format!("br label %{done}"));
         self.start(&slow);
+        self.retain_kept(operands);
         let result = self.entry(entry, "i64", &slow_args);
         let slow = self.current.clone();
         self.line(&format!("br label %{done}"));
         self.start(&done);
         self.value(&format!("phi i64 [ {fast}, %{end} ], [ {result}, %{slow} ]"))
+    }
+
+    /// The runtime ends the reference to each argument, so a value that stays needs one more.
+    fn retain_kept(&mut self, operands: [(&String, Operand); 2]) {
+        for (word, operand) in operands {
+            if operand.is_kept {
+                self.line(&format!("call void @retain(i64 {word})"));
+            }
+        }
+    }
+
+    fn item(&mut self, collection: Operand, index: Operand) -> String {
+        let (list, position) = (self.load(collection.slot), self.load(index.slot));
+        let (slow, done) = (self.block(), self.block());
+        let item = self.find_item(&list, &position, &slow);
+        let fast = self.value(&format!("load i64, ptr {item}"));
+        self.line(&format!("call void @retain(i64 {fast})"));
+        if !collection.is_kept {
+            self.line(&format!("call void @release(ptr %t, i64 {list})"));
+        }
+        let found = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        self.retain_kept([(&list, collection), (&position, index)]);
+        let result = self.call_with_area(Entry::Index, &[list, position]);
+        let slow = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i64 [ {fast}, %{found} ], [ {result}, %{slow} ]"))
+    }
+
+    /// The address of an item. Continues at `slow` in all cases except a list that has the item.
+    fn find_item(&mut self, list: &str, index: &str, slow: &str) -> String {
+        let (items, length) = list_layout();
+        let bits = self.value(&format!("and i64 {list}, 3"));
+        let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
+        self.expect(&is_object, slow);
+        let kind = self.part_of_object(list, "i32", TYPE);
+        let is_list = self.value(&format!("icmp eq i32 {kind}, {LIST}"));
+        self.expect(&is_list, slow);
+        let is_small = self.value(&format!("trunc i64 {index} to i1"));
+        self.expect(&is_small, slow);
+        let index = self.value(&format!("ashr i64 {index}, 1"));
+        let length = self.part_of_object(list, "i64", length);
+        // A negative index is a large number here.
+        let is_inside = self.value(&format!("icmp ult i64 {index}, {length}"));
+        self.expect(&is_inside, slow);
+        let items = self.part_of_object(list, "ptr", items);
+        self.value(&format!("getelementptr i64, ptr {items}, i64 {index}"))
+    }
+
+    /// Whether this object has only one reference, so that it can change.
+    fn is_own(&mut self, object: &str) -> String {
+        let count = self.part_of_object(object, "i64", 0);
+        self.value(&format!("icmp eq i64 {count}, 1"))
+    }
+
+    /// Continues here in the usual case.
+    fn expect(&mut self, condition: &str, otherwise: &str) {
+        let next = self.block();
+        self.line(&format!(
+            "br i1 {condition}, label %{next}, label %{otherwise}, \
+             !prof !{{!\"branch_weights\", i32 1000, i32 1}}"
+        ));
+        self.start(&next);
     }
 
     /// The word of a small int `n` is `2n + 1`.
@@ -800,9 +908,8 @@ impl Writer<'_, '_> {
         let pair =
             self.value(&format!("call {{ i64, i1 }} @llvm.{name}.with.overflow.i64({args})"));
         let overflows = self.value(&format!("extractvalue {{ i64, i1 }} {pair}, 1"));
-        let fits = self.block();
-        self.branch(&overflows, slow, &fits);
-        self.start(&fits);
+        let fits = self.value(&format!("xor i1 {overflows}, true"));
+        self.expect(&fits, slow);
         let result = self.value(&format!("extractvalue {{ i64, i1 }} {pair}, 0"));
         self.value(&format!("or i64 {result}, 1"))
     }
@@ -813,6 +920,7 @@ fn outgoing(op: &Op) -> usize {
     match op {
         Op::Call { args, .. } => args.len() + 1,
         Op::Record { fields: slots, .. } | Op::Closure { captures: slots, .. } => slots.len(),
+        Op::Item { .. } => 2,
         Op::Err { .. } => 1,
         _ => 0,
     }

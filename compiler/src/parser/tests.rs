@@ -134,7 +134,9 @@ fn a_keyword_is_not_a_name() {
         help("fn f() { let (mut a, b) = c; }"),
         "bind the part without `mut`, then write `let mut part = part;`"
     );
-    assert!(help("fn f(g: fn(mut int)) {}").contains("use a trait with a method"));
+    let about_types = help("fn f(items: mut List<int>) {}");
+    assert!(about_types.contains("write `mut` before the name"), "{about_types}");
+    assert_eq!(help("fn f(g: fn(mut int)) {}"), about_types);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// One word that describes itself.
 ///
@@ -66,7 +66,8 @@ pub enum Data {
     Float(f64),
     Str(String),
     Bytes(Vec<u8>),
-    List(Vec<Value>),
+    /// Compiled code reads the items; see `list_layout`.
+    List(Vec<Value>) = LIST,
     Map(Box<IndexMap<Value, Value>>),
     Set(Box<IndexMap<Value, ()>>),
     /// A struct, tuple, variant or error with its fields.
@@ -106,6 +107,8 @@ impl Data {
 pub const TYPE: usize = std::mem::offset_of!(Object, data);
 /// The offset in an `Object` of the variant of a record, in 32 bits.
 pub const VARIANT: usize = TYPE + 8;
+/// The 32 bits at `TYPE` in a list.
+pub const LIST: u32 = 5;
 /// The word at `TYPE` in a failure.
 pub const ERR: u64 = RECORD as u64 | (TypeId::ERR.0 as u64) << 32;
 const RECORD: u32 = 8;
@@ -113,6 +116,25 @@ const RECORD: u32 = 8;
 /// The offset from an `Object` to the first field of a record, or to the first captured value of a
 /// closure. They are in the same memory block, after the object.
 pub const FIELDS: usize = size_of::<Object>();
+
+/// The offsets in an `Object` of the address of the items of a list, and of their number.
+///
+/// Rust does not promise the layout of a `Vec`, so this looks for the parts in a known one. The compiler
+/// and the runtime of a program come from the same Rust compiler.
+pub fn list_layout() -> (usize, usize) {
+    static LAYOUT: LazyLock<(usize, usize)> = LazyLock::new(|| {
+        let mut items = Vec::with_capacity(2);
+        items.push(Value::UNIT);
+        // SAFETY: a `Vec` has three words: an address, a number of items and a capacity.
+        let words: [usize; 3] = unsafe { std::mem::transmute_copy(&items) };
+        let offset = |part| {
+            let index = words.iter().position(|word| *word == part);
+            TYPE + 8 + 8 * index.expect("a `Vec` has this part")
+        };
+        (offset(items.as_ptr() as usize), offset(items.len()))
+    });
+    *LAYOUT
+}
 
 /// The values after an object, which owns them. Only `Value::with_fields` makes this, so it never
 /// moves to another object.
