@@ -33,6 +33,9 @@ pub struct Context<'a> {
     reflect: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
+    /// The traits whose methods the runtime has for every type, `Show` and `Ord`. It finds the
+    /// methods that a type has itself.
+    automatic: [ItemId; 2],
 }
 
 impl<'a> Context<'a> {
@@ -60,6 +63,7 @@ impl<'a> Context<'a> {
             assert,
             reflect,
             joined: ["str", "bytes", "List"].map(item),
+            automatic: ["Show", "Ord"].map(item),
         }
     }
 
@@ -150,6 +154,9 @@ impl<'a> Context<'a> {
         let named = match implementer {
             Type::Named(named) => named,
             Type::Tuple(_) | Type::Function { .. } | Type::Union(_) => {
+                return self.code(callee.item, callee.method);
+            }
+            _ if self.automatic.contains(&callee.item) => {
                 return self.code(callee.item, callee.method);
             }
             _ => {

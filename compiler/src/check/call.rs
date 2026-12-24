@@ -674,12 +674,25 @@ impl<'a> Checker<'a> {
         want: Want,
     ) -> hir::Expr {
         let one = |ty: &Type| ty.substitute(&callee.type_args, callee.implementer.as_ref());
-        let result = one(&signature.result);
+        let result = self.join_failures(one(&signature.result), signature);
         let params: Vec<_> = signature.params.iter().map(|param| one(&param.ty)).collect();
         self.guide(&result, want);
         let args = self.arguments(signature, &params, args, span);
         let receiver = receiver.map(Box::new);
         hir::Expr { kind: ExprKind::Call { callee, receiver, args }, ty: result, span }
+    }
+
+    /// `T ! E` when `T` can fail too: one union of all the errors. A success has no wrapper at run
+    /// time, so the value is already right. Osso code must not see this inside a function, because
+    /// its patterns for `E` would also match the errors in `T`.
+    fn join_failures(&mut self, result: Type, signature: &FunctionSignature) -> Type {
+        if !signature.has_body
+            && let Type::Fallible { value, errors } = &result
+            && let Type::Fallible { value, errors: inner } = self.inference.resolve(value)
+        {
+            return Type::fallible(Type::clone(&value), [&*inner, &**errors].concat());
+        }
+        result
     }
 
     fn arguments(
@@ -884,7 +897,12 @@ impl<'a> Checker<'a> {
         if matches!(ty, Type::Variable(_) | Type::Unknown) {
             return None;
         }
-        from_traits().or_else(|| in_type(self.builtin().show, &[], Some(ty.clone())))
+        let automatic = |item: ItemId| {
+            let is_implemented = self.implements(ty, &Named { item, args: [].into() });
+            is_implemented.then(|| in_type(item, &[], Some(ty.clone())))?
+        };
+        let builtin = self.builtin();
+        from_traits().or_else(|| automatic(builtin.show)).or_else(|| automatic(builtin.ord))
     }
 
     fn unknown_method(&mut self, receiver: &hir::Expr, ty: &Type, name: &Name, span: Span) {
