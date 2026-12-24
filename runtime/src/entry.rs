@@ -55,5 +55,6 @@ entries! {
     Foreign = crate::foreign::call(),
     ContractFailed = helper::contract_failed(),
     AssertFailed = helper::assert_failed(),
+    SetByte = helper::set_byte(),
     Float = operation::float,
 }

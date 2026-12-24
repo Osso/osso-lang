@@ -110,6 +110,8 @@ pub enum Helper {
     ContractFailed,
     /// Panics: the value of an `assert` is false. The arguments are the compared values, if any.
     AssertFailed,
+    /// Changes one byte. The arguments are the address of the `bytes`, the index and the new value.
+    SetByte,
 }
 
 #[derive(Clone, Debug)]

@@ -1227,7 +1227,7 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Statement {
         let place = self.infer(place, Want::Any);
-        self.check_mutable(&place);
+        self.check_changeable(&place);
         let ty = place.ty.clone();
         let Some(op) = operator else {
             let value = self.expect(value, &ty);
@@ -1246,8 +1246,21 @@ impl<'a> Checker<'a> {
         Statement::Assign { place, operator, value }
     }
 
-    /// Reports a place that cannot change: an immutable or captured variable, or a temporary.
+    /// Reports a place that another function or a pattern cannot change.
     pub(super) fn check_mutable(&mut self, place: &hir::Expr) {
+        if let ExprKind::Index { value, .. } = &place.kind
+            && self.is(&value.ty, self.builtin().bytes)
+        {
+            let message = "only an assignment can change one byte";
+            let help = "copy the byte to a `let mut` variable, and assign it after the change";
+            self.report(Diagnostic::new("E0408", place.span, message).help(help));
+            return;
+        }
+        self.check_changeable(place);
+    }
+
+    /// Reports a place that cannot change: an immutable or captured variable, or a temporary.
+    fn check_changeable(&mut self, place: &hir::Expr) {
         let mut root = place;
         while let ExprKind::Field { value, .. } | ExprKind::Index { value, .. } = &root.kind {
             root = value;

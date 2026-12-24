@@ -301,7 +301,10 @@ fn missing_item(collection: &Value, index: &Value) -> ! {
         Some(Data::List(items)) => {
             panic(format!("the index {} is outside a list of length {}", show(index), items.len()))
         }
-        _ => panic(format!("the index {} is outside the bytes", show(index))),
+        _ => {
+            let length = bytes(collection).len();
+            panic(format!("the index {} is outside bytes of length {length}", show(index)))
+        }
     }
 }
 
@@ -314,6 +317,18 @@ fn item_at(collection: &Value, index: &Value) -> Value {
         }
     };
     found.unwrap_or_else(|| missing_item(collection, index))
+}
+
+fn byte_of(value: &Value) -> u8 {
+    let byte = value.as_small().and_then(|byte| u8::try_from(byte).ok());
+    byte.unwrap_or_else(|| panic(format!("{} is not a byte; a byte is from 0 to 255", show(value))))
+}
+
+fn bytes_mut(value: &mut Value) -> &mut Vec<u8> {
+    match value.data_mut() {
+        Some(Data::Bytes(bytes)) => bytes,
+        _ => unreachable!("the type checker allows only bytes here"),
+    }
 }
 
 /// Every byte that can have a meaning in an URL becomes `%XX`.
@@ -658,14 +673,8 @@ fn byte_functions(method: &str) -> Option<Native> {
             native!(|a| Value::str(String::from_utf8_lossy(bytes(&a.value(0)))))
         }
         "push" => native!(|a| {
-            let byte = a.value(1);
-            let Some(small) = byte.as_small().and_then(|byte| u8::try_from(byte).ok()) else {
-                panic(format!("{} is not a byte; a byte is from 0 to 255", show(&byte)));
-            };
-            let Some(Data::Bytes(bytes)) = a.place(0).data_mut() else {
-                unreachable!("the type checker allows only bytes here")
-            };
-            bytes.push(small);
+            let byte = byte_of(&a.value(1));
+            bytes_mut(a.place(0)).push(byte);
             changed()
         }),
         "repeat" => native!(|a| {
@@ -1015,6 +1024,18 @@ pub mod helper {
 
     pub fn contract_failed() -> Native {
         native!(|a| break_contract(a.value(0).as_str()))
+    }
+
+    pub fn set_byte() -> Native {
+        native!(|a| {
+            let (index, byte) = (a.value(1), byte_of(&a.value(2)));
+            let data = a.place(0);
+            match index_of(&index).filter(|index| *index < bytes(data).len()) {
+                Some(index) => bytes_mut(data)[index] = byte,
+                None => missing_item(data, &index),
+            }
+            changed()
+        })
     }
 
     pub fn assert_failed() -> Native {

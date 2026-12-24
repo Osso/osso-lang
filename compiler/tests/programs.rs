@@ -413,6 +413,10 @@ fn a_panic_ends_the_program_with_a_report() {
         let message = failing("p11", &format!("let mut data = b\"\"; data.push({byte});")).1;
         assert!(message.ends_with("is not a byte; a byte is from 0 to 255"), "{message}");
     }
+    let outside = failing("p13", r#"let mut data = b"ab"; data[2] = 1;"#).1;
+    assert_eq!(outside, "the index 2 is outside bytes of length 2");
+    let below = failing("p14", r#"let mut data = b"a"; data[0] -= 98;"#).1;
+    assert!(below.starts_with("-1 is not a byte; a byte is from 0 to 255"), "{below}");
     let no_integer = failing("p12", "print((1.0f / 0.0f).round());").1;
     assert_eq!(no_integer, "inf has no nearest integer");
     let inside = failing("p8", r#"print("é".slice_from(1));"#).1;

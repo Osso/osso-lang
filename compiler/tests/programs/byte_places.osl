@@ -1,0 +1,37 @@
+struct Image {
+    width: int,
+    pixels: bytes,
+}
+
+fn paint(mut out: bytes, at: int) {
+    out[at] = 7;
+    out[at] += 60;
+}
+
+fn next_index(mut count: int) -> int {
+    count += 1;
+    count - 1
+}
+
+fn main() {
+    let mut image = Image { width: 3, pixels: b"abc" };
+    let old = image;
+    paint(mut image.pixels, 1);
+    image.pixels[0] = 65;
+    print((image, old));
+
+    let mut rows = [b"xy", b"zw"];
+    rows[1][0] -= 57;
+    let mut names = ["a": b"12"];
+    names["a"][1] = 51;
+    print((rows, names));
+
+    let mut data = b"abc";
+    let before = data;
+    for index in 0..3 {
+        data[index] = data[2 - index].bit_xor(1);
+    }
+    let mut count = 0;
+    data[next_index(mut count)] *= 2;
+    print((data, before, count));
+}

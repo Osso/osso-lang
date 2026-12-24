@@ -899,6 +899,7 @@ pub fn helper_entry(helper: Helper) -> Entry {
         Helper::Shape => Entry::Shape,
         Helper::ContractFailed => Entry::ContractFailed,
         Helper::AssertFailed => Entry::AssertFailed,
+        Helper::SetByte => Entry::SetByte,
     }
 }
 

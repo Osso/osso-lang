@@ -81,6 +81,7 @@ pub struct Context<'a> {
     int: ItemId,
     float: ItemId,
     list: ItemId,
+    bytes: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
     numbers: [ItemId; 4],
@@ -118,6 +119,7 @@ impl<'a> Context<'a> {
             int: item("int"),
             float,
             list: item("List"),
+            bytes: item("bytes"),
             joined: ["str", "bytes", "List"].map(item),
             numbers: ["int", "num", "float", "bool"].map(item),
             resources: resources(program, &analysis.signatures, prelude),
@@ -132,6 +134,10 @@ impl<'a> Context<'a> {
 
     fn is_list(&self, ty: &Type) -> bool {
         matches!(ty, Type::Named(named) if named.item == self.list)
+    }
+
+    fn is_bytes(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named(named) if named.item == self.bytes)
     }
 
     /// Whether a variable of this type keeps its value to the end of its scope.
@@ -1320,6 +1326,13 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.bind(pattern, value);
                 self.drop(value);
             }
+            Statement::Assign {
+                place: hir::Expr { kind: ExprKind::Index { value: data, index }, span, .. },
+                operator,
+                value,
+            } if self.shared.context.is_bytes(&data.ty) => {
+                self.set_byte(data, index, *operator, value, *span);
+            }
             Statement::Assign { place, operator, value } => {
                 let span = place.span;
                 let context = self.shared.context;
@@ -1367,6 +1380,31 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.drop(value);
             }
         }
+    }
+
+    /// `data[index] = value`. A byte has no address that a value could be at.
+    fn set_byte(
+        &mut self,
+        data: &'a hir::Expr,
+        index: &'a hir::Expr,
+        operator: Option<BinaryOp>,
+        value: &'a hir::Expr,
+        span: Span,
+    ) {
+        let place = self.place(data);
+        let index = self.value(index);
+        let mut value = self.value(value);
+        self.at(span);
+        let address = self.address(place, false);
+        if let Some(operator) = operator {
+            let collection = Operand::kept(self.peek_at(address));
+            let index = Operand::kept(index);
+            let old =
+                self.fill(|to| Op::Item { to, is_list: false, collection, index, is_peek: false });
+            value = self.typed_operation(operator, Numbers::Ints, old, value);
+        }
+        let done = self.call(Callee::Helper(Helper::SetByte), vec![address, index, value]);
+        self.drop(done);
     }
 
     // Control flow

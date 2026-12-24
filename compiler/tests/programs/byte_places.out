@@ -1,0 +1,3 @@
+(Image { width: 3, pixels: b"ACc" }, Image { width: 3, pixels: b"abc" })
+([b"xy", b"Aw"], ["a": b"13"])
+(b"\xc4cc", b"abc", 1)

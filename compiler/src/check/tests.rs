@@ -281,7 +281,15 @@ fn only_mutable_variables_change() {
     assert_eq!(body_errors("let a = [1]; a.push(2);"), ["E0408 `a` is not mutable <mut >"]);
     assert_eq!(codes("let mut n = 0; [1].map(x => { n += x; x });"), ["E0409"]);
     assert_eq!(codes("[1].push(2);"), ["E0408"]);
+    assert_eq!(body_errors("let mut a = b\"a\"; a[0] = 3; a[0] += 1;"), NONE);
+    assert_eq!(body_errors("let a = b\"a\"; a[0] = 3;"), ["E0408 `a` is not mutable <mut >"]);
     let start = "fn add(mut xs: List<int>) { xs.push(1); }";
+    assert_eq!(
+        errors("fn inc(mut n: int) { n += 1; } fn f() { let mut a = b\"a\"; inc(mut a[0]); }"),
+        [
+            "E0408 only an assignment can change one byte [copy the byte to a `let mut` variable, and assign it after the change]"
+        ]
+    );
     assert_eq!(errors(&format!("{start} fn f() {{ let mut a = [0]; add(mut a); }}")), NONE);
     assert_eq!(
         errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
