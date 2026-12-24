@@ -942,7 +942,33 @@ pub mod operation {
         };
     }
 
-    pub extern "C-unwind" fn add(mut left: Value, right: Value) -> Value {
+    /// The result for two floats, in the object of an operand that has no other user.
+    #[inline(always)]
+    fn floats(left: &mut Value, right: &mut Value, work: fn(f64, f64) -> f64) -> Option<Value> {
+        let result = work(number::as_float(left)?, number::as_float(right)?);
+        let unused = if left.is_shared() { right } else { left };
+        if unused.is_shared() {
+            return Some(Value::object(Data::Float(result)));
+        }
+        if let Some(Data::Float(place)) = unused.data_mut() {
+            *place = result;
+        }
+        Some(std::mem::replace(unused, Value::UNIT))
+    }
+
+    macro_rules! arithmetic {
+        ($name:ident, $floats:expr, $work:expr) => {
+            pub extern "C-unwind" fn $name(mut left: Value, mut right: Value) -> Value {
+                let work: fn(&Value, &Value) -> Value = $work;
+                floats(&mut left, &mut right, $floats).unwrap_or_else(|| work(&left, &right))
+            }
+        };
+    }
+
+    pub extern "C-unwind" fn add(mut left: Value, mut right: Value) -> Value {
+        if let Some(result) = floats(&mut left, &mut right, |a, b| a + b) {
+            return result;
+        }
         if !left.is_shared() && append(&mut left, &right) {
             return left;
         }
@@ -967,9 +993,10 @@ pub mod operation {
         true
     }
 
-    binary!(subtract, number::subtract);
-    binary!(multiply, number::multiply);
-    binary!(divide, |a, b| number::divide(a, b).unwrap_or_else(|| panic("division by zero")));
+    arithmetic!(subtract, |a, b| a - b, number::subtract);
+    arithmetic!(multiply, |a, b| a * b, number::multiply);
+    arithmetic!(divide, |a, b| a / b, |a, b| number::divide(a, b)
+        .unwrap_or_else(|| panic("division by zero")));
     binary!(remainder, |a, b| number::remainder(a, b).unwrap_or_else(|| panic("division by zero")));
     binary!(equal, |a, b| Value::bool(a == b));
     binary!(not_equal, |a, b| Value::bool(a != b));

@@ -13,4 +13,17 @@ fn main() {
     print(1e30f.floor());
     print((0.0f.sin(), 0.0f.cos(), 1.0f.atan2(1.0f) * 4.0f));
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
+    // A result can use the memory of an operand, but never of one that a variable still has.
+    let a = 1.5f;
+    let b = a;
+    let c = (a + b) * (a - 0.5f) / (b + b);
+    print((a, b, c, a * a - a * a, (a + 1.0f) - (b + 1.0f)));
+    let mut sum = 0.0f;
+    let mut all = [];
+    for n in 0..4 {
+        sum += n.to_float() / 2.0f;
+        all.push(sum);
+        sum = sum * 2.0f;
+    }
+    print((sum, all));
 }
