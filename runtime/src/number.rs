@@ -25,6 +25,31 @@ fn to_ratio(value: &Value) -> Ratio {
     }
 }
 
+/// Numerator and denominator when both fit in an `i64`. The product of two such numbers, and the sum
+/// of two products, fit in an `i128`.
+fn to_small_ratio(value: &Value) -> Option<(i128, i128)> {
+    match (value.as_small(), value.data()) {
+        (Some(small), _) => Some((small.into(), 1)),
+        (_, Some(Data::Ratio(ratio))) => Some((ratio.0.to_i64()?.into(), ratio.1.to_i64()?.into())),
+        _ => None,
+    }
+}
+
+fn small_ratios(left: &Value, right: &Value) -> Option<[(i128, i128); 2]> {
+    Some([to_small_ratio(left)?, to_small_ratio(right)?])
+}
+
+/// `from_ratio` without big numbers. The denominator is not zero.
+fn from_small_ratio(numerator: i128, denominator: i128) -> Value {
+    let divisor = numerator.gcd(&denominator) * denominator.signum();
+    let (numerator, denominator) = (numerator / divisor, denominator / divisor);
+    match i64::try_from(numerator) {
+        Ok(small) if denominator == 1 => Value::int(small),
+        _ if denominator == 1 => Value::big(numerator.into()),
+        _ => Value::object(Data::Ratio(Box::new((numerator.into(), denominator.into())))),
+    }
+}
+
 /// The value in lowest terms. The denominator is not zero.
 fn from_ratio(numerator: BigInt, denominator: BigInt) -> Value {
     let divisor = numerator.gcd(&denominator);
@@ -57,6 +82,7 @@ fn arithmetic(
     right: &Value,
     small: impl Fn(i64, i64) -> Option<i64>,
     big: impl Fn(BigInt, BigInt) -> BigInt,
+    small_ratio: impl Fn((i128, i128), (i128, i128)) -> (i128, i128),
     ratio: impl Fn(Ratio, Ratio) -> Ratio,
     floats: impl Fn(f64, f64) -> f64,
 ) -> Value {
@@ -69,6 +95,10 @@ fn arithmetic(
         return float(floats(a, b));
     }
     if is_ratio(left) || is_ratio(right) {
+        if let Some([left, right]) = small_ratios(left, right) {
+            let (numerator, denominator) = small_ratio(left, right);
+            return from_small_ratio(numerator, denominator);
+        }
         let (numerator, denominator) = ratio(to_ratio(left), to_ratio(right));
         return from_ratio(numerator, denominator);
     }
@@ -76,24 +106,30 @@ fn arithmetic(
 }
 
 pub fn add(left: &Value, right: &Value) -> Value {
+    let small = |(a, b), (c, d)| (a * d + c * b, b * d);
     let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d + c * &b, b * d);
-    arithmetic(left, right, i64::checked_add, |a, b| a + b, ratio, |a, b| a + b)
+    arithmetic(left, right, i64::checked_add, |a, b| a + b, small, ratio, |a, b| a + b)
 }
 
 pub fn subtract(left: &Value, right: &Value) -> Value {
+    let small = |(a, b), (c, d)| (a * d - c * b, b * d);
     let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d - c * &b, b * d);
-    arithmetic(left, right, i64::checked_sub, |a, b| a - b, ratio, |a, b| a - b)
+    arithmetic(left, right, i64::checked_sub, |a, b| a - b, small, ratio, |a, b| a - b)
 }
 
 pub fn multiply(left: &Value, right: &Value) -> Value {
+    let small = |(a, b), (c, d)| (a * c, b * d);
     let ratio = |(a, b): Ratio, (c, d): Ratio| (a * c, b * d);
-    arithmetic(left, right, i64::checked_mul, |a, b| a * b, ratio, |a, b| a * b)
+    arithmetic(left, right, i64::checked_mul, |a, b| a * b, small, ratio, |a, b| a * b)
 }
 
 /// `/`: exact for int and num. `None` is a division by zero.
 pub fn divide(left: &Value, right: &Value) -> Option<Value> {
     if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
         return Some(float(a / b));
+    }
+    if let Some([(a, b), (c, d)]) = small_ratios(left, right) {
+        return (c != 0).then(|| from_small_ratio(a * d, b * c));
     }
     let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
     (!c.is_zero()).then(|| from_ratio(a * d, b * c))
@@ -136,6 +172,9 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     }
     if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
         return a.partial_cmp(&b);
+    }
+    if let Some([(a, b), (c, d)]) = small_ratios(left, right) {
+        return Some((a * d).cmp(&(c * b)));
     }
     let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
     Some((a * d).cmp(&(c * b)))
@@ -350,7 +389,10 @@ pub fn with_thousands(text: &str, separator: &str) -> String {
 pub fn parse_int(text: &str) -> Option<Value> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     let valid = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());
-    if !valid { None } else { text.parse().ok().map(Value::big) }
+    if !valid {
+        return None;
+    }
+    text.parse().map(Value::int).ok().or_else(|| text.parse().ok().map(Value::big))
 }
 
 pub fn parse_hex(text: &str) -> Option<Value> {
@@ -380,9 +422,13 @@ pub fn parse_num(text: &str) -> Option<Value> {
     if number.ends_with('.') {
         return None;
     }
-    let digits = to_big(&parse_int(&format!("{whole}{fraction}"))?);
     parse_int(whole)?;
+    let digits = parse_int(&format!("{whole}{fraction}"))?;
     let exponent = exponent.checked_sub(i32::try_from(fraction.len()).ok()?)?;
+    if let (Some(small), -18..=0) = (digits.as_small(), exponent) {
+        return Some(from_small_ratio(small.into(), 10i128.pow(exponent.unsigned_abs())));
+    }
+    let digits = to_big(&digits);
     let power = BigInt::from(10).pow(exponent.unsigned_abs());
     Some(if exponent >= 0 { Value::big(digits * power) } else { from_ratio(digits, power) })
 }
@@ -403,6 +449,39 @@ mod tests {
         assert_eq!(show(&multiply(&num("-2/3"), &num("3/2"))), "-1");
         assert!(multiply(&num("1/3"), &num("3")).is_small(), "an integer num has the int form");
         assert!(divide(&num("1"), &num("0")).is_none());
+    }
+
+    #[test]
+    fn small_and_big_fractions_agree() {
+        let largest = i64::MAX.to_string();
+        let smallest = i64::MIN.to_string();
+        let texts = [
+            "0",
+            "7",
+            "-3",
+            "0.5",
+            "-2/3",
+            "1/9223372036854775807",
+            "123456789.123456789",
+            "9223372036854775807/2",
+            "-9223372036854775807/9223372036854775806",
+            &largest,
+            &smallest,
+            "1/9223372036854775808",
+            "-0.0000000000000000000001",
+        ];
+        let big = |(a, b): Ratio| from_ratio(a, b);
+        for left in texts.map(num) {
+            for right in texts.map(num) {
+                let ((a, b), (c, d)) = (to_ratio(&left), to_ratio(&right));
+                assert!(add(&left, &right) == big((&a * &d + &c * &b, &b * &d)));
+                assert!(subtract(&left, &right) == big((&a * &d - &c * &b, &b * &d)));
+                assert!(multiply(&left, &right) == big((&a * &c, &b * &d)));
+                assert_eq!(compare(&left, &right), Some((&a * &d).cmp(&(&c * &b))));
+                let quotient = (!c.is_zero()).then(|| big((&a * &d, &b * &c)));
+                assert!(divide(&left, &right) == quotient);
+            }
+        }
     }
 
     #[test]
