@@ -267,6 +267,13 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
                 add(whole, checker.only_defaults(defaults.zip(types.map(|field| &field.ty))));
             }
         }
+        if let (ItemKind::Impl(tree), Signature::Impl { implemented, .. }) = (&item.kind, signature)
+        {
+            let outer = Outer { generics, bounds, item: id, self_type: &self_type };
+            let mut checker = Checker::new(shared, module, &[], Some(&outer));
+            checker.require_parents(implemented, &self_type, tree.implemented.span);
+            errors_of_uses.extend(checker.errors);
+        }
         for (index, (method, signature)) in methods.iter().zip(signatures).enumerate() {
             let outer = Outer { generics, bounds, item: id, self_type: &self_type };
             let checker = Checker::new(shared, module, &[], Some(&outer));
@@ -453,6 +460,8 @@ struct Checker<'a> {
     /// The uses of constants in this body.
     constants: Vec<Use>,
     obligations: Vec<Obligation>,
+    /// The bounds such as `I: Iterate<T>` whose type is not known yet. They can give the type `T`.
+    open_bounds: Vec<(Type, Named)>,
     errors: Vec<Diagnostic>,
 }
 
@@ -502,6 +511,7 @@ impl<'a> Checker<'a> {
             is_test: false,
             constants: Vec::new(),
             obligations: Vec::new(),
+            open_bounds: Vec::new(),
             errors: Vec::new(),
         }
     }
@@ -674,6 +684,7 @@ impl<'a> Checker<'a> {
 
     /// Checks the postponed trait requirements and removes all type variables.
     fn finish(mut self, mut body: Body) -> (Body, Vec<Diagnostic>) {
+        self.solve_bounds();
         for obligation in std::mem::take(&mut self.obligations) {
             let ty = self.inference.resolve(&obligation.ty);
             let implemented = Type::Traits([obligation.implemented].into());
@@ -870,12 +881,56 @@ impl<'a> Checker<'a> {
             let Some(signature) = self.type_signature(named.item) else { continue };
             for parent in &signature.traits {
                 let parent = parent.substitute(&named.args, None);
-                if !all.contains(&parent) {
+                // A type has a trait with only one list of arguments.
+                if all.iter().all(|known| known.item != parent.item) {
                     all.push(parent);
                 }
             }
         }
         all
+    }
+
+    /// An `impl` gives only the methods of its own trait, so the type needs each parent without it.
+    fn require_parents(&mut self, implemented: &Named, target: &Type, span: Span) {
+        let Type::Named(named) = target else { return };
+        for parent in self.with_parents(std::slice::from_ref(implemented)).iter().skip(1) {
+            if self.has_directly(target, named, parent) {
+                continue;
+            }
+            let texts = [self.show(target), self.show_named(implemented), self.show_named(parent)];
+            let [ty, child, parent_text] = texts;
+            let message = format!(
+                "`{ty}` does not implement `{parent_text}`, which is a parent of `{child}`"
+            );
+            let help = match self.missing_bound(named, parent) {
+                Some((arg, bound)) => {
+                    format!("add the bound: `{}: {}`", self.show(&arg), self.show_named(&bound))
+                }
+                None => format!("write `impl {parent_text} for {ty} {{ ... }}` too"),
+            };
+            self.report(Diagnostic::new("E0316", span, message).help(help));
+        }
+    }
+
+    /// Whether the type has the trait by its declaration or by an `impl` of exactly this trait.
+    fn has_directly(&self, ty: &Type, named: &Named, wanted: &Named) -> bool {
+        let builtin = self.builtin();
+        if wanted.item == builtin.show {
+            return true;
+        }
+        if [builtin.hash, builtin.reflect].contains(&wanted.item) {
+            return self.has_parts_with(ty, wanted, &mut Vec::new(), false);
+        }
+        let own = self.type_signature(named.item).map_or(Vec::new(), |signature| {
+            let own = signature.traits.iter().map(|t| t.substitute(&named.args, Some(ty)));
+            self.with_parents(&own.collect::<Vec<_>>())
+        });
+        let mut implementations = self.shared.implementations.iter();
+        own.contains(wanted)
+            || implementations.any(|item| {
+                self.implemented_by(*item, named)
+                    .is_some_and(|(found, missing)| missing.is_empty() && found == *wanted)
+            })
     }
 
     /// The trait that this `impl` gives to the type, and the bounds that arguments of the type miss.
@@ -1049,7 +1104,33 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A type has at most one implementation of a trait, so that gives the unknown arguments of the
+    /// trait. Returns false while the type is not known.
+    fn solve_trait(&mut self, ty: &Type, wanted: &Named) -> bool {
+        let ty = self.inference.resolve(ty);
+        if let Type::Variable(_) = ty {
+            return false;
+        }
+        let declared = self.declared_traits(&ty).into_iter().find(|own| own.item == wanted.item);
+        if let Some(own) = declared {
+            let [own, wanted] = [own, wanted.clone()].map(|named| Type::Traits([named].into()));
+            self.inference.unify(&own, &wanted);
+        }
+        true
+    }
+
+    fn solve_bounds(&mut self) {
+        for (ty, wanted) in std::mem::take(&mut self.open_bounds) {
+            if !self.solve_trait(&ty, &wanted) {
+                self.open_bounds.push((ty, wanted));
+            }
+        }
+    }
+
     fn require(&mut self, ty: &Type, implemented: Named, span: Span) {
+        if !implemented.args.is_empty() {
+            self.open_bounds.push((ty.clone(), implemented.clone()));
+        }
         self.obligations.push(Obligation { ty: ty.clone(), implemented, span });
     }
 
@@ -1150,7 +1231,15 @@ impl<'a> Checker<'a> {
                 return self.convert(Conversion::Widen, value, target);
             }
             (_, Type::Traits(wanted_traits)) if found != target => {
+                for wanted in wanted_traits.iter().filter(|wanted| !wanted.args.is_empty()) {
+                    self.solve_trait(&found, wanted);
+                }
                 let found = self.inference.resolve(&found);
+                let target = self.inference.resolve(&target);
+                let Type::Traits(wanted_traits) = &target else { unreachable!("it is a trait") };
+                if found == target {
+                    return value;
+                }
                 let missing: Vec<_> =
                     wanted_traits.iter().filter(|t| !self.implements(&found, t)).cloned().collect();
                 for wanted in &missing {

@@ -802,6 +802,7 @@ impl<'a> Checker<'a> {
                     }
                 };
             }
+            self.solve_bounds();
         }
         values.into_iter().flatten().collect()
     }

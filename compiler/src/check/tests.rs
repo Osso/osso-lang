@@ -833,3 +833,40 @@ fn an_if_without_else_can_leave_the_function() {
         NONE
     );
 }
+
+#[test]
+fn an_impl_needs_the_parents_of_its_trait() {
+    let traits = "trait P { fn p(self); }\ntrait C: P { fn c(self); }\ntrait M {}\n";
+    let errors = |rest: &str| errors(&format!("{traits}{rest}"));
+    let child = "impl C for str { fn c(self) {} }";
+    assert_eq!(
+        errors(child),
+        [
+            "E0316 `str` does not implement `P`, which is a parent of `C` [write `impl P for str { ... }` too]"
+        ]
+    );
+    assert_eq!(errors(&format!("{child}\nimpl P for str {{ fn p(self) {{}} }}")), NONE);
+    let list =
+        "impl<T: M> P for List<T> { fn p(self) {} }\nimpl<T> C for List<T> { fn c(self) {} }";
+    assert_eq!(
+        errors(list),
+        [
+            "E0316 `List<T>` does not implement `P`, which is a parent of `C` [add the bound: `T: M`]"
+        ]
+    );
+    assert_eq!(errors(&list.replace("impl<T> C", "impl<T: M> C")), NONE);
+}
+
+#[test]
+fn a_value_decides_the_arguments_of_its_trait() {
+    let source = "struct One: Iterate<int> { pub fn next(mut self) -> Option<int> { None } }
+        fn first<T, I: Iterate<T>>(items: I) -> Option<T> { let mut items = items; items.next() }
+        fn main() { let a: Option<int> = first(One {}); WRONG }";
+    assert_eq!(errors(&source.replace("WRONG", "let b = first(One {});")), NONE);
+    assert_eq!(
+        errors(&source.replace("WRONG", "let b: Iterate<str> = One {};")),
+        [
+            "E0402 `One` does not implement `Iterate<str>` [name the trait in the header of the type: `struct Type: Iterate<str>`]"
+        ]
+    );
+}

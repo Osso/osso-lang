@@ -268,9 +268,8 @@ impl<'a> Context<'a> {
             _ => false,
         };
         let foreign = self.implementations.iter().find(implemented);
-        foreign
-            .and_then(|item| position(*item))
-            .or_else(|| position(named.item))
+        // A method of the type itself with the same name is not the one of the trait.
+        position(foreign.copied().unwrap_or(named.item))
             // The default method of the trait.
             .unwrap_or_else(|| self.code(callee.item, callee.method))
     }

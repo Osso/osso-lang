@@ -1,0 +1,113 @@
+//! Iterators that hold other iterators, and traits with parents.
+use std::fs;
+use std::fs::IoError;
+
+struct Count: Iterate<int> {
+    n: int,
+    end: int,
+
+    pub fn next(mut self) -> Option<int> {
+        if self.n >= self.end {
+            return None;
+        }
+        self.n += 1;
+        Some(self.n)
+    }
+}
+
+struct Merge<T: Ord>: Iterate<T> {
+    left: Iterate<T>,
+    right: Iterate<T>,
+    a: Option<T>,
+    b: Option<T>,
+
+    pub fn next(mut self) -> Option<T> {
+        match (self.a, self.b) {
+            (Some(x), Some(y)) if y < x => {
+                self.b = self.right.next();
+                Some(y)
+            }
+            (Some(x), _) => {
+                self.a = self.left.next();
+                Some(x)
+            }
+            (None, other) => {
+                self.b = self.right.next();
+                other
+            }
+        }
+    }
+}
+
+fn merge<T: Ord>(left: Iterate<T>, right: Iterate<T>) -> Merge<T> {
+    let mut left = left;
+    let mut right = right;
+    let a = left.next();
+    let b = right.next();
+    Merge { left, right, a, b }
+}
+
+fn mapped<A, B, I: Iterate<A>>(items: I, change: fn(A) -> B) -> List<B> {
+    let mut all = [];
+    for item in items {
+        all.push(change(item));
+    }
+    all
+}
+
+struct Sizes: Iterate<int ! IoError> {
+    paths: List<str>,
+    at: int,
+
+    pub fn next(mut self) -> Option<int ! IoError> {
+        if self.at == self.paths.len() {
+            return None;
+        }
+        self.at += 1;
+        Some(size(self.paths[self.at - 1]))
+    }
+}
+
+fn size(path: str) -> int ! IoError {
+    fs::read_text(path)?.byte_len()
+}
+
+fn total(sizes: Iterate<int ! IoError>) -> int ! IoError {
+    let mut sum = 0;
+    for size in sizes {
+        sum += size?;
+    }
+    sum
+}
+
+trait Named {
+    fn trim(self) -> int {
+        1
+    }
+}
+
+trait Loud: Named {
+    fn loud(self) -> str;
+}
+
+impl Named for str {}
+
+impl Loud for str {
+    fn loud(self) -> str {
+        "{self}!"
+    }
+}
+
+fn both(value: Loud) -> str {
+    "{value.loud()} {value.trim() + 1}"
+}
+
+fn main() {
+    for x in merge(Count { n: 0, end: 3 }, merge(Count { n: 1, end: 5 }, Count { n: 0, end: 2 })) {
+        print(x + 1);
+    }
+    print(mapped(Count { n: 0, end: 3 }, x => x.pow(2)));
+    print(total(Sizes { paths: ["/dev/null"], at: 0 }).unwrap_or(-1));
+    print(total(Sizes { paths: ["/dev/null", "/no/file"], at: 0 }).unwrap_or(-1));
+    print(both("a"));
+}

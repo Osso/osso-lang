@@ -712,9 +712,17 @@ fn check_traits(
         if traits.len() != header.len() {
             continue;
         }
+        let check = Conformance { program, signatures, own, methods, self_type: &self_type };
+        let mut report = |error| errors.push((module, error));
+        if let ItemKind::Impl(_) = &item.kind {
+            // Each parent has its own `impl`, which the check of the bodies requires.
+            check.implements(&traits[0], header[0].span, &mut report);
+            check.only_methods_of(&traits[0], &mut report);
+            continue;
+        }
+        let mut seen: Vec<Named> = Vec::new();
         for (implemented, path) in traits.iter().zip(header) {
-            let check = Conformance { program, signatures, own, methods, self_type: &self_type };
-            check.implements(implemented, path.span, &mut |error| errors.push((module, error)));
+            check.implements_all(implemented, path.span, &mut seen, &mut report);
         }
     }
     errors
@@ -730,6 +738,46 @@ struct Conformance<'a> {
 }
 
 impl Conformance<'_> {
+    /// Checks a trait and its parents. `seen` has the traits of the type so far.
+    fn implements_all(
+        &self,
+        implemented: &Named,
+        at: Span,
+        seen: &mut Vec<Named>,
+        report: &mut impl FnMut(Diagnostic),
+    ) {
+        let Some(declaration) = self.signatures.of_type(implemented.item) else { return };
+        if let Some(known) = seen.iter().find(|known| known.item == implemented.item) {
+            if known != implemented {
+                let name = &declaration.name;
+                let message = format!("the type gets the trait `{name}` with different arguments");
+                let help = "keep one; a type has only one method with each name";
+                report(Diagnostic::new("E0309", at, message).help(help));
+            }
+            return;
+        }
+        seen.push(implemented.clone());
+        self.implements(implemented, at, report);
+        for parent in &declaration.traits {
+            let parent = parent.substitute(&implemented.args, Some(self.self_type));
+            self.implements_all(&parent, at, seen, report);
+        }
+    }
+
+    /// An `impl` has only methods of its trait, because nothing could call another one.
+    fn only_methods_of(&self, implemented: &Named, report: &mut impl FnMut(Diagnostic)) {
+        let Some(declaration) = self.signatures.of_type(implemented.item) else { return };
+        for method in self.methods {
+            let name = &method.function.name;
+            if declaration.methods.iter().all(|declared| *declared.name != *name.text) {
+                let message =
+                    format!("the trait `{}` has no method `{}`", declaration.name, name.text);
+                let help = "declare it in the trait, or write a function outside the `impl`";
+                report(Diagnostic::new("E0315", name.span, message).help(help));
+            }
+        }
+    }
+
     fn implements(&self, implemented: &Named, at: Span, report: &mut impl FnMut(Diagnostic)) {
         let Some(declaration) = self.signatures.of_type(implemented.item) else { return };
         for required in &declaration.methods {
@@ -1033,6 +1081,27 @@ mod tests {
         assert_eq!(
             errors("trait T {}\nimpl T for Ord {}"),
             ["E0307 an `impl` is only for a struct or enum of `std`"]
+        );
+    }
+
+    #[test]
+    fn a_type_has_the_methods_of_parent_traits() {
+        let source = "trait P { fn p(self) -> int; }\ntrait C: P {}\nstruct A: C { BODY }";
+        assert_eq!(errors(&source.replace("BODY", "")), ["E0303 the method `p` of `P` is missing"]);
+        assert_eq!(
+            errors(&source.replace("BODY", "fn p(self) -> str { \"\" }")),
+            ["E0304 `p` does not match its declaration in `P`: the result type differs"]
+        );
+        assert_eq!(errors(&source.replace("BODY", "fn p(self) -> int { 1 }")), [""; 0]);
+        let different = "E0309 the type gets the trait `P` with different arguments";
+        assert_eq!(
+            errors("trait P<T> {}\ntrait L: P<int> {}\ntrait R: P<str> {}\nstruct A: L & R {}"),
+            [different]
+        );
+        assert_eq!(errors("trait P<T>: P<List<T>> {}\nstruct A: P<int> {}"), [different]);
+        assert_eq!(
+            errors("trait P {}\nimpl P for str { fn q(self) {} }"),
+            ["E0315 the trait `P` has no method `q`"]
         );
     }
 
