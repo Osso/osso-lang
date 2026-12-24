@@ -269,3 +269,13 @@ unknown: unknown "show" at unknown.osl:23
     assert!(message.starts_with("error: there is no function `count` with"), "{message}");
     assert_eq!(code, 2);
 }
+
+#[test]
+fn the_command_names_what_is_missing() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no_contract.osl");
+    std::fs::write(&file, "fn main() {}\n").unwrap();
+    let (text, code) = osso(&["prove", "no_contract.osl"]);
+    assert!(code == 2 && text.contains("`osso prove --all no_contract.osl`"), "{text}");
+    let nothing = "no function has `requires` or `ensures`, so there is nothing to prove\n";
+    assert_eq!(osso(&["prove", "--all", "no_contract.osl"]), (nothing.to_string(), 0));
+}

@@ -24,6 +24,12 @@ struct Outcome {
 
 pub fn run(args: &[&str]) -> ExitCode {
     let (function, path) = match args {
+        // No name of a function has these characters.
+        [path] if path.contains(['.', '/']) => {
+            return fail(format!(
+                "`prove` needs the name of a function before the path: `osso prove <function> {path}` or `osso prove --all {path}`"
+            ));
+        }
         [function] => (*function, "."),
         [function, path] => (*function, *path),
         _ => {
@@ -49,6 +55,9 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     };
     let mut all = contracts(&program, &analysis);
     all.retain(|contract| is_wanted(&contract.module, &contract.name));
+    if all.is_empty() && function == "--all" {
+        println!("no function has `requires` or `ensures`, so there is nothing to prove");
+    }
     if all.is_empty() && function != "--all" {
         return Err(fail(format!(
             "there is no function `{function}` with `requires` or `ensures`"
