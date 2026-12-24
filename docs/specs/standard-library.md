@@ -78,7 +78,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### CSV (`std::csv`)
 
 - [x] CHOSEN: `parse` gives rows of `str` fields, each with the line where it starts, because a program shows that line with an error of its own. The header is an ordinary row. `write` gives a text that `parse` reads back.
-- [x] CHOSEN: a line ends with `\n` or `\r\n`. Empty lines and a byte order mark at the start are skipped. A quote inside a field that does not start with one is a `SyntaxError`.
+- [x] CHOSEN: a line ends with `\n` or `\r\n`; in a quoted field both are text and stay as they are. Empty lines and a byte order mark at the start are skipped. A quote inside a field that does not start with one is a `SyntaxError`.
 
 ### Regular expressions (`std::regex`)
 

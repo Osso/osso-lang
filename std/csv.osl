@@ -22,11 +22,11 @@ pub struct SyntaxError: Show {
 pub pure fn parse(text: str) -> List<Row> ! SyntaxError {
     // Spreadsheets write a byte order mark at the start.
     let text = text.strip_prefix("\u{feff}").unwrap_or(text);
-    let lines = text.replace("\r\n", "\n").split("\n");
+    let lines = text.split("\n");
     let mut rows = [];
     let mut index = 0;
     while index < lines.len() {
-        let line = lines[index];
+        let line = lines[index].slice(0..row_end(lines[index]));
         if line.contains("\"") {
             let (fields, next) = quoted_row(lines, index)?;
             rows.push(Row { line: index + 1, fields });
@@ -41,6 +41,11 @@ pub pure fn parse(text: str) -> List<Row> ! SyntaxError {
     rows
 }
 
+/// The position of the line end `\r`, or the length. In a quoted field, `\r` is text.
+pure fn row_end(line: str) -> int {
+    line.byte_len() - if line.ends_with("\r") { 1 } else { 0 }
+}
+
 /// The fields of the row that starts at the line `first`, and the line after the row. A field in
 /// quotes can have several lines.
 pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxError {
@@ -52,7 +57,7 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
     loop {
         let quote = line.find("\"", at);
         if quote != Some(at) {
-            let end = line.find(",", at).unwrap_or(line.byte_len());
+            let end = line.find(",", at).unwrap_or(row_end(line));
             if quote.unwrap_or(end) < end {
                 return Err(error("a quote in a field that does not start with one"));
             }
@@ -83,7 +88,7 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
             }
             fields.push(field);
         }
-        if at == line.byte_len() {
+        if at == row_end(line) {
             return (fields, index + 1);
         }
         if line.find(",", at) != Some(at) {

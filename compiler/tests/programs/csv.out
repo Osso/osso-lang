@@ -11,4 +11,5 @@ plain,"a,b","say ""x""",
 "two
 lines", space 
 
+[Row { line: 1, fields: ["a", "b"] }, Row { line: 2, fields: ["1\r\n2", ""] }, Row { line: 5, fields: ["x"] }]
 200000
