@@ -13,7 +13,12 @@ the name a�b is not UTF-8
 [] true
 IoErrorKind::NotFound
 true
-Err("the copy would replace the file itself")
+0
+Err("the copy to D/a/note.txt failed: both are the same file")
+Err("the copy to D/link failed: both are the same file")
+Err("the copy to D/a/note.txt.twin failed: both are the same file")
+["one", "two"]
+Err("the move to D failed: Directory not empty (os error 39)")
 true true
 0 Some("600\n")
 false

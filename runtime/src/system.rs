@@ -46,12 +46,19 @@ pub(crate) fn result<T>(
     result.map_or_else(|error| io_error(path, &error), value)
 }
 
-/// `fs::copy` alone would first empty a file that is its own target.
+/// The system does not tell which of the two paths it refused, so the error names both.
+fn between(action: &str, to: &str, outcome: io::Result<()>) -> io::Result<()> {
+    outcome.map_err(|error| {
+        io::Error::new(error.kind(), format!("the {action} to {to} failed: {error}"))
+    })
+}
+
+/// `fs::copy` alone would first empty a file that is its own target, also through a link.
 fn copy_file(from: &str, to: &str) -> io::Result<()> {
-    if let (Ok(source), Ok(target)) = (fs::canonicalize(from), fs::canonicalize(to))
-        && source == target
+    if let (Ok(source), Ok(target)) = (fs::metadata(from), fs::metadata(to))
+        && (source.dev(), source.ino()) == (target.dev(), target.ino())
     {
-        return Err(io::Error::other("the copy would replace the file itself"));
+        return Err(io::Error::other("both are the same file"));
     }
     fs::copy(from, to).map(|_| ())
 }
@@ -222,11 +229,13 @@ pub fn find_fs(name: &str) -> Option<Native> {
         }),
         "copy" => native!(Effect::Files, |a| {
             let (from, to) = (a.value(0), a.value(1));
-            done(from.as_str(), copy_file(from.as_str(), to.as_str()))
+            let copied = copy_file(from.as_str(), to.as_str());
+            done(from.as_str(), between("copy", to.as_str(), copied))
         }),
         "rename" => native!(Effect::Files, |a| {
             let (from, to) = (a.value(0), a.value(1));
-            done(from.as_str(), fs::rename(from.as_str(), to.as_str()))
+            let moved = fs::rename(from.as_str(), to.as_str());
+            done(from.as_str(), between("move", to.as_str(), moved))
         }),
         "remove_file" => native!(Effect::Files, |a| {
             let path = a.value(0);

@@ -43,7 +43,15 @@ fn main() -> () ! IoError {
     }
     fs::copy(file, "{file}.new")?;
     print(fs::read_text("{file}.new")? == fs::read_text(file)?);
-    print(fs::copy(file, file).map_err(e => e.message));
+    // A hard link has another path but is the same file.
+    let twin = "{file}.twin";
+    print(Command::new("ln", [file, twin]).status()?);
+    for path in [file, link, twin] {
+        print(fs::copy(file, path).map_err(e => e.message.replace(directory, "D")));
+    }
+    print(fs::read_text(file)?.lines());
+    fs::remove_file(twin)?;
+    print(fs::rename(file, directory).map_err(e => e.message.replace(directory, "D")));
     fs::remove_file("{file}.new")?;
     fs::rename(file, "{file}.old")?;
     match fs::read_text(file) {
