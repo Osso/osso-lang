@@ -24,6 +24,12 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Received` is plain data, so a test calls the code that answers without a server.
 - [x] CHOSEN: a request has a limit of 30 seconds, which `timeout_seconds` changes. A body over 1 GiB is an error.
 
+### Random values and base64
+
+- [x] CHOSEN: `std::random` has `data(count)` and `number(range)`. Both use the random source of the system, so they are right for tokens, and there is no second, weaker source to choose by mistake. A test declares `uses random`. There is no seed: a test that needs fixed values passes them as arguments.
+- [x] CHOSEN: `random::data` panics for a negative count, because an empty token is a silent error.
+- [x] CHOSEN: `bytes` has `to_base64`, `to_base64_url` and `to_hex`, and the `from_` functions read them. Reading base64 is strict: each value has one text, so a wrong `=`, a space or needless bits give `None`.
+
 ### Sockets (`std::socket`)
 
 - [x] CHOSEN: `Listener` and `Stream` have the same operations for TCP and for a socket file. `phone` needs a socket file for its commands; before, it had its own Rust code.

@@ -3,6 +3,7 @@
 //! Each one takes its arguments from the caller. An argument that it changes is the address of the
 //! caller's variable.
 
+use crate::base64;
 use crate::code::{break_contract, call_value, panic};
 use crate::number;
 use crate::operations::{compare, show, show_quoted_value};
@@ -291,6 +292,15 @@ fn encode_url_part(text: &str) -> String {
     out
 }
 
+fn hex_byte(digits: &[u8]) -> Option<u8> {
+    let digit = |index: usize| (*digits.get(index)? as char).to_digit(16);
+    Some((digit(0)? * 16 + digit(1)?) as u8)
+}
+
+fn decode_hex(text: &str) -> Option<Vec<u8>> {
+    text.as_bytes().chunks(2).map(hex_byte).collect()
+}
+
 fn decode_url_part(part: &str) -> Option<String> {
     let mut out = Vec::new();
     let mut rest = part.as_bytes();
@@ -301,8 +311,7 @@ fn decode_url_part(part: &str) -> Option<String> {
             continue;
         }
         let (digits, after) = rest.split_at_checked(2)?;
-        let digit = |index: usize| (digits[index] as char).to_digit(16);
-        out.push((digit(0)? * 16 + digit(1)?) as u8);
+        out.push(hex_byte(digits)?);
         rest = after;
     }
     String::from_utf8(out).ok()
@@ -329,6 +338,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::process" => crate::process::find(name),
         "std::socket" => crate::socket::find(name),
         "std::time" => crate::system::find_time(name),
+        "std::random" => crate::random::find(name),
         "std::regex" => crate::regex::find(name),
         "std::toml" => crate::toml::find(name),
         "std::sqlite" => crate::sqlite::find(name),
@@ -621,6 +631,17 @@ fn byte_functions(method: &str) -> Option<Native> {
             })))
         }),
         "split" => native!(|a| split_bytes(bytes(&a.value(0)), bytes(&a.value(1)))),
+        "from_hex" => {
+            native!(|a| { Value::option(decode_hex(a.value(0).as_str()).map(from_bytes)) })
+        }
+        "from_base64" => native!(|a| {
+            Value::option(base64::STANDARD.decode(a.value(0).as_str()).map(from_bytes))
+        }),
+        "from_base64_url" => {
+            native!(|a| { Value::option(base64::URL.decode(a.value(0).as_str()).map(from_bytes)) })
+        }
+        "to_base64" => native!(|a| Value::str(base64::STANDARD.encode(bytes(&a.value(0))))),
+        "to_base64_url" => native!(|a| Value::str(base64::URL.encode(bytes(&a.value(0))))),
         "to_hex" => native!(|a| {
             Value::str(
                 bytes(&a.value(0)).iter().map(|byte| format!("{byte:02x}")).collect::<String>(),

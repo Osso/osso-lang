@@ -1,0 +1,35 @@
+use std::random;
+
+fn main() {
+    let data = [b"", b"f", b"fo", b"foo", b"foob", b"\xfb\xff\xfe"];
+    print(data.map(item => item.to_base64()));
+    print(data.map(item => item.to_base64_url()));
+    print(data.all(item => bytes::from_base64(item.to_base64()) == Some(item)));
+    print(data.all(item => bytes::from_base64_url(item.to_base64_url()) == Some(item)));
+    // Missing or needless `=`, bits that no byte has, other letters and a single digit.
+    let wrong = [
+        "Zg",
+        "Zg=",
+        "Zg==Zg==",
+        "=",
+        "====",
+        "Zm9v====",
+        "Zh==",
+        "Zm9=",
+        "Zm 9",
+        "-_8=",
+        "Z",
+        "é===",
+    ];
+    print(wrong.map(bytes::from_base64).all(result => result == None));
+    print(["Zg==", "+/8", "Z", "Zh"].map(bytes::from_base64_url).all(result => result == None));
+    print(["", "00fF", "0", "0g", "+1"].map(bytes::from_hex));
+
+    let made = random::data(1000);
+    print(
+        "{made.len()} {made != random::data(1000)} {bytes::from_base64(made.to_base64()) == Some(made)}",
+    );
+    let dice = (0..1000).map(_ => random::number(1..7));
+    print((0..8).map(number => dice.any(die => die == number)));
+    print(random::number(-5..-4));
+}

@@ -1,0 +1,10 @@
+//! Random values from the system. Nobody can guess them, so they are also right for tokens and keys.
+//! A test that calls them `uses random`.
+
+/// This number of random bytes, such as `random::data(32).to_hex()` for a token. It
+/// panics for a negative number.
+pub fn data(count: int) -> bytes;
+
+/// A number of the range, each with the same chance: `random::number(1..7)` is a die. It panics for an
+/// empty range.
+pub fn number(range: Range) -> int;

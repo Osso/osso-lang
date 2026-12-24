@@ -350,6 +350,15 @@ fn a_panic_ends_the_program_with_a_report() {
 }
 
 #[test]
+fn random_values_need_a_possible_count_and_range() {
+    let failing = |name: &str, call: &str| {
+        panic_message(name, &format!("use std::random;\n\nfn main() {{ print({call}); }}")).1
+    };
+    assert_eq!(failing("random1", "random::data(-1)"), "-1 is not a number of bytes");
+    assert_eq!(failing("random2", "random::number(3..3)"), "3..3 has no number");
+}
+
+#[test]
 fn a_panic_in_a_constant_names_the_constant_and_its_use() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("bad_constant.osl");
     let program = file.with_extension("");

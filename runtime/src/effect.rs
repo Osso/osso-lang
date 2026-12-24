@@ -12,18 +12,20 @@ pub enum Effect {
     Processes,
     Environment,
     Input,
+    Random,
     /// Functions of the project's Rust libraries, which can do anything.
     Libraries,
 }
 
 impl Effect {
-    pub const ALL: [Effect; 7] = [
+    pub const ALL: [Effect; 8] = [
         Effect::Files,
         Effect::Network,
         Effect::Clock,
         Effect::Processes,
         Effect::Environment,
         Effect::Input,
+        Effect::Random,
         Effect::Libraries,
     ];
 
@@ -36,6 +38,7 @@ impl Effect {
             Effect::Processes => "processes",
             Effect::Environment => "environment",
             Effect::Input => "input",
+            Effect::Random => "random",
             Effect::Libraries => "libraries",
         }
     }

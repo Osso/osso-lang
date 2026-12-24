@@ -168,6 +168,16 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn repeat(self, count: int) -> bytes;
     /// Two lowercase digits for each byte.
     pub pure fn to_hex(self) -> str;
+    /// Reads two digits for each byte, also uppercase ones.
+    pub pure fn from_hex(text: str) -> Option<bytes>;
+    /// The usual form of base64, with `+`, `/` and `=` at the end.
+    pub pure fn to_base64(self) -> str;
+    /// Reads what `to_base64` writes, and nothing else: also spaces and new lines give `None`.
+    pub pure fn from_base64(text: str) -> Option<bytes>;
+    /// The form of base64 for URLs and tokens, with `-` and `_` and without `=`.
+    pub pure fn to_base64_url(self) -> str;
+    /// Reads what `to_base64_url` writes, and nothing else.
+    pub pure fn from_base64_url(text: str) -> Option<bytes>;
 }
 
 pub enum Option<T> {
