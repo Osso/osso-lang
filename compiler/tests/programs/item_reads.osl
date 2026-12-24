@@ -1,0 +1,62 @@
+// Items that an operation reads in the list, while the other operand uses the list too.
+struct Point {
+    name: str,
+    x: int,
+    weight: float,
+}
+
+fn point(n: int) -> Point {
+    Point { name: "p{n}", x: n * 4611686018427387904, weight: n.to_float() }
+}
+
+fn total(points: List<Point>) -> int {
+    let mut own = points;
+    let mut sum = 0;
+    while !own.is_empty() {
+        sum += own[0].x;
+        let _ = own.remove(0);
+    }
+    sum
+}
+
+fn clear(mut points: List<Point>) -> int {
+    points[0] = point(9);
+    points[0].x
+}
+
+fn moved(n: int) -> int {
+    let points = (0..n).map(i => point(i));
+    points[1].x + total(points)
+}
+
+fn main() {
+    let mut points = (0..4).map(n => point(n));
+    print(points[1].x + points[2].x);
+    print(points[1].name + points[2].name);
+    print(points[3].weight * points[2].weight - points[1].weight);
+    print(points[0].x + clear(mut points));
+    print(points[0].name + points[points[0].x.div(4611686018427387904) - 8].name);
+    print(moved(4));
+
+    let words = ["a{points.len()}", "b"];
+    print(words[0] + words[1] + words[0]);
+    print(words[0] == words[1]);
+
+    let grid = [[point(1), point(2)], [point(3)]];
+    print(grid[1][0].x - grid[0][1].x);
+    print(grid[0][grid[1].len()].name);
+
+    let big = [1, 4611686018427387904, 3];
+    let mut sum = 0;
+    for i in 0..3 {
+        sum += big[i] * big[2 - i];
+    }
+    print(sum);
+
+    let mut changed = [point(1), point(2)];
+    let sum = changed[0].x + {
+        changed[0] = point(5);
+        changed[0].x
+    };
+    print(sum);
+}

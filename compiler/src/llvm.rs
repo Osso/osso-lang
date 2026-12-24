@@ -740,7 +740,7 @@ impl Writer<'_, '_> {
                 self.small.contains(*from)
             }
             // The other results left the fast version; see `join`.
-            Op::Item { .. } => true,
+            Op::Item { is_peek, .. } => !is_peek,
             Op::Binary { operator, .. } => {
                 matches!(operator, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Rem)
             }
@@ -877,7 +877,11 @@ impl Writer<'_, '_> {
                 let value = self.binary(*operator, *to, *left, *right);
                 self.store(*to, &value);
             }
-            Op::Item { to, is_list, collection, index } => {
+            Op::Item { to, collection, index, is_peek: true, .. } => {
+                let value = self.peek_item(*collection, *index);
+                self.store(*to, &value);
+            }
+            Op::Item { to, is_list, collection, index, .. } => {
                 let value = self.item(*is_list, *to, *collection, *index);
                 self.store(*to, &value);
             }
@@ -1340,6 +1344,10 @@ impl Writer<'_, '_> {
                 let value = self.load_word(&address);
                 (to, self.part_of_object(Memory::Float, &value, "double", FLOAT))
             }
+            Op::Item { to, collection, index, is_peek: true, .. } => {
+                let value = self.peek_item(*collection, *index);
+                (to, self.part_of_object(Memory::Float, &value, "double", FLOAT))
+            }
             _ => return false,
         };
         self.store_float(*to, &number);
@@ -1518,6 +1526,20 @@ impl Writer<'_, '_> {
         self.retain_kept([(&list, collection), (&position, index)]);
         let result = self.call_with_area(Entry::Index, &[list, position]);
         self.join(to, (&fast, &found), &result, &done)
+    }
+
+    /// The item of a list, without a reference of its own. When there is no such item, the runtime panics.
+    fn peek_item(&mut self, list: Operand, index: Operand) -> String {
+        let (words, slow) = ([self.load(list.slot), self.load(index.slot)], self.block());
+        let item = self.find_item(true, &words[0], (&words[1], index.slot), &slow);
+        let (value, done) = (self.load_word(&item), self.block());
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        self.retain_kept([(&words[0], list), (&words[1], index)]);
+        self.call_with_area(Entry::Index, &words);
+        self.line("unreachable");
+        self.start(&done);
+        value
     }
 
     /// The address of an item. Continues at `slow` in all cases except a list that has the item.

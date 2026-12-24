@@ -709,7 +709,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.take_operand(collection);
                 self.take_operand(index);
                 let is_list = self.shared.context.is_list(&value.ty);
-                self.fill(|to| Op::Item { to, is_list, collection, index })
+                self.fill(|to| Op::Item { to, is_list, collection, index, is_peek: false })
             }
             ExprKind::Call { callee, receiver, args } => {
                 self.function_call(callee, receiver.as_deref(), args, expr.span)
@@ -898,10 +898,8 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// Two values that one operation reads. The first can stay in its variable only when the second
     /// cannot change it.
     fn operands(&mut self, first: &'a hir::Expr, second: &'a hir::Expr) -> (Operand, Operand) {
-        let first = match self.peek(first) {
-            Some(slot) if self.changes_nothing(second) => Operand::kept(slot),
-            _ => self.value(first).into(),
-        };
+        let kept = if self.changes_nothing(second) { self.peek(first) } else { None };
+        let first = kept.map_or_else(|| self.value(first).into(), Operand::kept);
         let second = match self.peek(second) {
             Some(slot) => Operand::kept(slot),
             None => self.value(second).into(),
@@ -909,8 +907,8 @@ impl<'s, 'a> Builder<'s, 'a> {
         (first, second)
     }
 
-    /// A slot with the value of a variable or of its field, without a reference of its own.
-    fn peek(&mut self, expr: &hir::Expr) -> Option<Slot> {
+    /// A slot with the value of a variable, or of its field or list item, without a reference of its own.
+    fn peek(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         match &expr.kind {
             ExprKind::Local(local) => {
                 let slot = *self.variables.get(local)?;
@@ -923,6 +921,20 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let record = self.peek(value)?;
                 let to = self.slot();
                 self.op(Op::PeekField { to, record, index: *index });
+                Some(to)
+            }
+            ExprKind::Index { value, index }
+                if self.shared.context.is_list(&value.ty) && self.changes_nothing(index) =>
+            {
+                let collection = Operand::kept(self.peek(value)?);
+                let index = match self.peek(index) {
+                    Some(slot) => Operand::kept(slot),
+                    None => self.value(index).into(),
+                };
+                self.at(expr.span);
+                self.take_operand(index);
+                let to = self.slot();
+                self.op(Op::Item { to, is_list: true, collection, index, is_peek: true });
                 Some(to)
             }
             _ => None,

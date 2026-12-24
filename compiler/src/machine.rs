@@ -542,7 +542,9 @@ impl Emitter<'_> {
                 self.slot_address(Rax, *slot);
                 self.store_slot(*to, Rax);
             }
-            Op::Item { to, collection, index, .. } => self.item(*to, *collection, *index),
+            Op::Item { to, collection, index, is_peek, .. } => {
+                self.item(*to, *collection, *index, *is_peek);
+            }
             Op::Peek { to, address } => {
                 self.load_slot(Rax, *address);
                 self.load(Rax, Rax, 0);
@@ -773,13 +775,15 @@ impl Emitter<'_> {
         }
     }
 
-    fn item(&mut self, to: Slot, collection: Operand, index: Operand) {
+    fn item(&mut self, to: Slot, collection: Operand, index: Operand, is_peek: bool) {
         self.load_slot(Rax, collection.slot);
         self.load_slot(Rsi, index.slot);
         let slow = self.find_item();
         // mov rax, [rdx + rcx*8]
         self.bytes.extend([0x48, 0x8b, 0x04, 0xca]);
-        self.retain(Rax);
+        if !is_peek {
+            self.retain(Rax);
+        }
         self.store_slot(to, Rax);
         if !collection.is_kept {
             self.load_slot(Rdi, collection.slot);

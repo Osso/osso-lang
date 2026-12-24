@@ -225,6 +225,8 @@ pub enum Op {
         is_list: bool,
         collection: Operand,
         index: Operand,
+        /// The slot gets no reference of its own, as in `Peek`. Only for lists.
+        is_peek: bool,
     },
     Negate {
         to: Slot,
@@ -594,6 +596,7 @@ impl Op {
                 | Op::ItemAddress { .. }
                 | Op::Peek { .. }
                 | Op::PeekField { .. }
+                | Op::Item { is_peek: true, .. }
         )
     }
 
