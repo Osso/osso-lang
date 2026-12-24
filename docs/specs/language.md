@@ -87,7 +87,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] PROPOSED: typed read-only reflection (`T: Reflect`), attributes that are only data, no registration by annotation, pure functions at compile time without I/O, no runtime modification of types.
 - [x] CHOSEN: an attribute is a constant record: `#[Json { name: "user_id" }]`. The compiler checks it as a struct literal, and each value must be a literal, also a default that the attribute leaves out.
 - [x] CHOSEN: a function with `T: Reflect` gets a hidden description of `T` from its caller. Only plain data has one: no functions, trait values, tasks or channels. A type cannot have a parameter with this bound, because its values do not know their type arguments; write the bound on the function.
-- [x] CHOSEN: `std::reflect` gives the name of a type, the fields of a struct and the attributes of a field. It cannot read or change a field of a value.
+- [x] CHOSEN: `std::reflect` gives a type as a value (`type_of`), with the fields, variants and attributes of a declared type, so that a library in Osso can read and write a new data format. `take_apart` gives the parts of a value as `Data`, and `build` makes a new value from such parts; parts that do not fit the type are a panic. No function changes a value or a type.
 
 ### Modules
 

@@ -1,23 +1,151 @@
-/// A field of a struct.
-pub struct Field {
-    pub name: str,
-    pub type_name: str,
+/// A type as a value.
+pub enum Type: Show {
+    Bool,
+    Int,
+    Num,
+    Float,
+    Str,
+    Bytes,
+    Option(Type),
+    List(Type),
+    Set(Type),
+    /// The types of the keys and of the values.
+    Map(Type, Type),
+    Tuple(List<Type>),
+    Struct(Struct),
+    Enum(Enum),
+
+    /// The type as the source writes it, such as `List<int>`.
+    pub pure fn show(self) -> str {
+        match self {
+            Type::Bool => "bool",
+            Type::Int => "int",
+            Type::Num => "num",
+            Type::Float => "float",
+            Type::Str => "str",
+            Type::Bytes => "bytes",
+            Type::Option(item) => "Option<{item}>",
+            Type::List(item) => "List<{item}>",
+            Type::Set(item) => "Set<{item}>",
+            Type::Map(key, value) => "Map<{key}, {value}>",
+            Type::Tuple(items) => if items.len() == 1 {
+                "({items[0]},)"
+            } else {
+                "({items.join(", ")})"
+            }
+            Type::Struct(found) => with_arguments(found.name, found.arguments),
+            Type::Enum(found) => with_arguments(found.name, found.arguments),
+        }
+    }
 }
 
-/// A variant of an enum. The fields of a variant without field names are `0`, `1` and so on.
-pub struct Variant {
+/// A struct that a module declares.
+pub struct Struct {
+    pub name: str,
+    pub arguments: List<Type>,
+    id: int,
+
+    /// The fields in their order.
+    pub pure fn fields(self) -> List<Field> {
+        fields(self.id, 0, self.arguments)
+    }
+
+    /// The attribute of type `A` on the struct.
+    pub pure fn attribute<A: Reflect>(self) -> Option<A> {
+        attribute(self.id, 0, None)
+    }
+}
+
+/// An enum that a module declares.
+pub struct Enum {
+    pub name: str,
+    pub arguments: List<Type>,
+    id: int,
+
+    /// The variants in their order.
+    pub pure fn variants(self) -> List<Variant> {
+        variant_names(self.id).enumerate().map(((index, name)) => {
+            Variant { name, fields: fields(self.id, index, self.arguments), id: self.id, index }
+        })
+    }
+}
+
+pub struct Field: Show {
+    pub name: str,
+    pub ty: Type,
+    id: int,
+    variant: int,
+    index: int,
+
+    pub pure fn show(self) -> str {
+        "{self.name}: {self.ty}"
+    }
+
+    /// The attribute of type `A` on the field.
+    pub pure fn attribute<A: Reflect>(self) -> Option<A> {
+        attribute(self.id, self.variant, Some(self.index))
+    }
+}
+
+/// The fields of a variant without field names are `0`, `1` and so on.
+pub struct Variant: Show {
     pub name: str,
     pub fields: List<Field>,
+    id: int,
+    index: int,
+
+    pub pure fn show(self) -> str {
+        if self.fields.is_empty() {
+            self.name
+        } else {
+            "{self.name}({self.fields.join(", ")})"
+        }
+    }
+
+    /// The attribute of type `A` on the variant.
+    pub pure fn attribute<A: Reflect>(self) -> Option<A> {
+        attribute(self.id, self.index, None)
+    }
 }
 
-/// The type as the source writes it, such as `List<int>`.
-pub pure fn type_name<T: Reflect>() -> str;
+/// The parts of a value. Each variant is for the variant of `Type` with the same name.
+pub enum Data {
+    Bool(bool),
+    Int(int),
+    Num(num),
+    Float(float),
+    Str(str),
+    Bytes(bytes),
+    Option(Option<Data>),
+    List(List<Data>),
+    Set(List<Data>),
+    Map(List<(Data, Data)>),
+    Tuple(List<Data>),
+    /// The fields in their order.
+    Struct(List<Data>),
+    /// The position of the variant in `variants`, and its fields.
+    Enum(int, List<Data>),
+}
 
-/// The fields of a struct in their order. Other types have none.
-pub pure fn fields<T: Reflect>() -> List<Field>;
+pub pure fn type_of<T: Reflect>() -> Type;
 
-/// The variants of an enum in their order. Other types have none.
-pub pure fn variants<T: Reflect>() -> List<Variant>;
+pub pure fn take_apart<T: Reflect>(value: T) -> Data;
 
-/// The attribute of type `A` on a field of the struct `T`.
-pub pure fn field_attribute<T: Reflect, A: Reflect>(field: str) -> Option<A>;
+/// The value with these parts, the opposite of `take_apart`. It panics when they do not fit the type.
+pub pure fn build<T: Reflect>(data: Data) -> T;
+
+pure fn with_arguments(name: str, arguments: List<Type>) -> str {
+    if arguments.is_empty() {
+        name
+    } else {
+        "{name}<{arguments.join(", ")}>"
+    }
+}
+
+/// The fields of a variant; a struct has only the variant 0.
+pure fn fields(id: int, variant: int, arguments: List<Type>) -> List<Field>;
+
+pure fn variant_names(id: int) -> List<str>;
+
+/// The attribute on a field, or on the struct or variant itself.
+pure fn attribute<A: Reflect>(id: int, variant: int, field: Option<int>) -> Option<A>;

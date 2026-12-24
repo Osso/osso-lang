@@ -1,6 +1,7 @@
 use std::json;
 use std::json::{DecodeError, Json, OmitNone, Value};
 use std::reflect;
+use std::reflect::{Field, Type};
 
 enum Shape {
     Empty,
@@ -32,7 +33,14 @@ fn show_error<T: Reflect>(text: str) {
     }
 }
 
-fn describe<T: Reflect>(value: T, name: str = reflect::type_name::<T>()) -> str {
+fn fields<T: Reflect>() -> List<Field> {
+    match reflect::type_of::<T>() {
+        Type::Struct(found) => found.fields(),
+        _ => [],
+    }
+}
+
+fn describe<T: Reflect>(value: T, name: str = "{reflect::type_of::<T>()}") -> str {
     "{value}: {name}"
 }
 
@@ -70,11 +78,11 @@ fn main() -> () ! DecodeError {
 ]}"#);
     show_error::<float>("1e400");
     show_error::<num>("1e10001");
-    print(reflect::fields::<Page<int>>());
-    print(reflect::type_name::<Map<str, Page<Shape>>>());
+    print(fields::<Page<int>>());
+    print(reflect::type_of::<Map<str, Page<Shape>>>());
     print(describe([Some(1.5)]));
-    print(reflect::field_attribute::<Renamed, Json>("id"));
-    print(reflect::field_attribute::<Renamed, Json>("name"));
+    print(fields::<Renamed>()[0].attribute::<Json>());
+    print(fields::<Renamed>()[1].attribute::<Json>());
     print(json::encode([Partial { a: None, b: None }, Partial { a: Some(1), b: Some(2) }]));
     print(json::decode::<Partial>(r"{}"));
     keys_of_maps()?;

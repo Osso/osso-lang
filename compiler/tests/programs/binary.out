@@ -21,8 +21,4 @@ false
 Some(0.1)
 None
 (3, Some(-6), None, None, [5, -6, 7])
-Variant { name: "Dot", fields: [] }
-Variant { name: "Line", fields: [Field { name: "0", type_name: "int" }, Field { name: "1", type_name: "num" }] }
-Variant { name: "Named", fields: [Field { name: "name", type_name: "str" }, Field { name: "all", type_name: "List<int>" }] }
-[]
 70000

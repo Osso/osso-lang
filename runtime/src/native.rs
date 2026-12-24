@@ -194,7 +194,7 @@ fn strings<'a>(parts: impl std::iter::Iterator<Item = &'a str>) -> Value {
     Value::list(parts.map(Value::str).collect())
 }
 
-fn pair(first: Value, second: Value) -> Value {
+pub(crate) fn pair(first: Value, second: Value) -> Value {
     Value::small_record(TypeId::TUPLE, 0, [first, second])
 }
 

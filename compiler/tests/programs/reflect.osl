@@ -1,6 +1,7 @@
 use std::json;
 use std::json::DecodeError;
 use std::reflect;
+use std::reflect::{Data, Field, Type};
 
 struct Column {
     name: str,
@@ -9,6 +10,7 @@ struct Column {
 }
 
 /// Contains itself with another argument, so it has no end of types.
+#[Column { name: "grow" }]
 struct Grow<A> {
     #[Column { name: "id" }]
     item: A,
@@ -16,13 +18,92 @@ struct Grow<A> {
     next: Option<Grow<(A,)>>,
 }
 
+enum Shape<T> {
+    Empty,
+    #[Column { name: "circle" }]
+    Circle(num, T),
+    Named { name: str, #[Column { name: "places" }] at: Map<(int, int), Set<str>> },
+}
+
+struct All {
+    truth: bool,
+    count: int,
+    part: num,
+    near: float,
+    data: bytes,
+    unit: (),
+    options: List<Option<Option<int>>>,
+    shapes: List<Shape<bool>>,
+}
+
+fn fields(ty: Type) -> List<Field> {
+    match ty {
+        Type::Struct(found) => found.fields(),
+        _ => [],
+    }
+}
+
+/// Each number in the value is one more.
+fn grown(data: Data) -> Data {
+    match data {
+        Data::Int(number) => Data::Int(number + 1),
+        Data::Num(number) => Data::Num(number + 1),
+        Data::List(items) => Data::List(items.map(grown)),
+        Data::Struct(items) => Data::Struct(items.map(grown)),
+        Data::Enum(index, items) => Data::Enum(index, items.map(grown)),
+        Data::Option(Some(item)) => Data::Option(Some(grown(item))),
+        other => other,
+    }
+}
+
 fn main() -> () ! DecodeError {
     // A default that the attribute leaves out is a literal too.
-    print(reflect::field_attribute::<Grow<int>, Column>("item"));
-    print(reflect::field_attribute::<Grow<int>, Column>("next"));
-    print(reflect::field_attribute::<Grow<int>, Column>("other"));
-    print(reflect::fields::<Grow<int>>());
+    let grow = reflect::type_of::<Grow<int>>();
+    let found = fields(grow);
+    print(found);
+    print(found.map(field => field.attribute::<Column>()));
+    print(found[0].attribute::<Grow<int>>());
+    let Type::Option(inner) = found[1].ty else {
+        panic("it is an option");
+    };
+    print(fields(inner));
+    print((fields(inner)[0].ty == Type::Tuple([Type::Int]), inner == grow));
+    match grow {
+        Type::Struct(found) => print((found.name, found.arguments, found.attribute::<Column>())),
+        _ => {}
+    }
+
+    match reflect::type_of::<Shape<bool>>() {
+        Type::Enum(found) => {
+            for variant in found.variants() {
+                print("{variant} {variant.attribute::<Column>().is_some()}");
+                print(variant.fields.map(field => field.attribute::<Column>().is_some()));
+            }
+        }
+        _ => {}
+    }
+
+    let all = All {
+        truth: true,
+        count: 2.pow(80),
+        part: 1 / 3,
+        near: 0.0f / 0.0f,
+        data: b"\0a",
+        unit: (),
+        options: [None, Some(None), Some(Some(3))],
+        shapes: [
+            Shape::Empty,
+            Shape::Circle(1.5, false),
+            Shape::Named { name: "x", at: [(1, 2): Set::from(["a"])] },
+        ],
+    };
+    let parts = reflect::take_apart(all);
+    print(parts);
+    print(reflect::build::<All>(parts));
+    print(reflect::build::<All>(grown(parts)));
     let value = Grow { item: 1, next: Some(Grow { item: (2,), next: None }) };
+    assert(reflect::build::<Grow<int>>(reflect::take_apart(value)) == value);
+
     let text = json::encode(value);
     print(text);
     let back: Grow<int> = json::decode(text)?;

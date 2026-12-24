@@ -1,6 +1,5 @@
 use std::binary;
 use std::binary::{FloatFormat, Format, Order, Packed, RangeError};
-use std::reflect;
 
 enum Shape {
     Dot,
@@ -43,10 +42,6 @@ fn main() -> () ! RangeError {
     print(binary::read_float(doubles, 1, FloatFormat::F64, Order::Little));
     let numbers = Packed::from([5, -6, 7], Format::I16)?;
     print((numbers.len(), numbers.get(1), numbers.get(3), numbers.get(-1), numbers.values()));
-    for variant in reflect::variants::<Shape>() {
-        print(variant);
-    }
-    print(reflect::variants::<int>());
     match Packed::from([70000], Format::U16) {
         Ok(_) => print("no error"),
         Err(e) => print(e.value),

@@ -24,7 +24,7 @@ Value::Array([Value::Null, Value::Number(1.5), Value::String("😀"), Value::Obj
 3: items[1]: expected int, found bool
 1: : 1e400 is too large for a float
 1: : the exponent of 1e10001 is too large
-[Field { name: "items", type_name: "List<int>" }, Field { name: "next", type_name: "Option<Page<int>>" }]
+[items: List<int>, next: Option<Page<int>>]
 Map<str, Page<Shape>>
 [Some(1.5)]: List<Option<num>>
 Some(Json { name: "user-id" })

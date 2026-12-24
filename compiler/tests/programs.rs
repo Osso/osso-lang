@@ -417,6 +417,15 @@ fn a_panic_ends_the_program_with_a_report() {
     assert_eq!(outside, "the index 2 is outside bytes of length 2");
     let below = failing("p14", r#"let mut data = b"a"; data[0] -= 98;"#).1;
     assert!(below.starts_with("-1 is not a byte; a byte is from 0 to 255"), "{below}");
+    let (_, unfit) = panic_message(
+        "p15",
+        "use std::reflect;
+use std::reflect::Data;
+struct Point { x: int, y: int }
+fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bool(true)])); }
+",
+    );
+    assert_eq!(unfit, "`reflect::build` cannot make `int` from Data::Bool(true)");
     let no_integer = failing("p12", "print((1.0f / 0.0f).round());").1;
     assert_eq!(no_integer, "inf has no nearest integer");
     let inside = failing("p8", r#"print("é".slice_from(1));"#).1;
