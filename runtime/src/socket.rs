@@ -10,7 +10,7 @@ use crate::task::{lock, shared};
 use crate::value::{Data, Shared, Value};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::mem::{offset_of, zeroed};
-use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -177,9 +177,24 @@ impl Reader {
     }
 }
 
+/// The places that an address such as `example.com:80` names.
+fn places(address: &str) -> io::Result<Vec<SocketAddr>> {
+    let found = address.to_socket_addrs().map_err(|error| match error.kind() {
+        ErrorKind::InvalidInput => io::Error::other(
+            "an address has a host and a port from 0 to 65535, such as `127.0.0.1:7000`",
+        ),
+        _ => error,
+    })?;
+    Ok(found.collect())
+}
+
+fn listen_tcp(address: &str) -> io::Result<TcpListener> {
+    TcpListener::bind(&places(address)?[..])
+}
+
 fn connect(address: &str, limit: Duration) -> io::Result<Stream> {
     let mut last = io::Error::other("the name has no address");
-    for target in address.to_socket_addrs()? {
+    for target in places(address)? {
         match TcpStream::connect_timeout(&target, limit) {
             Ok(socket) => return Stream::tcp(address.to_string(), socket),
             Err(error) => last = error,
@@ -256,7 +271,7 @@ pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "Listener::tcp" => native!(Effect::Network, |a| {
             let address = a.value(0);
-            listening(address.as_str(), TcpListener::bind(address.as_str()).map(Source::Tcp))
+            listening(address.as_str(), listen_tcp(address.as_str()).map(Source::Tcp))
         }),
         "Listener::unix" => native!(Effect::Network, |a| {
             let path = a.value(0);

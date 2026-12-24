@@ -19,9 +19,18 @@ fn main() -> () ! IoError | TaskPanicked {
     partial_reads()?;
     exact_reads()?;
     print(fails(Stream::tcp("127.0.0.1:1")));
+    print(problem(Stream::tcp("127.0.0.1")));
+    print(problem(Listener::tcp("127.0.0.1:99999")));
     print(fails(Stream::unix(fs::join(directory, "none"))));
     print(fails(Listener::unix("x".repeat(200))));
     fs::remove_dir(directory)?;
+}
+
+fn problem<T>(result: T ! IoError) -> str {
+    match result {
+        Ok(_) => "no error",
+        Err(error) => "{error}",
+    }
 }
 
 fn fails<T>(result: T ! IoError) -> bool {

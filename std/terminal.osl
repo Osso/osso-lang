@@ -37,7 +37,8 @@ pub fn size() -> Option<Size>;
 
 /// The number of columns that a text takes: two for a character such as `語` or `😀`, and none for an
 /// accent that joins the character before it. Terminals differ for emoji of several characters.
-/// Escape codes, such as those of colors, have no place in the text.
+/// Escape codes, such as those of colors, and tabs have no place in the text: the width of a tab
+/// depends on the column where it starts.
 pub pure fn width(text: str) -> int;
 
 /// The longest start of a text that is not wider than `columns`.

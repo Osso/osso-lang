@@ -23,5 +23,7 @@ b"efg"
 the data ends after 1 of 2 bytes
 b"h"
 true
+127.0.0.1: an address has a host and a port from 0 to 65535, such as `127.0.0.1:7000`
+127.0.0.1:99999: an address has a host and a port from 0 to 65535, such as `127.0.0.1:7000`
 true
 true

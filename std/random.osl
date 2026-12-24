@@ -6,5 +6,5 @@
 pub fn data(count: int) -> bytes;
 
 /// A number of the range, each with the same chance: `random::number(1..7)` is a die. It panics for an
-/// empty range.
+/// empty range, and for a limit outside of -2^62 to 2^62 - 1.
 pub fn number(range: Range) -> int;
