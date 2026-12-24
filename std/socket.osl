@@ -33,6 +33,10 @@ pub struct Stream {
     /// Waits for data and gives what is there, at most `limit` bytes. It is empty only at the end.
     pub fn read(self, limit: int = 65536) -> bytes ! IoError;
 
+    /// Waits for exactly `count` bytes. An earlier end is an error. `read` gives what is there, which
+    /// can be less.
+    pub fn read_exact(self, count: int) -> bytes ! IoError;
+
     /// Sends the text as it is, so a line needs its `\n`.
     pub fn write(self, text: str) -> () ! IoError;
 

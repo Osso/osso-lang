@@ -41,7 +41,7 @@ struct Stream {
 
 struct Reader {
     source: BufReader<Socket>,
-    /// The start of a line whose end did not come before an error, such as a timeout.
+    /// What a read got before an error, such as a timeout. The next read starts with it.
     started: Vec<u8>,
 }
 
@@ -130,11 +130,15 @@ impl Reader {
     fn line(&mut self, limit: usize) -> io::Result<Option<String>> {
         // The end of the line does not count, and it can be `\r\n`.
         let missing = limit.saturating_add(2).saturating_sub(self.started.len());
-        (&mut self.source).take(missing as u64).read_until(b'\n', &mut self.started)?;
+        if !self.started.contains(&b'\n') {
+            (&mut self.source).take(missing as u64).read_until(b'\n', &mut self.started)?;
+        }
         if self.started.is_empty() {
             return Ok(None);
         }
-        let mut line = std::mem::take(&mut self.started);
+        let end = self.started.iter().position(|byte| *byte == b'\n');
+        let end = end.map_or(self.started.len(), |end| end + 1).min(limit.saturating_add(2));
+        let mut line: Vec<u8> = self.started.drain(..end).collect();
         if line.ends_with(b"\n") {
             line.pop();
             if line.ends_with(b"\r") {
@@ -146,6 +150,19 @@ impl Reader {
         }
         let text = String::from_utf8(line);
         text.map(Some).map_err(|_| io::Error::other("a line is not UTF-8 text"))
+    }
+
+    /// Exactly `count` bytes. After an error, all that came is still there for the next read.
+    fn exact(&mut self, count: usize) -> io::Result<Vec<u8>> {
+        let missing = count.saturating_sub(self.started.len());
+        (&mut self.source).take(missing as u64).read_to_end(&mut self.started)?;
+        let found = self.started.len();
+        if found < count {
+            let message = format!("the data ends after {found} of {count} bytes");
+            return Err(io::Error::new(ErrorKind::UnexpectedEof, message));
+        }
+        let rest = self.started.split_off(count);
+        Ok(std::mem::replace(&mut self.started, rest))
     }
 
     fn bytes(&mut self, limit: usize) -> io::Result<Vec<u8>> {
@@ -276,6 +293,10 @@ pub fn find(name: &str) -> Option<Native> {
                 panic("`read` needs a limit of at least 1");
             }
             on_stream(&stream, |stream| lock(&stream.reader).bytes(limit), from_bytes)
+        }),
+        "Stream::read_exact" => native!(|a| {
+            let (stream, count) = (a.value(0), count_of(&a.value(1)));
+            on_stream(&stream, |stream| lock(&stream.reader).exact(count), from_bytes)
         }),
         "Stream::write" => native!(|a| {
             let (stream, text) = (a.value(0), a.value(1));

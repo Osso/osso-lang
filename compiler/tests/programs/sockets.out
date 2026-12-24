@@ -16,6 +16,12 @@ true
 true
 [Some("1234"), None]
 b""
+[b"", b"a"]
+IoErrorKind::TimedOut
+[Some("b"), Some("cd")]
+b"efg"
+the data ends after 1 of 2 bytes
+b"h"
 true
 true
 true

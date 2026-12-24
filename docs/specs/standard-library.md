@@ -33,6 +33,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### Sockets (`std::socket`)
 
 - [x] CHOSEN: `Listener` and `Stream` have the same operations for TCP and for a socket file. `phone` needs a socket file for its commands; before, it had its own Rust code.
+- [x] CHOSEN: `read` gives what is there, and `read_exact(count)` waits for all of it. Without `read_exact`, each program for a binary protocol needs its own loop, and one that forgets the loop fails only when the network splits the data. An error, such as a timeout, loses no data.
 - [x] CHOSEN: a socket file has the mode `0600` from the start. `Listener::unix` replaces the file of a program that has ended, but not a socket in use and not another kind of file.
 - [x] CHOSEN: a read has no time limit until `set_timeout`. After a timeout, no data is lost. A line has a limit of 1 MiB, which `read_line(limit)` changes, so another program cannot fill the memory.
 

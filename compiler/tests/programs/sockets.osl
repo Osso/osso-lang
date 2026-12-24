@@ -17,6 +17,7 @@ fn main() -> () ! IoError | TaskPanicked {
     let port = listener.port()?.unwrap_or(0);
     talk(listener, () => Stream::tcp("127.0.0.1:{port}"))?;
     partial_reads()?;
+    exact_reads()?;
     print(fails(Stream::tcp("127.0.0.1:1")));
     print(fails(Stream::unix(fs::join(directory, "none"))));
     print(fails(Listener::unix("x".repeat(200))));
@@ -68,6 +69,29 @@ fn replaces_only_old_sockets(directory: str) -> () ! IoError {
 
 fn listen_once(path: str) -> () ! IoError {
     print(Listener::unix(path)?.port()?);
+}
+
+fn exact_reads() -> () ! IoError {
+    let listener = Listener::tcp("127.0.0.1:0")?;
+    let client = Stream::tcp("127.0.0.1:{listener.port()?.unwrap_or(0)}")?;
+    let server = listener.accept()?;
+    server.set_timeout(Some(0.05))?;
+    client.write("ab\ncd\nef")?;
+    print([server.read_exact(0)?, server.read_exact(1)?]);
+    match server.read_exact(100) {
+        Ok(data) => print(data),
+        Err(e) => print(e.kind),
+    }
+    // Nothing is lost, and the lines are still lines.
+    print([server.read_line()?, server.read_line()?]);
+    client.write("gh")?;
+    print(server.read_exact(3)?);
+    client.end()?;
+    match server.read_exact(2) {
+        Ok(data) => print(data),
+        Err(e) => print(e.message),
+    }
+    print(server.read()?);
 }
 
 fn partial_reads() -> () ! IoError {
