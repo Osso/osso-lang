@@ -12,6 +12,12 @@ Every value is one 64-bit word that describes itself:
 | `..10` | A value without data, such as `true`, `()` or `Tree::Leaf`: type in the upper 32 bits, variant in bits 2 to 31 |
 | `..00` | A pointer to an object with a reference count. The fields of a record and the captured values of a closure are in the same memory block, directly after the object |
 
+No word is 0, so an `Option<Value>` in Rust is one word too.
+
+A `Map` or `Set` (`ordered.rs`) is a list of entries in the order of insertion and an index of words. A word of the index has 32 bits of the hash of a key and the position of its entry. A removed entry leaves a hole. The table remembers the last position that it found, because programs often read an entry and then write it: the second search compares one key and needs no hash.
+
+Each thread keeps the last free block for an object without a field and for one with one field. The allocator gives a block again only after the others of its page, which are no longer in the cache of the processor.
+
 Consequences:
 
 - Generic code has one copy. It needs no hidden type arguments to copy, drop, compare or show a value.

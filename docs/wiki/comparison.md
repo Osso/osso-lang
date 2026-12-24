@@ -30,6 +30,8 @@ A later change of the same day calculates both sides of a small `if` on ints and
 
 The geometric mean of the cycle ratios went from 2.58 to 2.22, and that of the instruction ratios from 2.15 to 2.27. The host was quieter in the second part, also for the Rust programs, so compare the ratios and not the cycles. Only `ints` and `lists` clearly have the change as their cause: their wrongly predicted jumps went from 56 to 3 million and from 10.5 to 0.7 million.
 
+After that, `Map` and `Set` got another table and the runtime keeps a spare block for small objects ([runtime](runtime.md)). `maps` went from 3,708 to 3,070 million instructions, and its cycle ratio from 4.7 to 3.0. The table and the spare block gave 12% and 8% fewer cycles in direct comparisons, so part of the change in that ratio is noise of the host. The geometric mean of the instruction ratios is now 2.17.
+
 - **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
 
