@@ -67,7 +67,7 @@ fn numbers_convert_only_where_it_is_exact() {
     assert_eq!(
         body_errors("let a: int = 1 / 2;"),
         [
-            "E0401 expected `int`, found `num` [use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division]"
+            "E0401 expected `int`, found `num` [use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division; if the int starts a sum, write its type: `let sum: num = ...`]"
         ]
     );
     assert_eq!(
@@ -449,6 +449,20 @@ fn rust_methods_name_the_replacement() {
     assert_eq!(
         body_errors("let a = Some(1).ok_or(2);"),
         ["E0404 `Option<int>` has no method `ok_or` <or_error>"]
+    );
+    assert_eq!(
+        body_errors("let a = [1: 2].contains_key(1); let b = Set::from([1]).contains(1);"),
+        [
+            "E0404 `Map<int, int>` has no method `contains_key` <has>",
+            "E0404 `Set<int>` has no method `contains` <has>"
+        ]
+    );
+    assert_eq!(
+        body_errors("let a = [1].includes(1); let b = \"a\".has(\"a\");"),
+        [
+            "E0404 `List<int>` has no method `includes` <contains>",
+            "E0404 `str` has no method `has` <contains>"
+        ]
     );
     assert_eq!(
         body_errors("let a = (0..9).filter(n => n > 1);"),

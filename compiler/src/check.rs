@@ -1179,7 +1179,7 @@ impl<'a> Checker<'a> {
                 error.help("handle `None` with `match`, `let ... else` or `unwrap_or`")
             }
             _ if self.is(found, builtin.num) && self.is(wanted, builtin.int) => {
-                error.help("use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division")
+                error.help("use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division; if the int starts a sum, write its type: `let sum: num = ...`")
             }
             _ if is_exact(found) && self.is(wanted, builtin.float) => {
                 error.help("convert with `to_float()`, or write a float such as `0.5f`")

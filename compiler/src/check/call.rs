@@ -957,7 +957,12 @@ impl<'a> Checker<'a> {
         let error = Diagnostic::new("E0404", name.span, message);
         let call = Span { start: receiver.span.end, end: span.end };
         let is_str = self.is(ty, self.builtin().str);
+        let has_method = |method: &str| self.method_names(ty).contains(&method);
         let error = match &*name.text {
+            "contains" | "contains_key" | "includes" if has_method("has") => {
+                error.fix(name.span, "has")
+            }
+            "has" | "includes" if has_method("contains") => error.fix(name.span, "contains"),
             "clone" | "to_owned" | "iter" | "into_iter" | "collect" | "into" | "as_str"
             | "as_ref" => error.help("values need no copy, borrow or iterator call").fix(call, ""),
             "to_string" => error.fix(name.span, "show"),
