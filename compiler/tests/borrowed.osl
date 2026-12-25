@@ -1,0 +1,91 @@
+use std::task::spawn;
+
+struct Box {
+    items: List<str>,
+    count: int,
+}
+
+trait Reader {
+    fn read(self, items: List<str>, at: int) -> str;
+}
+
+struct Plain: Reader {
+    extra: List<str>,
+
+    fn read(self, items: List<str>, at: int) -> str {
+        look(items, at) + look(self.extra, at)
+    }
+}
+
+fn look(items: List<str>, at: int) -> str {
+    if at > 100 {
+        panic("too far");
+    }
+    items[at]
+}
+
+fn both(a: List<str>, b: List<str>, at: int) -> str {
+    look(a, at) + look(b, at)
+}
+
+fn change(mut items: List<str>, other: List<str>) -> int {
+    items.push("new{other.len()}");
+    items[0] = "changed";
+    other.len()
+}
+
+fn change_box(mut box: Box, items: List<str>) -> str {
+    box.items.push("x{items.len()}");
+    box.items[0] = "gone";
+    items[0] + "{items.len()}"
+}
+
+fn replace(mut items: List<str>, old: List<str>) -> str {
+    items = ["fresh"];
+    old[0]
+}
+
+fn make(n: int) -> List<str> {
+    (0..n).map(i => "item{i}{n}")
+}
+
+fn half(value: float, text: str) -> str {
+    "{text}{value}{value}"
+}
+
+fn work(n: int, at: int, way: int) -> str {
+    let items = make(n);
+    let reader: Reader = Plain { extra: make(n + 1) };
+    let f = (list: List<str>) => both(list, items, at);
+    let g = 1.5f * n.to_float();
+    let text = match way {
+        0 => both(items, make(n), at),
+        1 => reader.read(make(n), at),
+        2 => f(make(n)),
+        _ => reader.read(items, at) + f(items),
+    };
+    text + half(g + 1f, items[0]) + half(g, "k{n}")
+}
+
+fn main() {
+    let mut items = make(3);
+    let count = change(mut items, items);
+    print("{count} {items}");
+    let mut box = Box { items: make(2), count: 1 };
+    let text = change_box(mut box, box.items);
+    print("{text} {box.items}");
+    let text = replace(mut items, items);
+    print("{text} {items}");
+    for way in 0..4 {
+        print(work(3, 1, way));
+    }
+    // Each way to call has to free its arguments one time when the called function panics.
+    let mut failed = 0;
+    for i in 0..8 {
+        let task = spawn(() => work(5, if i % 2 == 0 { 7 } else { 101 }, i % 4));
+        if let Err(_) = task.join() {
+            failed += 1;
+        }
+    }
+    print(failed);
+}

@@ -144,6 +144,7 @@ fn main() { print(half(3)); }
             "struct E { why: str }\nfn main() -> () ! E { return Err(E { why: \"no\" }); }\n",
         ),
         ("release_units", &program_of_many_functions()),
+        ("release_borrowed", include_str!("borrowed.osl")),
     ];
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     for (name, source) in programs {

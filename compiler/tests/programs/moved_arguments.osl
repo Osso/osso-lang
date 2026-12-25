@@ -1,0 +1,47 @@
+struct Box {
+    items: List<str>,
+    name: str,
+}
+
+fn first(items: List<str>, box: Box) -> str {
+    let mut mine = box;
+    mine.items.push("more");
+    mine.items[0] = "changed";
+    let count = mine.items.len();
+    drop_all(mine);
+    items[0] + "{items.len()}{count}"
+}
+
+fn drop_all(box: Box) {
+    let mut all = [box];
+    all.pop();
+}
+
+fn show(name: str, items: List<str>) -> str {
+    "{name}{items.len()}"
+}
+
+fn work(n: int) -> str {
+    let mut box = Box { items: (0..n).map(i => "item{i}{n}"), name: "box{n}" };
+    box.items.push("last{n}");
+    let text = first(box.items, box);
+    let mut other = Box { items: ["a{n}"], name: "other{n}" };
+    other.name = other.name + "!";
+    let b = show(other.name, {
+            other = Box { items: ["z{n}"], name: "new{n}" };
+            other.items
+        });
+    let mut list = [["x{n}"], ["y{n}"]];
+    list[1].push("w");
+    let c = show(list[1][0], {
+            list = [];
+            ["q"]
+        });
+    text + b + c + "{other.name}"
+}
+
+fn main() {
+    for n in 1..4 {
+        print(work(n));
+    }
+}

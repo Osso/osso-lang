@@ -684,7 +684,7 @@ impl Slots {
         Slots(self.0.iter().zip(&other.0).map(|(slots, others)| slots & !others).collect())
     }
 
-    fn remove(&mut self, slot: Slot) {
+    pub fn remove(&mut self, slot: Slot) {
         self.0[slot.0 as usize / 64] &= !(1 << (slot.0 % 64));
     }
 

@@ -1,6 +1,7 @@
 pub mod analysis;
 pub mod ast;
 pub mod bindings;
+mod borrow;
 pub mod check;
 pub mod diagnostic;
 pub mod exhaustive;

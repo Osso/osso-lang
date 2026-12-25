@@ -9,6 +9,7 @@
 mod choice;
 
 use crate::ast::BinaryOp;
+use crate::borrow::{borrowed_args, borrowed_params, lent_slots};
 use crate::ir::{
     Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Ownership, Slot,
     Slots, float_slots, int_slots, word_slots,
@@ -91,6 +92,11 @@ pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec
     let is_copied = |index: usize| program.functions[index].code.len() <= COPIED;
     let foreign: Vec<_> = units.iter().map(|unit| foreign(unit, &calls, is_copied)).collect();
     let shared: BTreeSet<usize> = foreign.iter().flatten().copied().collect();
+    let borrowed: HashMap<FunctionId, Slots> = program
+        .functions
+        .iter()
+        .map(|function| (function.id, borrowed_params(function, &program.direct)))
+        .collect();
     let mut texts = Vec::new();
     for (position, unit) in units.iter().enumerate() {
         let mut module = Module {
@@ -99,6 +105,7 @@ pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec
             files: &files,
             ids: &ids,
             direct: &program.direct,
+            borrowed: &borrowed,
             number: &mut *number,
         };
         let own: Vec<usize> = addressed.range(unit.clone()).copied().collect();
@@ -136,7 +143,7 @@ pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec
             }
         }
         for index in own {
-            module.entry(index, program.functions[index].params, program.origins[index].as_ref());
+            module.entry(index, &program.functions[index], program.origins[index].as_ref());
         }
         for index in codes {
             writeln!(module.out, "declare hidden void @f{index}e()").unwrap();
@@ -186,6 +193,8 @@ struct Module<'a> {
     files: &'a [Vec<u32>],
     ids: &'a HashMap<FunctionId, usize>,
     direct: &'a HashMap<Native, Direct>,
+    /// The parameters of each function that its caller frees.
+    borrowed: &'a HashMap<FunctionId, Slots>,
     number: &'a mut dyn FnMut(Target) -> u64,
 }
 
@@ -382,7 +391,7 @@ other:
 
     /// LLVM forgets the positions of code that it puts into a function without a subprogram, so
     /// `fNa` has one too. Its own position is line 0, which a report does not show.
-    fn entry(&mut self, index: usize, params: u32, origin: Option<&Origin>) {
+    fn entry(&mut self, index: usize, function: &Function, origin: Option<&Origin>) {
         let (mut debug, mut location) = (String::new(), String::new());
         if let Some(origin) = origin {
             let program = self.subprogram(origin);
@@ -391,15 +400,29 @@ other:
             location = format!(", !dbg !{}", self.debug.add(&line));
         }
         let mut args = String::from("ptr %t");
-        writeln!(self.out, "define internal i64 @f{index}a(ptr %t, ptr %args) uwtable{debug} {{")
+        writeln!(self.out, "define internal i64 @f{index}a(ptr %t, ptr %args) uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
-        for param in 0..params {
+        for param in 0..function.params {
             writeln!(self.out, "  %p{param} = getelementptr i64, ptr %args, i64 {param}").unwrap();
             writeln!(self.out, "  %a{param} = load i64, ptr %p{param}").unwrap();
             write!(args, ", i64 %a{param}").unwrap();
         }
-        writeln!(self.out, "  %r = call i64 @f{index}({args}){location}\n  ret i64 %r\n}}")
-            .unwrap();
+        let frees: String = self.borrowed[&function.id]
+            .iter()
+            .map(|slot| format!("  call void @release(ptr %t, i64 %a{}){location}\n", slot.0))
+            .collect();
+        if frees.is_empty() {
+            writeln!(self.out, "  %r = call i64 @f{index}({args}){location}\n  ret i64 %r\n}}")
+        } else {
+            writeln!(
+                self.out,
+                "  %r = invoke i64 @f{index}({args}) to label %done unwind label %panic{location}\n\
+                 done:\n{frees}  ret i64 %r\n\
+                 panic:\n  %p = landingpad {{ ptr, i32 }} cleanup{location}\n\
+                 {frees}  resume {{ ptr, i32 }} %p{location}\n}}"
+            )
+        }
+        .unwrap();
         for line in [
             ".text".into(),
             ".p2align 4".into(),
@@ -455,6 +478,8 @@ other:
             conditions: None,
             is_fast: false,
             words: HashMap::default(),
+            borrowed: Slots::default(),
+            lent: Slots::default(),
             position: 0,
         };
         let place = program.zip(origin.map(|origin| origin.file));
@@ -507,6 +532,9 @@ struct Writer<'a, 'm> {
     is_fast: bool,
     /// The slots that always have the same word; see `word_slots`.
     words: HashMap<Slot, u64>,
+    /// The parameters that the caller frees, and the arguments without a reference; see `borrow.rs`.
+    borrowed: Slots,
+    lent: Slots,
     /// The index of the current operation.
     position: usize,
     /// The operations of the general version where the fast version can continue.
@@ -677,7 +705,14 @@ impl Writer<'_, '_> {
 
     fn body(&mut self, function: &Function, place: Option<(usize, usize)>) {
         let area = function.code.iter().map(outgoing).max().unwrap_or(0);
-        self.floats = float_slots(function, self.module.direct);
+        self.borrowed = self.module.borrowed[&function.id].clone();
+        // The caller frees such an argument after the call, so it has to be an object in its slot.
+        let mut passed = Slots::new(function.slots);
+        for op in &function.code {
+            borrowed_args(op, self.module.borrowed).for_each(|slot| passed.insert(slot));
+        }
+        self.floats = float_slots(function, self.module.direct).without(&passed);
+        self.lent = lent_slots(function, self.module.borrowed, &self.floats);
         self.words = word_slots(function);
         for slot in 0..function.slots {
             let ty = if self.floats.contains(Slot(slot)) { "double" } else { "i64" };
@@ -690,7 +725,8 @@ impl Writer<'_, '_> {
             self.store(Slot(param), &format!("%a{param}"));
         }
         if function.code.iter().any(can_recurse) {
-            let owned = Ownership::new(function).owned.without(&self.floats);
+            let owned =
+                Ownership::new(function).owned.without(&self.floats).without(&self.borrowed);
             self.pad = self.pad_for(&owned);
             self.locate(place, function.positions.first().map(|position| position.span));
             self.check_stack();
@@ -731,7 +767,10 @@ impl Writer<'_, '_> {
             }
             self.position = index;
             ownership.before(op);
-            let owned = ownership.owned.without(&self.floats).without(&self.small);
+            let mut owned = ownership.owned.clone();
+            let kept = borrowed_args(op, self.module.borrowed);
+            kept.filter(|slot| !self.lent.contains(*slot)).for_each(|slot| owned.insert(slot));
+            let owned = owned.without(&self.floats).without(&self.small).without(&self.borrowed);
             self.pad = if op.can_panic() { self.pad_for(&owned) } else { None };
             if index >= next {
                 if let Some(end) = self.choice(function, index) {
@@ -746,6 +785,11 @@ impl Writer<'_, '_> {
                 }
             }
             ownership.after(op);
+            if let Some(slot) = op.fills()
+                && self.lent.contains(slot)
+            {
+                ownership.owned.remove(slot);
+            }
         }
         // The last block can be empty, after an operation that does not continue.
         self.line("unreachable");
@@ -783,6 +827,9 @@ impl Writer<'_, '_> {
 
     /// Adds a reference to a value for a slot.
     fn retain(&mut self, word: &str, to: Slot) {
+        if self.lent.contains(to) {
+            return;
+        }
         let name = if self.small.contains(to) { "retain_int" } else { "retain" };
         self.line(&format!("call void @{name}(i64 {word})"));
     }
@@ -852,7 +899,7 @@ impl Writer<'_, '_> {
                 let value = self.load(*from);
                 self.store(*to, &value);
             }
-            Op::Drop { slot } if self.small.contains(*slot) => {}
+            Op::Drop { slot } if self.small.contains(*slot) || self.borrowed.contains(*slot) => {}
             Op::Drop { slot } => {
                 let value = self.load(*slot);
                 self.line(&format!("call void @release(ptr %t, i64 {value})"));
@@ -936,6 +983,12 @@ impl Writer<'_, '_> {
             Op::Call { to, callee, args } => {
                 let value = self.call(callee, *to, args);
                 self.store(*to, &value);
+                for slot in borrowed_args(op, self.module.borrowed) {
+                    if !self.lent.contains(slot) && !self.small.contains(slot) {
+                        let value = self.load(slot);
+                        self.line(&format!("call void @release(ptr %t, i64 {value})"));
+                    }
+                }
             }
             Op::AddressOf { to, slot } => {
                 let address = self.value(&format!("ptrtoint ptr %s{} to i64", slot.0));
