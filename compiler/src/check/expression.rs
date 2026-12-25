@@ -465,10 +465,12 @@ impl<'a> Checker<'a> {
             return hir::Expr { kind: ExprKind::Binary { operator, left, right }, ty: bool, span };
         }
         let left = self.infer(left, Want::Any);
-        // An int in a tuple or a list on the right becomes a num, as in `sums == [(1, 2)]`.
+        // An int in a tuple or a list on the right becomes a num, as in `sums == [(1, 2)]`, and an error
+        // becomes one of several, as in `read() == Err(NotFound {})`.
         let guide = self.inference.resolve(&left.ty);
         let has_num = !self.is_number(&guide) && guide.any(&|ty| self.is(ty, self.builtin().num));
-        let right = self.infer(right, if has_num { Want::Type(&guide) } else { Want::Any });
+        let is_guide = has_num || guide.any(&|ty| matches!(ty, Type::Fallible { .. }));
+        let right = self.infer(right, if is_guide { Want::Type(&guide) } else { Want::Any });
         let Some((left, right, ty)) = self.operands(operator, left, right, span) else {
             return self.invalid(span);
         };

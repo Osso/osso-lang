@@ -1,0 +1,24 @@
+struct Missing {
+    line: int,
+}
+
+struct Closed {}
+
+fn read(line: int) -> int ! Missing | Closed {
+    match line {
+        0 => Err(Missing { line }),
+        1 => Err(Closed {}),
+        _ => Ok(line),
+    }
+}
+
+fn main() {
+    print(read(0) == Err(Missing { line: 0 }));
+    print(read(0) == Err(Missing { line: 1 }));
+    print(read(0) == Err(Closed {}));
+    print(read(1) != Err(Closed {}));
+    print(read(2) == Ok(2));
+    print(read(2) == Err(Closed {}));
+    print([read(1), read(2)] == [Err(Closed {}), Ok(2)]);
+    print((read(0), 1) == (Err(Closed {}), 1));
+}
