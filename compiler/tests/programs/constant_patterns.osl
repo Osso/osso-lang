@@ -23,4 +23,11 @@ fn main() {
         (false, HALF) => print("half"),
         (false, _) => print("off"),
     }
+    for text in ["\x07", r"{x}", "u"] {
+        print(match text {
+            "\u{7}" => "a bell",
+            "{{x}}" => "braces",
+            _ => "other",
+        });
+    }
 }

@@ -532,7 +532,7 @@ impl Parser<'_> {
     }
 
     /// Splits a string literal at its interpolations. The lexer already checked the nesting.
-    fn string_parts(&mut self, literal: Span) -> Parse<Vec<StringPart>> {
+    pub(super) fn string_parts(&mut self, literal: Span) -> Parse<Vec<StringPart>> {
         let bytes = self.source.as_bytes();
         let Some(contents) = self.string_contents(literal, 1) else { return Ok(Vec::new()) };
         let end = contents.end as usize;

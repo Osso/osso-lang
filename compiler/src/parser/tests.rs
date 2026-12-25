@@ -259,6 +259,8 @@ fn wrong_escapes_are_reported() {
     assert_eq!(body_codes(r#"print("a\q"); print(b"\x4"); print("\xff");"#), ["E0004"; 3]);
     assert_eq!(body_codes(r#"match a { "\q" => 1, _ => 2 }"#), ["E0004"]);
     assert_eq!(body_codes(r#"print("\u{e9} \\ {a}"); print(b"\xff");"#), [""; 0]);
+    assert_eq!(body_codes(r#"match a { "\u{7}" | "{{x}}" => 1, _ => 2 }"#), [""; 0]);
+    assert_eq!(body_codes(r#"match a { "{b}" => 1, "}" => 2, _ => 3 }"#), ["E0120", "E0148"]);
     for open in
         ["print(\"é", "print(b\"é", "print(\"", "match a { \"é", "print(\"\\", "print(\"{\""]
     {

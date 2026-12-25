@@ -1,5 +1,5 @@
 use super::{Parse, Parser};
-use crate::ast::{FieldPattern, Literal, Pattern, PatternKind};
+use crate::ast::{FieldPattern, Literal, Pattern, PatternKind, StringPart};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
 
@@ -25,7 +25,7 @@ impl Parser<'_> {
                 PatternKind::Wildcard
             }
             Token::Minus | Token::Int | Token::Num | Token::Float => self.number_pattern()?,
-            Token::Str => self.string_pattern(),
+            Token::Str => self.string_pattern()?,
             Token::RawStr => self.literal_pattern(Literal::RawStr),
             Token::Bytes => {
                 let span = self.span();
@@ -75,19 +75,16 @@ impl Parser<'_> {
         PatternKind::Literal(literal)
     }
 
-    fn string_pattern(&mut self) -> PatternKind {
+    fn string_pattern(&mut self) -> Parse<PatternKind> {
         let span = self.advance();
-        let text = span.text(self.source).replace("{{", "");
-        if text.contains('{') {
+        let parts = self.string_parts(span)?;
+        if parts.iter().any(|part| matches!(part, StringPart::Value(_))) {
             self.report(
                 Diagnostic::new("E0120", span, "a string pattern cannot have an interpolation")
                     .help("bind the value and compare it in a guard: `text if text == \"...\" =>`"),
             );
         }
-        if let Some(contents) = self.string_contents(span, 1) {
-            self.check_escapes(contents, false);
-        }
-        PatternKind::String
+        Ok(PatternKind::String)
     }
 
     fn number_pattern(&mut self) -> Parse<PatternKind> {
