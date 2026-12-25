@@ -368,7 +368,7 @@ impl Value {
         // refers to it.
         unsafe {
             let fields = object.add(1).cast::<Value>();
-            std::ptr::copy_nonoverlapping(first.cast(), fields, count);
+            copy_words(first, fields.cast(), count);
             let data = data(Fields { first: NonNull::new_unchecked(fields), count });
             object.write(Object { count: Cell::new(1), data });
             Value::from_word(object as u64)
@@ -602,6 +602,26 @@ thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
     /// Objects below `MAX_DEPTH`, which the outer `free` takes.
     static PENDING: RefCell<Vec<*mut Object>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Copies the fields of an object. Most objects have few, and a call of `memcpy` for them takes longer
+/// than the copy.
+///
+/// # Safety
+/// `from` and `to` have `count` words, and are not the same place.
+#[inline]
+unsafe fn copy_words(from: *const u64, to: *mut u64, count: usize) {
+    // SAFETY: as the caller promises.
+    unsafe {
+        match count {
+            0 => {}
+            1 => to.write(from.read()),
+            2 => to.cast::<[u64; 2]>().write(from.cast::<[u64; 2]>().read()),
+            3 => to.cast::<[u64; 3]>().write(from.cast::<[u64; 3]>().read()),
+            4 => to.cast::<[u64; 4]>().write(from.cast::<[u64; 4]>().read()),
+            _ => std::ptr::copy_nonoverlapping(from, to, count),
+        }
+    }
 }
 
 /// A new object with the same parts.
