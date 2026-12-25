@@ -318,8 +318,8 @@ pub(crate) fn write_out(data: &[u8]) {
 }
 
 /// A message that cannot be written has no other place to go, and the program can still do its work.
-fn write_error(text: &str) {
-    let _ = std::io::stderr().lock().write_all(text.as_bytes());
+pub(crate) fn write_error(data: &[u8]) {
+    let _ = std::io::stderr().lock().write_all(data);
 }
 
 fn missing_item(collection: &Value, index: &Value) -> ! {
@@ -444,7 +444,7 @@ fn prelude(name: &str) -> Option<Native> {
             Value::UNIT
         }),
         ("", "print_error") => native!(|a| {
-            write_error(&(show(&a.value(0)) + "\n"));
+            write_error((show(&a.value(0)) + "\n").as_bytes());
             Value::UNIT
         }),
         ("", "panic") => native!(|a| panic(a.value(0).as_str())),

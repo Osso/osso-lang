@@ -766,11 +766,13 @@ fn a_missing_name_is_one_error_in_each_module() {
 }
 
 #[test]
-fn bytes_can_go_to_standard_output() {
+fn bytes_can_go_to_both_outputs() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("write_bytes.osl");
-    let source = "use std::io;\nfn main() { io::write_bytes(b\"a\\xff\"); }";
+    let source =
+        "use std::io;\nfn main() { io::write_bytes(b\"a\\xff\"); io::write_error(b\"e\\xfe\"); }";
     std::fs::write(&file, source).unwrap();
-    assert_eq!(osso(&["run", file.to_str().unwrap()]).stdout, b"a\xff");
+    let output = osso(&["run", file.to_str().unwrap()]);
+    assert_eq!((&output.stdout[..], &output.stderr[..]), (&b"a\xff"[..], &b"e\xfe"[..]));
 }
 
 #[test]

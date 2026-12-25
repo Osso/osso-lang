@@ -362,6 +362,10 @@ pub fn find_io(name: &str) -> Option<Native> {
             crate::native::write_out(crate::native::bytes(&a.value(0)));
             Value::UNIT
         }),
+        "write_error" => native!(|a| {
+            crate::native::write_error(crate::native::bytes(&a.value(0)));
+            Value::UNIT
+        }),
         "read_line" => {
             native!(Effect::Input, |_| {
                 result(INPUT, read_line(), |line| Value::option(line.map(Value::str)))
