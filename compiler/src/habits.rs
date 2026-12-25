@@ -94,6 +94,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("List", "group_by") => "write a loop that fills a `Map` with lists",
         ("List", "chunks" | "windows") => "write a loop with `list.slice(start..end)`",
+        ("bytes", "enumerate" | "to_list" | "map") => {
+            "write a loop with the index: `for at in 0..data.len() { let byte = data[at]; }`"
+        }
         ("List", "clear") => "write `list = [];`",
         ("Map", "clear") => "write `map = [:];`",
         ("Set", "clear") => "write `set = Set::from([]);`",
@@ -328,6 +331,7 @@ mod tests {
             "fn g(mut a: int) { a = 2; } fn f() { let mut x = 1; g(&mut x); }",
             r"fn f() -> str { '\x41' }",
             "struct E {} fn f() ! E {}",
+            "struct A {} struct B { x: int } struct C { #[A, B { x: 1 }] y: int }",
         ] {
             let mut text = source.to_string();
             // One error can hide another one.

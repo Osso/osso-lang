@@ -200,6 +200,11 @@ impl Parser<'_> {
             } else {
                 Vec::new()
             };
+            if self.peek() == Token::Comma {
+                let span = self.span();
+                let error = Diagnostic::new("E0100", span, "each attribute has its own `#[...]`");
+                return self.fail(error.fix(span, "] #["));
+            }
             self.expect(Token::CloseBracket)?;
             attributes.push(Attribute { path, fields, span: self.since(start) });
         }
