@@ -202,6 +202,13 @@ impl Lexer<'_> {
         }
     }
 
+    /// The length of a text in single quotes. The `'` of a second lifetime is before a word.
+    fn quoted_text_length(&self) -> Option<usize> {
+        let line = self.rest().lines().next()?;
+        let end = line.find('\'')?;
+        (!line[end + 1..].starts_with(|c: char| c.is_alphanumeric() || c == '_')).then_some(end)
+    }
+
     /// `b'a'`, the number of one byte.
     fn byte_literal(&mut self, start: usize) {
         let length = self.quoted_length();
@@ -226,16 +233,13 @@ impl Lexer<'_> {
     /// Rust habits: `'x'` and `'a`.
     fn rust_quote(&mut self, start: usize) {
         let rest = &self.source[self.position..];
-        if let Some(length) = self.quoted_length() {
+        if let Some(length) = self.quoted_length().or_else(|| self.quoted_text_length()) {
             self.position += length + 1;
             let span = Span::new(start, self.position);
-            let text = match &rest[..length] {
-                "\"" => "\\\"",
-                "\\'" => "'",
-                "{" => "{{",
-                "}" => "}}",
-                text => text,
-            };
+            let mut text = rest[..length].replace("\\'", "'").replace('"', "\\\"");
+            if !text.contains("\\u{") {
+                text = text.replace('{', "{{").replace('}', "}}");
+            }
             let error = Diagnostic::new("E0004", span, "a text has double quotes");
             let error = error.fix(span, format!("\"{text}\""));
             let byte = format!("b{}", span.text(self.source));
@@ -275,6 +279,18 @@ impl Lexer<'_> {
             token = Token::Num;
             self.position += 1;
             self.skip_while(is_digit);
+        }
+        if token == Token::Int
+            && self.byte(0) == b'.'
+            && self.byte(1) != b'.'
+            && !is_word(self.byte(1))
+        {
+            self.position += 1;
+            self.push(Token::Num, start);
+            let span = Span::new(start, self.position);
+            let error = Diagnostic::new("E0002", span, "a number needs a digit after the point");
+            self.out.errors.push(error.fix(span, format!("{}0", span.text(self.source))));
+            return;
         }
         let sign = usize::from(matches!(self.byte(1), b'+' | b'-'));
         if matches!(self.byte(0), b'e' | b'E') && self.byte(1 + sign).is_ascii_digit() {
@@ -482,6 +498,10 @@ mod tests {
             [r#""\x41""#, r#""\u{e9}""#].map(|text| ("E0004", text.into()))
         );
         assert_eq!(fixes("x: &'a str"), [("E0005", String::new())]);
+        assert_eq!(fixes("<'a>(&'a str)"), [("E0005", String::new()), ("E0005", String::new())]);
+        assert_eq!(fixes("print('two {words}');"), [("E0004", "\"two {{words}}\"".into())]);
+        assert_eq!(fixes("3.;"), [("E0002", "3.0".into())]);
+        assert_eq!(fixes("0..3; 1.max(2);"), []);
     }
 
     #[test]

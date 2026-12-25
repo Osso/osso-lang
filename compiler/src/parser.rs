@@ -130,6 +130,10 @@ impl<'a> Parser<'a> {
             return self.fail(error.help(help));
         }
         let is_type = wanted == "a type" && self.text() != "?";
+        let starts_body = matches!(
+            self.peek(),
+            Token::Colon | Token::Ident | Token::Return | Token::Break | Token::Continue
+        );
         self.fail(match self.habit() {
             _ if is_type && self.text() == "!" => error.help("write `Never`"),
             _ if is_type && self.peek() == Token::Underscore => {
@@ -137,6 +141,9 @@ impl<'a> Parser<'a> {
             }
             _ if is_type => error,
             Some(help) => error.help(help),
+            None if wanted == Token::OpenBrace.describe() && starts_body => {
+                error.help("put the body in braces: `{ ... }`")
+            }
             None => error,
         })
     }
@@ -161,6 +168,16 @@ impl<'a> Parser<'a> {
                 "a variant has no number; write a method that gives it, with `match self { ... }`"
                     .into(),
             ),
+            ("a type", Token::OpenBracket) => Some("write a list type: `List<T>`".into()),
+            ("a type", Token::Eq) => Some("write `let name = value;`, without `:`".into()),
+            ("`=`", Token::Comma) => Some("write `let (a, b) = ...;`".into()),
+            ("`in`", Token::Ident) => Some("write `for x in values { ... }`".into()),
+            ("a pattern", Token::OpenBrace) => {
+                Some("write the name of the struct: `Point { x, y }`".into())
+            }
+            ("a pattern", Token::Let) => {
+                Some("a loop goes over values: `for i in 0..n { ... }`".into())
+            }
             ("`]`", Token::Colon) => Some("write `list.slice(0..n)`".into()),
             ("a type", Token::Mut) => Some(
                 "in a parameter, write `mut` before the name, as in `mut items: List<int>`. A \
@@ -199,6 +216,20 @@ impl<'a> Parser<'a> {
             }
             ("pub", "#") => Some("attributes come before `pub`"),
             ("+", "+") => Some("write `n += 1`"),
+            (_, "+") if self.ahead(1) == Token::Plus => Some("write `n += 1`"),
+            ("<", ">") => Some("write `!=`"),
+            (_, ":") if self.ahead(1) == Token::Eq => {
+                Some("write `let name = value;` for a new variable, or `name = value;`")
+            }
+            (_, ".") if self.ahead(1) == Token::Int => {
+                Some("write a digit before the point: `0.5`")
+            }
+            ("}", "while") => Some("write `loop { ... if !condition { break; } }`"),
+            ("int" | "num" | "float" | "bool" | "str" | "string" | "auto" | "val", _)
+                if self.peek() == Token::Ident && self.ahead(1) == Token::Eq =>
+            {
+                Some("write `let name = value;`")
+            }
             ("}", "+" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||") => {
                 Some("a statement or an arm ends at the `}` of its block; put the block in `(...)`")
             }

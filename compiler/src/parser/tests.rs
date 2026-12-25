@@ -301,6 +301,17 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("fn f() { g(xs[0:1]); }", "`list.slice(0..n)`"),
         ("fn f() { g(1 if a else 2); }", "`if condition { a } else { b }`"),
         ("fn f() { g([x for x in xs]); }", "`list.map(x => ...)`"),
+        ("fn f(x: [int]) {}", "`List<T>`"),
+        ("fn f() { x := 1; }", "`let name = value;`"),
+        ("fn f() { int x = 1; }", "`let name = value;`"),
+        ("fn f() { let a, b = c; }", "`let (a, b) = ...;`"),
+        ("fn f() { if a b(); }", "in braces"),
+        ("fn f() { for (let i = 0; i < 3; i += 1) {} }", "`for i in 0..n { ... }`"),
+        ("fn f() { for x of xs {} }", "`for x in values { ... }`"),
+        ("fn f() { g(a <> b); }", "`!=`"),
+        ("fn f() { ++x; }", "`n += 1`"),
+        ("fn f() { g(.5); }", "`0.5`"),
+        ("fn f() { do {} while a; }", "`loop { ... if !condition { break; } }`"),
     ] {
         let help = parse(source).errors[0].help.clone().unwrap_or_default();
         assert!(help.contains(text), "{source}: {help}");

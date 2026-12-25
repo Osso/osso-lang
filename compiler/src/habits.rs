@@ -28,6 +28,8 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "import" | "from" | "include" | "require" => "write `use module::name;`",
         "var" | "const" => "write `let name = value;`, or `let mut` for a variable that changes",
         "switch" | "case" | "when" => "write `match value { pattern => result, }`",
+        "unless" => "write `if !condition { ... }`",
+        "static" => "write `const NAME: int = 1;` outside a function",
         "do" => "write `loop { ... }` with a `break`",
         "pass" => "remove it; an empty block is `{}`",
         "True" => "write `true`",
