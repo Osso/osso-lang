@@ -264,7 +264,6 @@ mod tests {
             ("let x = true and false;", "`&&`"),
             ("if true {} elif false {}", "`else if`"),
             ("if Some(1) is Some(_) {}", "`if let Some(x) = value`"),
-            ("fn f() uses files {}", "only a `test`"),
             ("let f = lambda x: x;", "`x => x + 1`"),
             ("raise \"bad\";", "`return Err(error)`"),
             ("let d = {\"a\": 1};", "`[\"key\": value]`"),
@@ -295,6 +294,13 @@ mod tests {
             assert!(help.contains(wanted), "{body}: {found:?}");
             assert_eq!(found[0].fix, None, "{body}");
         }
+    }
+
+    #[test]
+    fn a_function_does_not_say_what_it_uses() {
+        let found = errors("fn f() uses files {} fn main() { f(); }");
+        let help = found[0].help.as_deref().unwrap_or_default();
+        assert!(help.contains("only a `test`"), "{found:?}");
     }
 
     #[test]
