@@ -16,6 +16,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] PROPOSED: the module is the compilation unit. Function signatures are explicit, so bodies check in parallel.
 - [x] CHOSEN: each build compiles all modules, in parallel, and there is no cache of modules. This replaces the PROPOSED rule that a rebuild stops at a module whose interface is unchanged: a full build meets the target, and a cache would add files, disk use and stale states.
 - [x] CHOSEN: the `osso` command uses the mimalloc allocator. With the allocator of the system, the threads waited for the memory map of the kernel: the median of `osso run` above was 217 ms instead of 158 ms, and it used 18% more user instructions.
+- [x] CHOSEN: each thread of the compiler has the stack of an Osso program, 256 MiB, because the compiler calls itself for each level of the code. With the default of 2 MiB, a sum of 800 terms ended it with a signal. A sum of 25,600 terms works now. There is no fixed limit for the depth.
 - [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
 - [x] CHOSEN: the parser recovers at statement and item boundaries, so one run reports all independent errors.

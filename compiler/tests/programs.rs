@@ -184,6 +184,21 @@ fn a_release_program_can_have_a_unit_of_plain_functions() {
 }
 
 #[test]
+fn deep_code_and_long_lines_compile() {
+    let sum = vec!["x"; 2000].join(" + ");
+    let nested = format!("{}1{}", "(1 + ".repeat(2000), ")".repeat(2000));
+    let last = format!("{}x", " ".repeat(70_000));
+    let source = format!(
+        "fn f(x: int) -> int {{ {sum} + {nested} + {last} }}\nfn main() {{ print(f(1)); }}\n"
+    );
+    assert_eq!(output("deep_code", &source), "4002\n");
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("deep_code.osl");
+    let file = file.to_str().unwrap();
+    assert_eq!(text(&run_release("deep_code", file, &[]).stdout), "4002\n");
+    assert_eq!(osso(&["fmt", file]).status.code(), Some(0));
+}
+
+#[test]
 fn check_gives_errors_as_json() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors_as_json.osl");
     std::fs::write(&file, "fn main() {\n    let a: i32 = 5;\n}\n").unwrap();

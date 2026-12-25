@@ -550,7 +550,8 @@ impl Writer<'_, '_> {
         let (line, column) = span.map_or((0, 0), |span| {
             let starts = &self.module.files[file];
             let line = starts.partition_point(|start| *start <= span.start);
-            (line, span.start - starts[line - 1] + 1)
+            // LLVM has 16 bits for a column.
+            (line, (span.start - starts[line - 1] + 1).min(u16::MAX.into()))
         });
         let text = format!("!DILocation(line: {line}, column: {column}, scope: !{program})");
         self.location = format!(", !dbg !{}", self.module.debug.add(&text));

@@ -4,6 +4,7 @@ use crate::ast::Module;
 use crate::diagnostic::Diagnostic;
 use crate::parser::parse;
 use foldhash::HashMap;
+use osso_runtime::task::STACK;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -82,7 +83,7 @@ pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync
     let results = Mutex::new(Vec::with_capacity(items.len()));
     std::thread::scope(|scope| {
         for _ in 0..threads {
-            scope.spawn(|| {
+            let run = || {
                 let mut local = Vec::new();
                 loop {
                     let index = next.fetch_add(1, Ordering::Relaxed);
@@ -90,7 +91,10 @@ pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync
                     local.push((index, work(item)));
                 }
                 results.lock().unwrap().extend(local);
-            });
+            };
+            // Deep code needs deep recursion: a sum of 1000 terms is 1000 levels.
+            let thread = std::thread::Builder::new().stack_size(STACK);
+            thread.spawn_scoped(scope, run).expect("the system starts a thread");
         }
     });
     let mut results = results.into_inner().unwrap();

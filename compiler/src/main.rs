@@ -1,5 +1,6 @@
 mod commands;
 
+use osso_runtime::task::STACK;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -34,7 +35,12 @@ fn main() -> ExitCode {
         }
     };
     match osso::image::attached() {
-        Ok(None) => command(&args),
+        Ok(None) => std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
+            let command = thread.spawn_scoped(scope, || command(&args));
+            let result = command.expect("the system starts a thread").join();
+            result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        }),
         Ok(Some(image)) => commands::exit_code(osso::load::run_stored(image, args)),
         Err(error) => {
             eprintln!("error: the program cannot read itself: {error}");
