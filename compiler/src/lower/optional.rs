@@ -112,7 +112,7 @@ impl<'a> Builder<'_, 'a> {
 }
 
 /// The receiver and the arguments of a method call that `is_wanted` accepts.
-fn method_call(
+pub(super) fn method_call(
     expr: &hir::Expr,
     is_wanted: impl FnOnce(&hir::Callee) -> bool,
 ) -> Option<(&hir::Expr, &[hir::Arg])> {

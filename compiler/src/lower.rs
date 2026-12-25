@@ -3,6 +3,7 @@
 mod equality;
 mod optional;
 mod pattern;
+mod slice;
 #[cfg(test)]
 mod tests;
 
@@ -84,6 +85,7 @@ pub struct Context<'a> {
     float: ItemId,
     list: ItemId,
     bytes: ItemId,
+    str: ItemId,
     option: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
@@ -123,6 +125,7 @@ impl<'a> Context<'a> {
             float,
             list: item("List"),
             bytes: item("bytes"),
+            str: item("str"),
             option: item("Option"),
             joined: ["str", "bytes", "List"].map(item),
             numbers: ["int", "num", "float", "bool"].map(item),
@@ -769,7 +772,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
             }
             ExprKind::Call { callee, receiver, args } => {
-                if let Some(value) = self.get_or(expr) {
+                if let Some(value) = self.get_or(expr).or_else(|| self.slice(expr)) {
                     return value;
                 }
                 self.function_call(callee, receiver.as_deref(), args, expr.span)

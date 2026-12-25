@@ -912,6 +912,7 @@ pub fn helper_entry(helper: Helper) -> Entry {
         Helper::List => Entry::List,
         Helper::Map => Entry::Map,
         Helper::Range => Entry::Range,
+        Helper::Slice => Entry::Slice,
         Helper::Iterate => Entry::Iterate,
         Helper::Next => Entry::Next,
         Helper::Shape => Entry::Shape,

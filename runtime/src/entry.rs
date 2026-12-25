@@ -48,6 +48,7 @@ entries! {
     List = helper::list(),
     Map = helper::map(),
     Range = helper::range(),
+    Slice = helper::slice(),
     Index = helper::index(),
     Iterate = helper::iterate(),
     Next = helper::next(),

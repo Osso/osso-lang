@@ -37,6 +37,8 @@ A tuple that the patterns of a `let` or a `match` take apart at once is not allo
 
 `get` of a list or of `bytes` makes no `Option` when `unwrap_or`, `==`, `match`, `if let`, `while let` or `let ... else` opens it at once: `Op::HasItem` looks at the index, and the item gets its own slot (`compiler/src/lower/optional.rs`). It then costs the same as `items[i]`. A pattern that gives the whole `Option` a name needs the object. `Map.get` always makes it.
 
+`slice` of a list, `bytes` or `str` makes no range object when the range is written in the call, as in `items.slice(a..b)`: `Helper::Slice` gets both ends (`compiler/src/lower/slice.rs`).
+
 ## Direct paths
 
 Compiled code does the usual case of these operations itself. All other cases go to the runtime.

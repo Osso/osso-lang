@@ -451,6 +451,10 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
     assert_eq!(inside, "the position 1 is inside a character");
     let outside = failing("p9", r#"print("é".find("é", 3));"#).1;
     assert_eq!(outside, "the position 3 is outside a length of 2");
+    let slice = failing("p13", "print([1, 2].slice(0..=2));").1;
+    assert_eq!(slice, "the range 0..3 is outside a length of 2");
+    let split = failing("p14", r#"print("é".slice(0..1));"#).1;
+    assert_eq!(split, "0..1 splits a character");
     let deep = "fn down(n: int) -> int { 1 + down(n + 1) } fn main() { print(down(0)); }";
     assert_eq!(panic_message("p4", deep).1, "the stack is full; the recursion is too deep");
     let contract = "pure fn f(n: int) -> int ensures result > n { n } fn main() { print(f(1)); }";

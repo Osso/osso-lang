@@ -202,13 +202,40 @@ fn order(left: &Value, right: &Value) -> Value {
     Value::int(compare(left, right).map_or(0, |order| order as i64))
 }
 
-/// The start and end of a range inside a sequence, or a panic.
-fn limits(range: &Value, length: usize) -> std::ops::Range<usize> {
-    let [start, end] = range.fields() else { unreachable!("a range has two fields") };
-    match (index_of(start), index_of(end)) {
+/// The items from `start` to before `end` of a list, `bytes` or text, or a panic.
+fn part(whole: &Value, start: &Value, end: &Value) -> Value {
+    let limits = |length| match (index_of(start), index_of(end)) {
         (Some(start), Some(end)) if start <= end && end <= length => start..end,
-        _ => panic(format!("the range {} is outside a length of {length}", show(range))),
+        _ => {
+            let (start, end) = (show(start), show(end));
+            panic(format!("the range {start}..{end} is outside a length of {length}"))
+        }
+    };
+    match whole.data() {
+        Some(Data::List(items)) => Value::list(items[limits(items.len())].to_vec()),
+        Some(Data::Bytes(bytes)) => Value::object(Data::Bytes(bytes[limits(bytes.len())].into())),
+        _ => {
+            let text = whole.as_str();
+            let range = limits(text.len());
+            match text.get(range.clone()) {
+                Some(part) => Value::str(part),
+                None => panic(format!("{}..{} splits a character", range.start, range.end)),
+            }
+        }
     }
+}
+
+/// `slice` with a range that is a value.
+fn slice_method() -> Native {
+    native!(|a| {
+        let (whole, range) = (a.value(0), a.value(1));
+        let [start, end] = range.fields() else { unreachable!("a range has two fields") };
+        part(&whole, start, end)
+    })
+}
+
+fn range_end(end: Value, inclusive: &Value) -> Value {
+    if inclusive.is_true() { number::add(&end, &Value::int(1)) } else { end }
 }
 
 /// The text from a position in bytes to the end.
@@ -568,14 +595,7 @@ fn text(method: &str) -> Option<Native> {
             Value::option(rest.find(part.as_str()).map(|at| len(skipped + at)))
         }),
         "slice_from" => native!(|a| Value::str(rest(a.value(0).as_str(), &a.value(1)))),
-        "slice" => native!(|a| {
-            let (text, range) = (a.value(0), a.value(1));
-            let range = limits(&range, text.as_str().len());
-            match text.as_str().get(range.clone()) {
-                Some(part) => Value::str(part),
-                None => panic(format!("{}..{} splits a character", range.start, range.end)),
-            }
-        }),
+        "slice" => slice_method(),
         "chars" => native!(|a| {
             let text = a.value(0);
             Value::list(text.as_str().chars().map(character).collect())
@@ -664,11 +684,7 @@ fn byte_functions(method: &str) -> Option<Native> {
             let found = index_of(&a.value(1)).and_then(|i| bytes(&a.value(0)).get(i).copied());
             Value::option(found.map(|byte| Value::int(byte.into())))
         }),
-        "slice" => native!(|a| {
-            let (all, range) = (a.value(0), a.value(1));
-            let part = &bytes(&all)[limits(&range, bytes(&all).len())];
-            Value::object(Data::Bytes(part.into()))
-        }),
+        "slice" => slice_method(),
         "to_str_lossy" => {
             native!(|a| Value::str(String::from_utf8_lossy(bytes(&a.value(0)))))
         }
@@ -759,11 +775,7 @@ fn list(method: &str) -> Option<Native> {
         }),
         "first" => native!(|a| Value::option(a.value(0).as_list().first().cloned())),
         "last" => native!(|a| Value::option(a.value(0).as_list().last().cloned())),
-        "slice" => native!(|a| {
-            let (list, range) = (a.value(0), a.value(1));
-            let range = limits(&range, list.as_list().len());
-            slice(list, range)
-        }),
+        "slice" => slice_method(),
         "take" => native!(|a| {
             let (list, count) = (a.value(0), a.value(1));
             let end = count_of(&count).min(list.as_list().len());
@@ -951,9 +963,15 @@ pub mod helper {
 
     pub fn range() -> Native {
         native!(|a| {
-            let (start, end, inclusive) = (a.value(0), a.value(1), a.value(2));
-            let end = if inclusive.is_true() { number::add(&end, &Value::int(1)) } else { end };
-            Value::record(TypeId::RANGE, 0, vec![start, end])
+            let (start, end) = (a.value(0), range_end(a.value(1), &a.value(2)));
+            Value::small_record(TypeId::RANGE, 0, [start, end])
+        })
+    }
+
+    pub fn slice() -> Native {
+        native!(|a| {
+            let (whole, start) = (a.value(0), a.value(1));
+            part(&whole, &start, &range_end(a.value(2), &a.value(3)))
         })
     }
 
