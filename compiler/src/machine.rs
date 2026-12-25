@@ -6,8 +6,8 @@
 
 use crate::ast::BinaryOp;
 use crate::ir::{
-    Callee, Function, FunctionId, Helper, Label, Native, Op, Operand, Ownership, Position, Slot,
-    Slots,
+    Callee, Function, FunctionId, Helper, Items, Label, Native, Op, Operand, Ownership, Position,
+    Slot, Slots,
 };
 use crate::lower::UNIT;
 use crate::resolve::ItemId;
@@ -15,7 +15,7 @@ use crate::span::Span;
 use crate::types::Type;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, list_layout};
+use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, bytes_layout, list_layout};
 use serde::{Deserialize, Serialize};
 
 /// A number that only the linker knows.
@@ -626,6 +626,21 @@ impl Emitter<'_> {
                 self.compare_eax(*variant as i32);
                 let jump = self.jump_if(When::NotZero);
                 self.go_to(jump, *otherwise);
+            }
+            Op::HasItem { items, collection, index, otherwise } => {
+                let (_, length) =
+                    if *items == Items::Bytes { bytes_layout() } else { list_layout() };
+                self.load_slot(Rax, *collection);
+                self.load_slot(Rcx, *index);
+                self.test_bits(Rcx, 1);
+                let large = self.jump_if(When::Zero);
+                self.go_to(large, *otherwise);
+                // sar rcx, 1
+                self.bytes.extend([0x48, 0xd1, 0xf9]);
+                // cmp rcx, [rax + length]; a negative position is a large number here.
+                self.memory(&[0x3b], Rcx as u8, Rax, length as i32);
+                let outside = self.jump_if(When::AboveEq);
+                self.go_to(outside, *otherwise);
             }
             Op::IsType { value, item, otherwise } => {
                 self.slot_address(Rdi, *value);

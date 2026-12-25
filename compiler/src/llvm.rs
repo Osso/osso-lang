@@ -1088,6 +1088,20 @@ impl Writer<'_, '_> {
                 let is_type = self.value(&format!("icmp eq i32 {found}, {ty}"));
                 self.continue_if(&is_type, otherwise.0);
             }
+            Op::HasItem { items, collection, index, otherwise } => {
+                let (_, length) =
+                    if *items == Items::Bytes { bytes_layout() } else { list_layout() };
+                let (collection, position) = (self.load(*collection), self.load(*index));
+                if !self.small.contains(*index) {
+                    let is_small = self.value(&format!("trunc i64 {position} to i1"));
+                    self.continue_if(&is_small, otherwise.0);
+                }
+                let position = self.value(&format!("ashr i64 {position}, 1"));
+                let length = self.part_of_object(Memory::Header, &collection, "i64", length);
+                // A negative index is a large number here.
+                let is_inside = self.value(&format!("icmp ult i64 {position}, {length}"));
+                self.continue_if(&is_inside, otherwise.0);
+            }
             Op::IsItem { value, otherwise } => {
                 let value = self.load(*value);
                 let is_item = self.value(&format!("icmp ne i64 {value}, 0"));

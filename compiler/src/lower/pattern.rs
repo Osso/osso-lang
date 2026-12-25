@@ -1,7 +1,7 @@
 //! Patterns in two passes: `test` finds out whether the value matches and leaves no new values, and
 //! `bind` then declares the variables.
 
-use super::{Builder, FALSE, TRUE};
+use super::{Builder, FALSE, SOME, TRUE};
 use crate::ast::BinaryOp;
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::{Constant, Label, Op, Operand, Slot};
@@ -25,7 +25,7 @@ impl<'a> Builder<'_, 'a> {
                 }
             }
             PatternKind::Variant { variant, fields } => {
-                self.op(Op::IsVariant { value, variant: *variant, otherwise: failed });
+                self.test_variant(value, *variant, failed);
                 self.test_fields(fields, value, failed);
             }
             PatternKind::Product(fields) => self.test_fields(fields, value, failed),
@@ -59,6 +59,14 @@ impl<'a> Builder<'_, 'a> {
                 self.op(Op::Label(matches));
             }
         }
+    }
+
+    pub(super) fn test_variant(&mut self, value: Slot, variant: u32, failed: Label) {
+        let (value, variant) = match self.present.get(&value) {
+            Some(present) => (*present, u32::from(variant == SOME)),
+            None => (value, variant),
+        };
+        self.op(Op::IsVariant { value, variant, otherwise: failed });
     }
 
     fn compare(&mut self, value: Slot, operator: BinaryOp, constant: Constant, failed: Label) {

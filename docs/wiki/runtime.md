@@ -35,6 +35,8 @@ A tuple that the patterns of a `let` or a `match` take apart at once is not allo
 
 `value == Some(x)`, and each `==` or `!=` with a variant that has fields on the right side, compares the variant and then each field, without an object for the right side (`compiler/src/lower/equality.rs`). All parts of the right side are calculated first, because one of them can panic or change something.
 
+`get` of a list or of `bytes` makes no `Option` when `unwrap_or`, `==`, `match`, `if let`, `while let` or `let ... else` opens it at once: `Op::HasItem` looks at the index, and the item gets its own slot (`compiler/src/lower/optional.rs`). It then costs the same as `items[i]`. A pattern that gives the whole `Option` a name needs the object. `Map.get` always makes it.
+
 ## Direct paths
 
 Compiled code does the usual case of these operations itself. All other cases go to the runtime.

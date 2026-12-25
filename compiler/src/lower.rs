@@ -1,6 +1,7 @@
 //! Lowers typed trees to the intermediate form.
 
 mod equality;
+mod optional;
 mod pattern;
 #[cfg(test)]
 mod tests;
@@ -83,6 +84,7 @@ pub struct Context<'a> {
     float: ItemId,
     list: ItemId,
     bytes: ItemId,
+    option: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
     numbers: [ItemId; 4],
@@ -121,6 +123,7 @@ impl<'a> Context<'a> {
             float,
             list: item("List"),
             bytes: item("bytes"),
+            option: item("Option"),
             joined: ["str", "bytes", "List"].map(item),
             numbers: ["int", "num", "float", "bool"].map(item),
             resources: resources(program, &analysis.signatures, prelude),
@@ -131,6 +134,16 @@ impl<'a> Context<'a> {
     /// Whether `+` joins two values of this type.
     fn joins(&self, ty: &Type) -> bool {
         matches!(ty, Type::Named(named) if self.joined.contains(&named.item))
+    }
+
+    /// Whether the callee is this method of the type that declares it.
+    fn is_method(&self, callee: &hir::Callee, name: &str) -> bool {
+        match (self.signatures.get(callee.item), callee.method) {
+            (Signature::Type(signature), Some(method)) => {
+                &*signature.methods[method as usize].name == name
+            }
+            _ => false,
+        }
     }
 
     fn is_list(&self, ty: &Type) -> bool {
@@ -404,6 +417,8 @@ struct Builder<'s, 'a> {
     variables: HashMap<LocalId, Slot>,
     /// The slots of the items of a tuple that is not built.
     parts: HashMap<Slot, Vec<Slot>>,
+    /// For an `Option` in `parts`: the slot that says whether it is `Some`.
+    present: HashMap<Slot, Slot>,
     /// Variables whose slot holds the address of the value.
     by_address: Vec<LocalId>,
     /// The slots that hold a value now, in the order in which they were filled.
@@ -430,6 +445,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             kept: Kept::default(),
             variables: HashMap::default(),
             parts: HashMap::default(),
+            present: HashMap::default(),
             by_address: Vec::new(),
             live: Vec::new(),
             loops: Vec::new(),
@@ -753,6 +769,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
             }
             ExprKind::Call { callee, receiver, args } => {
+                if let Some(value) = self.get_or(expr) {
+                    return value;
+                }
                 self.function_call(callee, receiver.as_deref(), args, expr.span)
             }
             ExprKind::CallValue { callee, args } => {
@@ -1492,16 +1511,17 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.bind_in_place(pattern, address);
             }
             Condition::Let { pattern, value, .. } => {
-                let value = self.value(value);
+                let depth = self.live.len();
+                let value = self.matched_value(value, pattern::binds_whole(pattern));
                 let (no_match, matches) = (self.label(), self.label());
                 self.test(pattern, value, no_match);
                 self.op(Op::Jump(matches));
                 self.op(Op::Label(no_match));
-                self.op(Op::Drop { slot: value });
+                self.drop_for_exit(depth);
                 self.op(Op::Jump(failed));
                 self.op(Op::Label(matches));
                 self.bind(pattern, value);
-                self.drop(value);
+                self.drop_matched(value);
             }
             Condition::And(left, right) => {
                 let depth = self.live.len();
@@ -1676,6 +1696,9 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// slot stays empty, and `parts` has the slots of its items. `whole` says whether a pattern needs
     /// the tuple itself.
     fn matched_value(&mut self, value: &'a hir::Expr, whole: bool) -> Slot {
+        if !whole && let Some(get) = self.get_of(value) {
+            return self.matched_get(&get);
+        }
         let count = match &value.ty {
             Type::Tuple(types) if !whole && has_items(value) => types.len(),
             _ => return self.value(value),

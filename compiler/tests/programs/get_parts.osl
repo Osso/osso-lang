@@ -1,0 +1,76 @@
+// `items.get(i)` that is opened at once makes no `Option`; what the program sees stays the same.
+struct Log {
+    count: int,
+
+    fn see(mut self, value: int) -> int {
+        self.count += 1;
+        print("see {value}");
+        value
+    }
+}
+
+fn grow(mut items: List<int>) -> int {
+    items.push(9);
+    items.len()
+}
+
+fn first_word(words: List<str>) -> str {
+    let Some(word) = words.get(0) else {
+        return "nothing";
+    };
+    word
+}
+
+fn main() {
+    let numbers = [10, 20, 30];
+    let data = b"abc";
+    print(numbers.get(1).unwrap_or(0) + data.get(2).unwrap_or(-1));
+    for index in [-1, 3, 1.shift_left(80), -1.shift_left(80)] {
+        print(
+            "{numbers.get(index).unwrap_or(-1)} {data.get(index) == None} {numbers.get(index) == Some(10)}",
+        );
+    }
+
+    // The list, the index and the other value are calculated in this order, also when the item is there.
+    let mut log = Log { count: 0 };
+    print(numbers.get(log.see(0)).unwrap_or(log.see(5)));
+    print(numbers.get(log.see(7)).unwrap_or(log.see(5)));
+
+    // The other value can change the list, but `get` read the old one.
+    let mut items = [1];
+    print(items.get(1).unwrap_or(grow(mut items)));
+    print(items.get(1).unwrap_or(grow(mut items)));
+    print(items);
+
+    print(first_word(["a", "b"]) + first_word([]));
+    let weights = [1.5f];
+    print(weights.get(0).unwrap_or(0f) * 2f + weights.get(1).unwrap_or(0.25f));
+    if let Some(weight) = weights.get(1) {
+        print(weight * 2f);
+    } else {
+        print("no weight");
+    }
+
+    let pairs = [(1, Some("x")), (2, None)];
+    for index in 0..3 {
+        print(match pairs.get(index) {
+            Some((1, Some(text))) => "one {text}",
+            Some((number, None)) if number > 1 => "number {number}",
+            None => "none",
+            other => "{other}",
+        });
+    }
+
+    let mut at = 0;
+    while let Some(number) = numbers.get(at) {
+        at += 1;
+        if number == 20 {
+            continue;
+        }
+        print(number);
+    }
+    let nested = [[1, 2], []];
+    if let Some(inner) = nested.get(0) && let Some(2) = inner.get(1) {
+        print("found {inner}");
+    }
+}

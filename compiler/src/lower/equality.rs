@@ -21,7 +21,10 @@ impl<'a> Builder<'_, 'a> {
     ) -> Slot {
         let depth = self.live.len();
         let keeps = self.changes_nothing(right);
-        let value = self.part(left, keeps).slot;
+        let value = match self.get_of(left) {
+            Some(get) => self.matched_get(&get),
+            None => self.part(left, keeps).slot,
+        };
         // All parts come first: one of them can panic or change something, also when the variant differs.
         let wanted = self.wanted(right, keeps);
         let (differs, end) = (self.label(), self.label());
@@ -61,8 +64,12 @@ impl<'a> Builder<'_, 'a> {
                 self.op(Op::Branch { condition: equal, otherwise: differs });
             }
             Wanted::Variant(variant, fields) => {
-                self.op(Op::IsVariant { value, variant: *variant, otherwise: differs });
+                self.test_variant(value, *variant, differs);
                 for (index, field) in fields {
+                    if let Some(parts) = self.parts.get(&value) {
+                        self.test_wanted(parts[*index as usize], field, differs);
+                        continue;
+                    }
                     let part = self.slot();
                     self.op(Op::PeekField { to: part, record: value, index: *index });
                     self.test_wanted(part, field, differs);

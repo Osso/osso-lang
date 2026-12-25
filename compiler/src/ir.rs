@@ -319,6 +319,14 @@ pub enum Op {
         value: Slot,
         otherwise: Label,
     },
+    /// Continues when a list or `bytes` has an item at the index.
+    HasItem {
+        /// Not `Items::Other`.
+        items: Items,
+        collection: Slot,
+        index: Slot,
+        otherwise: Label,
+    },
     /// Continues when the fallible value is a success.
     IsOk {
         value: Slot,
@@ -460,6 +468,7 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
                 ints.insert(*to);
                 ints.insert(index.slot);
             }
+            Op::HasItem { index, .. } => ints.insert(*index),
             Op::Call { callee: Callee::Helper(Helper::SetByte), args, .. } => {
                 args[1..].iter().for_each(|slot| ints.insert(*slot));
             }
@@ -534,6 +543,7 @@ impl Op {
                 visit(right.slot);
             }
             Op::ItemAddress { collection: first, index: second, .. }
+            | Op::HasItem { collection: first, index: second, .. }
             | Op::Store { address: first, value: second } => {
                 visit(*first);
                 visit(*second);
@@ -624,6 +634,7 @@ impl Op {
             | Op::IsVariant { otherwise: label, .. }
             | Op::IsType { otherwise: label, .. }
             | Op::IsItem { otherwise: label, .. }
+            | Op::HasItem { otherwise: label, .. }
             | Op::IsOk { otherwise: label, .. } => Some(*label),
             _ => None,
         }
