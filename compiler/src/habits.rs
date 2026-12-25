@@ -143,6 +143,10 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("Option", "unwrap" | "expect" | "get" | "value") | ("Fallible", "unwrap" | "expect") => {
             "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that can fail"
         }
+        ("Fallible", "is_err") => {
+            "write `if let Err(_) = value { ... }`, or `value == Err(MyError { ... })` in a test"
+        }
+        ("Fallible", "is_ok") => "write `if let Ok(_) = value { ... }`",
         ("Option", "unwrap_or_else" | "unwrap_or_default") => "write `option.unwrap_or(value)`",
         ("Option", "map_or") => "write `option.map(x => ...).unwrap_or(value)`",
         ("Option", "and_then" | "flat_map") => {

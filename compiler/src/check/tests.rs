@@ -929,6 +929,8 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("let f: fn() -> int ! E = e();", "`() => value`"),
         ("let k = K.A;", "`K::A`"),
         ("assert_eq(1, 1);", "`assert(a == b);`"),
+        ("assert(e().is_err());", "`if let Err(_) = value { ... }`"),
+        ("print(e().is_ok());", "`if let Ok(_) = value { ... }`"),
     ] {
         let found = errors(&format!("{types} fn main() {{ {body} }}"));
         assert!(found.len() == 1 && found[0].contains(text), "{body}: {found:?}");
