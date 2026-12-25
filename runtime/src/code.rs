@@ -43,6 +43,8 @@ pub enum Constant {
     Str(Box<str>),
     Bytes(Box<[u8]>),
     Bool(bool),
+    /// A list whose items are all constants.
+    List(Box<[Constant]>),
     /// The type for a `T: Reflect`.
     Shape(Shape),
     Foreign(Declaration),
@@ -60,6 +62,7 @@ impl Constant {
             Constant::Str(text) => Value::str(text.clone()),
             Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.to_vec())),
             Constant::Bool(value) => Value::bool(*value),
+            Constant::List(items) => Value::list(items.iter().map(Constant::value).collect()),
             Constant::Shape(shape) => shape.clone().into_value(),
             Constant::Foreign(declaration) => function_value(declaration),
             Constant::Computed(code) => call(*code, []),

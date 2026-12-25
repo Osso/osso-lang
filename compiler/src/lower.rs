@@ -702,6 +702,11 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.record(None, 0, slots)
             }
             ExprKind::List(items) => {
+                if !items.is_empty()
+                    && let Some(constant) = self.constant_of(expr)
+                {
+                    return self.constant(constant);
+                }
                 let slots = items.iter().map(|item| self.value(item)).collect();
                 self.call(Callee::Helper(Helper::List), slots)
             }
@@ -864,6 +869,24 @@ impl<'s, 'a> Builder<'s, 'a> {
             return self.word(((number << 1) | 1) as u64);
         }
         self.constant(constant)
+    }
+
+    /// A literal, or a list of literals: all uses share one value, which a change copies.
+    fn constant_of(&self, expr: &hir::Expr) -> Option<Constant> {
+        match &expr.kind {
+            ExprKind::Literal(constant) => Some(constant.clone()),
+            ExprKind::String(parts) => match &parts[..] {
+                [] => Some(Constant::Str("".into())),
+                [Part::Text(span)] => Some(literal::string(span.text(self.shared.source))),
+                _ => None,
+            },
+            ExprKind::List(items) => items
+                .iter()
+                .map(|item| self.constant_of(item))
+                .collect::<Option<_>>()
+                .map(Constant::List),
+            _ => None,
+        }
     }
 
     fn string(&mut self, parts: &'a [Part]) -> Slot {

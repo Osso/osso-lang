@@ -1,0 +1,40 @@
+use std::task;
+
+fn weekend(day: int) -> bool {
+    [6, 7].contains(day)
+}
+
+fn start() -> List<int> {
+    let mut items = [1, 2, 3];
+    items[0] += 10;
+    items.push(4);
+    items
+}
+
+fn grid() -> List<List<str>> {
+    let mut rows = [["a", "b"], ["c", ""]];
+    rows[1][0] = rows[1][0] + "!";
+    rows
+}
+
+fn main() {
+    print((1..8).to_list().filter(weekend));
+    // A change of the list does not change the literal.
+    print(start());
+    print(start());
+    print(grid());
+    print(grid());
+    print([0, 1, 2, 4][3]);
+    print([-1, 99999999999999999999999]);
+    print([0.5, 1 / 4]);
+    print([1.5f, 2f]);
+    print([true, false]);
+    print([b"a", b""]);
+    let halves: List<num> = [1, 2.5];
+    print(halves);
+    for name in ["x", "y"] {
+        print(name);
+    }
+    let task = task::spawn(() => start().len() + [1, 2, 3].len());
+    print(task.join() == Ok(7));
+}

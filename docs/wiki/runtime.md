@@ -39,6 +39,8 @@ A tuple that the patterns of a `let` or a `match` take apart at once is not allo
 
 `slice` of a list, `bytes` or `str` makes no range object when the range is written in the call, as in `items.slice(a..b)`: `Helper::Slice` gets both ends (`compiler/src/lower/slice.rs`).
 
+A list with only literals, such as `[6, 7]`, is a constant like a text (`Constant::List`): all uses share one value, and a change copies it.
+
 ## Direct paths
 
 Compiled code does the usual case of these operations itself. All other cases go to the runtime.
