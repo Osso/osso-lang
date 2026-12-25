@@ -407,9 +407,8 @@ impl Formatter<'_> {
     /// A number of a pattern. Spaces and comments can stand after its sign.
     fn number(&self, span: Span) -> Doc {
         let source = span.text(self.source);
-        let sign = if source.starts_with('-') { "-" } else { "" };
-        let digits = source[sign.len()..].rsplit(char::is_whitespace).next().unwrap_or_default();
-        text(format!("{sign}{digits}"))
+        let Some(rest) = source.strip_prefix('-') else { return text(source) };
+        text(format!("-{}", rest.rsplit(char::is_whitespace).next().unwrap_or_default()))
     }
 
     fn pattern(&mut self, pattern: &Pattern) -> Doc {
