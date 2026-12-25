@@ -1045,9 +1045,9 @@ impl<'s, 'a> Builder<'s, 'a> {
             return self.typed_operation(operator, Numbers::Ints, order, zero);
         }
         if let BinaryOp::Eq | BinaryOp::NotEq = operator
-            && matches!(&right.kind, ExprKind::Variant { fields, .. } if !fields.is_empty())
+            && equality::has_written_fields(right)
         {
-            return self.variant_equality(operator, left, right);
+            return self.equality_of_fields(operator, left, right);
         }
         let numbers = self.numbers(&left.ty);
         let (left, right) = if operator == BinaryOp::Add && self.shared.context.joins(&left.ty) {
@@ -1132,9 +1132,10 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::Not(value) | ExprKind::Negate(value) | ExprKind::Field { value, .. } => {
                 self.changes_nothing(value)
             }
-            ExprKind::Variant { fields, .. } => {
+            ExprKind::Variant { fields, .. } | ExprKind::Struct { spread: None, fields, .. } => {
                 fields.iter().all(|(_, value)| self.changes_nothing(value))
             }
+            ExprKind::Tuple(items) => items.iter().all(|item| self.changes_nothing(item)),
             ExprKind::Binary { left, right, .. }
             | ExprKind::Index { value: left, index: right } => {
                 self.changes_nothing(left) && self.changes_nothing(right)

@@ -1,0 +1,52 @@
+struct Point {
+    x: int,
+    name: str = "none",
+}
+
+enum Shape {
+    Dot(Point),
+    Pair((int, float)),
+    Empty,
+}
+
+struct Holder: Show {
+    point: Point,
+    more: List<Point>,
+}
+
+fn next(mut count: int) -> int {
+    count += 1;
+    print("next {count}");
+    count
+}
+
+fn main() {
+    let point = Point { x: 1 };
+    print(point == Point { x: 1 });
+    print(point != Point { name: "none", x: 2 });
+    print(point == Point { x: 1, name: "a" + "b" });
+    print(point == Point { ...point, x: 2 });
+
+    let shapes = [Shape::Dot(point), Shape::Pair((3, 0.5f)), Shape::Empty];
+    print(shapes.map(shape => shape == Shape::Dot(Point { x: 1 })));
+    print(shapes.map(shape => shape != Shape::Pair((3, 0.5f))));
+    print(shapes.get(0) == Some(Shape::Dot(Point { x: 1 })));
+    print(shapes.get(9) == Some(Shape::Dot(Point { x: 1 })));
+
+    // A float that is no number is not equal to itself.
+    let odd = 0.0f / 0.0f;
+    print((1, odd) == (1, odd));
+
+    let pair = (point, [1, 2]);
+    print(pair == (Point { x: 1 }, [1, 2]));
+    print(pair == (point, [1]));
+
+    // Each part is calculated, also when the first ones differ, and the left side keeps its value.
+    let mut count = 0;
+    print((count, 9) == (next(mut count), next(mut count)));
+    let mut holder = Holder { point, more: [point] };
+    print(holder == Holder { more: [Point { x: 1 }], point: holder.point });
+    holder.more.push(point);
+    print(holder.more[1] == Point { x: holder.point.x });
+    print(holder);
+}

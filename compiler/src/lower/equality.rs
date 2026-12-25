@@ -1,4 +1,5 @@
-//! `value == Some(x)` compares the variant and then its fields, without a new value for the right side.
+//! `value == Some(x)` and `value == Point { x, y }` compare the variant and then each field, without a
+//! new value for the right side.
 
 use super::{Builder, FALSE, Numbers, TRUE};
 use crate::ast::BinaryOp;
@@ -8,12 +9,23 @@ use crate::ir::{Label, Op, Operand, Slot};
 /// The right side after all its parts are calculated.
 enum Wanted {
     Value(Operand, Numbers),
-    Variant(u32, Vec<(u32, Wanted)>),
+    /// A variant, or a struct or tuple, which has no variant to compare.
+    Fields(Option<u32>, Vec<(u32, Wanted)>),
+}
+
+pub(super) fn has_written_fields(expr: &hir::Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Variant { fields, .. } | ExprKind::Struct { spread: None, fields, .. } => {
+            !fields.is_empty()
+        }
+        ExprKind::Tuple(items) => !items.is_empty(),
+        _ => false,
+    }
 }
 
 impl<'a> Builder<'_, 'a> {
-    /// `left == right` or `left != right`, where `right` is a variant with fields.
-    pub(super) fn variant_equality(
+    /// `left == right` or `left != right`, where `right` has its fields written.
+    pub(super) fn equality_of_fields(
         &mut self,
         operator: BinaryOp,
         left: &'a hir::Expr,
@@ -48,11 +60,17 @@ impl<'a> Builder<'_, 'a> {
     }
 
     fn wanted(&mut self, expr: &'a hir::Expr, keeps: bool) -> Wanted {
-        if let ExprKind::Variant { variant, fields, .. } = &expr.kind {
-            let fields = fields.iter().map(|(index, field)| (*index, self.wanted(field, keeps)));
-            return Wanted::Variant(*variant, fields.collect());
-        }
-        Wanted::Value(self.part(expr, keeps), self.numbers(&expr.ty))
+        let (variant, fields) = match &expr.kind {
+            ExprKind::Variant { variant, fields, .. } => (Some(*variant), fields),
+            ExprKind::Struct { spread: None, fields, .. } => (None, fields),
+            ExprKind::Tuple(items) => {
+                let items = (0..).zip(items).map(|(index, item)| (index, self.wanted(item, keeps)));
+                return Wanted::Fields(None, items.collect());
+            }
+            _ => return Wanted::Value(self.part(expr, keeps), self.numbers(&expr.ty)),
+        };
+        let fields = fields.iter().map(|(index, field)| (*index, self.wanted(field, keeps)));
+        Wanted::Fields(variant, fields.collect())
     }
 
     fn test_wanted(&mut self, value: Slot, wanted: &Wanted, differs: Label) {
@@ -63,8 +81,10 @@ impl<'a> Builder<'_, 'a> {
                 self.take(equal);
                 self.op(Op::Branch { condition: equal, otherwise: differs });
             }
-            Wanted::Variant(variant, fields) => {
-                self.test_variant(value, *variant, differs);
+            Wanted::Fields(variant, fields) => {
+                if let Some(variant) = variant {
+                    self.test_variant(value, *variant, differs);
+                }
                 for (index, field) in fields {
                     if let Some(parts) = self.parts.get(&value) {
                         self.test_wanted(parts[*index as usize], field, differs);

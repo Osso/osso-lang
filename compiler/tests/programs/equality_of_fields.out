@@ -1,0 +1,17 @@
+true
+true
+false
+false
+[true, false, false]
+[true, false, true]
+true
+false
+false
+true
+false
+next 1
+next 2
+false
+true
+true
+Holder { point: Point { x: 1, name: "none" }, more: [Point { x: 1, name: "none" }, Point { x: 1, name: "none" }] }

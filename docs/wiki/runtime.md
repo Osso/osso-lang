@@ -33,7 +33,7 @@ A change to an object with a count above 1 copies the object first (`Value::data
 
 A tuple that the patterns of a `let` or a `match` take apart at once is not allocated: each item has its own slot. This is also so when a block or the branches of an `if` or a `match` write the tuple (`Builder::matched_value`). A pattern that gives the whole tuple a name, and a tuple from a call, need the object.
 
-`value == Some(x)`, and each `==` or `!=` with a variant that has fields on the right side, compares the variant and then each field, without an object for the right side (`compiler/src/lower/equality.rs`). All parts of the right side are calculated first, because one of them can panic or change something.
+`value == Some(x)`, and each `==` or `!=` with a variant, struct or tuple whose fields are written on the right side, compares the variant and then each field, without an object for the right side (`compiler/src/lower/equality.rs`). All parts of the right side are calculated first, because one of them can panic or change something.
 
 `get` of a list, a map or `bytes` makes no `Option` when `unwrap_or`, `==`, `match`, `if let`, `while let` or `let ... else` opens it at once: `Op::HasItem` looks at the index, and the item gets its own slot (`compiler/src/lower/optional.rs`). It then costs the same as `items[i]` for a list. A pattern that gives the whole `Option` a name needs the object. For a map, `Helper::Find` gives the value or the word 0, which is not a value, and `Op::IsItem` looks at it.
 
