@@ -12,7 +12,7 @@ use crate::ast::BinaryOp;
 use crate::borrow::{borrowed_args, borrowed_params, lent_slots};
 use crate::ir::{
     Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Operands, Ownership,
-    Slot, Slots, float_slots, int_slots, word_slots,
+    Slot, Slots, compared_literals, float_slots, int_slots, word_slots,
 };
 use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
@@ -521,6 +521,7 @@ other:
             conditions: None,
             is_fast: false,
             words: HashMap::default(),
+            literals: HashMap::default(),
             borrowed: Slots::default(),
             lent: Slots::default(),
             position: 0,
@@ -575,6 +576,8 @@ struct Writer<'a, 'm> {
     is_fast: bool,
     /// The slots that always have the same word; see `word_slots`.
     words: HashMap<Slot, u64>,
+    /// The literals that need no object; see `compared_literals`.
+    literals: HashMap<Slot, Box<str>>,
     /// The parameters that the caller frees, and the arguments without a reference; see `borrow.rs`.
     borrowed: Slots,
     lent: Slots,
@@ -749,6 +752,7 @@ impl Writer<'_, '_> {
 
     fn body(&mut self, function: &Function, place: Option<(usize, usize)>) {
         let area = function.code.iter().map(outgoing).max().unwrap_or(0);
+        self.start("entry");
         self.borrowed = self.module.borrowed[&function.id].clone();
         // The caller frees such an argument after the call, so it has to be an object in its slot.
         let mut passed = Slots::new(function.slots);
@@ -758,6 +762,7 @@ impl Writer<'_, '_> {
         self.floats = float_slots(function, self.module.direct).without(&passed);
         self.lent = lent_slots(function, self.module.borrowed, &self.floats);
         self.words = word_slots(function);
+        self.literals = compared_literals(function);
         for slot in 0..function.slots {
             let ty = if self.floats.contains(Slot(slot)) { "double" } else { "i64" };
             self.line(&format!("%s{slot} = alloca {ty}"));
@@ -912,6 +917,7 @@ impl Writer<'_, '_> {
                 let value = self.constant(Target::Constant(constant.clone()));
                 self.store(*to, &value);
             }
+            Op::PeekConstant { to, .. } if self.literals.contains_key(to) => {}
             Op::PeekConstant { to, constant } => {
                 let value = self.peek_constant(Target::Constant(constant.clone()));
                 self.store(*to, &value);
@@ -1614,15 +1620,61 @@ impl Writer<'_, '_> {
         self.value(&format!("phi i64 [ {fast}, %{words} ], [ {slow}, %{objects} ]"))
     }
 
+    /// Compares a text with a literal of at most 16 bytes: the length, then all bytes as integers.
+    fn is_literal(&mut self, word: &str, literal: &str) -> String {
+        let layout = bytes_layout();
+        let bytes = literal.as_bytes();
+        let length = self.part_of_object(Memory::Header, word, "i64", layout.length);
+        let same_length = self.value(&format!("icmp eq i64 {length}, {}", bytes.len()));
+        if bytes.is_empty() {
+            return same_length;
+        }
+        let (contents, done) = (self.block(), self.block());
+        let before = self.current.clone();
+        self.branch(&same_length, &contents, &done);
+        self.start(&contents);
+        let items = self.part_of_object(Memory::Header, word, "ptr", layout.items);
+        // Two integers can have bytes in common.
+        let size = bytes.len().min(8);
+        let mut same = self.same_integer(&items, 0, &bytes[..size]);
+        if bytes.len() > size {
+            let start = bytes.len() - size;
+            let end = self.same_integer(&items, start, &bytes[start..]);
+            same = self.value(&format!("and i1 {same}, {end}"));
+        }
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i1 [ false, %{before} ], [ {same}, %{contents} ]"))
+    }
+
+    fn same_integer(&mut self, items: &str, start: usize, bytes: &[u8]) -> String {
+        let bits = 8 * bytes.len();
+        let expected =
+            bytes.iter().rev().fold(0, |number: u64, byte| number << 8 | u64::from(*byte));
+        let place = self.value(&format!("getelementptr i8, ptr {items}, i64 {start}"));
+        let tag = self.module.debug.tag(Memory::Byte);
+        let found = self.value(&format!("load i{bits}, ptr {place}, align 1{tag}"));
+        self.value(&format!("icmp eq i{bits} {found}, {expected}"))
+    }
+
     /// `==` and `!=` for two texts.
     fn text_equality(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
-        let (left, right) = (self.load(first.slot), self.load(second.slot));
-        let mut result =
-            self.value(&format!("call i1 @same_text(ptr %t, i64 {left}, i64 {right})"));
+        let literal = |slot| self.literals.get(slot).cloned();
+        let (mut result, operands) = if let Some(text) = literal(&second.slot) {
+            let left = self.load(first.slot);
+            (self.is_literal(&left, &text), vec![(left, first)])
+        } else if let Some(text) = literal(&first.slot) {
+            let right = self.load(second.slot);
+            (self.is_literal(&right, &text), vec![(right, second)])
+        } else {
+            let (left, right) = (self.load(first.slot), self.load(second.slot));
+            let call = format!("call i1 @same_text(ptr %t, i64 {left}, i64 {right})");
+            (self.value(&call), vec![(left, first), (right, second)])
+        };
         if operator == BinaryOp::NotEq {
             result = self.value(&format!("xor i1 {result}, true"));
         }
-        for (word, operand) in [(left, first), (right, second)] {
+        for (word, operand) in operands {
             if !operand.is_kept {
                 self.line(&format!("call void @release(ptr %t, i64 {word})"));
             }

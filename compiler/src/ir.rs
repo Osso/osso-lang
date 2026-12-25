@@ -504,6 +504,37 @@ pub fn word_slots(function: &Function) -> HashMap<Slot, u64> {
     words
 }
 
+/// The slots of short literals that are only compared with texts. The code can contain their bytes, so
+/// they need no object.
+pub fn compared_literals(function: &Function) -> HashMap<Slot, Box<str>> {
+    let mut literals = HashMap::default();
+    let mut others = Slots::new(function.slots);
+    for op in &function.code {
+        match op {
+            Op::PeekConstant { to, constant: Constant::Str(text) }
+                if text.len() <= 16 && literals.insert(*to, text.clone()).is_none() => {}
+            _ => op.fills().into_iter().for_each(|slot| others.insert(slot)),
+        }
+        match op {
+            Op::Binary {
+                operands: Operands::Texts,
+                operator: BinaryOp::Eq | BinaryOp::NotEq,
+                left,
+                right,
+                ..
+            } => {
+                // One of the two has to be an object.
+                if literals.contains_key(&right.slot) {
+                    others.insert(left.slot);
+                }
+            }
+            _ => op.visit_uses(|slot| others.insert(slot)),
+        }
+    }
+    literals.retain(|slot, _| !others.contains(*slot));
+    literals
+}
+
 /// The slots that probably always have a small int: operations on ints use or fill them. The code
 /// that relies on it has to look at each value that it puts there.
 pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots {
