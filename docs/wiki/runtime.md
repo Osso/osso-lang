@@ -39,6 +39,8 @@ A tuple that the patterns of a `let` or a `match` take apart at once is not allo
 
 `len` and `is_empty` of a list or of `bytes`, and `byte_len` and `is_empty` of a `str`, read the number of items from the object: `Op::Length` (`compiler/src/lower/length.rs`). They make no call and no copy of the value. `len` of a map or a set is a call.
 
+`for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()` go through the lists themselves and build no list of tuples (`compiler/src/lower/pairs.rs`). With one name for the pair, or in another place, both methods build the list.
+
 `slice` of a list, `bytes` or `str` makes no range object when the range is written in the call, as in `items.slice(a..b)`: `Helper::Slice` gets both ends (`compiler/src/lower/slice.rs`).
 
 A list with only literals, such as `[6, 7]`, is a constant like a text (`Constant::List`): all uses share one value, and a change copies it.

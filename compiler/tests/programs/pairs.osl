@@ -1,0 +1,67 @@
+// `for` over `zip` and `enumerate` goes through the lists and builds no tuples.
+
+struct Point { x: int, y: List<int> }
+
+fn made(name: str, count: int) -> List<str> {
+    print("make {name}");
+    (0..count).map(i => "{name}{i}")
+}
+
+fn first_long(names: List<str>) -> Option<(int, str)> {
+    for (index, name) in names.enumerate() {
+        if name.byte_len() > 3 {
+            return Some((index, name));
+        }
+    }
+    None
+}
+
+fn main() {
+    for (a, b) in made("a", 3).zip(made("b", 2)) {
+        print("{a} {b}");
+    }
+    for (a, b) in made("c", 1).zip(made("d", 4)) {
+        print("{a} {b}");
+    }
+    for (a, (index, b)) in ["x", "y"].zip(["u", "v"].enumerate()) {
+        print("{a} {index} {b}");
+    }
+    for (_, Point { x, y }) in [Point { x: 1, y: [2, 3] }].enumerate() {
+        print("{x} {y}");
+    }
+    for (index, _) in made("e", 2).enumerate() {
+        print(index);
+    }
+    print("{first_long(["one", "three"])} {first_long([])}");
+
+    // The loop goes through the list as it was at the start.
+    let mut numbers = [5, 6, 7];
+    for (index, number) in numbers.enumerate() {
+        numbers[2] = 0;
+        numbers.push(number * index);
+        if index == 1 {
+            continue;
+        }
+        numbers.push(-number);
+    }
+    print(numbers);
+    for (a, b) in numbers.zip(numbers) {
+        numbers = [];
+        if a != b || a == 0 {
+            break;
+        }
+        print(a);
+    }
+    let mut parts = ["p", "q"];
+    for (index, part) in parts.enumerate() {
+        parts[1 - index] += part;
+    }
+    print(parts);
+    let mut inner: List<fn() -> str> = [];
+    for (index, name) in ["m", "n"].enumerate() {
+        for (a, b) in [index, 9].zip([name, name]) {
+            inner.push(() => "{index}{name}{a}{b}");
+        }
+    }
+    print(inner.map(f => f()));
+}

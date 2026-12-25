@@ -3,6 +3,7 @@
 mod equality;
 mod length;
 mod optional;
+mod pairs;
 mod pattern;
 mod slice;
 #[cfg(test)]
@@ -1868,6 +1869,9 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let ExprKind::Range { start, end, inclusive } = &values.kind {
             return self.count(pattern, (start, end, *inclusive), body, values.span);
         }
+        if let Some(unit) = self.for_pairs(pattern, values, body) {
+            return unit;
+        }
         let values_type = &values.ty;
         let values = self.value(values);
         let iterator = if is_custom {
@@ -1894,7 +1898,8 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.op(Op::IsItem { value: item, otherwise: finished });
             item
         };
-        self.for_body(pattern, value, body, Loop { next, end, result: None, depth });
+        self.bind_owned(pattern, value);
+        self.for_body(body, Loop { next, end, result: None, depth });
         self.op(Op::Label(finished));
         if is_custom {
             self.op(Op::Drop { slot: item });
@@ -1930,6 +1935,17 @@ impl<'s, 'a> Builder<'s, 'a> {
         );
         self.take(has_next);
         self.op(Op::Branch { condition: has_next, otherwise: end });
+        let value = self.count_on(position);
+        self.bind_owned(pattern, value);
+        self.for_body(body, Loop { next, end, result: None, depth });
+        self.op(Op::Label(end));
+        self.drop(position);
+        self.drop(last);
+        self.unit()
+    }
+
+    /// The int in `position`, which then becomes the next int.
+    fn count_on(&mut self, position: Slot) -> Slot {
         let value = self.fill(|to| Op::Copy { to, from: position });
         let one = self.word(ONE);
         let after =
@@ -1937,22 +1953,11 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.take(after);
         self.op(Op::Drop { slot: position });
         self.op(Op::Move { to: position, from: after });
-        self.for_body(pattern, value, body, Loop { next, end, result: None, depth });
-        self.op(Op::Label(end));
-        self.drop(position);
-        self.drop(last);
-        self.unit()
+        value
     }
 
-    /// One step of a `for` loop, and the jump to the next one.
-    fn for_body(
-        &mut self,
-        pattern: &'a hir::Pattern,
-        value: Slot,
-        body: &'a hir::Expr,
-        context: Loop,
-    ) {
-        let (next, depth) = (context.next, context.depth);
+    /// Declares the variables of a pattern that always matches, and takes the value.
+    fn bind_owned(&mut self, pattern: &'a hir::Pattern, value: Slot) {
         if let hir::PatternKind::Binding(local) = pattern.kind {
             let to = self.variable(local);
             self.move_to(to, value);
@@ -1961,6 +1966,11 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.bind(pattern, value);
             self.drop(value);
         }
+    }
+
+    /// The body of a `for` loop after its variables have values, and the jump to the next step.
+    fn for_body(&mut self, body: &'a hir::Expr, context: Loop) {
+        let (next, depth) = (context.next, context.depth);
         self.loops.push(context);
         let result = self.value(body);
         self.drop(result);
