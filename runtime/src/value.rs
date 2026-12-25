@@ -623,19 +623,32 @@ fn copy(data: &Data) -> Value {
     })
 }
 
+/// A block that waits for its next object, in a list of blocks of one size.
+struct Spare {
+    next: *mut Spare,
+    /// How many blocks the list has from here.
+    length: usize,
+}
+
+/// Objects with fewer fields than this have a list of spare blocks.
+const SPARE_SIZES: usize = 9;
+/// More blocks go back to the allocator, so that a program does not keep much unused memory.
+const MOST_SPARES: usize = 256;
+
 thread_local! {
-    /// The last free block for an object with no field after it, and for one with one field. Programs
-    /// make and free such objects in turns, and this block is still in the cache of the processor.
-    static SPARE: [Cell<*mut Object>; 2] = const { [const { Cell::new(null_mut()) }; 2] };
+    /// The spare blocks for objects with 0, 1, 2 ... fields. Programs make and free such objects in
+    /// turns, and the last free block is still in the cache of the processor.
+    static SPARES: [Cell<*mut Spare>; SPARE_SIZES] =
+        const { [const { Cell::new(null_mut()) }; SPARE_SIZES] };
 }
 
 /// A block for an object and `count` words after it.
+#[inline]
 fn allocate(count: usize) -> *mut Object {
-    if count < 2 {
-        let spare = SPARE.with(|spare| spare[count].replace(null_mut()));
-        if !spare.is_null() {
-            return spare;
-        }
+    if count < SPARE_SIZES
+        && let Some(object) = take_spare(count)
+    {
+        return object;
     }
     let layout = layout(count);
     // SAFETY: the layout has the size of an object at least.
@@ -646,11 +659,38 @@ fn allocate(count: usize) -> *mut Object {
     object
 }
 
+fn take_spare(count: usize) -> Option<*mut Object> {
+    SPARES.with(|spares| {
+        let first = spares[count].get();
+        if first.is_null() {
+            return None;
+        }
+        // SAFETY: `give_back` wrote the block, and nothing changed it.
+        spares[count].set(unsafe { (*first).next });
+        Some(first.cast())
+    })
+}
+
 /// # Safety
 /// The block comes from `allocate` with the same count, and its object is dropped.
 unsafe fn give_back(object: *mut Object, count: usize) {
-    if count < 2 && SPARE.with(|spare| spare[count].get().is_null()) {
-        return SPARE.with(|spare| spare[count].set(object));
+    if count < SPARE_SIZES {
+        let is_kept = SPARES.with(|spares| {
+            let next = spares[count].get();
+            // SAFETY: a block of the list is complete.
+            let length = if next.is_null() { 0 } else { unsafe { (*next).length } };
+            if length == MOST_SPARES {
+                return false;
+            }
+            let spare = object.cast::<Spare>();
+            // SAFETY: nothing refers to the block, which has space for an object and so for `Spare`.
+            unsafe { spare.write(Spare { next, length: length + 1 }) };
+            spares[count].set(spare);
+            true
+        });
+        if is_kept {
+            return;
+        }
     }
     // SAFETY: as the caller promises.
     unsafe { dealloc(object.cast(), layout(count)) }
@@ -658,11 +698,10 @@ unsafe fn give_back(object: *mut Object, count: usize) {
 
 /// Gives the spare blocks of this thread to the allocator, because the thread can end.
 pub(crate) fn give_back_spares() {
-    for count in 0..2 {
-        let spare = SPARE.with(|spare| spare[count].replace(null_mut()));
-        if !spare.is_null() {
+    for count in 0..SPARE_SIZES {
+        while let Some(object) = take_spare(count) {
             // SAFETY: `give_back` put it here, with the same count.
-            unsafe { dealloc(spare.cast(), layout(count)) };
+            unsafe { dealloc(object.cast(), layout(count)) };
         }
     }
 }
@@ -695,9 +734,9 @@ fn free(object: *mut Object) {
     if let Data::Record { fields, .. } = unsafe { &(*object).data }
         && fields.iter().all(|field| field.as_object().is_none())
     {
-        // It frees nothing else, so it needs no queue.
+        // Values without an object need no drop, so only the block is left.
         // SAFETY: as above.
-        unsafe { destroy(object) };
+        unsafe { give_back(object, fields.len()) };
         return;
     }
     let depth = DEPTH.get();
