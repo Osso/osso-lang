@@ -399,7 +399,7 @@ impl Value {
         Value(unsafe { NonZeroU64::new_unchecked(word) })
     }
 
-    fn word(&self) -> u64 {
+    pub fn word(&self) -> u64 {
         self.0.get()
     }
 

@@ -1,7 +1,7 @@
 //! The table behind `Map` and `Set`. It keeps the order of insertion.
 
+use crate::key_hash::hash;
 use crate::value::Value;
-use std::hash::{BuildHasher, RandomState};
 use std::mem::replace;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -11,8 +11,6 @@ pub struct Ordered<V> {
     entries: Vec<Option<Entry<V>>>,
     /// The positions of the entries by the hash of their keys.
     index: Index,
-    /// The keys come from users of a program, so the hash must not be known to them.
-    hasher: RandomState,
     /// The position of the last key that was found or added. Programs often read an entry and then
     /// write it, and the second search needs no hash. It can be out of date: each use compares keys.
     last: AtomicUsize,
@@ -23,7 +21,6 @@ impl<V: Clone> Clone for Ordered<V> {
         Self {
             entries: self.entries.clone(),
             index: self.index.clone(),
-            hasher: self.hasher.clone(),
             last: AtomicUsize::new(self.last.load(Ordering::Relaxed)),
         }
     }
@@ -80,15 +77,11 @@ impl<V> Ordered<V> {
         if last < self.entries.len() && is_at(&self.entries, last, key) {
             return Ok(last);
         }
-        let hash = self.hash(key);
+        let hash = hash(key);
         let position = self.index.find(hash, |position| is_at(&self.entries, position, key));
         let position = position.ok_or(hash)?;
         self.last.store(position, Ordering::Relaxed);
         Ok(position)
-    }
-
-    fn hash(&self, key: &Value) -> u32 {
-        self.hasher.hash_one(key) as u32
     }
 
     /// Gives the old value. An old key keeps its place in the order.
@@ -125,7 +118,7 @@ impl<V> Ordered<V> {
 
     pub fn remove(&mut self, key: &Value) -> Option<V> {
         let position = self.position(key).ok()?;
-        self.index.remove(self.hash(key), position);
+        self.index.remove(hash(key), position);
         let entry = self.entries[position].take();
         while let Some(None) = self.entries.last() {
             self.entries.pop();
@@ -142,7 +135,7 @@ impl<V> Ordered<V> {
         self.entries.retain(Option::is_some);
         self.index = Index::with_capacity(self.len());
         for (position, entry) in self.entries.iter().flatten().enumerate() {
-            self.index.insert(self.hasher.hash_one(&entry.key) as u32, position);
+            self.index.insert(hash(&entry.key), position);
         }
     }
 }
@@ -251,7 +244,6 @@ impl<V> FromIterator<(Value, V)> for Ordered<V> {
         let mut table = Self {
             entries: Vec::with_capacity(count),
             index: Index::with_capacity(count),
-            hasher: RandomState::new(),
             last: AtomicUsize::new(0),
         };
         for (key, value) in items {

@@ -12,6 +12,7 @@ mod file;
 pub mod foreign;
 mod input;
 pub mod json;
+mod key_hash;
 pub mod native;
 pub mod number;
 pub mod operations;

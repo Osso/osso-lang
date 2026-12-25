@@ -14,7 +14,7 @@ Every value is one 64-bit word that describes itself:
 
 No word is 0, so an `Option<Value>` in Rust is one word too.
 
-A `Map` or `Set` (`ordered.rs`) is a list of entries in the order of insertion and an index of words. A word of the index has 32 bits of the hash of a key and the position of its entry. A removed entry leaves a hole. The table remembers the last position that it found, because programs often read an entry and then write it: the second search compares one key and needs no hash.
+A `Map` or `Set` (`ordered.rs`) is a list of entries in the order of insertion and an index of words. A word of the index has 32 bits of the hash of a key and the position of its entry. A removed entry leaves a hole. The table remembers the last position that it found, because programs often read an entry and then write it: the second search compares one key and needs no hash. The hash (`key_hash.rs`) is SipHash-1-3 with one random secret for the whole process, because keys can come from outside the program. Small ints and texts have a direct path; other keys use the hasher of the Rust standard library.
 
 Each thread keeps up to 256 free blocks for each number of fields from 0 to 8, and uses the last one first (`SPARES` in `runtime/src/value.rs`). The allocator gives a block again only after the others of its page, which are no longer in the cache of the processor.
 
