@@ -898,6 +898,7 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("for k in [\"a\": 1] { print(k.key); }", "`.0`, `.1`"),
         ("let xs = [1]; print(xs.length);", "<len()>"),
         ("print([1].length());", "<len>"),
+        ("assert(1 < 2, \"small\");", "remove the text"),
         ("let mut xs = [1]; xs.append(2);", "<push>"),
         ("print([1].reverse());", "<reversed>"),
         ("print([1].reduce(0, (a, b) => a + b));", "<fold>"),

@@ -842,7 +842,13 @@ impl<'a> Checker<'a> {
             let params = signature.params.iter();
             let names: Vec<_> =
                 params.map(|p| format!("{}: {}", p.name, self.show(&p.ty))).collect();
-            let help = format!("the parameters are ({})", names.join(", "));
+            let help = if &*signature.name == "assert" {
+                "remove the text: a failure shows the condition; for your own text, write \
+                 `if !condition { panic(\"text\"); }`"
+                    .to_string()
+            } else {
+                format!("the parameters are ({})", names.join(", "))
+            };
             self.report(Diagnostic::new("E0406", span, message).help(help));
             return false;
         }
