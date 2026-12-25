@@ -152,10 +152,11 @@ fn errors_cannot_be_ignored() {
         errors(&format!("{start} fn c() -> int ! B {{ Err(A {{}}) }}")),
         ["E0411 the result type does not have the error `A` [declare the result as `int ! A | B`]"]
     );
+    assert_eq!(errors(&format!("{start} fn c(a: int) {{ let b = {choice}; }}")), NONE);
     assert_eq!(
-        errors(&format!("{start} fn c(a: int) {{ let b = {choice}; }}")),
+        errors(&format!("{start} fn c(x: bool) {{ let b = if x {{ a() }} else {{ b() }}; }}")),
         [
-            "E0401 expected `int ! {}`, found `int ! A` [declare the type `int ! A` for the variable or the function result, or handle the error with `match`]"
+            "E0401 expected `int ! A`, found `int ! B` [declare the type `int ! A | B` for the variable or the function result, or handle the error with `match`]"
         ]
     );
     assert_eq!(errors(&format!("{start} fn c(a: int) {{ let b: int ! A = {choice}; }}")), NONE);

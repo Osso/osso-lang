@@ -294,13 +294,30 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// `num` when int and num are mixed, else the first type that has values.
+    /// `num` when int and num are mixed, and the fallible type with the most errors, so `Ok(1)` can
+    /// stand before `load()`. Else the first type that has values.
     fn common_type(&self, values: &[hir::Expr]) -> Type {
         let num = values.iter().find(|value| self.is(&value.ty, self.builtin().num));
         let first = values.iter().find(|value| !self.is_never(&value.ty));
         let is_int = first.is_some_and(|value| self.is(&value.ty, self.builtin().int));
-        let chosen = if is_int { num.or(first) } else { first };
+        let is_fallible = first.is_some_and(|value| self.errors_of(&value.ty).is_some());
+        let chosen = if is_int {
+            num.or(first)
+        } else if is_fallible {
+            // The first of those with the most errors: `max_by_key` gives the last one.
+            values.iter().rev().max_by_key(|value| self.errors_of(&value.ty))
+        } else {
+            first
+        };
         chosen.map_or_else(|| self.never(), |value| value.ty.clone())
+    }
+
+    /// How many errors a fallible type has.
+    fn errors_of(&self, ty: &Type) -> Option<usize> {
+        match self.inference.shallow(ty) {
+            Type::Fallible { errors, .. } => Some(self.members(errors).len()),
+            _ => None,
+        }
     }
 
     // Records
