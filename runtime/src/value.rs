@@ -266,14 +266,16 @@ impl Value {
     }
 
     /// The small form, or `None` when the number needs a big int.
+    #[inline]
     pub fn small(value: i64) -> Option<Self> {
         (SMALL_MIN..=SMALL_MAX)
             .contains(&value)
             .then_some(Value(NonZeroU64::MIN | (value << 1) as u64))
     }
 
+    #[inline]
     pub fn int(value: i64) -> Self {
-        Value::wide(value.into())
+        Value::small(value).unwrap_or_else(|| Value::wide(value.into()))
     }
 
     pub fn wide(value: i128) -> Self {
