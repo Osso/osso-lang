@@ -69,8 +69,14 @@ impl Args {
     }
 
     pub(crate) fn all(&self) -> Vec<Value> {
-        // SAFETY: as in `value`; this takes each value once.
-        (0..self.count).map(|index| unsafe { Value::from_word(self.word(index)) }).collect()
+        let mut values = Vec::with_capacity(self.count);
+        // SAFETY: a `Value` is one word, the caller gives up its ownership of every value, and the
+        // new list has space for all of them.
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.first.cast(), values.as_mut_ptr(), self.count);
+            values.set_len(self.count);
+        }
+        values
     }
 }
 
