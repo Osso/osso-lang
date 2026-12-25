@@ -1,0 +1,97 @@
+// `or_error` and `unwrap_or` make a simple argument only when the value is missing.
+
+struct Missing {
+    name: str,
+    tried: List<str>,
+}
+
+enum Stop {
+    Empty,
+    At(int, str),
+}
+
+struct Store {
+    names: Map<str, int>,
+    first: Option<List<int>>,
+}
+
+fn shown(name: str) -> str {
+    print("shown {name}");
+    name
+}
+
+fn find(store: Store, name: str) -> int ! Missing {
+    let tried = ["{name}!"];
+    let found = store.names.get(name).or_error(Missing { name: "<{name}>", tried })?;
+    Ok(found + tried.len())
+}
+
+fn at(items: List<str>, index: int) -> str ! Stop {
+    items.get(index).or_error(Stop::At(index, "at {index}"))
+}
+
+fn half(items: List<float>, index: int) -> float ! Stop {
+    Ok(items.get(index).or_error(Stop::Empty)? / 2f)
+}
+
+fn byte(data: bytes, index: int) -> int ! Stop | Missing {
+    data.get(index).or_error(Stop::Empty)
+}
+
+fn any<T>(value: Option<T>, other: T) -> T {
+    value.unwrap_or(other)
+}
+
+fn text<T, E>(result: T ! E, good: fn(T) -> str, bad: fn(E) -> str) -> str {
+    match result {
+        Ok(value) => good(value),
+        Err(error) => bad(error),
+    }
+}
+
+fn stop(stop: Stop) -> str {
+    match stop {
+        Stop::Empty => "empty",
+        Stop::At(index, text) => "{index} {text}",
+    }
+}
+
+fn main() {
+    let mut store = Store { names: ["a": 1], first: Some([1, 2]) };
+    for name in ["a", "b"] {
+        print(text(find(store, name), n => "{n}", e => "{e.name} {e.tried}"));
+    }
+    for index in 0..3 {
+        print(text(at(["x{index}", "y"], index), s => s, stop));
+        print(text(half([1f, 3f], index), n => "{n}", stop));
+    }
+    match byte(b"ab", 5) {
+        Ok(value) => print(value),
+        Err(Stop::Empty) => print("no byte"),
+        Err(_) => print("other"),
+    }
+    print(any(Some("some{store.names.len()}"), "other"));
+    print(any(None, "other{store.names.len()}"));
+
+    // An argument that does something is always evaluated, after the option.
+    print(Some(shown("value")).unwrap_or(shown("other")));
+    let mut option = Some("before");
+    print(option.unwrap_or({
+        option = None;
+        "changed"
+    }));
+    print(option.unwrap_or("now"));
+
+    // The variable can still change after a read of it.
+    let mut first = store.first.unwrap_or([]);
+    first[0] = 9;
+    print("{first} {store.first.unwrap_or([])}");
+    store.first = None;
+    print(store.first.unwrap_or([first.len(), 7]));
+    let rest = ["r{first.len()}"];
+    let nested: Option<Option<List<str>>> = Some(None);
+    print(nested.unwrap_or(Some(rest)).unwrap_or(rest));
+    let ratio: Option<float> = None;
+    print(ratio.unwrap_or(1.5f) + Some(2f).unwrap_or(0f));
+    print(Some(4611686018427387904).unwrap_or(0) + 1);
+}

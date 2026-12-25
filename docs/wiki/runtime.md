@@ -37,6 +37,8 @@ A tuple that the patterns of a `let` or a `match` take apart at once is not allo
 
 `get` of a list or of `bytes` makes no `Option` when `unwrap_or`, `==`, `match`, `if let`, `while let` or `let ... else` opens it at once: `Op::HasItem` looks at the index, and the item gets its own slot (`compiler/src/lower/optional.rs`). It then costs the same as `items[i]`. A pattern that gives the whole `Option` a name needs the object. `Map.get` always makes it.
 
+`unwrap_or` and `or_error` of an `Option` are a branch, not a call. When the argument has only literals, variables and values made from them, the program makes it only when the value is missing. Any other argument is evaluated first, because it can panic or change something.
+
 `len` and `is_empty` of a list or of `bytes`, and `byte_len` and `is_empty` of a `str`, read the number of items from the object: `Op::Length` (`compiler/src/lower/length.rs`). They make no call and no copy of the value. `len` of a map or a set is a call.
 
 `for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()` go through the lists themselves and build no list of tuples (`compiler/src/lower/pairs.rs`). With one name for the pair, or in another place, both methods build the list.

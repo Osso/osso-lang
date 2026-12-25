@@ -841,7 +841,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             }
             ExprKind::Call { callee, receiver, args } => {
                 if let Some(value) =
-                    self.get_or(expr).or_else(|| self.slice(expr)).or_else(|| self.length(expr))
+                    self.or_other(expr).or_else(|| self.slice(expr)).or_else(|| self.length(expr))
                 {
                     return value;
                 }
