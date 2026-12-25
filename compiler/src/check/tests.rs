@@ -901,6 +901,8 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("assert(1 < 2, \"small\");", "remove the text"),
         ("let mut xs = [1]; xs.append(2);", "<push>"),
         ("print([1].reverse());", "<reversed>"),
+        ("print([1].slice_from(1));", "<skip>"),
+        ("print(\"abc\".take(2));", "`text.chars()`"),
         ("print([1].reduce(0, (a, b) => a + b));", "<fold>"),
         ("print([1].sort());", "`sorted_by(x => x)`"),
         ("[1].for_each(x => print(x));", "for x in list"),

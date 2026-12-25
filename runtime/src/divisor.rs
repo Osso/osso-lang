@@ -1,11 +1,38 @@
-//! The greatest common divisor of big numbers with Lehmer's method: the first bits of both numbers
-//! give many steps of Euclid's method at once. (Knuth, The Art of Computer Programming, 4.5.2 L)
+//! The greatest common divisor. Big numbers use Lehmer's method: the first bits of both numbers give many steps of Euclid's method at once. (Knuth, The Art of Computer Programming, 4.5.2 L)
 
 use num_bigint::{BigInt, BigUint};
-use num_integer::Integer;
 
 /// Bits of a number that give the steps. The factors of the steps then fit in an `i64`.
 const HEAD_BITS: u32 = 62;
+
+/// The binary method. The right number is not zero.
+pub fn common_divisor(left: u64, right: u64) -> u64 {
+    // The left number is often much larger, and one division is cheaper than a step for each bit.
+    let (mut a, mut b) = (right, left % right);
+    if b == 0 {
+        return a;
+    }
+    let shift = (a | b).trailing_zeros();
+    a >>= a.trailing_zeros();
+    while b != 0 {
+        b >>= b.trailing_zeros();
+        // Without a branch: the processor cannot predict which one is smaller.
+        (a, b) = (a.min(b), a.abs_diff(b));
+    }
+    a << shift
+}
+
+/// The right number is not zero.
+pub fn wide_common_divisor(left: u128, right: u128) -> u128 {
+    let (mut a, mut b) = (left, right);
+    while b != 0 {
+        if let (Ok(a), Ok(b)) = (u64::try_from(a), u64::try_from(b)) {
+            return common_divisor(a, b).into();
+        }
+        (a, b) = (b, a % b);
+    }
+    a
+}
 
 pub fn greatest_common_divisor(left: &BigInt, right: &BigInt) -> BigInt {
     let mut large = left.magnitude().to_u64_digits();
@@ -25,7 +52,7 @@ pub fn greatest_common_divisor(left: &BigInt, right: &BigInt) -> BigInt {
     if small.is_empty() {
         return to_number(&large).into();
     }
-    to_wide(&large).gcd(&to_wide(&small)).into()
+    wide_common_divisor(to_wide(&large), to_wide(&small)).into()
 }
 
 fn is_less(left: &[u64], right: &[u64]) -> bool {
@@ -84,6 +111,8 @@ fn apply([a, b, c, d]: Steps, large: &mut Vec<u64>, small: &mut Vec<u64>) {
 
 #[cfg(test)]
 mod tests {
+    use num_integer::Integer;
+
     use super::*;
 
     /// Numbers of up to 700 bits, some with runs of zeros and ones.
@@ -101,6 +130,22 @@ mod tests {
         });
         let digits: Vec<u64> = digits.collect();
         BigInt::from(to_number(&digits) >> (next() % 64))
+    }
+
+    #[test]
+    fn small_numbers_agree_with_the_library() {
+        let mut state = 1;
+        let mut next = |bits: u32| {
+            state = u128::wrapping_mul(state, 0x2360_ED05_1FC6_5DA4_4385_DF64_9FCC_F645) + 1;
+            state >> (128 - bits)
+        };
+        for round in 0..200_000 {
+            let (common, a, b) = (next(1 + round % 60), next(1 + round % 67), next(1 + round % 65));
+            let (left, right) = (common * a, common * b + 1 - round as u128 % 2);
+            if right != 0 {
+                assert_eq!(wide_common_divisor(left, right), left.gcd(&right), "{left} {right}");
+            }
+        }
     }
 
     #[test]

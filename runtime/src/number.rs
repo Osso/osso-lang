@@ -1,7 +1,7 @@
 //! Exact arithmetic. A num that is an integer has the form of an int, so the conversion from int to
 //! num does nothing.
 
-use crate::divisor::greatest_common_divisor;
+use crate::divisor::{common_divisor, greatest_common_divisor, wide_common_divisor};
 use crate::value::{Data, Ratio, Value};
 use num_bigint::{BigInt, Sign};
 use num_integer::Integer;
@@ -46,11 +46,12 @@ fn small_ratios(left: &Value, right: &Value) -> Option<[(i128, i128); 2]> {
 fn from_small_ratio(numerator: i128, denominator: i128) -> Value {
     // Most fractions are here, and operations with 64 bits are much faster.
     if let (Ok(a), Ok(b @ 1..)) = (i64::try_from(numerator), i64::try_from(denominator)) {
-        let common = a.unsigned_abs().gcd(&b.unsigned_abs()) as i64;
+        let common = common_divisor(a.unsigned_abs(), b.unsigned_abs()) as i64;
         let (a, b) = (a / common, b / common);
         return if b == 1 { Value::wide(a.into()) } else { small_ratio(a, b) };
     }
-    let common = numerator.gcd(&denominator) * denominator.signum();
+    let common = wide_common_divisor(numerator.unsigned_abs(), denominator.unsigned_abs());
+    let common = common as i128 * denominator.signum();
     let (numerator, denominator) = (numerator / common, denominator / common);
     if denominator == 1 {
         return Value::wide(numerator);
@@ -168,12 +169,12 @@ fn arithmetic(
 }
 
 pub fn add(left: &Value, right: &Value) -> Value {
-    let small = |(a, b), (c, d)| (a * d + c * b, b * d);
+    let small = |(a, b), (c, d)| if b == d { (a + c, b) } else { (a * d + c * b, b * d) };
     arithmetic(left, right, i128::checked_add, |a, b| a + b, small, sum, |a, b| a + b)
 }
 
 pub fn subtract(left: &Value, right: &Value) -> Value {
-    let small = |(a, b), (c, d)| (a * d - c * b, b * d);
+    let small = |(a, b), (c, d)| if b == d { (a - c, b) } else { (a * d - c * b, b * d) };
     let ratio = |left, (c, d): Terms| sum(left, (-c, d));
     arithmetic(left, right, i128::checked_sub, |a, b| a - b, small, ratio, |a, b| a - b)
 }

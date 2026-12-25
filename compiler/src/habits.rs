@@ -149,6 +149,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("Fallible", "is_ok") => "write `if let Ok(_) = value { ... }`",
         ("Option", "unwrap_or_else" | "unwrap_or_default") => "write `option.unwrap_or(value)`",
+        ("str", "skip" | "drop" | "take" | "first" | "last") => {
+            "`text.chars()` is a list with these methods, and its `join(\"\")` gives a text"
+        }
         ("Option", "map_or") => "write `option.map(x => ...).unwrap_or(value)`",
         ("Option", "and_then" | "flat_map") => {
             "write `match` or `let Some(x) = option else { ... }`"
@@ -164,6 +167,8 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("List", "append" | "add") => return Some(Habit::Name("push")),
         ("List", "reverse" | "rev") => return Some(Habit::Name("reversed")),
+        ("List", "slice_from" | "drop") => return Some(Habit::Name("skip")),
+        ("List", "slice_to") => return Some(Habit::Name("take")),
         ("List", "reduce") => return Some(Habit::Name("fold")),
         ("List", "every") => return Some(Habit::Name("all")),
         ("List", "some") => return Some(Habit::Name("any")),
