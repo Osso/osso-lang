@@ -92,6 +92,10 @@ fn pipe_steps_need_exactly_one_hole() {
         body_codes("match a { b if let Some(c) = d => c, e if f && let g = h => 1, }"),
         ["E0163"; 2]
     );
+    assert_eq!(
+        body_codes("let Some(a) = b && let Some(c) = d && e else { return; }; let f = a && c;"),
+        ["E0167"]
+    );
     assert_eq!(codes("struct A { fn f() {} pub x: int, }"), ["E0164"]);
     assert_eq!(codes("enum A { B, fn f() {} C, }"), ["E0164"]);
     assert_eq!(codes("trait A { fn f(); x: int, }"), ["E0100"]);

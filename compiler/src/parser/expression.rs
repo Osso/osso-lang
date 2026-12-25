@@ -1028,9 +1028,24 @@ impl Parser<'_> {
         }
         self.expect(Token::Eq)?;
         let value = self.expr()?;
+        if self.peek() == Token::AndAnd {
+            self.joined_lets()?;
+        }
         let otherwise = if self.eat(Token::Else) { Some(self.block()?) } else { None };
         self.expect_semicolon();
         Ok(StatementKind::Let { mutable, pattern, ty, value, otherwise })
+    }
+
+    /// Reads `&& let ...` after the value of a statement, which is an error.
+    fn joined_lets(&mut self) -> Parse<()> {
+        let start = self.span();
+        while self.eat(Token::AndAnd) {
+            self.condition_part()?;
+        }
+        let message = "`&&` joins `let` only in the condition of an `if` or a `while`";
+        let help = "write one statement for each: `let Some(x) = a else { ... }; let Some(y) = b else { ... };`";
+        self.report(Diagnostic::new("E0167", self.since(start), message).help(help));
+        Ok(())
     }
 
     /// In `let x: int`, the type belongs to the statement, not to the pattern.
