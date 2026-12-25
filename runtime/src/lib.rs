@@ -6,6 +6,7 @@ mod cli;
 pub mod code;
 pub mod contract;
 mod deflate;
+mod divisor;
 pub mod effect;
 pub mod entry;
 mod file;

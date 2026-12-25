@@ -1,6 +1,7 @@
 //! Exact arithmetic. A num that is an integer has the form of an int, so the conversion from int to
 //! num does nothing.
 
+use crate::divisor::greatest_common_divisor;
 use crate::value::{Data, Value};
 use num_bigint::{BigInt, Sign};
 use num_integer::Integer;
@@ -51,13 +52,49 @@ fn from_small_ratio(numerator: i128, denominator: i128) -> Value {
 
 /// The value in lowest terms. The denominator is not zero.
 fn from_ratio(numerator: BigInt, denominator: BigInt) -> Value {
-    let divisor = numerator.gcd(&denominator);
-    let sign = if denominator.is_negative() { -BigInt::one() } else { BigInt::one() };
-    let (numerator, denominator) = (numerator / &divisor * &sign, denominator / divisor * sign);
+    from_lowest_terms(without_common_factor(numerator, denominator))
+}
+
+fn from_lowest_terms((numerator, denominator): Ratio) -> Value {
+    let (numerator, denominator) = if denominator.is_negative() {
+        (-numerator, -denominator)
+    } else {
+        (numerator, denominator)
+    };
     if denominator.is_one() {
         return Value::big(numerator);
     }
     Value::object(Data::Ratio(Box::new((numerator, denominator))))
+}
+
+fn without_common_factor(left: BigInt, right: BigInt) -> Ratio {
+    let divisor = greatest_common_divisor(&left, &right);
+    if divisor.is_one() { (left, right) } else { (left / &divisor, right / divisor) }
+}
+
+/// The product of two fractions in lowest terms, also in lowest terms. The common factors go
+/// before the products, when the numbers are small. (Knuth, 4.5.1)
+fn product((a, b): Ratio, (c, d): Ratio) -> Ratio {
+    let (a, d) = without_common_factor(a, d);
+    let (c, b) = without_common_factor(c, b);
+    (a * c, b * d)
+}
+
+/// The sum of two fractions in lowest terms, also in lowest terms.
+fn sum((a, b): Ratio, (c, d): Ratio) -> Ratio {
+    let common = greatest_common_divisor(&b, &d);
+    if common.is_one() {
+        return (a * &d + c * &b, b * d);
+    }
+    let rest = b / &common;
+    let numerator = a * (&d / &common) + c * &rest;
+    // Only a factor of `common` can also be in the numerator.
+    let divisor = greatest_common_divisor(&numerator, &common);
+    if divisor.is_one() {
+        (numerator, rest * d)
+    } else {
+        (numerator / &divisor, rest * (d / divisor))
+    }
 }
 
 /// Both ints, when they fit in 128 bits.
@@ -103,28 +140,25 @@ fn arithmetic(
             let (numerator, denominator) = small_ratio(left, right);
             return from_small_ratio(numerator, denominator);
         }
-        let (numerator, denominator) = ratio(to_ratio(left), to_ratio(right));
-        return from_ratio(numerator, denominator);
+        return from_lowest_terms(ratio(to_ratio(left), to_ratio(right)));
     }
     Value::big(big(to_big(left), to_big(right)))
 }
 
 pub fn add(left: &Value, right: &Value) -> Value {
     let small = |(a, b), (c, d)| (a * d + c * b, b * d);
-    let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d + c * &b, b * d);
-    arithmetic(left, right, i128::checked_add, |a, b| a + b, small, ratio, |a, b| a + b)
+    arithmetic(left, right, i128::checked_add, |a, b| a + b, small, sum, |a, b| a + b)
 }
 
 pub fn subtract(left: &Value, right: &Value) -> Value {
     let small = |(a, b), (c, d)| (a * d - c * b, b * d);
-    let ratio = |(a, b): Ratio, (c, d): Ratio| (a * &d - c * &b, b * d);
+    let ratio = |left, (c, d): Ratio| sum(left, (-c, d));
     arithmetic(left, right, i128::checked_sub, |a, b| a - b, small, ratio, |a, b| a - b)
 }
 
 pub fn multiply(left: &Value, right: &Value) -> Value {
     let small = |(a, b), (c, d)| (a * c, b * d);
-    let ratio = |(a, b): Ratio, (c, d): Ratio| (a * c, b * d);
-    arithmetic(left, right, i128::checked_mul, |a, b| a * b, small, ratio, |a, b| a * b)
+    arithmetic(left, right, i128::checked_mul, |a, b| a * b, small, product, |a, b| a * b)
 }
 
 /// `/`: exact for int and num. `None` is a division by zero.
@@ -135,8 +169,8 @@ pub fn divide(left: &Value, right: &Value) -> Option<Value> {
     if let Some([(a, b), (c, d)]) = small_ratios(left, right) {
         return (c != 0).then(|| from_small_ratio(a * d, b * c));
     }
-    let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
-    (!c.is_zero()).then(|| from_ratio(a * d, b * c))
+    let (c, d) = to_ratio(right);
+    (!c.is_zero()).then(|| from_lowest_terms(product(to_ratio(left), (d, c))))
 }
 
 /// The int quotient, rounded down.
@@ -495,6 +529,9 @@ mod tests {
             &smallest,
             "1/9223372036854775808",
             "-0.0000000000000000000001",
+            "1180591620717411303424/3486784401",
+            "-3486784401/1180591620717411303424",
+            "12157665459056928801/2361183241434822606848",
         ];
         let big = |(a, b): Ratio| from_ratio(a, b);
         for left in texts.map(num) {
