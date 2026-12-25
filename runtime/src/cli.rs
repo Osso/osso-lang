@@ -510,17 +510,19 @@ fn help_text(field: &Field) -> String {
     text.trim_start().to_string()
 }
 
-/// The default as the user would write it. The text of `None`, a flag or a list would not help.
+/// The default as the user would write it. The text of `None`, a flag, a list or an
+/// empty text would not help.
 fn default_text(value: &Value) -> Option<String> {
     let value = match value.type_id() {
         TypeId::OPTION => value.fields().first()?,
         TypeId::BOOL | TypeId::LIST => return None,
         _ => value,
     };
-    Some(match value.as_tag() {
+    let text = match value.as_tag() {
         Some((ty, variant)) => kebab(&type_info(ty).variants[variant as usize].name),
         None => show(value),
-    })
+    };
+    Some(text).filter(|text| !text.is_empty())
 }
 
 fn page(about: &str, usage: &str, sections: &[(&str, Vec<(String, String)>)]) -> String {

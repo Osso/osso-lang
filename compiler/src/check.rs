@@ -1417,6 +1417,12 @@ impl<'a> Checker<'a> {
                 "if this is the result of the function, declare it: `-> {}`",
                 self.show(found)
             )),
+            _ if self.is(found, builtin.bytes) && self.is(wanted, builtin.str) => error.help(
+                "convert with `to_str()`, an `Option`, or with `to_str_lossy()`",
+            ),
+            _ if self.is(found, builtin.str) && self.is(wanted, builtin.bytes) => {
+                error.help("convert with `to_bytes()`, or write a literal as `b\"...\"`")
+            }
             _ if self.is(wanted, builtin.str) => {
                 error.help("put the value in a string: `\"{value}\"`")
             }

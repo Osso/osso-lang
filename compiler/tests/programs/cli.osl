@@ -32,6 +32,7 @@ enum Action {
         #[Positional] url: Option<str>,
         #[Positional] count: int = 3,
         text: Option<str>,
+        mode: str = "",
     },
     Keep {
         #[Named] #[Short { letter: "r" }] rule: Sort,

@@ -95,6 +95,13 @@ fn numbers_convert_only_where_it_is_exact() {
         ]
     );
     assert_eq!(
+        body_errors("let a: str = b\"a\"; let b: bytes = \"a\";"),
+        [
+            "E0401 expected `str`, found `bytes` [convert with `to_str()`, an `Option`, or with `to_str_lossy()`]",
+            "E0401 expected `bytes`, found `str` [convert with `to_bytes()`, or write a literal as `b\"...\"`]"
+        ]
+    );
+    assert_eq!(
         body_errors("let a = 0.5f + 1;"),
         [
             "E0412 `+` cannot combine `float` and `int` [convert the exact number with `to_float()`, or write a float such as `2f`]"

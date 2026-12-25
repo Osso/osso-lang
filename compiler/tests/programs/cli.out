@@ -33,8 +33,8 @@ options:
   --then <value>      (one of new, most-voted)
   --share <value>     (at least 0.1) (at most 1)
 wrong: the argument `<file>` is missing
-Global { verbose: false, config: None, command: Action::Open { file: "a", url: None, count: 3, text: None } }
-Global { verbose: false, config: None, command: Action::Open { file: "a", url: Some("c"), count: 4, text: Some("b") } }
+Global { verbose: false, config: None, command: Action::Open { file: "a", url: None, count: 3, text: None, mode: "" } }
+Global { verbose: false, config: None, command: Action::Open { file: "a", url: Some("c"), count: 4, text: Some("b"), mode: "" } }
 wrong: `count` must be a value of type int, not `x`
 wrong: the argument `2` is one too many
 usage: tool open <file> [url] [count] [options]
@@ -46,6 +46,7 @@ arguments:
 
 options:
   --text <value>
+  --mode <value>
 A tool for tests
 
 usage: tool [options] <command>
