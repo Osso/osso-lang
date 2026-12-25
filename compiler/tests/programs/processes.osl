@@ -46,7 +46,7 @@ fn main() -> () ! IoError {
 
     // The program that `sh` started has the pipe too.
     let start = time::now();
-    let slow = Command { ...shell("echo one; sleep 60; echo two"), timeout_seconds: Some(1) };
+    let slow = Command { ...shell("echo one; sleep 60; echo two"), timeout_seconds: Some(3) };
     match slow.output() {
         Ok(output) => print(output),
         Err(e: IoError) => print(e),
