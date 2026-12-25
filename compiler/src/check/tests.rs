@@ -277,6 +277,10 @@ fn a_variant_name_is_not_a_variable() {
             "E0400 there is no `null` here [a value that can be missing is an `Option<T>`; write `None`]"
         ]
     );
+    assert_eq!(
+        body_errors("eprint(1);"),
+        ["E0400 there is no `eprint` here [write `print_error(value)`]"]
+    );
 }
 
 #[test]
@@ -287,6 +291,19 @@ fn a_fallible_closure_can_run_for_ever() {
     assert_eq!(check("let n: int = both(() => { loop { return 3; } })?;"), NONE);
     assert_eq!(check("both(() => panic(\"no\"));"), NONE);
     assert_eq!(check("both(() => { print(1); }); print(\"{both(() => 1)}\");"), NONE);
+}
+
+#[test]
+fn a_call_of_a_method_as_a_function_shows_the_method_call() {
+    let check = |call: &str| body_errors(&format!("let x = {call};"));
+    let is_method =
+        |name: &str, fix: &str| [format!("E0400 `{name}` is a method, not a function <{fix}>")];
+    assert_eq!(check("map([1], x => x + 1)"), is_method("map", "[1].map(x => x + 1)"));
+    assert_eq!(check("min(1 + 2, 4)"), is_method("min", "(1 + 2).min(4)"));
+    assert_eq!(check("len([1])"), is_method("len", "[1].len()"));
+    assert_eq!(check("Vec::new()"), ["E0400 there is no type or module `Vec` here <List>"]);
+    let own = "fn min(a: int, b: int) -> int { a } fn f() { min(1, 2); }";
+    assert_eq!(errors(own), NONE);
 }
 
 #[test]

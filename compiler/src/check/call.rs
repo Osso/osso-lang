@@ -140,6 +140,10 @@ impl<'a> Checker<'a> {
             let span = before[0].span.to(before[before.len() - 1].span);
             let name = self.text(span);
             let message = format!("there is no type or module `{name}` here");
+            if let Some(replacement) = habits::type_name(name) {
+                self.report(Diagnostic::new("E0400", span, message).fix(span, replacement));
+                return None;
+            }
             let is_generic = self.generics.iter().any(|generic| *generic.name.text == *name);
             let help = if is_generic {
                 "a type parameter has no functions; take a function as a parameter, such as `make: fn() -> T`"
@@ -540,8 +544,17 @@ impl<'a> Checker<'a> {
         {
             return self.result_value(name, args, span, want);
         }
+        let error = self.errors.len();
         let Some(target) = self.target(path) else {
-            self.check_stray(args);
+            if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
+                && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
+            {
+                let ty = self.infer(&receiver.value, Want::Any).ty;
+                self.check_stray(others);
+                self.suggest_method_call(error, name, (&receiver.value, &ty), others, span);
+            } else {
+                self.check_stray(args);
+            }
             return self.invalid(span);
         };
         let (item, method, signature, outer) = match target {
@@ -875,6 +888,39 @@ impl<'a> Checker<'a> {
     fn check_stray(&mut self, args: &'a [ast::Argument]) {
         for arg in args {
             self.infer(&arg.value, Want::Type(&Type::Unknown));
+        }
+    }
+
+    /// The habit `f(a, b)` for a method `a.f(b)`: changes the error about the unknown function.
+    fn suggest_method_call(
+        &mut self,
+        error: usize,
+        name: &Name,
+        (receiver, ty): (&ast::Expr, &Type),
+        others: &[ast::Argument],
+        span: Span,
+    ) {
+        if !self.method_names(&self.inference.resolve(ty)).contains(&&*name.text) {
+            return;
+        }
+        let others = match others {
+            [] => "",
+            [first, ..] => self.text(Span { start: first.value.span.start, end: span.end - 1 }),
+        };
+        let text = self.text(receiver.span);
+        let needs_parentheses = matches!(
+            receiver.kind,
+            ast::ExprKind::Binary { .. }
+                | ast::ExprKind::Unary { .. }
+                | ast::ExprKind::Range { .. }
+                | ast::ExprKind::If { .. }
+                | ast::ExprKind::Match { .. }
+        );
+        let receiver = if needs_parentheses { format!("({text})") } else { text.to_string() };
+        let message = format!("`{}` is a method, not a function", name.text);
+        let call = format!("{receiver}.{}({others})", name.text);
+        if let Some(error) = self.errors.get_mut(error) {
+            *error = Diagnostic::new("E0400", name.span, message).fix(span, call);
         }
     }
 

@@ -692,6 +692,7 @@ impl Parser<'_> {
         let name = path.span.text(self.source);
         let help = match name {
             "println" | "print" => "write `print(\"text {value}\")`",
+            "eprintln" | "eprint" => "write `print_error(\"text {value}\")`",
             "format" => "write the string itself: `\"text {value}\"`",
             "vec" => "write a list: `[1, 2, 3]`",
             "panic" | "assert" => "write it as a function call, without `!`",
