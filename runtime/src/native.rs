@@ -579,8 +579,7 @@ fn text(method: &str) -> Option<Native> {
     Some(match method {
         "from_code_point" => native!(|a| {
             let number = a.value(0).as_small().and_then(|number| u32::try_from(number).ok());
-            let character = number.and_then(char::from_u32);
-            Value::option(character.map(|character| Value::str(character.to_string())))
+            Value::option(number.and_then(char::from_u32).map(character))
         }),
         "code_points" => native!(|a| {
             let number = |character| Value::int(i64::from(u32::from(character)));
