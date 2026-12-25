@@ -1417,6 +1417,11 @@ impl<'a> Checker<'a> {
                 "if this is the result of the function, declare it: `-> {}`",
                 self.show(found)
             )),
+            _ if self.is(found, builtin.bytes)
+                && self.source[..span.start as usize].ends_with(".join(") =>
+            {
+                error.help("`join` makes a text; add `bytes` in a loop: `for part in parts { all += part; }`")
+            }
             _ if self.is(found, builtin.bytes) && self.is(wanted, builtin.str) => error.help(
                 "convert with `to_str()`, an `Option`, or with `to_str_lossy()`",
             ),

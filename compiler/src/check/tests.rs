@@ -102,6 +102,12 @@ fn numbers_convert_only_where_it_is_exact() {
         ]
     );
     assert_eq!(
+        body_errors("let all = [b\"a\"].join(b\"\");"),
+        [
+            "E0401 expected `str`, found `bytes` [`join` makes a text; add `bytes` in a loop: `for part in parts { all += part; }`]"
+        ]
+    );
+    assert_eq!(
         body_errors("let a = 0.5f + 1;"),
         [
             "E0412 `+` cannot combine `float` and `int` [convert the exact number with `to_float()`, or write a float such as `2f`]"
@@ -311,6 +317,28 @@ fn a_fallible_closure_can_run_for_ever() {
 }
 
 #[test]
+fn help_for_an_option_fits_the_result_of_the_function() {
+    let help = |result: &str| {
+        let source = format!(
+            "struct E {{ a: int }}\nfn f(a: List<int>){result} {{ let x = a.first()?; stop(\"\") }}"
+        );
+        let found = errors(&source);
+        let own = found.iter().find(|error| error.starts_with("E0418")).unwrap();
+        own.split(" [").nth(1).unwrap().trim_end_matches(']').to_string()
+    };
+    assert_eq!(help(""), "return early with `let Some(x) = value else { return; };`");
+    assert_eq!(
+        help(" -> Option<int>"),
+        "return early with `let Some(x) = value else { return None; };`"
+    );
+    assert_eq!(help(" -> int ! E"), "give `None` an error: `value.or_error(MyError { ... })?`");
+    assert_eq!(
+        help(" -> int"),
+        "return early with `let Some(x) = value else { return other; };`, or use another value: `value.unwrap_or(other)`"
+    );
+}
+
+#[test]
 fn methods_of_other_languages_have_a_replacement() {
     let check = |value: &str| body_errors(&format!("let x = {value};"));
     assert_eq!(
@@ -322,6 +350,12 @@ fn methods_of_other_languages_have_a_replacement() {
     assert_eq!(
         check("[1: 2].set(1, 3)"),
         ["E0404 `Map<int, int>` has no method `set` [write `map[key] = value;`]"]
+    );
+    assert_eq!(
+        check("(-3).signum()"),
+        [
+            "E0404 `int` has no method `signum` [write `if x < 0 { -1 } else if x > 0 { 1 } else { 0 }`]"
+        ]
     );
     assert_eq!(check("[1: 2].items"), ["E0405 `Map<int, int>` has no field `items` <entries()>"]);
 }

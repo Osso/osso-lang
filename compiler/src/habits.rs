@@ -126,6 +126,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("Set", "union") => "write `Set::from(a.values() + b.values())`",
         ("Set", "intersection") => "write `Set::from(a.values().filter(x => b.has(x)))`",
         ("Set", "difference") => "write `Set::from(a.values().filter(x => !b.has(x)))`",
+        ("int" | "num", "sign" | "signum") => {
+            "write `if x < 0 { -1 } else if x > 0 { 1 } else { 0 }`"
+        }
         ("str", "len" | "length" | "size" | "count") => "use `char_count()` or `byte_len()`",
         ("str", "push" | "push_str" | "append" | "concat") => "add text with `text += \"more\"`",
         ("str", "to_int" | "to_num" | "to_float" | "parse") => {

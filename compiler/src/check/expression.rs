@@ -770,6 +770,22 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// What to write for `?` on an `Option`, by the result of the function.
+    fn help_for_none(&self) -> &'static str {
+        match self.inference.resolve(&self.result) {
+            Type::Fallible { .. } => "give `None` an error: `value.or_error(MyError { ... })?`",
+            result if self.is(&result, self.builtin().option) => {
+                "return early with `let Some(x) = value else { return None; };`"
+            }
+            result if result == Type::unit() => {
+                "return early with `let Some(x) = value else { return; };`"
+            }
+            _ => {
+                "return early with `let Some(x) = value else { return other; };`, or use another value: `value.unwrap_or(other)`"
+            }
+        }
+    }
+
     fn try_value(&mut self, value: &'a ast::Expr, span: Span) -> hir::Expr {
         let value = self.infer(value, Want::Any);
         let found = self.inference.resolve(&value.ty);
@@ -777,13 +793,12 @@ impl<'a> Checker<'a> {
             if found != Type::Unknown {
                 let message = format!("`?` needs a fallible value, found `{}`", self.show(&found));
                 let error = Diagnostic::new("E0418", span, message);
-                self.report(if self.is(&found, self.builtin().option) {
-                    error.help(
-                        "return early with `let Some(x) = value else { return None; };`, or give `None` an error: `value.or_error(MyError { ... })?`",
-                    )
+                let help = if self.is(&found, self.builtin().option) {
+                    self.help_for_none()
                 } else {
-                    error.help("remove the `?`")
-                });
+                    "remove the `?`"
+                };
+                self.report(error.help(help));
             }
             return self.invalid(span);
         };
