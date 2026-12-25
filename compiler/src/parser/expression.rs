@@ -331,6 +331,15 @@ impl Parser<'_> {
         loop {
             let start = value.span;
             let kind = match self.peek() {
+                Token::Question if self.at_other_value() => {
+                    let start = self.span().start as usize;
+                    let span = Span::new(start, start + 2);
+                    let help = "write `value.unwrap_or(other)`";
+                    return self.fail(
+                        Diagnostic::new("E0166", span, "there is no operator for a missing value")
+                            .help(help),
+                    );
+                }
                 Token::Question => {
                     self.advance();
                     self.has_try = true;
@@ -360,6 +369,15 @@ impl Parser<'_> {
             };
             value = Expr { kind, span: self.since(start) };
         }
+    }
+
+    /// Habit of other languages: `x ?? y` and `x ?: y`. After a space, because `f()??` is two times `?`.
+    fn at_other_value(&self) -> bool {
+        let end = self.previous().end as usize;
+        self.span().start as usize > end
+            && ["??", "?:"]
+                .iter()
+                .any(|operator| self.source[self.span().start as usize..].starts_with(operator))
     }
 
     fn member(&mut self, value: Expr) -> Parse<ExprKind> {

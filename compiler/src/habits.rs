@@ -138,6 +138,8 @@ mod tests {
             ("let x = None;", "`let name: Option<int> = None;`"),
             ("print(1, 2);", "(value: Show)"),
             ("let mut a = 1; let mut b = 2; (a, b) = (b, a);", "`let (x, y) = ...; a = x; b = y;`"),
+            ("let x = [1].first() ?? 0;", "`value.unwrap_or(other)`"),
+            ("let x = [1].first() ?: 0;", "`value.unwrap_or(other)`"),
             ("continue;", "`loop`, `while` or `for`"),
             ("print(str(1));", "`\"{value}\"`"),
             ("if 1 in [1] {}", "`has(value)`"),
