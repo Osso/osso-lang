@@ -159,6 +159,49 @@ fn only_the_last_use_of_a_variable_takes_its_value() {
 }
 
 #[test]
+fn a_stored_closure_gives_its_value_away_unless_it_can_hold_a_resource() {
+    let all = |body: &str| {
+        let functions = lowered(&format!(
+            "use std::fs::Writer;
+            struct S {{ items: List<int>, file: Option<Writer> }}
+            fn f(s: S) -> List<int> {{ {body} }}"
+        ));
+        let ops = functions.iter().flat_map(|function| &function.code);
+        ops.filter(|op| matches!(op, Op::Take { .. })).count()
+    };
+    let in_std = all("[]");
+    let count = |body: &str| all(body) - in_std;
+    assert_eq!(count("let get = i => s.items[i]; [1].map(get)"), 1);
+    assert_eq!(count("let get = i => if s.file == None { i } else { 0 }; [1].map(get)"), 0);
+}
+
+#[test]
+fn a_closure_captures_only_the_fields_that_it_reads() {
+    let captured = |body: &str| {
+        let functions = lowered(&format!(
+            "struct Inner {{ a: List<int>, b: List<int> }}
+            struct S {{ inner: Inner, c: List<int> }}
+            fn f(s: S) -> int {{ let g = () => {body}; g() }}"
+        ));
+        let function = functions
+            .iter()
+            .find(|function| function.names.iter().any(|(_, name)| &**name == "g"))
+            .unwrap();
+        let captures = function.code.iter().find_map(|op| match op {
+            Op::Closure { captures, .. } => Some(captures.len()),
+            _ => None,
+        });
+        let peeks = function.code.iter().filter(|op| matches!(op, Op::PeekField { .. })).count();
+        (captures.unwrap(), peeks)
+    };
+    assert_eq!(captured("s.c.len()"), (1, 0));
+    assert_eq!(captured("s.inner.a.len() + s.inner.a.len()"), (1, 1));
+    assert_eq!(captured("s.inner.a.len() + s.inner.b.len()"), (2, 2));
+    assert_eq!(captured("{ let all = s; all.c.len() + s.c.len() }"), (1, 0));
+    assert_eq!(captured("[1].map(i => s.inner.a.len() + i)[0]"), (1, 1));
+}
+
+#[test]
 fn only_the_last_read_of_a_field_takes_its_value() {
     let all = |body: &str| {
         let functions = lowered(&format!(

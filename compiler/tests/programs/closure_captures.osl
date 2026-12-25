@@ -1,0 +1,78 @@
+// A closure keeps the values of the fields that it names, at the time when it is made.
+struct Inner {
+    names: List<str>,
+    count: int,
+}
+
+struct Outer {
+    inner: Inner,
+    ids: Map<str, int>,
+
+    fn add(mut self, name: str) -> int {
+        let id_of = key => self.ids.get(key).unwrap_or(-1);
+        self.ids.insert(name, self.ids.len());
+        self.inner.names.push(name);
+        id_of(name)
+    }
+
+    fn nested(mut self) -> List<str> {
+        let show = prefix => {
+            let one = name => "{prefix}{name}{self.inner.count}";
+            self.inner.names.map(one)
+        };
+        self.inner.count += 1;
+        self.inner.names.push("late");
+        show("-")
+    }
+
+    fn field_then_whole(self) -> int {
+        let count = () => {
+            let own = self.inner.names.len();
+            let all = self;
+            own + all.inner.names.len() + self.ids.len()
+        };
+        count()
+    }
+}
+
+enum Shape {
+    Named(Inner),
+    Empty,
+}
+
+fn renamed(mut shape: Shape) -> List<str> {
+    match mut shape {
+        Shape::Named(inner) => {
+            let old = () => inner.names;
+            inner.names.push("new");
+            old()
+        }
+        Shape::Empty => [],
+    }
+}
+
+fn counter(inner: Inner) -> fn() -> int {
+    () => inner.count
+}
+
+fn main() {
+    let mut outer = Outer { inner: Inner { names: [], count: 0 }, ids: [:] };
+    print(outer.add("a"));
+    print(outer.add("a"));
+    print(outer.nested());
+    print(outer.field_then_whole());
+    print(outer);
+    let mut shape = Shape::Named(outer.inner);
+    print(renamed(mut shape));
+    print(shape);
+    let first = Inner { names: ["x"], count: 1 };
+    let calls = [first, Inner { ...first, count: 2 }].map(inner => counter(inner));
+    print(calls.map(call => call()));
+    let mut same = first;
+    let twice = [1, 2].map(n => {
+        let more = m => m + same.count + n;
+        more(more(0))
+    });
+    same.count = 9;
+    print((twice, same.count, first.count));
+}

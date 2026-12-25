@@ -403,12 +403,23 @@ fn has_items(value: &hir::Expr) -> bool {
     }
 }
 
+/// What a closure keeps: a variable, or only the field of it that the body uses. So a change of
+/// another field needs no copy.
+#[derive(Clone, PartialEq)]
+struct Capture<'a> {
+    local: LocalId,
+    /// The way from the variable to the field, with the type of each step.
+    fields: Vec<(u32, &'a Type)>,
+}
+
 /// Builds one function.
 struct Builder<'s, 'a> {
     shared: &'s mut Shared<'a>,
-    /// The enclosing functions' view of captured variables: position in the closure object.
-    captures: Option<Vec<LocalId>>,
+    /// For a closure: its captured values, in the order of the closure object.
+    captures: Option<Vec<Capture<'a>>>,
     closure: Slot,
+    /// Whether the last closure that was built can hold a resource.
+    closure_keeps: bool,
     slots: u32,
     labels: u32,
     code: Vec<Op>,
@@ -434,11 +445,12 @@ struct Builder<'s, 'a> {
 }
 
 impl<'s, 'a> Builder<'s, 'a> {
-    fn new(shared: &'s mut Shared<'a>, captures: Option<Vec<LocalId>>) -> Self {
+    fn new(shared: &'s mut Shared<'a>, captures: Option<Vec<Capture<'a>>>) -> Self {
         Self {
             shared,
             captures,
             closure: Slot(0),
+            closure_keeps: false,
             slots: 0,
             labels: 0,
             code: Vec::new(),
@@ -644,13 +656,59 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill(|to| Op::Copy { to, from: slot })
             };
         }
+        self.read_captured(Capture { local, fields: Vec::new() })
+    }
+
+    fn read_captured(&mut self, capture: Capture<'a>) -> Slot {
         let captures = self.captures.as_mut().expect("only a closure uses outer variables");
-        let index = captures.iter().position(|captured| *captured == local).unwrap_or_else(|| {
-            captures.push(local);
+        let index = captures.iter().position(|known| *known == capture).unwrap_or_else(|| {
+            captures.push(capture);
             captures.len() - 1
         });
         let record = self.closure;
         self.fill(|to| Op::Field { to, record, index: index as u32 })
+    }
+
+    /// The field of an outer variable that the closure can capture alone. `None` when it is another
+    /// expression, or when the closure already has more of the variable.
+    fn captured_field(&self, expr: &'a hir::Expr) -> Option<Capture<'a>> {
+        let captures = self.captures.as_ref()?;
+        let mut fields = Vec::new();
+        let mut place = expr;
+        while let ExprKind::Field { value, index } = &place.kind {
+            fields.push((*index, &place.ty));
+            place = value;
+        }
+        let ExprKind::Local(local) = place.kind else { return None };
+        if self.variables.contains_key(&local) {
+            return None;
+        }
+        fields.reverse();
+        let has_more = captures.iter().any(|known| {
+            known.local == local
+                && known.fields.len() < fields.len()
+                && fields.starts_with(&known.fields)
+        });
+        (!has_more).then_some(Capture { local, fields })
+    }
+
+    /// The value that a new closure keeps.
+    fn capture(&mut self, capture: Capture<'a>) -> Slot {
+        let Some(((index, ty), way)) = capture.fields.split_last() else {
+            return self.read(capture.local);
+        };
+        let Some(&slot) = self.variables.get(&capture.local) else {
+            return self.read_captured(capture);
+        };
+        let mut record =
+            if self.by_address.contains(&capture.local) { self.peek_at(slot) } else { slot };
+        for (index, _) in way {
+            let to = self.slot();
+            self.op(Op::PeekField { to, record, index: *index });
+            record = to;
+        }
+        self.can_take_field(ty);
+        self.fill(|to| Op::Field { to, record, index: *index })
     }
 
     // Expressions
@@ -754,6 +812,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.binary(*operator, left, right, expr.span)
             }
             ExprKind::Field { value, index } => {
+                if let Some(capture) = self.captured_field(expr) {
+                    return self.read_captured(capture);
+                }
                 let index = *index;
                 let (record, owned) = match self.peek(value) {
                     Some(record) => (record, false),
@@ -1331,7 +1392,14 @@ impl<'s, 'a> Builder<'s, 'a> {
         inner.live.push(closure);
         inner.finish(id, params.len() as u32 + 1, Vec::new(), body, false);
         let captured = inner.captures.take().expect("a closure has captures");
-        let captures: Vec<_> = captured.into_iter().map(|local| self.read(local)).collect();
+        self.closure_keeps = captured.iter().any(|capture| {
+            let ty = capture.fields.last().map_or_else(
+                || &self.shared.body.locals[capture.local.0 as usize].ty,
+                |(_, ty)| *ty,
+            );
+            can_hold_resource(ty, &self.shared.context.resources)
+        });
+        let captures: Vec<_> = captured.into_iter().map(|capture| self.capture(capture)).collect();
         captures.iter().for_each(|slot| self.take(*slot));
         self.fill(|to| Op::Closure { to, function: id, captures })
     }
@@ -1410,8 +1478,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             Statement::Let { pattern, value, otherwise } => {
                 // A plain variable gets the value without a copy.
                 if let hir::PatternKind::Binding(local) = pattern.kind {
+                    let is_closure = matches!(value.kind, ExprKind::Closure { .. });
                     let value = self.value(value);
                     let slot = self.variable(local);
+                    if is_closure && !self.closure_keeps {
+                        self.kept.variables.retain(|kept| *kept != slot);
+                    }
                     self.move_to(slot, value);
                     self.live.push(slot);
                     return;
