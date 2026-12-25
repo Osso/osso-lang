@@ -53,6 +53,9 @@ pub struct int: Show & Ord & Hash {
     pub pure fn parse(text: str) -> Option<int>;
     /// Reads hexadecimal digits, such as `ff`, without a sign or `0x`.
     pub pure fn parse_hex(text: str) -> Option<int>;
+    /// Hexadecimal digits in lower case, without zeros at the start: `255.to_hex()` is `ff`, and
+    /// `(-255).to_hex()` is `-ff`.
+    pub pure fn to_hex(self) -> str;
 }
 
 /// An exact rational number.

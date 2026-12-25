@@ -131,6 +131,8 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("str", "substring" | "substr") => {
             "write `text.slice(start..end)`; the positions count bytes"
         }
+        ("str", "split_whitespace" | "fields") => return Some(Habit::Name("words")),
+        ("int", "hex" | "to_hex_string") => return Some(Habit::Name("to_hex")),
         ("str", "format") => "write the value in the text: `\"{value}\"`",
         ("str", "join") => "write `list.join(separator)`",
         ("str", "zfill") => "write `text.pad_start(width, \"0\")`",

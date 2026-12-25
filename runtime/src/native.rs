@@ -531,6 +531,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             Value::option(parsed.map(|float| Value::object(Data::Float(float))))
         }),
         ("int", "parse") => native!(|a| Value::option(number::parse_int(a.value(0).as_str()))),
+        ("int", "to_hex") => native!(|a| Value::str(number::to_hex(&a.value(0)))),
         ("int", "parse_hex") => {
             native!(|a| Value::option(number::parse_hex(a.value(0).as_str())))
         }

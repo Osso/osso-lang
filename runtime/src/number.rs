@@ -521,6 +521,13 @@ pub fn parse_int(text: &str) -> Option<Value> {
     text.parse().map(Value::int).ok().or_else(|| text.parse().ok().map(Value::big))
 }
 
+pub fn to_hex(value: &Value) -> String {
+    match value.as_small() {
+        Some(small) if small >= 0 => format!("{small:x}"),
+        _ => format!("{:x}", to_big(value)),
+    }
+}
+
 pub fn parse_hex(text: &str) -> Option<Value> {
     let valid = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_hexdigit());
     if !valid { None } else { BigInt::parse_bytes(text.as_bytes(), 16).map(Value::big) }
