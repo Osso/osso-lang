@@ -1318,6 +1318,22 @@ impl<'a> Checker<'a> {
         Some(format!("if the number is a byte, write `b'{}'`", byte.escape_ascii()))
     }
 
+    /// What makes the item of a list or an option of numbers the wanted number.
+    fn item_conversion(&self, found: &Type, wanted: &Type) -> Option<&'static str> {
+        let (Type::Named(found), Type::Named(wanted)) = (found, wanted) else { return None };
+        let builtin = self.builtin();
+        if found.item != wanted.item || ![builtin.list, builtin.option].contains(&found.item) {
+            return None;
+        }
+        let (item, wanted) = (&found.args[0], &wanted.args[0]);
+        let is_int = self.is(item, builtin.int);
+        if is_int && self.is(wanted, builtin.num) {
+            return Some("x");
+        }
+        let is_exact = is_int || self.is(item, builtin.num);
+        (is_exact && self.is(wanted, builtin.float)).then_some("x.to_float()")
+    }
+
     fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {
         let message = format!("expected `{}`, found `{}`", self.show(wanted), self.show(found));
         let builtin = self.builtin();
@@ -1349,7 +1365,10 @@ impl<'a> Checker<'a> {
             _ if self.is(found, builtin.option) && self.is(wanted, builtin.bool) => {
                 error.help("write `if let Some(x) = value`, or `value.is_some()`")
             }
-            _ if self.is(found, builtin.option) => {
+            _ if let Some(change) = self.item_conversion(found, wanted) => {
+                error.help(format!("convert each item: `value.map(x => {change})`"))
+            }
+            _ if self.is(found, builtin.option) && !self.is(wanted, builtin.option) => {
                 error.help("handle `None` with `match`, `let ... else` or `unwrap_or`")
             }
             _ if self.is(found, builtin.num) && self.is(wanted, builtin.int) => {

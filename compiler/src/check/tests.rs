@@ -105,6 +105,16 @@ fn numbers_convert_only_where_it_is_exact() {
         ["E0404 `int` has no method `to_num` [an `int` is also a `num`, so it needs no call] <>"]
     );
     assert_eq!(codes("let mut a = 1; a /= 2;"), ["E0401"]);
+    for (wanted, found, help) in [
+        ("List<num>", "[0].repeat(3)", " [convert each item: `value.map(x => x)`]"),
+        ("Option<num>", "[1].first()", " [convert each item: `value.map(x => x)`]"),
+        ("List<float>", "[1].repeat(3)", " [convert each item: `value.map(x => x.to_float())`]"),
+        ("Option<str>", "[1].first()", ""),
+    ] {
+        let errors = body_errors(&format!("let a: {wanted} = {found};"));
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].ends_with(&format!(">`{help}")), "{errors:?}");
+    }
     assert_eq!(
         body_errors(
             "let a = [0.5]; let b = (0.5, Some(1)); print(a == [1]); print(a + [2] == a); print(b != (1, None));"
