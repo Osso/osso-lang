@@ -2,14 +2,14 @@
 //! num does nothing.
 
 use crate::divisor::greatest_common_divisor;
-use crate::value::{Data, Value};
+use crate::value::{Data, Ratio, Value};
 use num_bigint::{BigInt, Sign};
 use num_integer::Integer;
 use num_traits::{One, Pow, Signed, ToPrimitive, Zero};
 use std::cmp::Ordering;
 
 /// Numerator and denominator. The denominator is positive.
-type Ratio = (BigInt, BigInt);
+type Terms = (BigInt, BigInt);
 
 pub fn to_big(value: &Value) -> BigInt {
     match (value.as_wide(), value.data()) {
@@ -19,9 +19,10 @@ pub fn to_big(value: &Value) -> BigInt {
     }
 }
 
-fn to_ratio(value: &Value) -> Ratio {
+fn to_ratio(value: &Value) -> Terms {
     match value.data() {
-        Some(Data::Ratio(ratio)) => (**ratio).clone(),
+        Some(Data::Ratio(Ratio::Small(a, b))) => ((*a).into(), (*b).into()),
+        Some(Data::Ratio(Ratio::Big(terms))) => (**terms).clone(),
         _ => (to_big(value), BigInt::one()),
     }
 }
@@ -31,7 +32,7 @@ fn to_ratio(value: &Value) -> Ratio {
 fn to_small_ratio(value: &Value) -> Option<(i128, i128)> {
     match (value.as_small(), value.data()) {
         (Some(small), _) => Some((small.into(), 1)),
-        (_, Some(Data::Ratio(ratio))) => Some((ratio.0.to_i64()?.into(), ratio.1.to_i64()?.into())),
+        (_, Some(Data::Ratio(Ratio::Small(a, b)))) => Some(((*a).into(), (*b).into())),
         _ => None,
     }
 }
@@ -42,21 +43,29 @@ fn small_ratios(left: &Value, right: &Value) -> Option<[(i128, i128); 2]> {
 
 /// `from_ratio` without big numbers. The denominator is not zero.
 fn from_small_ratio(numerator: i128, denominator: i128) -> Value {
-    let (numerator, denominator) = match (i64::try_from(numerator), i64::try_from(denominator)) {
-        // Most fractions are here, and operations with 64 bits are much faster.
-        (Ok(small), Ok(divisor @ 1..)) => {
-            let common = small.unsigned_abs().gcd(&divisor.unsigned_abs()) as i64;
-            ((small / common).into(), (divisor / common).into())
-        }
-        _ => {
-            let common = numerator.gcd(&denominator) * denominator.signum();
-            (numerator / common, denominator / common)
-        }
-    };
+    // Most fractions are here, and operations with 64 bits are much faster.
+    if let (Ok(a), Ok(b @ 1..)) = (i64::try_from(numerator), i64::try_from(denominator)) {
+        let common = a.unsigned_abs().gcd(&b.unsigned_abs()) as i64;
+        let (a, b) = (a / common, b / common);
+        return if b == 1 { Value::wide(a.into()) } else { small_ratio(a, b) };
+    }
+    let common = numerator.gcd(&denominator) * denominator.signum();
+    let (numerator, denominator) = (numerator / common, denominator / common);
     if denominator == 1 {
         return Value::wide(numerator);
     }
-    Value::object(Data::Ratio(Box::new((numerator.into(), denominator.into()))))
+    match (i64::try_from(numerator), i64::try_from(denominator)) {
+        (Ok(a), Ok(b)) => small_ratio(a, b),
+        _ => big_ratio(numerator.into(), denominator.into()),
+    }
+}
+
+fn small_ratio(numerator: i64, denominator: i64) -> Value {
+    Value::object(Data::Ratio(Ratio::Small(numerator, denominator)))
+}
+
+fn big_ratio(numerator: BigInt, denominator: BigInt) -> Value {
+    Value::object(Data::Ratio(Ratio::Big(Box::new((numerator, denominator)))))
 }
 
 /// The value in lowest terms. The denominator is not zero.
@@ -64,7 +73,7 @@ fn from_ratio(numerator: BigInt, denominator: BigInt) -> Value {
     from_lowest_terms(without_common_factor(numerator, denominator))
 }
 
-fn from_lowest_terms((numerator, denominator): Ratio) -> Value {
+fn from_lowest_terms((numerator, denominator): Terms) -> Value {
     let (numerator, denominator) = if denominator.is_negative() {
         (-numerator, -denominator)
     } else {
@@ -73,24 +82,27 @@ fn from_lowest_terms((numerator, denominator): Ratio) -> Value {
     if denominator.is_one() {
         return Value::big(numerator);
     }
-    Value::object(Data::Ratio(Box::new((numerator, denominator))))
+    match (numerator.to_i64(), denominator.to_i64()) {
+        (Some(a), Some(b)) => small_ratio(a, b),
+        _ => big_ratio(numerator, denominator),
+    }
 }
 
-fn without_common_factor(left: BigInt, right: BigInt) -> Ratio {
+fn without_common_factor(left: BigInt, right: BigInt) -> Terms {
     let divisor = greatest_common_divisor(&left, &right);
     if divisor.is_one() { (left, right) } else { (left / &divisor, right / divisor) }
 }
 
 /// The product of two fractions in lowest terms, also in lowest terms. The common factors go
 /// before the products, when the numbers are small. (Knuth, 4.5.1)
-fn product((a, b): Ratio, (c, d): Ratio) -> Ratio {
+fn product((a, b): Terms, (c, d): Terms) -> Terms {
     let (a, d) = without_common_factor(a, d);
     let (c, b) = without_common_factor(c, b);
     (a * c, b * d)
 }
 
 /// The sum of two fractions in lowest terms, also in lowest terms.
-fn sum((a, b): Ratio, (c, d): Ratio) -> Ratio {
+fn sum((a, b): Terms, (c, d): Terms) -> Terms {
     let common = greatest_common_divisor(&b, &d);
     if common.is_one() {
         return (a * &d + c * &b, b * d);
@@ -133,7 +145,7 @@ fn arithmetic(
     wide: impl Fn(i128, i128) -> Option<i128>,
     big: impl Fn(BigInt, BigInt) -> BigInt,
     small_ratio: impl Fn((i128, i128), (i128, i128)) -> (i128, i128),
-    ratio: impl Fn(Ratio, Ratio) -> Ratio,
+    ratio: impl Fn(Terms, Terms) -> Terms,
     floats: impl Fn(f64, f64) -> f64,
 ) -> Value {
     if let Some((a, b)) = wides(left, right)
@@ -161,7 +173,7 @@ pub fn add(left: &Value, right: &Value) -> Value {
 
 pub fn subtract(left: &Value, right: &Value) -> Value {
     let small = |(a, b), (c, d)| (a * d - c * b, b * d);
-    let ratio = |left, (c, d): Ratio| sum(left, (-c, d));
+    let ratio = |left, (c, d): Terms| sum(left, (-c, d));
     arithmetic(left, right, i128::checked_sub, |a, b| a - b, small, ratio, |a, b| a - b)
 }
 
@@ -314,7 +326,7 @@ pub fn round(value: &Value) -> Value {
     Value::big(round_ratio(to_ratio(value)))
 }
 
-fn round_ratio((numerator, denominator): Ratio) -> BigInt {
+fn round_ratio((numerator, denominator): Terms) -> BigInt {
     let doubled: BigInt = numerator.abs() * 2 + &denominator;
     let magnitude = doubled.div_floor(&(denominator * 2));
     if numerator.is_negative() { -magnitude } else { magnitude }
@@ -543,7 +555,7 @@ mod tests {
             "-3486784401/1180591620717411303424",
             "12157665459056928801/2361183241434822606848",
         ];
-        let big = |(a, b): Ratio| from_ratio(a, b);
+        let big = |(a, b): Terms| from_ratio(a, b);
         for left in texts.map(num) {
             for right in texts.map(num) {
                 let ((a, b), (c, d)) = (to_ratio(&left), to_ratio(&right));

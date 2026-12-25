@@ -72,6 +72,14 @@ impl Wide {
     }
 }
 
+/// The numerator and the denominator. Equal fractions have the same form, so `Big` is only for a
+/// fraction that does not fit in `Small`.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub enum Ratio {
+    Small(i64, i64),
+    Big(Box<(BigInt, BigInt)>),
+}
+
 /// The layout is fixed, because compiled code reads fields directly; see `FIELDS`. Large data is in
 /// a `Box`, because the largest variant gives the size of every object.
 #[repr(u32)]
@@ -79,7 +87,7 @@ pub enum Data {
     /// An int that needs more than 128 bits.
     Big(Box<BigInt>),
     /// A num that is not an integer, in lowest terms with a positive denominator.
-    Ratio(Box<(BigInt, BigInt)>),
+    Ratio(Ratio),
     Float(f64) = FLOAT_KIND,
     Str(String),
     /// Compiled code reads and changes the items; see `bytes_layout`.
