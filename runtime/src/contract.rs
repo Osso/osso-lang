@@ -33,13 +33,18 @@ const TIME: Duration = Duration::from_secs(2);
 const MAX_SIZE: usize = 100;
 const INPUTS_PER_SIZE: usize = 5;
 const MAX_ITEMS: usize = 8;
+/// The most items in one input from lengths that `requires` names.
+const MAX_NAMED_ITEMS: usize = 4096;
 /// A value with more levels is given up.
 const MAX_DEPTH: usize = 10;
 
 /// Calls the function at `code`, which checks its own contract. The thread must be running a
-/// program.
-pub fn check(code: usize, inputs: &[Input]) -> Checked {
+/// program. `numbers` are those that `requires` names, such as 32 in `key.len() == 32`.
+pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
     let start = Instant::now();
+    // The others are frequent without this.
+    let named: Vec<i64> =
+        numbers.iter().copied().filter(|number| *number > MAX_ITEMS as i64).collect();
     let mut accepted = 0;
     for case in 0..MOST {
         // Lists are short, so a position in one needs small numbers.
@@ -48,7 +53,15 @@ pub fn check(code: usize, inputs: &[Input]) -> Checked {
         } else {
             case / 2 % (MAX_ITEMS + 1)
         };
-        let mut source = Source { state: case as u64, size, known: Vec::new() };
+        // A number can also be a limit, as in `byte < 256`, where such a length does not help.
+        let named = if case % 4 < 2 { &named[..] } else { &[] };
+        let mut source = Source {
+            state: case as u64,
+            size,
+            named,
+            room: MAX_NAMED_ITEMS,
+            known: named.to_vec(),
+        };
         let args: Option<Vec<Value>> =
             inputs.iter().map(|input| source.value(&input.shape, 0)).collect();
         let Some(args) = args else { continue };
@@ -165,14 +178,19 @@ pub fn can_generate<'a>(shape: &'a Shape, fields: &dyn Fn(TypeId) -> Vec<&'a Sha
 const CHARS: [char; 8] = ['a', 'b', 'Z', '0', ' ', '-', '\n', 'é'];
 
 /// Pseudorandom values up to a size.
-struct Source {
+struct Source<'a> {
     state: u64,
     size: usize,
-    /// The numbers and lengths in this input. A `requires` often compares them, as in `i < items.len()`.
+    /// Large numbers of `requires`, which can be the length that it wants.
+    named: &'a [i64],
+    /// How many more items such lengths can give.
+    room: usize,
+    /// `named`, and the numbers and lengths in this input. A `requires` often compares them, as in
+    /// `i < items.len()`.
     known: Vec<i64>,
 }
 
-impl Source {
+impl Source<'_> {
     /// SplitMix64.
     fn next(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -190,7 +208,7 @@ impl Source {
         let is_related = !self.known.is_empty() && self.below(2) == 0;
         let number = if is_related {
             let index = self.below(self.known.len());
-            self.known[index] + self.below(3) as i64 - 1
+            self.known[index].saturating_add(self.below(3) as i64 - 1)
         } else {
             self.below(2 * self.size + 1) as i64 - self.size as i64
         };
@@ -198,8 +216,23 @@ impl Source {
         number
     }
 
+    /// At times, a number that `requires` names.
+    fn named_count(&mut self) -> Option<usize> {
+        if self.named.is_empty() || self.below(2) == 0 {
+            return None;
+        }
+        let index = self.below(self.named.len());
+        Some(self.named[index] as usize)
+    }
+
     fn count(&mut self) -> usize {
-        let count = self.below(self.size.min(MAX_ITEMS) + 1);
+        let count = match self.named_count() {
+            Some(count) if count <= self.room => {
+                self.room -= count;
+                count
+            }
+            _ => self.below(self.size.min(MAX_ITEMS) + 1),
+        };
         self.known.push(count as i64);
         count
     }

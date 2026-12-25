@@ -132,7 +132,7 @@ fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File)
     allow_only(test.uses.clone());
     let code = address(test.offset);
     let reason = match &test.inputs {
-        Some(inputs) => check_contract(code, inputs, test.example.as_deref()),
+        Some(inputs) => check_contract(code, inputs, test),
         None => match run_function(code) {
             Outcome::Done => PASSED.to_string(),
             Outcome::Failed(error) => format!("error: {error}"),
@@ -145,9 +145,11 @@ fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File)
     unsafe { libc::_exit(i32::from(written.is_err())) }
 }
 
-fn check_contract(code: usize, inputs: &[Input], example: Option<&[String]>) -> String {
+fn check_contract(code: usize, inputs: &[Input], test: &Test) -> String {
     let check = || {
-        let Some(example) = example else { return contract::check(code, inputs) };
+        let Some(example) = &test.example else {
+            return contract::check(code, inputs, &test.numbers);
+        };
         let args = inputs.iter().zip(example).map(|(input, text)| read_value(&input.shape, text));
         let Some(args) = args.collect() else { return Checked::TooFew(0) };
         contract::check_input(code, inputs, args).map_or(Checked::Holds, Checked::Broken)

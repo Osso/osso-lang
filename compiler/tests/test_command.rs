@@ -228,8 +228,16 @@ pure fn joined(items: List<str>) -> int
     ensures result < 3
 { items.len() }
 pure fn rare(n: int) -> int
-    requires n == 123456789
+    requires n * n == 15241578750190521
 { n }
+pure fn sealed(key: bytes, nonce: bytes) -> int
+    requires key.len() == 32 && nonce.len() == 12
+{ key.len() }
+const HEAD: int = 8 + 4 * 256;
+pure fn entry(index: bytes, number: int) -> bytes
+    requires 0 <= number && HEAD + 20 * number + 20 <= index.len()
+    ensures result.len() == 20
+{ index.slice(HEAD + 20 * number..HEAD + 20 * number + 20) }
 pure fn pair(a: int, b: int) -> int
     requires a == b && a > 50
 { a + b }
@@ -260,12 +268,12 @@ failed: app "contract of joined" at src/main.osl:13
 too few inputs: app "contract of rare" at src/main.osl:16
   too few generated inputs meet `requires`: 0; only a test that calls the function checks its contract
 
-failed: app "contract of stops" at src/main.osl:22
+failed: app "contract of stops" at src/main.osl:30
   the contract does not hold: requires n > 0
-    at src/main.osl:23:3 in stops
+    at src/main.osl:31:3 in stops
          n = 0
 
-2 passed, 4 failed, 0 unchanged since their last pass"#;
+4 passed, 4 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.to_string(), 1));
     // A release build has no contracts unless it asks for them.
     let nothing = "0 passed, 0 failed, 0 unchanged since their last pass";

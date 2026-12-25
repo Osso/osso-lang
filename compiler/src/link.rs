@@ -3,6 +3,7 @@
 use crate::analysis::Analysis;
 use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
+use crate::contract_numbers::numbers;
 use crate::diagnostic::Diagnostic;
 use crate::foreign::path_in_module;
 use crate::hir::{Body, LocalId};
@@ -81,6 +82,8 @@ pub struct Test {
     pub offset: usize,
     /// The parameters of a function whose contract is checked. A written test has none.
     pub inputs: Option<Vec<Input>>,
+    /// The numbers that its `requires` names.
+    pub numbers: Vec<i64>,
     /// Arguments from `prove` to try instead of generated ones.
     pub example: Option<Vec<String>>,
     /// The body of the test or function.
@@ -98,6 +101,8 @@ pub struct Contract {
     pub place: String,
     /// The parameters, or why the contract cannot be checked.
     pub inputs: Result<Vec<Input>, &'static str>,
+    /// The numbers that `requires` names.
+    pub numbers: Vec<i64>,
     pub body: BodyId,
 }
 
@@ -160,6 +165,7 @@ fn find_tests(program: &Program) -> Vec<Test> {
                 uses: test.uses.iter().filter_map(|name| Effect::named(&name.text)).collect(),
                 offset: 0,
                 inputs: None,
+                numbers: Vec::new(),
                 example: None,
                 body: BodyId { item, method: None },
                 key: 0,
@@ -282,6 +288,7 @@ impl<'a> Linker<'a> {
                 uses: Vec::new(),
                 offset: 0,
                 inputs: Some(contract.inputs.ok()?),
+                numbers: contract.numbers,
                 example: None,
                 body: contract.body,
                 key: 0,
@@ -301,6 +308,7 @@ impl<'a> Linker<'a> {
                 name: function_name(FunctionId::Body(*id), *id, &self.analysis.signatures),
                 place: format!("{}:{line}", source.file),
                 inputs: self.inputs(*id, body),
+                numbers: numbers(self.analysis, body),
                 body: *id,
             })
         })

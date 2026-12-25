@@ -3,6 +3,7 @@ pub mod ast;
 pub mod bindings;
 mod borrow;
 pub mod check;
+mod contract_numbers;
 pub mod diagnostic;
 pub mod exhaustive;
 pub mod foreign;
