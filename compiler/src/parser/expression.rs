@@ -723,9 +723,14 @@ impl Parser<'_> {
                 if matches!(parser.peek(), Token::Spread | Token::Range) {
                     let message = match parser.peek() {
                         Token::Range => "a spread is written `...`, not `..`",
+                        _ if spread.is_some() => "a record has only one spread",
                         _ => "the spread comes first in a record",
                     };
-                    let help = "write `Type { ...old, field: value }`";
+                    let help = if spread.is_some() {
+                        "write the other fields by name: `Type { ...old, field: other.field }`"
+                    } else {
+                        "write `Type { ...old, field: value }`"
+                    };
                     let error = Diagnostic::new("E0150", parser.span(), message).help(help);
                     parser.report(error);
                     parser.advance();

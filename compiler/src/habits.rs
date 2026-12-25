@@ -273,6 +273,7 @@ mod tests {
             ("raise \"bad\";", "`return Err(error)`"),
             ("let d = {\"a\": 1};", "`[\"key\": value]`"),
             ("let x = True;", "`true`"),
+            ("let x = P { ...a, ...b };", "`Type { ...old, field: other.field }`"),
             ("for i in range(3) {}", "`0..n`"),
             ("for i in 0..3 { i += 1; }", "`let mut i = i;`"),
             ("const x = 1;", "`let name = value;`"),
