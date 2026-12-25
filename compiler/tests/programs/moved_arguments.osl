@@ -28,15 +28,15 @@ fn work(n: int) -> str {
     let mut other = Box { items: ["a{n}"], name: "other{n}" };
     other.name = other.name + "!";
     let b = show(other.name, {
-            other = Box { items: ["z{n}"], name: "new{n}" };
-            other.items
-        });
+        other = Box { items: ["z{n}"], name: "new{n}" };
+        other.items
+    });
     let mut list = [["x{n}"], ["y{n}"]];
     list[1].push("w");
     let c = show(list[1][0], {
-            list = [];
-            ["q"]
-        });
+        list = [];
+        ["q"]
+    });
     text + b + c + "{other.name}"
 }
 

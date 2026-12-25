@@ -71,9 +71,9 @@ fn main() -> () ! SqlError {
     });
     print(added?);
     print(message(db.transaction(() => {
-                db.execute("DELETE FROM books", ())?;
-                db.execute("DELETE FROM missing", ())
-            })));
+        db.execute("DELETE FROM books", ())?;
+        db.execute("DELETE FROM missing", ())
+    })));
     let own = db.transaction(() => {
         db.execute("DELETE FROM books", ())?;
         if true {

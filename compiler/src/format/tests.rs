@@ -167,6 +167,14 @@ fn a_closure_body_opens_on_the_line_of_its_call() {
 }
 
 #[test]
+fn a_body_in_nested_calls_has_one_indentation() {
+    for body in ["match x {\n    1 => 2,\n    _ => 3,\n}", "x => {\n    g();\n    x\n}"] {
+        let call = format!("Some(f({body}));");
+        assert_eq!(in_main(&call), call);
+    }
+}
+
+#[test]
 fn no_line_is_wider_than_the_limit_when_it_can_break() {
     let args = (0..40).map(|n| format!("name_{n} + {n}")).collect::<Vec<_>>().join(", ");
     let result = in_main(&format!(

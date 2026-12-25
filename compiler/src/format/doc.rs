@@ -64,6 +64,7 @@ pub fn filled(doc: Doc) -> Doc {
         Doc::Line => Doc::FillLine,
         Doc::Concat(docs) => concat(docs.into_iter().map(filled)),
         Doc::Indent(doc) => indent(filled(*doc)),
+        Doc::IndentIfBroken(doc) => indent_if_broken(filled(*doc)),
         Doc::Group { doc, broken: false, .. } => group(filled(*doc)),
         other => other,
     }

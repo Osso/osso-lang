@@ -38,10 +38,10 @@ fn number(good: bool) -> int ! Missing {
 
 fn one(name: str) -> int ! Failure {
     let text = load(name).map_err(error => Failure { text: match error {
-                Missing { name } => "no {name}",
-                Bad::Empty => "empty",
-                Bad::Long(length) => "{length} letters",
-            } })?;
+        Missing { name } => "no {name}",
+        Bad::Empty => "empty",
+        Bad::Long(length) => "{length} letters",
+    } })?;
     text.char_count() + number(name == "a").map_err(e => Failure { text: "lost {e.name}" })?
 }
 

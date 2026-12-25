@@ -15,14 +15,14 @@ fn is_prime(n: int) -> bool {
 fn main() {
     let primes: Channel<int> = Channel::new();
     let tasks = (0..8).map(first => spawn(() => {
-            let mut n = 3 + 2 * first;
-            while n < 4000000 {
-                if is_prime(n) {
-                    primes.send(n);
-                }
-                n += 16;
+        let mut n = 3 + 2 * first;
+        while n < 4000000 {
+            if is_prime(n) {
+                primes.send(n);
             }
-        }));
+            n += 16;
+        }
+    }));
     let closer = spawn(() => {
         for task in tasks {
             let _ = task.join();

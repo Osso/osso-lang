@@ -28,15 +28,15 @@ fn main() {
     // The right operand changes the variable on the left.
     let mut n = 3;
     print(n + {
-            n = 10;
-            n
-        });
+        n = 10;
+        n
+    });
     print(n - grow(mut n));
     let mut list = [1, 2, 3];
     print(list[{
-            list = [7, 8, 9];
-            1
-        }]);
+        list = [7, 8, 9];
+        1
+    }]);
     print(list[0] + change(mut list, 5));
     print(list);
 

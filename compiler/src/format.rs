@@ -12,7 +12,7 @@ use crate::ast::Name;
 use crate::diagnostic::Diagnostic;
 use crate::parser::parse;
 use crate::span::Span;
-use doc::{Doc, broken_group, concat, group, indent, text};
+use doc::{Doc, broken_group, concat, group, indent, indent_if_broken, text};
 
 /// Formats one file. A file with syntax errors is not changed.
 pub fn format(source: &str) -> Result<String, Vec<Diagnostic>> {
@@ -199,7 +199,7 @@ impl Formatter<'_> {
                 docs.push(Doc::Line);
             }
         }
-        let doc = concat([text(open), indent(concat(docs)), edge(), text(close)]);
+        let doc = concat([text(open), indent_if_broken(concat(docs)), edge(), text(close)]);
         if has_comments { broken_group(doc) } else { group(doc) }
     }
 

@@ -1,6 +1,9 @@
 // `for` over `zip` and `enumerate` goes through the lists and builds no tuples.
 
-struct Point { x: int, y: List<int> }
+struct Point {
+    x: int,
+    y: List<int>,
+}
 
 fn made(name: str, count: int) -> List<str> {
     print("make {name}");
