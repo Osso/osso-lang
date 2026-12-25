@@ -1,0 +1,35 @@
+// A float that can be an error is not a plain number in a release build.
+
+enum Stop {
+    Empty,
+}
+
+fn g(x: float) -> float ! Stop {
+    if x > 1f { Err(Stop::Empty) } else { Ok(x) }
+}
+
+fn half(x: float, first: bool) -> float ! Stop {
+    Ok((if first { g(x) } else { g(x + 1f) })? / 2f)
+}
+
+fn direct(x: float) -> float ! Stop {
+    Ok((match x > 1f {
+        true => Err(Stop::Empty),
+        false => Ok(x),
+    })? / 2f)
+}
+
+fn show(r: float ! Stop) {
+    match r {
+        Ok(v) => print(v),
+        Err(_) => print("empty"),
+    }
+}
+
+fn main() {
+    show(half(1f, true));
+    show(half(3f, true));
+    show(half(3f, false));
+    show(direct(1f));
+    show(direct(5f));
+}

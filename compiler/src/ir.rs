@@ -420,40 +420,52 @@ impl Direct {
 /// The slots that can have a float as a plain number instead of a value: an operation on floats uses
 /// them, and nothing needs their address or looks at what kind of value they have.
 pub fn float_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots {
+    let values = value_slots(function);
     let mut floats = Slots::new(function.slots);
+    let add = |floats: &mut Slots, slot: Slot| {
+        if !values.contains(slot) {
+            floats.insert(slot);
+        }
+    };
     // In this order, a value that moves to such a slot is found after the slot.
     for op in function.code.iter().rev() {
         match op {
-            Op::Move { to, from } if floats.contains(*to) => floats.insert(*from),
+            Op::Move { to, from } if floats.contains(*to) => add(&mut floats, *from),
             _ if op.is_on_floats() => {
-                op.visit_uses(|slot| floats.insert(slot));
+                op.visit_uses(|slot| add(&mut floats, slot));
                 if !op.is_comparison() {
-                    op.fills().into_iter().for_each(|slot| floats.insert(slot));
+                    op.fills().into_iter().for_each(|slot| add(&mut floats, slot));
                 }
             }
             Op::Call { to, callee: Callee::Native(native), args } => match direct.get(native) {
-                Some(Direct::ToFloat) => floats.insert(*to),
+                Some(Direct::ToFloat) => add(&mut floats, *to),
                 Some(Direct::FloatAbs | Direct::Sqrt) => {
-                    floats.insert(*to);
-                    floats.insert(args[0]);
+                    add(&mut floats, *to);
+                    add(&mut floats, args[0]);
                 }
                 _ => {}
             },
             _ => {}
         }
     }
+    floats
+}
+
+/// The slots that need a whole value, such as one that can be an error.
+fn value_slots(function: &Function) -> Slots {
+    let mut values = Slots::new(function.slots);
     for op in &function.code {
         match op {
             Op::AddressOf { slot, .. }
             | Op::IsVariant { value: slot, .. }
             | Op::IsType { value: slot, .. }
             | Op::IsItem { value: slot, .. }
-            | Op::IsOk { value: slot, .. } => floats.remove(*slot),
-            _ if !op.is_on_floats() => op.keeps().for_each(|slot| floats.remove(slot)),
+            | Op::IsOk { value: slot, .. } => values.insert(*slot),
+            _ if !op.is_on_floats() => op.keeps().for_each(|slot| values.insert(slot)),
             _ => {}
         }
     }
-    floats
+    values
 }
 
 /// The slots that one operation fills, with a word that is in the code. They have this word at each use.
