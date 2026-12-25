@@ -160,6 +160,44 @@ impl<'a> Parser<'a> {
     /// The help for a keyword where a name must be.
     fn keyword_help(&self, wanted: &str) -> Option<String> {
         match (wanted, self.peek()) {
+            ("`:`", Token::Ident) => {
+                let (first, second) = (self.previous().text(self.source), self.text());
+                let is_type_first =
+                    matches!(first, "int" | "num" | "float" | "bool" | "str" | "string" | "bytes");
+                let (name, ty) = if is_type_first { (second, first) } else { (first, second) };
+                Some(format!("write the name, `:` and the type: `{name}: {ty}`"))
+            }
+            ("`:`", Token::OpenParen) => Some(match self.previous().text(self.source) {
+                "new" | "constructor" | "init" => {
+                    "write a function that gives the value: `fn new(x: int) -> Self { ... }`".into()
+                }
+                name => format!("a method starts with `fn`: `fn {name}(self) {{ ... }}`"),
+            }),
+            ("a type", Token::OpenBrace) => {
+                Some("a map is `Map<str, int>`; for named fields, declare a `struct`".into())
+            }
+            ("a type", Token::Star) => Some("there are no pointers; write the type itself".into()),
+            ("a pattern", Token::Else) => Some("write `_ => ...` for all other values".into()),
+            ("`in`", Token::Comma) => {
+                Some("write `for (index, value) in list.enumerate() { ... }`".into())
+            }
+            ("`=>`", Token::Colon) => Some("write `pattern => result,`".into()),
+            ("`=>`", Token::Comma) => Some("join patterns with `|`: `1 | 2 => result,`".into()),
+            (
+                "`=>`",
+                Token::Less
+                | Token::LessEq
+                | Token::Greater
+                | Token::GreaterEq
+                | Token::EqEq
+                | Token::NotEq,
+            ) => Some("write the condition after `if`: `x if x > 1 => result,`".into()),
+            ("`,` or `}`", Token::Semicolon) => Some("write `,` instead of `;`".into()),
+            ("an expression", Token::Eq)
+                if matches!(self.previous().text(self.source), "||" | "&&") =>
+            {
+                Some("write the whole assignment: `x = x || y;`".into())
+            }
             ("a pattern", Token::Mut) => {
                 Some("bind the part without `mut`, then write `let mut part = part;`".into())
             }

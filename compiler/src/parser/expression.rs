@@ -851,7 +851,14 @@ impl Parser<'_> {
 
     fn if_expr(&mut self) -> Parse<ExprKind> {
         self.advance();
+        let start = self.span();
+        let starts_with_block = self.peek() == Token::OpenBrace;
         let condition = Box::new(self.condition()?);
+        let ends_with_block = self.previous().text(self.source) == "}";
+        if starts_with_block && ends_with_block && self.peek() != Token::OpenBrace {
+            let error = Diagnostic::new("E0100", start, "this `if` has no condition");
+            return self.fail(error.help("write `if condition { ... }`, or only `else { ... }`"));
+        }
         let then = self.block()?;
         let mut otherwise = None;
         if self.eat(Token::Else) {
@@ -875,7 +882,11 @@ impl Parser<'_> {
             let arm = self.nested(Self::arm)?;
             let block_like = arm.body.kind.is_block_like();
             arms.push(arm);
-            if !self.eat(Token::Comma) && !block_like {
+            if self.peek() == Token::Semicolon {
+                let error = Diagnostic::new("E0100", self.span(), "an arm ends with `,`, not `;`");
+                self.report(error.fix(self.span(), ","));
+                self.advance();
+            } else if !self.eat(Token::Comma) && !block_like {
                 break;
             }
         }
@@ -919,6 +930,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn block(&mut self) -> Parse<Block> {
+        if self.peek() == Token::Eq {
+            let error = Diagnostic::new("E0100", self.span(), "`=` does not compare two values");
+            return self.fail(error.fix(self.span(), "=="));
+        }
         let start = self.expect(Token::OpenBrace)?;
         // Holes and head restrictions do not reach into a block.
         let holes = self.holes.take();

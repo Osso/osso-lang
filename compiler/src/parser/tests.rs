@@ -374,3 +374,52 @@ fn the_end_of_an_interpolation_is_a_brace() {
     let parsed = parse("fn f() { g(\"a{1 + }\"); }");
     assert_eq!(parsed.errors[0].message, "expected an expression, found `}`");
 }
+
+#[test]
+fn declarations_of_other_languages_have_a_help() {
+    for (source, wanted) in [
+        ("fn f(x int) {}", "`x: int`"),
+        ("fn f(int x) {}", "`x: int`"),
+        ("struct A { x int }", "`x: int`"),
+        ("fn f(x: {str: int}) {}", "`Map<str, int>`"),
+        ("fn f(x: *int) {}", "no pointers"),
+        ("fn f() => 1;", "`fn name() -> int { value }`"),
+        ("fn f() = 1;", "`fn name() -> int { value }`"),
+        ("private fn f() {}", "remove it"),
+        ("type Id struct { x: int }", "`struct Id { ... }`"),
+        ("struct A(int, int);", "`struct Name { first: int, second: int }`"),
+        ("struct A { x: int, new(x) {} }", "`fn new(x: int) -> Self { ... }`"),
+        ("struct A { x: int, area() {} }", "`fn area(self) { ... }`"),
+        ("trait A { fn f(self) -> int pure fn g(self); }", "`;` for a method"),
+        ("trait A extends B {}", "after `:`"),
+        ("test a {}", "`test \"name\" { assert(condition); }`"),
+    ] {
+        let errors = parse(source).errors;
+        assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+        let help = errors[0].help.as_deref().unwrap_or_default();
+        assert!(help.contains(wanted), "{source}: {help}");
+    }
+}
+
+#[test]
+fn small_habits_of_other_languages_have_a_fix() {
+    for (source, wanted) in [
+        ("fn f(x: impl Show) {}", ""),
+        ("fn f() int { 1 }", "-> "),
+        ("fn f() List<int> { [1] }", "-> "),
+        ("const fn f() {}", "pure"),
+        ("pub(crate) fn f() {}", ""),
+        ("struct A { let x: int }", ""),
+        ("enum A { case b }", ""),
+        ("use std::{fs, io};", "std::fs;\nuse std::io"),
+        ("fn f() { if x = 1 {} }", "=="),
+        ("fn f() { match 1 { 1 => {}; _ => {} } }", ","),
+        ("fn f() { match 1 { 1 => 2; _ => 3 } }", ","),
+    ] {
+        let errors = parse(source).errors;
+        assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+        let fix = errors[0].fix.as_ref().map(|fix| &*fix.replacement);
+        assert_eq!(fix, Some(wanted), "{source}");
+    }
+    assert_eq!(codes("enum A { case, b } const X: int = 1; pub const Y: int = 2;"), [""; 0]);
+}

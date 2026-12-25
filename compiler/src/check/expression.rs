@@ -715,7 +715,30 @@ impl<'a> Checker<'a> {
         self.invalid(span)
     }
 
+    /// Habit of other languages: `list[1..3]`, `list[-1]`.
+    fn wrong_index(&self, value: Span, index: &ast::Expr, span: Span) -> Option<Diagnostic> {
+        let value = self.text(value);
+        match &index.kind {
+            ast::ExprKind::Range { start, end, .. } => {
+                let error = Diagnostic::new("E0417", span, "`[index]` gives one item, not a part");
+                Some(if start.is_some() && end.is_some() {
+                    error.fix(span, format!("{value}.slice({})", self.text(index.span)))
+                } else {
+                    error.help("write both ends: `value.slice(start..value.len())`")
+                })
+            }
+            ast::ExprKind::Unary { operator: ast::UnaryOp::Negate, operand }
+                if matches!(operand.kind, ast::ExprKind::Literal(_)) =>
+            {
+                let error = Diagnostic::new("E0417", index.span, "an index is not negative");
+                Some(error.help("count from the end: `value[value.len() - 1]` is the last item"))
+            }
+            _ => None,
+        }
+    }
+
     fn index(&mut self, value: &'a ast::Expr, index: &'a ast::Expr, span: Span) -> hir::Expr {
+        let value_span = value.span;
         let value = self.infer(value, Want::Any);
         let ty = self.inference.shallow(&value.ty).clone();
         let builtin = self.builtin();
@@ -727,7 +750,12 @@ impl<'a> Checker<'a> {
             Type::Named(named) if named.item == builtin.bytes => (self.int(), self.int()),
             _ => {
                 self.infer(index, Want::Any);
-                if ty != Type::Unknown {
+                let part = self.wrong_index(value_span, index, span);
+                if self.is(&ty, builtin.str)
+                    && let Some(error) = part.filter(|error| error.fix.is_some())
+                {
+                    self.report(error);
+                } else if ty != Type::Unknown {
                     let message = format!("`{}` has no `[index]`", self.show(&ty));
                     let error = Diagnostic::new("E0417", span, message);
                     self.report(if self.is(&ty, builtin.str) {
@@ -741,6 +769,11 @@ impl<'a> Checker<'a> {
                 return self.invalid(span);
             }
         };
+        let is_map = matches!(&ty, Type::Named(named) if named.item == builtin.map);
+        if !is_map && let Some(error) = self.wrong_index(value_span, index, span) {
+            self.report(error);
+            return self.invalid(span);
+        }
         let index = Box::new(self.expect(index, &key));
         hir::Expr { kind: ExprKind::Index { value: Box::new(value), index }, ty: item, span }
     }

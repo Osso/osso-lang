@@ -21,7 +21,9 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "throws" => "write the error after the result type: `-> int ! Error`",
         "class" | "record" => "write `struct Name { field: int, fn method(self) { ... } }`",
         "interface" | "protocol" => "write `trait Name { fn method(self); }`",
-        "implements" | "extends" => "write `struct Name: Trait { ... }`; there is no inheritance",
+        "implements" | "extends" => {
+            "write the trait after `:`, as in `struct Name: Trait { ... }` or `<T: Trait>`; there is no inheritance"
+        }
         "raise" | "throw" => "return an error with `return Err(error)`, or stop with `panic(text)`",
         "try" | "except" | "catch" | "finally" => {
             "an error is a value: handle it with `match`, or pass it on with `?`"
@@ -49,6 +51,12 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "assert_ne" => "write `assert(a != b);`",
         "dict" => "write a map: `[\"key\": value]`, or `[:]`",
         "public" | "export" => "write `pub`",
+        "private" | "protected" | "internal" => {
+            "remove it; without `pub`, only this module sees the name"
+        }
+        "foreach" => "write `for x in values { ... }`",
+        "@" => "an attribute is `#[Name]`; a test is `test \"name\" { ... }`",
+        "$" => "a name has no `$`; a text contains a value as `{value}`",
         "&" => "for the bits of two ints, write `a.bit_and(b)`; a condition has `&&`",
         "^" => "for the bits of two ints, write `a.bit_xor(b)`; for a power, `a.pow(b)`",
         "~" => "for all other bits, write `-1 - a`",
@@ -307,6 +315,15 @@ mod tests {
             ("continue;", "`loop`, `while` or `for`"),
             ("print(str(1));", "`\"{value}\"`"),
             ("if 1 in [1] {}", "`has(value)`"),
+            ("if true { 1 } else if { 2 }", "`if condition { ... }`"),
+            ("for i, x in [1] {}", "`for (index, value) in list.enumerate() { ... }`"),
+            ("match 1 { 1: 2, _: 3 }", "`pattern => result,`"),
+            ("match 1 { 1 => 2, else => 3 }", "`_ => ...`"),
+            ("match 1 { x > 1 => 2, _ => 3 }", "`x if x > 1 => result,`"),
+            ("match 1 { 1, 2 => 2, _ => 3 }", "`1 | 2 => result,`"),
+            ("let mut x = true; x ||= false;", "`x = x || y;`"),
+            ("let x = [1][-1];", "`value[value.len() - 1]`"),
+            ("let x = [1][0..];", "`value.slice(start..value.len())`"),
         ] {
             let found = errors(&format!("fn main() {{ {body} }}"));
             let help = found[0].help.as_deref().unwrap_or_default();
@@ -327,6 +344,7 @@ mod tests {
         for source in [
             "fn main() { print(\"a\")\n print(\"b\") }",
             "fn main() { let y = 1; y = 2; }",
+            "fn main() { let x = [1, 2][0..1]; let y = b\"ab\"[0..1]; let z = \"ab\"[0..1]; }",
             "fn main() { let c: char = 'x'; }",
             "struct A { x: int; y: string; }",
             "use std::jsonn; fn f() -> str { json::encode(1) }",

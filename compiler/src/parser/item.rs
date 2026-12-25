@@ -64,7 +64,15 @@ impl Parser<'_> {
                 );
             }
             self.expect(Token::OpenBrace)?;
-            names = Some(self.imported_names(&path)?);
+            let imported = self.imported_names(&path)?;
+            if path.span.text(self.source) == "std" {
+                let modules: Vec<_> =
+                    imported.iter().map(|name| format!("std::{}", name.text)).collect();
+                let error =
+                    Diagnostic::new(IMPORTED_SELF, path.span, "a module has its own import line");
+                self.report(error.fix(self.since(path.span), modules.join(";\nuse ")));
+            }
+            names = Some(imported);
         }
         self.expect_semicolon();
         let span = self.since(start);
@@ -104,6 +112,18 @@ impl Parser<'_> {
         let attributes = self.attributes()?;
         let public_at = self.span();
         let public = self.eat(Token::Pub);
+        if public && self.peek() == Token::OpenParen && self.ahead(2) == Token::CloseParen {
+            self.scope_of_pub();
+        }
+        if self.peek() == Token::Const && self.ahead(1) == Token::Fn {
+            let error = Diagnostic::new(
+                "E0100",
+                self.span(),
+                "a function without side effects is a `pure fn`",
+            );
+            self.report(error.fix(self.span(), "pure"));
+            self.advance();
+        }
         let kind = match self.peek() {
             Token::Fn | Token::Pure => {
                 let function = self.function()?;
@@ -125,6 +145,15 @@ impl Parser<'_> {
             );
         }
         Ok(Item { attributes, public, kind, span: self.since(start) })
+    }
+
+    /// Rust habit: `pub(crate)`.
+    fn scope_of_pub(&mut self) {
+        let start = self.advance();
+        self.advance();
+        self.advance();
+        let span = self.since(start);
+        self.report(Diagnostic::new("E0100", span, "`pub` has no scope").fix(span, ""));
     }
 
     fn unknown_item<T>(&mut self) -> Parse<T> {
@@ -236,10 +265,41 @@ impl Parser<'_> {
             let message = "a function that can fail needs a result type before `!`";
             return self.fail(Diagnostic::new("E0165", self.span(), message).fix(at, "-> () "));
         }
-        let result = if self.eat(Token::Arrow) { Some(self.ty()?) } else { None };
+        let result =
+            if self.eat(Token::Arrow) || self.arrow_is_missing() { Some(self.ty()?) } else { None };
         let contracts = self.contracts()?;
-        let body = if self.eat(Token::Semicolon) { None } else { Some(self.block()?) };
+        if matches!(self.peek(), Token::Eq | Token::FatArrow) {
+            let error = Diagnostic::new("E0100", self.span(), "the body of a function has braces");
+            return self.fail(error.help("write `fn name() -> int { value }`"));
+        }
+        let body = match self.peek() {
+            Token::Semicolon => {
+                self.advance();
+                None
+            }
+            Token::CloseBrace | Token::Fn | Token::Pure | Token::Pub => {
+                let end = self.previous().end as usize;
+                let at = Span::new(end, end);
+                let error = Diagnostic::new("E0100", at, "this function has no body");
+                let help = "write `{ ... }`, or `;` for a method that a `trait` only declares";
+                self.report(error.help(help));
+                None
+            }
+            _ => Some(self.block()?),
+        };
         Ok(Function { pure, name, generics, receiver, params, result, contracts, body })
+    }
+
+    /// Go habit: `fn f() int {`. Reports it at the type.
+    fn arrow_is_missing(&mut self) -> bool {
+        let is_missing = self.peek() == Token::Ident
+            && matches!(self.ahead(1), Token::OpenBrace | Token::Less | Token::Not);
+        if is_missing {
+            let start = self.span().start as usize;
+            let error = Diagnostic::new("E0100", self.span(), "`->` stands before the result type");
+            self.report(error.fix(Span::new(start, start), "-> "));
+        }
+        is_missing
     }
 
     fn receiver(&mut self) -> Parse<Option<Receiver>> {
@@ -333,6 +393,10 @@ impl Parser<'_> {
             let message = "a struct needs `{` and `}`, also without fields";
             let error = Diagnostic::new("E0100", self.span(), message);
             return self.fail(error.fix(self.span(), " {}"));
+        }
+        if self.peek() == Token::OpenParen {
+            let error = Diagnostic::new("E0100", self.span(), "the fields of a struct have names");
+            return self.fail(error.help("write `struct Name { first: int, second: int }`"));
         }
         self.expect(Token::OpenBrace)?;
         let fields = self.members(Self::field)?;
@@ -475,6 +539,11 @@ impl Parser<'_> {
         let start = self.span();
         let attributes = self.attributes()?;
         let public = self.eat(Token::Pub);
+        if matches!(self.peek(), Token::Let | Token::Mut) {
+            let message = format!("a field has no `{}`", self.text());
+            self.report(Diagnostic::new("E0100", self.span(), message).fix(self.span(), ""));
+            self.advance();
+        }
         let name = self.name()?;
         self.expect(Token::Colon)?;
         let ty = self.ty()?;
@@ -485,6 +554,11 @@ impl Parser<'_> {
     fn variant(&mut self) -> Parse<Variant> {
         let start = self.span();
         let attributes = self.attributes()?;
+        if self.at_word("case") && self.ahead(1) == Token::Ident {
+            let error = Diagnostic::new("E0100", self.span(), "a variant has no `case`");
+            self.report(error.fix(self.span(), ""));
+            self.advance();
+        }
         let name = self.name()?;
         let data = if self.eat(Token::OpenParen) {
             VariantData::Tuple(self.list(Token::CloseParen, Self::ty)?)
@@ -511,6 +585,13 @@ impl Parser<'_> {
         self.advance();
         let name = self.name()?;
         let generics = self.generics()?;
+        if matches!(self.peek(), Token::Struct | Token::Enum) {
+            let help = format!("write `{} {} {{ ... }}`", self.text(), name.text);
+            let message = "`type` only gives a type another name";
+            self.report(Diagnostic::new("E0100", self.span(), message).help(help));
+            self.advance();
+            return Err(Failed);
+        }
         self.expect(Token::Eq)?;
         let ty = self.ty()?;
         self.expect_semicolon();
@@ -523,7 +604,11 @@ impl Parser<'_> {
 
     fn test(&mut self) -> Parse<Test> {
         self.advance();
-        let name = self.expect(Token::Str)?;
+        if self.peek() != Token::Str {
+            let error = Diagnostic::new("E0100", self.span(), "the name of a test is a text");
+            return self.fail(error.help("write `test \"name\" { assert(condition); }`"));
+        }
+        let name = self.advance();
         let mut uses = Vec::new();
         if self.at_word("uses") {
             self.advance();

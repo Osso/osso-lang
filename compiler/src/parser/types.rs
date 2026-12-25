@@ -54,16 +54,12 @@ impl Parser<'_> {
                 self.wrong_function_type(span, "fn");
                 self.function_type()?
             }
-            Token::Ident if self.text() == "dyn" && self.ahead(1) == Token::Ident => {
+            Token::Impl | Token::Ident
+                if matches!(self.text(), "dyn" | "impl") && self.ahead(1) == Token::Ident =>
+            {
                 let span = self.span();
-                self.report(
-                    Diagnostic::new(
-                        "E0110",
-                        span,
-                        "a trait is a type here, so `dyn` is not needed",
-                    )
-                    .fix(span, ""),
-                );
+                let message = format!("a trait is a type here, so `{}` is not needed", self.text());
+                self.report(Diagnostic::new("E0110", span, message).fix(span, ""));
                 self.advance();
                 return self.plain_type();
             }
