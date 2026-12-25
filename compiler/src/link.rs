@@ -204,7 +204,7 @@ pub fn wrong_main(
     } else if *value != Type::unit() {
         (
             "`main` gives no value",
-            "leave the result out, or write `() ! Error`; `exit(code)` of `std::process` gives an exit code",
+            "leave the result out, or write `() ! IoError`; `exit(code)` of `std::process` gives an exit code",
         )
     } else {
         return None;

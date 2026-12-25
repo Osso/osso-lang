@@ -18,7 +18,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "assert_eq" | "assertEqual" => "write `assert(a == b);`",
         "where" => "write the bound at the type parameter: `fn name<T: Trait>(value: T)`",
         "..." => "a function has a fixed number of parameters; take a `List<T>`",
-        "throws" => "write the error after the result type: `-> int ! Error`",
+        "throws" => "write the error after the result type: `-> int ! IoError`",
         "class" | "record" => "write `struct Name { field: int, fn method(self) { ... } }`",
         "interface" | "protocol" => "write `trait Name { fn method(self); }`",
         "implements" | "extends" => {
@@ -252,7 +252,10 @@ pub fn type_replacement(word: &str) -> Option<&'static str> {
             "no type takes every value; use a type parameter `<T>`, a trait or an `enum`"
         }
         "void" | "None" | "null" | "undefined" => "write `()`, or leave the result type out",
-        "Result" => "write `T ! Error` for a result that can fail",
+        "Result" => "write `int ! IoError` for a result that can fail",
+        "Error" | "Exception" | "Throwable" => {
+            "name each error type that can occur, with `|` between them: `int ! IoError | CliError`"
+        }
         "Callable" | "Function" | "Func" | "Fn" | "FnMut" | "FnOnce" => {
             "write a function type: `fn(int) -> str`"
         }
@@ -326,6 +329,7 @@ mod tests {
             ("match 1 { 1, 2 => 2, _ => 3 }", "`1 | 2 => result,`"),
             ("let mut x = true; x ||= false;", "`x = x || y;`"),
             ("let x = \"a/b\".rsplit_once(\"/\");", "`fs::parent`"),
+            ("let f = (x: Error) => 1;", "`int ! IoError | CliError`"),
             ("let x = \"a/b\".rfind(\"/\");", "`parts.last()`"),
             ("let x = [1][-1];", "`value[value.len() - 1]`"),
             ("let x = [1][0..];", "`value.slice(start..value.len())`"),

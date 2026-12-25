@@ -291,7 +291,7 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("fn f(x, y: int) {}", "`x: int`"),
         ("const X = 1;", "`X: int = ...`"),
         ("enum Q { A = 1 }", "a variant has no number"),
-        ("fn f() -> int throws E { 1 }", "`-> int ! Error`"),
+        ("fn f() -> int throws E { 1 }", "`-> int ! IoError`"),
         ("fn f<A>(a: A) where A: Show {}", "`fn name<T: Trait>(value: T)`"),
         ("fn f(...xs: int) {}", "take a `List<T>`"),
         ("fn f() { g(fn(x) { x }); }", "write a closure"),
