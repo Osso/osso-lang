@@ -21,7 +21,8 @@ use foldhash::{HashMap, HashSet};
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
 use osso_runtime::value::{
-    ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, bytes_layout, list_layout,
+    ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, VecLayout, bytes_layout,
+    list_layout,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -1089,15 +1090,14 @@ impl Writer<'_, '_> {
                 self.continue_if(&is_type, otherwise.0);
             }
             Op::HasItem { items, collection, index, otherwise } => {
-                let (_, length) =
-                    if *items == Items::Bytes { bytes_layout() } else { list_layout() };
+                let layout = if *items == Items::Bytes { bytes_layout() } else { list_layout() };
                 let (collection, position) = (self.load(*collection), self.load(*index));
                 if !self.small.contains(*index) {
                     let is_small = self.value(&format!("trunc i64 {position} to i1"));
                     self.continue_if(&is_small, otherwise.0);
                 }
                 let position = self.value(&format!("ashr i64 {position}, 1"));
-                let length = self.part_of_object(Memory::Header, &collection, "i64", length);
+                let length = self.part_of_object(Memory::Header, &collection, "i64", layout.length);
                 // A negative index is a large number here.
                 let is_inside = self.value(&format!("icmp ult i64 {position}, {length}"));
                 self.continue_if(&is_inside, otherwise.0);
@@ -1286,8 +1286,8 @@ impl Writer<'_, '_> {
             Direct::Min => self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})")),
             Direct::Max => self.value(&format!("call i64 @llvm.smax.i64(i64 {left}, i64 {right})")),
             Direct::Abs => self.small_abs(left, slow),
-            Direct::ToFloat | Direct::FloatAbs | Direct::Sqrt => {
-                unreachable!("`float_operation` does it")
+            Direct::ToFloat | Direct::FloatAbs | Direct::Sqrt | Direct::Push(_) => {
+                unreachable!("`float_operation` or `push` does it")
             }
         }
     }
@@ -1319,6 +1319,7 @@ impl Writer<'_, '_> {
                 self.call_or_free(&format!("i64 @f{index}(ptr %t{words})"))
             }
             Callee::Native(native) => match self.module.direct.get(native) {
+                Some(Direct::Push(items)) => self.push(*items, *native, &words, args),
                 Some(operation) => self.direct(*operation, *native, to, &words, args),
                 None => self.native(*native, &words),
             },
@@ -1646,7 +1647,6 @@ impl Writer<'_, '_> {
         (index, position): (&str, Slot),
         slow: &str,
     ) -> String {
-        let (items, length) = list_layout();
         if !is_list {
             let bits = self.value(&format!("and i64 {list}, 3"));
             let is_object = self.value(&format!("icmp eq i64 {bits}, 0"));
@@ -1655,7 +1655,7 @@ impl Writer<'_, '_> {
             let is_list = self.value(&format!("icmp eq i32 {kind}, {LIST}"));
             self.expect(&is_list, slow);
         }
-        self.address_inside(list, ("i64", items, length), (index, position), slow)
+        self.address_inside(list, ("i64", list_layout()), (index, position), slow)
     }
 
     /// The address of an item in the memory of a list or of `bytes`. Continues at `slow` when there is
@@ -1663,23 +1663,22 @@ impl Writer<'_, '_> {
     fn address_inside(
         &mut self,
         collection: &str,
-        (ty, items, length): (&str, usize, usize),
+        (ty, layout): (&str, VecLayout),
         (index, position): (&str, Slot),
         slow: &str,
     ) -> String {
         self.expect_small(&[(index, position)], slow);
         let index = self.value(&format!("ashr i64 {index}, 1"));
-        let length = self.part_of_object(Memory::Header, collection, "i64", length);
+        let length = self.part_of_object(Memory::Header, collection, "i64", layout.length);
         // A negative index is a large number here.
         let is_inside = self.value(&format!("icmp ult i64 {index}, {length}"));
         self.expect(&is_inside, slow);
-        let items = self.part_of_object(Memory::Header, collection, "ptr", items);
+        let items = self.part_of_object(Memory::Header, collection, "ptr", layout.items);
         self.value(&format!("getelementptr {ty}, ptr {items}, i64 {index}"))
     }
 
     fn byte_address(&mut self, data: &str, index: (&str, Slot), slow: &str) -> String {
-        let (items, length) = bytes_layout();
-        self.address_inside(data, ("i8", items, length), index, slow)
+        self.address_inside(data, ("i8", bytes_layout()), index, slow)
     }
 
     /// One item of `bytes`. When there is no such item, the runtime panics.
@@ -1703,6 +1702,51 @@ impl Writer<'_, '_> {
         value
     }
 
+    /// `push` of a list or of `bytes` that has space for one more item. The runtime makes space, copies
+    /// a shared value, and panics for a wrong byte.
+    fn push(&mut self, items: Items, native: Native, words: &[String], args: &[Slot]) -> String {
+        let [address, item] = words else { unreachable!("`push` has two arguments") };
+        let (slow, done) = (self.block(), self.block());
+        let variable = self.value(&format!("inttoptr i64 {address} to ptr"));
+        let object = self.load_word(&variable);
+        let (layout, ty, memory, item) = if items == Items::Bytes {
+            let byte = self.small_byte((item, args[1]), &slow);
+            (bytes_layout(), "i8", Memory::Byte, byte)
+        } else {
+            (list_layout(), "i64", Memory::Value, item.clone())
+        };
+        let is_own = self.is_own(&object);
+        self.expect(&is_own, &slow);
+        let length = self.part_of_object(Memory::Header, &object, "i64", layout.length);
+        let capacity = self.part_of_object(Memory::Header, &object, "i64", layout.capacity);
+        let has_space = self.value(&format!("icmp ult i64 {length}, {capacity}"));
+        self.expect(&has_space, &slow);
+        let first = self.part_of_object(Memory::Header, &object, "ptr", layout.items);
+        let place = self.value(&format!("getelementptr {ty}, ptr {first}, i64 {length}"));
+        let tag = self.module.debug.tag(memory);
+        self.line(&format!("store {ty} {item}, ptr {place}{tag}"));
+        let longer = self.value(&format!("add i64 {length}, 1"));
+        let object = self.value(&format!("inttoptr i64 {object} to ptr"));
+        let place = self.value(&format!("getelementptr i8, ptr {object}, i64 {}", layout.length));
+        let tag = self.module.debug.tag(Memory::Header);
+        self.line(&format!("store i64 {longer}, ptr {place}{tag}"));
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        self.native(native, words);
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        UNIT.to_string()
+    }
+
+    /// The byte of a value. Continues at `slow` when the value is not from 0 to 255.
+    fn small_byte(&mut self, value: (&str, Slot), slow: &str) -> String {
+        self.expect_small(&[value], slow);
+        let byte = self.value(&format!("ashr i64 {}, 1", value.0));
+        let is_byte = self.value(&format!("icmp ult i64 {byte}, 256"));
+        self.expect(&is_byte, slow);
+        self.value(&format!("trunc i64 {byte} to i8"))
+    }
+
     /// `Helper::SetByte`. The runtime copies shared `bytes`, and panics for a wrong index or value.
     fn set_byte(&mut self, words: &[String], args: &[Slot]) -> String {
         let [address, index, value] = words else { unreachable!("the helper has three arguments") };
@@ -1710,13 +1754,9 @@ impl Writer<'_, '_> {
         let variable = self.value(&format!("inttoptr i64 {address} to ptr"));
         let data = self.load_word(&variable);
         let place = self.byte_address(&data, (index, args[1]), &slow);
-        self.expect_small(&[(value, args[2])], &slow);
-        let byte = self.value(&format!("ashr i64 {value}, 1"));
-        let is_byte = self.value(&format!("icmp ult i64 {byte}, 256"));
-        self.expect(&is_byte, &slow);
+        let byte = self.small_byte((value, args[2]), &slow);
         let is_own = self.is_own(&data);
         self.expect(&is_own, &slow);
-        let byte = self.value(&format!("trunc i64 {byte} to i8"));
         let tag = self.module.debug.tag(Memory::Byte);
         self.line(&format!("store i8 {byte}, ptr {place}{tag}"));
         self.line(&format!("br label %{done}"));

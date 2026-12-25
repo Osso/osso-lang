@@ -144,22 +144,31 @@ const RECORD: u32 = 8;
 /// closure. They are in the same memory block, after the object.
 pub const FIELDS: usize = size_of::<Object>();
 
-/// The offsets in an `Object` of the address of the items of a list, and of their number.
+/// The offsets in an `Object` of the parts of its `Vec`.
+#[derive(Clone, Copy)]
+pub struct VecLayout {
+    /// The address of the items.
+    pub items: usize,
+    pub length: usize,
+    pub capacity: usize,
+}
+
+/// The offsets for a list.
 ///
 /// Rust does not promise the layout of a `Vec`, so this looks for the parts in a known one. The compiler
 /// and the runtime of a program come from the same Rust compiler.
-pub fn list_layout() -> (usize, usize) {
-    static LAYOUT: LazyLock<(usize, usize)> = LazyLock::new(|| vec_layout(Value::UNIT));
+pub fn list_layout() -> VecLayout {
+    static LAYOUT: LazyLock<VecLayout> = LazyLock::new(|| vec_layout(Value::UNIT));
     *LAYOUT
 }
 
 /// The same for `bytes`.
-pub fn bytes_layout() -> (usize, usize) {
-    static LAYOUT: LazyLock<(usize, usize)> = LazyLock::new(|| vec_layout(0_u8));
+pub fn bytes_layout() -> VecLayout {
+    static LAYOUT: LazyLock<VecLayout> = LazyLock::new(|| vec_layout(0_u8));
     *LAYOUT
 }
 
-fn vec_layout<T>(item: T) -> (usize, usize) {
+fn vec_layout<T>(item: T) -> VecLayout {
     // The capacity differs from the number of items.
     let mut items = Vec::with_capacity(16);
     items.push(item);
@@ -169,7 +178,11 @@ fn vec_layout<T>(item: T) -> (usize, usize) {
         let index = words.iter().position(|word| *word == part);
         TYPE + 8 + 8 * index.expect("a `Vec` has this part")
     };
-    (offset(items.as_ptr() as usize), offset(items.len()))
+    VecLayout {
+        items: offset(items.as_ptr() as usize),
+        length: offset(items.len()),
+        capacity: offset(items.capacity()),
+    }
 }
 
 /// The values after an object, which owns them. Only `Value::with_fields` makes this, so it never

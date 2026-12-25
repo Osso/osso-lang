@@ -368,6 +368,8 @@ pub enum Direct {
     ToFloat,
     FloatAbs,
     Sqrt,
+    /// To a list or to `bytes` with space for one more item.
+    Push(Items),
 }
 
 impl Direct {
@@ -386,6 +388,8 @@ impl Direct {
             "int::to_float" => Direct::ToFloat,
             "float::abs" => Direct::FloatAbs,
             "float::sqrt" => Direct::Sqrt,
+            "List::push" => Direct::Push(Items::List),
+            "bytes::push" => Direct::Push(Items::Bytes),
             _ => return None,
         })
     }
@@ -462,7 +466,8 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
                 }
             }
             Op::Call { to, callee: Callee::Native(native), args } => match direct.get(native) {
-                None | Some(Direct::FloatAbs | Direct::Sqrt) => {}
+                None | Some(Direct::FloatAbs | Direct::Sqrt | Direct::Push(Items::List)) => {}
+                Some(Direct::Push(Items::Bytes)) => ints.insert(args[1]),
                 Some(Direct::ToFloat) => ints.insert(args[0]),
                 Some(_) => args.iter().chain([to]).for_each(|slot| ints.insert(*slot)),
             },

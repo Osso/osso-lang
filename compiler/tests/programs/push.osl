@@ -1,0 +1,63 @@
+struct Store {
+    names: List<str>,
+    data: bytes,
+
+    fn add(mut self, name: str) {
+        self.names.push(name);
+        self.data.push(name.byte_len());
+    }
+}
+
+fn fill(mut items: List<int>, count: int) {
+    for i in 0..count {
+        items.push(i);
+    }
+}
+
+fn main() {
+    // A change of one list does not change the other one, also when there is space for more items.
+    let mut first = [1, 2, 3];
+    first.push(4);
+    let mut second = first;
+    second.push(5);
+    first.push(6);
+    print(first);
+    print(second);
+
+    let mut data = b"ab";
+    data.push(0);
+    let old = data;
+    data.push(255);
+    print(old);
+    print(data);
+
+    let mut store = Store { names: [], data: b"" };
+    for name in ["one", "three", "eleven"] {
+        store.add(name);
+    }
+    let saved = store;
+    store.add("x");
+    print(saved.names);
+    print(store.names);
+    print(store.data.len());
+
+    let mut many: List<int> = [];
+    fill(mut many, 1000);
+    print(many.len());
+    print(many[999]);
+
+    let mut rows = [["a"]].repeat(3);
+    rows[1].push("b");
+    rows.push(rows[1]);
+    rows[3].push("c");
+    print(rows);
+
+    let mut large = [1];
+    large.push(99999999999999999999);
+    large.push(large[1]);
+    print(large);
+
+    let mut floats = [0.5f];
+    floats.push(1.5f);
+    print(floats);
+}

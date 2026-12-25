@@ -15,7 +15,7 @@ use crate::span::Span;
 use crate::types::Type;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, bytes_layout, list_layout};
+use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, VecLayout, bytes_layout, list_layout};
 use serde::{Deserialize, Serialize};
 
 /// A number that only the linker knows.
@@ -628,8 +628,8 @@ impl Emitter<'_> {
                 self.go_to(jump, *otherwise);
             }
             Op::HasItem { items, collection, index, otherwise } => {
-                let (_, length) =
-                    if *items == Items::Bytes { bytes_layout() } else { list_layout() };
+                let layout = if *items == Items::Bytes { bytes_layout() } else { list_layout() };
+                let length = layout.length;
                 self.load_slot(Rax, *collection);
                 self.load_slot(Rcx, *index);
                 self.test_bits(Rcx, 1);
@@ -824,7 +824,7 @@ impl Emitter<'_> {
     /// For the value in `rax` and the index in `rsi`: puts the address of the first item in `rdx` and
     /// the position in `rcx`. The jumps are for all cases except a list that has the item.
     fn find_item(&mut self) -> Vec<Jump> {
-        let (items, length) = list_layout();
+        let VecLayout { items, length, .. } = list_layout();
         let mut slow = Vec::new();
         self.test_bits(Rax, 3);
         slow.push(self.jump_if(When::NotZero));
