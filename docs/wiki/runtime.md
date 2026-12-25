@@ -33,6 +33,8 @@ A change to an object with a count above 1 copies the object first (`Value::data
 
 A tuple that the patterns of a `let` or a `match` take apart at once is not allocated: each item has its own slot. This is also so when a block or the branches of an `if` or a `match` write the tuple (`Builder::matched_value`). A pattern that gives the whole tuple a name, and a tuple from a call, need the object.
 
+`value == Some(x)`, and each `==` or `!=` with a variant that has fields on the right side, compares the variant and then each field, without an object for the right side (`compiler/src/lower/equality.rs`). All parts of the right side are calculated first, because one of them can panic or change something.
+
 ## Direct paths
 
 Compiled code does the usual case of these operations itself. All other cases go to the runtime.

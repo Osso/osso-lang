@@ -1,0 +1,25 @@
+(true, false, false)
+(true, false)
+true
+false
+true
+text b
+false
+shape
+next 1
+next 2
+text a
+true
+shape
+next 3
+next 4
+false
+text c
+true
+(false, true)
+true
+true
+false
+true
+2
+(true, false, false)

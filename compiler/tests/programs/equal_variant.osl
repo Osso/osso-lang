@@ -1,0 +1,80 @@
+// `value == Variant(...)` compares without a new value; what the program sees stays the same.
+enum Shape {
+    Empty,
+    Circle(int),
+    Named { name: str, inside: Option<Shape> },
+    Weight(float),
+    Pair(int, str),
+}
+
+struct Counter {
+    count: int,
+
+    fn next(mut self) -> int {
+        self.count += 1;
+        print("next {self.count}");
+        self.count
+    }
+
+    fn shape(mut self) -> Shape {
+        print("shape");
+        Shape::Pair(self.next(), "a")
+    }
+}
+
+fn text(value: str) -> str {
+    print("text {value}");
+    value
+}
+
+fn is_circle(shape: Shape, size: int) -> bool {
+    shape == Shape::Circle(size)
+}
+
+fn find(items: List<Option<int>>, wanted: int) -> int {
+    let mut found = 0;
+    for item in items {
+        if item != Some(wanted) {
+            continue;
+        }
+        found += 1;
+    }
+    found
+}
+
+fn main() {
+    print(
+        (
+            is_circle(Shape::Circle(3), 3),
+            is_circle(Shape::Circle(4), 3),
+            is_circle(Shape::Empty, 3),
+        ),
+    );
+    let big = 1.shift_left(100);
+    print(
+        (is_circle(Shape::Circle(big), 1.shift_left(100)), is_circle(Shape::Circle(big), big + 1)),
+    );
+
+    let nested = Shape::Named { name: "a", inside: Some(Shape::Circle(1)) };
+    print(nested == Shape::Named { name: "a", inside: Some(Shape::Circle(1)) });
+    print(nested == Shape::Named { inside: Some(Shape::Circle(2)), name: "a" });
+    print(nested != Shape::Named { name: "a", inside: None });
+    print(nested == Shape::Named { inside: Some(nested), name: text("b") });
+
+    // Both sides are calculated, the left one first, also when the variants differ.
+    let mut counter = Counter { count: 0 };
+    print(counter.shape() == Shape::Pair(counter.next() - 1, text("a")));
+    print(counter.shape() == Shape::Circle(counter.next()));
+    print(Shape::Empty != Shape::Named { inside: None, name: text("c") });
+
+    let nan = 0f / 0f;
+    print((Shape::Weight(nan) == Shape::Weight(nan), Shape::Weight(nan) != Shape::Weight(nan)));
+    print(Shape::Weight(-0f) == Shape::Weight(0f));
+
+    print(Some(Some(1)) == Some(Some(1)));
+    print(Some(None) == Some(Some(1)));
+    print(Some([1, 2]) == Some([1, 2]));
+    print(find([Some(1), None, Some(2), Some(1)], 1));
+    let words = ["a", "b"];
+    print((words.get(1) == Some("b"), words.get(2) == Some("b"), words.get(0) != Some("a")));
+}

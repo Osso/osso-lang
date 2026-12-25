@@ -1,5 +1,6 @@
 //! Lowers typed trees to the intermediate form.
 
+mod equality;
 mod pattern;
 #[cfg(test)]
 mod tests;
@@ -931,6 +932,11 @@ impl<'s, 'a> Builder<'s, 'a> {
             let zero = self.word(ZERO);
             return self.typed_operation(operator, Numbers::Ints, order, zero);
         }
+        if let BinaryOp::Eq | BinaryOp::NotEq = operator
+            && matches!(&right.kind, ExprKind::Variant { fields, .. } if !fields.is_empty())
+        {
+            return self.variant_equality(operator, left, right);
+        }
         let numbers = self.numbers(&left.ty);
         let (left, right) = if operator == BinaryOp::Add && self.shared.context.joins(&left.ty) {
             // The left value can grow without a copy when this is its last use.
@@ -1013,6 +1019,9 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::Literal(_) | ExprKind::Local(_) | ExprKind::Const(_) => true,
             ExprKind::Not(value) | ExprKind::Negate(value) | ExprKind::Field { value, .. } => {
                 self.changes_nothing(value)
+            }
+            ExprKind::Variant { fields, .. } => {
+                fields.iter().all(|(_, value)| self.changes_nothing(value))
             }
             ExprKind::Binary { left, right, .. }
             | ExprKind::Index { value: left, index: right } => {
