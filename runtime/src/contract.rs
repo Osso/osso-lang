@@ -315,13 +315,13 @@ fn smaller(shape: &Shape, value: &Value) -> Vec<Value> {
         }
         (Shape::Str, Some(Data::Str(text))) => {
             let chars: Vec<char> = text.chars().collect();
-            without_one(&chars)
+            shorter(&chars)
                 .chain(simpler_chars(&chars))
                 .map(|c| Value::str(String::from_iter(c)))
                 .collect()
         }
         (Shape::Bytes, Some(Data::Bytes(bytes))) => {
-            without_one(bytes).map(|bytes| Value::object(Data::Bytes(bytes))).collect()
+            shorter(bytes).map(|bytes| Value::object(Data::Bytes(bytes))).collect()
         }
         (Shape::Option(item), Some(Data::Record { fields, .. })) => {
             let inner = smaller(item, &fields[0]).into_iter().map(Value::some);
@@ -329,15 +329,15 @@ fn smaller(shape: &Shape, value: &Value) -> Vec<Value> {
         }
         (Shape::List(item), Some(Data::List(items))) => {
             let shapes = vec![(**item).clone(); items.len()];
-            without_one(items).chain(one_smaller(&shapes, items)).map(Value::list).collect()
+            shorter(items).chain(one_smaller(&shapes, items)).map(Value::list).collect()
         }
         (Shape::Set(_), Some(Data::Set(items))) => {
             let items: Vec<_> = items.keys().map(|item| (item.clone(), ())).collect();
-            without_one(&items).map(|i| Value::set(i.into_iter().collect())).collect()
+            shorter(&items).map(|i| Value::set(i.into_iter().collect())).collect()
         }
         (Shape::Map(_), Some(Data::Map(entries))) => {
             let entries: Vec<_> = entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-            without_one(&entries).map(|entries| Value::map(entries.into_iter().collect())).collect()
+            shorter(&entries).map(|entries| Value::map(entries.into_iter().collect())).collect()
         }
         (Shape::Tuple(shapes), Some(Data::Record { ty, fields, .. })) => {
             one_smaller(shapes, fields).map(|fields| Value::record(*ty, 0, fields)).collect()
@@ -388,12 +388,17 @@ fn simpler_chars(chars: &[char]) -> impl Iterator<Item = Vec<char>> {
     })
 }
 
-fn without_one<T: Clone>(items: &[T]) -> impl Iterator<Item = Vec<T>> {
-    (0..items.len()).map(move |index| {
+/// Nothing, each half, and all but one item. A long value would need too many calls without the
+/// first ones.
+fn shorter<T: Clone>(items: &[T]) -> impl Iterator<Item = Vec<T>> {
+    let middle = items.len() / 2;
+    let parts = [&items[..0], &items[..middle], &items[middle..]];
+    let parts = parts.into_iter().filter(|_| items.len() > 2).map(<[T]>::to_vec);
+    parts.chain((0..items.len()).map(move |index| {
         let mut items = items.to_vec();
         items.remove(index);
         items
-    })
+    }))
 }
 
 fn one_smaller(shapes: &[Shape], values: &[Value]) -> impl Iterator<Item = Vec<Value>> {
