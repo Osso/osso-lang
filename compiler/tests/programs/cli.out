@@ -95,3 +95,5 @@ arguments:
 options:
   -t, --tag <value>...  A word to add
   --size <value>...     (required)
+Digits { numbers: [-4, 5], easy: true }
+Digits { numbers: [-4, -3], easy: false }

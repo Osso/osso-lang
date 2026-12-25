@@ -53,6 +53,22 @@ enum Sms {
     Move { x: num, y: num },
 }
 
+struct Digits {
+    numbers: List<num>,
+    #[Named]
+    #[Short { letter: "3" }]
+    easy: bool,
+}
+
+/// `-3` is the option, other negative numbers are values.
+fn try_digits(line: str) {
+    match cli::read::<Digits>("digits", "", line.split(" ")) {
+        Ok(digits) => print(digits),
+        Err(CliError::Help(text)) => print(text),
+        Err(CliError::Wrong(text)) => print("wrong: {text.lines()[0]}"),
+    }
+}
+
 fn try(line: str) {
     let args = if line == "" { [] } else { line.split(" ") };
     match cli::read::<Global>("tool", "A tool for tests", args) {
@@ -106,4 +122,6 @@ fn main() {
     try("mark a");
     try("mark --size 1 --size x");
     try("mark --help");
+    try_digits("-3 -4 5");
+    try_digits("-4 -- -3");
 }

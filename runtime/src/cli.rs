@@ -232,9 +232,10 @@ impl Types {
             if !args.only_values && is_help(&word) {
                 return Err(Problem::Help(self.usage(command)));
             }
-            if !args.only_values && is_option(&word) {
-                let (index, attached) = find_option(fields, &word)
-                    .ok_or_else(|| wrong(format!("there is no option `{word}`")))?;
+            let option = find_option(fields, &word);
+            if !args.only_values && (option.is_some() || is_option(&word)) {
+                let (index, attached) =
+                    option.ok_or_else(|| wrong(format!("there is no option `{word}`")))?;
                 let field = &fields[index];
                 if values[index].is_some() {
                     return Err(wrong(format!("the option `--{}` is there twice", field.name)));
@@ -393,7 +394,7 @@ fn is_help(word: &str) -> bool {
     word == "--help" || word == "-h"
 }
 
-/// A negative number is a value.
+/// A negative number is a value, except `-3` in a program with the letter `3`.
 fn is_option(word: &str) -> bool {
     word.strip_prefix('-').is_some_and(|rest| {
         !rest.is_empty() && !rest.starts_with(|first: char| first.is_ascii_digit() || first == '.')
