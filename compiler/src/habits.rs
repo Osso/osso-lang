@@ -105,6 +105,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("bytes", "enumerate" | "to_list" | "map") => {
             "write a loop with the index: `for at in 0..data.len() { let byte = data[at]; }`"
         }
+        ("str", "rsplit_once" | "rsplit" | "rfind" | "rindex" | "last_index_of" | "rpartition") => {
+            "write `let parts = text.split(sign);`: `parts.last()` is the end, and `parts.slice(0..parts.len() - 1).join(sign)` the part before it; for a path, use `fs::parent` and `fs::file_name`"
+        }
         ("List", "clear") => "write `list = [];`",
         ("Map", "clear") => "write `map = [:];`",
         ("Set", "clear") => "write `set = Set::from([]);`",
@@ -322,6 +325,8 @@ mod tests {
             ("match 1 { x > 1 => 2, _ => 3 }", "`x if x > 1 => result,`"),
             ("match 1 { 1, 2 => 2, _ => 3 }", "`1 | 2 => result,`"),
             ("let mut x = true; x ||= false;", "`x = x || y;`"),
+            ("let x = \"a/b\".rsplit_once(\"/\");", "`fs::parent`"),
+            ("let x = \"a/b\".rfind(\"/\");", "`parts.last()`"),
             ("let x = [1][-1];", "`value[value.len() - 1]`"),
             ("let x = [1][0..];", "`value.slice(start..value.len())`"),
         ] {

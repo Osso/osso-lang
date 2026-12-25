@@ -198,9 +198,14 @@ impl Parser<'_> {
 
     fn attributes(&mut self) -> Parse<Vec<Attribute>> {
         let mut attributes = Vec::new();
-        while self.peek() == Token::Hash {
-            let start = self.advance();
-            self.expect(Token::OpenBracket)?;
+        // After a wrong comma, as in `#[A, B]`.
+        let mut is_joined = false;
+        while is_joined || self.peek() == Token::Hash {
+            let start = self.span();
+            if !is_joined {
+                self.advance();
+                self.expect(Token::OpenBracket)?;
+            }
             let path = self.path()?;
             if &*path.segments[0].text == "derive" && self.peek() == Token::OpenParen {
                 let end = self.skip_attribute();
@@ -232,9 +237,12 @@ impl Parser<'_> {
             if self.peek() == Token::Comma {
                 let span = self.span();
                 let error = Diagnostic::new("E0100", span, "each attribute has its own `#[...]`");
-                return self.fail(error.fix(span, "] #["));
+                self.report(error.fix(span, "] #["));
             }
-            self.expect(Token::CloseBracket)?;
+            is_joined = self.eat(Token::Comma);
+            if !is_joined {
+                self.expect(Token::CloseBracket)?;
+            }
             attributes.push(Attribute { path, fields, span: self.since(start) });
         }
         Ok(attributes)

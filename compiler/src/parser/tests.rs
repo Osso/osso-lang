@@ -411,6 +411,7 @@ fn small_habits_of_other_languages_have_a_fix() {
         ("pub(crate) fn f() {}", ""),
         ("struct A { let x: int }", ""),
         ("enum A { case b }", ""),
+        ("struct A { #[B, C { d: 1 }] e: int, f: int, }", "] #["),
         ("use std::{fs, io};", "std::fs;\nuse std::io"),
         ("fn f() { if x = 1 {} }", "=="),
         ("fn f() { match 1 { 1 => {}; _ => {} } }", ","),
