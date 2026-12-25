@@ -3,6 +3,7 @@
 use super::{Checker, InPlace, LoopContext};
 use crate::ast::{self, BinaryOp, Literal};
 use crate::diagnostic::Diagnostic;
+use crate::habits::Habit;
 use crate::hir::{self, Conversion, ExprKind, LocalId, Part, Statement};
 use crate::literal;
 use crate::signature::{FieldSignature, TypeBody, VariantFields};
@@ -674,12 +675,11 @@ impl<'a> Checker<'a> {
                 error.help("handle the error first, for example with `?`")
             }
             (Type::Tuple(_), _) => error.help(TUPLE_ITEMS),
+            _ if let Some(habit) = self.method_habit(&ty, name) => match habit {
+                Habit::Name(replacement) => error.fix(name.span, format!("{replacement}()")),
+                Habit::Help(help) => error.help(help),
+            },
             _ => match self.method_names(&ty) {
-                methods
-                    if ["length", "size"].contains(&&*name.text) && methods.contains(&"len") =>
-                {
-                    error.fix(name.span, "len()")
-                }
                 _ if matches!(ty, Type::Param(_)) => error.help(
                     "a type parameter can be any type; declare a trait with a method that gives the \
                      value, and write the bound `<T: Trait>`",

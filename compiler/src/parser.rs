@@ -227,7 +227,11 @@ impl<'a> Parser<'a> {
             // On the same line, the next token is more often a part of a wrong expression.
             let next = self.span().start as usize;
             let is_new_line = self.source[end..next].contains('\n');
+            let comment = self.source[end..next].lines().next().unwrap_or("").trim();
             self.report(match self.habit() {
+                _ if comment.starts_with("//") && comment.ends_with(';') => error.help(
+                    "`//` starts a comment; for a division that rounds down, write `a.div(b)`",
+                ),
                 _ if self.peek() == Token::End => error.help("add `;` and the missing `}`"),
                 _ if is_new_line => error.fix(at, ";"),
                 Some(help) => error.help(help),

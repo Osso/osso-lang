@@ -307,7 +307,14 @@ impl Parser<'_> {
     /// Rust habit: `&x`, `&mut x`, `*x`. Reports it and continues with `x`.
     fn rust_reference(&mut self) -> Parse<Expr> {
         let star = self.peek() == Token::Star;
+        let before = self.previous();
         let start = self.advance();
+        if star && before.end == start.start && before.text(self.source) == "*" {
+            let message = "there is no operator `**`";
+            return self.fail(
+                Diagnostic::new("E0100", before.to(start), message).help("write `a.pow(b)`"),
+            );
+        }
         if !star {
             self.eat(Token::Mut);
         }

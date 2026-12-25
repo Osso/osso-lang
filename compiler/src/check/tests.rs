@@ -294,6 +294,21 @@ fn a_fallible_closure_can_run_for_ever() {
 }
 
 #[test]
+fn methods_of_other_languages_have_a_replacement() {
+    let check = |value: &str| body_errors(&format!("let x = {value};"));
+    assert_eq!(
+        check("\"a\".charAt(0)"),
+        ["E0404 `str` has no method `charAt` [write `text.chars()[index]`]"]
+    );
+    assert_eq!(check("\"a\".toUpperCase()"), ["E0404 `str` has no method `toUpperCase` <upper>"]);
+    assert_eq!(
+        check("[1: 2].set(1, 3)"),
+        ["E0404 `Map<int, int>` has no method `set` [write `map[key] = value;`]"]
+    );
+    assert_eq!(check("[1: 2].items"), ["E0405 `Map<int, int>` has no field `items` <entries()>"]);
+}
+
+#[test]
 fn a_call_of_a_method_as_a_function_shows_the_method_call() {
     let check = |call: &str| body_errors(&format!("let x = {call};"));
     let is_method =

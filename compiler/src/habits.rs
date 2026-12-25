@@ -66,6 +66,133 @@ pub fn replacement(word: &str) -> Option<&'static str> {
     })
 }
 
+/// What to write instead of a method of another language.
+pub enum Habit {
+    Name(&'static str),
+    Help(&'static str),
+}
+
+/// The replacement of a method that a type of the prelude does not have.
+pub fn method(ty: &str, word: &str) -> Option<Habit> {
+    let help = match (ty, &*snake_case(word)) {
+        ("List", "extend" | "append_all" | "concat" | "add_all") => "write `a + b` or `a += b;`",
+        ("List", "index_of" | "index" | "find_index") => {
+            "`list.position(x => x == value)` gives the index as an `Option`"
+        }
+        ("List", "sum") => "write `list.fold(0, (sum, x) => sum + x)`",
+        ("List", "flat_map" | "flatten") => {
+            "write a loop with `all += part;` that starts with an empty list"
+        }
+        ("List", "filter_map") => "write `filter` and `map`, or a loop with `push`",
+        ("List", "partition") => "write `filter` twice, or a loop with `push`",
+        ("List", "count") => "write `list.filter(x => ...).len()`, or `list.len()` for all items",
+        ("List", "unique" | "dedup" | "distinct" | "to_set") => {
+            "`Set::from(list)` has each value once; its `values()` is a list"
+        }
+        ("List", "group_by") => "write a loop that fills a `Map` with lists",
+        ("List", "chunks" | "windows") => "write a loop with `list.slice(start..end)`",
+        ("List", "clear") => "write `list = [];`",
+        ("Map", "clear") => "write `map = [:];`",
+        ("Set", "clear") => "write `set = Set::from([]);`",
+        ("List", "shift" | "pop_front") => "write `list.remove(0)`",
+        ("List", "unshift" | "push_front" | "prepend") => "write `list.insert(0, value)`",
+        ("List", "swap") => {
+            "keep one item in a variable: `let old = list[a]; list[a] = list[b]; list[b] = old;`"
+        }
+        ("List", "tail") => "write `list.skip(1)`",
+        ("List", "sort" | "sorted" | "sort_by" | "sort_by_key") => {
+            "`sorted_by(x => x)` gives a sorted list; the function gives the key of an item"
+        }
+        ("List", "max") => {
+            "`max_by(x => x)` gives an `Option`; the function gives the key of an item"
+        }
+        ("List", "min") => {
+            "`min_by(x => x)` gives an `Option`; the function gives the key of an item"
+        }
+        ("List" | "Map" | "Set", "for_each" | "each") => "write a loop: `for x in list { ... }`",
+        ("Map", "set" | "put") => "write `map[key] = value;`",
+        ("Map", "update" | "extend" | "merge") => {
+            "write a loop: `for (key, value) in other.entries() { map[key] = value; }`"
+        }
+        ("Map", "get_or_insert" | "entry" | "setdefault" | "or_insert") => {
+            "write `if !map.has(key) { map[key] = value; }` before the use"
+        }
+        ("Set", "union") => "write `Set::from(a.values() + b.values())`",
+        ("Set", "intersection") => "write `Set::from(a.values().filter(x => b.has(x)))`",
+        ("Set", "difference") => "write `Set::from(a.values().filter(x => !b.has(x)))`",
+        ("str", "len" | "length" | "size" | "count") => "use `char_count()` or `byte_len()`",
+        ("str", "push" | "push_str" | "append" | "concat") => "add text with `text += \"more\"`",
+        ("str", "to_int" | "to_num" | "to_float" | "parse") => {
+            "use `int::parse(text)`, `num::parse(text)` or `float::parse(text)`"
+        }
+        ("str", "char_at" | "at") => "write `text.chars()[index]`",
+        ("str", "substring" | "substr") => {
+            "write `text.slice(start..end)`; the positions count bytes"
+        }
+        ("str", "format") => "write the value in the text: `\"{value}\"`",
+        ("str", "join") => "write `list.join(separator)`",
+        ("str", "zfill") => "write `text.pad_start(width, \"0\")`",
+        ("str", "reverse" | "reversed" | "rev") => "write `text.chars().reversed().join(\"\")`",
+        ("str", "isdigit" | "is_digit" | "is_numeric") => {
+            "write `text.chars().all(c => \"0123456789\".contains(c))`"
+        }
+        ("Option", "unwrap" | "expect" | "get" | "value") | ("Fallible", "unwrap" | "expect") => {
+            "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that can fail"
+        }
+        ("Option", "unwrap_or_else" | "unwrap_or_default") => "write `option.unwrap_or(value)`",
+        ("Option", "map_or") => "write `option.map(x => ...).unwrap_or(value)`",
+        ("Option", "and_then" | "flat_map") => {
+            "write `match` or `let Some(x) = option else { ... }`"
+        }
+        ("float", "to_fixed") => {
+            "`x.to_num()` gives an `Option<num>`, and a `num` has `fixed(digits)`"
+        }
+        ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
+        ("int" | "num", "sqrt") => "write `x.to_float().sqrt()`",
+        ("int", "rem" | "mod" | "modulo") => "write `a % b`",
+        ("List" | "Map" | "Set" | "bytes", "length" | "size" | "count") => {
+            return Some(Habit::Name("len"));
+        }
+        ("List", "append" | "add") => return Some(Habit::Name("push")),
+        ("List", "reverse" | "rev") => return Some(Habit::Name("reversed")),
+        ("List", "reduce") => return Some(Habit::Name("fold")),
+        ("List", "every") => return Some(Habit::Name("all")),
+        ("List", "some") => return Some(Habit::Name("any")),
+        ("List", "head") => return Some(Habit::Name("first")),
+        ("List" | "str", "has" | "includes") => return Some(Habit::Name("contains")),
+        ("Map" | "Set", "contains" | "contains_key" | "includes" | "has_key") => {
+            return Some(Habit::Name("has"));
+        }
+        ("Map", "items") => return Some(Habit::Name("entries")),
+        ("Map" | "Set", "delete" | "pop" | "discard") => return Some(Habit::Name("remove")),
+        ("Set", "add") => return Some(Habit::Name("insert")),
+        ("str", "to_uppercase" | "to_upper_case") => return Some(Habit::Name("upper")),
+        ("str", "to_lowercase" | "to_lower_case") => return Some(Habit::Name("lower")),
+        ("str", "strip") => return Some(Habit::Name("trim")),
+        ("str", "index_of" | "index") => return Some(Habit::Name("find")),
+        ("str", "bytes" | "as_bytes" | "encode") => return Some(Habit::Name("to_bytes")),
+        ("str", "splitlines") => return Some(Habit::Name("lines")),
+        ("str", "rjust") => return Some(Habit::Name("pad_start")),
+        ("str", "ljust") => return Some(Habit::Name("pad_end")),
+        ("Option", "ok_or" | "ok_or_else") => return Some(Habit::Name("or_error")),
+        (_, "to_string" | "to_str") => return Some(Habit::Name("show")),
+        _ => return None,
+    };
+    Some(Habit::Help(help))
+}
+
+/// `toUpperCase` as `to_upper_case`.
+fn snake_case(word: &str) -> String {
+    let mut out = String::new();
+    for character in word.chars() {
+        if character.is_uppercase() && !out.is_empty() {
+            out.push('_');
+        }
+        out.extend(character.to_lowercase());
+    }
+    out
+}
+
 /// The type to write instead.
 pub fn type_name(word: &str) -> Option<&'static str> {
     Some(match word {

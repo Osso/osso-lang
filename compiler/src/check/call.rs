@@ -5,7 +5,7 @@ use super::expression::Want;
 use super::infer::any_variable;
 use crate::ast::{self, Name};
 use crate::diagnostic::Diagnostic;
-use crate::habits;
+use crate::habits::{self, Habit};
 use crate::hir::{self, Arg, Callee, Conversion, ExprKind};
 use crate::imports::{full_path_error, import_help};
 use crate::literal;
@@ -1039,43 +1039,17 @@ impl<'a> Checker<'a> {
         let message = format!("`{ty_text}` has no method `{}`", name.text);
         let error = Diagnostic::new("E0404", name.span, message);
         let call = Span { start: receiver.span.end, end: span.end };
-        let is_str = self.is(ty, self.builtin().str);
-        let has_method = |method: &str| self.method_names(ty).contains(&method);
-        let error = match &*name.text {
-            "contains" | "contains_key" | "includes" if has_method("has") => {
-                error.fix(name.span, "has")
-            }
-            "has" | "includes" if has_method("contains") => error.fix(name.span, "contains"),
-            "clone" | "to_owned" | "iter" | "into_iter" | "collect" | "into" | "as_str"
-            | "as_ref" => error.help("values need no copy, borrow or iterator call").fix(call, ""),
-            "to_string" => error.fix(name.span, "show"),
-            "to_num" if self.is(ty, self.builtin().int) => {
+        let error = match (&*name.text, self.method_habit(ty, name)) {
+            (
+                "clone" | "to_owned" | "iter" | "into_iter" | "collect" | "into" | "as_str"
+                | "as_ref",
+                _,
+            ) => error.help("values need no copy, borrow or iterator call").fix(call, ""),
+            ("to_num", _) if self.is(ty, self.builtin().int) => {
                 error.help("an `int` is also a `num`, so it needs no call").fix(call, "")
             }
-            "sort" | "sorted" | "sort_by" | "sort_by_key" if has_method("sorted_by") => {
-                error.help("`sorted_by(x => x)` gives a sorted list; the function gives the key of an item")
-            }
-            "max" | "min" if has_method("max_by") => error.help(format!(
-                "`{0}_by(x => x)` gives an `Option`; the function gives the key of an item",
-                name.text
-            )),
-            "length" | "size" | "count" if has_method("len") => error.fix(name.span, "len"),
-            "append" | "add" if has_method("push") => error.fix(name.span, "push"),
-            "add" if has_method("insert") => error.fix(name.span, "insert"),
-            "reverse" | "rev" if has_method("reversed") => error.fix(name.span, "reversed"),
-            "reduce" if has_method("fold") => error.fix(name.span, "fold"),
-            "for_each" | "forEach" | "each" if has_method("map") => {
-                error.help("write a loop: `for x in list { ... }`")
-            }
-            "to_int" | "to_num" | "to_float" | "parse" if is_str => {
-                error.help("use `int::parse(text)`, `num::parse(text)` or `float::parse(text)`")
-            }
-            "len" | "length" | "size" | "count" if is_str => error.help("use `char_count()` or `byte_len()`"),
-            "push_str" | "push" if is_str => error.help("add text with `text += \"more\"`"),
-            "ok_or" | "ok_or_else" => error.fix(name.span, "or_error"),
-            "unwrap" | "expect" => error.help(
-                "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that can fail",
-            ),
+            (_, Some(Habit::Name(replacement))) => error.fix(name.span, replacement),
+            (_, Some(Habit::Help(help))) => error.help(help),
             _ if matches!(ty, Type::Fallible { .. }) => {
                 error.help("first handle the error with `match`, `?` or `unwrap_or`")
             }
@@ -1084,6 +1058,18 @@ impl<'a> Checker<'a> {
             _ => self.similar_method(error, ty, name),
         };
         self.report(error);
+    }
+
+    pub(super) fn method_habit(&self, ty: &Type, name: &Name) -> Option<Habit> {
+        let owner = match ty {
+            Type::Fallible { .. } => "Fallible",
+            Type::Named(Named { item, .. }) if item.module == self.builtin().str.module => {
+                &*self.type_signature(*item)?.name
+            }
+            // Each type can have `show`.
+            _ => "",
+        };
+        habits::method(owner, &name.text)
     }
 
     fn similar_method(&self, error: Diagnostic, ty: &Type, name: &Name) -> Diagnostic {

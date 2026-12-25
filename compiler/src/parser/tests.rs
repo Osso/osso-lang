@@ -199,6 +199,9 @@ fn a_keyword_is_not_a_name() {
     let help = |source: &str| parse(source).errors[0].help.clone().unwrap_or_default();
     assert_eq!(help("fn f() { let match = 1; }"), "`match` is a keyword; use another name");
     assert_eq!(help("fn loop() {}"), "`loop` is a keyword; use another name");
+    assert_eq!(help("fn f() { let a = b ** 2; }"), "write `a.pow(b)`");
+    let division = help("fn f() {\n    let a = b // 2;\n    print(a);\n}");
+    assert!(division.contains("`//` starts a comment"), "{division}");
     assert_eq!(
         help("fn f() { let (mut a, b) = c; }"),
         "bind the part without `mut`, then write `let mut part = part;`"
