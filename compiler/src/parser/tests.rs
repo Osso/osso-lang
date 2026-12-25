@@ -319,6 +319,18 @@ fn a_habit_of_another_language_names_the_osso_form() {
 }
 
 #[test]
+fn a_range_pattern_has_its_last_number() {
+    let error = |arm: &str| {
+        let errors = parse(&format!("fn f(n: int) {{ match n {{ {arm} => 1, _ => 2 }}; }}")).errors;
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        errors.into_iter().next().unwrap()
+    };
+    assert_eq!(error("-9..1_000").fix.unwrap().replacement, "..=999");
+    assert_eq!(error("0..-4").fix.unwrap().replacement, "..=-5");
+    assert!(error("7..").help.unwrap().contains("`n if n >= 7 => ...`"));
+}
+
+#[test]
 fn one_mistake_gives_one_error_and_hides_no_other() {
     for body in [
         "static X: int = 1;",

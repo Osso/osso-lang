@@ -94,12 +94,30 @@ impl Parser<'_> {
         let start = self.span();
         let literal = self.signed_number()?;
         let first = self.since(start);
-        if !self.eat(Token::RangeInclusive) {
+        let operator = self.span();
+        let is_exclusive = self.eat(Token::Range);
+        if !is_exclusive && !self.eat(Token::RangeInclusive) {
             return Ok(PatternKind::Literal(literal));
+        }
+        if !matches!(self.peek(), Token::Minus | Token::Int | Token::Num | Token::Float) {
+            let span = first.to(operator);
+            let error = Diagnostic::new("E0121", span, "a range pattern needs its last number");
+            let limit = first.text(self.source);
+            return self
+                .fail(error.help(format!("compare in a guard: `n if n >= {limit} => ...`")));
         }
         let second = self.span();
         let last = self.signed_number()?;
         let end = self.since(second);
+        if is_exclusive {
+            let span = operator.to(end);
+            let error = Diagnostic::new("E0121", span, "a range pattern includes its last number");
+            let text = end.text(self.source).replace([' ', '_'], "");
+            self.report(match text.parse::<i64>().ok().and_then(|end| end.checked_sub(1)) {
+                Some(end) => error.fix(span, format!("..={end}")),
+                None => error.help("write `..=` and the last number"),
+            });
+        }
         if (literal, last) != (Literal::Int, Literal::Int) {
             let span = first.to(end);
             self.report(Diagnostic::new("E0121", span, "a range pattern needs two int values"));
