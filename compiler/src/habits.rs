@@ -9,7 +9,8 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "and" => "write `&&`",
         "or" => "write `||`",
         "not" => "write `!`",
-        "is" => "write `==`, or use `match`",
+        "is" => "write `==` for a value, or `if let Some(x) = value` for a pattern",
+        "uses" => "remove it: only a `test` says what it uses",
         "elif" | "elsif" | "elseif" => "write `else if`",
         "def" | "function" | "func" | "fun" => "write `fn name(value: int) -> int { ... }`",
         "lambda" => "write a closure: `x => x + 1`",
@@ -262,6 +263,8 @@ mod tests {
         for (body, wanted) in [
             ("let x = true and false;", "`&&`"),
             ("if true {} elif false {}", "`else if`"),
+            ("if Some(1) is Some(_) {}", "`if let Some(x) = value`"),
+            ("fn f() uses files {}", "only a `test`"),
             ("let f = lambda x: x;", "`x => x + 1`"),
             ("raise \"bad\";", "`return Err(error)`"),
             ("let d = {\"a\": 1};", "`[\"key\": value]`"),
