@@ -467,6 +467,14 @@ fn random_values_need_a_possible_count_and_range() {
 }
 
 #[test]
+fn a_reader_has_no_negative_position() {
+    let source = "use std::fs::{IoError, Reader};
+fn main() -> () ! IoError { Reader::open(\"/dev/null\")?.seek(-4)?; }";
+    let message = panic_message("reader_seek", source).1;
+    assert_eq!(message, "`seek` needs a position of at least 0, not -4");
+}
+
+#[test]
 fn only_one_list_takes_all_other_arguments() {
     let source = "use std::cli; struct Args { files: List<str>, tag: List<str> }
 fn main() { let _ = cli::parse::<Args>(\"x\", \"\"); }";

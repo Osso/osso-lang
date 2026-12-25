@@ -43,5 +43,17 @@ fn main() -> () ! IoError {
     print(count(path)?);
     print(message(Reader::open(fs::join(directory, "none"))));
     print(message(Reader::open(directory)?.read()));
+    let reader = Reader::open(path)?;
+    print(reader.read_exact(3)?);
+    reader.seek(0)?;
+    print(reader.read_line()?);
+    reader.seek(5)?;
+    print(reader.read()?);
+    reader.seek(1000000)?;
+    print(reader.read()?);
+    reader.seek(2)?;
+    print(message(reader.read_exact(100)));
+    reader.seek(3)?;
+    print(reader.read_line()?);
     fs::remove_dir(directory)?;
 }

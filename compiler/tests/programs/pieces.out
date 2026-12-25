@@ -12,3 +12,9 @@ a line is not UTF-8 text
 4
 No such file or directory (os error 2)
 Is a directory (os error 21)
+b"a\nb"
+Some("a")
+b"\n"
+b""
+the data ends after 4 of 100 bytes
+Some("cd")

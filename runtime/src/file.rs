@@ -4,10 +4,11 @@ use crate::code::panic;
 use crate::effect::Effect;
 use crate::input::Input;
 use crate::native::{Native, bytes, count_of, native};
-use crate::operations::type_named;
+use crate::operations::{compare, show, type_named};
 use crate::system::{from_bytes, result};
 use crate::task::{lock, shared};
 use crate::value::{Data, Shared, TypeId, Value};
+use std::cmp::Ordering;
 use std::fs::File;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
@@ -100,6 +101,13 @@ pub fn find(name: &str) -> Option<Native> {
         "Reader::read_exact" => native!(|a| {
             let (reader, count) = (a.value(0), count_of(&a.value(1)));
             read(&reader, |input| input.exact(count), from_bytes)
+        }),
+        "Reader::seek" => native!(|a| {
+            let (reader, position) = (a.value(0), a.value(1));
+            if compare(&position, &Value::int(0)) == Some(Ordering::Less) {
+                panic(format!("`seek` needs a position of at least 0, not {}", show(&position)));
+            }
+            read(&reader, |input| input.seek(count_of(&position) as u64), |()| Value::UNIT)
         }),
         "Writer::create" => native!(Effect::Files, |a| {
             let path = a.value(0);

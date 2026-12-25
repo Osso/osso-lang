@@ -1,7 +1,7 @@
 //! Lines and blocks from a source that gives its data in pieces: a socket or a file.
 
 use crate::system::require_count;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Seek};
 
 const BLOCK: usize = 65536;
 
@@ -63,5 +63,14 @@ impl<R: Read> Input<R> {
         let data = ready[..limit.min(ready.len())].to_vec();
         self.source.consume(data.len());
         Ok(data)
+    }
+}
+
+impl<R: Seek> Input<R> {
+    /// The next read starts at this byte. What the buffer has of that place stays in it.
+    pub fn seek(&mut self, position: u64) -> io::Result<()> {
+        self.started.clear();
+        let now = self.source.stream_position()?;
+        self.source.seek_relative(position.cast_signed().wrapping_sub(now.cast_signed()))
     }
 }
