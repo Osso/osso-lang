@@ -946,15 +946,45 @@ impl Parser<'_> {
         }
     }
 
-    /// Continues after the next `;`, or at the `}` of the block or the next `let`.
+    /// Continues after the statement that starts at `before`: after its `;`, after its last block, or
+    /// at the `}` around it. A `let` always starts a new statement.
     fn recover_statement(&mut self, before: usize) {
-        if self.position == before {
+        let failed = self.position.max(before + 1);
+        self.position = before;
+        let mut open = Vec::new();
+        while self.peek() != Token::End {
+            let is_past = self.position >= failed;
+            match self.peek() {
+                token @ (Token::OpenBrace | Token::OpenParen | Token::OpenBracket) => {
+                    open.push(token);
+                }
+                Token::CloseParen | Token::CloseBracket => {
+                    // One without its partner is a part of the error.
+                    if open.last().is_some_and(|token| *token != Token::OpenBrace) {
+                        open.pop();
+                    }
+                }
+                Token::CloseBrace => {
+                    let Some(brace) = open.iter().rposition(|token| *token == Token::OpenBrace)
+                    else {
+                        return;
+                    };
+                    open.truncate(brace);
+                    self.advance();
+                    if is_past && open.is_empty() && self.is_first_of_line() {
+                        return;
+                    }
+                    continue;
+                }
+                Token::Let if is_past && !open.contains(&Token::OpenBrace) => return,
+                Token::Semicolon if is_past && !open.contains(&Token::OpenBrace) => {
+                    self.advance();
+                    return;
+                }
+                _ => {}
+            }
             self.advance();
         }
-        self.skip_until(|parser| {
-            matches!(parser.peek(), Token::Semicolon | Token::CloseBrace | Token::Let)
-        });
-        self.eat(Token::Semicolon);
     }
 
     fn statement(&mut self) -> Parse<Step> {

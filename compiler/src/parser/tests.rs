@@ -319,6 +319,28 @@ fn a_habit_of_another_language_names_the_osso_form() {
 }
 
 #[test]
+fn one_mistake_gives_one_error_and_hides_no_other() {
+    for body in [
+        "static X: int = 1;",
+        "let x = true ? 1 : 2;",
+        "let x = 7 ^ 1;",
+        "let x = `a${1}`;",
+        "match 1 { case 1: print(1) }",
+        "try { print(1); } catch (e) {}",
+        "if (true) print(1);",
+        "print((1;",
+        "if true { print(1; }",
+        "print(1));",
+    ] {
+        let source = format!("fn f() {{\n{body}\nlet y = ;\n}}\nfn g() {{ let z = ; }}");
+        let errors = parse(&source).errors;
+        let rest = source.len() - "let y = ;\n}\nfn g() { let z = ; }".len();
+        let is_later = errors.iter().map(|error| error.span.start as usize >= rest);
+        assert_eq!(is_later.collect::<Vec<_>>(), [false, true, true], "{body}: {errors:?}");
+    }
+}
+
+#[test]
 fn a_missing_comma_between_members_has_a_fix() {
     for source in ["struct Q { a: int\n b: int }", "enum Q { A(int) B }"] {
         let error = &parse(source).errors[0];

@@ -176,6 +176,16 @@ impl Lexer<'_> {
         if character == '\'' {
             return self.rust_quote(start);
         }
+        if character == '`'
+            && let Some(length) = self.rest().find('`')
+        {
+            self.position += length + 1;
+            self.error("E0004", start, "a text has double quotes");
+            let error = self.out.errors.last_mut().expect("the error is new");
+            error.help =
+                Some("write double quotes; the text can contain `{value}`: `\"a {value}\"`".into());
+            return self.push(Token::Str, start);
+        }
         let span = Span::new(start, self.position);
         let message = format!("unexpected character `{character}`");
         let error = Diagnostic::new("E0001", span, message);

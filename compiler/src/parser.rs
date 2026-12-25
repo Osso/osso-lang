@@ -112,7 +112,16 @@ impl<'a> Parser<'a> {
     }
 
     fn report(&mut self, diagnostic: Diagnostic) {
-        self.errors.push(diagnostic);
+        if !(matches!(diagnostic.code, "E0100" | "E0101") && self.is_after_wrong_character()) {
+            self.errors.push(diagnostic);
+        }
+    }
+
+    /// Whether the lexer reported and left out a character just before the current token.
+    fn is_after_wrong_character(&self) -> bool {
+        let start = if self.position == 0 { 0 } else { self.previous().end };
+        let gap = start..self.span().start;
+        self.errors.iter().any(|error| error.code == "E0001" && gap.contains(&error.span.start))
     }
 
     fn fail<T>(&mut self, diagnostic: Diagnostic) -> Parse<T> {
@@ -248,7 +257,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Reports a missing `;` after the previous token and continues as if it were there.
+    /// Reports a missing `;` after the previous token and continues after the statement.
     fn expect_semicolon(&mut self) {
         if !self.eat(Token::Semicolon) {
             let end = self.previous().end as usize;
@@ -270,7 +279,25 @@ impl<'a> Parser<'a> {
                 None if self.peek() == Token::Colon => error.help("a map is `[\"key\": value]`"),
                 None => error.help("a statement ends with `;`"),
             });
+            if !is_new_line {
+                self.skip_rest_of_statement();
+            }
         }
+    }
+
+    fn is_first_of_line(&self) -> bool {
+        let gap = self.previous().end as usize..self.span().start as usize;
+        self.source[gap].contains('\n')
+    }
+
+    /// The rest of a wrong line gives only errors that follow from the first one.
+    fn skip_rest_of_statement(&mut self) {
+        let start = self.position;
+        self.skip_until(|parser| {
+            matches!(parser.peek(), Token::Semicolon | Token::CloseBrace | Token::Let)
+                || (parser.position > start && parser.is_first_of_line())
+        });
+        self.eat(Token::Semicolon);
     }
 
     fn name(&mut self) -> Parse<Name> {
