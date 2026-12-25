@@ -1045,6 +1045,16 @@ pub mod helper {
         next
     }
 
+    /// The value of a key of a map, or the word 0.
+    pub fn find() -> Native {
+        extern "C-unwind" fn find(first: *mut u64, count: usize) -> u64 {
+            let args = Args::new(first, count);
+            let (entries, key) = (args.value(0), args.value(1));
+            super::map(&entries).get(&key).cloned().map_or(0, Value::into_word)
+        }
+        find
+    }
+
     /// The first argument has parameters, and the others are their types.
     pub fn shape() -> Native {
         native!(|a| {

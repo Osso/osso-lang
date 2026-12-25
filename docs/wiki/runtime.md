@@ -35,7 +35,7 @@ A tuple that the patterns of a `let` or a `match` take apart at once is not allo
 
 `value == Some(x)`, and each `==` or `!=` with a variant that has fields on the right side, compares the variant and then each field, without an object for the right side (`compiler/src/lower/equality.rs`). All parts of the right side are calculated first, because one of them can panic or change something.
 
-`get` of a list or of `bytes` makes no `Option` when `unwrap_or`, `==`, `match`, `if let`, `while let` or `let ... else` opens it at once: `Op::HasItem` looks at the index, and the item gets its own slot (`compiler/src/lower/optional.rs`). It then costs the same as `items[i]`. A pattern that gives the whole `Option` a name needs the object. `Map.get` always makes it.
+`get` of a list, a map or `bytes` makes no `Option` when `unwrap_or`, `==`, `match`, `if let`, `while let` or `let ... else` opens it at once: `Op::HasItem` looks at the index, and the item gets its own slot (`compiler/src/lower/optional.rs`). It then costs the same as `items[i]` for a list. A pattern that gives the whole `Option` a name needs the object. For a map, `Helper::Find` gives the value or the word 0, which is not a value, and `Op::IsItem` looks at it.
 
 `unwrap_or` and `or_error` of an `Option` are a branch, not a call. When the argument has only literals, variables and values made from them, the program makes it only when the value is missing. Any other argument is evaluated first, because it can panic or change something.
 

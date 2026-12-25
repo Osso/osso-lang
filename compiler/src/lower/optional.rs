@@ -1,9 +1,9 @@
 //! `items.get(i)` that the program takes apart at once: the item has its own slot, and no `Option` is
-//! made. This is so for a list and for `bytes`.
+//! made. This is so for a list, a map and for `bytes`.
 
 use super::{Builder, FALSE, SOME, TRUE, ZERO};
 use crate::hir::{self, ExprKind, Part};
-use crate::ir::{Constant, Items, Label, Op, Operand, Slot};
+use crate::ir::{Callee, Constant, Helper, Items, Label, Op, Operand, Slot};
 use crate::types::Type;
 
 pub(super) struct Get<'a> {
@@ -13,7 +13,7 @@ pub(super) struct Get<'a> {
     has_floats: bool,
 }
 
-/// A read of an item whose operands are in slots.
+/// A read of an item whose operands are in slots. `Items::Other` is a map.
 struct Read {
     items: Items,
     collection: Operand,
@@ -31,7 +31,7 @@ impl<'a> Builder<'_, 'a> {
     pub(super) fn get_of(&self, expr: &'a hir::Expr) -> Option<Get<'a>> {
         let context = self.shared.context;
         let (collection, args) = method_call(expr, |callee| {
-            (callee.item == context.list || callee.item == context.bytes)
+            [context.list, context.map, context.bytes].contains(&callee.item)
                 && context.is_method(callee, "get")
         })?;
         let Type::Named(option) = &expr.ty else { unreachable!("`get` gives an `Option`") };
@@ -63,7 +63,7 @@ impl<'a> Builder<'_, 'a> {
         self.op(Op::Word { to: present, word: FALSE });
         self.op(Op::Label(end));
         self.drop_operands(&read);
-        self.live.push(item);
+        self.live.extend([present, item]);
         self.parts.insert(value, vec![item]);
         self.present.insert(value, present);
         value
@@ -166,15 +166,33 @@ impl<'a> Builder<'_, 'a> {
             if named.item == context.str || context.numbers.contains(&named.item))
     }
 
-    /// Fills `to` with the item, or continues at `missing`. It keeps the operands.
+    /// Fills `to` with the item, or continues at `missing`. It keeps the operands, but not those of a
+    /// map.
     fn read_item(&mut self, read: &Read, to: Slot, missing: Label) {
+        if read.items == Items::Other {
+            let args = [read.collection, read.index].map(|operand| self.owned(operand)).to_vec();
+            let found = self.call(Callee::Helper(Helper::Find), args);
+            self.op(Op::IsItem { value: found, otherwise: missing });
+            return self.move_to(to, found);
+        }
         let (items, collection, index) = (read.items, read.collection.slot, read.index.slot);
         self.op(Op::HasItem { items, collection, index, otherwise: missing });
         let (collection, index) = (Operand::kept(collection), Operand::kept(index));
         self.op(Op::Item { to, items, collection, index, is_peek: false });
     }
 
+    fn owned(&mut self, operand: Operand) -> Slot {
+        if operand.is_kept {
+            self.fill(|to| Op::Copy { to, from: operand.slot })
+        } else {
+            operand.slot
+        }
+    }
+
     fn drop_operands(&mut self, read: &Read) {
+        if read.items == Items::Other {
+            return;
+        }
         for operand in [read.index, read.collection] {
             if !operand.is_kept {
                 self.drop(operand.slot);

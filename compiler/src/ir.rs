@@ -129,6 +129,8 @@ pub enum Helper {
     Iterate,
     /// The next item of the iterator at an address, or the word 0, which is not a value.
     Next,
+    /// The value of a key of a map, or the word 0, which is not a value.
+    Find,
     /// Fills the parameters of a type description.
     Shape,
     /// Panics: a contract does not hold. The argument is its text.
@@ -338,7 +340,7 @@ pub enum Op {
         item: ItemId,
         otherwise: Label,
     },
-    /// Continues when `Helper::Next` gave an item. At the label, the slot has no value.
+    /// Continues when `Helper::Next` or `Helper::Find` gave a value. At the label, the slot has no value.
     IsItem {
         value: Slot,
         otherwise: Label,

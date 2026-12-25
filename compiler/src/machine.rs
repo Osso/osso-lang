@@ -921,6 +921,7 @@ pub fn helper_entry(helper: Helper) -> Entry {
         Helper::Slice => Entry::Slice,
         Helper::Iterate => Entry::Iterate,
         Helper::Next => Entry::Next,
+        Helper::Find => Entry::Find,
         Helper::Shape => Entry::Shape,
         Helper::ContractFailed => Entry::ContractFailed,
         Helper::AssertFailed => Entry::AssertFailed,

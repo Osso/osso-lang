@@ -41,19 +41,19 @@ fn the_words_are_those_of_the_runtime() {
 }
 
 #[test]
-fn the_examples_own_their_values() {
-    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
-    let mut count = 0;
-    for entry in std::fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        // `json` needs std::json, which milestone 4 adds.
-        let is_ready = path.file_stem().is_some_and(|stem| stem != "json");
-        if is_ready && path.extension().is_some_and(|extension| extension == "osl") {
-            assert!(!lowered(&std::fs::read_to_string(&path).unwrap()).is_empty());
-            count += 1;
+fn the_examples_and_test_programs_own_their_values() {
+    for (directory, least) in [("/../examples", 9), ("/tests/programs", 60)] {
+        let directory = format!("{}{directory}", env!("CARGO_MANIFEST_DIR"));
+        let mut count = 0;
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|extension| extension == "osl") {
+                assert!(!lowered(&std::fs::read_to_string(&path).unwrap()).is_empty());
+                count += 1;
+            }
         }
+        assert!(count >= least, "found only {count} programs in {directory}");
     }
-    assert!(count >= 9, "found only {count} examples");
 }
 
 #[test]
@@ -103,6 +103,36 @@ fn loops_and_patterns_own_their_values() {
             for (_, (a, b)) in m { sum += a * b; }
             sum
         }",
+    );
+}
+
+#[test]
+fn an_item_that_get_reads_is_owned_once() {
+    for (items, key) in [("List<str>", "int"), ("Map<str, str>", "str"), ("Map<int, float>", "int")]
+    {
+        lowered(&format!(
+            "fn found<T>(items: List<T>, other: T) -> T {{ items.get(0).unwrap_or(other) }}
+            fn early(items: {items}, key: {key}) -> str ! str {{
+                match items.get(key) {{ Some(item) => \"{{item}}\", None => return Err(\"none\") }}
+            }}
+            fn needed(items: {items}, key: {key}) -> str ! str {{
+                let item = items.get(key).or_error(\"none\")?;
+                \"{{item}}\"
+            }}
+            fn turns(items: {items}, key: {key}) -> int {{
+                let mut count = 0;
+                while let Some(item) = items.get(key) {{
+                    count += 1;
+                    if count == 2 {{ continue; }}
+                    if count > 3 {{ break; }}
+                }}
+                let Some(item) = items.get(key) else {{ return 0; }};
+                if items.get(key) == Some(item) && items.get(key) != None {{ count }} else {{ 1 }}
+            }}"
+        ));
+    }
+    lowered(
+        "fn byte(data: bytes) -> int { match data.get(3) { Some(0) => 1, Some(n) => n, None => 2 } }",
     );
 }
 

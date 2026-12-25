@@ -52,6 +52,7 @@ entries! {
     Index = helper::index(),
     Iterate = helper::iterate(),
     Next = helper::next(),
+    Find = helper::find(),
     Shape = helper::shape(),
     Foreign = crate::foreign::call(),
     ContractFailed = helper::contract_failed(),

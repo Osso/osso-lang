@@ -1,0 +1,76 @@
+struct Point {
+    x: int,
+    name: str,
+}
+
+enum Problem {
+    Missing { key: str },
+}
+
+fn lookup<K: Hash, V>(m: Map<K, V>, key: K, other: V) -> V {
+    m.get(key).unwrap_or(other)
+}
+
+fn price(prices: Map<str, float>, key: str) -> float {
+    if let Some(price) = prices.get(key) {
+        price * 2f
+    } else {
+        -1f
+    }
+}
+
+fn need(points: Map<str, Point>, key: str) -> Point ! Problem {
+    points.get(key).or_error(Problem::Missing { key })?
+}
+
+fn build(n: int) -> Map<int, str> {
+    let mut m: Map<int, str> = [:];
+    for i in 0..n {
+        m[i] = "v{i}";
+    }
+    m
+}
+
+fn main() {
+    let prices = ["a": 1.5f, "b": 0f];
+    print("{price(prices, "a")} {price(prices, "b")} {price(prices, "c")}");
+    print("{lookup(prices, "a", 9.5f)} {lookup(prices, "z", 9.5f)}");
+    print("{lookup([1: "one"], 1, "none")} {lookup([1: "one"], 2, "none")}");
+    let points = ["p": Point { x: 3, name: "first" }];
+    for key in ["p", "q"] {
+        match need(points, key) {
+            Ok(point) => print("{point.name} {point.x}"),
+            Err(Problem::Missing { key }) => print("no {key}"),
+        }
+    }
+    let mut next = [1: 2, 2: 5, 5: 7];
+    let mut at = 1;
+    while let Some(to) = next.get(at) {
+        next.remove(at);
+        at = to;
+    }
+    print("{at} {next.len()}");
+    match build(3).get(2) {
+        Some(text) => print(text),
+        None => print("none"),
+    }
+    let lists = ["x": [1, 2]];
+    if let Some(items) = lists.get("x") {
+        let mut items = items;
+        items.push(3);
+        print("{items} {lists}");
+    }
+    let nested: Map<str, Option<int>> = ["n": None, "s": Some(4)];
+    for key in ["n", "s", "m"] {
+        match nested.get(key) {
+            Some(Some(value)) => print("value {value}"),
+            Some(None) => print("empty"),
+            None => print("missing"),
+        }
+    }
+    let Some(last) = build(4).get(9) else {
+        print("no 9");
+        return;
+    };
+    print(last);
+}
