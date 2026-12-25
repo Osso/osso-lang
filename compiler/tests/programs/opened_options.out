@@ -1,0 +1,48 @@
+None
+-5
+false
+true
+no step from -1
+4 9
+Some(9)
+9
+true
+false
+9
+None
+-5
+false
+true
+no step from 90
+chosen 5
+1
+chosen 20
+empty
+chosen 3
+empty
+nothing
+empty
+chosen 3
+empty
+outer
+None
+3
+Some(Some(3))
+inner
+Some(None)
+9.5
+2.75
+2.5
+one Some(4)
+true
+word is at 3
+["ab", "long name", "word"]
+1208925819614629174706176
+1
+7
+16
+0
+4
+OSSO
+osso
+119

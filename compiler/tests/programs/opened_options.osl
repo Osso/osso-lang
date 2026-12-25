@@ -1,0 +1,187 @@
+struct Item: Show {
+    name: str,
+    next: Option<int>,
+}
+
+enum Shape {
+    Dot,
+    Line(int),
+
+    fn length(self) -> Option<int> {
+        match self {
+            Shape::Dot => None,
+            Shape::Line(length) => Some(length),
+        }
+    }
+}
+
+trait Named {
+    fn title(self) -> Option<str>;
+
+    fn loud(self) -> Option<str> {
+        self.title().map(title => title.upper())
+    }
+}
+
+struct Book: Named {
+    text: str,
+
+    fn title(self) -> Option<str> {
+        if self.text == "" { None } else { Some(self.text) }
+    }
+}
+
+fn step(n: int) -> Option<int> {
+    if n < 0 {
+        return None;
+    }
+    let next = n * 2;
+    if next > 100 { None } else { Some(next + 1) }
+}
+
+/// The result of another call, of `get` and of a variable.
+fn chosen(kind: int, items: List<int>, kept: Option<int>) -> Option<int> {
+    match kind {
+        0 => step(items.len()),
+        1 => items.get(1),
+        2 => kept,
+        3 => {
+            let text = "a text that has an object";
+            items.get(text.byte_len())
+        }
+        _ => return kept,
+    }
+}
+
+fn nested(n: int) -> Option<Option<int>> {
+    if n == 0 { None } else { Some(step(n)) }
+}
+
+fn half(value: float) -> Option<float> {
+    if value > 1f { Some(value / 2f) } else { None }
+}
+
+fn first<T>(items: List<T>) -> Option<T> {
+    for item in items {
+        return Some(item);
+    }
+    None
+}
+
+fn add(mut log: List<str>, name: str) -> Option<Item> {
+    log.push(name);
+    if name.byte_len() > 3 {
+        Some(Item { name, next: Some(log.len()) })
+    } else {
+        None
+    }
+}
+
+fn big(n: int) -> Option<int> {
+    if n > 60 { Some(2.pow(n)) } else { None }
+}
+
+fn countdown(n: int) -> Option<int> {
+    if n == 0 { Some(7) } else { countdown(n - 1) }
+}
+
+pure fn checked(n: int) -> Option<int>
+    requires n < 1000
+    ensures result != Some(5)
+{
+    if n > 3 { Some(n * 2) } else { None }
+}
+
+fn found_or(n: int) -> int ! str {
+    let found = step(n).or_error("no step from {n}")?;
+    Ok(found)
+}
+
+fn sum(start: int) -> int {
+    let mut n = start;
+    let mut total = 0;
+    while let Some(next) = step(n) {
+        total += next;
+        n = next;
+    }
+    total
+}
+
+fn main() {
+    for n in [-1, 4, 90] {
+        if let Some(next) = step(n) {
+            print("{n} {next}");
+        }
+        print(step(n));
+        print(step(n).unwrap_or(-5));
+        print(step(n) == Some(9));
+        print(step(n) == None);
+        match found_or(n) {
+            Ok(found) => print(found),
+            Err(text) => print(text),
+        }
+    }
+    for kind in 0..5 {
+        match chosen(kind, [10, 20], Some(3)) {
+            Some(value) => print("chosen {value}"),
+            None => print("nothing"),
+        }
+        let Some(value) = chosen(kind, [], None) else {
+            print("empty");
+            continue;
+        };
+        print(value);
+    }
+    for n in [0, 1, 90] {
+        match nested(n) {
+            Some(Some(value)) => print(value),
+            Some(None) => print("inner"),
+            None => print("outer"),
+        }
+        print(nested(n));
+    }
+    for value in [0.5f, 5f] {
+        if let Some(half) = half(value) {
+            print(half + 0.25f);
+        }
+        print(half(value).unwrap_or(9.5f));
+    }
+    if let Some(text) = first(["one", "two"]) && let Some(inner) = first([Some(4)]) {
+        print("{text} {inner}");
+    }
+    if let Some(inner) = first([None, Some(1)]) {
+        print(inner == None);
+    }
+    let mut log = [];
+    for name in ["ab", "long name", "word"] {
+        if let Some(Item { name, next: Some(at) }) = add(mut log, name + "") && at > 2 {
+            print("{name} is at {at}");
+        }
+    }
+    print(log);
+    print(big(80).unwrap_or(0));
+    if let Some(number) = big(61) && let Some(larger) = big(200) {
+        print(larger % number + 1);
+    }
+    if let Some(value) = countdown(50) {
+        print(value);
+    }
+    for n in [1, 8] {
+        if let Some(value) = checked(n) {
+            print(value);
+        }
+    }
+    for shape in [Shape::Dot, Shape::Line(4)] {
+        print(shape.length().unwrap_or(0));
+    }
+    for book in [Book { text: "" }, Book { text: "osso" }] {
+        if let Some(title) = book.loud() {
+            print(title);
+        }
+        let named: Named = book;
+        if let Some(title) = named.title() {
+            print(title);
+        }
+    }
+    print(sum(1));
+}

@@ -48,8 +48,7 @@ fn known(analysis: &Analysis, expr: &Expr) -> Option<i64> {
         ExprKind::Literal(Constant::Number(text)) => text.parse().ok(),
         ExprKind::Const(item) => {
             let id = BodyId { item: *item, method: None };
-            let (_, body) = analysis.bodies.iter().find(|(known, _)| *known == id)?;
-            known(analysis, &body.value)
+            known(analysis, &analysis.body(id)?.value)
         }
         ExprKind::Negate(value) => known(analysis, value)?.checked_neg(),
         ExprKind::Convert { value, .. } => known(analysis, value),

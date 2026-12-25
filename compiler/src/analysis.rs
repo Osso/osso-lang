@@ -17,6 +17,12 @@ pub struct Analysis {
     pub attributes: Vec<(AttributePlace, Attribute)>,
 }
 
+impl Analysis {
+    pub fn body(&self, id: BodyId) -> Option<&Body> {
+        self.bodies.iter().find(|(body, _)| *body == id).map(|(_, body)| body)
+    }
+}
+
 /// Returns the errors of the first stage that has any, because they cause errors in later stages.
 /// `interfaces` has the Rust functions that the program can declare.
 pub fn analyze(

@@ -1,4 +1,4 @@
-use super::{Context, FALSE, TRUE, UNIT, lower};
+use super::{Context, FALSE, TRUE, UNIT, add_opened, lower};
 use crate::analysis::analyze;
 use crate::bindings::Bindings;
 use crate::ir::{Function, Op, verify};
@@ -19,8 +19,9 @@ fn lowered(source: &str) -> Vec<Function> {
         panic!("{}", errors.iter().map(render).collect::<String>())
     });
     let context = Context::new(&program, &analysis);
-    let functions: Vec<_> =
+    let mut functions: Vec<_> =
         analysis.bodies.iter().flat_map(|(id, body)| lower(&context, *id, body)).collect();
+    add_opened(&context, &analysis, &mut functions);
     for function in &functions {
         if let Err(message) = verify(function) {
             let code: Vec<_> =

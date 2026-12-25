@@ -37,6 +37,8 @@ A tuple that the patterns of a `let` or a `match` take apart at once is not allo
 
 `get` of a list, a map or `bytes` makes no `Option` when `unwrap_or`, `==`, `match`, `if let`, `while let` or `let ... else` opens it at once: `Op::HasItem` looks at the index, and the item gets its own slot (`compiler/src/lower/optional.rs`). It then costs the same as `items[i]` for a list. A pattern that gives the whole `Option` a name needs the object. For a map, `Helper::Find` gives the value or the word 0, which is not a value, and `Op::IsItem` looks at it.
 
+A function of the program whose declared result is `Option<T>` can have a second version, `FunctionId::Opened`. It returns the word of the value, or the word 0 for `None`, so it makes no object. A call that opens the result at once uses it; `add_opened` makes the version only when there is such a call. A closure, a call through a trait value and a call whose result is kept use the normal version. When contracts are checked and `ensures` names `result`, the second version makes the whole result and opens it at the end. So `while let Some(to) = next(at, step)` makes no `Option`, but `let mut to = next(at, step); while let Some(square) = to` does.
+
 `unwrap_or` and `or_error` of an `Option` are a branch, not a call. When the argument has only literals, variables and values made from them, the program makes it only when the value is missing. Any other argument is evaluated first, because it can panic or change something.
 
 `len` and `is_empty` of a list or of `bytes`, and `byte_len` and `is_empty` of a `str`, read the number of items from the object: `Op::Length` (`compiler/src/lower/length.rs`). They make no call and no copy of the value. `len` of a map or a set is a call.

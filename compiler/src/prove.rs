@@ -244,8 +244,9 @@ impl<'a> Prover<'a> {
     }
 
     fn frame(&self, id: BodyId, types: &'a [Type]) -> Step<Frame<'a>> {
-        let body = self.analysis.bodies.iter().find(|(body, _)| *body == id);
-        let Some((_, body)) = body else { return unknown("a function has no body") };
+        let Some(body) = self.analysis.body(id) else {
+            return unknown("a function has no body");
+        };
         let source = &self.program.module(id.item.module).source.text;
         Ok(Frame { id, body, source, types })
     }

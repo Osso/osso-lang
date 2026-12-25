@@ -26,6 +26,9 @@ pub struct Label(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FunctionId {
     Body(BodyId),
+    /// A body with the result `Option<T>`, which gives the word of the value, or 0 for `None`. So a
+    /// caller that takes the result apart needs no object.
+    Opened(BodyId),
     /// A closure in a body, by its position there.
     Closure(BodyId, u32),
     /// The default value of a parameter.
@@ -533,6 +536,8 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
         match op {
             Op::AddressOf { slot, .. }
             | Op::IsItem { value: slot, .. }
+            // `None` of an opened `Option`.
+            | Op::Word { to: slot, word: 0 }
             | Op::Constant { to: slot, .. } => ints.remove(*slot),
             _ => {}
         }

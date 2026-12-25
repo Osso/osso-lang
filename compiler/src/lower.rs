@@ -335,13 +335,52 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
             builder.finish(function, body.shapes.len() as u32, Vec::new(), default, false);
         }
     }
-    if context.has_only_defaults(id) {
-        return shared.done;
+    if !context.has_only_defaults(id) {
+        lower_body(&mut shared, FunctionId::Body(id));
     }
-    let mut builder = Builder::new(&mut shared, None);
+    shared.done
+}
+
+/// Adds the opened version of each function that a call wants opened.
+pub fn add_opened(context: &Context, analysis: &Analysis, functions: &mut Vec<Function>) {
+    let mut seen = HashSet::default();
+    let mut next = 0;
+    while next < functions.len() {
+        let wanted: Vec<_> = functions[next].code.iter().filter_map(opened_callee).collect();
+        next += 1;
+        for id in wanted {
+            if seen.insert(id) {
+                let body = analysis.body(id).expect("a call names a body");
+                functions.extend(lower_opened(context, id, body));
+            }
+        }
+    }
+}
+
+fn opened_callee(op: &Op) -> Option<BodyId> {
+    match op {
+        Op::Call { callee: Callee::Function(FunctionId::Opened(id)), .. } => Some(*id),
+        _ => None,
+    }
+}
+
+fn lower_opened(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
+    let source = &context.program.module(id.item.module).source.text;
+    let closures = FIRST_OPENED_CLOSURE;
+    let mut shared = Shared { context, id, body, source, done: Vec::new(), closures };
+    lower_body(&mut shared, FunctionId::Opened(id));
+    shared.done
+}
+
+/// Both versions of a body have its closures, and each closure needs its own number.
+const FIRST_OPENED_CLOSURE: u32 = 1 << 31;
+
+fn lower_body(shared: &mut Shared, id: FunctionId) {
+    let (context, body) = (shared.context, shared.body);
+    let mutable = parameter_modes(context, shared.id);
+    let mut builder = Builder::new(shared, None);
     let mut address_params = Vec::new();
     // Tests, constants and defaults have no parameters.
-    let mutable = parameter_modes(context, id);
     for (index, local) in body.params.iter().enumerate() {
         let slot = builder.variable(*local);
         if mutable.get(index) == Some(&true) {
@@ -352,8 +391,7 @@ pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
         }
     }
     let params = body.params.len() as u32;
-    builder.finish(FunctionId::Body(id), params, address_params, &body.value, context.contracts);
-    shared.done
+    builder.finish(id, params, address_params, &body.value, context.contracts);
 }
 
 /// For each parameter, the receiver first, whether the function changes the caller's variable.
@@ -390,6 +428,8 @@ enum Target<'t> {
     Whole(Slot),
     /// One slot for each item of a tuple.
     Parts(&'t [Slot]),
+    /// The word of the value of an `Option`, or 0 for `None`.
+    Opened(Slot),
 }
 
 /// Whether a branch of this value writes the items of a tuple.
@@ -443,6 +483,8 @@ struct Builder<'s, 'a> {
     live: Vec<Slot>,
     loops: Vec<Loop>,
     result: Slot,
+    /// Whether `result` gets an opened `Option`.
+    opens: bool,
     exit: Label,
     /// The live slots that stay until the end of the function.
     exit_depth: usize,
@@ -469,6 +511,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             live: Vec::new(),
             loops: Vec::new(),
             result: Slot(0),
+            opens: false,
             exit: Label(0),
             exit_depth: 0,
         }
@@ -490,15 +533,23 @@ impl<'s, 'a> Builder<'s, 'a> {
         if contracts {
             body.requires.iter().for_each(|condition| self.contract("requires", condition));
         }
-        let value = self.value(value);
-        self.leave_with(value);
+        let is_opened = matches!(id, FunctionId::Opened(_));
+        // `ensures` reads the whole result.
+        let is_checked = contracts && body.result.is_some();
+        self.opens = is_opened && !is_checked;
+        self.leave(value);
         self.op(Op::Label(self.exit));
         self.live.push(self.result);
         if contracts && let Some(result) = body.result {
             self.variables.insert(result, self.result);
             body.ensures.iter().for_each(|condition| self.contract("ensures", condition));
         }
-        let result = self.result;
+        let mut result = self.result;
+        if is_opened && is_checked {
+            result = self.slot();
+            self.open_whole(self.result, result);
+            self.live.push(result);
+        }
         self.take(result);
         self.drop_to(0);
         self.op(Op::Return { value: result });
@@ -883,11 +934,13 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.for_loop(pattern, values, iterate.is_some(), body)
             }
             ExprKind::Return(value) => {
-                let value = match value {
-                    Some(value) => self.value(value),
-                    None => self.unit(),
-                };
-                self.leave_with(value);
+                match value {
+                    Some(value) => self.leave(value),
+                    None => {
+                        let unit = self.unit();
+                        self.leave_with(unit);
+                    }
+                }
                 self.after_exit()
             }
             ExprKind::Break(value) => {
@@ -916,9 +969,21 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     /// Ends the function with this value.
+    fn leave(&mut self, value: &'a hir::Expr) {
+        if !self.opens {
+            let value = self.value(value);
+            return self.leave_with(value);
+        }
+        self.open_into(value, self.result);
+        self.jump_to_exit();
+    }
+
     fn leave_with(&mut self, value: Slot) {
-        let result = self.result;
-        self.move_to(result, value);
+        self.move_to(self.result, value);
+        self.jump_to_exit();
+    }
+
+    fn jump_to_exit(&mut self) {
         self.drop_for_exit(self.exit_depth);
         self.op(Op::Jump(self.exit));
     }
@@ -1235,6 +1300,18 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.kept.conditions.push(start..self.code.len());
             return result;
         }
+        let args = self.arguments(callee, receiver, args, span);
+        let code = self.shared.context.callee(callee);
+        self.call(code, args)
+    }
+
+    fn arguments(
+        &mut self,
+        callee: &hir::Callee,
+        receiver: Option<&'a hir::Expr>,
+        args: &'a [hir::Arg],
+        span: Span,
+    ) -> Vec<Slot> {
         let signature = self.shared.context.signature(callee);
         // Values first, in the written order. The addresses follow when no other code can run.
         let changes_receiver = signature.receiver == Some(true);
@@ -1274,9 +1351,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             slots[param as usize] = Some(self.address(place, false));
         }
         let slots = slots.into_iter().flatten().chain(shapes);
-        let args = receiver_slot.into_iter().chain(slots).collect();
-        let code = self.shared.context.callee(callee);
-        self.call(code, args)
+        receiver_slot.into_iter().chain(slots).collect()
     }
 
     /// The hidden arguments: the type for each `T: Reflect` of the function.
@@ -1655,6 +1730,10 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill_parts(value, parts);
                 self.drop_to(depth);
             }
+            Target::Opened(to) => {
+                self.open_into(value, to);
+                self.drop_to(depth);
+            }
         }
     }
 
@@ -1719,7 +1798,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let unit = self.unit();
                 self.move_to(result, unit);
             }
-            (None, Target::Parts(_)) => unreachable!("an `if` without `else` is not a tuple"),
+            (None, _) => unreachable!("an `if` without `else` has no value"),
         }
         self.op(Op::Label(end));
     }

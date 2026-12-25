@@ -10,7 +10,7 @@ use crate::hir::{Body, LocalId};
 use crate::image::{Header, Image};
 use crate::ir::{Callee, Direct, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
-use crate::lower::{Context, lower};
+use crate::lower::{Context, add_opened, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
 use crate::program::{ModuleId, Program, TEST_SUFFIX, map_parallel};
 use crate::resolve::{ItemId, Meaning};
@@ -142,7 +142,9 @@ pub fn build_tests(
 
 fn lower_all(context: &Context, analysis: &Analysis) -> Vec<Function> {
     let functions = map_parallel(&analysis.bodies, |(id, body)| lower(context, *id, body));
-    functions.into_iter().flatten().collect()
+    let mut functions: Vec<_> = functions.into_iter().flatten().collect();
+    add_opened(context, analysis, &mut functions);
+    functions
 }
 
 fn emit_all(functions: &[Function]) -> Vec<Code> {

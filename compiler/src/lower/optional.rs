@@ -1,16 +1,29 @@
-//! `items.get(i)` that the program takes apart at once: the item has its own slot, and no `Option` is
-//! made. This is so for a list, a map and for `bytes`.
+//! An `Option` that the program takes apart at once: the value has its own slot, and no object is
+//! made. This is so for `get` of a list, a map and `bytes`, and for a call of a function of the program.
 
-use super::{Builder, FALSE, SOME, TRUE, ZERO};
+use super::{Builder, FALSE, SOME, TRUE, Target, ZERO};
+use crate::check::BodyId;
 use crate::hir::{self, ExprKind, Part};
-use crate::ir::{Callee, Constant, Helper, Items, Label, Op, Operand, Slot};
+use crate::ir::{Callee, Constant, FunctionId, Helper, Items, Label, Op, Operand, Slot};
 use crate::types::Type;
 
+/// The word of an opened `None`. No value has it.
+const MISSING: u64 = 0;
+
+/// An expression that gives an `Option` without an object.
 pub(super) struct Get<'a> {
-    collection: &'a hir::Expr,
-    index: &'a hir::Expr,
-    items: Items,
+    kind: GetKind<'a>,
     has_floats: bool,
+}
+
+enum GetKind<'a> {
+    Item {
+        collection: &'a hir::Expr,
+        index: &'a hir::Expr,
+        items: Items,
+    },
+    /// A call of a function that has an opened version.
+    Call(&'a hir::Expr, BodyId),
 }
 
 /// A read of an item whose operands are in slots. `Items::Other` is a map.
@@ -21,36 +34,114 @@ struct Read {
 }
 
 /// Where the value of an `Option` comes from.
-enum Source {
+enum Source<'a> {
     Item(Read),
+    Call(&'a hir::Expr, BodyId),
     Option(Operand),
 }
 
 impl<'a> Builder<'_, 'a> {
-    /// The parts of `items.get(i)`.
     pub(super) fn get_of(&self, expr: &'a hir::Expr) -> Option<Get<'a>> {
         let context = self.shared.context;
-        let (collection, args) = method_call(expr, |callee| {
+        let item = method_call(expr, |callee| {
             [context.list, context.map, context.bytes].contains(&callee.item)
                 && context.is_method(callee, "get")
-        })?;
-        let Type::Named(option) = &expr.ty else { unreachable!("`get` gives an `Option`") };
-        Some(Get {
-            collection,
-            index: &args[0].value,
-            items: context.items(&collection.ty),
-            has_floats: self.is_float(&option.args[0]),
-        })
+        });
+        let kind = match item {
+            Some((collection, args)) => {
+                let items = context.items(&collection.ty);
+                GetKind::Item { collection, index: &args[0].value, items }
+            }
+            None => GetKind::Call(expr, self.opened_body(expr)?),
+        };
+        let Type::Named(option) = &expr.ty else { unreachable!("both give an `Option`") };
+        Some(Get { kind, has_floats: self.is_float(&option.args[0]) })
+    }
+
+    /// The function that a call names, when its declared result is an `Option`.
+    fn opened_body(&self, expr: &hir::Expr) -> Option<BodyId> {
+        let context = self.shared.context;
+        let ExprKind::Call { callee, .. } = &expr.kind else { return None };
+        if callee.item == context.assert {
+            return None;
+        }
+        let is_option = matches!(&context.signature(callee).result, Type::Named(named)
+            if named.item == context.option);
+        match context.callee(callee) {
+            Callee::Function(FunctionId::Body(id)) if is_option => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Fills `to` with the word of the value, or with 0 for `None`.
+    pub(super) fn open_into(&mut self, value: &'a hir::Expr, to: Slot) {
+        match &value.kind {
+            ExprKind::Variant { item, fields, .. } if *item == self.shared.context.option => {
+                match fields.first() {
+                    Some((_, field)) => {
+                        let field = self.value(field);
+                        self.move_to(to, field);
+                    }
+                    None => self.op(Op::Word { to, word: MISSING }),
+                }
+            }
+            ExprKind::Block { statements, value: Some(value) } => {
+                let depth = self.live.len();
+                statements.iter().for_each(|statement| self.statement(statement));
+                self.open_into(value, to);
+                self.drop_to(depth);
+            }
+            ExprKind::If { condition, then, otherwise: Some(otherwise) } => {
+                self.if_into(condition, then, Some(otherwise), Target::Opened(to));
+            }
+            ExprKind::Match { value, in_place: false, arms } => {
+                self.match_into(value, arms, Target::Opened(to));
+            }
+            _ => match self.get_of(value) {
+                Some(get) => {
+                    let source = self.source(&get);
+                    self.open_source(&source, to);
+                }
+                None => {
+                    let option = self.value(value);
+                    self.open_whole(option, to);
+                }
+            },
+        }
+    }
+
+    /// As `open_into`, for an `Option` that has its object. It takes `option`.
+    pub(super) fn open_whole(&mut self, option: Slot, to: Slot) {
+        self.open_source(&Source::Option(option.into()), to);
+    }
+
+    fn open_source(&mut self, source: &Source<'a>, to: Slot) {
+        let (missing, end) = (self.label(), self.label());
+        self.read_source(source, to, missing);
+        self.op(Op::Jump(end));
+        self.op(Op::Label(missing));
+        self.op(Op::Word { to, word: MISSING });
+        self.op(Op::Label(end));
+        self.drop_source(source);
+    }
+
+    fn source(&mut self, get: &Get<'a>) -> Source<'a> {
+        match get.kind {
+            GetKind::Item { collection, index, items } => {
+                let (collection, index) = self.operands(collection, index);
+                Source::Item(Read { items, collection, index })
+            }
+            GetKind::Call(call, body) => Source::Call(call, body),
+        }
     }
 
     /// The value of a `match` or a `let`, as `matched_value` gives it: `parts` has the slot of the item,
     /// and `present` the slot that says whether there is one.
     pub(super) fn matched_get(&mut self, get: &Get<'a>) -> Slot {
-        let (collection, index) = self.operands(get.collection, get.index);
-        let read = Read { items: get.items, collection, index };
+        let source = self.source(get);
         let (value, item, present) = (self.slot(), self.slot(), self.slot());
         let (missing, end) = (self.label(), self.label());
-        self.read_item(&read, item, missing);
+        self.read_source(&source, item, missing);
         self.op(Op::Word { to: present, word: TRUE });
         self.op(Op::Jump(end));
         self.op(Op::Label(missing));
@@ -62,7 +153,7 @@ impl<'a> Builder<'_, 'a> {
         });
         self.op(Op::Word { to: present, word: FALSE });
         self.op(Op::Label(end));
-        self.drop_operands(&read);
+        self.drop_source(&source);
         self.live.extend([present, item]);
         self.parts.insert(value, vec![item]);
         self.present.insert(value, present);
@@ -103,26 +194,34 @@ impl<'a> Builder<'_, 'a> {
     }
 
     /// The operands of an `Option`. A variable is not copied when `other` cannot change it.
-    fn source_of(&mut self, optional: &'a hir::Expr, other: &'a hir::Expr) -> Source {
+    fn source_of(&mut self, optional: &'a hir::Expr, other: &'a hir::Expr) -> Source<'a> {
         let is_unchanged = self.changes_nothing(other);
-        let Some(get) = self.get_of(optional) else {
-            let kept = if is_unchanged { self.peek(optional) } else { None };
-            return Source::Option(kept.map_or_else(|| self.value(optional).into(), Operand::kept));
-        };
-        let kept = if is_unchanged && self.changes_nothing(get.index) {
-            self.peek(get.collection)
-        } else {
-            None
-        };
-        let collection = kept.map_or_else(|| self.value(get.collection).into(), Operand::kept);
-        let index = self.value(get.index).into();
-        Source::Item(Read { items: get.items, collection, index })
+        match self.get_of(optional).map(|get| get.kind) {
+            Some(GetKind::Item { collection, index, items }) => {
+                let is_kept = is_unchanged && self.changes_nothing(index);
+                let kept = if is_kept { self.peek(collection) } else { None };
+                let collection = kept.map_or_else(|| self.value(collection).into(), Operand::kept);
+                let index = self.value(index).into();
+                Source::Item(Read { items, collection, index })
+            }
+            // The call comes when the result is read, so nothing visible can be between.
+            Some(GetKind::Call(call, body)) if self.is_simple(other) => Source::Call(call, body),
+            _ => {
+                let kept = if is_unchanged { self.peek(optional) } else { None };
+                Source::Option(kept.map_or_else(|| self.value(optional).into(), Operand::kept))
+            }
+        }
     }
 
     /// Fills `to` with the value, or continues at `missing`. It keeps the operands.
-    fn read_source(&mut self, source: &Source, to: Slot, missing: Label) {
+    fn read_source(&mut self, source: &Source<'a>, to: Slot, missing: Label) {
         match source {
             Source::Item(read) => self.read_item(read, to, missing),
+            Source::Call(call, body) => {
+                let found = self.opened_call(call, *body);
+                self.op(Op::IsItem { value: found, otherwise: missing });
+                self.move_to(to, found);
+            }
             Source::Option(option) => {
                 let record = option.slot;
                 self.op(Op::IsVariant { value: record, variant: SOME, otherwise: missing });
@@ -131,11 +230,22 @@ impl<'a> Builder<'_, 'a> {
         }
     }
 
-    fn drop_source(&mut self, source: &Source) {
+    fn opened_call(&mut self, call: &'a hir::Expr, body: BodyId) -> Slot {
+        let ExprKind::Call { callee, receiver, args } = &call.kind else {
+            unreachable!("`opened_body` accepts only calls")
+        };
+        let outer = std::mem::replace(&mut self.span, call.span);
+        let args = self.arguments(callee, receiver.as_deref(), args, call.span);
+        let found = self.call(Callee::Function(FunctionId::Opened(body)), args);
+        self.span = outer;
+        found
+    }
+
+    fn drop_source(&mut self, source: &Source<'a>) {
         match source {
             Source::Item(read) => self.drop_operands(read),
             Source::Option(option) if !option.is_kept => self.drop(option.slot),
-            Source::Option(_) => {}
+            Source::Call(..) | Source::Option(_) => {}
         }
     }
 

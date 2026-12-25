@@ -129,9 +129,10 @@ fn show_variables(frame: &Frame, place: &Place, out: &mut String) {
 /// The body that the function comes from. A runtime function has none.
 pub fn body_of(id: FunctionId) -> Option<BodyId> {
     match id {
-        FunctionId::Body(body) | FunctionId::Closure(body, _) | FunctionId::Default(body, _) => {
-            Some(body)
-        }
+        FunctionId::Body(body)
+        | FunctionId::Opened(body)
+        | FunctionId::Closure(body, _)
+        | FunctionId::Default(body, _) => Some(body),
         FunctionId::Native(_) => None,
     }
 }
