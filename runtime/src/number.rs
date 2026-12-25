@@ -42,8 +42,17 @@ fn small_ratios(left: &Value, right: &Value) -> Option<[(i128, i128); 2]> {
 
 /// `from_ratio` without big numbers. The denominator is not zero.
 fn from_small_ratio(numerator: i128, denominator: i128) -> Value {
-    let divisor = numerator.gcd(&denominator) * denominator.signum();
-    let (numerator, denominator) = (numerator / divisor, denominator / divisor);
+    let (numerator, denominator) = match (i64::try_from(numerator), i64::try_from(denominator)) {
+        // Most fractions are here, and operations with 64 bits are much faster.
+        (Ok(small), Ok(divisor @ 1..)) => {
+            let common = small.unsigned_abs().gcd(&divisor.unsigned_abs()) as i64;
+            ((small / common).into(), (divisor / common).into())
+        }
+        _ => {
+            let common = numerator.gcd(&denominator) * denominator.signum();
+            (numerator / common, denominator / common)
+        }
+    };
     if denominator == 1 {
         return Value::wide(numerator);
     }
@@ -527,6 +536,7 @@ mod tests {
             "-9223372036854775807/9223372036854775806",
             &largest,
             &smallest,
+            "-9223372036854775808/3",
             "1/9223372036854775808",
             "-0.0000000000000000000001",
             "1180591620717411303424/3486784401",
