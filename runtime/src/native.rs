@@ -1162,6 +1162,19 @@ pub mod operation {
         Value::object(Data::Float(value))
     }
 
+    /// # Safety
+    /// Both addresses have `length` bytes.
+    pub unsafe extern "C-unwind" fn same_bytes(
+        left: *const u8,
+        right: *const u8,
+        length: usize,
+    ) -> bool {
+        // SAFETY: see above.
+        let [left, right] =
+            [left, right].map(|start| unsafe { std::slice::from_raw_parts(start, length) });
+        left == right
+    }
+
     pub extern "C-unwind" fn negate(value: Value) -> Value {
         number::negate(&value)
     }

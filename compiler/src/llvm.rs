@@ -11,8 +11,8 @@ mod choice;
 use crate::ast::BinaryOp;
 use crate::borrow::{borrowed_args, borrowed_params, lent_slots};
 use crate::ir::{
-    Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Ownership, Slot,
-    Slots, float_slots, int_slots, word_slots,
+    Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Operands, Ownership,
+    Slot, Slots, float_slots, int_slots, word_slots,
 };
 use crate::lower::UNIT;
 use crate::machine::{Target, helper_entry, operation};
@@ -288,8 +288,8 @@ impl Module<'_> {
     }
 
     fn head(&mut self, addressed: &[usize]) {
-        let [value, header, count, float] =
-            [Memory::Value, Memory::Header, Memory::Count, Memory::Float]
+        let [value, header, count, float, byte] =
+            [Memory::Value, Memory::Header, Memory::Count, Memory::Float, Memory::Byte]
                 .map(|memory| self.debug.tag(memory));
         let out = &mut self.out;
         out.push_str("target triple = \"x86_64-pc-linux-gnu\"\n");
@@ -359,6 +359,48 @@ free:
         out.push_str("define internal i64 @float(ptr %t, double %d) alwaysinline {\n");
         writeln!(out, "  {}", load_entry("%f", Entry::Float)).unwrap();
         out.push_str("  %v = call i64 %f(double %d)\n  ret i64 %v\n}\n");
+        // Most texts differ in the length or in the first byte.
+        let layout = bytes_layout();
+        writeln!(
+            out,
+            "define internal i1 @same_text(ptr %t, i64 %v, i64 %w) {{
+  %same = icmp eq i64 %v, %w
+  br i1 %same, label %yes, label %lengths
+lengths:
+  %a = inttoptr i64 %v to ptr
+  %b = inttoptr i64 %w to ptr
+  %ap = getelementptr i8, ptr %a, i64 {length}
+  %bp = getelementptr i8, ptr %b, i64 {length}
+  %n = load i64, ptr %ap{header}
+  %m = load i64, ptr %bp{header}
+  %same_length = icmp eq i64 %n, %m
+  br i1 %same_length, label %contents, label %no
+contents:
+  %is_empty = icmp eq i64 %n, 0
+  br i1 %is_empty, label %yes, label %first
+first:
+  %ai = getelementptr i8, ptr %a, i64 {items}
+  %bi = getelementptr i8, ptr %b, i64 {items}
+  %as = load ptr, ptr %ai{header}
+  %bs = load ptr, ptr %bi{header}
+  %x = load i8, ptr %as{byte}
+  %y = load i8, ptr %bs{byte}
+  %same_first = icmp eq i8 %x, %y
+  br i1 %same_first, label %all, label %no
+all:
+  {entry}
+  %r = call zeroext i1 %f(ptr %as, ptr %bs, i64 %n)
+  ret i1 %r
+yes:
+  ret i1 true
+no:
+  ret i1 false
+}}",
+            length = layout.length,
+            items = layout.items,
+            entry = load_entry("%f", Entry::SameBytes),
+        )
+        .unwrap();
         // Puts a float where `%v` was, in the same object when that is a float with no other user.
         writeln!(
             out,
@@ -870,6 +912,10 @@ impl Writer<'_, '_> {
                 let value = self.constant(Target::Constant(constant.clone()));
                 self.store(*to, &value);
             }
+            Op::PeekConstant { to, constant } => {
+                let value = self.peek_constant(Target::Constant(constant.clone()));
+                self.store(*to, &value);
+            }
             Op::Computed { to, function } => {
                 let value = self.constant(Target::Computed(*function));
                 self.store(*to, &value);
@@ -938,8 +984,13 @@ impl Writer<'_, '_> {
                 let item = self.value(&format!("getelementptr i64, ptr {items}, i64 {index}"));
                 self.take_part(*to, &list, &item);
             }
-            Op::Binary { operator, to, left, right, .. } => {
-                let value = self.binary(*operator, *to, *left, *right);
+            Op::Binary { operator, operands, to, left, right } => {
+                let value = match (operands, operator) {
+                    (Operands::Texts, BinaryOp::Eq | BinaryOp::NotEq) => {
+                        self.text_equality(*operator, *left, *right)
+                    }
+                    _ => self.binary(*operator, *to, *left, *right),
+                };
                 self.store(*to, &value);
             }
             Op::Item { to, collection, index, is_peek: true, .. } => {
@@ -1215,6 +1266,13 @@ impl Writer<'_, '_> {
 
     /// A new reference to a constant.
     fn constant(&mut self, target: Target) -> String {
+        let value = self.peek_constant(target);
+        self.line(&format!("call void @retain(i64 {value})"));
+        value
+    }
+
+    /// A constant without a new reference: the thread keeps it.
+    fn peek_constant(&mut self, target: Target) -> String {
         let index = self.number(target);
         let (first, known) = (self.block(), self.block());
         let table = offset_of!(Thread, constants);
@@ -1228,9 +1286,7 @@ impl Writer<'_, '_> {
         self.entry(Entry::Constant, "i64", &format!("i64 {index}"));
         self.line(&format!("br label %{known}"));
         self.start(&known);
-        let value = self.value(&format!("load i64, ptr {place}"));
-        self.line(&format!("call void @retain(i64 {value})"));
-        value
+        self.value(&format!("load i64, ptr {place}"))
     }
 
     fn native(&mut self, native: Native, words: &[String]) -> String {
@@ -1556,6 +1612,22 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&done);
         self.value(&format!("phi i64 [ {fast}, %{words} ], [ {slow}, %{objects} ]"))
+    }
+
+    /// `==` and `!=` for two texts.
+    fn text_equality(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
+        let (left, right) = (self.load(first.slot), self.load(second.slot));
+        let mut result =
+            self.value(&format!("call i1 @same_text(ptr %t, i64 {left}, i64 {right})"));
+        if operator == BinaryOp::NotEq {
+            result = self.value(&format!("xor i1 {result}, true"));
+        }
+        for (word, operand) in [(left, first), (right, second)] {
+            if !operand.is_kept {
+                self.line(&format!("call void @release(ptr %t, i64 {word})"));
+            }
+        }
+        self.bool(&result)
     }
 
     /// Small ints are handled here, everything else in the runtime.

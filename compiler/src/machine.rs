@@ -461,6 +461,10 @@ impl Emitter<'_> {
             Op::Constant { to, constant } => {
                 self.constant(*to, Target::Constant(constant.clone()));
             }
+            Op::PeekConstant { to, constant } => {
+                self.load_constant(Target::Constant(constant.clone()));
+                self.store_slot(*to, Rax);
+            }
             Op::Computed { to, function } => self.constant(*to, Target::Computed(*function)),
             Op::Shape { to, ty } => self.constant(*to, Target::Shape(ty.clone())),
             Op::Closure { to, function, captures } => {
@@ -721,10 +725,11 @@ impl Emitter<'_> {
 
     fn constant(&mut self, to: Slot, constant: Target) {
         self.load_constant(constant);
+        self.retain(Rax);
         self.store_slot(to, Rax);
     }
 
-    /// Puts a new reference to a constant in `rax`.
+    /// Puts a constant in `rax`, without a reference of its own.
     fn load_constant(&mut self, constant: Target) {
         self.number(Rdi, constant);
         self.load(Rax, R15, 8);
@@ -735,7 +740,6 @@ impl Emitter<'_> {
         let known = self.jump_if(When::NotZero);
         self.call_entry(Entry::Constant);
         self.arrive(known);
-        self.retain(Rax);
     }
 
     fn call(&mut self, to: Slot, callee: &Callee, args: &[Slot]) {
@@ -754,6 +758,7 @@ impl Emitter<'_> {
             Callee::Foreign(native) => {
                 // The function itself is the first argument.
                 self.load_constant(Target::Foreign(*native));
+                self.retain(Rax);
                 self.store(Rsp, 0, Rax);
                 for (index, slot) in args.iter().enumerate() {
                     self.load_slot(Rax, *slot);

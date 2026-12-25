@@ -16,7 +16,7 @@ use crate::check::BodyId;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
 use crate::ir::{
-    Callee, Constant, Function, FunctionId, Helper, Items, Label, Native, Numbers, Op, Operand,
+    Callee, Constant, Function, FunctionId, Helper, Items, Label, Native, Op, Operand, Operands,
     Position, Slot,
 };
 use crate::last_use::{Kept, take_at_last_use};
@@ -864,8 +864,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                     self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
                 let zero = self.word(ZERO);
                 self.at(expr.span);
-                let numbers = self.numbers(&expr.ty);
-                self.typed_operation(BinaryOp::Sub, numbers, zero, value)
+                let operands = self.known_operands(&expr.ty);
+                self.typed_operation(BinaryOp::Sub, operands, zero, value)
             }
             ExprKind::Binary { operator, left, right } => {
                 self.binary(*operator, left, right, expr.span)
@@ -1111,14 +1111,14 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.at(span);
             let order = self.call(compare, args);
             let zero = self.word(ZERO);
-            return self.typed_operation(operator, Numbers::Ints, order, zero);
+            return self.typed_operation(operator, Operands::Ints, order, zero);
         }
         if let BinaryOp::Eq | BinaryOp::NotEq = operator
             && equality::has_written_fields(right)
         {
             return self.equality_of_fields(operator, left, right);
         }
-        let numbers = self.numbers(&left.ty);
+        let operands = self.known_operands(&left.ty);
         let (left, right) = if operator == BinaryOp::Add && self.shared.context.joins(&left.ty) {
             // The left value can grow without a copy when this is its last use.
             (self.value(left).into(), self.value(right).into())
@@ -1126,7 +1126,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.operands(left, right)
         };
         self.at(span);
-        self.typed_operation(operator, numbers, left, right)
+        self.typed_operation(operator, operands, left, right)
     }
 
     /// The `compare` function that `operator` calls, for a type that has one in Osso.
@@ -1135,7 +1135,10 @@ impl<'s, 'a> Builder<'s, 'a> {
             operator,
             BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq
         );
-        if !is_order || !matches!(ty, Type::Named(_)) || self.numbers(ty) != Numbers::Unknown {
+        if !is_order
+            || !matches!(ty, Type::Named(_))
+            || self.known_operands(ty) != Operands::Unknown
+        {
             return None;
         }
         let compare = self.prelude_method("Ord", ty);
@@ -1154,9 +1157,14 @@ impl<'s, 'a> Builder<'s, 'a> {
         (first, second)
     }
 
-    /// A slot with the value of a variable, or of its field or list item, without a reference of its own.
+    /// A slot with the value of a variable, of its field or list item, or of a text literal, without a
+    /// reference of its own.
     fn peek(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         match &expr.kind {
+            ExprKind::Literal(_) | ExprKind::String(_) => match self.constant_of(expr)? {
+                text @ Constant::Str(_) => Some(self.peek_constant(text)),
+                _ => None,
+            },
             ExprKind::Local(local) => {
                 let slot = *self.variables.get(local)?;
                 if !self.by_address.contains(local) {
@@ -1186,6 +1194,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             }
             _ => None,
         }
+    }
+
+    fn peek_constant(&mut self, constant: Constant) -> Slot {
+        let to = self.slot();
+        self.op(Op::PeekConstant { to, constant });
+        to
     }
 
     fn peek_at(&mut self, address: Slot) -> Slot {
@@ -1225,14 +1239,15 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     fn is_float(&self, ty: &Type) -> bool {
-        self.numbers(ty) == Numbers::Floats
+        self.known_operands(ty) == Operands::Floats
     }
 
-    fn numbers(&self, ty: &Type) -> Numbers {
+    fn known_operands(&self, ty: &Type) -> Operands {
         match ty {
-            Type::Named(named) if named.item == self.shared.context.int => Numbers::Ints,
-            Type::Named(named) if named.item == self.shared.context.float => Numbers::Floats,
-            _ => Numbers::Unknown,
+            Type::Named(named) if named.item == self.shared.context.int => Operands::Ints,
+            Type::Named(named) if named.item == self.shared.context.float => Operands::Floats,
+            Type::Named(named) if named.item == self.shared.context.str => Operands::Texts,
+            _ => Operands::Unknown,
         }
     }
 
@@ -1242,20 +1257,20 @@ impl<'s, 'a> Builder<'s, 'a> {
         left: impl Into<Operand>,
         right: impl Into<Operand>,
     ) -> Slot {
-        self.typed_operation(operator, Numbers::Unknown, left, right)
+        self.typed_operation(operator, Operands::Unknown, left, right)
     }
 
     fn typed_operation(
         &mut self,
         operator: BinaryOp,
-        numbers: Numbers,
+        operands: Operands,
         left: impl Into<Operand>,
         right: impl Into<Operand>,
     ) -> Slot {
         let (left, right) = (left.into(), right.into());
         self.take_operand(left);
         self.take_operand(right);
-        self.fill(|to| Op::Binary { operator, numbers, to, left, right })
+        self.fill(|to| Op::Binary { operator, operands, to, left, right })
     }
 
     fn short_circuit(
@@ -1404,12 +1419,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::Binary { operator, left, right }
                 if !matches!(operator, BinaryOp::And | BinaryOp::Or) =>
             {
-                let numbers = self.numbers(&left.ty);
+                let operands = self.known_operands(&left.ty);
                 let left = self.value(left);
                 let right = self.value(right);
                 sides = vec![left, right];
                 self.at(span);
-                self.typed_operation(*operator, numbers, Operand::kept(left), Operand::kept(right))
+                self.typed_operation(*operator, operands, Operand::kept(left), Operand::kept(right))
             }
             _ => self.value(condition),
         };
@@ -1601,7 +1616,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 let span = place.span;
                 let context = self.shared.context;
                 let joins = context.joins(&place.ty);
-                let numbers = self.numbers(&place.ty);
+                let operands = self.known_operands(&place.ty);
                 let place = self.place(place);
                 let value = self.value(value);
                 self.at(span);
@@ -1611,7 +1626,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     let value = match operator {
                         None => value,
                         Some(operator) => {
-                            self.typed_operation(*operator, numbers, Operand::kept(slot), value)
+                            self.typed_operation(*operator, operands, Operand::kept(slot), value)
                         }
                     };
                     self.take(value);
@@ -1633,7 +1648,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     Some(operator) => {
                         let old = self.slot();
                         self.op(Op::Peek { to: old, address });
-                        self.typed_operation(*operator, numbers, Operand::kept(old), value)
+                        self.typed_operation(*operator, operands, Operand::kept(old), value)
                     }
                 };
                 self.take(value);
@@ -1670,7 +1685,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 index,
                 is_peek: false,
             });
-            value = self.typed_operation(operator, Numbers::Ints, old, value);
+            value = self.typed_operation(operator, Operands::Ints, old, value);
         }
         let done = self.call(Callee::Helper(Helper::SetByte), vec![address, index, value]);
         self.drop(done);
@@ -2000,7 +2015,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         let operator = if inclusive { BinaryOp::LessEq } else { BinaryOp::Less };
         let has_next = self.typed_operation(
             operator,
-            Numbers::Ints,
+            Operands::Ints,
             Operand::kept(position),
             Operand::kept(last),
         );
@@ -2020,7 +2035,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         let value = self.fill(|to| Op::Copy { to, from: position });
         let one = self.word(ONE);
         let after =
-            self.typed_operation(BinaryOp::Add, Numbers::Ints, Operand::kept(position), one);
+            self.typed_operation(BinaryOp::Add, Operands::Ints, Operand::kept(position), one);
         self.take(after);
         self.op(Op::Drop { slot: position });
         self.op(Op::Move { to: position, from: after });

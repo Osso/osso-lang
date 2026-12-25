@@ -163,9 +163,10 @@ pub enum Callee {
 
 /// What is known about the operands of an operation. In generic code nothing is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Numbers {
+pub enum Operands {
     Ints,
     Floats,
+    Texts,
     Unknown,
 }
 
@@ -183,6 +184,11 @@ pub enum Op {
         variant: u32,
     },
     Constant {
+        to: Slot,
+        constant: Constant,
+    },
+    /// The same without a reference of its own.
+    PeekConstant {
         to: Slot,
         constant: Constant,
     },
@@ -245,7 +251,7 @@ pub enum Op {
     },
     Binary {
         operator: BinaryOp,
-        numbers: Numbers,
+        operands: Operands,
         to: Slot,
         left: Operand,
         right: Operand,
@@ -504,7 +510,7 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
     let mut ints = Slots::new(function.slots);
     for op in &function.code {
         match op {
-            Op::Binary { numbers: Numbers::Ints, operator, .. } => {
+            Op::Binary { operands: Operands::Ints, operator, .. } => {
                 op.visit_uses(|slot| ints.insert(slot));
                 // A quotient is a `num`.
                 if !op.is_comparison() && *operator != BinaryOp::Div {
@@ -629,6 +635,7 @@ impl Op {
             Op::Word { .. }
             | Op::Tag { .. }
             | Op::Constant { .. }
+            | Op::PeekConstant { .. }
             | Op::Shape { .. }
             | Op::Computed { .. }
             | Op::Label(_)
@@ -643,6 +650,7 @@ impl Op {
             Op::Word { to, .. }
             | Op::Tag { to, .. }
             | Op::Constant { to, .. }
+            | Op::PeekConstant { to, .. }
             | Op::Shape { to, .. }
             | Op::Computed { to, .. }
             | Op::Closure { to, .. }
@@ -680,6 +688,7 @@ impl Op {
                 | Op::FieldAddress { .. }
                 | Op::ItemAddress { .. }
                 | Op::Peek { .. }
+                | Op::PeekConstant { .. }
                 | Op::PeekField { .. }
                 | Op::Item { is_peek: true, .. }
         )
@@ -702,7 +711,7 @@ impl Op {
     /// Whether release code does this operation on floats without the runtime.
     pub fn is_on_floats(&self) -> bool {
         match self {
-            Op::Binary { operator, numbers: Numbers::Floats, .. } => *operator != BinaryOp::Rem,
+            Op::Binary { operator, operands: Operands::Floats, .. } => *operator != BinaryOp::Rem,
             Op::Negate { .. } => true,
             _ => false,
         }

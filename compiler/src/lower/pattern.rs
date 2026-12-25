@@ -4,7 +4,7 @@
 use super::{Builder, FALSE, SOME, TRUE};
 use crate::ast::BinaryOp;
 use crate::hir::{Pattern, PatternKind};
-use crate::ir::{Constant, Label, Op, Operand, Slot};
+use crate::ir::{Constant, Label, Op, Operand, Operands, Slot};
 use crate::types::Type;
 
 impl<'a> Builder<'_, 'a> {
@@ -70,8 +70,11 @@ impl<'a> Builder<'_, 'a> {
     }
 
     fn compare(&mut self, value: Slot, operator: BinaryOp, constant: Constant, failed: Label) {
-        let right = self.literal(constant);
-        let equal = self.operation(operator, Operand::kept(value), right);
+        let (operands, right) = match constant {
+            Constant::Str(_) => (Operands::Texts, Operand::kept(self.peek_constant(constant))),
+            _ => (Operands::Unknown, self.literal(constant).into()),
+        };
+        let equal = self.typed_operation(operator, operands, Operand::kept(value), right);
         self.take(equal);
         self.op(Op::Branch { condition: equal, otherwise: failed });
     }

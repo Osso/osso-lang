@@ -311,6 +311,7 @@ fn methods_of_other_languages_have_a_replacement() {
         ["E0404 `str` has no method `charAt` [write `text.chars()[index]`]"]
     );
     assert_eq!(check("\"a\".toUpperCase()"), ["E0404 `str` has no method `toUpperCase` <upper>"]);
+    assert_eq!(check("\"a\".to_lower()"), ["E0404 `str` has no method `to_lower` <lower>"]);
     assert_eq!(
         check("[1: 2].set(1, 3)"),
         ["E0404 `Map<int, int>` has no method `set` [write `map[key] = value;`]"]

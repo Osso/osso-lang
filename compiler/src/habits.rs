@@ -183,8 +183,12 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("Map", "items") => return Some(Habit::Name("entries")),
         ("Map" | "Set", "delete" | "pop" | "discard") => return Some(Habit::Name("remove")),
         ("Set", "add") => return Some(Habit::Name("insert")),
-        ("str", "to_uppercase" | "to_upper_case") => return Some(Habit::Name("upper")),
-        ("str", "to_lowercase" | "to_lower_case") => return Some(Habit::Name("lower")),
+        ("str", "to_upper" | "to_uppercase" | "to_upper_case") => {
+            return Some(Habit::Name("upper"));
+        }
+        ("str", "to_lower" | "to_lowercase" | "to_lower_case") => {
+            return Some(Habit::Name("lower"));
+        }
         ("str", "strip") => return Some(Habit::Name("trim")),
         ("str", "index_of" | "index") => return Some(Habit::Name("find")),
         ("str", "bytes" | "as_bytes" | "encode") => return Some(Habit::Name("to_bytes")),

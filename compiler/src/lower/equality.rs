@@ -1,14 +1,14 @@
 //! `value == Some(x)` and `value == Point { x, y }` compare the variant and then each field, without a
 //! new value for the right side.
 
-use super::{Builder, FALSE, Numbers, TRUE};
+use super::{Builder, FALSE, Operands, TRUE};
 use crate::ast::BinaryOp;
 use crate::hir::{self, ExprKind};
 use crate::ir::{Label, Op, Operand, Slot};
 
 /// The right side after all its parts are calculated.
 enum Wanted {
-    Value(Operand, Numbers),
+    Value(Operand, Operands),
     /// A variant, or a struct or tuple, which has no variant to compare.
     Fields(Option<u32>, Vec<(u32, Wanted)>),
 }
@@ -67,7 +67,7 @@ impl<'a> Builder<'_, 'a> {
                 let items = (0..).zip(items).map(|(index, item)| (index, self.wanted(item, keeps)));
                 return Wanted::Fields(None, items.collect());
             }
-            _ => return Wanted::Value(self.part(expr, keeps), self.numbers(&expr.ty)),
+            _ => return Wanted::Value(self.part(expr, keeps), self.known_operands(&expr.ty)),
         };
         let fields = fields.iter().map(|(index, field)| (*index, self.wanted(field, keeps)));
         Wanted::Fields(variant, fields.collect())
@@ -75,9 +75,9 @@ impl<'a> Builder<'_, 'a> {
 
     fn test_wanted(&mut self, value: Slot, wanted: &Wanted, differs: Label) {
         match wanted {
-            Wanted::Value(operand, numbers) => {
+            Wanted::Value(operand, operands) => {
                 let value = Operand::kept(value);
-                let equal = self.typed_operation(BinaryOp::Eq, *numbers, value, *operand);
+                let equal = self.typed_operation(BinaryOp::Eq, *operands, value, *operand);
                 self.take(equal);
                 self.op(Op::Branch { condition: equal, otherwise: differs });
             }

@@ -1,0 +1,16 @@
+: 0
+a: 1
+b: 5
+ab: 2
+ac: 2
+ad: 5
+äb: 3
+öb: 5
+abcdefghijklmnopqrstuvwxyz: 4
+abcdefghijklmnopqrstuvwxyz!: 5
+ABCDEFGHIJKLMNOPQRSTUVWXYZ: 5
+true
+true
+true
+true
+ab

@@ -1,0 +1,33 @@
+// Comparisons of texts: by length, by the first byte and by everything.
+
+struct Entry {
+    name: str,
+}
+
+pure fn kind(name: str) -> int {
+    match name {
+        "" => 0,
+        "a" => 1,
+        "ab" | "ac" => 2,
+        "äb" => 3,
+        "abcdefghijklmnopqrstuvwxyz" => 4,
+        _ => 5,
+    }
+}
+
+pure fn same<T>(left: T, right: T) -> bool {
+    left == right
+}
+
+fn main() {
+    let long = "abcdefghijklm" + "nopqrstuvwxyz";
+    for name in ["", "a", "b", "ab", "ac", "ad", "äb", "öb", long, long + "!", long.upper()] {
+        print("{name}: {kind(name)}");
+    }
+    let entry = Entry { name: "a" + "b" };
+    print(entry.name == "ab" && "ab" == entry.name && entry.name != "ac");
+    print("x" == "x" && "x" != "y" && "" == "" && "" != "x");
+    print(["a", "b"][1] == "b" && long.upper() != long);
+    print(same("a" + "b", "ab") && !same("ab", "ba"));
+    print(entry.name);
+}

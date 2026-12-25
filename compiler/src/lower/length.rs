@@ -5,7 +5,7 @@ use super::optional::method_call;
 use super::{Builder, ZERO};
 use crate::ast::BinaryOp;
 use crate::hir;
-use crate::ir::{Items, Numbers, Op, Operand, Slot};
+use crate::ir::{Items, Op, Operand, Operands, Slot};
 
 impl<'a> Builder<'_, 'a> {
     /// The value of such a call, or `None` for another expression.
@@ -37,6 +37,6 @@ impl<'a> Builder<'_, 'a> {
         }
         let zero = self.word(ZERO);
         self.at(expr.span);
-        Some(self.typed_operation(BinaryOp::Eq, Numbers::Ints, length, zero))
+        Some(self.typed_operation(BinaryOp::Eq, Operands::Ints, length, zero))
     }
 }

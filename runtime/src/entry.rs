@@ -59,4 +59,5 @@ entries! {
     AssertFailed = helper::assert_failed(),
     SetByte = helper::set_byte(),
     Float = operation::float,
+    SameBytes = operation::same_bytes,
 }

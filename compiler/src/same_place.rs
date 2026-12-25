@@ -4,7 +4,7 @@
 //! code without a jump, a second address of the same place is the first one, as long as no operation
 //! between them can copy, move or replace a list or a struct on the way to the place.
 
-use crate::ir::{Function, Numbers, Op, Slot, Slots};
+use crate::ir::{Function, Op, Operands, Slot, Slots};
 
 pub fn reuse_addresses(function: &mut Function) {
     let finds_place = |op: &&Op| matches!(op, Op::ItemAddress { .. } | Op::FieldAddress { .. });
@@ -98,7 +98,7 @@ impl Known {
                 if self.is_separate(from, to) => {}
             Op::Field { to, record, .. } if self.is_separate(record, to) => {}
             Op::Drop { slot } if !self.shared.contains(slot) => {}
-            Op::Binary { to, numbers: Numbers::Ints | Numbers::Floats, .. }
+            Op::Binary { to, operands: Operands::Ints | Operands::Floats, .. }
             | Op::Constant { to, .. }
             | Op::Word { to, .. }
             | Op::Length { to, .. }
