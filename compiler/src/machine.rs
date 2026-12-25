@@ -526,6 +526,26 @@ impl Emitter<'_> {
                 self.arrive(done);
                 self.store_slot(*to, Rax);
             }
+            Op::TakeItem { to, list, index } => {
+                self.load_slot(Rdi, *list);
+                self.load_slot(Rcx, *index);
+                // sar rcx, 1
+                self.bytes.extend([0x48, 0xd1, 0xf9]);
+                self.load(Rdx, Rdi, list_layout().items as i32);
+                // mov rax, [rdx + rcx*8]
+                self.bytes.extend([0x48, 0x8b, 0x04, 0xca]);
+                // cmp qword [rdi], 1
+                self.bytes.extend([0x48, 0x83, 0x3f, 1]);
+                let shared = self.jump_if(When::NotZero);
+                self.immediate(Rsi, UNIT);
+                // mov [rdx + rcx*8], rsi
+                self.bytes.extend([0x48, 0x89, 0x34, 0xca]);
+                let done = self.jump();
+                self.arrive(shared);
+                self.retain(Rax);
+                self.arrive(done);
+                self.store_slot(*to, Rax);
+            }
             Op::Binary { operator, to, left, right, .. } => {
                 self.binary(*operator, *to, *left, *right)
             }

@@ -56,6 +56,7 @@ Compiled code does the usual case of these operations itself. All other cases go
 - Arithmetic and comparisons of two small ints. `-x` is `0 - x`, except for a `float`.
 - An item of a list, and a field: to read it, or to change it when the object has a count of 1. The place of the address and the length in a `Vec` comes from `value::list_layout`.
 - A `for` loop over a range that is written in the loop. It counts with the operations above and makes no iterator.
+- A `for` loop over a list or `bytes`. It reads each item at its index. When the list has no other reference, the item moves out and `()` takes its place, so the body can change the item without a copy.
 
 An operator or an index reads a variable in its slot and does not change the count (`Operand::is_kept`). This is safe for the left operand only when the right one cannot change a variable (`changes_nothing` in `lower.rs`). A runtime function always takes its arguments, so the path to the runtime first adds a reference.
 

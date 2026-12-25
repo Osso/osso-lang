@@ -259,6 +259,13 @@ pub enum Op {
         /// The slot gets no reference of its own, as in `Peek`. Only for lists.
         is_peek: bool,
     },
+    /// The next item of a loop, after `HasItem`. When the list has no other reference, the item moves
+    /// out, and the list then holds `()` there. Both operands stay in their slots.
+    TakeItem {
+        to: Slot,
+        list: Slot,
+        index: Slot,
+    },
     /// The number of items of a list, or of bytes of `bytes` or text. The collection stays in its slot.
     Length {
         to: Slot,
@@ -592,6 +599,7 @@ impl Op {
             }
             Op::ItemAddress { collection: first, index: second, .. }
             | Op::HasItem { collection: first, index: second, .. }
+            | Op::TakeItem { list: first, index: second, .. }
             | Op::Store { address: first, value: second } => {
                 visit(*first);
                 visit(*second);
@@ -647,6 +655,7 @@ impl Op {
             | Op::TakeField { to, .. }
             | Op::Binary { to, .. }
             | Op::Item { to, .. }
+            | Op::TakeItem { to, .. }
             | Op::Peek { to, .. }
             | Op::PeekField { to, .. }
             | Op::Length { to, .. }

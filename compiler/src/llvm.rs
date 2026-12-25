@@ -925,22 +925,18 @@ impl Writer<'_, '_> {
                 self.store(*to, &value);
             }
             Op::TakeField { to, record, index } => {
-                let (own, shared, done) = (self.block(), self.block(), self.block());
                 let record = self.load(*record);
                 let offset = FIELDS + 8 * *index as usize;
-                let value = self.part_of_object(Memory::Value, &record, "i64", offset);
-                self.store(*to, &value);
-                let is_own = self.is_own(&record);
-                self.branch(&is_own, &own, &shared);
-                self.start(&own);
                 let field = self.value(&format!("add i64 {record}, {offset}"));
                 let field = self.value(&format!("inttoptr i64 {field} to ptr"));
-                self.store_word(&UNIT.to_string(), &field);
-                self.line(&format!("br label %{done}"));
-                self.start(&shared);
-                self.line(&format!("call void @retain(i64 {value})"));
-                self.line(&format!("br label %{done}"));
-                self.start(&done);
+                self.take_part(*to, &record, &field);
+            }
+            Op::TakeItem { to, list, index } => {
+                let (list, index) = (self.load(*list), self.load(*index));
+                let index = self.value(&format!("ashr i64 {index}, 1"));
+                let items = self.part_of_object(Memory::Header, &list, "ptr", list_layout().items);
+                let item = self.value(&format!("getelementptr i64, ptr {items}, i64 {index}"));
+                self.take_part(*to, &list, &item);
             }
             Op::Binary { operator, to, left, right, .. } => {
                 let value = self.binary(*operator, *to, *left, *right);
@@ -1140,6 +1136,22 @@ impl Writer<'_, '_> {
     }
 
     /// The word of a value that is in a slot, a field or an item.
+    /// Moves a value out of an object without another reference, and copies it from a shared one.
+    fn take_part(&mut self, to: Slot, object: &str, place: &str) {
+        let (own, shared, done) = (self.block(), self.block(), self.block());
+        let value = self.load_word(place);
+        self.store(to, &value);
+        let is_own = self.is_own(object);
+        self.branch(&is_own, &own, &shared);
+        self.start(&own);
+        self.store_word(&UNIT.to_string(), place);
+        self.line(&format!("br label %{done}"));
+        self.start(&shared);
+        self.line(&format!("call void @retain(i64 {value})"));
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+    }
+
     fn load_word(&mut self, place: &str) -> String {
         let tag = self.module.debug.tag(Memory::Value);
         self.value(&format!("load i64, ptr {place}{tag}"))

@@ -995,19 +995,7 @@ pub mod helper {
 
     pub fn iterate() -> Native {
         native!(|a| {
-            let mut values = a.value(0);
-            // A copy of all items would make a loop that ends early expensive.
-            if values.is_shared() && matches!(values.data(), Some(Data::List(_))) {
-                return Value::object(Data::Iterator(Iterator::List(values, 0)));
-            }
-            if matches!(values.data(), Some(Data::Bytes(_))) {
-                return Value::object(Data::Iterator(Iterator::Bytes(values, 0)));
-            }
-            if let Some(Data::List(items)) = values.data_mut() {
-                let mut items = std::mem::take(items);
-                items.reverse();
-                return Value::object(Data::Iterator(Iterator::Items(items)));
-            }
+            let values = a.value(0);
             let mut items: Vec<Value> = match values.data() {
                 Some(Data::Set(items)) => items.keys().cloned().collect(),
                 Some(Data::Map(entries)) => {
@@ -1030,14 +1018,6 @@ pub mod helper {
             let args = Args::new(first, count);
             let item = match args.place(0).data_mut() {
                 Some(Data::Iterator(Iterator::Items(items))) => items.pop(),
-                Some(Data::Iterator(Iterator::List(list, next))) => {
-                    *next += 1;
-                    list.as_list().get(*next - 1).cloned()
-                }
-                Some(Data::Iterator(Iterator::Bytes(data, next))) => {
-                    *next += 1;
-                    bytes(data).get(*next - 1).map(|byte| Value::int(i64::from(*byte)))
-                }
                 Some(Data::Iterator(Iterator::Range(next, end))) => advance(next, end),
                 _ => unreachable!("only `iterate` makes an iterator"),
             };

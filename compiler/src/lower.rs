@@ -1,5 +1,6 @@
 //! Lowers typed trees to the intermediate form.
 
+mod cursor;
 mod equality;
 mod length;
 mod optional;
@@ -171,10 +172,13 @@ impl<'a> Context<'a> {
         }
     }
 
+    fn is_number(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named(named) if self.numbers.contains(&named.item))
+    }
+
     /// Whether a variable of this type keeps its value to the end of its scope.
     fn keeps(&self, ty: &Type) -> bool {
-        let is_number = matches!(ty, Type::Named(named) if self.numbers.contains(&named.item));
-        is_number || can_hold_resource(ty, &self.resources)
+        self.is_number(ty) || can_hold_resource(ty, &self.resources)
     }
 
     fn methods(&self, item: ItemId) -> &'a [FunctionSignature] {
@@ -1954,38 +1958,23 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let Some(unit) = self.for_pairs(pattern, values, body) {
             return unit;
         }
-        let values_type = &values.ty;
-        let values = self.value(values);
-        let iterator = if is_custom {
-            values
-        } else {
-            self.call(Callee::Helper(Helper::Iterate), vec![values])
-        };
-        let advance = if is_custom {
-            self.prelude_method("Iterate", values_type)
-        } else {
-            Callee::Helper(Helper::Next)
-        };
+        if !is_custom {
+            return self.for_items(pattern, values, body);
+        }
+        let iterator = self.value(values);
+        let advance = self.prelude_method("Iterate", &values.ty);
         let (next, end, finished) = (self.label(), self.label(), self.label());
         let depth = self.live.len();
         self.op(Op::Label(next));
         let address = self.address_of(iterator);
         let item = self.call(advance, vec![address]);
-        let value = if is_custom {
-            self.op(Op::IsVariant { value: item, variant: SOME, otherwise: finished });
-            let value = self.fill(|to| Op::Field { to, record: item, index: 0 });
-            self.drop(item);
-            value
-        } else {
-            self.op(Op::IsItem { value: item, otherwise: finished });
-            item
-        };
+        self.op(Op::IsVariant { value: item, variant: SOME, otherwise: finished });
+        let value = self.fill(|to| Op::Field { to, record: item, index: 0 });
+        self.drop(item);
         self.bind_owned(pattern, value);
         self.for_body(body, Loop { next, end, result: None, depth });
         self.op(Op::Label(finished));
-        if is_custom {
-            self.op(Op::Drop { slot: item });
-        }
+        self.op(Op::Drop { slot: item });
         self.op(Op::Label(end));
         self.drop(iterator);
         self.unit()
