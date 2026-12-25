@@ -7,6 +7,7 @@ use num_bigint::{BigInt, Sign};
 use num_integer::Integer;
 use num_traits::{One, Pow, Signed, ToPrimitive, Zero};
 use std::cmp::Ordering;
+use std::fmt::Display;
 
 /// Numerator and denominator. The denominator is positive.
 type Terms = (BigInt, BigInt);
@@ -312,23 +313,32 @@ pub fn shift_right(value: &Value, count: &Value) -> Option<Value> {
 }
 
 pub fn floor(value: &Value) -> Value {
+    if let Some((numerator, denominator)) = to_small_ratio(value) {
+        return Value::wide(numerator.div_euclid(denominator));
+    }
     let (numerator, denominator) = to_ratio(value);
     Value::big(numerator.div_floor(&denominator))
 }
 
 pub fn ceil(value: &Value) -> Value {
+    if let Some((numerator, denominator)) = to_small_ratio(value) {
+        return Value::wide(-(-numerator).div_euclid(denominator));
+    }
     let (numerator, denominator) = to_ratio(value);
     Value::big(numerator.div_ceil(&denominator))
 }
 
 /// The nearest integer; a half rounds away from zero.
 pub fn round(value: &Value) -> Value {
-    Value::big(round_ratio(to_ratio(value)))
+    match to_small_ratio(value) {
+        Some(terms) => Value::wide(round_ratio(terms)),
+        None => Value::big(round_ratio(to_ratio(value))),
+    }
 }
 
-fn round_ratio((numerator, denominator): Terms) -> BigInt {
-    let doubled: BigInt = numerator.abs() * 2 + &denominator;
-    let magnitude = doubled.div_floor(&(denominator * 2));
+fn round_ratio<T: Integer + Signed + Clone>((numerator, denominator): (T, T)) -> T {
+    let twice = |value: T| value.clone() + value;
+    let magnitude = (twice(numerator.abs()) + denominator.clone()).div_floor(&twice(denominator));
     if numerator.is_negative() { -magnitude } else { magnitude }
 }
 
@@ -347,6 +357,12 @@ const MAX_SHIFT: i64 = 1076;
 pub fn to_float(value: &Value) -> f64 {
     if let Some(small) = value.as_small() {
         return small as f64;
+    }
+    // One division of two exact floats gives the nearest float.
+    if let Some((numerator, denominator)) = to_small_ratio(value)
+        && numerator.abs().max(denominator) <= 1 << f64::MANTISSA_DIGITS
+    {
+        return numerator as f64 / denominator as f64;
     }
     let (numerator, denominator) = to_ratio(value);
     // The quotient gets 56 or 57 bits, or fewer when the result is below the normal floats.
@@ -410,11 +426,19 @@ pub fn show(value: &Value) -> String {
     if let Some(int) = value.as_small() {
         return int.to_string();
     }
+    if let Some((numerator, denominator)) = to_small_ratio(value) {
+        let Some(places) = decimal_places(denominator as i64) else {
+            return format!("{numerator}/{denominator}");
+        };
+        if let Some(scaled) = scaled(numerator, places) {
+            return decimal_text(&(scaled / denominator), places as usize);
+        }
+    }
     let (numerator, denominator) = to_ratio(value);
     if denominator.is_one() {
         return numerator.to_string();
     }
-    match decimal_places(&denominator) {
+    match decimal_places(denominator.clone()) {
         Some(places) => {
             let digits = numerator * BigInt::from(10).pow(places) / denominator;
             decimal_text(&digits, places as usize)
@@ -423,31 +447,52 @@ pub fn show(value: &Value) -> String {
     }
 }
 
+/// `value * 10^places`, when twice of it and a small denominator still fit.
+fn scaled(value: i128, places: u32) -> Option<i128> {
+    let scaled = 10i128.checked_pow(places)?.checked_mul(value)?;
+    (scaled.unsigned_abs() < 1 << 125).then_some(scaled)
+}
+
 /// The number of digits after the point, when the denominator has only the factors 2 and 5.
-fn decimal_places(denominator: &BigInt) -> Option<u32> {
-    let mut rest = denominator.clone();
-    let mut count = |factor: u32| {
+fn decimal_places<T: Integer + From<u8>>(mut denominator: T) -> Option<u32> {
+    let mut count = |factor: u8| {
+        let factor = T::from(factor);
         let mut count = 0u32;
-        while (&rest % factor).is_zero() {
-            rest /= factor;
+        loop {
+            let (quotient, rest) = denominator.div_rem(&factor);
+            if !rest.is_zero() {
+                return count;
+            }
+            denominator = quotient;
             count += 1;
         }
-        count
     };
     let places = count(2).max(count(5));
-    rest.is_one().then_some(places)
+    denominator.is_one().then_some(places)
 }
 
 /// `digits` as a decimal with `places` digits after the point.
-fn decimal_text(digits: &BigInt, places: usize) -> String {
-    let sign = if digits.is_negative() { "-" } else { "" };
-    let text = format!("{:0>width$}", digits.abs().to_string(), width = places + 1);
-    let (whole, fraction) = text.split_at(text.len() - places);
-    if places == 0 { format!("{sign}{whole}") } else { format!("{sign}{whole}.{fraction}") }
+fn decimal_text(digits: &(impl Signed + Display), places: usize) -> String {
+    let mut text = digits.abs().to_string();
+    if places > 0 {
+        if text.len() <= places {
+            text.insert_str(0, &"0".repeat(places + 1 - text.len()));
+        }
+        text.insert(text.len() - places, '.');
+    }
+    if digits.is_negative() {
+        text.insert(0, '-');
+    }
+    text
 }
 
 /// Rounded text with exactly `places` digits after the point.
 pub fn fixed(value: &Value, places: u32) -> String {
+    if let Some((numerator, denominator)) = to_small_ratio(value)
+        && let Some(scaled) = scaled(numerator, places)
+    {
+        return decimal_text(&round_ratio((scaled, denominator)), places as usize);
+    }
     let (numerator, denominator) = to_ratio(value);
     let digits = round_ratio((numerator * BigInt::from(10).pow(places), denominator));
     decimal_text(&digits, places as usize)
@@ -567,6 +612,45 @@ mod tests {
                 assert!(divide(&left, &right) == quotient);
             }
         }
+    }
+
+    #[test]
+    fn rounding_and_texts_of_small_fractions() {
+        let largest = i64::MAX;
+        for (text, results) in [
+            ("7/2", ["3", "4", "4", "3.50", "3.5"]),
+            ("-7/2", ["-4", "-3", "-4", "-3.50", "-3.5"]),
+            ("-1/3", ["-1", "0", "0", "-0.33", "-1/3"]),
+            ("1/200", ["0", "1", "0", "0.01", "0.005"]),
+            ("-1/200", ["-1", "0", "0", "-0.01", "-0.005"]),
+            ("-1/1000", ["-1", "0", "0", "0.00", "-0.001"]),
+            (
+                &format!("{largest}/2"),
+                [
+                    "4611686018427387903",
+                    "4611686018427387904",
+                    "4611686018427387904",
+                    "4611686018427387903.50",
+                    "4611686018427387903.5",
+                ],
+            ),
+        ] {
+            let value = num(text);
+            let found = [
+                show(&floor(&value)),
+                show(&ceil(&value)),
+                show(&round(&value)),
+                fixed(&value, 2),
+                show(&value),
+            ];
+            assert_eq!(found, results, "{text}");
+        }
+        // These need more than 128 bits on the way.
+        let tiny = divide(&num("1"), &Value::int(1 << 61)).unwrap();
+        assert!(parse_num(&show(&tiny)).unwrap() == tiny);
+        assert_eq!(fixed(&num("1/3"), 50), format!("0.{}", "3".repeat(50)));
+        assert_eq!(fixed(&num("2/3"), 36), format!("0.{}7", "6".repeat(35)));
+        assert_eq!(to_float(&num("-1/3")), -1.0 / 3.0);
     }
 
     #[test]
