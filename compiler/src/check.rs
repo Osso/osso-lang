@@ -16,7 +16,8 @@ use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
-    FunctionSignature, GenericSignature, Signature, Signatures, TypeSignature, written_type,
+    FunctionSignature, GenericSignature, Signature, Signatures, TypeBody, TypeSignature,
+    written_type,
 };
 use crate::span::Span;
 use crate::standard::{PRELUDE, is_standard};
@@ -1097,11 +1098,23 @@ impl<'a> Checker<'a> {
                     "a type of `std` has only the traits that its declaration names".into()
                 }
             }
-            Type::Named(_) => {
-                format!("name the trait in the header of the type: `struct Type: {trait_text}`")
+            Type::Named(named) if let Some(header) = self.type_header(named) => {
+                format!("name the trait in the header of the type: `{header}: {trait_text}`")
             }
             _ => "write a struct that holds the value, and name the trait in its header".into(),
         }
+    }
+
+    /// The start of the declaration of a struct or an enum.
+    fn type_header(&self, named: &Named) -> Option<String> {
+        let signature = self.type_signature(named.item)?;
+        let keyword = match signature.body {
+            TypeBody::Struct(_) => "struct",
+            TypeBody::Enum(_) => "enum",
+            _ => return None,
+        };
+        let generics = if named.args.is_empty() { "" } else { "<...>" };
+        Some(format!("{keyword} {}{generics}", signature.name))
     }
 
     /// A type has at most one implementation of a trait, so that gives the unknown arguments of the

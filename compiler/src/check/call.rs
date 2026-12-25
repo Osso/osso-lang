@@ -1009,6 +1009,10 @@ impl<'a> Checker<'a> {
             "sort" | "sorted" | "sort_by" | "sort_by_key" if has_method("sorted_by") => {
                 error.help("`sorted_by(x => x)` gives a sorted list; the function gives the key of an item")
             }
+            "max" | "min" if has_method("max_by") => error.help(format!(
+                "`{0}_by(x => x)` gives an `Option`; the function gives the key of an item",
+                name.text
+            )),
             "length" | "size" | "count" if has_method("len") => error.fix(name.span, "len"),
             "append" | "add" if has_method("push") => error.fix(name.span, "push"),
             "add" if has_method("insert") => error.fix(name.span, "insert"),

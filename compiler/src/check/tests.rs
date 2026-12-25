@@ -420,7 +420,19 @@ fn generic_calls_infer_their_types() {
             "struct P {} fn top<T: Ord>(a: T, b: T) -> T { if a > b { a } else { b } } fn f() { top(P {}, P {}); }"
         ),
         [
-            "E0402 `P` does not implement `Ord` [name the trait in the header of the type: `struct Type: Ord`]"
+            "E0402 `P` does not implement `Ord` [name the trait in the header of the type: `struct P: Ord`]"
+        ]
+    );
+    assert_eq!(
+        errors("enum E { A } fn f(a: E) -> bool { a < a }"),
+        [
+            "E0402 `E` does not implement `Ord` [name the trait in the header of the type: `enum E: Ord`]"
+        ]
+    );
+    assert_eq!(
+        body_errors("[1].max();"),
+        [
+            "E0404 `List<int>` has no method `max` [`max_by(x => x)` gives an `Option`; the function gives the key of an item]"
         ]
     );
     assert_eq!(
@@ -934,7 +946,7 @@ fn a_value_decides_the_arguments_of_its_trait() {
     assert_eq!(
         errors(&source.replace("WRONG", "let b: Iterate<str> = One {};")),
         [
-            "E0402 `One` does not implement `Iterate<str>` [name the trait in the header of the type: `struct Type: Iterate<str>`]"
+            "E0402 `One` does not implement `Iterate<str>` [name the trait in the header of the type: `struct One: Iterate<str>`]"
         ]
     );
 }
