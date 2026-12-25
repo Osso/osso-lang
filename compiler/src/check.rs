@@ -1354,10 +1354,14 @@ impl<'a> Checker<'a> {
                     self.show(&all)
                 ))
             }
-            (_, Type::Function { params, .. })
-                if params.is_empty() && !matches!(found, Type::Function { .. }) =>
-            {
-                error.help("write a closure, which runs later: `() => value`")
+            (_, Type::Function { params, .. }) if !matches!(found, Type::Function { .. }) => {
+                let head = match params.len() {
+                    0 => "()",
+                    1 => "x",
+                    2 => "(a, b)",
+                    _ => "(a, b, ...)",
+                };
+                error.help(format!("write a closure, which runs later: `{head} => value`"))
             }
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error with `match` or `unwrap_or`, or pass it on with `?`")
