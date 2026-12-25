@@ -242,6 +242,9 @@ pub fn type_replacement(word: &str) -> Option<&'static str> {
         }
         "void" | "None" | "null" | "undefined" => "write `()`, or leave the result type out",
         "Result" => "write `T ! Error` for a result that can fail",
+        "Callable" | "Function" | "Func" | "Fn" | "FnMut" | "FnOnce" => {
+            "write a function type: `fn(int) -> str`"
+        }
         "Box" | "Rc" | "Arc" => "write the type itself; values are shared automatically",
         _ => return None,
     })

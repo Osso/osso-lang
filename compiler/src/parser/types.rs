@@ -2,6 +2,7 @@ use super::{Parse, Parser};
 use crate::ast::{PathType, Type, TypeKind};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
+use crate::span::Span;
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parse<Type> {
@@ -24,9 +25,16 @@ impl Parser<'_> {
             Token::And => return self.reference_type(),
             Token::OpenParen => {
                 self.advance();
-                let mut items = self.list(Token::CloseParen, Self::ty)?;
+                let mut items = self.list(Token::CloseParen, Self::unnamed_type)?;
                 // `(int,)` is a tuple, and `(int)` is an int.
                 let before_close = self.lexemes[self.position - 2].token;
+                if matches!(self.peek(), Token::Arrow | Token::FatArrow) {
+                    let at = Span::new(start.start as usize, start.start as usize);
+                    self.wrong_function_type(at, "fn");
+                    let kind =
+                        TypeKind::Function { params: items, result: self.function_result()? };
+                    return Ok(Type { kind, span: self.since(start) });
+                }
                 if items.len() == 1 && before_close != Token::Comma {
                     return Ok(items.remove(0));
                 }
@@ -34,10 +42,17 @@ impl Parser<'_> {
             }
             Token::Fn => {
                 self.advance();
-                self.expect(Token::OpenParen)?;
-                let params = self.list(Token::CloseParen, Self::ty)?;
-                let result = if self.eat(Token::Arrow) { Some(Box::new(self.ty()?)) } else { None };
-                TypeKind::Function { params, result }
+                self.function_type()?
+            }
+            Token::Pure if self.ahead(1) == Token::Fn => {
+                let span = self.advance();
+                self.wrong_function_type(span, "");
+                return self.plain_type();
+            }
+            Token::Ident if self.at_function_habit() => {
+                let span = self.advance();
+                self.wrong_function_type(span, "fn");
+                self.function_type()?
             }
             Token::Ident if self.text() == "dyn" && self.ahead(1) == Token::Ident => {
                 let span = self.span();
@@ -56,6 +71,44 @@ impl Parser<'_> {
             _ => return self.unexpected("a type"),
         };
         Ok(Type { kind, span: self.since(start) })
+    }
+
+    /// `(A, B) -> C`, after `fn`.
+    fn function_type(&mut self) -> Parse<TypeKind> {
+        self.expect(Token::OpenParen)?;
+        let params = self.list(Token::CloseParen, Self::unnamed_type)?;
+        Ok(TypeKind::Function { params, result: self.function_result()? })
+    }
+
+    /// A type in parentheses. Reports a name before it, as in `(a: A) => B`.
+    fn unnamed_type(&mut self) -> Parse<Type> {
+        if self.peek() == Token::Ident && self.ahead(1) == Token::Colon {
+            let start = self.advance();
+            self.advance();
+            self.wrong_function_type(self.since(start), "");
+        }
+        self.ty()
+    }
+
+    fn function_result(&mut self) -> Parse<Option<Box<Type>>> {
+        if matches!(self.peek(), Token::FatArrow | Token::Colon) {
+            let span = self.advance();
+            self.wrong_function_type(span, "->");
+        } else if !self.eat(Token::Arrow) {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(self.ty()?)))
+    }
+
+    fn at_function_habit(&self) -> bool {
+        self.ahead(1) == Token::OpenParen
+            && matches!(self.text(), "Fn" | "FnMut" | "FnOnce" | "func" | "function")
+    }
+
+    /// Habit of other languages: `Fn(A) -> B`, `(a: A) => B`. Reports the wrong part.
+    fn wrong_function_type(&mut self, span: Span, fix: &str) {
+        let message = "a function type is written `fn(A, B) -> C`";
+        self.report(Diagnostic::new("E0168", span, message).fix(span, fix));
     }
 
     /// Rust habit: `&T`, `&mut T`. Reports it and continues with `T`. The lexer rejects `'a`.

@@ -185,6 +185,13 @@ fn rust_words_can_be_names() {
     assert_eq!(codes("#[derive { x: 1 }] struct A {}"), [""; 0]);
     assert_eq!(body_codes("let a = unsafe { x: 1 }; a.await;"), [""; 0]);
     assert_eq!(codes("fn f(d: dyn Show) {}"), ["E0110"]);
+    assert_eq!(
+        codes("fn f(g: Fn(int) -> int, h: pure fn(int), i: func(int): int) {}"),
+        ["E0168"; 4]
+    );
+    assert_eq!(codes("fn f(g: (a: int) => int) {}"), ["E0168"; 3]);
+    assert_eq!(codes("fn f(g: (int, str) => int, h: fn(a: int) -> int) {}"), ["E0168"; 3]);
+    assert_eq!(codes("fn f(g: fn(int), h: (int, int)) -> fn(int) -> int {}"), [""; 0]);
 }
 
 #[test]
