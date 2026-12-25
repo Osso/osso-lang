@@ -78,7 +78,20 @@ fn numbers_convert_only_where_it_is_exact() {
         [
             "E0412 `==` cannot combine `E` and `str` [compare with a variant, such as `E::One`]",
             "E0412 `==` cannot combine `Option<int>` and `int` [compare with `Some(value)` or `None`]",
-            "E0412 `==` cannot combine `str` and `int` [convert one side to the type of the other]"
+            "E0412 `==` cannot combine `str` and `int` [if the number is a byte, write `b'1'`]"
+        ]
+    );
+    assert_eq!(
+        body_errors("let mut b = b\"a\"; b.push(\"\\n\"); if b[0] == \"10\" {}"),
+        [
+            "E0401 expected `int`, found `str` [if the number is a byte, write `b'\\n'`]",
+            "E0412 `==` cannot combine `int` and `str` [convert one side to the type of the other]"
+        ]
+    );
+    assert_eq!(
+        body_errors("match b\"a\"[0] { \"a\" => {} _ => {} }"),
+        [
+            "E0401 the pattern is for `str`, but the value is `int` [if the number is a byte, write `b'a'`]"
         ]
     );
     assert_eq!(

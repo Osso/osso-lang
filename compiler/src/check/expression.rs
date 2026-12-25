@@ -498,6 +498,7 @@ impl<'a> Checker<'a> {
             value
         };
         let types = (left.ty.clone(), right.ty.clone());
+        let spans = [left.span, right.span];
         let left = promote(self, left, &types.1);
         let right = promote(self, right, &types.0);
         let (a, b) =
@@ -506,7 +507,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         if !self.inference.unify(&a, &b) {
-            self.operand_mismatch(operator, &a, &b, span);
+            self.operand_mismatch(operator, [&a, &b], spans, span);
             return None;
         }
         let ty = self.inference.resolve(&a);
@@ -557,7 +558,13 @@ impl<'a> Checker<'a> {
         None
     }
 
-    fn operand_mismatch(&mut self, operator: BinaryOp, left: &Type, right: &Type, span: Span) {
+    fn operand_mismatch(
+        &mut self,
+        operator: BinaryOp,
+        [left, right]: [&Type; 2],
+        operands: [Span; 2],
+        span: Span,
+    ) {
         let (left_text, right_text) = (self.show(left), self.show(right));
         let message =
             format!("`{}` cannot combine `{left_text}` and `{right_text}`", operator.text());
@@ -579,6 +586,11 @@ impl<'a> Checker<'a> {
             error.help(format!("compare with a variant, such as `{variant}`"))
         } else if self.is(left, option) || self.is(right, option) {
             error.help("handle `None` first with `match`, `let ... else` or `unwrap_or`")
+        } else if !matches!(operator, BinaryOp::Add | BinaryOp::Mul)
+            && [left, right].iter().any(|ty| self.is(ty, self.builtin().int))
+            && let Some(help) = operands.into_iter().find_map(|operand| self.byte_help(operand))
+        {
+            error.help(help)
         } else if operator == BinaryOp::Mul
             && [left, right].iter().any(|ty| self.is(ty, self.builtin().str))
         {

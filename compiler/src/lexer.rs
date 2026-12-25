@@ -1,6 +1,6 @@
 use crate::diagnostic::Diagnostic;
 use crate::habits;
-use crate::literal::radix;
+use crate::literal::{self, radix};
 use crate::span::Span;
 
 /// For an error in a string that perhaps has `{` as text.
@@ -146,6 +146,10 @@ impl Lexer<'_> {
                 self.position += 1;
                 self.string(start, Token::Bytes);
             }
+            b'b' if self.byte(1) == b'\'' => {
+                self.position += 2;
+                self.byte_literal(start);
+            }
             b'0'..=b'9' => self.number(start),
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
                 self.skip_while(is_word);
@@ -186,17 +190,43 @@ impl Lexer<'_> {
         });
     }
 
-    /// Rust habits: `'x'` and `'a`.
-    fn rust_quote(&mut self, start: usize) {
-        let rest = &self.source[self.position..];
+    /// The length of the one character before the `'` that ends it.
+    fn quoted_length(&self) -> Option<usize> {
+        let rest = self.rest();
         // The character after a `\\` can be a `'`.
         let first = rest.chars().take(1 + usize::from(rest.starts_with('\\')));
         let first: usize = first.map(char::len_utf8).sum();
-        let length = match rest.get(..2) {
+        match rest.get(..2) {
             Some("\\x" | "\\u") => rest.lines().next().and_then(|line| line.find('\'')),
             _ => rest[first..].starts_with('\'').then_some(first),
-        };
-        if let Some(length) = length {
+        }
+    }
+
+    /// `b'a'`, the number of one byte.
+    fn byte_literal(&mut self, start: usize) {
+        let length = self.quoted_length();
+        match length {
+            Some(length) => self.position += length + 1,
+            None => {
+                self.skip_while(is_word);
+                self.position += usize::from(self.byte(0) == b'\'');
+            }
+        }
+        if literal::byte(&self.source[start..self.position]).is_none() {
+            self.error("E0002", start, "this is not one byte");
+            let error = self.out.errors.last_mut().expect("the error is new");
+            error.help = Some(
+                "write one ASCII character, such as `b'a'`, `b'\\n'` or `b'\\xff'`; several bytes are `b\"...\"`"
+                    .into(),
+            );
+        }
+        self.push(Token::Int, start);
+    }
+
+    /// Rust habits: `'x'` and `'a`.
+    fn rust_quote(&mut self, start: usize) {
+        let rest = &self.source[self.position..];
+        if let Some(length) = self.quoted_length() {
             self.position += length + 1;
             let span = Span::new(start, self.position);
             let text = match &rest[..length] {
@@ -207,7 +237,12 @@ impl Lexer<'_> {
                 text => text,
             };
             let error = Diagnostic::new("E0004", span, "a text has double quotes");
-            self.out.errors.push(error.fix(span, format!("\"{text}\"")));
+            let error = error.fix(span, format!("\"{text}\""));
+            let byte = format!("b{}", span.text(self.source));
+            self.out.errors.push(match literal::byte(&byte) {
+                Some(_) => error.help(format!("the number of a byte is `{byte}`")),
+                None => error,
+            });
             return self.push(Token::Str, start);
         }
         self.skip_while(is_word);
@@ -412,6 +447,23 @@ mod tests {
             )
         );
         assert!(lex(r##"r#"a"# r"b""##).errors.is_empty());
+    }
+
+    #[test]
+    fn a_byte_is_a_number() {
+        assert_eq!(
+            texts(r"b'a' b'\'' b'\xff'"),
+            [
+                (Token::Int, "b'a'"),
+                (Token::Int, r"b'\''"),
+                (Token::Int, r"b'\xff'"),
+                (Token::End, "")
+            ]
+        );
+        for wrong in ["b'ab'", "b'é'", "b''", "b'", r"b'\q'", r"b'\u{41}'"] {
+            let lexed = lex(wrong);
+            assert_eq!(lexed.errors[0].code, "E0002", "{wrong}");
+        }
     }
 
     #[test]

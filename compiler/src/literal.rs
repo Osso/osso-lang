@@ -104,8 +104,26 @@ pub fn radix(number: &str) -> Option<u32> {
     }
 }
 
+/// The value of `b'a'`, if it is one byte. `text` is its source.
+pub fn byte(text: &str) -> Option<u8> {
+    let inner = text.strip_prefix("b'")?.strip_suffix('\'')?;
+    if inner == r"\'" {
+        return Some(b'\'');
+    }
+    if !inner.is_ascii() || inner.starts_with(r"\u") {
+        return None;
+    }
+    match decode(inner, false).ok()?[..] {
+        [byte] => Some(byte),
+        _ => None,
+    }
+}
+
 /// Decimal digits without `_`. A number with another base becomes decimal.
 fn plain_number(text: &str) -> String {
+    if text.starts_with("b'") {
+        return byte(text).expect("the lexer checked it").to_string();
+    }
     let text = text.replace('_', "");
     let Some(radix) = radix(&text) else { return text };
     // The digits have no size limit, so this works digit by digit on a decimal number.
@@ -140,6 +158,7 @@ mod tests {
 
     #[test]
     fn numbers_become_decimal() {
+        assert_eq!(plain_number(r"b'\n'"), "10");
         assert_eq!(plain_number("1_000.5"), "1000.5");
         assert_eq!(plain_number("0xff"), "255");
         assert_eq!(plain_number("0b1010"), "10");

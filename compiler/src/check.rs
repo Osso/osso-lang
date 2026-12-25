@@ -1293,6 +1293,18 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// For a text such as `"a"` in the place of a number: the number of a byte is `b'a'`.
+    fn byte_help(&self, span: Span) -> Option<String> {
+        let text = self.text(span);
+        let (quoted, interpolates) = match text.strip_prefix('b') {
+            Some(quoted) => (quoted, false),
+            None => (text, true),
+        };
+        let inner = quoted.strip_prefix('"')?.strip_suffix('"')?;
+        let [byte @ 0..=127] = literal::decode(inner, interpolates).ok()?[..] else { return None };
+        Some(format!("if the number is a byte, write `b'{}'`", byte.escape_ascii()))
+    }
+
     fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {
         let message = format!("expected `{}`, found `{}`", self.show(wanted), self.show(found));
         let builtin = self.builtin();
@@ -1342,6 +1354,13 @@ impl<'a> Checker<'a> {
                     .any(|item| self.is(found, *item)) =>
             {
                 error.help("write `!value.is_empty()`")
+            }
+            // A digit is more likely a number.
+            _ if self.is(wanted, builtin.int)
+                && !self.text(span).contains(|c: char| c.is_ascii_digit())
+                && let Some(help) = self.byte_help(span) =>
+            {
+                error.help(help)
             }
             _ if self.is(found, builtin.str) && is_exact(wanted) => error.help(format!(
                 "`{}::parse(text)` reads the number of a text; it gives an `Option`",

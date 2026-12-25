@@ -136,6 +136,10 @@ impl<'a> Checker<'a> {
             error.help("a list has no pattern for its items; read them with `get(index)` or a loop")
         } else if matches!(value, Type::Fallible { .. }) {
             error.help("write `Ok(pattern)` or `Err(pattern)`")
+        } else if self.is(value, builtin.int)
+            && let Some(help) = self.byte_help(span)
+        {
+            error.help(help)
         } else {
             error
         });

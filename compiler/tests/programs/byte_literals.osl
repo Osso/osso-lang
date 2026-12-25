@@ -1,0 +1,31 @@
+// `b'a'` is the number of a byte.
+
+const NEWLINE: int = b'\n';
+
+struct Mark {
+    byte: int = b'#',
+}
+
+pure fn kind(byte: int) -> str {
+    match byte {
+        b'0'..=b'9' => "digit",
+        b'a'..=b'z' | b'A'..=b'Z' | b'_' => "letter",
+        b'\'' | b'"' | b'\\' => "quote",
+        NEWLINE => "line",
+        b'\0' | b'\xff' => "edge",
+        _ => "other",
+    }
+}
+
+fn main() {
+    let mut data = b"a7_'\"\\\n\0\xff{";
+    data.push(b'}');
+    for byte in data {
+        print("{byte} {kind(byte)}");
+    }
+    print("{b'x'} {data[1] - b'0'} {-b'a'} {b' ' + 1}");
+    print([b'a', b'b'].contains(98));
+    print(Mark {}.byte);
+    print(b'{' == data[9] && data.get(10) == Some(b'}'));
+    print(b'a'.show());
+}
