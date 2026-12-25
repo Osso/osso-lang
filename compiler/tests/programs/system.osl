@@ -91,6 +91,14 @@ fn main() -> () ! IoError {
         Err(e: IoError) => print("{e.kind} {e.path}"),
     }
     print(env::var("NO_SUCH_VARIABLE"));
+    let all = env::vars();
+    print(
+        (
+            all.is_empty(),
+            all.has("NO_SUCH_VARIABLE"),
+            all.keys().all(name => all.get(name) == env::var(name)),
+        ),
+    );
 
     let moon = time::utc(-14182916 + 1 / 2);
     print("{moon.date()} {moon.clock()} {moon.weekday} {moon.to_unix()}");

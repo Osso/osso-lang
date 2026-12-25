@@ -34,6 +34,7 @@ b"a\nb\n"
 Output { code: 3, stdout: b"/\n", stderr: b"x\n" }
 IoErrorKind::NotFound no-such-program
 None
+(false, false, true)
 1969-07-20 20:18:04 6 -14182916
 true
 true

@@ -70,21 +70,18 @@ pub fn find(name: &str) -> Option<Native> {
             native!(|a| { Value::bool(compiled(&a.value(0)).is_match(a.value(1).as_str())) })
         }
         "matches" => native!(|a| {
-            let (regex, text, limit) = (compiled(&a.value(0)), a.value(1), a.value(2));
-            let limit = match limit.as_small() {
-                Some(limit @ 1..) => limit as usize,
-                _ => usize::MAX,
-            };
+            let (regex, text) = (compiled(&a.value(0)), a.value(1));
             let ty = type_named("std::regex", "Match");
-            let all = regex.captures_iter(text.as_str()).take(limit);
+            let all = regex.captures_iter(text.as_str());
             Value::list(all.map(|captures| found(text.as_str(), &captures, ty)).collect())
         }),
-        "match_at" => native!(|a| {
+        "search" => native!(|a| {
             let (regex, text, start) = (compiled(&a.value(0)), a.value(1), a.value(2));
+            let anchored = if a.value(3).is_true() { Anchored::Yes } else { Anchored::No };
             let text = text.as_str();
             let start = text.len() - rest(text, &start).len();
             let mut captures = regex.create_captures();
-            let input = Input::new(text).range(start..).anchored(Anchored::Yes);
+            let input = Input::new(text).range(start..).anchored(anchored);
             regex.search_captures(&input, &mut captures);
             let ty = type_named("std::regex", "Match");
             Value::option(captures.is_match().then(|| found(text, &captures, ty)))

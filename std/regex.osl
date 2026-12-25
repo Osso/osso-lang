@@ -27,20 +27,20 @@ pub struct Regex {
         is_match(self.pattern, text)
     }
 
-    /// The first match.
-    pub pure fn find(self, text: str) -> Option<Match> {
-        matches(self.pattern, text, 1).first()
+    /// The first match at `start` or after it. `^` matches only at the start of the whole text.
+    pub pure fn find(self, text: str, start: int = 0) -> Option<Match> {
+        search(self.pattern, text, start, false)
     }
 
     /// All matches in order. They do not overlap.
     pub pure fn find_all(self, text: str) -> List<Match> {
-        matches(self.pattern, text, 0)
+        matches(self.pattern, text)
     }
 
     /// The match that starts exactly at a position, for a program that reads a text from left to
     /// right. The pattern needs no `^`, which matches only at the start of the whole text.
     pub pure fn match_at(self, text: str, start: int) -> Option<Match> {
-        match_at(self.pattern, text, start)
+        search(self.pattern, text, start, true)
     }
 
     /// The text with `change(match)` in the place of each match.
@@ -70,7 +70,7 @@ pure fn problem(pattern: str) -> Option<str>;
 
 pure fn is_match(pattern: str, text: str) -> bool;
 
-/// The first `limit` matches, or all for 0.
-pure fn matches(pattern: str, text: str, limit: int) -> List<Match>;
+pure fn matches(pattern: str, text: str) -> List<Match>;
 
-pure fn match_at(pattern: str, text: str, start: int) -> Option<Match>;
+/// The first match at `start` or after it, or with `is_exact` only at `start`.
+pure fn search(pattern: str, text: str, start: int, is_exact: bool) -> Option<Match>;

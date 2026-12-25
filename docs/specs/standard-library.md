@@ -54,6 +54,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `fs::copy` of a file to itself is an error and does not change the file, also when the target is a symbolic or hard link to it. An error of `copy` or `rename` names both paths, because the system does not tell which one it refused.
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
 - [x] CHOSEN: `fs::Reader` and `fs::Writer` read and write a file in pieces, so a program can use files that are larger than the memory. A `Reader` is an `Iterate<str ! IoError>`, so `for` gives its lines. `seek` sets the byte at which the next read starts, for formats with parts at known places, such as archives and databases. A `Writer` has no buffer: a full disk is an error of the `write` that found it, and nothing can be lost because a program forgot a last call.
+- [x] CHOSEN: `env::var(name)` gives one environment variable and `env::vars()` all of them as a map. A value that is not UTF-8 counts as missing in both.
 - [x] CHOSEN: `IoError` has the path and one of five kinds, so a program can match "not found" without the text.
 - [x] CHOSEN: the errors of `std` print as text for people, such as `a.txt: No such file or directory`, not as their fields.
 - [x] CHOSEN: `float` has `min`, `max`, `floor`, `ceil`, `round`, `sin`, `cos`, `atan2`, `pow`, `exp` and `ln`. `min` and `max` give NaN when one number is NaN, so a wrong value is not hidden. `floor`, `ceil` and `round` give an `int` and panic for NaN and the infinities.
@@ -85,7 +86,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 ### Regular expressions (`std::regex`)
 
-- [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. `match_at(text, start)` gives the match that starts exactly at a position, so a program can read a long text from left to right without a copy of the rest. The syntax is that of the Rust library `regex`; its running time is linear in the text.
+- [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. `match_at(text, start)` gives the match that starts exactly at a position, and `find(text, start)` the first match at a position or after it, so a program can read a long text from left to right without a copy of the rest. The syntax is that of the Rust library `regex`; its running time is linear in the text.
 - [x] CHOSEN: a wrong pattern in the program is a panic at its first use. `Regex::new(pattern)` gives an error, for patterns from users.
 - [x] CHOSEN: all functions are pure. A `Match` has its text, its positions in bytes and its groups.
 

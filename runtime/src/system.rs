@@ -313,6 +313,13 @@ pub fn find_env(name: &str) -> Option<Native> {
             let value = if is_valid { std::env::var(name.as_str()).ok() } else { None };
             Value::option(value.map(Value::str))
         }),
+        "vars" => native!(Effect::Environment, |_| {
+            let all = std::env::vars_os().filter_map(|(name, value)| {
+                let (name, value) = (name.into_string().ok()?, value.into_string().ok()?);
+                Some((Value::str(name), Value::str(value)))
+            });
+            Value::map(all.collect())
+        }),
         "current_dir" => native!(Effect::Environment, |_| {
             result(".", std::env::current_dir(), |path| Value::str(path.display().to_string()))
         }),
