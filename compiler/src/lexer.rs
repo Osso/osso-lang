@@ -3,6 +3,10 @@ use crate::habits;
 use crate::literal::radix;
 use crate::span::Span;
 
+/// For an error in a string that perhaps has `{` as text.
+pub const BRACE_HELP: &str =
+    "`{` starts an expression in a string; for a brace, write `{{` or a raw string `r#\"...\"#`";
+
 macro_rules! tokens {
     (keywords { $($keyword:ident = $word:literal,)* } symbols { $($symbol:ident = $text:literal,)* }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,7 +297,7 @@ impl Lexer<'_> {
                 self.error("E0003", start, "this string has no end on its line");
                 let error = self.out.errors.last_mut().expect("the error is new");
                 let help = if is_interpolation {
-                    "`{` starts an expression in a string; for a brace, write `{{` or a raw string `r#\"...\"#`"
+                    BRACE_HELP
                 } else {
                     "write `\"` at its end, and `\\n` for a line break; only a raw string `r\"...\"` can have several lines"
                 };

@@ -331,7 +331,7 @@ impl<'a> Parser<'a> {
                         Diagnostic::new("E0100", parser.span(), "a value in a text has no format");
                     parser.fail(error.help(
                         "use a method: `{name.pad_end(8)}`, `{count.show().pad_start(8)}` or \
-                         `{price.fixed(2)}`",
+                         `{price.fixed(2)}`; for a brace, write `{{` or a raw string `r#\"...\"#`",
                     ))
                 }
                 _ => parser.unexpected("`}`"),

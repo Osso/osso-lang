@@ -1,7 +1,7 @@
 use super::{ASSIGNED_VALUE, Failed, Parse, Parser};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
-use crate::lexer::Token;
+use crate::lexer::{BRACE_HELP, Token};
 use crate::literal::decode;
 use crate::span::Span;
 
@@ -544,7 +544,9 @@ impl Parser<'_> {
                         text_start = at;
                         continue;
                     }
-                    let value = self.embedded(Span::new(at + 1, close), Self::expr)?;
+                    let value = self
+                        .embedded(Span::new(at + 1, close), Self::expr)
+                        .inspect_err(|_| self.explain_brace())?;
                     parts.push(StringPart::Value(value));
                     at = close + 1;
                     text_start = at;
@@ -560,6 +562,14 @@ impl Parser<'_> {
         }
         parts.retain(|part| !matches!(part, StringPart::Text(span) if span.start == span.end));
         Ok(parts)
+    }
+
+    /// The writer of a wrong value in a string perhaps wanted a brace.
+    fn explain_brace(&mut self) {
+        let error = self.errors.last_mut().expect("a failed value has an error");
+        if error.fix.is_none() {
+            error.help.get_or_insert_with(|| BRACE_HELP.into());
+        }
     }
 
     /// The text between the quotes, or `None` for a string without an end, which is already reported.

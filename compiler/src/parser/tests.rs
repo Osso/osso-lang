@@ -139,6 +139,15 @@ fn rust_habits_name_the_replacement() {
 }
 
 #[test]
+fn a_wrong_value_in_a_string_names_the_way_to_write_a_brace() {
+    for text in ["int f() { return 1; }", "{a b}", "{1 +}", ".x { color: red }"] {
+        let parsed = parse(&format!("fn f() {{ print(\"{text}\"); }}"));
+        let help = parsed.errors[0].help.as_deref().unwrap_or_default();
+        assert!(help.contains("for a brace, write `{{`"), "{text}: {help}");
+    }
+}
+
+#[test]
 fn bit_operators_name_the_method() {
     for (operator, method) in [
         ("&", "bit_and"),
