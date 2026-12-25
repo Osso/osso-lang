@@ -685,6 +685,19 @@ fn byte_functions(method: &str) -> Option<Native> {
             Value::option(found.map(|byte| Value::int(byte.into())))
         }),
         "slice" => slice_method(),
+        "find" => native!(|a| {
+            let (data, part, start) = (a.value(0), a.value(1), a.value(2));
+            let data = bytes(&data);
+            let Some(start) = index_of(&start).filter(|start| *start <= data.len()) else {
+                let length = data.len();
+                panic(format!("the position {} is outside a length of {length}", show(&start)))
+            };
+            let found = memchr::memmem::find(&data[start..], bytes(&part));
+            Value::option(found.map(|at| len(start + at)))
+        }),
+        "starts_with" => {
+            native!(|a| Value::bool(bytes(&a.value(0)).starts_with(bytes(&a.value(1)))))
+        }
         "to_str_lossy" => {
             native!(|a| Value::str(String::from_utf8_lossy(bytes(&a.value(0)))))
         }

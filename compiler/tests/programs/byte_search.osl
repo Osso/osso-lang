@@ -1,0 +1,20 @@
+// `find` and `starts_with` of `bytes`, also with bytes that are not text.
+
+fn main() {
+    let data = b"\xffab\0ab\n";
+    print(data.find(b"ab"));
+    print(data.find(b"ab", 2));
+    print(data.find(b"\n", 3));
+    print(data.find(b"abc"));
+    print(data.find(b"", 7));
+    print(b"".find(b""));
+    print("{data.starts_with(b"\xffa")} {data.starts_with(b"")} {b"a".starts_with(b"ab")}");
+
+    let mut places: List<int> = [];
+    let mut at = 0;
+    while let Some(found) = data.find(b"a", at) {
+        places.push(found);
+        at = found + 1;
+    }
+    print(places);
+}

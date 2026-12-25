@@ -504,6 +504,7 @@ dependencies = [
  "foldhash",
  "itoa",
  "libc",
+ "memchr",
  "num-bigint",
  "num-integer",
  "num-traits",
