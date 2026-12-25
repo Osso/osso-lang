@@ -12,6 +12,7 @@ use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
 use foldhash::HashMap;
+use osso_runtime::value::{VecLayout, bytes_layout, list_layout};
 use std::fmt;
 use std::slice::from_ref;
 
@@ -95,7 +96,21 @@ impl From<Slot> for Operand {
 pub enum Items {
     List,
     Bytes,
+    /// Only for `Op::Length`.
+    Text,
     Other,
+}
+
+impl Items {
+    /// Where the object has its items. Not for `Items::Other`.
+    pub fn layout(self) -> VecLayout {
+        match self {
+            Items::List => list_layout(),
+            // A `String` is a `Vec` of its bytes.
+            Items::Bytes | Items::Text => bytes_layout(),
+            Items::Other => unreachable!("only the runtime knows where the items are"),
+        }
+    }
 }
 
 /// Functions that the language itself needs. All take ownership of their arguments.
@@ -238,6 +253,13 @@ pub enum Op {
         index: Operand,
         /// The slot gets no reference of its own, as in `Peek`. Only for lists.
         is_peek: bool,
+    },
+    /// The number of items of a list, or of bytes of `bytes` or text. The collection stays in its slot.
+    Length {
+        to: Slot,
+        /// Not `Items::Other`.
+        items: Items,
+        collection: Slot,
     },
     Negate {
         to: Slot,
@@ -475,7 +497,7 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
                 ints.insert(*to);
                 ints.insert(index.slot);
             }
-            Op::HasItem { index, .. } => ints.insert(*index),
+            Op::HasItem { index: slot, .. } | Op::Length { to: slot, .. } => ints.insert(*slot),
             Op::Call { callee: Callee::Helper(Helper::SetByte), args, .. } => {
                 args[1..].iter().for_each(|slot| ints.insert(*slot));
             }
@@ -570,6 +592,7 @@ impl Op {
             | Op::TakeField { record: slot, .. }
             | Op::FieldAddress { record: slot, .. }
             | Op::PeekField { record: slot, .. }
+            | Op::Length { collection: slot, .. }
             | Op::Load { address: slot, .. }
             | Op::Peek { address: slot, .. }
             | Op::IsVariant { value: slot, .. }
@@ -607,6 +630,7 @@ impl Op {
             | Op::Item { to, .. }
             | Op::Peek { to, .. }
             | Op::PeekField { to, .. }
+            | Op::Length { to, .. }
             | Op::Negate { to, .. }
             | Op::Not { to, .. }
             | Op::Call { to, .. }

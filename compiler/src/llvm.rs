@@ -800,6 +800,7 @@ impl Writer<'_, '_> {
     fn is_small(&self, op: &Op) -> bool {
         match op {
             Op::Word { word, .. } => word & 1 == 1,
+            Op::Length { .. } => true,
             Op::Move { from, .. } | Op::Take { from, .. } | Op::Copy { from, .. } => {
                 self.small.contains(*from)
             }
@@ -976,6 +977,12 @@ impl Writer<'_, '_> {
                 let value = self.entry(Entry::Negate, "i64", &format!("i64 {value}"));
                 self.store(*to, &value);
             }
+            Op::Length { to, items, collection } => {
+                let (collection, offset) = (self.load(*collection), items.layout().length);
+                let length = self.part_of_object(Memory::Header, &collection, "i64", offset);
+                let value = self.small_int(&length);
+                self.store(*to, &value);
+            }
             Op::Not { to, value } => {
                 let value = self.load(*value);
                 let value = self.value(&format!("xor i64 {value}, 4"));
@@ -1090,7 +1097,7 @@ impl Writer<'_, '_> {
                 self.continue_if(&is_type, otherwise.0);
             }
             Op::HasItem { items, collection, index, otherwise } => {
-                let layout = if *items == Items::Bytes { bytes_layout() } else { list_layout() };
+                let layout = items.layout();
                 let (collection, position) = (self.load(*collection), self.load(*index));
                 if !self.small.contains(*index) {
                     let is_small = self.value(&format!("trunc i64 {position} to i1"));

@@ -1,0 +1,52 @@
+// The length of a list, of `bytes` and of text, and the start of a value from an empty constant.
+
+struct Parts {
+    items: List<int>,
+    data: bytes,
+    text: str,
+}
+
+fn describe(parts: Parts) -> str {
+    let empty = [parts.items.is_empty(), parts.data.is_empty(), parts.text.is_empty()];
+    "{parts.items.len()} {parts.data.len()} {parts.text.byte_len()} {empty}"
+}
+
+/// The calls of this function are temporary values.
+fn numbers(count: int) -> List<int> {
+    (0..count).to_list()
+}
+
+/// Changes the list while the length is in use.
+fn grow(mut items: List<int>) -> int {
+    items.push(items.len());
+    items.len()
+}
+
+fn main() {
+    print(describe(Parts { items: [], data: b"", text: "" }));
+    print(describe(Parts { items: [1, 2], data: b"abc", text: "é" }));
+    print(numbers(5).len() + numbers(0).len());
+    print("{numbers(0).is_empty()} {("a" + "b").is_empty()} {b"".is_empty()}");
+
+    let mut items = [1];
+    print(items.len() * 10 + grow(mut items));
+    print(items);
+    let counts = [[1, 2], []].map(list => list.len() + items.len());
+    print(counts);
+
+    // `text` and `part` have the same value now; a change of one does not reach the other.
+    let part = "x{items.len()}";
+    let mut text = "";
+    text += part;
+    text += "!";
+    print("{text} {part}");
+    let bytes = part.to_bytes();
+    let mut data = b"";
+    data += bytes;
+    data.push(b'!');
+    print("{data} {bytes}");
+    let mut all: List<int> = [];
+    all += items;
+    all[0] = 9;
+    print("{all} {items}");
+}

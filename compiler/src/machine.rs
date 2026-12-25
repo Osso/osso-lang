@@ -6,8 +6,8 @@
 
 use crate::ast::BinaryOp;
 use crate::ir::{
-    Callee, Function, FunctionId, Helper, Items, Label, Native, Op, Operand, Ownership, Position,
-    Slot, Slots,
+    Callee, Function, FunctionId, Helper, Label, Native, Op, Operand, Ownership, Position, Slot,
+    Slots,
 };
 use crate::lower::UNIT;
 use crate::resolve::ItemId;
@@ -15,7 +15,7 @@ use crate::span::Span;
 use crate::types::Type;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, VecLayout, bytes_layout, list_layout};
+use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, VecLayout, list_layout};
 use serde::{Deserialize, Serialize};
 
 /// A number that only the linker knows.
@@ -553,6 +553,13 @@ impl Emitter<'_> {
                 self.load(Rax, Rax, 0);
                 self.store_slot(*to, Rax);
             }
+            Op::Length { to, items, collection } => {
+                self.load_slot(Rax, *collection);
+                self.load(Rax, Rax, items.layout().length as i32);
+                // lea rax, [rax + rax + 1]
+                self.bytes.extend([0x48, 0x8d, 0x44, 0x00, 1]);
+                self.store_slot(*to, Rax);
+            }
             Op::PeekField { to, record, index } => {
                 self.load_slot(Rax, *record);
                 self.load(Rax, Rax, FIELDS as i32 + 8 * *index as i32);
@@ -628,8 +635,7 @@ impl Emitter<'_> {
                 self.go_to(jump, *otherwise);
             }
             Op::HasItem { items, collection, index, otherwise } => {
-                let layout = if *items == Items::Bytes { bytes_layout() } else { list_layout() };
-                let length = layout.length;
+                let length = items.layout().length;
                 self.load_slot(Rax, *collection);
                 self.load_slot(Rcx, *index);
                 self.test_bits(Rcx, 1);

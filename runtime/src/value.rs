@@ -844,6 +844,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn text_has_the_layout_of_bytes() {
+        let object = Value::str("four");
+        let length = bytes_layout().length;
+        // SAFETY: the value is an object, and the offset is inside it.
+        assert_eq!(unsafe { *(object.0.get() as *const u8).add(length).cast::<usize>() }, 4);
+    }
+
+    #[test]
     fn small_ints_have_63_bits() {
         for value in [0, 1, -1, SMALL_MAX, SMALL_MIN] {
             assert_eq!(Value::int(value).as_small(), Some(value));

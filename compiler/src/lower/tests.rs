@@ -143,19 +143,38 @@ fn a_custom_iterator_is_called_by_address() {
 }
 
 #[test]
+fn a_length_is_read_without_a_copy_of_the_collection() {
+    let functions = lowered(
+        "struct S { items: List<int>, data: bytes, text: str }
+        fn f(s: S) -> int { if s.data.is_empty() { s.items.len() } else { s.text.byte_len() } }",
+    );
+    let function = functions
+        .iter()
+        .find(|function| function.names.iter().any(|(_, name)| &**name == "s"))
+        .unwrap();
+    let count =
+        |is_wanted: fn(&Op) -> bool| function.code.iter().filter(|op| is_wanted(op)).count();
+    assert_eq!(count(|op| matches!(op, Op::Length { .. })), 3);
+    assert_eq!(count(|op| matches!(op, Op::Field { .. } | Op::Copy { .. } | Op::Call { .. })), 0);
+}
+
+#[test]
 fn only_the_last_use_of_a_variable_takes_its_value() {
     let all = |body: &str| {
-        let functions = lowered(&format!("fn f(items: List<int>, flag: bool) -> int {{ {body} }}"));
+        let functions = lowered(&format!(
+            "fn size(items: List<int>) -> int {{ 0 }}
+            fn f(items: List<int>, flag: bool) -> int {{ {body} }}"
+        ));
         let ops = functions.iter().flat_map(|function| &function.code);
         ops.filter(|op| matches!(op, Op::Take { .. })).count()
     };
     let in_std = all("0");
     let count = |body: &str| all(body) - in_std;
-    assert_eq!(count("items.len()"), 1);
-    assert_eq!(count("items.len() + items.len()"), 1);
-    assert_eq!(count("if flag { items.len() } else { items.len() + 1 }"), 2);
-    assert_eq!(count("let mut sum = 0; for _ in 0..3 { sum += items.len(); } sum"), 0);
-    assert_eq!(count("assert(items.len() == 1); 2"), 0);
+    assert_eq!(count("size(items)"), 1);
+    assert_eq!(count("size(items) + size(items)"), 1);
+    assert_eq!(count("if flag { size(items) } else { size(items) + 1 }"), 2);
+    assert_eq!(count("let mut sum = 0; for _ in 0..3 { sum += size(items); } sum"), 0);
+    assert_eq!(count("assert(size(items) == 1); 2"), 0);
 }
 
 #[test]

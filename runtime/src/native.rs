@@ -1118,6 +1118,10 @@ pub mod operation {
             return left;
         }
         match (left.data(), right.data()) {
+            // Often `left` is the constant that a variable starts with.
+            (Some(Data::Str(a)), Some(Data::Str(_))) if a.is_empty() => right,
+            (Some(Data::Bytes(a)), Some(Data::Bytes(_))) if a.is_empty() => right,
+            (Some(Data::List(a)), Some(Data::List(_))) if a.is_empty() => right,
             (Some(Data::Str(a)), Some(Data::Str(b))) => Value::str([&**a, &**b].concat()),
             (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => {
                 Value::object(Data::Bytes([&**a, &**b].concat()))

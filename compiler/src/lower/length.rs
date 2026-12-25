@@ -1,0 +1,42 @@
+//! `items.len()` and `items.is_empty()`: compiled code reads the length from the object. This is so for a
+//! list, `bytes` and `str`.
+
+use super::optional::method_call;
+use super::{Builder, ZERO};
+use crate::ast::BinaryOp;
+use crate::hir;
+use crate::ir::{Items, Numbers, Op, Operand, Slot};
+
+impl<'a> Builder<'_, 'a> {
+    /// The value of such a call, or `None` for another expression.
+    pub(super) fn length(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let context = self.shared.context;
+        let mut items = Items::Other;
+        let mut is_test = false;
+        let (value, _) = method_call(expr, |callee| {
+            let name;
+            (items, name) = if callee.item == context.list {
+                (Items::List, "len")
+            } else if callee.item == context.bytes {
+                (Items::Bytes, "len")
+            } else if callee.item == context.str {
+                (Items::Text, "byte_len")
+            } else {
+                return false;
+            };
+            is_test = context.is_method(callee, "is_empty");
+            is_test || context.is_method(callee, name)
+        })?;
+        let collection = self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
+        let length = self.fill(|to| Op::Length { to, items, collection: collection.slot });
+        if !collection.is_kept {
+            self.drop(collection.slot);
+        }
+        if !is_test {
+            return Some(length);
+        }
+        let zero = self.word(ZERO);
+        self.at(expr.span);
+        Some(self.typed_operation(BinaryOp::Eq, Numbers::Ints, length, zero))
+    }
+}

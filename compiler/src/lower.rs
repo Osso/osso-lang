@@ -1,6 +1,7 @@
 //! Lowers typed trees to the intermediate form.
 
 mod equality;
+mod length;
 mod optional;
 mod pattern;
 mod slice;
@@ -838,7 +839,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
             }
             ExprKind::Call { callee, receiver, args } => {
-                if let Some(value) = self.get_or(expr).or_else(|| self.slice(expr)) {
+                if let Some(value) =
+                    self.get_or(expr).or_else(|| self.slice(expr)).or_else(|| self.length(expr))
+                {
                     return value;
                 }
                 self.function_call(callee, receiver.as_deref(), args, expr.span)

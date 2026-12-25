@@ -101,6 +101,7 @@ impl Known {
             Op::Binary { to, numbers: Numbers::Ints | Numbers::Floats, .. }
             | Op::Constant { to, .. }
             | Op::Word { to, .. }
+            | Op::Length { to, .. }
                 if !self.shared.contains(to) => {}
             Op::Peek { .. } | Op::PeekField { .. } | Op::Item { is_peek: true, .. } => {}
             _ => self.clear(),
