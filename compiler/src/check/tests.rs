@@ -239,6 +239,24 @@ fn a_variant_name_is_not_a_variable() {
     assert_eq!(errors(source), ["E0420 `X` is a variant of `E`, not a name here <E::X>"]);
     let source = "enum E { X(int), Y } fn f(e: E) { match e { X(_) => {} E::Y => {} } }";
     assert_eq!(errors(source), ["E0420 `X` is a variant of `E`, not a name here <E::X>"]);
+    // The names in a wrong pattern are there, so their uses are not errors.
+    let source = "enum E { X(int), Y { a: int } }
+        fn f(e: E) -> int { match e { X(b) => b, E::Y { a } => a } }
+        fn g(e: E) -> int { match e { E::X(b) => b, Y { a } => a } }";
+    assert_eq!(
+        errors(source),
+        [
+            "E0420 `X` is a variant of `E`, not a name here <E::X>",
+            "E0420 `Y` is a variant of `E`, not a name here <E::Y>"
+        ]
+    );
+    let source = "struct P { a: int } fn f(p: P) -> int { match p { P(b) => b } }";
+    assert_eq!(
+        errors(source),
+        ["E0422 a struct pattern needs its fields in braces [write `P { field, .. }`]"]
+    );
+    let source = "fn f(r: int ! str) -> int { match r { Ok(a, b) => a + b, Err(_) => 0 } }";
+    assert_eq!(errors(source), ["E0422 `Ok` has one value: `Ok(value)`"]);
     assert_eq!(
         body_errors("let a = null;"),
         [

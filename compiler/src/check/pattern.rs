@@ -66,12 +66,6 @@ impl<'a> Checker<'a> {
                 }
                 PatternKind::Binding(self.declare(&name.text, ty.clone(), mutable, name.span))
             }
-            P::Path(path) | P::Tuple { path, .. } | P::Record { path, .. }
-                if self.is_unqualified_variant(path, ty) =>
-            {
-                self.reject_variant_name(&path.segments[0], ty);
-                PatternKind::Wildcard
-            }
             P::Path(path) => self.path_pattern(path, ty, Fields::None, pattern.span, mutable),
             P::Tuple { path, fields } => {
                 self.path_pattern(path, ty, Fields::Tuple(fields), pattern.span, mutable)
@@ -218,6 +212,11 @@ impl<'a> Checker<'a> {
         span: Span,
         mutable: bool,
     ) -> PatternKind {
+        if self.is_unqualified_variant(path, ty) {
+            self.reject_variant_name(&path.segments[0], ty);
+            self.declare_all(&fields, mutable);
+            return PatternKind::Wildcard;
+        }
         if let [name] = &path.segments[..]
             && let "Ok" | "Err" = &*name.text
         {
@@ -237,6 +236,7 @@ impl<'a> Checker<'a> {
                     let help = format!("write `{name} {{ field, .. }}`");
                     let message = "a struct pattern needs its fields in braces";
                     self.report(Diagnostic::new("E0422", span, message).help(help));
+                    self.declare_all(&fields, mutable);
                     return PatternKind::Wildcard;
                 };
                 self.check_field_access(item, declared, patterns.iter().map(|field| &field.name));
@@ -290,6 +290,7 @@ impl<'a> Checker<'a> {
         let Fields::Tuple([inner]) = fields else {
             let message = format!("`{}` has one value: `{}(value)`", name.text, name.text);
             self.report(Diagnostic::new("E0422", name.span, message));
+            self.declare_all(&fields, mutable);
             return PatternKind::Wildcard;
         };
         if &*name.text == "Ok" {
