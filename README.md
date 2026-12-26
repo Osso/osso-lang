@@ -33,3 +33,7 @@ fn main() -> () ! HttpError {
 - Contracts: [language](docs/specs/language.md), [grammar](docs/specs/grammar.md), [standard library](docs/specs/standard-library.md), [compiler](docs/specs/compiler.md), [tools](docs/specs/tooling.md), [proofs](docs/specs/proofs.md)
 - Guides: [Rust libraries in a project](docs/wiki/bindings.md), [Osso in a Rust program](docs/wiki/libraries.md)
 - Background: [runtime values](docs/wiki/runtime.md), [proofs](docs/wiki/proofs.md), [comparison with Rust](docs/wiki/comparison.md)
+
+## License
+
+You can use Osso under the [MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), as you prefer. A contribution that you send is under both licenses, without other terms.

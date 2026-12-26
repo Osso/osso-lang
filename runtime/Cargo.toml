@@ -2,6 +2,7 @@
 name = "osso-runtime"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 # The text of small ints; `serde_json` uses it too.
