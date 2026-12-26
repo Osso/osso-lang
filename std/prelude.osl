@@ -324,6 +324,9 @@ pub pure fn panic(message: str) -> Never;
 /// text in quotes. It starts from the directory of this source file.
 pub pure fn include_text(path: str) -> str;
 
+/// The same for a file that is not text, such as a font.
+pub pure fn include_bytes(path: str) -> bytes;
+
 /// Ends the task when `condition` is false. The report shows both sides of a comparison.
 pub pure fn assert(condition: bool);
 

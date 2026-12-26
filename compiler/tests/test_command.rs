@@ -180,6 +180,22 @@ fn a_changed_file_in_the_program_runs_its_tests_again() {
 }
 
 #[test]
+fn a_file_that_is_not_text_is_in_the_program_as_bytes() {
+    let main = "const DATA: bytes = include_bytes(\"../data.bin\");\nfn main() {}\n";
+    let tests =
+        "use app::DATA;\ntest \"data\" { assert(bytes::from_hex(\"00ff0a\") == Some(DATA)); }\n";
+    let files = [("main.osl", main), ("main.test.osl", tests), ("../data.bin", "")];
+    let project = Project::new("included_bytes", &files);
+    std::fs::write(project.root.join("data.bin"), [0, 255, 10]).unwrap();
+    assert_eq!(project.test(&[]).0, "1 passed, 0 failed, 0 unchanged since their last pass");
+    project.write("main.osl", &main.replace("bytes", "text").replace("DATA: text", "DATA: str"));
+    let (message, code) = project.test(&[]);
+    assert!(message.contains("data.bin` is not UTF-8 text"), "{message}");
+    assert!(message.contains("help: `include_bytes` gives the file as `bytes`"), "{message}");
+    assert_eq!(code, 2);
+}
+
+#[test]
 fn other_modules_cannot_use_tests_or_private_items() {
     let main = "use app::store::hidden;\nfn main() {}\n";
     let project = Project::new("private", &[("main.osl", main), ("store.osl", STORE)]);

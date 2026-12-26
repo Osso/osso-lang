@@ -365,8 +365,8 @@ impl<'a> Checker<'a> {
                 self.constants.push((item, span));
                 (ExprKind::Const(item), ty.clone())
             }
-            Target::Function(item, _) if item == self.builtin().include_text => {
-                return self.included_text(&[], span);
+            Target::Function(item, _) if self.builtin().includes(item) => {
+                return self.included_file(item, &[], span);
             }
             Target::Function(item, signature) => {
                 let args = self.function_arguments(signature, Vec::new(), type_args, span);
@@ -483,33 +483,48 @@ impl<'a> Checker<'a> {
 
     // Calls
 
-    /// `include_text("data.txt")` is the text of the file.
-    fn included_text(&mut self, args: &'a [ast::Argument], span: Span) -> hir::Expr {
+    /// `include_text("data.txt")` is the text of the file, and `include_bytes` its bytes.
+    fn included_file(
+        &mut self,
+        function: ItemId,
+        args: &'a [ast::Argument],
+        span: Span,
+    ) -> hir::Expr {
+        let is_text = function == self.builtin().include_text;
+        let name = if is_text { "include_text" } else { "include_bytes" };
         let path = match args {
             [ast::Argument { name: None, value, .. }] => self.text_literal(value),
             _ => None,
         };
         let Some(path) = path else {
-            let message = "`include_text` needs the path of a file as a text in quotes";
-            let help = "write it as `include_text(\"data.txt\")`";
+            let message = format!("`{name}` needs the path of a file as a text in quotes");
+            let help = format!("write it as `{name}(\"data.txt\")`");
             self.report(Diagnostic::new("E0443", span, message).help(help));
             return self.invalid(span);
         };
         let source = std::path::Path::new(&self.shared.program.module(self.module).source.file);
         let file = source.with_file_name("").join(&*path);
-        match std::fs::read_to_string(&file) {
-            Ok(text) => {
-                let ty = self.plain(self.builtin().str);
-                hir::Expr { kind: ExprKind::Literal(Constant::Str(text.into())), ty, span }
-            }
+        let data = match std::fs::read(&file) {
+            Ok(data) => data,
             Err(error) => {
                 let message = format!("cannot read `{}`: {error}", file.display());
-                let help = "the path starts from the directory of this source file, and the file \
-                            must be UTF-8 text";
+                let help = "the path starts from the directory of this source file";
                 self.report(Diagnostic::new("E0443", span, message).help(help));
-                self.invalid(span)
+                return self.invalid(span);
             }
+        };
+        if !is_text {
+            let ty = self.plain(self.builtin().bytes);
+            return hir::Expr { kind: ExprKind::Literal(Constant::Bytes(data.into())), ty, span };
         }
+        let Ok(text) = String::from_utf8(data) else {
+            let message = format!("`{}` is not UTF-8 text", file.display());
+            let help = "`include_bytes` gives the file as `bytes`";
+            self.report(Diagnostic::new("E0443", span, message).help(help));
+            return self.invalid(span);
+        };
+        let ty = self.plain(self.builtin().str);
+        hir::Expr { kind: ExprKind::Literal(Constant::Str(text.into())), ty, span }
     }
 
     /// The value of a text without interpolation.
@@ -558,8 +573,8 @@ impl<'a> Checker<'a> {
             return self.invalid(span);
         };
         let (item, method, signature, outer) = match target {
-            Target::Function(item, _) if item == self.builtin().include_text => {
-                return self.included_text(args, span);
+            Target::Function(item, _) if self.builtin().includes(item) => {
+                return self.included_file(item, args, span);
             }
             Target::Function(item, signature) => (item, None, signature, Vec::new()),
             Target::Associated(item, index, signature) => {

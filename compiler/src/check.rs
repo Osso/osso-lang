@@ -101,6 +101,7 @@ struct Builtin {
     reflect: ItemId,
     iterate: ItemId,
     include_text: ItemId,
+    include_bytes: ItemId,
     assert: ItemId,
 }
 
@@ -131,8 +132,14 @@ impl Builtin {
             reflect: item("Reflect"),
             iterate: item("Iterate"),
             include_text: item("include_text"),
+            include_bytes: item("include_bytes"),
             assert: item("assert"),
         }
+    }
+
+    /// Whether this function puts a file into the program.
+    fn includes(&self, item: ItemId) -> bool {
+        item == self.include_text || item == self.include_bytes
     }
 }
 
