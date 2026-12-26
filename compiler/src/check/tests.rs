@@ -420,6 +420,29 @@ fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
 }
 
 #[test]
+fn a_header_names_hash_and_reflect_only_when_the_fields_have_them() {
+    let key = "E0402 `float` does not implement `Hash` [a map key cannot contain a `float` or a function]";
+    assert_eq!(errors("struct S: Hash { a: int, f: float }"), [key]);
+    assert_eq!(errors("trait P: Hash {} enum S: P { A, B(float) }"), [key]);
+    let bound = "E0402 `List<T>` does not implement `Hash` [add the bound: `T: Hash`]";
+    assert_eq!(errors("struct S<T>: Hash { all: List<T> }"), [bound]);
+    assert_eq!(errors("struct S<T: Hash>: Hash { all: List<T>, next: Option<S<T>> }"), NONE);
+    let function = errors("struct S: Reflect { f: fn(int) -> int }");
+    assert!(function[0].starts_with("E0402 `fn(int) -> int` does not implement `Reflect`"));
+}
+
+#[test]
+fn errors_of_one_union_have_different_declarations() {
+    let start = "struct E<T> { v: T } fn f<T>(v: T) -> int ! E<T> { Err(E { v }) }";
+    let error = "E0310 `match` cannot tell the errors `E<int>` and `E<str>` apart: a value does not know its type arguments [use another struct or enum for one of them, such as with `map_err`]";
+    let union = "fn g() -> int ! E<int> | E<str> { 1 }";
+    assert_eq!(errors(&format!("{start} {union}")), [error]);
+    let closure = "fn g() { let _ = () => f(1)? + f(\"x\")?; }";
+    assert_eq!(errors(&format!("{start} {closure}")), [error]);
+    assert_eq!(errors(&format!("{start} fn g() -> int ! E<int> {{ f(1)? + f(2)? }}")), NONE);
+}
+
+#[test]
 fn a_field_gives_the_arguments_of_its_trait() {
     let start = "trait Get<T> { pure fn get(self) -> T; }
         struct Three: Get<int> { pure fn get(self) -> int { 3 } }

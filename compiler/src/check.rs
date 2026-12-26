@@ -312,6 +312,20 @@ fn declared_fields(item: &ItemKind) -> Vec<&ast::Field> {
     }
 }
 
+/// Two errors of a union that come from one struct or enum with different arguments.
+fn same_declaration(errors: &[Type]) -> Option<[&Type; 2]> {
+    let item = |ty: &Type| match ty {
+        Type::Named(named) => Some(named.item),
+        _ => None,
+    };
+    errors.iter().enumerate().find_map(|(index, second)| {
+        let known = errors[..index]
+            .iter()
+            .find(|first| item(first).is_some() && item(first) == item(second) && *first != second);
+        known.map(|first| [first, second])
+    })
+}
+
 /// The spans of the types in fields, in the order of `TypeBody::types`.
 fn field_type_spans(item: &ItemKind) -> Vec<Span> {
     let of_fields = |fields: &[ast::Field]| fields.iter().map(|field| field.ty.span).collect();
@@ -778,13 +792,14 @@ impl<'a> Checker<'a> {
                 }
                 parts.extend(named.args.iter());
             }
-            Type::Tuple(items) => parts.extend(items.iter()),
+            Type::Tuple(items) | Type::Union(items) => parts.extend(items.iter()),
             Type::Function { params, result } => {
                 parts.extend(params.iter().chain([&**result]));
             }
-            Type::Fallible { value, .. } => {
+            Type::Fallible { value, errors } => {
                 found.push((ty.clone(), span));
                 parts.push(value);
+                parts.extend(errors.iter());
             }
             _ => {}
         }
@@ -817,7 +832,24 @@ impl<'a> Checker<'a> {
         let traits = signature.traits.iter().zip(header_traits(item));
         limited.extend(traits.map(|(named, tree)| (Type::Named(named.clone()), tree.path.span)));
         self.require_bounds(limited);
+        self.require_structural_traits(signature, header_traits(item));
         self.errors
+    }
+
+    /// A header can name `Hash` or `Reflect`, itself or as a parent, only when the fields have it.
+    fn require_structural_traits(&mut self, signature: &TypeSignature, header: &[ast::PathType]) {
+        let Some(first) = header.first() else { return };
+        let builtin = self.builtin();
+        for wanted in self.with_parents(&signature.traits) {
+            if ![builtin.hash, builtin.reflect].contains(&wanted.item) {
+                continue;
+            }
+            let has_it = |part: &&Type| self.has_parts_with(part, &wanted, &mut Vec::new(), false);
+            let types = signature.body.types();
+            if let Some(part) = types.into_iter().find(|part| !has_it(part)) {
+                self.missing_trait(part, &wanted, first.path.span);
+            }
+        }
     }
 
     fn require_bounds(&mut self, types: Vec<(Type, Span)>) {
@@ -830,7 +862,9 @@ impl<'a> Checker<'a> {
 
     fn is_allowed(&self, ty: &Type) -> bool {
         match ty {
-            Type::Fallible { value, .. } => !matches!(**value, Type::Fallible { .. }),
+            Type::Fallible { value, errors } => {
+                !matches!(**value, Type::Fallible { .. }) && same_declaration(errors).is_none()
+            }
             Type::Named(named) => self.wrong_argument(named).is_none(),
             _ => true,
         }
@@ -841,6 +875,17 @@ impl<'a> Checker<'a> {
             if let Some((arg, bound)) = self.wrong_argument(named) {
                 self.missing_trait(&arg, &bound, span);
             }
+            return;
+        }
+        if let Type::Fallible { errors, .. } = ty
+            && let Some([first, second]) = same_declaration(errors)
+        {
+            let [first, second] = [first, second].map(|error| self.show(error));
+            let message = format!(
+                "`match` cannot tell the errors `{first}` and `{second}` apart: a value does not know its type arguments"
+            );
+            let help = "use another struct or enum for one of them, such as with `map_err`";
+            self.report(Diagnostic::new("E0310", span, message).help(help));
             return;
         }
         let message = format!("this has the type `{}`, a failure in a failure", self.show(ty));
@@ -1143,6 +1188,11 @@ impl<'a> Checker<'a> {
                 "only plain data has a description: no functions, trait values, tasks or channels"
                     .into()
             }
+            _ if wanted.item == builtin.hash
+                && let Some(parameter) = self.parameter_without(ty, wanted) =>
+            {
+                format!("add the bound: `{}: {trait_text}`", self.show(parameter))
+            }
             _ if wanted.item == builtin.hash => {
                 "a map key cannot contain a `float` or a function".into()
             }
@@ -1179,6 +1229,17 @@ impl<'a> Checker<'a> {
                 format!("name the trait in the header of the type: `{header}: {trait_text}`")
             }
             _ => "write a struct that holds the value, and name the trait in its header".into(),
+        }
+    }
+
+    /// A type parameter in the arguments of a type that has no bound with the trait.
+    fn parameter_without<'t>(&self, ty: &'t Type, wanted: &Named) -> Option<&'t Type> {
+        match ty {
+            Type::Param(_) => (!self.implements(ty, wanted)).then_some(ty),
+            Type::Named(Named { args: parts, .. }) | Type::Tuple(parts) => {
+                parts.iter().find_map(|part| self.parameter_without(part, wanted))
+            }
+            _ => None,
         }
     }
 

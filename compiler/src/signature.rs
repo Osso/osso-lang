@@ -892,6 +892,29 @@ impl Conformance<'_> {
         &source[method.span.start as usize..end]
     }
 
+    /// A caller sees only the bounds of the declaration, so the method cannot need more.
+    fn has_only_bounds_of(
+        &self,
+        own: &FunctionSignature,
+        required: &FunctionSignature,
+        args: &[Type],
+    ) -> bool {
+        own.generics.iter().zip(&required.generics).all(|(own, required)| {
+            let declared = required.bounds.iter();
+            let mut known: Vec<Named> =
+                declared.map(|bound| bound.substitute(args, Some(self.self_type))).collect();
+            let mut next = 0;
+            while let Some(named) = known.get(next).cloned() {
+                next += 1;
+                let Some(signature) = self.signatures.of_type(named.item) else { continue };
+                let parents = signature.traits.iter().map(|t| t.substitute(&named.args, None));
+                let new: Vec<_> = parents.filter(|parent| !known.contains(parent)).collect();
+                known.extend(new);
+            }
+            own.bounds.iter().all(|bound| known.contains(bound))
+        })
+    }
+
     fn difference(
         &self,
         own: &FunctionSignature,
@@ -911,6 +934,8 @@ impl Conformance<'_> {
             Some("the `self` parameter differs")
         } else if own.generics.len() != required.generics.len() {
             Some("the type parameters differ")
+        } else if !self.has_only_bounds_of(own, required, &args) {
+            Some("a type parameter needs a trait that the declaration does not name")
         } else if !same_params {
             Some("the parameters differ")
         } else if own.result != expected(&required.result) {
@@ -1096,6 +1121,21 @@ mod tests {
                 "E0300 `Self` has a meaning only inside a type or trait",
             ]
         );
+    }
+
+    #[test]
+    fn a_method_needs_only_the_bounds_of_its_declaration() {
+        let start = "trait A {} trait B: A {} trait P<T> { fn p<K: B & Iterate<T>>(self, k: K); }";
+        for bounds in ["", ": A", ": B & Iterate<int>"] {
+            let own = format!("struct S: P<int> {{ fn p<K{bounds}>(self, k: K) {{}} }}");
+            assert_eq!(errors(&format!("{start} {own}")), [""; 0], "{bounds}");
+        }
+        for bounds in ["Ord", "A & Iterate<str>"] {
+            let own = format!("struct S: P<int> {{ fn p<K: {bounds}>(self, k: K) {{}} }}");
+            let found = errors(&format!("{start} {own}"));
+            let error = "E0304 `p` does not match its declaration in `P`: a type parameter needs a trait that the declaration does not name";
+            assert_eq!(found, [error], "{bounds}");
+        }
     }
 
     #[test]
