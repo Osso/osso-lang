@@ -1,6 +1,6 @@
 //! Expressions and statements.
 
-use super::{Checker, InPlace, LoopContext};
+use super::{Checker, InPlace, LoopContext, literal_value};
 use crate::ast::{self, BinaryOp, Literal};
 use crate::diagnostic::Diagnostic;
 use crate::habits::Habit;
@@ -9,6 +9,7 @@ use crate::literal;
 use crate::signature::{FieldSignature, FunctionSignature, TypeBody, TypeSignature, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
+use foldhash::HashSet;
 use std::sync::Arc;
 
 /// What the surrounding code does with a value.
@@ -221,11 +222,26 @@ impl<'a> Checker<'a> {
         let wanted = self.wanted_args(want, builtin.map);
         let part = |index: usize| wanted.as_ref().map(|args| args[index].clone());
         let (keys, key) = self.elements(entries.iter().map(|(key, _)| key).collect(), part(0));
+        self.reject_repeated_keys(&keys);
         let (values, value) =
             self.elements(entries.iter().map(|(_, value)| value).collect(), part(1));
         self.require(&key, Named { item: builtin.hash, args: [].into() }, span);
         let entries = keys.into_iter().zip(values).collect();
         (ExprKind::Map(entries), self.generic(builtin.map, vec![key, value]))
+    }
+
+    /// The later entry would replace the earlier one.
+    fn reject_repeated_keys(&mut self, keys: &[hir::Expr]) {
+        let mut seen = HashSet::default();
+        for key in keys {
+            if let Some(value) = literal_value(key, self.source)
+                && !seen.insert(value)
+            {
+                let message = format!("the key `{}` is in this map twice", self.text(key.span));
+                let help = "remove one of the two entries, or correct its key";
+                self.report(Diagnostic::new("E0456", key.span, message).help(help));
+            }
+        }
     }
 
     /// Values of one type: the wanted type, or the type that fits all of them.

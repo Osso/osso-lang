@@ -1278,3 +1278,15 @@ fn a_lost_value_without_an_effect_is_an_error() {
         assert_eq!(body(source), NONE, "{source}");
     }
 }
+
+#[test]
+fn a_literal_key_is_in_a_map_once() {
+    let twice = |key: &str| {
+        format!(
+            "E0456 the key `{key}` is in this map twice [remove one of the two entries, or correct its key]"
+        )
+    };
+    assert_eq!(body_errors("let _ = [\"a\": 1, \"b\": 2, \"a\": 3];"), [twice("\"a\"")]);
+    assert_eq!(body_errors("let _ = [-1: 1, 1: 2, -1: 3];"), [twice("-1")]);
+    assert_eq!(body_errors("let a = 1; let _ = [a: 1, a: 2, \"{a}\".byte_len(): 3];"), NONE);
+}
