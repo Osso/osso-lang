@@ -42,7 +42,7 @@ pub fn borrowed_args<'a>(
     args.iter().zip(0..).filter(move |(_, param)| is_borrowed(*param)).map(|(slot, _)| *slot)
 }
 
-/// The slots with a copy that only a borrowed parameter gets, while its source certainly stays the
+/// The slots with a copy or a constant that only a borrowed parameter gets, while its source certainly stays the
 /// same. They need no reference of their own.
 ///
 /// A copy from one of `floats` is a new object, which somebody has to free.
@@ -87,6 +87,8 @@ pub fn lent_slots(
                     !changes_memory(op, &addresses)
                         && !addressed.iter().any(|slot| changes(op, slot))
                 }),
+                // The thread keeps it.
+                Op::Constant { .. } | Op::Computed { .. } => true,
                 _ => false,
             };
             if stays {

@@ -914,8 +914,7 @@ impl Writer<'_, '_> {
                 self.store(*to, &word.to_string());
             }
             Op::Constant { to, constant } => {
-                let value = self.constant(Target::Constant(constant.clone()));
-                self.store(*to, &value);
+                self.fill_constant(*to, Target::Constant(constant.clone()));
             }
             Op::PeekConstant { to, .. } if self.literals.contains_key(to) => {}
             Op::PeekConstant { to, constant } => {
@@ -923,12 +922,14 @@ impl Writer<'_, '_> {
                 self.store(*to, &value);
             }
             Op::Computed { to, function } => {
-                let value = self.constant(Target::Computed(*function));
+                self.fill_constant(*to, Target::Computed(*function));
+            }
+            Op::PeekComputed { to, function } => {
+                let value = self.peek_constant(Target::Computed(*function));
                 self.store(*to, &value);
             }
             Op::Shape { to, ty } => {
-                let value = self.constant(Target::Shape(ty.clone()));
-                self.store(*to, &value);
+                self.fill_constant(*to, Target::Shape(ty.clone()));
             }
             Op::Closure { to, function, captures } => {
                 let words = self.load_all(captures);
@@ -1275,6 +1276,12 @@ impl Writer<'_, '_> {
         let value = self.peek_constant(target);
         self.line(&format!("call void @retain(i64 {value})"));
         value
+    }
+
+    fn fill_constant(&mut self, to: Slot, target: Target) {
+        let value = self.peek_constant(target);
+        self.retain(&value, to);
+        self.store(to, &value);
     }
 
     /// A constant without a new reference: the thread keeps it.

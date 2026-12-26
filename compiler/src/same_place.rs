@@ -103,7 +103,10 @@ impl Known {
             | Op::Word { to, .. }
             | Op::Length { to, .. }
                 if !self.shared.contains(to) => {}
-            Op::Peek { .. } | Op::PeekField { .. } | Op::Item { is_peek: true, .. } => {}
+            Op::Peek { .. }
+            | Op::PeekField { .. }
+            | Op::PeekComputed { .. }
+            | Op::Item { is_peek: true, .. } => {}
             _ => self.clear(),
         }
     }

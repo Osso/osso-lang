@@ -1157,8 +1157,8 @@ impl<'s, 'a> Builder<'s, 'a> {
         (first, second)
     }
 
-    /// A slot with the value of a variable, of its field or list item, or of a text literal, without a
-    /// reference of its own.
+    /// A slot with the value of a variable or a constant, of its field or list item, or of a text
+    /// literal, without a reference of its own.
     fn peek(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         match &expr.kind {
             ExprKind::Literal(_) | ExprKind::String(_) => match self.constant_of(expr)? {
@@ -1171,6 +1171,16 @@ impl<'s, 'a> Builder<'s, 'a> {
                     return Some(slot);
                 }
                 Some(self.peek_at(slot))
+            }
+            ExprKind::Const(item)
+                if self.shared.context.is_computed(*item) && !self.is_float(&expr.ty) =>
+            {
+                // The function can panic.
+                self.at(expr.span);
+                let function = FunctionId::Body(BodyId { item: *item, method: None });
+                let to = self.slot();
+                self.op(Op::PeekComputed { to, function });
+                Some(to)
             }
             ExprKind::Field { value, index } => {
                 let record = self.peek(value)?;

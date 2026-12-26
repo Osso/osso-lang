@@ -197,6 +197,11 @@ pub enum Op {
         to: Slot,
         function: FunctionId,
     },
+    /// The same without a reference of its own.
+    PeekComputed {
+        to: Slot,
+        function: FunctionId,
+    },
     /// The description of a type, for `T: Reflect`.
     Shape {
         to: Slot,
@@ -669,6 +674,7 @@ impl Op {
             | Op::PeekConstant { .. }
             | Op::Shape { .. }
             | Op::Computed { .. }
+            | Op::PeekComputed { .. }
             | Op::Label(_)
             | Op::Jump(_)
             | Op::Unreachable => {}
@@ -684,6 +690,7 @@ impl Op {
             | Op::PeekConstant { to, .. }
             | Op::Shape { to, .. }
             | Op::Computed { to, .. }
+            | Op::PeekComputed { to, .. }
             | Op::Closure { to, .. }
             | Op::Copy { to, .. }
             | Op::Move { to, .. }
@@ -720,6 +727,7 @@ impl Op {
                 | Op::ItemAddress { .. }
                 | Op::Peek { .. }
                 | Op::PeekConstant { .. }
+                | Op::PeekComputed { .. }
                 | Op::PeekField { .. }
                 | Op::Item { is_peek: true, .. }
         )
@@ -760,6 +768,7 @@ impl Op {
             self,
             Op::Call { .. }
                 | Op::Computed { .. }
+                | Op::PeekComputed { .. }
                 | Op::Binary { .. }
                 | Op::Item { .. }
                 | Op::ItemAddress { .. }

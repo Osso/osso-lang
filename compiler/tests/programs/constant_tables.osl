@@ -1,0 +1,62 @@
+// Code reads constants without a reference of its own. Copies must still be separate values.
+
+struct Shape {
+    name: str,
+    sides: List<int>,
+}
+
+const TABLE: List<List<int>> = [row(1), row(2), row(3)];
+const NAMES: Map<int, str> = [1: "one".upper(), 2: "two".upper()];
+const SHAPE: Shape = Shape { name: "tri".repeat(2), sides: row(5) };
+const HALF: float = 0.25f + 0.25f;
+const TOTAL: int = TABLE[2][3] * 10;
+
+pure fn row(factor: int) -> List<int> {
+    (0..4).map(i => i * factor)
+}
+
+pure fn sum(items: List<int>) -> int {
+    let mut total = 0;
+    for item in items {
+        total += item;
+    }
+    total
+}
+
+pure fn longest(a: str, b: str) -> str {
+    if a.byte_len() > b.byte_len() { a } else { b }
+}
+
+fn grown(items: List<int>) -> List<int> {
+    let mut items = items;
+    items.push(100);
+    items[0] = 7;
+    items
+}
+
+fn main() {
+    let mut all = 0;
+    for i in 0..3 {
+        for j in 0..4 {
+            all += TABLE[i][j] * SHAPE.sides[j];
+        }
+        // The constant goes to a function many times.
+        all += sum(TABLE[i]) + sum(SHAPE.sides);
+    }
+    print("{all} {TOTAL} {HALF * 4f} {HALF < 1f}");
+
+    let mut copy = TABLE;
+    copy[1][1] = 50;
+    copy.push([]);
+    let mut inner = TABLE[1];
+    inner.push(9);
+    print("{copy} {inner} {TABLE}");
+    print("{grown(TABLE[0])} {grown(SHAPE.sides)} {TABLE[0]} {SHAPE.sides}");
+
+    let changed = Shape { ...SHAPE, sides: grown(SHAPE.sides) };
+    print("{changed.name} {changed.sides} {SHAPE.name} {SHAPE.sides}");
+    print("{longest(SHAPE.name, "abc")} {longest("abcdefgh", SHAPE.name)}");
+    print(
+        "{NAMES[1]} {NAMES.get(2)} {TABLE == copy} {TABLE[1] == row(2)} {SHAPE.name == "tritri"}",
+    );
+}

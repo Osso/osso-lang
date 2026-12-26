@@ -516,7 +516,7 @@ impl<'a> Linker<'a> {
         }
         table.extend(self.field_defaults().into_iter().map(|(_, _, function)| function));
         for op in functions.iter().flat_map(|function| &function.code) {
-            if let Op::Computed { function, .. } = op {
+            if let Op::Computed { function, .. } | Op::PeekComputed { function, .. } = op {
                 table.push(*function);
             }
         }

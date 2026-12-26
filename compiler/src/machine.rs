@@ -466,6 +466,10 @@ impl Emitter<'_> {
                 self.store_slot(*to, Rax);
             }
             Op::Computed { to, function } => self.constant(*to, Target::Computed(*function)),
+            Op::PeekComputed { to, function } => {
+                self.load_constant(Target::Computed(*function));
+                self.store_slot(*to, Rax);
+            }
             Op::Shape { to, ty } => self.constant(*to, Target::Shape(ty.clone())),
             Op::Closure { to, function, captures } => {
                 self.pass(captures.iter().copied());
