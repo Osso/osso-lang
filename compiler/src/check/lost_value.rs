@@ -7,6 +7,28 @@ use crate::hir::{Arg, Callee, Expr, ExprKind, Part};
 use crate::signature::{FunctionSignature, Signature};
 use crate::types::Type;
 
+struct Failure {
+    module: &'static str,
+    functions: &'static [&'static str],
+    value: &'static str,
+    check: &'static str,
+}
+
+const FAILURES: [Failure; 2] = [
+    Failure {
+        module: "std::process",
+        functions: &["status", "output"],
+        value: "exit code of the program",
+        check: "check it with `status()? == 0`, or with `output()?.is_success()`",
+    },
+    Failure {
+        module: "std::http",
+        functions: &["send", "get"],
+        value: "status of the response",
+        check: "check it with `is_success()`, because 404 and 500 are responses too",
+    },
+];
+
 impl Checker<'_> {
     /// Reports a statement that certainly changes nothing. The value of one with an effect, such as
     /// `items.pop();`, can be lost. A literal is good too: in `_ => 0` it says "nothing".
@@ -15,12 +37,33 @@ impl Checker<'_> {
         let has_value = ty != Type::unit()
             && !matches!(ty, Type::Unknown | Type::Fallible { .. })
             && !self.is_never(&ty);
+        if let Some(failure) = self.failure_in_value(statement) {
+            let message = format!("the {} is lost, so nobody sees a failure", failure.value);
+            let help =
+                format!("{}; if a failure does not matter, write `let _ = ...;`", failure.check);
+            self.report(Diagnostic::new("E0457", statement.span, message).help(help));
+            return;
+        }
         let is_literal = matches!(statement.kind, ExprKind::Literal(_));
         if has_value && !is_literal && self.has_no_effect(statement) {
             let message = "this value is lost, and the statement changes nothing";
             let help = self.help_for_lost_value(statement, &ty);
             self.report(Diagnostic::new("E0455", statement.span, message).help(help));
         }
+    }
+
+    /// For a program or a server that answers, a failure is a part of the value and not an error.
+    fn failure_in_value(&self, statement: &Expr) -> Option<&'static Failure> {
+        let call = match &statement.kind {
+            ExprKind::Try(call) => call,
+            _ => statement,
+        };
+        let ExprKind::Call { callee, .. } = &call.kind else { return None };
+        let module = &*self.shared.program.module(callee.item.module).source.name;
+        let function = &*self.callee_signature(callee).name;
+        FAILURES
+            .iter()
+            .find(|failure| failure.module == module && failure.functions.contains(&function))
     }
 
     fn help_for_lost_value(&self, statement: &Expr, ty: &Type) -> String {

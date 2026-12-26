@@ -67,7 +67,7 @@ test "files" { print(fs::exists("/")); }
 test "declared" uses files { assert(fs::exists("/")); }
 test "exit" uses processes { process::exit(0); }
 test "two" uses processes, clock { print(fs::exists("/")); }
-test "signal" uses processes { Command::new("sh", ["-c", "kill -9 $PPID"]).status()?; }
+test "signal" uses processes { let _ = Command::new("sh", ["-c", "kill -9 $PPID"]).status()?; }
 test "error" uses files { fs::read_text("missing")?; }
 test "task" { spawn(() => 1).join().unwrap(); }
 "#;
@@ -332,7 +332,7 @@ fn main() {}
 fn a_test_that_does_not_end_fails() {
     let tests = "use std::process::Command;
 test \"loop\" { loop {} }
-test \"child\" uses processes { Command::new(\"sleep\", [\"100\"]).status()?; }
+test \"child\" uses processes { let _ = Command::new(\"sleep\", [\"100\"]).status()?; }
 test \"quick\" {}
 ";
     let project =

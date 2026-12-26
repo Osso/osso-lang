@@ -1567,6 +1567,9 @@ impl<'a> Checker<'a> {
             {
                 error.help("write `Some(value)`")
             }
+            _ if *wanted == Type::unit() && self.is_test && self.is(found, builtin.bool) => {
+                error.help("a test needs `assert(...)` around its condition")
+            }
             _ if *wanted == Type::unit() => error.help(format!(
                 "if this is the result of the function, declare it: `-> {}`",
                 self.show(found)

@@ -1290,3 +1290,33 @@ fn a_literal_key_is_in_a_map_once() {
     assert_eq!(body_errors("let _ = [-1: 1, 1: 2, -1: 3];"), [twice("-1")]);
     assert_eq!(body_errors("let a = 1; let _ = [a: 1, a: 2, \"{a}\".byte_len(): 3];"), NONE);
 }
+
+#[test]
+fn a_lost_failure_of_a_program_or_server_is_an_error() {
+    let codes = |body: &str| {
+        let start = "use std::fs::IoError; use std::http; use std::http::HttpError;
+            use std::process::Command;";
+        let found = errors(&format!(
+            "{start} fn f(c: Command) -> () ! IoError | HttpError {{ {body} print(1); }}"
+        ));
+        found.iter().map(|error| error[..5].to_string()).collect::<Vec<_>>()
+    };
+    for source in ["c.status()?;", "c.output()?;", "http::get(\"http://a\")?;"] {
+        assert_eq!(codes(source), ["E0457"], "{source}");
+    }
+    for source in [
+        "let _ = c.status()?;",
+        "if c.status()? != 0 { print(2); }",
+        "let p = c.start()?; p.stop(); p.wait()?;",
+    ] {
+        assert_eq!(codes(source), NONE, "{source}");
+    }
+}
+
+#[test]
+fn a_condition_in_a_test_needs_assert() {
+    assert_eq!(
+        errors("test \"a\" { 1 + 1 == 3 }"),
+        ["E0401 expected `()`, found `bool` [a test needs `assert(...)` around its condition]"]
+    );
+}
