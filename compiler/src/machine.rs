@@ -6,16 +6,17 @@
 
 use crate::ast::BinaryOp;
 use crate::ir::{
-    Callee, Function, FunctionId, Helper, Label, Native, Op, Operand, Ownership, Position, Slot,
-    Slots,
+    Callee, Function, FunctionId, Helper, Label, Native, Op, Operand, Operands, Ownership,
+    Position, Slot, Slots, compared_literals,
 };
 use crate::lower::{FALSE, TRUTH, UNIT};
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
+use foldhash::HashMap;
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
-use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, VecLayout, list_layout};
+use osso_runtime::value::{ERR, FIELDS, LIST, TYPE, VARIANT, VecLayout, bytes_layout, list_layout};
 use serde::{Deserialize, Serialize};
 
 /// A number that only the linker knows.
@@ -134,6 +135,8 @@ struct Emitter<'a> {
     places: Vec<Place>,
     owned: Owned,
     last_owned: Slots,
+    /// The slots of literals whose bytes are in the code. They have no value.
+    literals: HashMap<Slot, Box<str>>,
 }
 
 pub fn emit(function: &Function) -> Code {
@@ -146,6 +149,7 @@ pub fn emit(function: &Function) -> Code {
         places: Vec::new(),
         owned: Owned::default(),
         last_owned: Slots::default(),
+        literals: compared_literals(function),
     };
     emitter.function();
     Code {
@@ -458,6 +462,7 @@ impl Emitter<'_> {
             Op::Constant { to, constant } => {
                 self.constant(*to, Target::Constant(constant.clone()));
             }
+            Op::PeekConstant { to, .. } if self.literals.contains_key(to) => {}
             Op::PeekConstant { to, constant } => {
                 self.load_constant(Target::Constant(constant.clone()));
                 self.store_slot(*to, Rax);
@@ -551,8 +556,17 @@ impl Emitter<'_> {
                 self.arrive(done);
                 self.store_slot(*to, Rax);
             }
-            Op::Binary { operator, to, left, right, .. } => {
-                self.binary(*operator, *to, *left, *right)
+            Op::Binary { operator, to, left, right, operands } => {
+                let literal = |slot| self.literals.get(slot).cloned();
+                if *operands != Operands::Texts {
+                    self.binary(*operator, *to, *left, *right);
+                } else if let Some(text) = literal(&right.slot) {
+                    self.compare_literal(*operator, *to, *left, &text);
+                } else if let Some(text) = literal(&left.slot) {
+                    self.compare_literal(*operator, *to, *right, &text);
+                } else {
+                    self.binary(*operator, *to, *left, *right);
+                }
             }
             Op::Negate { to, value } => {
                 self.load_slot(Rdi, *value);
@@ -814,6 +828,56 @@ impl Emitter<'_> {
             self.arrive(done);
         }
         self.store_slot(to, Rax);
+    }
+
+    /// `==` or `!=` for a text and a literal of at most 16 bytes: the length, then the bytes as one or
+    /// two integers, which can have bytes in common.
+    fn compare_literal(&mut self, operator: BinaryOp, to: Slot, text: Operand, literal: &str) {
+        let VecLayout { items, length, .. } = bytes_layout();
+        let bytes = literal.as_bytes();
+        self.load_slot(Rdi, text.slot);
+        // cmp qword [rdi + length], imm32
+        self.memory(&[0x81], 7, Rdi, length as i32);
+        self.int32(bytes.len() as i32);
+        let mut different = vec![self.jump_if(When::NotZero)];
+        if !bytes.is_empty() {
+            self.load(Rdx, Rdi, items as i32);
+            let size = 1 << bytes.len().ilog2().min(3);
+            different.push(self.compare_bytes(0, &bytes[..size]));
+            if bytes.len() > size {
+                let start = bytes.len() - size;
+                different.push(self.compare_bytes(start, &bytes[start..]));
+            }
+        }
+        let (equal, other) = match operator {
+            BinaryOp::Eq => (FALSE + TRUTH, FALSE),
+            _ => (FALSE, FALSE + TRUTH),
+        };
+        self.immediate(Rax, equal);
+        let done = self.jump();
+        different.into_iter().for_each(|jump| self.arrive(jump));
+        self.immediate(Rax, other);
+        self.arrive(done);
+        self.store_slot(to, Rax);
+        if !text.is_kept {
+            self.release();
+        }
+    }
+
+    /// Compares 1, 2, 4 or 8 bytes at `rdx + start`. The jump is for different ones.
+    fn compare_bytes(&mut self, start: usize, bytes: &[u8]) -> Jump {
+        let number = bytes.iter().rev().fold(0, |number, byte| number << 8 | u64::from(*byte));
+        self.immediate(Rcx, number);
+        // cmp [rdx + start], rcx and its shorter forms
+        let opcode: &[u8] = match bytes.len() {
+            1 => &[0x38],
+            2 => &[0x66, 0x39],
+            4 => &[0x39],
+            _ => &[0x48, 0x39],
+        };
+        self.bytes.extend(opcode);
+        self.bytes.extend([0x4a, start as u8]);
+        self.jump_if(When::NotZero)
     }
 
     /// The runtime ends the reference to each argument, so a value that stays needs one more.
