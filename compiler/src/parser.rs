@@ -177,6 +177,9 @@ impl<'a> Parser<'a> {
                 Some("a map is `Map<str, int>`; for named fields, declare a `struct`".into())
             }
             ("a type", Token::Star) => Some("there are no pointers; write the type itself".into()),
+            ("a pattern", Token::Range) => {
+                Some("write `_` for each value that you do not use, such as `Name(_, _)`".into())
+            }
             ("a pattern", Token::Else) => Some("write `_ => ...` for all other values".into()),
             ("`in`", Token::Comma) => {
                 Some("write `for (index, value) in list.enumerate() { ... }`".into())

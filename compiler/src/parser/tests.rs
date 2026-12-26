@@ -340,6 +340,13 @@ fn a_range_pattern_has_its_last_number() {
 }
 
 #[test]
+fn a_pattern_names_each_value() {
+    let errors = parse("fn f(n: Shape) { match n { Shape::Box(..) => 1, _ => 2 }; }").errors;
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].help.as_ref().unwrap().contains("`Name(_, _)`"));
+}
+
+#[test]
 fn one_mistake_gives_one_error_and_hides_no_other() {
     for body in [
         "static X: int = 1;",
