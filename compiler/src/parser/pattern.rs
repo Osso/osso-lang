@@ -20,6 +20,11 @@ impl Parser<'_> {
     fn single_pattern(&mut self) -> Parse<Pattern> {
         let start = self.span();
         let kind = match self.peek() {
+            Token::Underscore if self.ahead(1) == Token::Colon => {
+                let name = self.any_name();
+                self.advance();
+                PatternKind::Binding { name, ty: Some(self.ty()?) }
+            }
             Token::Underscore => {
                 self.advance();
                 PatternKind::Wildcard

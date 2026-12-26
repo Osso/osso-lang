@@ -1055,6 +1055,22 @@ fn attributes_are_structs_of_literals() {
         [r#"E0401 expected `str`, found `int` [put the value in a string: `"{value}"`]"#]
     );
     assert_eq!(field("#[Json { }]"), ["E0416 `Json` needs a value for `name` [add `name: ...`]"]);
+    assert_eq!(
+        errors("struct J<T> { v: T } struct S { #[J { v: 1 }] a: int }"),
+        [
+            "E0440 the attribute `J` cannot have type parameters [a program finds an attribute only by its name: use a struct for each type]"
+        ]
+    );
+}
+
+#[test]
+fn a_pattern_can_have_a_type_without_a_name() {
+    let start = "struct A {} struct B {} fn f() -> int ! A | B { 1 }";
+    let body = |arms: &str| errors(&format!("{start} fn g() -> int {{ match f() {{ {arms} }} }}"));
+    assert_eq!(body("Ok(_: int) => 1, Err(_: A) | Err(_: B) => 2,"), NONE);
+    assert!(body("Ok(n) => n, Err(_: A) => 2,")[0].starts_with("E0426"));
+    assert!(body("Ok(n) => n, Err(_: str) => 1, Err(_) => 2,")[0].starts_with("E0421"));
+    assert_eq!(body_errors("let _: int = 1; let (_: int, _) = (1, 2);"), NONE);
 }
 
 #[test]

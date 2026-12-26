@@ -64,6 +64,9 @@ impl<'a> Checker<'a> {
                     self.reject_variant_name(name, ty);
                     self.reject_capital(name, ty);
                 }
+                if &*name.text == "_" {
+                    return PatternKind::Wildcard;
+                }
                 PatternKind::Binding(self.declare(&name.text, ty.clone(), mutable, name.span))
             }
             P::Path(path) => self.path_pattern(path, ty, Fields::None, pattern.span, mutable),

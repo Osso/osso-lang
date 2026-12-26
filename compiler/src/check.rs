@@ -655,6 +655,11 @@ impl<'a> Checker<'a> {
         fields.sort_by_key(|(index, _)| *index);
         let mut constants = Vec::new();
         let signature = shared.signatures.of_type(item).expect("a struct value has a struct type");
+        if !signature.generics.is_empty() {
+            let message = format!("the attribute `{}` cannot have type parameters", signature.name);
+            let help = "a program finds an attribute only by its name: use a struct for each type";
+            errors.push(Diagnostic::new("E0440", attribute.span, message).help(help));
+        }
         let names = signature.body.records()[0];
         for (index, value) in &fields {
             let constant = match value.kind {

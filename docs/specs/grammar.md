@@ -117,6 +117,7 @@ for      = 'for' pattern 'in' head_expr block ;
 pattern  = single { '|' single } ;
 single   = '_' | [ '-' ] literal | [ '-' ] INT '..=' [ '-' ] INT
          | IDENT [ ':' type ]                                (* Err(e: HttpError), or a constant *)
+         | '_' ':' type                                      (* Err(_: HttpError) *)
          | path [ '(' list(pattern) ')' | '{' list( IDENT [ ':' pattern ] ) [ '..' ] '}' ]
          | '(' list(pattern) ')' ;
 ```

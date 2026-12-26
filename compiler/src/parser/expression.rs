@@ -1173,6 +1173,9 @@ impl Parser<'_> {
             let span = name.span;
             return Ok(Pattern { kind: PatternKind::Binding { name, ty: None }, span });
         }
+        if self.peek() == Token::Underscore && self.ahead(1) == Token::Colon {
+            return Ok(Pattern { kind: PatternKind::Wildcard, span: self.advance() });
+        }
         self.pattern()
     }
 }
