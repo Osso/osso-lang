@@ -11,6 +11,7 @@ use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::value::{Data, TypeId, Value};
 use std::borrow::Cow;
 use std::fmt::Write;
+use std::sync::LazyLock;
 
 /// Deeper text is an error, so that hostile input cannot fill the stack.
 const MAX_DEPTH: usize = 128;
@@ -37,6 +38,11 @@ struct Types {
 
 impl Types {
     fn find() -> Self {
+        static TYPES: LazyLock<Types> = LazyLock::new(Types::search);
+        *TYPES
+    }
+
+    fn search() -> Self {
         let find = |name| type_named("std::json", name);
         Self {
             json: find("Json"),

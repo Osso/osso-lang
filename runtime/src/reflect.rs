@@ -8,7 +8,7 @@ use crate::value::{Data, Shared, TypeId, Value};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Shape {
@@ -159,14 +159,20 @@ fn parts(value: &Value) -> (usize, &[Value]) {
 
 /// Makes values of `Type`.
 struct Types {
+    data: TypeId,
     ty: TypeId,
     declared: [TypeId; 2],
 }
 
 impl Types {
-    fn find() -> Self {
+    fn find() -> &'static Self {
+        static TYPES: LazyLock<Types> = LazyLock::new(Types::search);
+        &TYPES
+    }
+
+    fn search() -> Self {
         let find = |name| type_named("std::reflect", name);
-        Self { ty: find("Type"), declared: [find("Struct"), find("Enum")] }
+        Self { data: find("Data"), ty: find("Type"), declared: [find("Struct"), find("Enum")] }
     }
 
     fn list(&self, shapes: &[Shape]) -> Value {
@@ -410,8 +416,7 @@ pub fn find(name: &str) -> Option<Native> {
             Value::option(attribute(variant, &a.value(2), Shape::from_value(&a.value(3))))
         }),
         "take_apart" => native!(|a| {
-            let data = type_named("std::reflect", "Data");
-            take_apart(&a.value(0), Shape::from_value(&a.value(1)), data)
+            take_apart(&a.value(0), Shape::from_value(&a.value(1)), Types::find().data)
         }),
         "build" => native!(|a| build(&a.value(0), Shape::from_value(&a.value(1)))),
         _ => return None,
