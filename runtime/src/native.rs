@@ -197,6 +197,11 @@ fn character(char: char) -> Value {
     }
 }
 
+/// The character with this Unicode number.
+fn char_of(number: &Value) -> Option<char> {
+    number.as_small().and_then(|number| u32::try_from(number).ok()).and_then(char::from_u32)
+}
+
 fn strings<'a>(parts: impl std::iter::Iterator<Item = &'a str>) -> Value {
     Value::list(parts.map(Value::str).collect())
 }
@@ -583,9 +588,10 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
 
 fn text(method: &str) -> Option<Native> {
     Some(match method {
-        "from_code_point" => native!(|a| {
-            let number = a.value(0).as_small().and_then(|number| u32::try_from(number).ok());
-            Value::option(number.and_then(char::from_u32).map(character))
+        "from_code_point" => native!(|a| { Value::option(char_of(&a.value(0)).map(character)) }),
+        "from_code_points" => native!(|a| {
+            let text = a.value(0).as_list().iter().map(char_of).collect::<Option<String>>();
+            Value::option(text.map(Value::str))
         }),
         "code_points" => native!(|a| {
             let number = |character| Value::int(i64::from(u32::from(character)));
@@ -1384,6 +1390,11 @@ mod tests {
         assert_eq!(
             [0x27, 0xe9, 0xd800, -1].map(character),
             [r#"Some("'")"#, r#"Some("é")"#, "None", "None"]
+        );
+        let all = |numbers| show(&call("str::from_code_points", vec![ints(numbers)]));
+        assert_eq!(
+            [&[0x61, 0xe9, 0x1f600][..], &[], &[0x61, 0xd800], &[-1]].map(all),
+            [r#"Some("aé😀")"#, r#"Some("")"#, "None", "None"]
         );
         let hex = |digits| show(&call("int::parse_hex", vec![text(digits)]));
         assert_eq!(["2F", "", "-1", "0x1"].map(hex), ["Some(47)", "None", "None", "None"]);
