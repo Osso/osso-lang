@@ -5,7 +5,7 @@ use crate::native::{Native, native};
 use crate::number;
 use crate::operations::{VariantInfo, field_default, show, type_info, type_named};
 use crate::reflect::{Attribute, Shape, find_attribute};
-use crate::value::{Data, TypeId, Value};
+use crate::value::{TypeId, Value};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fmt::Write;
@@ -449,7 +449,7 @@ fn read_value(field: &Field, text: &str) -> Result<Value, String> {
         Shape::Str => Some(Value::str(text)),
         Shape::Int => number::parse_int(text),
         Shape::Num => number::parse_num(text),
-        Shape::Float => text.parse().ok().map(|float| Value::object(Data::Float(float))),
+        Shape::Float => text.parse().ok().map(Value::float),
         Shape::Declared(ty, _) if is_choice(shape) => {
             let variants = &type_info(*ty).variants;
             let position = variants.iter().position(|variant| kebab(&variant.name) == text);

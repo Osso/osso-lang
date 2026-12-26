@@ -365,8 +365,8 @@ mod tests {
         assert_eq!(show(&Value::some(Value::TRUE)), "Some(true)");
         assert_eq!(show(&Value::UNIT), "()");
         assert_eq!(show(&Value::record(TypeId::TUPLE, 0, vec![Value::int(1)])), "(1,)");
-        assert_eq!(show(&Value::object(Data::Float(2.0))), "2.0");
-        assert_eq!(show(&Value::object(Data::Float(0.75))), "0.75");
+        assert_eq!(show(&Value::float(2.0)), "2.0");
+        assert_eq!(show(&Value::float(0.75)), "0.75");
         assert_eq!(show(&Value::object(Data::Bytes([b'a', 0, b'"'].into()))), r#"b"a\x00\"""#);
         assert_eq!(show(&Value::map(Default::default())), "[:]");
     }

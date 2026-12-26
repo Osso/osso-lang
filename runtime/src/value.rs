@@ -312,11 +312,15 @@ impl Value {
     /// such as an infinity or a NaN, need an object.
     #[inline]
     pub fn float(value: f64) -> Self {
+        Value::float_word(value).unwrap_or_else(|| Value::object(Data::Float(value)))
+    }
+
+    /// The word of a float that needs no object.
+    #[inline]
+    fn float_word(value: f64) -> Option<Self> {
         let word = value.to_bits().wrapping_add(FLOAT_BASE).rotate_left(FLOAT_TURN);
-        if word & 0b111 == FLOAT_TAG || value == 0.0 {
-            return Value(NonZeroU64::new(word).expect("the tag is not 0"));
-        }
-        Value::object(Data::Float(value))
+        let fits = word & 0b111 == FLOAT_TAG || value == 0.0;
+        fits.then(|| Value(NonZeroU64::new(word).expect("the tag is not 0")))
     }
 
     #[inline]
@@ -341,6 +345,8 @@ impl Value {
     }
 
     pub fn object(data: Data) -> Self {
+        // `==` compares words, so a float has only one form.
+        debug_assert!(!matches!(data, Data::Float(float) if Value::float_word(float).is_some()));
         let object = allocate(0);
         // SAFETY: the new block has space for an object.
         unsafe {

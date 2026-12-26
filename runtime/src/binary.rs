@@ -88,7 +88,7 @@ fn float_of(bytes: &[u8], big: bool) -> Value {
     let word = take(bytes, big);
     let value =
         if bytes.len() == 4 { f32::from_bits(word as u32).into() } else { f64::from_bits(word) };
-    Value::object(Data::Float(value))
+    Value::float(value)
 }
 
 pub fn find(name: &str) -> Option<Native> {

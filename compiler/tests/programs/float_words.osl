@@ -1,5 +1,8 @@
 // Floats of a usual size are in the word of a value; the others are objects. Both act the same.
 
+use std::binary;
+use std::binary::{FloatFormat, Order};
+
 struct Point {
     x: float,
     y: float,
@@ -75,4 +78,9 @@ fn main() {
         grown.push(grown[grown.len() - 1] * 1e30f);
     }
     print("{grown}");
+    // A float from outside the program has the same form as one from the code.
+    let bytes = binary::pack_floats([1.5f, -zero, huge], FloatFormat::F64, Order::Big);
+    let read = (0..3).map(n => binary::read_float(bytes, 8 * n, FloatFormat::F64, Order::Big));
+    print("{read} {read == [Some(1.5f), Some(zero), Some(huge)]}");
+    print("{float::parse("2.5") == Some(2.5f)}");
 }
