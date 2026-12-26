@@ -688,7 +688,12 @@ impl Parser<'_> {
             let ends = [Token::FatArrow, Token::Comma, Token::CloseBrace, Token::End];
             (3..).map(|n| self.ahead(n)).find(|token| ends.contains(token)) != Some(Token::FatArrow)
         };
+        // A type name is no value, so the empty braces belong to it when a block follows.
+        let is_empty = path.segments.len() == 1
+            && self.ahead(1) == Token::CloseBrace
+            && self.ahead(2) == Token::OpenBrace;
         self.ahead(1) == Token::Spread
+            || (is_empty && is_type())
             || (self.ahead(1) == Token::Ident
                 && self.ahead(2) == Token::Colon
                 && (is_type() || is_field()))

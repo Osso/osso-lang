@@ -130,6 +130,8 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("for x in P { ...p, a: 1 }.all() { f(); }"), ["E0158"]);
     assert_eq!(body_codes("if p == Point { a: 1 } { f(); }"), ["E0158"]);
     assert_eq!(body_codes("if p == P { a: n } { f(); }"), ["E0158"]);
+    assert_eq!(body_codes("if p == Point {} { f(); }"), ["E0158"]);
+    assert!(body_codes("if p == LIMIT {} { f(); }").is_empty());
     assert_eq!(body_codes("match P { a: [1] }.a { x => f(), }"), ["E0158"]);
     assert_eq!(codes("fn f(n: int) -> P ensures result == P { a: n } { P { a: n } }"), ["E0158"]);
     assert_eq!(body_codes("match LIMIT { a: List<int> => f(), b => g(), }"), [""; 0]);
