@@ -33,7 +33,7 @@ fn cell(value: &Value, cells: TypeId) -> Result<Value, String> {
             if float.is_infinite() {
                 return Err("a `num` is too large for a database".into());
             }
-            (Kind::Float, Value::object(Data::Float(float)))
+            (Kind::Float, Value::float(float))
         }
         TypeId::FLOAT => (Kind::Float, value.clone()),
         TypeId::STR => (Kind::Text, value.clone()),
@@ -71,10 +71,10 @@ fn read(cell: &Value, shape: &Shape, cells: TypeId) -> Result<Value, String> {
         Shape::Float if is(Kind::Float) => inner(),
         // The digits that the database shows, so 0.1 is 1/10. An infinity has none.
         Shape::Num if is(Kind::Float) => {
-            let number = number::as_float(&inner()).expect("the cell has a float");
+            let number = inner().as_float().expect("the cell has a float");
             number::parse_num(&number.to_string()).ok_or("an infinity is not a `num`")?
         }
-        Shape::Float if is(Kind::Int) => Value::object(Data::Float(number::to_float(&inner()))),
+        Shape::Float if is(Kind::Int) => Value::float(number::to_float(&inner())),
         Shape::Str if is(Kind::Text) => inner(),
         Shape::Bytes if is(Kind::Blob) => inner(),
         _ => {

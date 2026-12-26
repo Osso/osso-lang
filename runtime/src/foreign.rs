@@ -184,7 +184,7 @@ impl Function {
         match shape {
             Shape::Bool => Value::bool(input.take(1)[0] == 1),
             Shape::Int => Value::int(input.word().cast_signed()),
-            Shape::Float => Value::object(Data::Float(f64::from_bits(input.word()))),
+            Shape::Float => Value::float(f64::from_bits(input.word())),
             Shape::Str => Value::str(text(input)),
             Shape::Bytes => Value::object(Data::Bytes(input.sized().into())),
             Shape::Option(item) => {
@@ -251,6 +251,10 @@ fn write(value: &Value, out: &mut Vec<u8>) -> Result<(), String> {
         write_word(out, number.cast_unsigned());
         return Ok(());
     }
+    if let Some(float) = value.as_float() {
+        write_word(out, float.to_bits());
+        return Ok(());
+    }
     let (ty, variant) = match value.data() {
         None => value.as_tag().expect("a word is a number or a tag"),
         Some(Data::Big(_) | Data::Wide(_)) => {
@@ -259,10 +263,6 @@ fn write(value: &Value, out: &mut Vec<u8>) -> Result<(), String> {
                 format!("the int {} does not fit in 64 bits", crate::number::show(value))
             })?;
             write_word(out, number.cast_unsigned());
-            return Ok(());
-        }
-        Some(Data::Float(float)) => {
-            write_word(out, float.to_bits());
             return Ok(());
         }
         Some(Data::Str(text)) => {
@@ -291,7 +291,13 @@ fn write(value: &Value, out: &mut Vec<u8>) -> Result<(), String> {
             return Ok(());
         }
         Some(Data::Record { ty, variant, .. }) => (*ty, *variant),
-        Some(Data::Ratio(_) | Data::Set(_) | Data::Closure { .. } | Data::Iterator(_)) => {
+        Some(
+            Data::Float(_)
+            | Data::Ratio(_)
+            | Data::Set(_)
+            | Data::Closure { .. }
+            | Data::Iterator(_),
+        ) => {
             unreachable!("no Rust type has this form")
         }
     };

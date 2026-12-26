@@ -9,7 +9,8 @@ Every value is one 64-bit word that describes itself:
 | Low bits | Meaning |
 |---|---|
 | `...1` | A small int in the upper 63 bits |
-| `..10` | A value without data, such as `true`, `()` or `Tree::Leaf`: type in the upper 32 bits, variant in bits 2 to 31 |
+| `010` | A value without data, such as `true`, `()` or `Tree::Leaf`: type in the upper 32 bits, variant in bits 3 to 31 |
+| `110` | A `float` in the upper 61 bits |
 | `..00` | A pointer to an object with a reference count. The fields of a record and the captured values of a closure are in the same memory block, directly after the object |
 
 No word is 0, so an `Option<Value>` in Rust is one word too.
@@ -25,7 +26,7 @@ Consequences:
 - An `int` has one of three forms: a small int in the word, `Data::Wide` for up to 128 bits in the object, and `Data::Big` with its own memory above that. A number always has the smallest form that fits, so equal ints look equal. Hashes and 64-bit words use mostly the second form.
 - A `num` that is an integer has the form of an `int`, so that conversion does nothing. Equal numbers always have the same form.
 - A fallible value is the plain value on success, and an `Err` record on failure.
-- A `float` is an object. This makes float arithmetic in dev builds slow; release builds keep most of them in registers.
+- A `float` whose size is 0 or from 2^-127 to 2^129 is in the word. `FLOAT_BASE` moves its exponent so that the 3 highest exponent bits are always `110`, and a rotation puts them at the low end as the tag. So a read is a rotation and a subtraction. The two zeros get the tag of a value without data and a type number that no type has. Other floats, infinities and NaN are objects. Release builds keep variables in registers as plain numbers.
 
 ## Changes
 

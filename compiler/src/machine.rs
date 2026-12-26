@@ -9,7 +9,7 @@ use crate::ir::{
     Callee, Function, FunctionId, Helper, Label, Native, Op, Operand, Ownership, Position, Slot,
     Slots,
 };
-use crate::lower::UNIT;
+use crate::lower::{FALSE, TRUTH, UNIT};
 use crate::resolve::ItemId;
 use crate::span::Span;
 use crate::types::Type;
@@ -119,9 +119,6 @@ enum When {
 
 /// The parameter registers of Rust functions.
 const PARAMS: [Register; 4] = [Rdi, Rsi, Rdx, Rcx];
-
-// `Value::FALSE`; `Value::TRUE` is 4 more.
-const FALSE: u64 = (1 << 32) | 0b10;
 
 /// A forward jump inside one operation.
 #[must_use]
@@ -564,8 +561,8 @@ impl Emitter<'_> {
             }
             Op::Not { to, value } => {
                 self.load_slot(Rax, *value);
-                // xor rax, 4 changes `false` to `true` and back.
-                self.bytes.extend([0x48, 0x83, 0xf0, 4]);
+                // `xor rax, TRUTH` changes `false` to `true` and back.
+                self.bytes.extend([0x48, 0x83, 0xf0, TRUTH as u8]);
                 self.store_slot(*to, Rax);
             }
             Op::Call { to, callee, args } => self.call(*to, callee, args),
@@ -644,7 +641,7 @@ impl Emitter<'_> {
             }
             Op::Branch { condition, otherwise } => {
                 self.load_slot(Rax, *condition);
-                self.test_bits(Rax, 4);
+                self.test_bits(Rax, TRUTH as u8);
                 let jump = self.jump_if(When::Zero);
                 self.go_to(jump, *otherwise);
             }
@@ -655,8 +652,8 @@ impl Emitter<'_> {
                 self.load(Rax, Rax, VARIANT as i32);
                 let found = self.jump();
                 self.arrive(tag);
-                // shr eax, 2
-                self.bytes.extend([0xc1, 0xe8, 2]);
+                // shr eax, 3
+                self.bytes.extend([0xc1, 0xe8, 3]);
                 self.arrive(found);
                 self.compare_eax(*variant as i32);
                 let jump = self.jump_if(When::NotZero);
@@ -898,6 +895,11 @@ impl Emitter<'_> {
                 self.test_bits(register, 3);
                 slow.push(self.jump_if(When::Zero));
             }
+            // The two zeros are equal floats with different words. They have bit 63 and bit 1, and
+            // bit 3 for the sign: lea rdx, [rsi + rsi]; and rdx, -17; cmp rdx, 4
+            self.bytes
+                .extend([0x48, 0x8d, 0x14, 0x36, 0x48, 0x83, 0xe2, 0xef, 0x48, 0x83, 0xfa, 4]);
+            slow.push(self.jump_if(When::Zero));
         } else {
             // The low bit of the `and` is set only when both are small ints.
             self.copy(Rdx, Rdi);
@@ -911,8 +913,8 @@ impl Emitter<'_> {
             // setcc cl; movzx ecx, cl
             self.bytes.extend([0x0f, 0x90 | when as u8, 0xc1, 0x0f, 0xb6, 0xc9]);
             self.immediate(Rax, FALSE);
-            // lea rax, [rax + rcx*4]
-            self.bytes.extend([0x48, 0x8d, 0x04, 0x88]);
+            // `true` is `TRUTH` more: lea rax, [rax + rcx*8]
+            self.bytes.extend([0x48, 0x8d, 0x04, 0xc8]);
         } else {
             self.copy(Rax, Rdi);
             match operator {

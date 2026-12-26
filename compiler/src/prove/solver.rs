@@ -3,7 +3,7 @@
 use osso_runtime::number;
 use osso_runtime::operations::type_info;
 use osso_runtime::reflect::Shape;
-use osso_runtime::value::{Data, TypeId, Value};
+use osso_runtime::value::{TypeId, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -162,7 +162,7 @@ fn build(shape: &Shape, term: &Term) -> Option<Value> {
     match (shape, term) {
         (Shape::Bool, Term::Word(word)) => Some(Value::bool(word == "true")),
         (Shape::Int | Shape::Num, _) => build_number(term),
-        (Shape::Float, _) => build_float(term).map(|number| Value::object(Data::Float(number))),
+        (Shape::Float, _) => build_float(term).map(Value::float),
         (Shape::Str, Term::Text(text)) => Some(Value::str(text.clone())),
         (Shape::List(item), _) => {
             let mut items = Vec::new();
@@ -283,10 +283,7 @@ mod tests {
         let items = "(seq.++ (seq.unit (box 1)) (seq.unit (box (- 2))) (seq.unit (box 3)))";
         assert_eq!(read(&list(Shape::Int), items).unwrap(), "[1, -2, 3]");
         let one = "(fp #b0 #b01111111111 #x0000000000000)";
-        assert_eq!(
-            read(&Shape::Float, one).unwrap(),
-            show_quoted_value(&Value::object(Data::Float(1.0)))
-        );
+        assert_eq!(read(&Shape::Float, one).unwrap(), show_quoted_value(&Value::float(1.0)));
         let pair = Shape::Tuple(vec![Shape::Bool, Shape::Option(Box::new(Shape::Int))]);
         assert_eq!(read(&pair, "(D0_0 true (D1_1 7))").unwrap(), "(true, Some(7))");
         assert_eq!(read(&pair, "(D0_0 false D1_0)").unwrap(), "(false, None)");

@@ -1,0 +1,78 @@
+// Floats of a usual size are in the word of a value; the others are objects. Both act the same.
+
+struct Point {
+    x: float,
+    y: float,
+}
+
+enum Shape {
+    Circle(float),
+    Empty,
+}
+
+trait Area {
+    pure fn area(self) -> float;
+}
+
+struct Square: Area {
+    side: float,
+
+    pub pure fn area(self) -> float {
+        self.side * self.side
+    }
+}
+
+pure fn same<T>(left: T, right: T) -> bool {
+    left == right
+}
+
+pure fn radius(shape: Shape) -> float {
+    match shape {
+        Shape::Circle(size) => size,
+        Shape::Empty => -1f,
+    }
+}
+
+fn main() {
+    let zero = 0f;
+    let huge = 1e300f;
+    let infinite = huge * huge;
+    let unknown = infinite - infinite;
+    let values = [
+        zero,
+        -zero,
+        1f,
+        -1.5f,
+        1e-300f,
+        huge,
+        -huge,
+        3e38f,
+        4e38f,
+        3e-39f,
+        2e-39f,
+        infinite,
+        -infinite,
+        unknown,
+    ];
+    for value in values {
+        print("{value} {value == value} {same(value, value)} {value + 1f} {-value} {value < 1f}");
+    }
+    print(
+        "{zero == -zero} {same(zero, -zero)} {same([zero], [-zero])} {same(Some(zero), Some(-zero))}",
+    );
+    print("{same(Point { x: zero, y: huge }, Point { x: -zero, y: huge })} {same(huge, -huge)}");
+    let named = ["small": 0.25f, "huge": huge, "tiny": 1e-300f];
+    print("{named}");
+    print("{radius(Shape::Circle(huge))} {radius(Shape::Circle(0.5f))} {radius(Shape::Empty)}");
+    let areas: List<Area> = [
+        Square { side: 3f },
+        Square { side: 1e160f },
+        Square { side: 1e-160f },
+    ];
+    print("{areas.map(shape => shape.area())}");
+    let mut grown = [1f];
+    for _ in 1..=9 {
+        grown.push(grown[grown.len() - 1] * 1e30f);
+    }
+    print("{grown}");
+}

@@ -23,11 +23,11 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 ### Backends
 
-- [x] PROPOSED: one shared copy of generic code in dev. CHOSEN: also in release, which replaces the PROPOSED specialization. Values are uniform words, so a specialized copy would do the same work: the time goes to allocation and runtime functions (measurements in [comparison.md](../wiki/comparison.md)). To gain more, floats and records need a form without allocation.
+- [x] PROPOSED: one shared copy of generic code in dev. CHOSEN: also in release, which replaces the PROPOSED specialization. Values are uniform words, so a specialized copy would do the same work: the time goes to allocation and runtime functions (measurements in [comparison.md](../wiki/comparison.md)). To gain more, records need a form without allocation.
 - [x] PROPOSED: TPDE or a similar one-pass backend for dev, LLVM for release. CHOSEN: the release backend writes LLVM text and runs `clang`, which must be on the computer that makes a release build. CHOSEN: a one-pass x86-64 emitter in the compiler itself, because TPDE would add a C++ dependency and an adapter for our IR. Compare it with TPDE if codegen exceeds its share of the budget.
 - [x] CHOSEN: dev code has line tables and local-variable locations only, no full DWARF types. Evidence: this level of debug information saved more rebuild time in the Rust CLIs than a change to Cranelift.
 - [x] USER (2026-12-23): amd64 (x86-64) is the only processor target. CHOSEN: Linux is the only operating system. Processor-specific code stays in the emitter and the loader.
-- [x] CHOSEN: in a release build, a `float` variable or intermediate result that arithmetic or a comparison uses is a plain number, normally in a register. It becomes an object in memory only where it goes to a field, a list, a call or a closure. A field that already has a float object of its own keeps that object. Code that is generic over its type still uses the runtime.
+- [x] CHOSEN: in a release build, a `float` variable or intermediate result that arithmetic or a comparison uses is a plain number, normally in a register. It becomes a value only where it goes to a field, a list, a call or a closure. CHOSEN: a float of a usual size is then in the 64-bit word and needs no object. Measured in cycles against one object for each float: a list of 90,000 floats 0.14, the `mp3` port 0.63, `lua` 0.78, `awk` 0.86, dev builds of `floats` 0.60; the release build of `floats`, which only changes fields of five structs, 1.48. Code that is generic over its type still uses the runtime.
 - [x] CHOSEN: dev and release builds give the same results for every program in the test suite, including panics, their positions and the exit codes.
 
 ### Runtime

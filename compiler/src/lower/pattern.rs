@@ -1,7 +1,7 @@
 //! Patterns in two passes: `test` finds out whether the value matches and leaves no new values, and
 //! `bind` then declares the variables.
 
-use super::{Builder, FALSE, SOME, TRUE};
+use super::{Builder, SOME};
 use crate::ast::BinaryOp;
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::{Constant, Label, Op, Operand, Operands, Slot};
@@ -267,6 +267,3 @@ fn variables(pattern: &Pattern, found: &mut Vec<crate::hir::LocalId>) {
         PatternKind::Or(choices) => variables(&choices[0], found),
     }
 }
-
-/// `true` and `false` have the variant that `Value::bool` gives them.
-const _: () = assert!(TRUE >> 2 & 1 == 1 && FALSE >> 2 & 1 == 0);

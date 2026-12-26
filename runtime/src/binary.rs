@@ -1,7 +1,6 @@
 //! `std::binary`: numbers in the formats of files, networks and hardware.
 
 use crate::native::{Native, native};
-use crate::number;
 use crate::operations::type_named;
 use crate::value::{Data, Value};
 
@@ -78,7 +77,7 @@ fn float_size(format: &Value) -> usize {
 fn pack_floats(values: &[Value], size: usize, big: bool) -> Value {
     let mut out = Vec::with_capacity(size * values.len());
     for value in values {
-        let value = number::as_float(value).expect("the type checker allows only a float here");
+        let value = value.as_float().expect("the type checker allows only a float here");
         let word = if size == 4 { u64::from((value as f32).to_bits()) } else { value.to_bits() };
         put(&mut out, word, size, big);
     }

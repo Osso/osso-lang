@@ -16,7 +16,8 @@ use std::sync::{Arc, LazyLock};
 /// One word that describes itself.
 ///
 /// - `...1`: a small int in the upper 63 bits.
-/// - `..10`: a value without data. The type is in the upper 32 bits, the variant in bits 2 to 31.
+/// - `010`: a value without data. The type is in the upper 32 bits, the variant in bits 3 to 31.
+/// - `110`: a float in the upper 61 bits; see `Value::float`.
 /// - `..00`: a pointer to an `Object`.
 ///
 /// No word is 0, so an `Option<Value>` is one word too.
@@ -89,7 +90,8 @@ pub enum Data {
     Big(Box<BigInt>),
     /// A num that is not an integer, in lowest terms with a positive denominator.
     Ratio(Ratio),
-    Float(f64) = FLOAT_KIND,
+    /// Only a float that does not fit in the word.
+    Float(f64),
     Str(String),
     /// Compiled code reads and changes the items; see `bytes_layout`.
     Bytes(Vec<u8>) = BYTES,
@@ -139,8 +141,6 @@ pub const TYPE: usize = std::mem::offset_of!(Object, data);
 pub const VARIANT: usize = TYPE + 8;
 /// The offset in an `Object` of the number of a float.
 pub const FLOAT: usize = TYPE + 8;
-/// The 32 bits at `TYPE` in a float.
-pub const FLOAT_KIND: u32 = 2;
 /// The 32 bits at `TYPE` in `bytes`.
 pub const BYTES: u32 = 4;
 /// The 32 bits at `TYPE` in a list.
@@ -249,6 +249,13 @@ pub enum Iterator {
     Range(Value, Value),
 }
 
+/// The low 3 bits of a float in a word, except for the two zeros.
+pub const FLOAT_TAG: u64 = 0b110;
+/// Moves the exponent of a float so that its 3 highest bits become `FLOAT_TAG`.
+pub const FLOAT_BASE: u64 = (0b110 << 60) - ((1023 - 127) << 52);
+/// The rotation that puts these 3 bits at the low end of the word.
+pub const FLOAT_TURN: u32 = 4;
+
 const SMALL_MIN: i64 = i64::MIN >> 1;
 const SMALL_MAX: i64 = i64::MAX >> 1;
 
@@ -258,8 +265,11 @@ impl Value {
     pub const TRUE: Value = Value::tag(TypeId::BOOL, 1);
 
     pub const fn tag(ty: TypeId, variant: u32) -> Self {
-        let word = ((ty.0 as u64) << 32) | ((variant as u64) << 2) | 0b10;
-        Value(NonZeroU64::new(word).expect("a bit is set"))
+        Value(NonZeroU64::new(Value::tag_word(ty, variant)).expect("a bit is set"))
+    }
+
+    pub const fn tag_word(ty: TypeId, variant: u32) -> u64 {
+        ((ty.0 as u64) << 32) | ((variant as u64) << 3) | 0b010
     }
 
     pub fn bool(value: bool) -> Self {
@@ -293,6 +303,40 @@ impl Value {
         match wide {
             Some(wide) => Value::wide(wide),
             None => Value::object(Data::Big(Box::new(value))),
+        }
+    }
+
+    /// A float from 2 to the power of -127 to 2 to the power of 129 fits in the word: with
+    /// `FLOAT_BASE`, the 3 highest bits of its exponent are always the same, and they are the tag.
+    /// The two zeros get the tag of a value without data and a type number that no type has. Others,
+    /// such as an infinity or a NaN, need an object.
+    #[inline]
+    pub fn float(value: f64) -> Self {
+        let word = value.to_bits().wrapping_add(FLOAT_BASE).rotate_left(FLOAT_TURN);
+        if word & 0b111 == FLOAT_TAG || value == 0.0 {
+            return Value(NonZeroU64::new(word).expect("the tag is not 0"));
+        }
+        Value::object(Data::Float(value))
+    }
+
+    #[inline]
+    fn float_in_word(&self) -> Option<f64> {
+        let word = self.word();
+        let is_float = word & 0b111 == FLOAT_TAG || self.is_zero_float();
+        is_float.then(|| f64::from_bits(word.rotate_right(FLOAT_TURN).wrapping_sub(FLOAT_BASE)))
+    }
+
+    /// Whether this is `0f` or `-0f`: only bit 3 of their words differs.
+    fn is_zero_float(&self) -> bool {
+        self.word() & !(1 << 3) == FLOAT_BASE.rotate_left(FLOAT_TURN)
+    }
+
+    #[inline]
+    pub fn as_float(&self) -> Option<f64> {
+        match self.data() {
+            Some(Data::Float(float)) => Some(*float),
+            Some(_) => None,
+            None => self.float_in_word(),
         }
     }
 
@@ -432,7 +476,8 @@ impl Value {
     /// The type and variant of a value without data.
     pub fn as_tag(&self) -> Option<(TypeId, u32)> {
         let word = self.word();
-        (word & 0b11 == 0b10).then_some((TypeId((word >> 32) as u32), (word as u32) >> 2))
+        let is_tag = word & 0b111 == 0b010 && !self.is_zero_float();
+        is_tag.then_some((TypeId((word >> 32) as u32), (word as u32) >> 3))
     }
 
     fn as_object(&self) -> Option<&Object> {
@@ -514,7 +559,8 @@ impl Value {
     /// The type of any value.
     pub fn type_id(&self) -> TypeId {
         match self.data() {
-            None => self.as_tag().map_or(TypeId::INT, |(ty, _)| ty),
+            None if self.is_small() => TypeId::INT,
+            None => self.as_tag().map_or(TypeId::FLOAT, |(ty, _)| ty),
             Some(Data::Big(_) | Data::Wide(_)) => TypeId::INT,
             Some(Data::Ratio(_)) => TypeId::RATIO,
             Some(Data::Float(_)) => TypeId::FLOAT,
@@ -798,7 +844,8 @@ impl PartialEq for Value {
         // Equal words are equal, except that an object can contain a NaN.
         match (self.data(), other.data()) {
             (Some(left), Some(right)) => left.is_equal(right),
-            _ => self.0 == other.0,
+            // The two zeros are equal floats with different words.
+            _ => self.0 == other.0 || self.is_zero_float() && other.is_zero_float(),
         }
     }
 }
@@ -875,6 +922,30 @@ mod tests {
     }
 
     #[test]
+    fn most_floats_fit_in_the_word() {
+        let (least, most) = (2_f64.powi(-127), 2_f64.powi(129));
+        for float in [0.0, 1.5, 0.1, std::f64::consts::PI, 1e38, 1e-38, least, most.next_down()] {
+            for float in [float, -float] {
+                let value = Value::float(float);
+                assert!(value.data().is_none(), "{float}");
+                assert_eq!(value.as_float().map(f64::to_bits), Some(float.to_bits()));
+                assert_eq!((value.type_id(), value.as_tag()), (TypeId::FLOAT, None));
+            }
+        }
+        for float in
+            [least.next_down(), most, f64::MAX, f64::INFINITY, f64::NAN, f64::MIN_POSITIVE, 5e-324]
+        {
+            for float in [float, -float] {
+                let value = Value::float(float);
+                assert!(value.data().is_some(), "{float}");
+                assert_eq!(value.as_float().map(f64::to_bits), Some(float.to_bits()));
+            }
+        }
+        assert!(Value::float(0.0) == Value::float(-0.0) && Value::float(0.0) != Value::float(1.0));
+        assert!(Value::float(f64::NAN) != Value::float(f64::NAN));
+    }
+
+    #[test]
     fn small_ints_have_63_bits() {
         for value in [0, 1, -1, SMALL_MAX, SMALL_MIN] {
             assert_eq!(Value::int(value).as_small(), Some(value));
@@ -891,7 +962,7 @@ mod tests {
         for value in [Value::some(Value::int(7)), closure] {
             assert_eq!(value.word() as usize + FIELDS, value.fields().as_ptr().addr());
         }
-        let float = Value::object(Data::Float(1.5));
+        let float = Value::float(1e300);
         let Some(Data::Float(number)) = float.data() else { panic!("not a float") };
         assert_eq!(float.word() as usize + FLOAT, std::ptr::from_ref(number).addr());
         assert_eq!(size_of::<Object>(), 40);

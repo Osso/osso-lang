@@ -183,11 +183,13 @@ fn show_part(value: &Value, out: &mut Output) {
     if let Some(int) = value.as_small() {
         return out.push_int(int);
     }
+    if let Some(float) = value.as_float() {
+        return out.push_str(&show_float(float));
+    }
     match value.data() {
-        None | Some(Data::Big(_) | Data::Wide(_) | Data::Ratio(_)) => {
+        None | Some(Data::Big(_) | Data::Wide(_) | Data::Ratio(_) | Data::Float(_)) => {
             out.push_str(&number::show(value))
         }
-        Some(Data::Float(float)) => out.push_str(&show_float(*float)),
         Some(Data::Str(text)) => show_quoted(text, out),
         Some(Data::Bytes(bytes)) => {
             out.push_str("b\"");

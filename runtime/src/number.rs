@@ -134,17 +134,6 @@ fn is_ratio(value: &Value) -> bool {
     matches!(value.data(), Some(Data::Ratio(_)))
 }
 
-pub fn as_float(value: &Value) -> Option<f64> {
-    match value.data() {
-        Some(Data::Float(float)) => Some(*float),
-        _ => None,
-    }
-}
-
-fn float(value: f64) -> Value {
-    Value::object(Data::Float(value))
-}
-
 /// Applies the operation for the form of the operands, which have the same type.
 fn arithmetic(
     left: &Value,
@@ -160,8 +149,8 @@ fn arithmetic(
     {
         return Value::wide(result);
     }
-    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
-        return float(floats(a, b));
+    if let (Some(a), Some(b)) = (left.as_float(), right.as_float()) {
+        return Value::float(floats(a, b));
     }
     if is_ratio(left) || is_ratio(right) {
         if let Some([left, right]) = small_ratios(left, right) {
@@ -191,8 +180,8 @@ pub fn multiply(left: &Value, right: &Value) -> Value {
 
 /// `/`: exact for int and num. `None` is a division by zero.
 pub fn divide(left: &Value, right: &Value) -> Option<Value> {
-    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
-        return Some(float(a / b));
+    if let (Some(a), Some(b)) = (left.as_float(), right.as_float()) {
+        return Some(Value::float(a / b));
     }
     if let Some([(a, b), (c, d)]) = small_ratios(left, right) {
         return (c != 0).then(|| from_small_ratio(a * d, b * c));
@@ -222,8 +211,8 @@ pub fn remainder(left: &Value, right: &Value) -> Option<Value> {
     if let Some((a, b @ 1..)) = wides(left, right) {
         return Some(Value::wide(a.rem_euclid(b)));
     }
-    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
-        return Some(float(a % b));
+    if let (Some(a), Some(b)) = (left.as_float(), right.as_float()) {
+        return Some(Value::float(a % b));
     }
     if !is_ratio(left) && !is_ratio(right) {
         let (a, b) = (to_big(left), to_big(right));
@@ -235,8 +224,8 @@ pub fn remainder(left: &Value, right: &Value) -> Option<Value> {
 }
 
 pub fn negate(value: &Value) -> Value {
-    match as_float(value) {
-        Some(value) => float(-value),
+    match value.as_float() {
+        Some(value) => Value::float(-value),
         None => subtract(&Value::int(0), value),
     }
 }
@@ -249,7 +238,7 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     if let Some((a, b)) = wides(left, right) {
         return Some(a.cmp(&b));
     }
-    if let (Some(a), Some(b)) = (as_float(left), as_float(right)) {
+    if let (Some(a), Some(b)) = (left.as_float(), right.as_float()) {
         return a.partial_cmp(&b);
     }
     if let Some([(a, b), (c, d)]) = small_ratios(left, right) {
@@ -769,6 +758,6 @@ mod tests {
     fn comparison_spans_the_forms() {
         assert_eq!(compare(&num("1/3"), &num("0.333")), Some(Ordering::Greater));
         assert_eq!(compare(&num("1"), &num("3/2")), Some(Ordering::Less));
-        assert_eq!(compare(&float(f64::NAN), &float(1.0)), None);
+        assert_eq!(compare(&Value::float(f64::NAN), &Value::float(1.0)), None);
     }
 }

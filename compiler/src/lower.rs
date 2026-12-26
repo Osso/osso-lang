@@ -29,6 +29,7 @@ use crate::span::Span;
 use crate::standard::PRELUDE;
 use crate::types::{Named, Type};
 use foldhash::{HashMap, HashSet};
+use osso_runtime::value::{TypeId, Value};
 
 /// The types without fields, because Rust code can keep something in them, and all types that contain
 /// them.
@@ -2102,10 +2103,11 @@ enum Step {
     Index { index: Slot, is_list: bool },
 }
 
-// The words of `osso_runtime::value::Value`; a test keeps them equal.
-pub const UNIT: u64 = 0b10;
-const FALSE: u64 = (1 << 32) | 0b10;
-const TRUE: u64 = (1 << 32) | (1 << 2) | 0b10;
+pub const UNIT: u64 = Value::tag_word(TypeId::TUPLE, 0);
+pub const FALSE: u64 = Value::tag_word(TypeId::BOOL, 0);
+const TRUE: u64 = Value::tag_word(TypeId::BOOL, 1);
+/// The only bit that differs between `true` and `false`.
+pub const TRUTH: u64 = TRUE - FALSE;
 const ZERO: u64 = 0b01;
 const ONE: u64 = 0b11;
 /// The position of `Some` in `Option`.

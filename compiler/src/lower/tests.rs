@@ -1,10 +1,9 @@
-use super::{Context, FALSE, TRUE, UNIT, add_opened, lower};
+use super::{Context, add_opened, lower};
 use crate::analysis::analyze;
 use crate::bindings::Bindings;
 use crate::ir::{Function, Op, verify};
 use crate::program::{Program, Source};
 use crate::standard;
-use osso_runtime::value::Value;
 
 /// Lowers a whole program and checks the ownership in every function.
 fn lowered(source: &str) -> Vec<Function> {
@@ -30,15 +29,6 @@ fn lowered(source: &str) -> Vec<Function> {
         }
     }
     functions
-}
-
-#[test]
-fn the_words_are_those_of_the_runtime() {
-    // SAFETY: `Value` is a transparent `u64`, and these values have no object.
-    let word = |value: Value| unsafe { std::mem::transmute::<Value, u64>(value) };
-    assert_eq!(word(Value::UNIT), UNIT);
-    assert_eq!(word(Value::TRUE), TRUE);
-    assert_eq!(word(Value::FALSE), FALSE);
 }
 
 #[test]

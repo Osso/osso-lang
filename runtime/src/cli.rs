@@ -437,7 +437,7 @@ fn shape_of_values(shape: &Shape) -> &Shape {
 
 /// `None` for a float that is not a number.
 fn compare_with_limit(value: &Value, limit: &Value) -> Option<Ordering> {
-    match number::as_float(value) {
+    match value.as_float() {
         Some(float) => float.partial_cmp(&number::to_float(limit)),
         None => number::compare(value, limit),
     }

@@ -58,7 +58,7 @@ impl Constant {
             Constant::Number(text) => {
                 number::parse_num(text).expect("the lexer checked the number")
             }
-            Constant::Float(bits) => Value::object(Data::Float(f64::from_bits(*bits))),
+            Constant::Float(bits) => Value::float(f64::from_bits(*bits)),
             Constant::Str(text) => Value::str(text.clone()),
             Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.to_vec())),
             Constant::Bool(value) => Value::bool(*value),

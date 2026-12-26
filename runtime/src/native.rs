@@ -177,7 +177,7 @@ pub(crate) fn bytes(value: &Value) -> &[u8] {
 }
 
 fn float(value: &Value) -> f64 {
-    number::as_float(value).expect("the type checker allows only a float here")
+    value.as_float().expect("the type checker allows only a float here")
 }
 
 fn len(count: usize) -> Value {
@@ -497,7 +497,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
     /// The first number in this order, or NaN.
     fn first_of(left: f64, right: f64, wanted: Ordering) -> Value {
         let is_right = right.is_nan() || right.partial_cmp(&left) == Some(wanted);
-        Value::object(Data::Float(if is_right { right } else { left }))
+        Value::float(if is_right { right } else { left })
     }
     fn integer(value: f64, rounded: fn(f64) -> f64) -> Value {
         number::from_float(rounded(value))
@@ -509,8 +509,8 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             .unwrap_or_else(|| panic(format!("{} is not a valid number of bits", show(&count))))
     }
     Some(match (ty, method) {
-        ("float", "abs") => native!(|a| Value::object(Data::Float(float(&a.value(0)).abs()))),
-        ("float", "sqrt") => native!(|a| Value::object(Data::Float(float(&a.value(0)).sqrt()))),
+        ("float", "abs") => native!(|a| Value::float(float(&a.value(0)).abs())),
+        ("float", "sqrt") => native!(|a| Value::float(float(&a.value(0)).sqrt())),
         ("float", "min") => {
             native!(|a| first_of(float(&a.value(0)), float(&a.value(1)), Ordering::Less))
         }
@@ -520,21 +520,21 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("float", "floor") => native!(|a| integer(float(&a.value(0)), f64::floor)),
         ("float", "ceil") => native!(|a| integer(float(&a.value(0)), f64::ceil)),
         ("float", "round") => native!(|a| integer(float(&a.value(0)), f64::round)),
-        ("float", "sin") => native!(|a| Value::object(Data::Float(float(&a.value(0)).sin()))),
-        ("float", "cos") => native!(|a| Value::object(Data::Float(float(&a.value(0)).cos()))),
-        ("float", "exp") => native!(|a| Value::object(Data::Float(float(&a.value(0)).exp()))),
-        ("float", "ln") => native!(|a| Value::object(Data::Float(float(&a.value(0)).ln()))),
-        ("float", "atan2") => native!(|a| {
-            Value::object(Data::Float(float(&a.value(0)).atan2(float(&a.value(1)))))
-        }),
+        ("float", "sin") => native!(|a| Value::float(float(&a.value(0)).sin())),
+        ("float", "cos") => native!(|a| Value::float(float(&a.value(0)).cos())),
+        ("float", "exp") => native!(|a| Value::float(float(&a.value(0)).exp())),
+        ("float", "ln") => native!(|a| Value::float(float(&a.value(0)).ln())),
+        ("float", "atan2") => {
+            native!(|a| { Value::float(float(&a.value(0)).atan2(float(&a.value(1)))) })
+        }
         ("float", "pow") => {
-            native!(|a| { Value::object(Data::Float(float(&a.value(0)).powf(float(&a.value(1))))) })
+            native!(|a| { Value::float(float(&a.value(0)).powf(float(&a.value(1)))) })
         }
         ("float", "is_nan") => native!(|a| Value::bool(float(&a.value(0)).is_nan())),
         ("float", "to_num") => native!(|a| Value::option(number::from_float(float(&a.value(0))))),
         ("float", "parse") => native!(|a| {
             let parsed = a.value(0).as_str().parse().ok();
-            Value::option(parsed.map(|float| Value::object(Data::Float(float))))
+            Value::option(parsed.map(Value::float))
         }),
         ("int", "parse") => native!(|a| Value::option(number::parse_int(a.value(0).as_str()))),
         ("int", "to_hex") => native!(|a| Value::str(number::to_hex(&a.value(0)))),
@@ -546,7 +546,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         (_, "min") => native!(|a| pick(a, Ordering::Less)),
         (_, "max") => native!(|a| pick(a, Ordering::Greater)),
         (_, "to_float") => {
-            native!(|a| Value::object(Data::Float(number::to_float(&a.value(0)))))
+            native!(|a| Value::float(number::to_float(&a.value(0))))
         }
         ("int", "div") => native!(|a| {
             let quotient = number::floor_divide(&a.value(0), &a.value(1));
@@ -1130,31 +1130,22 @@ pub mod operation {
         };
     }
 
-    /// The result for two floats, in the object of an operand that has no other user.
     #[inline(always)]
-    fn floats(left: &mut Value, right: &mut Value, work: fn(f64, f64) -> f64) -> Option<Value> {
-        let result = work(number::as_float(left)?, number::as_float(right)?);
-        let unused = if left.is_shared() { right } else { left };
-        if unused.is_shared() {
-            return Some(Value::object(Data::Float(result)));
-        }
-        if let Some(Data::Float(place)) = unused.data_mut() {
-            *place = result;
-        }
-        Some(std::mem::replace(unused, Value::UNIT))
+    fn floats(left: &Value, right: &Value, work: fn(f64, f64) -> f64) -> Option<Value> {
+        Some(Value::float(work(left.as_float()?, right.as_float()?)))
     }
 
     macro_rules! arithmetic {
         ($name:ident, $floats:expr, $work:expr) => {
-            pub extern "C-unwind" fn $name(mut left: Value, mut right: Value) -> Value {
+            pub extern "C-unwind" fn $name(left: Value, right: Value) -> Value {
                 let work: fn(&Value, &Value) -> Value = $work;
-                floats(&mut left, &mut right, $floats).unwrap_or_else(|| work(&left, &right))
+                floats(&left, &right, $floats).unwrap_or_else(|| work(&left, &right))
             }
         };
     }
 
-    pub extern "C-unwind" fn add(mut left: Value, mut right: Value) -> Value {
-        if let Some(result) = floats(&mut left, &mut right, |a, b| a + b) {
+    pub extern "C-unwind" fn add(mut left: Value, right: Value) -> Value {
+        if let Some(result) = floats(&left, &right, |a, b| a + b) {
             return result;
         }
         if !left.is_shared() && append(&mut left, &right) {
@@ -1198,7 +1189,7 @@ pub mod operation {
     binary!(greater_equal, |a, b| Value::bool(compare(a, b).is_some_and(Ordering::is_ge)));
 
     pub extern "C-unwind" fn float(value: f64) -> Value {
-        Value::object(Data::Float(value))
+        Value::float(value)
     }
 
     /// # Safety

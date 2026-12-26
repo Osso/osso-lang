@@ -196,8 +196,13 @@ impl Encoder {
         if let Some((ty, variant)) = value.as_tag() {
             return self.record(ty, variant, &[]);
         }
+        if let Some(float) = value.as_float() {
+            return self.float(float);
+        }
         match value.data() {
-            None | Some(Data::Big(_) | Data::Wide(_)) => self.out.push_str(&number::show(value)),
+            None | Some(Data::Big(_) | Data::Wide(_) | Data::Float(_)) => {
+                self.out.push_str(&number::show(value))
+            }
             Some(Data::Ratio(_)) => {
                 let text = number::show(value);
                 // JSON has no fractions, so 1/3 becomes the nearest float.
@@ -207,7 +212,6 @@ impl Encoder {
                     self.out.push_str(&text);
                 }
             }
-            Some(Data::Float(float)) => self.float(*float),
             Some(Data::Str(text)) => self.text(text),
             Some(Data::Bytes(bytes)) => self.items(('[', ']'), bytes.iter(), |encoder, byte| {
                 encoder.out.push_str(&byte.to_string());
@@ -629,7 +633,7 @@ impl<'a> Decoder<'a> {
                 if float.is_infinite() {
                     return Err(format!("{text} is too large for a float"));
                 }
-                Ok(Value::object(Data::Float(float)))
+                Ok(Value::float(float))
             }
             Shape::Str => {
                 self.expect_kind("string", shape)?;

@@ -14,15 +14,15 @@ use crate::ir::{
     Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Operands, Ownership,
     Slot, Slots, compared_literals, float_slots, int_slots, word_slots,
 };
-use crate::lower::UNIT;
+use crate::lower::{TRUTH, UNIT};
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
 use foldhash::{HashMap, HashSet};
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
 use osso_runtime::value::{
-    ERR, FIELDS, FLOAT, FLOAT_KIND, LIST, TYPE, TypeId, VARIANT, Value, VecLayout, bytes_layout,
-    list_layout,
+    ERR, FIELDS, FLOAT, FLOAT_BASE, FLOAT_TAG, FLOAT_TURN, LIST, TYPE, TypeId, VARIANT, Value,
+    VecLayout, bytes_layout, list_layout,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -310,6 +310,7 @@ impl Module<'_> {
         }
         out.push_str("declare ptr @llvm.frameaddress.p0(i32)\n");
         out.push_str("declare void @llvm.assume(i1)\n");
+        out.push_str("declare i64 @llvm.fshl.i64(i64, i64, i64)\ndeclare i64 @llvm.fshr.i64(i64, i64, i64)\n");
         // It runs the blocks that free values, and never stops a panic.
         out.push_str("declare i32 @__gcc_personality_v0(...)\n");
         // The runtime counts references with plain additions too: a value belongs to one thread.
@@ -356,9 +357,6 @@ free:
         .unwrap();
         writeln!(out, "  {}", load_entry("%f", Entry::Free)).unwrap();
         out.push_str("  call void %f(i64 %v)\n  br label %done\ndone:\n  ret void\n}\n");
-        out.push_str("define internal i64 @float(ptr %t, double %d) alwaysinline {\n");
-        writeln!(out, "  {}", load_entry("%f", Entry::Float)).unwrap();
-        out.push_str("  %v = call i64 %f(double %d)\n  ret i64 %v\n}\n");
         // Most texts differ in the length or in the first byte.
         let layout = bytes_layout();
         writeln!(
@@ -401,33 +399,49 @@ no:
             entry = load_entry("%f", Entry::SameBytes),
         )
         .unwrap();
-        // Puts a float where `%v` was, in the same object when that is a float with no other user.
+        // The two forms of a float; see `Value::float`.
         writeln!(
             out,
-            "define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
-  %v = load i64, ptr %to{value}
-  %bits = and i64 %v, 3
-  %is_object = icmp eq i64 %bits, 0
-  br i1 %is_object, label %object, label %other
+            "define internal i64 @float(ptr %t, double %d) alwaysinline {{
+  %bits = bitcast double %d to i64
+  %moved = add i64 %bits, {FLOAT_BASE}
+  %w = call i64 @llvm.fshl.i64(i64 %moved, i64 %moved, i64 {FLOAT_TURN})
+  %tag = and i64 %w, 7
+  %is_usual = icmp eq i64 %tag, {FLOAT_TAG}
+  br i1 %is_usual, label %word, label %other, !prof !{{!\"branch_weights\", i32 2000, i32 1}}
+word:
+  ret i64 %w
+other:
+  %is_zero = fcmp oeq double %d, 0.0
+  br i1 %is_zero, label %word, label %object
+object:
+  {make}
+  %v = call i64 %f(double %d)
+  ret i64 %v
+}}
+define internal double @number(i64 %v) alwaysinline {{
+  %tag = and i64 %v, 2
+  %is_word = icmp ne i64 %tag, 0
+  br i1 %is_word, label %word, label %object, !prof !{{!\"branch_weights\", i32 2000, i32 1}}
+word:
+  %moved = call i64 @llvm.fshr.i64(i64 %v, i64 %v, i64 {FLOAT_TURN})
+  %bits = sub i64 %moved, {FLOAT_BASE}
+  %d = bitcast i64 %bits to double
+  ret double %d
 object:
   %p = inttoptr i64 %v to ptr
-  %count = load i64, ptr %p{count}
-  %is_own = icmp eq i64 %count, 1
-  %kind_place = getelementptr i8, ptr %p, i64 {TYPE}
-  %kind = load i32, ptr %kind_place{header}
-  %is_float = icmp eq i32 %kind, {FLOAT_KIND}
-  %is_free = and i1 %is_own, %is_float
-  br i1 %is_free, label %same, label %other
-same:
   %place = getelementptr i8, ptr %p, i64 {FLOAT}
-  store double %d, ptr %place{float}
-  ret void
-other:
+  %e = load double, ptr %place{float}
+  ret double %e
+}}
+define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
+  %v = load i64, ptr %to{value}
   %w = call i64 @float(ptr %t, double %d)
   store i64 %w, ptr %to{value}
   call void @release(ptr %t, i64 %v)
   ret void
-}}"
+}}",
+            make = load_entry("%f", Entry::Float),
         )
         .unwrap();
     }
@@ -698,7 +712,7 @@ impl Writer<'_, '_> {
     /// Puts a value in a slot, which then owns it.
     fn store(&mut self, slot: Slot, value: &str) {
         if self.floats.contains(slot) {
-            let number = self.part_of_object(Memory::Float, value, "double", FLOAT);
+            let number = self.number_in(value);
             self.store_float(slot, &number);
             return self.line(&format!("call void @release(ptr %t, i64 {value})"));
         }
@@ -1040,7 +1054,7 @@ impl Writer<'_, '_> {
             }
             Op::Not { to, value } => {
                 let value = self.load(*value);
-                let value = self.value(&format!("xor i64 {value}, 4"));
+                let value = self.value(&format!("xor i64 {value}, {TRUTH}"));
                 self.store(*to, &value);
             }
             Op::Call { to, callee, args } => {
@@ -1127,7 +1141,7 @@ impl Writer<'_, '_> {
                     &value,
                     |writer, value| {
                         let low = writer.value(&format!("trunc i64 {value} to i32"));
-                        writer.value(&format!("lshr i32 {low}, 2"))
+                        writer.value(&format!("lshr i32 {low}, 3"))
                     },
                     |writer, value| writer.part_of_object(Memory::Header, value, "i32", VARIANT),
                 );
@@ -1236,7 +1250,7 @@ impl Writer<'_, '_> {
         other_part: impl FnOnce(&mut Self, &str) -> String,
     ) -> String {
         let (tag, other, done) = (self.block(), self.block(), self.block());
-        let bits = self.value(&format!("and i64 {value}, 3"));
+        let bits = self.value(&format!("and i64 {value}, 7"));
         let is_tag = self.value(&format!("icmp eq i64 {bits}, 2"));
         self.branch(&is_tag, &tag, &other);
         self.start(&tag);
@@ -1523,16 +1537,16 @@ impl Writer<'_, '_> {
                     "i64",
                     FIELDS + 8 * *index as usize,
                 );
-                (to, self.part_of_object(Memory::Float, &value, "double", FLOAT))
+                (to, self.number_in(&value))
             }
             Op::Load { to, address } | Op::Peek { to, address } => {
                 let address = self.pointer(*address);
                 let value = self.load_word(&address);
-                (to, self.part_of_object(Memory::Float, &value, "double", FLOAT))
+                (to, self.number_in(&value))
             }
             Op::Item { to, collection, index, is_peek: true, .. } => {
                 let value = self.peek_item(*collection, *index);
-                (to, self.part_of_object(Memory::Float, &value, "double", FLOAT))
+                (to, self.number_in(&value))
             }
             _ => return false,
         };
@@ -1550,7 +1564,7 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&slow);
         let object = self.native(native, &[word]);
-        let number = self.part_of_object(Memory::Float, &object, "double", FLOAT);
+        let number = self.number_in(&object);
         self.line(&format!("call void @release(ptr %t, i64 {object})"));
         let slow_end = self.current.clone();
         self.line(&format!("br label %{done}"));
@@ -1566,13 +1580,18 @@ impl Writer<'_, '_> {
         self.line(&format!("store double {number}, ptr %s{}", slot.0));
     }
 
+    /// The number of a value that is a float.
+    fn number_in(&mut self, value: &str) -> String {
+        self.value(&format!("call double @number(i64 {value})"))
+    }
+
     /// The number of an operand.
     fn float(&mut self, operand: Operand) -> String {
         if self.floats.contains(operand.slot) {
             return self.load_float(operand.slot);
         }
         let value = self.load(operand.slot);
-        let number = self.part_of_object(Memory::Float, &value, "double", FLOAT);
+        let number = self.number_in(&value);
         if !operand.is_kept {
             self.line(&format!("call void @release(ptr %t, i64 {value})"));
         }
@@ -1595,7 +1614,7 @@ impl Writer<'_, '_> {
     }
 
     /// `==` and `!=`: an object is never equal to a word that is no object, so only two objects need
-    /// the runtime.
+    /// the runtime, and the two zeros, which are equal.
     fn equality(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
         let (left, right) = (&self.load(first.slot), &self.load(second.slot));
         let compare = if operator == BinaryOp::Eq { "eq" } else { "ne" };
@@ -1608,7 +1627,12 @@ impl Writer<'_, '_> {
         let either = self.value(&format!("or i64 {left}, {right}"));
         let bits = self.value(&format!("and i64 {either}, 3"));
         let has_word = self.value(&format!("icmp ne i64 {bits}, 0"));
-        self.branch(&has_word, &words, &objects);
+        // The words of the two zeros: bit 63 and bit 1, and bit 3 for the sign.
+        let shifted = self.value(&format!("shl i64 {right}, 1"));
+        let unsigned = self.value(&format!("and i64 {shifted}, -17"));
+        let is_other = self.value(&format!("icmp ne i64 {unsigned}, 4"));
+        let is_fast = self.value(&format!("and i1 {has_word}, {is_other}"));
+        self.branch(&is_fast, &words, &objects);
         self.start(&words);
         let same = self.value(&format!("icmp {compare} i64 {left}, {right}"));
         let fast = self.bool(&same);

@@ -250,12 +250,12 @@ impl Source<'_> {
                 let divisor = Value::int([1, 2, 3, 10][self.below(4)]);
                 number::divide(&Value::int(self.int()), &divisor)?
             }
-            Shape::Float => Value::object(Data::Float(match self.below(50) {
+            Shape::Float => Value::float(match self.below(50) {
                 0 => f64::NAN,
                 1 => f64::INFINITY,
                 2 => f64::NEG_INFINITY,
                 _ => self.int() as f64 / [1.0, 2.0, 10.0][self.below(3)],
-            })),
+            }),
             Shape::Str => {
                 let count = self.count();
                 Value::str((0..count).map(|_| CHARS[self.below(CHARS.len())]).collect::<String>())
@@ -310,8 +310,9 @@ fn smaller(shape: &Shape, value: &Value) -> Vec<Value> {
             smaller_ints(value.as_small().unwrap_or(0)).into_iter().map(Value::int).collect()
         }
         (Shape::Num, Some(_)) => vec![number::floor(value)],
-        (Shape::Float, Some(Data::Float(number))) => {
-            smaller_floats(*number).into_iter().map(|n| Value::object(Data::Float(n))).collect()
+        (Shape::Float, _) => {
+            let number = value.as_float().expect("the shape is the one of the value");
+            smaller_floats(number).into_iter().map(Value::float).collect()
         }
         (Shape::Str, Some(Data::Str(text))) => {
             let chars: Vec<char> = text.chars().collect();

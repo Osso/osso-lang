@@ -15,7 +15,7 @@ Measured 2026-12-24 at commit `b1b4594` on a shared host at a load of 45 to 63. 
 
 The geometric mean for release programs is 2.1 for time, 2.2 for cycles and 2.1 for instructions. At the first measurement of the day the mean of the times was 4.6. The cycle ratio of one program changes by up to 20% between two runs of the measurement. For a decision about one change, compare the old and the new program directly, with a copy of the old one as a control.
 
-- **The rest of the difference:** each value is one word, so a float in a struct or a list is an object. An item of a `List<bool>` needs 8 bytes, and 1 in Rust; this is most of the difference in the prime sieve of `lists`. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
+- **The rest of the difference:** each value is one word that describes itself, so each read and write of a float in a struct or a list converts it and tests its tag. (The table is from before floats were in the word: `floats` now needs 1.48 times the cycles in release and 0.6 times in dev.) An item of a `List<bool>` needs 8 bytes, and 1 in Rust; this is most of the difference in the prime sieve of `lists`. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
 
 One project from 10 copies of each program, 2,853 lines in each language:
