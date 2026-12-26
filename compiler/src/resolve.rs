@@ -120,7 +120,16 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
         let other = &program.module(other).source.name;
         return error.help(match &**other {
             PRELUDE => format!("every module has `{}` without an import", name.text),
-            _ => format!("it is in another module: `use {other}::{};`", name.text),
+            _ => {
+                let place = format!("it is in another module: `use {other}::{};`", name.text);
+                let similar: Vec<_> =
+                    public.iter().copied().filter(|other| share_word(&name.text, other)).collect();
+                if similar.is_empty() {
+                    place
+                } else {
+                    format!("{place}; `{}` has `{}`", source.name, similar.join("`, `"))
+                }
+            }
         });
     }
     suggest(error, name, "public names in it", &public)
@@ -545,8 +554,8 @@ mod tests {
     fn a_name_of_another_module_gives_its_place() {
         let program = program(&[
             (PRELUDE, "pub struct int {}"),
-            ("app", "use app::b::{int, load, hidden, oth};\nfn main() {}"),
-            ("app::a", "pub fn load() {}\nfn hidden() {}"),
+            ("app", "use app::b::{int, load, hidden, oth, oth_text};\nfn main() {}"),
+            ("app::a", "pub fn load() {}\npub fn oth_text() {}\nfn hidden() {}"),
             ("app::b", "pub fn other() {}\npub fn oth_er() {}"),
         ]);
         let errors = resolve(&program).errors;
@@ -559,6 +568,7 @@ mod tests {
                 "it is in another module: `use app::a::load;`",
                 "the public names in it are `other`, `oth_er`",
                 "it has `oth_er`",
+                "it is in another module: `use app::a::oth_text;`; `app::b` has `oth_er`",
             ]
         );
     }
