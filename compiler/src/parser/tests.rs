@@ -159,6 +159,7 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("if p == Color::Red { [:] } else { [:] }"), [""; 0]);
     assert_eq!(body_codes("f(return { a });"), [""; 0]);
     assert_eq!(body_codes("f(\"a{}b{ }\");"), ["E0159", "E0159"]);
+    assert_eq!(body_codes(r#"f("[0-9]{4}", r"[0-9]{4}", "{{4}}", "\u{4}{n}{4 + n}");"#), ["E0169"]);
     assert_eq!(body_codes("match LIMIT { a: Point => f(), }"), [""; 0]);
     assert_eq!(body_codes("let a = &b;"), ["E0111"]);
     assert_eq!(body_codes("let a = b as c;"), ["E0144"]);

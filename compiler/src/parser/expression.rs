@@ -561,7 +561,16 @@ impl Parser<'_> {
                         // The lexer reported E0003: the string has no end.
                         return Ok(Vec::new());
                     }
-                    if self.source[at + 1..close].trim().is_empty() {
+                    let inside = &self.source[at + 1..close];
+                    if !inside.is_empty() && inside.bytes().all(|byte| byte.is_ascii_digit()) {
+                        let span = Span::new(at, close + 1);
+                        let message = format!(
+                            "`{{{inside}}}` is a value in this text, so the text has only `{inside}`"
+                        );
+                        let error = Diagnostic::new("E0169", span, message);
+                        self.report(error.fix(span, format!("{{{{{inside}}}}}")));
+                    }
+                    if inside.trim().is_empty() {
                         let span = Span::new(at, close + 1);
                         let error =
                             Diagnostic::new("E0159", span, "there is no value between the braces");

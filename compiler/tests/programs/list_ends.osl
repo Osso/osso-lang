@@ -6,7 +6,7 @@ fn last_of(l: List<str>) -> str {
 }
 
 fn main() {
-    let mut a = ["a{1}", "b{2}", "c{3}"];
+    let mut a = ["a{1 + 0}", "b{2 + 0}", "c{3 + 0}"];
     let kept = a;
     print("{a.first().unwrap_or("-")} {a.last().unwrap_or("-")} {last_of(a)} {last_of([])}");
     if let Some(x) = a.pop() {

@@ -41,11 +41,11 @@ struct Context {
 }
 
 fn main() -> () ! str {
-    let context = Context { texts: ["g{1}": "text{1}"], lists: [[1 + 1], [2 + 1]] };
+    let context = Context { texts: ["g{1 + 0}": "text{1 + 0}"], lists: [[1 + 1], [2 + 1]] };
     for _ in 0..3 {
         print(context.text(Expr::Next(1)));
         print(context.text(Expr::Variable("other")));
-        print(context.checked(Expr::Variable("g{1}"))?);
+        print(context.checked(Expr::Variable("g{1 + 0}"))?);
         print("{context.numbers(3)} {context.numbers(0)}");
     }
     print("{context.texts.len()} {context.lists}");

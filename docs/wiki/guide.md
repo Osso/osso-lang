@@ -56,7 +56,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - `: Show` after the name of the type is a trait. Its method `show` makes the text for `print` and for `"{item}"`.
 - An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`.
 - A `mut` parameter changes the variable of the caller. The call says it: `rename(mut second, ...)`. A method that changes `self`, or calls a method that does, has `mut self`.
-- `{` in a text starts a value. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`.
+- `{` in a text starts a value. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. So write a pattern raw: `r"[0-9]{4}"`.
 - `a.name(...)` is always a method of the value `a`. A function of a module is `plan::name(...)`, also when a variable has the name `plan`.
 - There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `bytes` has `len()`, and `+` and `+=` join two of them.
 - `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.

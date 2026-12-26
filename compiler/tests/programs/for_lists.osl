@@ -42,7 +42,7 @@ fn main() {
     for (a, b) in [1 / 2, 1 / 3].zip([1, 2]) {
         print(a + b);
     }
-    let mut words = ["a{1}", "b{2}", "c{3}"];
+    let mut words = ["a{1 + 0}", "b{2 + 0}", "c{3 + 0}"];
     for w in words {
         words.push(w + "!");
     }
@@ -55,7 +55,7 @@ fn main() {
             break;
         }
     }
-    let nested = [["x{1}"], ["y{2}"]];
+    let nested = [["x{1 + 0}"], ["y{2 + 0}"]];
     for row in nested {
         for word in row {
             print(word);
