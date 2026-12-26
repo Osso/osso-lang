@@ -172,7 +172,7 @@ fn failing(case: int) -> () ! ForeignError {
                 if n == 3 {
                     index(n);
                 }
-                d.len();
+                let _ = d.len();
             }
         }
         19 => {

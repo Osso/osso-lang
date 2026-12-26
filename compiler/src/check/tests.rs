@@ -662,13 +662,13 @@ fn generic_calls_infer_their_types() {
         ]
     );
     assert_eq!(
-        body_errors("[1] < [2];"),
+        body_errors("let _ = [1] < [2];"),
         [
             "E0402 `List<int>` does not implement `Ord` [`int`, `num`, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key]"
         ]
     );
     assert_eq!(
-        body_errors("[1].sorted_by(x => (x, 0.5f));"),
+        body_errors("let _ = [1].sorted_by(x => (x, 0.5f));"),
         [
             "E0402 `(int, float)` does not implement `Ord` [`float` has no order: a `float` can be NaN; compare a `num`, such as `x.to_num().unwrap_or(0)`]"
         ]
@@ -974,7 +974,7 @@ fn closures_take_tuples_apart() {
     assert_eq!(with("m.entries().map(((k, v)) => k.byte_len() + v);"), NONE);
     assert_eq!(with("m.entries().fold(0, (sum, (_, v)) => sum + v);"), NONE);
     assert_eq!(
-        with("m.entries().map((k, v) => k.byte_len() + v).len();"),
+        with("let _ = m.entries().map((k, v) => k.byte_len() + v).len();"),
         ["E0406 this closure has 2 parameters, but gets 1 value: `(str, int)` <(k, v)>"]
     );
     assert_eq!(
@@ -1022,7 +1022,7 @@ fn reflection_needs_plain_data() {
     assert_eq!(program("json::encode(Tree { children: [], size: 1f });"), [unbound]);
     assert_eq!(program("json::encode(F { run: () => 1 });"), [unbound.into(), missing("F")]);
     assert_eq!(
-        program("let c: Channel<int> = Channel::new(); json::encode([c]);"),
+        program("let c: Channel<int> = Channel::new(); let _ = json::encode([c]);"),
         [unbound.into(), missing("List<Channel<int>>")]
     );
 }
@@ -1230,4 +1230,44 @@ fn a_value_decides_the_arguments_of_its_trait() {
             "E0402 `One` does not implement `Iterate<str>` [name the trait in the header of the type: `struct One: Iterate<str>`]"
         ]
     );
+}
+
+#[test]
+fn a_lost_value_without_an_effect_is_an_error() {
+    let body = |body: &str| {
+        errors(&format!(
+            "fn show(n: int) -> int {{ print(n); n }}
+            pure fn twice(n: int) -> int {{ n * 2 }}
+            fn main() {{ let mut items = [2, 1]; let mut n = 1; {body} n = 0; }}"
+        ))
+    };
+    let lost = "E0455 this value is lost, and the statement changes nothing";
+    let sorted = "`sorted_by` does not change `items`, it gives a new value: \
+        write `items = items.sorted_by(x => -x);`, or `let` with a new name";
+    for (source, help) in [
+        ("items.sorted_by(x => -x);", sorted),
+        ("for _ in 0..2 { items.sorted_by(x => -x) }", sorted),
+        ("match n { 1 => items.sorted_by(x => -x), _ => {} }", sorted),
+        ("n == 2;", "to assign, write `=` in place of `==`"),
+        ("n + 1;", "use the value, or remove it"),
+        ("items.len();", "`len` only gives a value: use it, or remove the call"),
+        ("twice(n);", "use the value, or remove it"),
+        ("[1].map(twice);", "`map` only gives a value: use it, or remove the call"),
+    ] {
+        assert_eq!(body(source), [format!("{lost} [{help}]")], "{source}");
+    }
+    for source in [
+        "items.pop();",
+        "show(n);",
+        "twice(show(n));",
+        "items.map(show);",
+        "items.map(x => show(x));",
+        "let f = () => show(1); f();",
+        "let f = show; items.map(f);",
+        "let _ = items.len();",
+        "if n == 1 { items.pop(); }",
+        "match n { 1 => items.pop(), _ => 0 }",
+    ] {
+        assert_eq!(body(source), NONE, "{source}");
+    }
 }

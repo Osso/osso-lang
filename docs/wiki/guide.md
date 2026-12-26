@@ -62,6 +62,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
 
 - A `Map` and a `Set` keep the order in which keys were added. `map.get(key)` gives a copy. `map[key]` is the value in the map, and the key must exist, so this makes groups without a copy: `if !groups.has(key) { groups.insert(key, []); }`, then `groups[key].push(item);`.
+- A method such as `items.sorted_by(key)` or `text.trim()` gives a new value and does not change the old one. A line that loses this value is an error; write `items = items.sorted_by(key);`. To lose a value on purpose, write `let _ = value;`.
 - `items.sorted_by(key)` is the only sort. For several keys, the key is a tuple. For the reverse order, the key is `-count`, or a struct with the trait `Ord` and your own `compare`:
 
 ```osso

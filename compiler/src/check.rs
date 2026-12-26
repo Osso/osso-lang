@@ -3,6 +3,7 @@
 mod call;
 mod expression;
 mod infer;
+mod lost_value;
 mod pattern;
 #[cfg(test)]
 mod tests;
