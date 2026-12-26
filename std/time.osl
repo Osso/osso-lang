@@ -1,4 +1,4 @@
-/// The seconds since the start of 1970 in UTC, with the parts of a second.
+/// The seconds since the start of 1970 in UTC (a Unix timestamp), with the parts of a second.
 pub fn now() -> num;
 
 /// A clock that never goes back. Use it to measure how long something takes.

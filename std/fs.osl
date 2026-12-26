@@ -29,7 +29,7 @@ pub fn write_text(path: str, text: str) -> () ! IoError;
 
 pub fn write_bytes(path: str, data: bytes) -> () ! IoError;
 
-/// Makes the file, or replaces its contents in one step: a program that stops, or a full disk, leaves the
+/// Makes the file, or replaces its contents in one step (atomic): a program that stops, or a full disk, leaves the
 /// old file, and a reader never sees a part of the new one. It writes a new file in the same directory
 /// and renames it. The permissions stay the same, a symbolic link stays a link, and a hard link keeps the
 /// old contents. With `sync`, a power failure cannot lose the file either, but this is slow.

@@ -16,7 +16,7 @@ pub enum FloatFormat {
     F64,
 }
 
-/// Which byte of a number comes first: the least or the most significant one.
+/// Which byte of a number comes first: the least (little-endian) or the most significant one (big-endian).
 pub enum Order {
     Little,
     Big,

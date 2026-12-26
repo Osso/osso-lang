@@ -130,10 +130,10 @@ pub fn get(url: str) -> Response ! HttpError {
     Request::new("GET", url).send()
 }
 
-/// The value as one part of an URL, such as `a%20b`.
+/// The value as one part of an URL, such as `a%20b` (percent encoding).
 pub pure fn encode_part(value: str) -> str;
 
-/// The value of a part of an URL. `None` when a `%` has no two hexadecimal digits after it, or when
+/// The value of a part of an URL (percent decoding). `None` when a `%` has no two hexadecimal digits after it, or when
 /// the value is not UTF-8.
 pub pure fn decode_part(part: str) -> Option<str>;
 

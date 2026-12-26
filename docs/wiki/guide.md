@@ -145,6 +145,6 @@ fn main() {
 
 - [Examples](../../examples/), each with its output
 - The declarations in [`std/`](../../std/): the comment of each function says what it does. `prelude.osl` has `str`, `List`, `Map`, `Option` and the numbers; it needs no import.
-- Also in `prelude.osl`: `data.to_base64()` and `bytes::from_base64(text)`, `data.to_hex()` and `bytes::from_hex(text)`, `int::parse_hex(text)`, `int::parse_octal(text)`, and `data.to_str_lossy()` for `bytes` that are perhaps not UTF-8. `Date::parse(text)` of `std::time` reads `2026-01-31`.
+- Also in `prelude.osl`: `data.to_base64()` and `bytes::from_base64(text)`, `data.to_hex()` and `bytes::from_hex(text)`, `int::parse_hex(text)`, `int::parse_octal(text)`, and `data.to_str_lossy()` for `bytes` that are perhaps not UTF-8. `Date::parse(text)` of `std::time` reads `2026-01-31`. `encode_part` and `decode_part` of `std::http` write and read `a%20b`.
 - [Standard library](../specs/standard-library.md), [tools](../specs/tooling.md), [grammar](../specs/grammar.md)
 - Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not.
