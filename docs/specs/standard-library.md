@@ -94,6 +94,10 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: `compress` and `decompress` for raw deflate data, zlib and gzip. ZIP archives, PNG images, Git objects and `.gz` files need them. `decompress` has a size limit, because a small input can become very large. Data that is cut or damaged, or that has other bytes after its end, is an error. `hash::crc32` gives the checksum of ZIP and PNG.
 
+### Hashes (`std::hash`)
+
+- [x] CHOSEN: `sha256`, `sha384`, `sha512`, `sha1` and `crc32`, because several programs need each of them. `sha1` is only for old formats. There is no MD5: one program needed it.
+
 ### Binary data (`std::binary`)
 
 - [x] CHOSEN: an int outside the range of its format is a `RangeError`. A read outside the data is `None`.

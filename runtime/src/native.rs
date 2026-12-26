@@ -11,7 +11,8 @@ use crate::ordered::Ordered;
 use crate::reflect::Shape;
 use crate::system::from_bytes;
 use crate::value::{Data, Iterator, TypeId, Value};
-use sha2::Digest;
+use sha1::Sha1;
+use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::cmp::Ordering;
 use std::io::Write;
 
@@ -403,6 +404,24 @@ fn decode_url_part(part: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+fn find_hash(name: &str) -> Option<Native> {
+    fn digest<D: Digest>(data: &Value) -> Value {
+        from_bytes(D::digest(bytes(data)).to_vec())
+    }
+    Some(match name {
+        "crc32" => native!(|a| {
+            let mut sum = flate2::Crc::new();
+            sum.update(bytes(&a.value(0)));
+            Value::int(sum.sum().into())
+        }),
+        "sha1" => native!(|a| digest::<Sha1>(&a.value(0))),
+        "sha256" => native!(|a| digest::<Sha256>(&a.value(0))),
+        "sha384" => native!(|a| digest::<Sha384>(&a.value(0))),
+        "sha512" => native!(|a| digest::<Sha512>(&a.value(0))),
+        _ => return None,
+    })
+}
+
 /// Finds a function of `std` by its path, such as `List::push`.
 pub fn find(module: &str, name: &str) -> Option<Native> {
     match module {
@@ -418,14 +437,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::env" => crate::system::find_env(name),
         "std::fs" => crate::file::find(name).or_else(|| crate::system::find_fs(name)),
         "std::deflate" => crate::deflate::find(name),
-        "std::hash" if name == "crc32" => Some(native!(|a| {
-            let mut sum = flate2::Crc::new();
-            sum.update(bytes(&a.value(0)));
-            Value::int(sum.sum().into())
-        })),
-        "std::hash" if name == "sha256" => {
-            Some(native!(|a| { from_bytes(sha2::Sha256::digest(bytes(&a.value(0))).to_vec()) }))
-        }
+        "std::hash" => find_hash(name),
         "std::io" => crate::system::find_io(name),
         "std::process" => crate::process::find(name),
         "std::socket" => crate::socket::find(name),

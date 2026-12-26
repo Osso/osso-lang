@@ -1,4 +1,4 @@
-use std::hash::sha256;
+use std::hash::{sha1, sha256, sha384, sha512};
 use std::task;
 
 fn has_processor() -> bool {
@@ -33,4 +33,5 @@ fn main() {
     print(["a": 1, "b": 2] == ["b": 2, "a": 1]);
     print(has_processor());
     print([sha256(b"").to_hex(), sha256(b"abc").to_hex()]);
+    print([sha1(b"abc").to_hex(), sha384(b"abc").to_hex(), sha512(b"abc").to_hex()]);
 }
