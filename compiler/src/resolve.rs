@@ -84,7 +84,10 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
         items.filter_map(|item| Some((&*declared_name(&item.kind)?.text, item.public)))
     };
     let source = &program.module(module).source;
-    if declares(module).any(|(declared, _)| declared == &*name.text) {
+    // A program cannot change `std`, so a private name of it is a missing name.
+    if !standard::is_standard(&source.name)
+        && declares(module).any(|(declared, _)| declared == &*name.text)
+    {
         let message = format!("`{}` is private in `{}`", name.text, source.name);
         let help = format!("write `pub` before its declaration in {}", source.file);
         return Diagnostic::new("E0202", name.span, message).help(help);
@@ -110,6 +113,9 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
     if !longer.is_empty() {
         return error.help(format!("it has `{}`", longer.join("`, `")));
     }
+    if let Some(help) = in_a_type(program, module, name) {
+        return error.help(help);
+    }
     if let Some(other) = program.ids().find(declares_publicly) {
         let other = &program.module(other).source.name;
         return error.help(match &**other {
@@ -118,6 +124,44 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
         });
     }
     suggest(error, name, "public names in it", &public)
+}
+
+/// Names that other languages give to the function of a module that makes a value.
+const MAKERS: [&str; 8] =
+    ["new", "parse", "compile", "open", "connect", "create", "make", "from_string"];
+
+/// The help for a name that is a function of a public type in the module, not of the module.
+fn in_a_type(program: &Program, module: ModuleId, name: &Name) -> Option<String> {
+    let items = &program.module(module).tree.items;
+    let functions = || {
+        let types = items.iter().filter(|item| item.public).filter_map(|item| match &item.kind {
+            ItemKind::Struct(item) => Some((&item.name, &item.methods)),
+            ItemKind::Enum(item) => Some((&item.name, &item.methods)),
+            _ => None,
+        });
+        types.flat_map(|(owner, methods)| {
+            let public = methods.iter().filter(|method| method.public);
+            public.map(move |method| (&owner.text, &method.function))
+        })
+    };
+    if let Some((owner, function)) =
+        functions().find(|(_, function)| function.name.text == name.text)
+    {
+        return Some(match function.receiver {
+            Some(_) => format!("it is a method of `{owner}`: write `value.{}(..)`", name.text),
+            None => format!("it is in `{owner}`: write `{owner}::{}(..)`", name.text),
+        });
+    }
+    if !MAKERS.contains(&&*name.text) {
+        return None;
+    }
+    let makers: Vec<_> = functions()
+        .filter(|(_, function)| {
+            function.receiver.is_none() && MAKERS.contains(&&*function.name.text)
+        })
+        .map(|(owner, function)| format!("`{owner}::{}(..)`", function.name.text))
+        .collect();
+    (!makers.is_empty()).then(|| format!("a value is made with {}", makers.join(" or ")))
 }
 
 struct Resolver<'a> {
@@ -496,6 +540,39 @@ mod tests {
                 "it has `oth_er`",
             ]
         );
+    }
+
+    #[test]
+    fn a_function_of_a_type_gives_the_type() {
+        let program = program(&[
+            ("app", "use app::b::{open, find, compile, hidden};\nfn main() {}"),
+            ("app::a", "pub fn open() {}\npub fn compile() {}"),
+            (
+                "app::b",
+                "pub struct Regex {\n    pub fn open() {}\n    pub fn find(self) {}\n    fn hidden() {}\n}",
+            ),
+        ]);
+        let errors = resolve(&program).errors;
+        let helps: Vec<_> =
+            errors.iter().map(|(_, error)| error.help.as_deref().unwrap()).collect();
+        assert_eq!(
+            helps,
+            [
+                "it is in `Regex`: write `Regex::open(..)`",
+                "it is a method of `Regex`: write `value.find(..)`",
+                "a value is made with `Regex::open(..)`",
+                "the public names in it are `Regex`",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_private_name_of_std_is_a_missing_name() {
+        let modules = [
+            ("app", "use std::sqlite::connect;"),
+            ("std::sqlite", "fn connect() {}\npub fn open() {}"),
+        ];
+        assert_eq!(errors(&modules), ["app E0201 there is no `connect` in `std::sqlite`"]);
     }
 
     #[test]
