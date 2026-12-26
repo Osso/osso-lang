@@ -592,16 +592,20 @@ impl Parser<'_> {
 
     /// The writer of a wrong value in a string perhaps wanted a brace.
     ///
-    /// A space after the brace shows code in a text, such as `"body { margin: 0 }"`. The errors since
-    /// `before` are about that code, so one error that names the raw string replaces them.
+    /// A space or an escape after the brace shows code in a text, such as `"body { margin: 0 }"`. The
+    /// errors since `before` are about that code, so one error replaces them.
     fn explain_brace(&mut self, before: usize, literal: Span, brace: usize) {
-        let contents = literal.text(self.source).trim_matches('"');
-        let is_text = self.source.as_bytes()[brace + 1] == b' ' && !contents.contains('"');
-        if is_text && is_code(contents) {
+        if matches!(self.source.as_bytes()[brace + 1], b' ' | b'\\') {
             self.errors.truncate(before);
             let message = "`{` starts a value in this text, but no value follows";
+            let error = Diagnostic::new("E0100", literal, message);
+            let contents = literal.text(self.source).trim_matches('"');
             let start = Span::new(literal.start as usize, literal.start as usize);
-            self.report(Diagnostic::new("E0100", literal, message).fix(start, "r"));
+            self.report(if !contents.contains('"') && is_code(contents) {
+                error.fix(start, "r")
+            } else {
+                error.help(BRACE_HELP)
+            });
             return;
         }
         let error = self.errors.last_mut().expect("a failed value has an error");

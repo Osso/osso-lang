@@ -50,7 +50,7 @@ impl<'a> Checker<'a> {
         let meaning = match segments {
             [name] => self.meaning(&name.text)?,
             [module, name] => match self.meaning(&module.text)? {
-                Meaning::Module(module) => self.public_item(module, &name.text)?,
+                Meaning::Module(module) => self.visible_item(module, &name.text)?,
                 Meaning::Item(_) => return None,
             },
             _ => return None,
@@ -88,11 +88,13 @@ impl<'a> Checker<'a> {
         look_up(self.shared.program, self.shared.resolved, self.module, name)
     }
 
-    fn public_item(&self, module: ModuleId, name: &str) -> Option<Meaning> {
+    fn visible_item(&self, module: ModuleId, name: &str) -> Option<Meaning> {
         let meaning = self.shared.resolved.scopes[module.0 as usize].get(name)?;
         let Meaning::Item(item) = meaning else { return None };
         let declaration = &self.shared.program.module(item.module).tree.items[item.index as usize];
-        (item.module == module && declaration.public).then_some(meaning)
+        let is_visible =
+            declaration.public || self.shared.program.sees_private(self.module, module);
+        (item.module == module && is_visible).then_some(meaning)
     }
 
     /// Resolves a path and reports a name that does not exist.
@@ -157,7 +159,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0400", span, message).help(help));
             return None;
         };
-        if let Some(Meaning::Item(item)) = self.public_item(module, &last.text) {
+        if let Some(Meaning::Item(item)) = self.visible_item(module, &last.text) {
             return self.aliased(item).map(Target::Type).or_else(|| self.item_target(item));
         }
         self.report(not_in_module(self.shared.program, module, last));

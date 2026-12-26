@@ -57,8 +57,8 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`.
 - A `mut` parameter changes the variable of the caller. The call says it: `rename(mut second, ...)`.
 - `{` in a text starts a value. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`.
-- There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes.
-- `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. A float is `0.5f`. There is no `as`: write `count.to_float()`.
+- There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`.
+- `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
 
 ## Missing values and errors
 
@@ -95,7 +95,7 @@ fn main() {
 
 - `T ! E` is a result that can fail, and `T ! A | B` has two kinds of error. A success needs no `Ok(...)`: the last value is the result.
 - `?` gives an error to the caller. It does not work on an `Option`: write `let Some(x) = value else { ... };`.
-- There is no `unwrap`. In a test or for a fault of the program, write `let Some(x) = value else { panic("...") };`.
+- There is no `unwrap`. A test can use `?` on every error, and then it fails with this error. A helper function of a test needs the error in its result type. For a fault of the program, write `let Some(x) = value else { panic("...") };`.
 - An assignment has no value, so an arm of a `match` needs braces: `"a" => { out += "x"; }`.
 
 ## Tests
@@ -115,7 +115,7 @@ fn main() {
 }
 ```
 
-`assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`. A `pure` function calls only `pure` functions and does no input or output.
+`assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`: it needs its own `use` lines, also for private items. A `pure` function calls only `pure` functions and does no input or output.
 
 ## Find more
 

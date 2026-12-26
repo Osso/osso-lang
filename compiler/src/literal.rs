@@ -41,7 +41,11 @@ fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
         }
         'u' => {
             let inner = rest.strip_prefix('{').and_then(|rest| rest.split_once('}'));
-            let (digits, rest) = inner.ok_or("write a character as `\\u{1f600}`")?;
+            let (digits, rest) = inner.ok_or_else(|| {
+                // JSON and most languages write exactly four digits.
+                let four = rest.get(..4).and_then(|digits| u32::from_str_radix(digits, 16).ok());
+                format!("write a character as `\\u{{{:x}}}`", four.unwrap_or(0x1f600))
+            })?;
             let code = u32::from_str_radix(digits, 16).ok().and_then(char::from_u32);
             let character = code.ok_or_else(|| format!("`{digits}` is not a character"))?;
             out.extend(character.encode_utf8(&mut [0; 4]).as_bytes());

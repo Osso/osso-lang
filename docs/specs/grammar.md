@@ -50,7 +50,7 @@ enum     = 'enum' IDENT [ generics ] [ ':' bounds ] '{' list(variant) { method }
 variant  = { attr } IDENT [ '(' list(type) ')' | '{' list(field) '}' ] ;
 trait    = 'trait' IDENT [ generics ] [ ':' bounds ] '{' { method } '}' ;
 method   = { attr } [ 'pub' ] fn ;                           (* ';' body only in a trait *)
-impl     = 'impl' [ generics ] path_type 'for' type '{' { method } '}' ;
+impl     = 'impl' [ generics ] path_type 'for' type '{' { method } '}' ;     (* only for a type of `std` *)
 
 const    = 'const' IDENT ':' type '=' expr ';' ;
 alias    = 'type' IDENT [ generics ] '=' type ';' ;

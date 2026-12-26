@@ -705,7 +705,8 @@ impl Collector<'_> {
                 match item {
                     Some(Meaning::Item(item))
                         if item.module == module
-                            && parsed.tree.items[item.index as usize].public =>
+                            && (parsed.tree.items[item.index as usize].public
+                                || self.program.sees_private(self.module, module)) =>
                     {
                         Some(item)
                     }

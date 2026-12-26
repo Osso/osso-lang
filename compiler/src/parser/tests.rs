@@ -165,8 +165,11 @@ fn rust_habits_name_the_replacement() {
 
 #[test]
 fn a_wrong_value_in_a_string_names_the_way_to_write_a_brace() {
-    for text in ["{a b}", "{1 +}", "{a:>8}", "{ a: {b} }", r"\n{ a: 1 }", "{ \"a\": 1 }"] {
+    for text in
+        ["{a b}", "{1 +}", "{a:>8}", "{ a: {b} }", r"\n{ a: 1 }", "{ \"a\": 1 }", r"{\n a = 1\n}"]
+    {
         let parsed = parse(&format!("fn f() {{ print(\"{text}\"); }}"));
+        assert_eq!(parsed.errors.len(), 1, "{text}");
         let help = parsed.errors[0].help.as_deref().unwrap_or_default();
         assert!(help.contains("for a brace, write `{{`"), "{text}: {help}");
     }
@@ -321,6 +324,8 @@ fn interpolations_are_parsed_in_place() {
 fn wrong_escapes_are_reported() {
     assert_eq!(body_codes(r#"print("a\q"); print(b"\x4"); print("\xff");"#), ["E0004"; 3]);
     assert_eq!(body_codes(r#"match a { "\q" => 1, _ => 2 }"#), ["E0004"]);
+    let message = parse(r#"fn f() { print("caf\u00e9"); }"#).errors.remove(0).message;
+    assert_eq!(message, r"write a character as `\u{e9}`");
     assert_eq!(body_codes(r#"print("\u{e9} \\ {a}"); print(b"\xff");"#), [""; 0]);
     assert_eq!(body_codes(r#"match a { "\u{7}" | "{{x}}" => 1, _ => 2 }"#), [""; 0]);
     assert_eq!(body_codes(r#"match a { "{b}" => 1, "}" => 2, _ => 3 }"#), ["E0120", "E0148"]);

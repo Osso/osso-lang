@@ -47,16 +47,20 @@ const MAIN: &str = "use app::store;\nfn main() { print(store::double(2)); }\n";
 const STORE: &str = "pub struct Item { count: int }
 pub fn double(n: int) -> int { n * 2 }
 fn hidden() -> Item { Item { count: 7 } }
+struct Hidden { n: int }
 pub fn other() -> int { 1 }
 ";
 
 #[test]
 fn failures_show_the_reason_and_the_output() {
     let tests = r#"use app::store::{double, hidden};
+use app::store;
 use std::fs;
 use std::process;
 use std::process::Command;
 use std::task::spawn;
+fn count(item: store::Hidden) -> int { item.n }
+test "with the module" { assert(count(store::Hidden { n: store::hidden().count }) == 7); }
 test "good" { assert(double(2) == 4); }
 test "private" { print("seen"); assert(hidden().count == 8); }
 test "files" { print(fs::exists("/")); }
@@ -75,35 +79,35 @@ test "task" { spawn(() => 1).join().unwrap(); }
         "tested",
         &[("main.osl", MAIN), ("store.osl", STORE), ("store.test.osl", &tests)],
     );
-    let expected = r#"failed: app::store "private" at src/store.test.osl:7
+    let expected = r#"failed: app::store "private" at src/store.test.osl:10
   the assertion is false: assert(hidden().count == 8)
     left:  7
     right: 8
-    at src/store.test.osl:7:33 in a test
+    at src/store.test.osl:10:33 in a test
   output:
   seen
 
-failed: app::store "files" at src/store.test.osl:8
+failed: app::store "files" at src/store.test.osl:11
   the test uses files and does not declare it; write `test "..." uses files { ... }`
-    at src/store.test.osl:8:22 in a test
+    at src/store.test.osl:11:22 in a test
 
-failed: app::store "exit" at src/store.test.osl:10
+failed: app::store "exit" at src/store.test.osl:13
   the test ended the program with exit code 0
 
-failed: app::store "two" at src/store.test.osl:11
+failed: app::store "two" at src/store.test.osl:14
   the test uses files and does not declare it; write `test "..." uses processes, clock, files { ... }`
-    at src/store.test.osl:11:42 in a test
+    at src/store.test.osl:14:42 in a test
 
-failed: app::store "signal" at src/store.test.osl:12
+failed: app::store "signal" at src/store.test.osl:15
   signal 9 ended the test
 
-failed: app::store "error" at src/store.test.osl:13
+failed: app::store "error" at src/store.test.osl:16
   error: missing: No such file or directory (os error 2)
 
-3 passed, 6 failed, 0 unchanged since their last pass"#;
+4 passed, 6 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.into(), 1));
     // Passes of tests with uses are not kept.
-    assert!(project.test(&[]).0.ends_with("1 passed, 6 failed, 2 unchanged since their last pass"));
+    assert!(project.test(&[]).0.ends_with("1 passed, 6 failed, 3 unchanged since their last pass"));
     let one = "0 passed, 0 failed, 1 unchanged since their last pass";
     assert_eq!(project.test(&["--only", "good"]), (one.into(), 0));
 }
