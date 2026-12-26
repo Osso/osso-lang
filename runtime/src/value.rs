@@ -806,11 +806,18 @@ pub(crate) fn give_back_spares() {
 unsafe fn destroy(object: *mut Object) {
     // SAFETY: as the caller promises. The layout is the one that made the object.
     unsafe {
-        let count = match &(*object).data {
-            Data::Record { fields, .. } | Data::Closure { captures: fields, .. } => fields.len(),
-            _ => 0,
+        let count = match &mut (*object).data {
+            // The fields are all that a record owns.
+            Data::Record { fields, .. } | Data::Closure { captures: fields, .. } => {
+                let count = fields.len();
+                std::ptr::drop_in_place(fields);
+                count
+            }
+            data => {
+                std::ptr::drop_in_place(data);
+                0
+            }
         };
-        std::ptr::drop_in_place(object);
         give_back(object, count);
     }
 }
