@@ -148,9 +148,26 @@ impl Parser<'_> {
     pub(super) fn path_type(&mut self) -> Parse<PathType> {
         let path = self.path()?;
         let start = path.span;
-        let args =
-            if self.eat(Token::Less) { self.list(Token::Greater, Self::ty)? } else { Vec::new() };
+        let args = if self.eat(Token::Less) {
+            self.list(Token::Greater, Self::ty)?
+        } else if self.peek() == Token::OpenBracket && self.ahead(1) != Token::CloseBracket {
+            self.bracket_arguments()?
+        } else {
+            Vec::new()
+        };
         Ok(PathType { path, args, span: self.since(start) })
+    }
+
+    /// Python habit: `List[int]`. Reports it and continues with the types.
+    fn bracket_arguments(&mut self) -> Parse<Vec<Type>> {
+        let start = self.advance();
+        let args = self.list(Token::CloseBracket, Self::ty)?;
+        let span = self.since(start);
+        let text = span.text(self.source);
+        let fix = format!("<{}>", &text[1..text.len() - 1]);
+        let message = "the types of a type stand in `<` and `>`";
+        self.report(Diagnostic::new("E0100", span, message).fix(span, fix));
+        Ok(args)
     }
 
     /// `::<A, B>`, or nothing.

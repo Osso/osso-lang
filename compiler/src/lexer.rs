@@ -400,11 +400,10 @@ impl Lexer<'_> {
                 self.error("E0003", start, message);
                 let error = self.out.errors.last_mut().expect("the error is new");
                 let contents = self.source[start..self.position].split('"').nth(1);
+                error.help = Some(help.into());
                 if is_interpolation && contents.is_some_and(is_code) {
                     error.fix =
                         Some(Fix { span: Span::new(start, start), replacement: "r".into() });
-                } else {
-                    error.help = Some(help.into());
                 }
             }
         }

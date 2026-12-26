@@ -354,6 +354,12 @@ fn help_for_an_option_fits_the_result_of_the_function() {
 }
 
 #[test]
+fn help_for_an_option_in_a_test_makes_the_test_fail() {
+    let found = errors("test \"a\" { let a = [1].first()?; }");
+    assert!(found[0].contains("else { panic("), "{found:?}");
+}
+
+#[test]
 fn methods_of_other_languages_have_a_replacement() {
     let check = |value: &str| body_errors(&format!("let x = {value};"));
     assert_eq!(

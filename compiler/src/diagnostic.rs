@@ -54,10 +54,17 @@ impl Diagnostic {
         }
         if let Some(fix) = &self.fix {
             let old = fix.span.text(source);
+            // The marked text already shows a place that is in it.
+            let place = if (self.span.start..=self.span.end).contains(&fix.span.start) {
+                String::new()
+            } else {
+                let (line, column) = line_column(source, fix.span.start);
+                format!(" at {line}:{column}")
+            };
             match (old.is_empty(), fix.replacement.is_empty()) {
-                (true, _) => writeln!(out, "fix: insert `{}`", fix.replacement),
-                (_, true) => writeln!(out, "fix: remove `{old}`"),
-                _ => writeln!(out, "fix: replace `{old}` with `{}`", fix.replacement),
+                (true, _) => writeln!(out, "fix: insert `{}`{place}", fix.replacement),
+                (_, true) => writeln!(out, "fix: remove `{old}`{place}"),
+                _ => writeln!(out, "fix: replace `{old}`{place} with `{}`", fix.replacement),
             }
             .unwrap();
         }

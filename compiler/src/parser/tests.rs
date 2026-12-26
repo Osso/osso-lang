@@ -1,5 +1,7 @@
 use super::parse;
 use crate::ast::*;
+use crate::diagnostic::Diagnostic;
+use crate::span::Span;
 
 /// A compact form of an expression that shows how it was grouped.
 fn shape(source: &str, expr: &Expr) -> String {
@@ -238,6 +240,22 @@ fn a_struct_without_braces_has_a_fix() {
 }
 
 /// These words have a meaning only at the place where Rust has them.
+#[test]
+fn types_in_brackets_have_a_fix() {
+    let source = "fn f(a: Map[str, int]) {}";
+    let error = parse(source).errors.remove(0);
+    assert_eq!(error.fix.as_ref().unwrap().replacement, "<str, int>");
+    assert_eq!(codes("fn f(a: List[List[int]]) -> List[int] {}"), ["E0100"; 3]);
+}
+
+#[test]
+fn a_fix_at_another_place_names_the_place() {
+    let source = "fn f(self) {\n    self.g()\n}";
+    let error = Diagnostic::new("E0408", Span::new(17, 21), "`self` is not mutable");
+    let text = error.fix(Span::new(5, 5), "mut ").render("main.osl", source);
+    assert!(text.ends_with("fix: insert `mut ` at 1:6\n"), "{text}");
+}
+
 #[test]
 fn rust_words_can_be_names() {
     assert_eq!(codes("struct dyn { x: int } fn f(d: dyn) -> dyn { d }"), [""; 0]);

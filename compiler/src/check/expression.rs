@@ -861,6 +861,9 @@ impl<'a> Checker<'a> {
 
     /// What to write for `?` on an `Option`, by the result of the function.
     fn help_for_none(&self) -> &'static str {
+        if self.is_test && self.depth == 0 {
+            return "a test fails with `let Some(x) = value else { panic(\"no value\") };`";
+        }
         match self.inference.resolve(&self.result) {
             Type::Fallible { .. } => "give `None` an error: `value.or_error(MyError { ... })?`",
             result if self.is(&result, self.builtin().option) => {

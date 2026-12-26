@@ -1100,6 +1100,15 @@ impl<'a> Checker<'a> {
         }
         let message = format!("`{ty_text}` has no method `{}`", name.text);
         let error = Diagnostic::new("E0404", name.span, message);
+        if let Some(variable) = self.hidden_module(receiver, name) {
+            let dot = Span { start: receiver.span.end, end: name.span.start };
+            let help = format!(
+                "`{variable}` is a variable here; `{}` is in the module `{variable}`, and `::` names an item of a module",
+                name.text
+            );
+            self.report(error.help(help).fix(dot, "::"));
+            return;
+        }
         let call = Span { start: receiver.span.end, end: span.end };
         let error = match (&*name.text, self.method_habit(ty, name)) {
             (
@@ -1121,6 +1130,14 @@ impl<'a> Checker<'a> {
             _ => self.similar_method(error, ty, name),
         };
         self.report(error);
+    }
+
+    /// The name of a variable that is also the name of a module with the item `name`.
+    fn hidden_module(&self, receiver: &hir::Expr, name: &Name) -> Option<Box<str>> {
+        let ExprKind::Local(local) = receiver.kind else { return None };
+        let variable = &self.locals[local.0 as usize].name;
+        let Some(Meaning::Module(module)) = self.meaning(variable) else { return None };
+        self.visible_item(module, &name.text).map(|_| (**variable).into())
     }
 
     pub(super) fn method_habit(&self, ty: &Type, name: &Name) -> Option<Habit> {

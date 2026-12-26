@@ -598,13 +598,13 @@ impl Parser<'_> {
         if matches!(self.source.as_bytes()[brace + 1], b' ' | b'\\') {
             self.errors.truncate(before);
             let message = "`{` starts a value in this text, but no value follows";
-            let error = Diagnostic::new("E0100", literal, message);
+            let error = Diagnostic::new("E0100", literal, message).help(BRACE_HELP);
             let contents = literal.text(self.source).trim_matches('"');
             let start = Span::new(literal.start as usize, literal.start as usize);
             self.report(if !contents.contains('"') && is_code(contents) {
                 error.fix(start, "r")
             } else {
-                error.help(BRACE_HELP)
+                error
             });
             return;
         }

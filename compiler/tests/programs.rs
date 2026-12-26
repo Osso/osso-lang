@@ -82,8 +82,12 @@ fn the_programs_of_the_guide_run() {
         .skip(1)
         .map(|rest| rest.split_once("```").expect("a program has an end").0)
         .collect();
-    let expected =
-        ["1 x tea, 3 x coffee, true\nbody { margin: 0 }\n{tea}\n", "wrong line: milk\n", "42\n"];
+    let expected = [
+        "1 x tea, 3 x coffee, true\nbody { margin: 0 }\n{tea}\n",
+        "[(\"c\", 0), (\"b\", 1), (\"a\", 1)]\n",
+        "wrong line: milk\n",
+        "42\n",
+    ];
     assert_eq!(programs.len(), expected.len());
     for (index, (program, expected)) in programs.iter().zip(expected).enumerate() {
         assert_eq!(output(&format!("guide{index}"), program), expected);
