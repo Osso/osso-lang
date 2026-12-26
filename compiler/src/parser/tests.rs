@@ -192,6 +192,19 @@ fn code_in_a_string_gets_a_raw_string() {
 }
 
 #[test]
+fn an_escaped_quote_in_a_value_is_the_error() {
+    let help = |source: &str| parse(source).errors.remove(0).help.unwrap_or_default();
+    for text in [r#"{a.join(\", \")}"#, r#"x {b} {map[\"a\"]}"#] {
+        let help = help(&format!("fn f() {{\n    g(\"{text}\");\n}}"));
+        assert!(help.contains("without `\\`"), "{text}: {help}");
+    }
+    for text in [r#"{\"a\": 1}"#, r#"{a: \"b\"}"#] {
+        let help = help(&format!("fn f() {{\n    g(\"{text}\");\n}}"));
+        assert!(!help.contains("without `\\`"), "{text}: {help}");
+    }
+}
+
+#[test]
 fn an_open_brace_in_a_string_is_the_error() {
     let fix = |source: &str| {
         let error = parse(source).errors.remove(0);
@@ -370,6 +383,8 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("fn f(x) {}", "`x: int`"),
         ("fn f(x, y: int) {}", "`x: int`"),
         ("const X = 1;", "`X: int = ...`"),
+        ("const X = \"a\";", "`X: str = ...`"),
+        ("const X = [1];", "`X: List<int> = ...`"),
         ("enum Q { A = 1 }", "a variant has no number"),
         ("fn f() -> int throws E { 1 }", "`-> int ! IoError`"),
         ("fn f<A>(a: A) where A: Show {}", "`fn name<T: Trait>(value: T)`"),

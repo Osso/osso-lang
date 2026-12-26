@@ -218,7 +218,17 @@ impl<'a> Parser<'a> {
                 self.previous().text(self.source)
             )),
             ("`:`", Token::Eq) => {
-                Some(format!("write the type: `{}: int = ...`", self.previous().text(self.source)))
+                let ty = match self.ahead(1) {
+                    Token::Str | Token::RawStr => "str",
+                    Token::Bytes => "bytes",
+                    Token::True | Token::False => "bool",
+                    Token::Num => "num",
+                    Token::Float => "float",
+                    Token::OpenBracket => "List<int>",
+                    _ => "int",
+                };
+                let name = self.previous().text(self.source);
+                Some(format!("write the type: `{name}: {ty} = ...`"))
             }
             ("a method or `}`", Token::Eq) => Some(
                 "a variant has no number; write a method that gives it, with `match self { ... }`"

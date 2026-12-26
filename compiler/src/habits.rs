@@ -86,7 +86,9 @@ pub enum Habit {
 /// The replacement of a method that a type of the prelude does not have.
 pub fn method(ty: &str, word: &str) -> Option<Habit> {
     let help = match (ty, &*snake_case(word)) {
-        ("List", "extend" | "append_all" | "concat" | "add_all") => "write `a + b` or `a += b;`",
+        ("List", "extend" | "append_all" | "push_all" | "concat" | "add_all") => {
+            "write `a + b` or `a += b;`"
+        }
         ("List", "index_of" | "index" | "find_index") => {
             "`list.position(x => x == value)` gives the index as an `Option`"
         }

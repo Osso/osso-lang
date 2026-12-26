@@ -7,6 +7,9 @@ use crate::span::Span;
 pub const BRACE_HELP: &str =
     "`{` starts an expression in a string; for a brace, write `{{` or a raw string `r#\"...\"#`";
 
+const QUOTE_HELP: &str = "inside the braces, a string is as outside: write `\"` without `\\`, as in \
+                          `\"{list.join(\", \")}\"`";
+
 macro_rules! tokens {
     (keywords { $($keyword:ident = $word:literal,)* } symbols { $($symbol:ident = $text:literal,)* }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,8 +402,10 @@ impl Lexer<'_> {
                 };
                 self.error("E0003", start, message);
                 let error = self.out.errors.last_mut().expect("the error is new");
-                let contents = self.source[start..self.position].split('"').nth(1);
-                error.help = Some(help.into());
+                let line = &self.source[start..self.position];
+                let contents = line.split('"').nth(1);
+                let has_escape = is_interpolation && escapes_quote_in_value(line);
+                error.help = Some(if has_escape { QUOTE_HELP } else { help }.into());
                 if is_interpolation && contents.is_some_and(is_code) {
                     error.fix =
                         Some(Fix { span: Span::new(start, start), replacement: "r".into() });
@@ -430,6 +435,18 @@ pub fn is_code(contents: &str) -> bool {
     !contents.contains('\\')
         && !contents.contains("}}")
         && contents.split('{').skip(1).all(|rest| rest.is_empty() || rest.starts_with([' ', '}']))
+}
+
+/// Whether a call or an index in an interpolation has `\"`, as in `"{map[\"a\"]}"`.
+fn escapes_quote_in_value(line: &str) -> bool {
+    line.split('{').skip(1).any(|value| {
+        let start = value.split("\\\"").next().filter(|start| start.len() < value.len());
+        start.is_some_and(|start| {
+            start.starts_with(|first: char| first.is_alphabetic() || first == '_')
+                && start.contains(['(', '['])
+                && !start.contains('}')
+        })
+    })
 }
 
 /// The offset after the closing quote of the string that opens at `open`.

@@ -782,9 +782,25 @@ impl<'a> Checker<'a> {
             self.report_unknown_type(&value, index);
         } else if ty != Type::Unknown {
             let message = format!("`{}` has no part `{}`", self.show(&ty), self.text(index));
-            self.report(Diagnostic::new("E0405", index, message));
+            let help = self.help_for_part(&ty);
+            self.report(Diagnostic::new("E0405", index, message).help(help));
         }
         self.invalid(span)
+    }
+
+    fn help_for_part(&self, ty: &Type) -> String {
+        if let Type::Tuple(items) = ty {
+            return format!("it has {} parts, and the first is `.0`", items.len());
+        }
+        if let Type::Named(named) = ty
+            && let Some(TypeBody::Struct(fields)) =
+                self.type_signature(named.item).map(|it| &it.body)
+            && !fields.is_empty()
+        {
+            let names: Vec<&str> = fields.iter().map(|field| &*field.name).collect();
+            return format!("only a tuple has numbers; the fields are `{}`", names.join("`, `"));
+        }
+        "only a tuple has parts with numbers".into()
     }
 
     /// Habit of other languages: `list[1..3]`, `list[-1]`.

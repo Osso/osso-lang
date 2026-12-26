@@ -379,6 +379,14 @@ fn methods_of_other_languages_have_a_replacement() {
         ]
     );
     assert_eq!(check("[1: 2].items"), ["E0405 `Map<int, int>` has no field `items` <entries()>"]);
+    assert_eq!(
+        errors("struct K { a: int, b: int } fn f(k: K) -> int { k.1 }"),
+        ["E0405 `K` has no part `1` [only a tuple has numbers; the fields are `a`, `b`]"]
+    );
+    assert_eq!(
+        errors("fn f(k: (int, int)) -> int { k.2 }"),
+        ["E0405 `(int, int)` has no part `2` [it has 2 parts, and the first is `.0`]"]
+    );
 }
 
 #[test]
