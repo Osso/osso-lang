@@ -40,6 +40,9 @@ impl Checker<'_> {
                     format!("`{name}` only gives a value: use it, or remove the call")
                 }
             }
+            ExprKind::Function(callee) => {
+                format!("to call the function, write `{}(...)`", self.callee_signature(callee).name)
+            }
             _ => "use the value, or remove it".into(),
         }
     }
@@ -50,7 +53,15 @@ impl Checker<'_> {
             ExprKind::Literal(_)
             | ExprKind::Local(_)
             | ExprKind::Const(_)
-            | ExprKind::Function(_) => true,
+            | ExprKind::Function(_)
+            | ExprKind::Closure { .. } => true,
+            ExprKind::Struct { spread, fields, .. } => {
+                spread.as_ref().is_none_or(|spread| self.has_no_effect(spread))
+                    && fields.iter().all(|(_, value)| self.has_no_effect(value))
+            }
+            ExprKind::Variant { fields, .. } => {
+                fields.iter().all(|(_, value)| self.has_no_effect(value))
+            }
             ExprKind::String(parts) => parts.iter().all(|part| match part {
                 Part::Text(_) => true,
                 Part::Value(value) => self.has_no_effect(value),

@@ -1122,9 +1122,12 @@ impl<'a> Checker<'a> {
             Want::Any => self.infer(expr, want),
             Want::Type(ty) => self.expect(expr, ty),
             Want::Discard => {
+                let errors = self.errors.len();
                 let value = self.infer(expr, want);
                 self.reject_fallible(&value);
-                self.reject_lost_value(&value);
+                if self.errors.len() == errors {
+                    self.reject_lost_value(&value);
+                }
                 value
             }
         }

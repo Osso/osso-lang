@@ -954,7 +954,7 @@ fn named_and_default_arguments() {
 fn fields_have_default_values() {
     let start = "struct P { x: int, y: int = 2 } enum E { A { z: int = 1, w: int } }";
     let with = |body: &str| errors(&format!("{start} fn f(p: P) {{ {body} }}"));
-    assert_eq!(with("P { x: 1 }; P { ...p, x: 1 }; E::A { w: 1 };"), NONE);
+    assert_eq!(with("let _ = P { x: 1 }; let _ = P { ...p, x: 1 }; let _ = E::A { w: 1 };"), NONE);
     assert_eq!(with("P { y: 1 };"), ["E0416 `P` needs a value for `x` [add `x: ...`]"]);
     assert_eq!(with("E::A {};"), ["E0416 `E::A` needs a value for `w` [add `w: ...`]"]);
     assert_eq!(
@@ -1019,8 +1019,11 @@ fn reflection_needs_plain_data() {
         )
     };
     let unbound = "E0402 `T` does not implement `Reflect` [add the bound: `T: Reflect`]";
-    assert_eq!(program("json::encode(Tree { children: [], size: 1f });"), [unbound]);
-    assert_eq!(program("json::encode(F { run: () => 1 });"), [unbound.into(), missing("F")]);
+    assert_eq!(program("let _ = json::encode(Tree { children: [], size: 1f });"), [unbound]);
+    assert_eq!(
+        program("let _ = json::encode(F { run: () => 1 });"),
+        [unbound.into(), missing("F")]
+    );
     assert_eq!(
         program("let c: Channel<int> = Channel::new(); let _ = json::encode([c]);"),
         [unbound.into(), missing("List<Channel<int>>")]
@@ -1250,6 +1253,9 @@ fn a_lost_value_without_an_effect_is_an_error() {
         ("match n { 1 => items.sorted_by(x => -x), _ => {} }", sorted),
         ("n == 2;", "to assign, write `=` in place of `==`"),
         ("n + 1;", "use the value, or remove it"),
+        ("Some(n);", "use the value, or remove it"),
+        ("() => show(n);", "use the value, or remove it"),
+        ("show;", "to call the function, write `show(...)`"),
         ("items.len();", "`len` only gives a value: use it, or remove the call"),
         ("twice(n);", "use the value, or remove it"),
         ("[1].map(twice);", "`map` only gives a value: use it, or remove the call"),
@@ -1260,6 +1266,7 @@ fn a_lost_value_without_an_effect_is_an_error() {
         "items.pop();",
         "show(n);",
         "twice(show(n));",
+        "Some(show(n));",
         "items.map(show);",
         "items.map(x => show(x));",
         "let f = () => show(1); f();",
