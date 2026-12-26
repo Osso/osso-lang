@@ -1,0 +1,34 @@
+// The right side of `||` and `&&` opens an `Option`, and does not always run.
+fn last_or(list: List<int>) -> bool {
+    list.len() == 2 || (match list.last() {
+        Some(last) => last == 1,
+        None => false,
+    })
+}
+
+fn last_and(list: List<int>) -> bool {
+    list.len() == 3 && (match list.last() {
+        Some(last) => last == 1,
+        None => false,
+    })
+}
+
+fn found_or(map: Map<int, str>) -> bool {
+    map.len() == 1 || (match map.get(1) {
+        Some(text) => text == "one",
+        None => false,
+    })
+}
+
+fn main() {
+    for list in [[], [1], [7, 8], [3, 2, 1]] {
+        print("{last_or(list)} {last_and(list)}");
+    }
+    print("{found_or([1: "two"])} {found_or([1: "one", 2: "two"])} {found_or([:])}");
+    let list = [1, 2];
+    let skipped = list.len() == 2 || (match list.last() {
+        Some(last) => last == 1,
+        None => false,
+    });
+    print(skipped);
+}

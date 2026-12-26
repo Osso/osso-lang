@@ -775,9 +775,12 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     /// Lowers an expression. The result is in a live slot, also when the expression never ends;
     /// the code after it cannot run then.
+    /// Only the result is a new live slot. Another one would be dropped on paths that never fill it.
     fn value(&mut self, expr: &'a hir::Expr) -> Slot {
         let outer = std::mem::replace(&mut self.span, expr.span);
+        let depth = self.live.len();
         let slot = self.value_at(expr);
+        debug_assert_eq!(self.live.len(), depth + 1, "{:?}", expr.span.text(self.shared.source));
         self.span = outer;
         slot
     }
@@ -1938,6 +1941,9 @@ impl<'s, 'a> Builder<'s, 'a> {
     fn drop_matched(&mut self, value: Slot) {
         for slot in self.parts.remove(&value).unwrap_or_else(|| vec![value]).into_iter().rev() {
             self.drop(slot);
+        }
+        if let Some(present) = self.present.remove(&value) {
+            self.drop(present);
         }
     }
 
