@@ -377,7 +377,8 @@ impl Collector<'_> {
     }
 
     fn generics(&mut self, generics: &[ast::Generic], context: Context) -> Vec<GenericSignature> {
-        self.unique("type parameter", generics.iter().map(|generic| &generic.name));
+        // The context also has those of the type around a method, which a new one would hide.
+        self.unique("type parameter", context.generics.iter().map(|generic| &generic.name));
         let signature = |generic: &ast::Generic| GenericSignature {
             name: generic.name.text.clone(),
             bounds: self.traits(&generic.bounds, context),
@@ -1345,5 +1346,8 @@ mod tests {
             errors("struct A { x: int, x: int }"),
             ["E0203 the field `x` is already declared"]
         );
+        let hidden = "struct S<T> { a: T, fn f<T>(self, b: T) {} }";
+        assert_eq!(errors(hidden), ["E0203 the type parameter `T` is already declared"]);
+        assert_eq!(errors("fn f<T, T>(a: T) {}").len(), 1);
     }
 }
