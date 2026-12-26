@@ -131,6 +131,11 @@ fn metadata(found: &fs::Metadata) -> Value {
         Value::int(found.len() as i64),
         number::add(&Value::int(found.mtime()), &part),
         Value::int(i64::from(found.mode() & 0o7777)),
+        Value::int(i64::from(found.uid())),
+        Value::int(i64::from(found.gid())),
+        Value::wide(i128::from(found.nlink())),
+        Value::wide(i128::from(found.ino())),
+        Value::wide(i128::from(found.dev())),
     ];
     Value::record(type_named("std::fs", "Metadata"), 0, fields)
 }
@@ -288,6 +293,11 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "create_link" => native!(Effect::Files, |a| {
             let (target, path) = (a.value(0), a.value(1));
             done(path.as_str(), symlink(target.as_str(), path.as_str()))
+        }),
+        "create_hard_link" => native!(Effect::Files, |a| {
+            let (from, path) = (a.value(0), a.value(1));
+            let linked = fs::hard_link(from.as_str(), path.as_str());
+            done(from.as_str(), between("link", path.as_str(), linked))
         }),
         "read_link" => native!(Effect::Files, |a| {
             let path = a.value(0);

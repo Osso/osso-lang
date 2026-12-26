@@ -5,4 +5,6 @@ None
 Some(7)
 Some(0)
 true true false
+true true false
+b"b\n" b""
 [1, 4]

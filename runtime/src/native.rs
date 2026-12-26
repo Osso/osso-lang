@@ -734,6 +734,10 @@ fn byte_functions(method: &str) -> Option<Native> {
             Value::option(found.map(|byte| Value::int(byte.into())))
         }),
         "slice" => slice_method(),
+        "slice_from" => native!(|a| {
+            let data = a.value(0);
+            part(&data, &a.value(1), &len(bytes(&data).len()))
+        }),
         "find" => native!(|a| {
             let (data, part, start) = (a.value(0), a.value(1), a.value(2));
             let data = bytes(&data);
@@ -746,6 +750,9 @@ fn byte_functions(method: &str) -> Option<Native> {
         }),
         "starts_with" => {
             native!(|a| Value::bool(bytes(&a.value(0)).starts_with(bytes(&a.value(1)))))
+        }
+        "ends_with" => {
+            native!(|a| Value::bool(bytes(&a.value(0)).ends_with(bytes(&a.value(1)))))
         }
         "to_str_lossy" => {
             native!(|a| {

@@ -115,6 +115,14 @@ pub struct Metadata {
     pub modified: num,
     /// The permission bits, as in `set_mode`. The owner can run the file when `mode % 0o200 >= 0o100`.
     pub mode: int,
+    /// The number of the user who owns it, and of its group.
+    pub owner: int,
+    pub group: int,
+    /// The number of names (hard links) that the file has.
+    pub links: int,
+    /// Two paths are the same file when `inode` and `device` are equal.
+    pub inode: int,
+    pub device: int,
 }
 
 /// What the system knows about a path. A symbolic link is a `Link`: this does not follow it.
@@ -125,6 +133,10 @@ pub fn canonical(path: str) -> str ! IoError;
 
 /// Makes the symbolic link `path`, which leads to `target`.
 pub fn create_link(target: str, path: str) -> () ! IoError;
+
+/// Makes `path` a second name (hard link) of the file `from`. Both must be on one file system. The
+/// file stays until its last name is removed.
+pub fn create_hard_link(from: str, path: str) -> () ! IoError;
 
 /// The target of a symbolic link as it was written. It can be relative to the directory of the link,
 /// and nothing need be there. A path that is not a link is an error.

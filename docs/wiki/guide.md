@@ -58,7 +58,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - A `mut` parameter changes the variable of the caller. The call says it: `rename(mut second, ...)`. A method that changes `self`, or calls a method that does, has `mut self`.
 - `{` in a text starts a value, which can have texts of its own: `"{names.join(", ")}"`. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. So write a pattern raw: `r"[0-9]{4}"`.
 - `a.name(...)` is always a method of the value `a`. A function of a module is `plan::name(...)`, also when a variable has the name `plan`.
-- There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `bytes` has `len()`, and `+` and `+=` join two of them.
+- There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `text.code_points()` gives the Unicode numbers, and `str::from_code_points(numbers)` makes a text from them. `bytes` has `len()`, and `+` and `+=` join two of them.
 - `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
 - The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`. `a % b` exists.
 - `+` and `+=` also join lists: `all += part;`. `push` adds one item.
@@ -145,6 +145,6 @@ fn main() {
 
 - [Examples](../../examples/), each with its output
 - The declarations in [`std/`](../../std/): the comment of each function says what it does. `prelude.osl` has `str`, `List`, `Map`, `Option` and the numbers; it needs no import.
-- Also in `prelude.osl`: `data.to_base64()` and `bytes::from_base64(text)`, `data.to_hex()` and `bytes::from_hex(text)`, `int::parse_hex(text)`, `int::parse_octal(text)`, and `data.to_str_lossy()` for `bytes` that are perhaps not UTF-8. `Date::parse(text)` of `std::time` reads `2026-01-31`. `encode_part` and `decode_part` of `std::http` write and read `a%20b`.
+- Also in `prelude.osl`: `data.to_base64()` and `bytes::from_base64(text)`, `data.to_hex()` and `bytes::from_hex(text)`, `int::parse_hex(text)`, `int::parse_octal(text)`, and `data.to_str_lossy()` for `bytes` that are perhaps not UTF-8. `Date::parse(text)` of `std::time` reads `2026-01-31`. `std::binary` reads and writes numbers of 1 to 8 bytes in `bytes`. `print_error` writes to the standard error output. `encode_part` and `decode_part` of `std::http` write and read `a%20b`.
 - [Standard library](../specs/standard-library.md), [tools](../specs/tooling.md), [grammar](../specs/grammar.md)
 - Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not.

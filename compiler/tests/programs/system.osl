@@ -64,7 +64,11 @@ fn main() -> () ! IoError {
     }
     let before = fs::read_text(file)?;
     let twin = "{file}.twin";
-    print(Command::new("ln", [file, twin]).status()?);
+    fs::create_hard_link(file, twin)?;
+    let (one, two) = (fs::metadata(file)?, fs::metadata(twin)?);
+    print("{one.links} {one.inode == two.inode && one.device == two.device}");
+    print("{one.owner == two.owner && one.group == two.group}");
+    print(fs::create_hard_link(file, twin).map_err(e => e.kind));
     fs::replace_text(link, "new\n")?;
     print(
         "{fs::metadata(link)?.kind} {fs::metadata(file)?.mode == 0o600} {fs::read_text(file)?.lines()}",

@@ -21,7 +21,9 @@ true
 false
 [] true
 IoErrorKind::NotFound
-0
+2 true
+true
+Err(IoErrorKind::AlreadyExists)
 FileKind::Link true ["new"]
 true
 true made

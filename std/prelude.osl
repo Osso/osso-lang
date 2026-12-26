@@ -171,6 +171,8 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn get(self, index: int) -> Option<int>;
     /// It panics when the range is not inside the bytes.
     pub pure fn slice(self, range: Range) -> bytes;
+    /// The bytes from a position to the end. It panics when the position is outside.
+    pub pure fn slice_from(self, start: int) -> bytes;
     /// The text, or `None` when the bytes are not valid UTF-8.
     pub pure fn to_str(self) -> Option<str>;
     /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
@@ -179,12 +181,13 @@ pub struct bytes: Show & Ord & Hash {
     /// The position of the first `part` at `start` or after it. It panics when `start` is outside.
     pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;
     pub pure fn starts_with(self, part: bytes) -> bool;
+    pub pure fn ends_with(self, part: bytes) -> bool;
     /// It panics when `byte` is not from 0 to 255.
     pub pure fn push(mut self, byte: int);
     /// All bytes, `count` times.
     pub pure fn repeat(self, count: int) -> bytes;
-    /// Two lowercase digits for each byte.
     pub pure fn to_list(self) -> List<int>;
+    /// Two lowercase digits for each byte.
     pub pure fn to_hex(self) -> str;
     /// Reads two digits for each byte, also uppercase ones.
     pub pure fn from_hex(text: str) -> Option<bytes>;
