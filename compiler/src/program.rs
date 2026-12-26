@@ -5,7 +5,6 @@ use crate::diagnostic::Diagnostic;
 use crate::parser::parse;
 use foldhash::HashMap;
 use osso_runtime::task::STACK;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -73,6 +72,9 @@ impl Program {
 }
 
 /// Applies `work` to every item on all processors and keeps the order.
+///
+/// The threads have ended when this returns. `osso test` needs that: it copies the process, and a
+/// thread that is ending can hold a lock, which nobody would release in the copy.
 pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
     let threads = threads.min(items.len());
@@ -80,24 +82,64 @@ pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync
         return items.iter().map(work).collect();
     }
     let next = AtomicUsize::new(0);
-    let results = Mutex::new(Vec::with_capacity(items.len()));
+    let run = || {
+        let mut local = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(index) else { break local };
+            local.push((index, work(item)));
+        }
+    };
+    let mut results = Vec::with_capacity(items.len());
     std::thread::scope(|scope| {
-        for _ in 0..threads {
-            let run = || {
-                let mut local = Vec::new();
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = items.get(index) else { break };
-                    local.push((index, work(item)));
-                }
-                results.lock().unwrap().extend(local);
-            };
+        let start = |_| {
             // Deep code needs deep recursion: a sum of 1000 terms is 1000 levels.
             let thread = std::thread::Builder::new().stack_size(STACK);
-            thread.spawn_scoped(scope, run).expect("the system starts a thread");
+            thread.spawn_scoped(scope, run).expect("the system starts a thread")
+        };
+        let running: Vec<_> = (0..threads).map(start).collect();
+        // The end of the scope waits only for the closures, `join` for the threads.
+        for thread in running {
+            let local = thread.join();
+            results.extend(local.unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
         }
     });
-    let mut results = results.into_inner().unwrap();
     results.sort_unstable_by_key(|(index, _)| *index);
     results.into_iter().map(|(_, result)| result).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    static ENDED: AtomicUsize = AtomicUsize::new(0);
+
+    /// Its end is a part of the end of a thread, after the closure.
+    struct SlowEnd;
+
+    impl Drop for SlowEnd {
+        fn drop(&mut self) {
+            std::thread::sleep(Duration::from_millis(50));
+            ENDED.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    thread_local!(static END: SlowEnd = const { SlowEnd });
+
+    #[test]
+    fn parallel_work_leaves_no_thread_behind() {
+        let threads = std::thread::available_parallelism().map_or(1, |count| count.get()).min(4);
+        // Each thread waits for the others, so each one gets an item.
+        let all = std::sync::Barrier::new(threads);
+        let items: Vec<usize> = (0..threads).collect();
+        let results = map_parallel(&items, |item| {
+            END.with(|_| all.wait());
+            item * 2
+        });
+        assert_eq!(results, items.iter().map(|item| item * 2).collect::<Vec<_>>());
+        if threads > 1 {
+            assert_eq!(ENDED.load(Ordering::SeqCst), threads);
+        }
+    }
 }
