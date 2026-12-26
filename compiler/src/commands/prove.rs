@@ -1,5 +1,4 @@
-use super::{analyze_project, fail};
-use crate::FAILURE;
+use super::{analyze_project, fail, one_path, wrong_use};
 use foldhash::HashMap;
 use osso::check::BodyId;
 use osso::link::{Contract, Mode, Test, build_tests, contracts};
@@ -22,6 +21,8 @@ struct Outcome {
     unknown: usize,
 }
 
+const USAGE: &str = "prove <function or --all> [file or project]";
+
 pub fn run(args: &[&str]) -> ExitCode {
     let (function, path) = match args {
         // No name of a function has these characters.
@@ -30,12 +31,15 @@ pub fn run(args: &[&str]) -> ExitCode {
                 "`prove` needs the name of a function before the path: `osso prove <function> {path}` or `osso prove --all {path}`"
             ));
         }
-        [function] => (*function, "."),
-        [function, path] => (*function, *path),
-        _ => {
-            eprintln!("usage: osso prove <function or --all> [file or project]");
-            return ExitCode::from(FAILURE);
+        [function, path @ ..] if *function == "--all" || !function.starts_with('-') => {
+            (*function, one_path(path, USAGE))
         }
+        [option, ..] => return wrong_use(&format!("there is no option `{option}`"), USAGE),
+        [] => return wrong_use("`prove` needs the name of a function or `--all`", USAGE),
+    };
+    let path = match path {
+        Ok(path) => path,
+        Err(code) => return code,
     };
     match prove_functions(function, path) {
         Ok(Outcome { disproved: 0, unknown: 0 }) => ExitCode::SUCCESS,

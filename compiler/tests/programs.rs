@@ -791,11 +791,26 @@ fn bytes_can_go_to_both_outputs() {
 }
 
 #[test]
-fn build_names_the_wrong_argument() {
-    let message = |args: &[&str]| text(&osso(args).stderr);
-    assert!(message(&["build", "--fast", "a.osl"]).contains("there is no option `--fast`"));
-    assert!(message(&["build", "a.osl", "b.osl"]).contains("found also `b.osl`"));
-    assert!(message(&["build", "a.osl", "-o"]).contains("`-o` needs a file"));
+fn each_command_names_the_wrong_argument() {
+    for (args, problem) in [
+        (&["build", "--fast", "a.osl"][..], "there is no option `--fast`"),
+        (&["build", "a.osl", "b.osl"], "found also `b.osl`"),
+        (&["build", "a.osl", "-o"], "`-o` needs a file"),
+        (&["run", "--release", "a.osl"], "`osso build --release` writes a fast program"),
+        (&["run", "a.osl", "b"], "found also `b`"),
+        (&["check", "--fast"], "there is no option `--fast`"),
+        (&["test", "--only"], "`--only` needs a value"),
+        (&["test", "--limit", "x"], "`--limit` needs a number of seconds"),
+        (&["prove"], "needs the name of a function"),
+        (&["prove", "--fast"], "there is no option `--fast`"),
+        (&["fmt", "--fast"], "there is no option `--fast`"),
+        (&["a.osl"], "write `osso run a.osl`"),
+    ] {
+        let output = osso(args);
+        let message = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(message.contains(problem), "{args:?}: {message}");
+    }
 }
 
 /// `perf` finds the names of functions in this file.

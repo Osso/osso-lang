@@ -67,8 +67,15 @@ fn command(args: &[String]) -> ExitCode {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
-        _ => {
+        [] => {
             eprintln!("{USAGE}");
+            ExitCode::from(FAILURE)
+        }
+        [word, ..] => {
+            let is_program = word.ends_with(".osl");
+            let form =
+                if is_program { format!("; write `osso run {word}`") } else { String::new() };
+            eprintln!("error: there is no command `{word}`{form}\n\n{USAGE}");
             ExitCode::from(FAILURE)
         }
     }

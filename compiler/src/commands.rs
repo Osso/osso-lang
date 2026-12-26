@@ -48,6 +48,27 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
     eprintln!("{shown} error{}", if shown == 1 { "" } else { "s" });
 }
 
+/// Reports wrong arguments with the form of the command.
+fn wrong_use(problem: &str, usage: &str) -> ExitCode {
+    eprintln!("error: {problem}\nusage: osso {usage}");
+    ExitCode::from(FAILURE)
+}
+
+/// The file or project in the arguments that are left, or the current directory.
+fn one_path<'a>(args: &[&'a str], usage: &str) -> Result<&'a str, ExitCode> {
+    if let Some(option) = args.iter().find(|arg| arg.starts_with('-')) {
+        return Err(wrong_use(&format!("there is no option `{option}`"), usage));
+    }
+    match args[..] {
+        [] => Ok("."),
+        [path] => Ok(path),
+        [_, second, ..] => {
+            let problem = format!("only one file or project is possible, found also `{second}`");
+            Err(wrong_use(&problem, usage))
+        }
+    }
+}
+
 /// Takes `--release` and `--contracts` out of the arguments.
 fn take_mode<'a>(args: &[&'a str]) -> (Mode, Vec<&'a str>) {
     let has = |option| args.contains(&option);

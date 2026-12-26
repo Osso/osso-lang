@@ -1,29 +1,22 @@
-use super::{compile, fail, take_mode};
-use crate::FAILURE;
+use super::{compile, fail, one_path, take_mode, wrong_use};
 use osso::image::write_executable;
 use osso::link::Mode;
 use osso::project::{ARTIFACTS, Project, load_program};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+const USAGE: &str = "build [file or project] [-o <file>] [--release [--contracts]]";
+
 pub fn run(args: &[&str]) -> ExitCode {
     let (mode, mut args) = take_mode(args);
     let output = match args.iter().position(|arg| *arg == "-o") {
         Some(at) if at + 1 < args.len() => args.drain(at..at + 2).nth(1),
-        Some(_) => return wrong_use("`-o` needs a file"),
+        Some(_) => return wrong_use("`-o` needs a file", USAGE),
         None => None,
     };
-    if let Some(option) = args.iter().find(|arg| arg.starts_with('-')) {
-        return wrong_use(&format!("there is no option `{option}`"));
-    }
-    let path = match args[..] {
-        [] => ".",
-        [path] => path,
-        [_, second, ..] => {
-            return wrong_use(&format!(
-                "only one file or project is possible, found also `{second}`"
-            ));
-        }
+    let path = match one_path(&args, USAGE) {
+        Ok(path) => path,
+        Err(code) => return code,
     };
     let project = match load_program(Path::new(path)) {
         Ok(project) => project,
@@ -45,13 +38,6 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
         Err(error) => fail(format!("{}: {error}", output.display())),
     }
-}
-
-fn wrong_use(problem: &str) -> ExitCode {
-    eprintln!(
-        "error: {problem}\nusage: osso build [file or project] [-o <file>] [--release [--contracts]]"
-    );
-    ExitCode::from(FAILURE)
 }
 
 /// The artifact directory of the project, or the current directory for a single file.

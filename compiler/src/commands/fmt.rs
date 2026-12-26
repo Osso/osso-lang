@@ -13,7 +13,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let check = args.contains(&"--check");
     let paths: Vec<&str> = args.iter().copied().filter(|arg| *arg != "--check").collect();
     if let Some(option) = paths.iter().find(|path| path.starts_with('-')) {
-        eprintln!("error: unknown option `{option}`");
+        eprintln!("error: there is no option `{option}`");
         return ExitCode::from(FAILURE);
     }
     let paths = if paths.is_empty() { vec!["."] } else { paths };

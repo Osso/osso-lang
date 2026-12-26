@@ -1,4 +1,4 @@
-use super::{fail, parse, report};
+use super::{fail, one_path, parse, report};
 use crate::FAILURE;
 use osso::analysis::analyze;
 use osso::bindings::Bindings;
@@ -14,13 +14,9 @@ use std::process::ExitCode;
 pub fn run(args: &[&str]) -> ExitCode {
     let as_json = args.contains(&"--json");
     let paths: Vec<&str> = args.iter().copied().filter(|arg| *arg != "--json").collect();
-    let path = match paths[..] {
-        [] => ".",
-        [path] if !path.starts_with('-') => path,
-        _ => {
-            eprintln!("usage: osso check [--json] [file or project]");
-            return ExitCode::from(FAILURE);
-        }
+    let path = match one_path(&paths, "check [--json] [file or project]") {
+        Ok(path) => path,
+        Err(code) => return code,
     };
     let project = match load(Path::new(path)) {
         Ok(project) => project,

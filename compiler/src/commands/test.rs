@@ -1,4 +1,4 @@
-use super::{analyze_project, fail, take_mode};
+use super::{analyze_project, fail, one_path, take_mode, wrong_use};
 use crate::FAILURE;
 use foldhash::HashSet;
 use osso::link::{Mode, Test, build_tests};
@@ -12,32 +12,29 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+const USAGE: &str = "test [file or project] [--only <text in module or name>] [--limit <seconds>] \
+    [--release [--contracts]]";
+
 pub fn run(args: &[&str]) -> ExitCode {
     let (mode, mut args) = take_mode(args);
     let only = take_option(&mut args, "--only");
     let limit = match take_option(&mut args, "--limit").map(str::parse) {
         None => test_run::LIMIT,
         Some(Ok(seconds @ 1..)) => Duration::from_secs(seconds),
-        Some(_) => return usage(),
+        Some(_) => return wrong_use("`--limit` needs a number of seconds above 0", USAGE),
     };
-    let path = match &args[..] {
-        [] => ".",
-        [path] if !path.starts_with('-') => *path,
-        _ => return usage(),
+    if let Some(option) = args.iter().find(|arg| ["--only", "--limit"].contains(arg)) {
+        return wrong_use(&format!("`{option}` needs a value"), USAGE);
+    }
+    let path = match one_path(&args, USAGE) {
+        Ok(path) => path,
+        Err(code) => return code,
     };
     match test(path, only.unwrap_or_default(), mode, limit) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(code) => code,
     }
-}
-
-fn usage() -> ExitCode {
-    eprintln!(
-        "usage: osso test [file or project] [--only <text in module or name>] [--limit <seconds>] \
-         [--release [--contracts]]"
-    );
-    ExitCode::from(FAILURE)
 }
 
 /// Takes an option and its value out of the arguments.
