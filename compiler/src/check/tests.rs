@@ -774,9 +774,9 @@ fn rust_methods_name_the_replacement() {
         ]
     );
     assert_eq!(
-        body_errors("let a = (0..9).filter(n => n > 1);"),
+        body_errors("let a = (0..9).enumerate();"),
         [
-            "E0404 `Range` has no method `filter` [a range has only `map` and `to_list`; `(0..9).to_list()` is a list with all methods]"
+            "E0404 `Range` has no method `enumerate` [`(0..9).to_list()` is a list, which has more methods than a range]"
         ]
     );
 }

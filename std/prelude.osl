@@ -217,6 +217,11 @@ pub struct Range: Iterate<int> {
 
     pub pure fn next(mut self) -> Option<int>;
     pub pure fn map<U>(self, change: fn(int) -> U) -> List<U>;
+    pub pure fn filter(self, keep: fn(int) -> bool) -> List<int>;
+    /// The first int that matches.
+    pub pure fn find(self, matches: fn(int) -> bool) -> Option<int>;
+    pub pure fn any(self, matches: fn(int) -> bool) -> bool;
+    pub pure fn all(self, matches: fn(int) -> bool) -> bool;
     pub pure fn to_list(self) -> List<int>;
 }
 

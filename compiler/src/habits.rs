@@ -187,8 +187,8 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("List", "slice_from" | "drop") => return Some(Habit::Name("skip")),
         ("List", "slice_to") => return Some(Habit::Name("take")),
         ("List", "reduce") => return Some(Habit::Name("fold")),
-        ("List", "every") => return Some(Habit::Name("all")),
-        ("List", "some") => return Some(Habit::Name("any")),
+        ("List" | "Range", "every") => return Some(Habit::Name("all")),
+        ("List" | "Range", "some") => return Some(Habit::Name("any")),
         ("List", "head") => return Some(Habit::Name("first")),
         ("List" | "str", "has" | "includes") => return Some(Habit::Name("contains")),
         ("Map" | "Set", "contains" | "contains_key" | "includes" | "has_key") => {

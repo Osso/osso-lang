@@ -461,20 +461,7 @@ fn prelude(name: &str) -> Option<Native> {
         ("bytes", _) => byte_functions(method)?,
         ("Option", _) => option(method)?,
         ("Fallible", _) => fallible(method)?,
-        ("Range", "next") => native!(|a| next_in_range(a.place(0))),
-        ("Range", "to_list") => native!(|a| {
-            let mut range = a.value(0);
-            let next = || next_in_range(&mut range).fields().first().cloned();
-            Value::list(std::iter::from_fn(next).collect())
-        }),
-        ("Range", "map") => native!(|a| {
-            let (mut range, change) = (a.value(0), a.value(1));
-            let mut items = Vec::new();
-            while let Some(number) = next_in_range(&mut range).fields().first() {
-                items.push(call_value(&change, [number.clone()]));
-            }
-            Value::list(items)
-        }),
+        ("Range", _) => range(method)?,
         ("List", _) => list(method)?,
         ("Map", _) => map_functions(method)?,
         ("Set", _) => set_functions(method)?,
@@ -969,6 +956,41 @@ fn set_functions(method: &str) -> Option<Native> {
         }
         _ => return None,
     })
+}
+
+fn range(method: &str) -> Option<Native> {
+    Some(match method {
+        "next" => native!(|a| next_in_range(a.place(0))),
+        "to_list" => native!(|a| Value::list(ints(&a.value(0)).collect())),
+        "map" => native!(|a| {
+            let change = a.value(1);
+            Value::list(ints(&a.value(0)).map(|int| call_value(&change, [int])).collect())
+        }),
+        "filter" => native!(|a| {
+            let keep = a.value(1);
+            Value::list(ints(&a.value(0)).filter(|int| is_true(&keep, int)).collect())
+        }),
+        "find" => native!(|a| {
+            let matches = a.value(1);
+            Value::option(ints(&a.value(0)).find(|int| is_true(&matches, int)))
+        }),
+        "any" => native!(|a| {
+            let matches = a.value(1);
+            Value::bool(ints(&a.value(0)).any(|int| is_true(&matches, &int)))
+        }),
+        "all" => native!(|a| {
+            let matches = a.value(1);
+            Value::bool(ints(&a.value(0)).all(|int| is_true(&matches, &int)))
+        }),
+        _ => return None,
+    })
+}
+
+/// The ints of a range, without a list of them.
+fn ints(range: &Value) -> impl std::iter::Iterator<Item = Value> {
+    let [start, end] = range.fields() else { unreachable!("a range has a start and an end") };
+    let (mut next, end) = (start.clone(), end.clone());
+    std::iter::from_fn(move || advance(&mut next, &end))
 }
 
 fn next_in_range(range: &mut Value) -> Value {

@@ -1,0 +1,21 @@
+fn is_prime(n: int) -> bool {
+    n > 1 && (2..n).all(d => d * d > n || n % d != 0)
+}
+
+fn main() {
+    print((0..30).filter(n => is_prime(n)));
+    print((90..200).find(n => is_prime(n)));
+    print((24..29).find(n => is_prime(n)));
+    print((0..10).any(n => n * n == 49));
+    print((0..10).any(n => n * n == 50));
+    // An empty range calls nothing.
+    print((5..5).all(n => n.div(0) == 0));
+    print((5..2).any(n => n.div(0) == 0));
+    // The search ends at the first answer.
+    print((0..5).any(n => 12.div(3 - n) == 6));
+    print((0..5).find(n => 12.div(3 - n) == 12));
+    let large = 2.pow(62) - 2;
+    print((large..large + 5).filter(n => n % 2 == 0));
+    let range = 3..6;
+    print("{range.filter(n => n != 4)} {range.to_list()} {range.map(n => "<{n}>")}");
+}
