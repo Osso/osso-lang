@@ -219,6 +219,17 @@ fn deep_code_and_long_lines_compile() {
 }
 
 #[test]
+fn fmt_check_names_the_files_and_the_command() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("fmt_check.osl");
+    let file = file.to_str().unwrap();
+    std::fs::write(file, "fn main() {}\n\n\n").unwrap();
+    let result = osso(&["fmt", "--check", file]);
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(text(&result.stdout), format!("{file}\n"));
+    assert_eq!(text(&result.stderr), "these files need a new format: run `osso fmt`\n");
+}
+
+#[test]
 fn check_gives_errors_as_json() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors_as_json.osl");
     std::fs::write(&file, "fn main() {\n    let a: i32 = 5;\n}\n").unwrap();

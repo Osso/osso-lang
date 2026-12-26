@@ -38,7 +38,10 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
     match (failed, check && changed) {
         (true, _) => ExitCode::from(FAILURE),
-        (_, true) => ExitCode::from(1),
+        (_, true) => {
+            eprintln!("these files need a new format: run `osso fmt`");
+            ExitCode::from(1)
+        }
         _ => ExitCode::SUCCESS,
     }
 }

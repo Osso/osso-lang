@@ -61,6 +61,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `bytes` has `len()`, and `+` and `+=` join two of them.
 - `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
 
+- A `Map` and a `Set` keep the order in which keys were added. `map.get(key)` gives a copy. `map[key]` is the value in the map, and the key must exist, so this makes groups without a copy: `if !groups.has(key) { groups.insert(key, []); }`, then `groups[key].push(item);`.
 - `items.sorted_by(key)` is the only sort. For several keys, the key is a tuple. For the reverse order, the key is `-count`, or a struct with the trait `Ord` and your own `compare`:
 
 ```osso
@@ -115,7 +116,7 @@ fn main() {
 
 - `T ! E` is a result that can fail, and `T ! A | B` has two kinds of error. A success needs no `Ok(...)`: the last value is the result.
 - `?` gives an error to the caller. It does not work on an `Option`: write `let Some(x) = value else { ... };`.
-- There is no `unwrap`. A test can use `?` on every error, and then it fails with this error. A helper function of a test needs the error in its result type. For a fault of the program, write `let Some(x) = value else { panic("...") };`.
+- There is no `unwrap`. A test can use `?` on every error, also in `assert(load(path)? == "x")`, and then it fails with this error. A helper function of a test needs the error in its result type. For a fault of the program, write `let Some(x) = value else { panic("...") };`.
 - An assignment has no value, so an arm of a `match` needs braces: `"a" => { out += "x"; }`.
 
 ## Tests
