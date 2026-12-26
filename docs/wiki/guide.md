@@ -1,0 +1,125 @@
+# A short guide to Osso
+
+For a writer who knows Rust, Python or TypeScript. Each example is a whole program, and a test checks it. The exact rules are in the [language contract](../specs/language.md).
+
+## A project
+
+`osso.toml` has the name of the project: `name = "shop"`. This name is the first part of each module path.
+
+| File | Module | Import |
+|---|---|---|
+| `src/main.osl` | `shop` | |
+| `src/price.osl` | `shop::price` | `use shop::price;` or `use shop::price::total;` |
+| `src/db/store.osl` | `shop::db::store` | `use shop::db::store;` |
+| `src/price.test.osl` | tests of `shop::price` | it sees the private items too |
+
+There is no `mod`, `crate` or `super`, and modules cannot import each other in a cycle. A single file is also a program: `osso run words.osl`. `osso fmt` adds missing imports and removes unused ones.
+
+## Values, methods and texts
+
+```osso
+struct Item: Show {
+    name: str,
+    count: int = 1,
+
+    /// Methods stand in the body of the type, after the fields. There is no `impl`.
+    fn is_many(self) -> bool {
+        self.count > 1
+    }
+
+    fn add(mut self, count: int) {
+        self.count += count;
+    }
+
+    pure fn show(self) -> str {
+        "{self.count} x {self.name}"
+    }
+}
+
+fn rename(mut item: Item, name: str) {
+    item.name = name;
+}
+
+fn main() {
+    let first = Item { name: "tea" };
+    let mut second = first;
+    second.add(2);
+    rename(mut second, "coffee");
+    print("{first}, {second}, {second.is_many()}");
+    print(r"body { margin: 0 }");
+    print("{{{first.name}}}");
+}
+```
+
+It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
+
+- `: Show` after the name of the type is a trait. Its method `show` makes the text for `print` and for `"{item}"`.
+- An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`.
+- A `mut` parameter changes the variable of the caller. The call says it: `rename(mut second, ...)`.
+- `{` in a text starts a value. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`.
+- There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes.
+- `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. A float is `0.5f`. There is no `as`: write `count.to_float()`.
+
+## Missing values and errors
+
+```osso
+struct BadLine {
+    line: str,
+}
+
+fn price(line: str) -> int ! BadLine {
+    let Some((_, text)) = line.split_once("=") else {
+        return Err(BadLine { line });
+    };
+    match int::parse(text) {
+        Some(value) => value,
+        None => return Err(BadLine { line }),
+    }
+}
+
+fn total(lines: List<str>) -> int ! BadLine {
+    let mut sum = 0;
+    for line in lines {
+        sum += price(line)?;
+    }
+    sum
+}
+
+fn main() {
+    match total(["tea=3", "milk"]) {
+        Ok(sum) => print(sum),
+        Err(error) => print("wrong line: {error.line}"),
+    }
+}
+```
+
+- `T ! E` is a result that can fail, and `T ! A | B` has two kinds of error. A success needs no `Ok(...)`: the last value is the result.
+- `?` gives an error to the caller. It does not work on an `Option`: write `let Some(x) = value else { ... };`.
+- There is no `unwrap`. In a test or for a fault of the program, write `let Some(x) = value else { panic("...") };`.
+- An assignment has no value, so an arm of a `match` needs braces: `"a" => { out += "x"; }`.
+
+## Tests
+
+```osso
+pure fn double(value: int) -> int {
+    value * 2
+}
+
+test "double" {
+    assert(double(4) == 8);
+    assert(!["a", "b"].contains("c"));
+}
+
+fn main() {
+    print(double(21));
+}
+```
+
+`assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`. A `pure` function calls only `pure` functions and does no input or output.
+
+## Find more
+
+- [Examples](../../examples/), each with its output
+- The declarations in [`std/`](../../std/): the comment of each function says what it does. `prelude.osl` has `str`, `List`, `Map`, `Option` and the numbers; it needs no import.
+- [Standard library](../specs/standard-library.md), [tools](../specs/tooling.md), [grammar](../specs/grammar.md)
+- Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not.

@@ -28,6 +28,7 @@ fn main() -> () ! HttpError {
 
 ## Documentation
 
+- [A short guide](docs/wiki/guide.md): read this first
 - [Examples](examples/), each with its output
 - Contracts: [language](docs/specs/language.md), [grammar](docs/specs/grammar.md), [standard library](docs/specs/standard-library.md), [compiler](docs/specs/compiler.md), [tools](docs/specs/tooling.md), [proofs](docs/specs/proofs.md)
 - Guides: [Rust libraries in a project](docs/wiki/bindings.md), [Osso in a Rust program](docs/wiki/libraries.md)

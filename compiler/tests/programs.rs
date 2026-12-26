@@ -75,6 +75,22 @@ fn examples_give_their_expected_output() {
 }
 
 #[test]
+fn the_programs_of_the_guide_run() {
+    let guide = include_str!("../../docs/wiki/guide.md");
+    let programs: Vec<_> = guide
+        .split("```osso\n")
+        .skip(1)
+        .map(|rest| rest.split_once("```").expect("a program has an end").0)
+        .collect();
+    let expected =
+        ["1 x tea, 3 x coffee, true\nbody { margin: 0 }\n{tea}\n", "wrong line: milk\n", "42\n"];
+    assert_eq!(programs.len(), expected.len());
+    for (index, (program, expected)) in programs.iter().zip(expected).enumerate() {
+        assert_eq!(output(&format!("guide{index}"), program), expected);
+    }
+}
+
+#[test]
 fn programs_of_the_standard_library_give_their_expected_output() {
     check_programs("tests/programs", 5);
 }
