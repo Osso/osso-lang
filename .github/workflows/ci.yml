@@ -1,17 +1,14 @@
 name: CI
 
+# `.githooks/pre-push` runs these checks before each push. This run shows that they also pass on a clean,
+# current system. It is weekly, because all private repositories of the account share its minutes.
 on:
-  push:
-    branches: [master]
-  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  # A run needs longer than the time between two pushes. GitHub keeps only the newest waiting run.
-  cancel-in-progress: false
 
 jobs:
   check:
@@ -31,5 +28,5 @@ jobs:
       - run: target/release/osso fmt --check std compiler/tests
       - run: target/release/osso test --release compiler/tests/optimized.osl
       - run: target/release/osso test --release --contracts compiler/tests/optimized.osl
-      # GitHub's computers have no instruction counter. `.githooks/pre-push` checks that budget.
+      # GitHub's computers have no instruction counter. Only the hook checks that budget.
       - run: cargo run --release --example budgets -- --without-instructions

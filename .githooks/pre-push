@@ -1,5 +1,12 @@
 #!/bin/sh
-# Checks all budgets, also the instructions, which CI cannot count.
+# All checks before a push. `.github/workflows/ci.yml` runs them only once per week.
 set -e
+osso=target/release/osso
+cargo fmt --check
+cargo clippy --quiet --workspace --all-targets -- -D warnings
+cargo test --quiet --workspace
 cargo build --release --quiet
+$osso fmt --check std compiler/tests examples bench/rust
+$osso test --release compiler/tests/optimized.osl
+$osso test --release --contracts compiler/tests/optimized.osl
 cargo run --release --quiet --example budgets
