@@ -277,12 +277,18 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
                 let defaults = fields.into_iter().map(|field| field.default.as_ref());
                 add(whole, checker.only_defaults(defaults.zip(types.map(|field| &field.ty))));
             }
+            let outer = Outer { generics, bounds, item: id, self_type: &self_type };
+            let checker = Checker::new(shared, module, &[], Some(&outer));
+            errors_of_uses.extend(checker.declared_parts(&item.kind, ty));
         }
         if let (ItemKind::Impl(tree), Signature::Impl { implemented, .. }) = (&item.kind, signature)
         {
+            let spans = [tree.implemented.path.span, tree.target.span];
             let outer = Outer { generics, bounds, item: id, self_type: &self_type };
             let mut checker = Checker::new(shared, module, &[], Some(&outer));
             checker.require_parents(implemented, &self_type, tree.implemented.span);
+            let types = [Type::Named(implemented.clone()), self_type.clone()];
+            checker.require_bounds(types.into_iter().zip(spans).collect());
             errors_of_uses.extend(checker.errors);
         }
         for (index, (method, signature)) in methods.iter().zip(signatures).enumerate() {
@@ -303,6 +309,32 @@ fn declared_fields(item: &ItemKind) -> Vec<&ast::Field> {
         ItemKind::Struct(item) => item.fields.iter().collect(),
         ItemKind::Enum(item) => item.variants.iter().flat_map(ast::Variant::fields).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// The spans of the types in fields, in the order of `TypeBody::types`.
+fn field_type_spans(item: &ItemKind) -> Vec<Span> {
+    let of_fields = |fields: &[ast::Field]| fields.iter().map(|field| field.ty.span).collect();
+    match item {
+        ItemKind::Struct(item) => of_fields(&item.fields),
+        ItemKind::Enum(item) => {
+            let types = item.variants.iter().flat_map(|variant| match &variant.data {
+                ast::VariantData::Tuple(types) => types.iter().map(|ty| ty.span).collect(),
+                _ => of_fields(variant.fields()),
+            });
+            types.collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The traits that the header of a declaration names.
+fn header_traits(item: &ItemKind) -> &[ast::PathType] {
+    match item {
+        ItemKind::Struct(item) => &item.traits,
+        ItemKind::Enum(item) => &item.traits,
+        ItemKind::Trait(item) => &item.parents,
+        _ => &[],
     }
 }
 
@@ -738,11 +770,10 @@ impl<'a> Checker<'a> {
 
     /// Finds the types in `ty` that have a rule for their parts.
     fn limited_types(&self, ty: &Type, span: Span, found: &mut Vec<(Type, Span)>) {
-        let builtin = self.builtin();
         let mut parts: Vec<&Type> = Vec::new();
         match ty {
             Type::Named(named) => {
-                if [builtin.map, builtin.set].contains(&named.item) {
+                if self.has_bounds(named) {
                     found.push((ty.clone(), span));
                 }
                 parts.extend(named.args.iter());
@@ -760,21 +791,57 @@ impl<'a> Checker<'a> {
         parts.into_iter().for_each(|part| self.limited_types(part, span, found));
     }
 
-    fn hash(&self) -> Named {
-        Named { item: self.builtin().hash, args: [].into() }
+    fn has_bounds(&self, named: &Named) -> bool {
+        !named.args.is_empty()
+            && self.type_signature(named.item).is_some_and(|signature| {
+                signature.generics.iter().any(|generic| !generic.bounds.is_empty())
+            })
+    }
+
+    /// The first type argument without a trait that the declaration asks for.
+    fn wrong_argument(&self, named: &Named) -> Option<(Type, Named)> {
+        let generics = &self.type_signature(named.item)?.generics;
+        let bounds = named.args.iter().zip(generics).flat_map(|(arg, generic)| {
+            generic.bounds.iter().map(move |bound| (arg, bound.substitute(&named.args, None)))
+        });
+        let mut wrong = bounds.filter(|(arg, bound)| !self.implements(arg, bound));
+        wrong.next().map(|(arg, bound)| (arg.clone(), bound))
+    }
+
+    /// Checks the type arguments in the fields and in the header of a declaration.
+    fn declared_parts(mut self, item: &ItemKind, signature: &TypeSignature) -> Vec<Diagnostic> {
+        let mut limited = Vec::new();
+        for (ty, span) in signature.body.types().into_iter().zip(field_type_spans(item)) {
+            self.limited_types(ty, span, &mut limited);
+        }
+        let traits = signature.traits.iter().zip(header_traits(item));
+        limited.extend(traits.map(|(named, tree)| (Type::Named(named.clone()), tree.path.span)));
+        self.require_bounds(limited);
+        self.errors
+    }
+
+    fn require_bounds(&mut self, types: Vec<(Type, Span)>) {
+        for (ty, span) in types {
+            if !self.is_allowed(&ty) {
+                self.wrong_part(&ty, span);
+            }
+        }
     }
 
     fn is_allowed(&self, ty: &Type) -> bool {
         match ty {
             Type::Fallible { value, .. } => !matches!(**value, Type::Fallible { .. }),
-            Type::Named(collection) => self.implements(&collection.args[0], &self.hash()),
+            Type::Named(named) => self.wrong_argument(named).is_none(),
             _ => true,
         }
     }
 
     fn wrong_part(&mut self, ty: &Type, span: Span) {
-        if let Type::Named(collection) = ty {
-            return self.missing_trait(&collection.args[0], &self.hash(), span);
+        if let Type::Named(named) = ty {
+            if let Some((arg, bound)) = self.wrong_argument(named) {
+                self.missing_trait(&arg, &bound, span);
+            }
+            return;
         }
         let message = format!("this has the type `{}`, a failure in a failure", self.show(ty));
         let help = "handle the inner error first, with `?` or `match`";

@@ -254,8 +254,14 @@ impl<'a> Checker<'a> {
         {
             return named.args.to_vec();
         }
-        let count = self.type_signature(item).map_or(0, |signature| signature.generics.len());
-        (0..count).map(|_| self.inference.fresh()).collect()
+        let Some(signature) = self.type_signature(item) else { return Vec::new() };
+        let args: Vec<_> = signature.generics.iter().map(|_| self.inference.fresh()).collect();
+        for (arg, generic) in args.iter().zip(&signature.generics) {
+            let bounds = generic.bounds.iter().filter(|bound| !bound.args.is_empty());
+            let open = bounds.map(|bound| (arg.clone(), bound.substitute(&args, None)));
+            self.open_bounds.extend(open);
+        }
+        args
     }
 
     /// The type arguments for a function that is called on its type. A value does not know its type

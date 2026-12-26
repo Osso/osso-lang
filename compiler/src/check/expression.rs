@@ -366,6 +366,7 @@ impl<'a> Checker<'a> {
             Box::new(self.expect(value, &ty))
         });
         let mut fields = self.record_values(name, declared, &args, fields, spread.is_some(), span);
+        self.solve_bounds();
         if spread.is_none() {
             let before = signature.body.records().into_iter().take(variant.unwrap_or(0));
             let first = before.map(<[_]>::len).sum::<usize>();

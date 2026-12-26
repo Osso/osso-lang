@@ -395,6 +395,43 @@ fn a_variant_with_values_is_not_a_function() {
 }
 
 #[test]
+fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
+    let start = "trait Named { pure fn name(self) -> str; }
+        struct Box<T: Named> { item: T } enum Maybe<T: Named> { Full(T), Empty }
+        trait Sorted<K: Ord> { pure fn key(self) -> K; }";
+    let int = "E0402 `int` does not implement `Named` [write `impl Named for int { ... }` in the module of the trait]";
+    let bound = "E0402 `T` does not implement `Named` [add the bound: `T: Named`]";
+    let order = "E0402 `K` does not implement `Ord` [add the bound: `K: Ord`]";
+    for (code, error) in [
+        ("fn f() { let _ = Box { item: 3 }; }", int),
+        ("fn f() { let _ = Maybe::Full(3); }", int),
+        ("fn f(box: Box<int>) {}", int),
+        ("struct Outer { box: Option<Box<int>> }", int),
+        ("enum Outer { One, Two(str, Box<int>) }", int),
+        ("fn f<T>(item: T) -> Box<T> { Box { item } }", bound),
+        ("struct Outer<T> { box: Box<T> }", bound),
+        ("struct Own<K>: Sorted<K> { k: K, pure fn key(self) -> K { self.k } }", order),
+    ] {
+        assert_eq!(errors(&format!("{start} {code}")), [error], "{code}");
+    }
+    let right = "struct Outer<T: Named> { box: Box<T> }
+        fn f<T: Named>(item: T) -> Outer<T> { Outer { box: Box { item } } }";
+    assert_eq!(errors(&format!("{start} {right}")), NONE);
+}
+
+#[test]
+fn a_field_gives_the_arguments_of_its_trait() {
+    let start = "trait Get<T> { pure fn get(self) -> T; }
+        struct Three: Get<int> { pure fn get(self) -> int { 3 } }
+        struct Hold<T, G: Get<T>> { get: G, pure fn value(self) -> T { self.get.get() } }
+        enum Any<T, G: Get<T>> { One(G), Two { get: G } }";
+    let uses = "fn f() -> int { let hold = Hold { get: Three {} }; hold.value() }
+        fn g<T, G: Get<T>>(get: G) -> T { let hold = Hold { get }; hold.value() }
+        fn h() { let _ = (Any::One(Three {}), Any::Two { get: Three {} }); }";
+    assert_eq!(errors(&format!("{start} {uses}")), NONE);
+}
+
+#[test]
 fn a_type_has_hash_when_its_declaration_and_arguments_have_it() {
     let start = "struct S<A> { a: A } struct F { f: float }
         struct Grow<A> { a: A, next: Option<Grow<(A,)>> }";
@@ -686,7 +723,7 @@ fn map_keys_can_be_hashed() {
 fn written_maps_and_sets_need_keys_that_can_be_hashed() {
     let float = "E0402 `float` does not implement `Hash` [a map key cannot contain a `float` or a function]";
     assert_eq!(errors("fn f(m: Map<float, int>) {}"), [float]);
-    assert_eq!(errors("struct S { all: Set<float> } fn f(s: S) -> int { s.all.len() }"), [float]);
+    assert_eq!(errors("struct S { all: Set<float> }"), [float]);
     let parameter = "E0402 `K` does not implement `Hash` [add the bound: `K: Hash`]";
     assert_eq!(errors("fn f<K>(m: Map<K, int>) -> int { m.len() }"), [parameter]);
     assert_eq!(errors("fn f<K: Hash>(m: Map<K, int>) -> int { m.len() }"), NONE);
