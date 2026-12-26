@@ -598,7 +598,7 @@ fn text(method: &str) -> Option<Native> {
             let (text, part, start) = (a.value(0), a.value(1), a.value(2));
             let rest = rest(text.as_str(), &start);
             let skipped = text.as_str().len() - rest.len();
-            Value::option(rest.find(part.as_str()).map(|at| len(skipped + at)))
+            Value::option(find_part(rest, part.as_str()).map(|at| len(skipped + at)))
         }),
         "slice_from" => native!(|a| Value::str(rest(a.value(0).as_str(), &a.value(1)))),
         "slice" => slice_method(),
@@ -615,17 +615,30 @@ fn text(method: &str) -> Option<Native> {
             }
             strings(text.as_str().split(separator.as_str()))
         }),
-        "split_once" => native!(|a| {
-            let (text, separator) = (a.value(0), a.value(1));
-            let parts = text.as_str().split_once(separator.as_str());
-            Value::option(parts.map(|(first, second)| pair(Value::str(first), Value::str(second))))
-        }),
+        "split_once" => {
+            native!(|a| {
+                let (text, separator) = (a.value(0), a.value(1));
+                let (text, separator) = (text.as_str(), separator.as_str());
+                Value::option(find_part(text, separator).map(|at| {
+                    pair(Value::str(&text[..at]), Value::str(&text[at + separator.len()..]))
+                }))
+            })
+        }
         "trim" => native!(|a| Value::str(a.value(0).as_str().trim())),
         "trim_start" => native!(|a| Value::str(a.value(0).as_str().trim_start())),
         "trim_end" => native!(|a| Value::str(a.value(0).as_str().trim_end())),
-        "lower" => native!(|a| Value::str(a.value(0).as_str().to_lowercase())),
+        "lower" => native!(|a| {
+            let text = a.value(0);
+            let is_lower = |byte: u8| byte.is_ascii() && !byte.is_ascii_uppercase();
+            if text.as_str().bytes().all(is_lower) {
+                return text;
+            }
+            Value::str(text.as_str().to_lowercase())
+        }),
         "upper" => native!(|a| Value::str(a.value(0).as_str().to_uppercase())),
-        "contains" => native!(|a| Value::bool(a.value(0).as_str().contains(a.value(1).as_str()))),
+        "contains" => {
+            native!(|a| Value::bool(find_part(a.value(0).as_str(), a.value(1).as_str()).is_some()))
+        }
         "starts_with" => {
             native!(|a| Value::bool(a.value(0).as_str().starts_with(a.value(1).as_str())))
         }
@@ -637,7 +650,11 @@ fn text(method: &str) -> Option<Native> {
             Value::option(a.value(0).as_str().strip_suffix(a.value(1).as_str()).map(Value::str))
         }),
         "replace" => native!(|a| {
-            Value::str(a.value(0).as_str().replace(a.value(1).as_str(), a.value(2).as_str()))
+            let (text, old, new) = (a.value(0), a.value(1), a.value(2));
+            if find_part(text.as_str(), old.as_str()).is_none() {
+                return text;
+            }
+            Value::str(text.as_str().replace(old.as_str(), new.as_str()))
         }),
         "repeat" => {
             native!(|a| Value::str(repeat_text(a.value(0).as_str(), count_of(&a.value(1)))))
@@ -655,6 +672,14 @@ fn text(method: &str) -> Option<Native> {
         }
         _ => return None,
     })
+}
+
+/// Where a part starts. This is much faster than `str::find` for the short texts of most programs.
+fn find_part(text: &str, part: &str) -> Option<usize> {
+    match part.as_bytes() {
+        [byte] => memchr::memchr(*byte, text.as_bytes()),
+        part => memchr::memmem::find(text.as_bytes(), part),
+    }
 }
 
 /// `name` describes items of this number, for the message.
@@ -707,7 +732,13 @@ fn byte_functions(method: &str) -> Option<Native> {
             native!(|a| Value::bool(bytes(&a.value(0)).starts_with(bytes(&a.value(1)))))
         }
         "to_str_lossy" => {
-            native!(|a| Value::str(String::from_utf8_lossy(bytes(&a.value(0)))))
+            native!(|a| {
+                let data = a.value(0);
+                match std::str::from_utf8(bytes(&data)) {
+                    Ok(text) => Value::str(text),
+                    Err(_) => Value::str(String::from_utf8_lossy(bytes(&data))),
+                }
+            })
         }
         "push" => native!(|a| {
             let byte = byte_of(&a.value(1));

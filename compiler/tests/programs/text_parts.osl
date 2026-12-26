@@ -1,0 +1,15 @@
+/// Parts of texts: empty, missing, at the ends, and next to wide characters.
+fn main() {
+    print("[{"aé€".replace("", "-")}]");
+    print("[{"".replace("", "-")}]");
+    print("[{"aé€é".replace("é", "")}]");
+    print("[{"same".replace("x", "y")}]");
+    print("aaaa".replace("aa", "b"));
+    print("é€x".find("x"));
+    print("é€".find(""));
+    print("".contains(""));
+    print("é€x".split_once("€"));
+    print("abc".split_once("bcd"));
+    print("lower é É ABC".lower());
+    print(b"a\xffb".to_str_lossy());
+}
