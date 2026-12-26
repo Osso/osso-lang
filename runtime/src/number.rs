@@ -349,11 +349,19 @@ fn round_ratio<T: Integer + Signed + Clone>((numerator, denominator): (T, T)) ->
 }
 
 pub fn numerator(value: &Value) -> Value {
-    Value::big(to_ratio(value).0)
+    match value.data() {
+        Some(Data::Ratio(Ratio::Small(a, _))) => Value::wide((*a).into()),
+        Some(Data::Ratio(Ratio::Big(terms))) => Value::big(terms.0.clone()),
+        _ => value.clone(),
+    }
 }
 
 pub fn denominator(value: &Value) -> Value {
-    Value::big(to_ratio(value).1)
+    match value.data() {
+        Some(Data::Ratio(Ratio::Small(_, b))) => Value::wide((*b).into()),
+        Some(Data::Ratio(Ratio::Big(terms))) => Value::big(terms.1.clone()),
+        _ => Value::wide(1),
+    }
 }
 
 /// Two bits below the last place of the smallest float, 2^-1074, to round correctly.
@@ -624,6 +632,21 @@ mod tests {
                 let quotient = (!c.is_zero()).then(|| big((&a * &d, &b * &c)));
                 assert!(divide(&left, &right) == quotient);
             }
+        }
+    }
+
+    #[test]
+    fn a_fraction_has_two_parts_in_all_forms() {
+        let huge = "1267650600228229401496703205376";
+        for (text, above, below) in [
+            ("-7", "-7", "1"),
+            ("-6/8", "-3", "4"),
+            (huge, huge, "1"),
+            (&format!("1/{huge}"), "1", huge),
+            (&format!("-{huge}/3"), &format!("-{huge}"), "3"),
+        ] {
+            let value = num(text);
+            assert!(numerator(&value) == num(above) && denominator(&value) == num(below), "{text}");
         }
     }
 

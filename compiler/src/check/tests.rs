@@ -61,7 +61,9 @@ fn the_examples_are_correct() {
 #[test]
 fn numbers_convert_only_where_it_is_exact() {
     assert_eq!(
-        body_errors("let a: num = 1; let b = 1 + 0.5; let c: num = 1 / 2; let d = [1, 0.5];"),
+        body_errors(
+            "let a: num = 1; let b = 1 + 0.5; let c: num = 1 / 2; let d = [1, 0.5]; let e = [1] + d + [2]; let f = (a, 2); let g = (1, 2) == f;"
+        ),
         NONE
     );
     assert_eq!(

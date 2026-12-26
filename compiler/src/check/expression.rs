@@ -482,18 +482,33 @@ impl<'a> Checker<'a> {
             let right = Box::new(self.expect(right, &bool));
             return hir::Expr { kind: ExprKind::Binary { operator, left, right }, ty: bool, span };
         }
-        let left = self.infer(left, Want::Any);
-        // An int in a tuple or a list on the right becomes a num, as in `sums == [(1, 2)]`, and an error
-        // becomes one of several, as in `read() == Err(NotFound {})`.
-        let guide = self.inference.resolve(&left.ty);
-        let has_num = !self.is_number(&guide) && guide.any(&|ty| self.is(ty, self.builtin().num));
-        let is_guide = has_num || guide.any(&|ty| matches!(ty, Type::Fallible { .. }));
-        let right = self.infer(right, if is_guide { Want::Type(&guide) } else { Want::Any });
+        // A literal takes its type from the other side.
+        let is_literal = |side: &ast::Expr| {
+            matches!(side.kind, ast::ExprKind::List(_) | ast::ExprKind::Tuple(_))
+        };
+        let (left, right) = if is_literal(left) && !is_literal(right) {
+            let (right, left) = self.guided(right, left);
+            (left, right)
+        } else {
+            self.guided(left, right)
+        };
         let Some((left, right, ty)) = self.operands(operator, left, right, span) else {
             return self.invalid(span);
         };
         let kind = ExprKind::Binary { operator, left: Box::new(left), right: Box::new(right) };
         hir::Expr { kind, ty, span }
+    }
+
+    /// The types of two operands, where the first one says what the second one is.
+    fn guided(&mut self, first: &'a ast::Expr, second: &'a ast::Expr) -> (hir::Expr, hir::Expr) {
+        let first = self.infer(first, Want::Any);
+        // An int in a tuple or a list becomes a num, as in `sums == [(1, 2)]`, and an error becomes
+        // one of several, as in `read() == Err(NotFound {})`.
+        let guide = self.inference.resolve(&first.ty);
+        let has_num = !self.is_number(&guide) && guide.any(&|ty| self.is(ty, self.builtin().num));
+        let is_guide = has_num || guide.any(&|ty| matches!(ty, Type::Fallible { .. }));
+        let second = self.infer(second, if is_guide { Want::Type(&guide) } else { Want::Any });
+        (first, second)
     }
 
     /// Gives both operands one type, and returns the type of the result.
