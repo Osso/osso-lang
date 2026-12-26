@@ -45,7 +45,9 @@ pub fn take_at_last_use(function: &mut Function, kept: &Kept) {
     }
     for group in variables.chunks(u64::BITS as usize) {
         for index in last_copies(function, group) {
+            // The last use can also be a copy of a borrowed part, which has no reference to take.
             if let Op::Copy { to, from } = function.code[index]
+                && group.contains(&from)
                 && !kept.is_condition(index)
             {
                 function.code[index] = Op::Take { to, from };

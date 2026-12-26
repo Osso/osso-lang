@@ -1,0 +1,52 @@
+// One arm uses the whole `self` last, and the other one a copy of a field of it. The copy must not
+// take the only reference to the field.
+
+enum Expr {
+    Variable(str),
+    Next(int),
+}
+
+struct Context {
+    texts: Map<str, str>,
+    lists: List<List<int>>,
+
+    pure fn text(self, expr: Expr) -> str {
+        match expr {
+            Expr::Next(number) => self.text(Expr::Variable("g{number}")),
+            Expr::Variable(name) => {
+                let message = "there is no variable `{name}`";
+                self.texts.get(name).unwrap_or(message)
+            }
+        }
+    }
+
+    pure fn checked(self, expr: Expr) -> str ! str {
+        match expr {
+            Expr::Next(number) => self.checked(Expr::Variable("g{number}"))?,
+            Expr::Variable(name) => {
+                let message = "there is no variable `{name}`";
+                self.texts.get(name).or_error(message)?
+            }
+        }
+    }
+
+    pure fn numbers(self, at: int) -> List<int> {
+        if at >= self.lists.len() {
+            self.numbers(at - self.lists.len())
+        } else {
+            let more = [at];
+            self.lists[at] + more
+        }
+    }
+}
+
+fn main() -> () ! str {
+    let context = Context { texts: ["g{1}": "text{1}"], lists: [[1 + 1], [2 + 1]] };
+    for _ in 0..3 {
+        print(context.text(Expr::Next(1)));
+        print(context.text(Expr::Variable("other")));
+        print(context.checked(Expr::Variable("g{1}"))?);
+        print("{context.numbers(3)} {context.numbers(0)}");
+    }
+    print("{context.texts.len()} {context.lists}");
+}
