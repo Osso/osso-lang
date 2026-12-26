@@ -102,7 +102,7 @@ failed: app::store "signal" at src/store.test.osl:15
   signal 9 ended the test
 
 failed: app::store "error" at src/store.test.osl:16
-  error: missing: No such file or directory (os error 2)
+  error: missing: No such file or directory
 
 4 passed, 6 failed, 0 unchanged since their last pass"#;
     assert_eq!(project.test(&[]), (expected.into(), 1));
@@ -197,6 +197,15 @@ fn a_file_that_is_not_text_is_in_the_program_as_bytes() {
     assert!(message.contains("data.bin` is not UTF-8 text"), "{message}");
     assert!(message.contains("help: `include_bytes` gives the file as `bytes`"), "{message}");
     assert_eq!(code, 2);
+}
+
+#[test]
+fn a_variable_that_hides_a_module_has_a_fix() {
+    let main = "use app::plan;\n\nfn main() {\n    let plan = [1];\n    plan.look();\n}\n";
+    let files = [("main.osl", main), ("plan.osl", "pub fn look() {}\n")];
+    let (message, _) = Project::new("hidden_module", &files).test(&[]);
+    assert!(message.contains("`plan` is a variable here"), "{message}");
+    assert!(message.contains("fix: replace `.` at 5:9 with `::`"), "{message}");
 }
 
 #[test]

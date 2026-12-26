@@ -62,13 +62,30 @@ fn main() -> () ! IoError {
         Ok(_) => print("still there"),
         Err(e: IoError) => print(e.kind),
     }
+    let before = fs::read_text(file)?;
+    let twin = "{file}.twin";
+    print(Command::new("ln", [file, twin]).status()?);
+    fs::replace_text(link, "new\n")?;
+    print(
+        "{fs::metadata(link)?.kind} {fs::metadata(file)?.mode == 0o600} {fs::read_text(file)?.lines()}",
+    );
+    print(fs::read_text(twin)? == before);
+    fs::remove_file(twin)?;
+    fs::replace_bytes(file, before.to_bytes(), sync: true)?;
+    fs::replace_text("{file}.made", "made")?;
+    print("{fs::read_text(file)? == before} {fs::read_text("{file}.made")?}");
+    fs::remove_file("{file}.made")?;
+    for path in [directory, "/dev/null", "{directory}/none/file"] {
+        print(fs::replace_text(path, "x").map_err(e => e.message));
+    }
+    // A failed call leaves no new file.
+    print(fs::list(fs::join(directory, "a"))?);
     fs::sync(file)?;
     fs::sync(directory)?;
     print(fs::sync("{file}.none").map_err(e => e.kind));
     fs::copy(file, "{file}.new")?;
     print(fs::read_text("{file}.new")? == fs::read_text(file)?);
     // A hard link has another path but is the same file.
-    let twin = "{file}.twin";
     print(Command::new("ln", [file, twin]).status()?);
     for path in [file, link, twin] {
         print(fs::copy(file, path).map_err(e => e.message.replace(directory, "D")));

@@ -21,6 +21,14 @@ true
 false
 [] true
 IoErrorKind::NotFound
+0
+FileKind::Link true ["new"]
+true
+true made
+Err("only a regular file can be replaced")
+Err("only a regular file can be replaced")
+Err("No such file or directory")
+["b", "note.txt"]
 Err(IoErrorKind::NotFound)
 true
 0
@@ -28,7 +36,7 @@ Err("the copy to D/a/note.txt failed: both are the same file")
 Err("the copy to D/link failed: both are the same file")
 Err("the copy to D/a/note.txt.twin failed: both are the same file")
 ["one", "two"]
-Err("the move to D failed: Directory not empty (os error 39)")
+Err("the move to D failed: Directory not empty")
 true true
 0 Some("600\n")
 false

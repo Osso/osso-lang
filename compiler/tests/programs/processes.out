@@ -16,5 +16,5 @@ IoErrorKind::TimedOut sh: it did not end in 3 seconds
 code 5
 137
 true
-IoErrorKind::NotFound /no/such/directory: No such file or directory (os error 2)
-IoErrorKind::NotFound no-such-program: No such file or directory (os error 2)
+IoErrorKind::NotFound /no/such/directory: No such file or directory
+IoErrorKind::NotFound no-such-program: No such file or directory

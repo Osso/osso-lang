@@ -14,7 +14,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `1/3` has no exact JSON form and is written as the nearest float. A `float` that is infinite or NaN is a panic.
 - [x] CHOSEN: text with more than 128 levels is an error, so input cannot fill the stack.
 - [x] CHOSEN: `None` is `null` in the text. `#[OmitNone]` leaves the field out. A field that is left out reads back as its default when it has one, so do not combine `OmitNone`, or TOML, with a default other than `None`.
-- [x] CHOSEN: with `#[NoUnknownKeys]` on a struct, an unknown key is an error that names the known keys. It is not the default, because an API can add keys.
+- [x] CHOSEN: with `#[NoUnknownKeys]` on a struct (`use std::json::NoUnknownKeys;`), an unknown key is an error that names the known keys. It is not the default, because an API can add keys.
 
 ### HTTP (`std::http`)
 
@@ -52,6 +52,8 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: paths are `str`. A name that is not UTF-8 is an error in `fs::list`; `fs::list_lossy` gives these names separately, so a program that walks a tree can report them and continue.
 - [x] CHOSEN: an answer of `http::Server` cannot have its own `Content-Length` or `Transfer-Encoding`, or a header name with other characters than HTTP allows. A request with a wrong length gets the status 400 and does not reach the program.
 - [x] CHOSEN: `fs::copy` of a file to itself is an error and does not change the file, also when the target is a symbolic or hard link to it. An error of `copy` or `rename` names both paths, because the system does not tell which one it refused.
+- [x] CHOSEN: `fs::replace_text` and `fs::replace_bytes` write a new file in the same directory and rename it, so a program that stops, or a full disk, leaves the old file. The permissions and a symbolic link stay. Only a regular file can be replaced. `sync: true` also protects against a power failure; it is not the default, because it can need many milliseconds.
+- [x] CHOSEN: the message of an `IoError` is the text of the system without its number, as other tools print it. A program decides with `kind`.
 - [x] CHOSEN: `fs::metadata` does not follow a symbolic link, so a program that walks a directory finds links and cannot loop.
 - [x] CHOSEN: `fs::remove_dir` removes only an empty directory, and `fs::remove_dir_all` removes one with everything in it. The names are the ones of Rust, so a wrong guess deletes no data. `fs::list` sorts the names. `fs::metadata` does not follow a link.
 - [x] CHOSEN: `fs::Reader` and `fs::Writer` read and write a file in pieces, so a program can use files that are larger than the memory. A `Reader` is an `Iterate<str ! IoError>`, so `for` gives its lines. `seek` sets the byte at which the next read starts, for formats with parts at known places, such as archives and databases. A `Writer` has no buffer: a full disk is an error of the `write` that found it, and nothing can be lost because a program forgot a last call.

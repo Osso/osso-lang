@@ -29,6 +29,15 @@ pub fn write_text(path: str, text: str) -> () ! IoError;
 
 pub fn write_bytes(path: str, data: bytes) -> () ! IoError;
 
+/// Makes the file, or replaces its contents in one step: a program that stops, or a full disk, leaves the
+/// old file, and a reader never sees a part of the new one. It writes a new file in the same directory
+/// and renames it. The permissions stay the same, a symbolic link stays a link, and a hard link keeps the
+/// old contents. With `sync`, a power failure cannot lose the file either, but this is slow.
+pub fn replace_text(path: str, text: str, sync: bool = false) -> () ! IoError;
+
+/// As `replace_text`, for bytes.
+pub fn replace_bytes(path: str, data: bytes, sync: bool = false) -> () ! IoError;
+
 /// Adds text at the end of the file, or makes the file.
 pub fn append_text(path: str, text: str) -> () ! IoError;
 
@@ -148,9 +157,9 @@ pub fn rename(from: str, to: str) -> () ! IoError;
 
 pub fn remove_file(path: str) -> () ! IoError;
 
-/// Waits until a file or directory is on the disk, so that a power failure cannot remove it. To replace
-/// a file safely, write a new file, `sync` it, `rename` it, and then `sync` its directory, which has the
-/// name. This is slow, and a program that is stopped does not need it.
+/// Waits until a file or directory is on the disk, so that a power failure cannot remove it. A new name
+/// is safe only after the `sync` of its directory. This is slow, often many milliseconds, and it is not
+/// necessary for a program that is only stopped. `replace_text` does all steps for a file.
 pub fn sync(path: str) -> () ! IoError;
 
 /// Removes an empty directory. A directory with something in it is an error.

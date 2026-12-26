@@ -13,6 +13,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The variants of `std::fs::IoErrorKind`, in the order of the declaration.
@@ -34,7 +35,10 @@ pub(crate) fn io_error(path: &str, error: &io::Error) -> Value {
         _ => Kind::Other,
     };
     let kind = Value::tag(type_named("std::fs", "IoErrorKind"), kind as u32);
-    let fields = vec![kind, Value::str(path), Value::str(error.to_string())];
+    let text = error.to_string();
+    // Rust adds the number of the error, which says nothing to a reader.
+    let message = text.rsplit_once(" (os error ").map_or(&*text, |(message, _)| message);
+    let fields = vec![kind, Value::str(path), Value::str(message)];
     Value::err(Value::record(type_named("std::fs", "IoError"), 0, fields))
 }
 
@@ -151,6 +155,51 @@ fn append(path: &str, text: &str) -> io::Result<()> {
     fs::OpenOptions::new().append(true).create(true).open(path)?.write_all(text.as_bytes())
 }
 
+/// Writes a new file next to the old one and gives it the name, so nobody sees a part of it.
+fn replace(path: &str, data: &[u8], sync: bool) -> io::Result<()> {
+    let old = match fs::canonicalize(path) {
+        Ok(target) => Some((fs::metadata(&target)?, target)),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if old.as_ref().is_some_and(|(known, _)| !known.is_file()) {
+        return Err(io::Error::other("only a regular file can be replaced"));
+    }
+    let (permissions, target) = match old {
+        Some((known, target)) => (Some(known.permissions()), target),
+        None => (None, PathBuf::from(path)),
+    };
+    let directory = match target.parent() {
+        Some(parent) if parent != Path::new("") => parent,
+        _ => Path::new("."),
+    };
+    let (new, mut file) = create_beside(directory)?;
+    let written = permissions
+        .map_or(Ok(()), |permissions| file.set_permissions(permissions))
+        .and_then(|()| file.write_all(data))
+        .and_then(|()| if sync { file.sync_all() } else { Ok(()) })
+        .and_then(|()| fs::rename(&new, &target));
+    if let Err(error) = written {
+        // The caller needs the first error, also when the new file cannot be removed.
+        let _ = fs::remove_file(&new);
+        return Err(error);
+    }
+    if sync { fs::File::open(directory)?.sync_all() } else { Ok(()) }
+}
+
+/// Makes a file with a name that no other file in the directory has.
+fn create_beside(directory: &Path) -> io::Result<(PathBuf, fs::File)> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let path = directory.join(format!(".new-{}-{count}", std::process::id()));
+        match fs::File::create_new(&path) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            file => return Ok((path, file?)),
+        }
+    }
+}
+
 fn set_mode(path: &str, mode: &Value) -> io::Result<()> {
     let bits = mode.as_small().and_then(|mode| u32::try_from(mode).ok());
     match bits.filter(|bits| *bits <= 0o7777) {
@@ -201,6 +250,14 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "write_bytes" => native!(Effect::Files, |a| {
             let (path, bytes) = (a.value(0), a.value(1));
             done(path.as_str(), fs::write(path.as_str(), data(&bytes)))
+        }),
+        "replace_text" => native!(Effect::Files, |a| {
+            let (path, text, sync) = (a.value(0), a.value(1), a.value(2));
+            done(path.as_str(), replace(path.as_str(), text.as_str().as_bytes(), sync.is_true()))
+        }),
+        "replace_bytes" => native!(Effect::Files, |a| {
+            let (path, bytes, sync) = (a.value(0), a.value(1), a.value(2));
+            done(path.as_str(), replace(path.as_str(), data(&bytes), sync.is_true()))
         }),
         "append_text" => native!(Effect::Files, |a| {
             let (path, text) = (a.value(0), a.value(1));

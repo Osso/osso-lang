@@ -10,8 +10,8 @@ b""
 None
 a line is not UTF-8 text
 4
-No such file or directory (os error 2)
-Is a directory (os error 21)
+No such file or directory
+Is a directory
 b"a\nb"
 Some("a")
 b"\n"
