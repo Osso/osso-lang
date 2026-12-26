@@ -17,7 +17,21 @@ fn grid() -> List<List<str>> {
     rows
 }
 
+/// A change of a tuple changes only this one.
+fn pairs() -> List<(int, str)> {
+    let mut items = [(1, "a"), (2, "b")];
+    let (number, name) = items[0];
+    items[0] = (number + 10, name + "!");
+    items
+}
+
 fn main() {
+    print(pairs());
+    print(pairs());
+    for (number, names) in [(1, ["x"]), (2, [])] {
+        print("{number} {names}");
+    }
+    print((1, 2.5f, (true, b"z")));
     print((1..8).to_list().filter(weekend));
     // A change of the list does not change the literal.
     print(start());

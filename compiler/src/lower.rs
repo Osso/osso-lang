@@ -816,6 +816,9 @@ impl<'s, 'a> Builder<'s, 'a> {
             }
             ExprKind::Tuple(items) if items.is_empty() => self.unit(),
             ExprKind::Tuple(items) => {
+                if let Some(constant) = self.constant_of(expr) {
+                    return self.constant(constant);
+                }
                 let slots = items.iter().map(|item| self.value(item)).collect();
                 self.record(None, 0, slots)
             }
@@ -1008,8 +1011,11 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.constant(constant)
     }
 
-    /// A literal, or a list of literals: all uses share one value, which a change copies.
+    /// A literal, or a list or tuple of literals: all uses share one value, which a change copies.
     fn constant_of(&self, expr: &hir::Expr) -> Option<Constant> {
+        let all = |items: &[hir::Expr]| -> Option<Box<[Constant]>> {
+            items.iter().map(|item| self.constant_of(item)).collect()
+        };
         match &expr.kind {
             ExprKind::Literal(constant) => Some(constant.clone()),
             ExprKind::String(parts) => match &parts[..] {
@@ -1017,11 +1023,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                 [Part::Text(span)] => Some(literal::string(span.text(self.shared.source))),
                 _ => None,
             },
-            ExprKind::List(items) => items
-                .iter()
-                .map(|item| self.constant_of(item))
-                .collect::<Option<_>>()
-                .map(Constant::List),
+            ExprKind::List(items) => all(items).map(Constant::List),
+            ExprKind::Tuple(items) if !items.is_empty() => all(items).map(Constant::Tuple),
             _ => None,
         }
     }

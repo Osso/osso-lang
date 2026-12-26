@@ -45,6 +45,8 @@ pub enum Constant {
     Bool(bool),
     /// A list whose items are all constants.
     List(Box<[Constant]>),
+    /// A tuple with at least one item, and only constants.
+    Tuple(Box<[Constant]>),
     /// The type for a `T: Reflect`.
     Shape(Shape),
     Foreign(Declaration),
@@ -63,6 +65,9 @@ impl Constant {
             Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.to_vec())),
             Constant::Bool(value) => Value::bool(*value),
             Constant::List(items) => Value::list(items.iter().map(Constant::value).collect()),
+            Constant::Tuple(items) => {
+                Value::record(TypeId::TUPLE, 0, items.iter().map(Constant::value).collect())
+            }
             Constant::Shape(shape) => shape.clone().into_value(),
             Constant::Foreign(declaration) => function_value(declaration),
             Constant::Computed(code) => call(*code, []),
