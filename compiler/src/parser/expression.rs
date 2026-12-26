@@ -1009,6 +1009,7 @@ impl Parser<'_> {
 
     fn statement(&mut self) -> Parse<Step> {
         let start = self.span();
+        self.refuse_foreign_statement()?;
         if self.peek() == Token::Let {
             let kind = self.let_statement()?;
             return Ok(Step::Statement(Statement { kind, span: self.since(start) }));
@@ -1034,6 +1035,60 @@ impl Parser<'_> {
         }
         let kind = StatementKind::Expr { value, semicolon: semicolon || needs_semicolon };
         Ok(Step::Statement(Statement { kind, span: self.since(start) }))
+    }
+
+    /// Reports a statement of another language, such as `try { ... } catch (e) { ... }`, as a whole.
+    fn refuse_foreign_statement(&mut self) -> Parse<()> {
+        let word = self.text();
+        let is_c_loop = self.ahead(1) == Token::OpenParen
+            && (matches!(self.ahead(2), Token::Let | Token::Const)
+                || (self.ahead(2), self.ahead(3)) == (Token::Ident, Token::Ident));
+        let help = match (self.peek(), word) {
+            (Token::For, _) if is_c_loop => {
+                "a loop goes over values: `for i in 0..n { ... }` or `for x in list { ... }`"
+            }
+            (Token::Ident, "throw" | "raise") if self.ahead(1) == Token::Ident => {
+                "write `return Err(error);`, and the type of the error after the result: `int ! IoError`"
+            }
+            (Token::Ident, "try") => {
+                "an error is a value: `match read() { Ok(value) => ..., Err(error) => ... }`, or `read()?` to give it to the caller"
+            }
+            (Token::Ident, "do") => "write `loop { ... if !condition { break; } }`",
+            (Token::Ident, "foreach") => "write `for x in values { ... }`",
+            (Token::Ident, "switch") => "write `match value { 1 => ..., 2 | 3 => ..., _ => ... }`",
+            _ => return Ok(()),
+        };
+        let start = self.position;
+        let error =
+            Diagnostic::new("E0100", self.span(), format!("`{word}` has another form here"));
+        if matches!(word, "throw" | "raise") {
+            return self.fail(error.help(help));
+        }
+        let at_body = |parser: &Self| {
+            matches!(parser.peek(), Token::OpenBrace | Token::Semicolon | Token::CloseBrace)
+        };
+        self.skip_until(at_body);
+        if self.peek() != Token::OpenBrace {
+            self.position = start;
+            return Ok(());
+        }
+        // `recover_statement` continues after the last block.
+        loop {
+            let body = self.position;
+            self.advance();
+            self.skip_until(|parser| parser.peek() == Token::CloseBrace);
+            self.advance();
+            let goes_on = matches!(self.text(), "catch" | "except" | "finally");
+            if goes_on {
+                self.skip_until(at_body);
+            }
+            if self.peek() != Token::OpenBrace || !goes_on {
+                if !(word == "do" && self.peek() == Token::While) {
+                    self.position = body;
+                }
+                return self.fail(error.help(help));
+            }
+        }
     }
 
     /// As in Rust, a statement or an arm that starts with a block-like expression ends at its `}`,

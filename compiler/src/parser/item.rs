@@ -112,7 +112,8 @@ impl Parser<'_> {
         let attributes = self.attributes()?;
         let public_at = self.span();
         let public = self.eat(Token::Pub);
-        if public && self.peek() == Token::OpenParen && self.ahead(2) == Token::CloseParen {
+        let has_scope = self.ahead(2) == Token::CloseParen || self.ahead(1) == Token::In;
+        if public && self.peek() == Token::OpenParen && has_scope {
             self.scope_of_pub();
         }
         if self.peek() == Token::Const && self.ahead(1) == Token::Fn {
@@ -147,10 +148,10 @@ impl Parser<'_> {
         Ok(Item { attributes, public, kind, span: self.since(start) })
     }
 
-    /// Rust habit: `pub(crate)`.
+    /// Rust habits: `pub(crate)` and `pub(in a::b)`.
     fn scope_of_pub(&mut self) {
         let start = self.advance();
-        self.advance();
+        self.skip_until(|parser| parser.peek() == Token::CloseParen);
         self.advance();
         let span = self.since(start);
         self.report(Diagnostic::new("E0100", span, "`pub` has no scope").fix(span, ""));

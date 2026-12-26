@@ -424,3 +424,30 @@ fn small_habits_of_other_languages_have_a_fix() {
     }
     assert_eq!(codes("enum A { case, b } const X: int = 1; pub const Y: int = 2;"), [""; 0]);
 }
+
+#[test]
+fn a_statement_of_another_language_is_one_error() {
+    for (source, help) in [
+        ("for (let i = 0; i < 3; i++) {\n a();\n}", "0..n"),
+        ("for (int i = 0; i < 3; i++) {\n a();\n}", "0..n"),
+        ("for (const x of y) {\n a();\n}", "for x in list"),
+        ("foreach (x in y) {\n a();\n}", "for x in values"),
+        ("switch (x) {\n case 1: a();\n default: b();\n}", "match value"),
+        ("switch x {\n case 1: a()\n}", "match value"),
+        ("try {\n a();\n} catch (e) {\n b();\n} finally {\n c();\n}", "Err(error)"),
+        ("do {\n a();\n} while (x);", "loop"),
+        ("throw new Error(\"x\");", "return Err"),
+        ("'a: loop {\n break 'a;\n}", "`return`"),
+        ("x =+ 1;", "+= 1"),
+    ] {
+        // The statement after it has an error of its own, to show where the parser continues.
+        let errors = parse(&format!("fn f() {{\n{source}\nlet 1;\n}}")).errors;
+        assert_eq!(errors.len(), 2, "{source}: {errors:?}");
+        let found = errors[0].help.as_deref().unwrap_or_default();
+        assert!(found.contains(help), "{source}: {found}");
+    }
+    let valid = "fn f() { switch(1); try(2); do(3); let try = 1; for (a, b) in c {} }";
+    assert_eq!(codes(valid), [""; 0]);
+    assert_eq!(codes("@test\nfn f() {}"), ["E0001"]);
+    assert_eq!(codes("pub(in a::b) fn f() {}"), ["E0100"]);
+}

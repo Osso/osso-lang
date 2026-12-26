@@ -262,7 +262,7 @@ impl<'a> Parser<'a> {
                 Some("write a list type: `List<T>`")
             }
             ("pub", "#") => Some("attributes come before `pub`"),
-            ("+", "+") => Some("write `n += 1`"),
+            ("+", "+") | ("=", "+") => Some("write `n += 1`"),
             (_, "+") if self.ahead(1) == Token::Plus => Some("write `n += 1`"),
             ("<", ">") => Some("write `!=`"),
             (_, ":") if self.ahead(1) == Token::Eq => {

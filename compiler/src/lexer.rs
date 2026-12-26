@@ -187,6 +187,10 @@ impl Lexer<'_> {
             return self.push(Token::Str, start);
         }
         let span = Span::new(start, self.position);
+        if character == '@' && self.is_first_of_line(start) {
+            // A decorator: the rest of the line belongs to it.
+            self.skip_while(|byte| byte != b'\n');
+        }
         let message = format!("unexpected character `{character}`");
         let error = Diagnostic::new("E0001", span, message);
         self.out.errors.push(match character {
@@ -198,6 +202,11 @@ impl Lexer<'_> {
                 None => error,
             },
         });
+    }
+
+    fn is_first_of_line(&self, start: usize) -> bool {
+        self.source[..start].lines().last().is_none_or(|line| line.trim().is_empty())
+            || self.source[..start].ends_with('\n')
     }
 
     /// The length of the one character before the `'` that ends it.
@@ -261,8 +270,33 @@ impl Lexer<'_> {
         }
         self.skip_while(is_word);
         let span = Span::new(start, self.position);
+        if self.label_of_loop(span) {
+            return;
+        }
         let error = Diagnostic::new("E0005", span, "there are no lifetimes");
         self.out.errors.push(error.help("values have no references; remove it").fix(span, ""));
+    }
+
+    /// Rust habits: `'a: loop` and `break 'a`.
+    fn label_of_loop(&mut self, span: Span) -> bool {
+        const MESSAGE: &str = "a loop has no name";
+        let after = self.rest().strip_prefix(':').map(str::trim_start);
+        if after
+            .is_some_and(|text| ["loop", "while", "for"].iter().any(|word| text.starts_with(word)))
+        {
+            self.position += 1;
+        } else if !matches!(
+            self.out.lexemes.last().map(|lexeme| lexeme.token),
+            Some(Token::Break | Token::Continue)
+        ) {
+            return false;
+        }
+        if !self.out.errors.iter().any(|error| error.message == MESSAGE) {
+            self.out.errors.push(Diagnostic::new("E0005", span, MESSAGE).help(
+                "put the loops into a function and leave them with `return`, or test a variable after the inner loop",
+            ));
+        }
+        true
     }
 
     fn error(&mut self, code: &'static str, start: usize, message: impl Into<String>) {
