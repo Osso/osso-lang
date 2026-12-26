@@ -1,29 +1,29 @@
 # Comparison with Rust: eight small programs
 
-Measured 2026-12-24 at commit `b1b4594` on a shared host at a load of 45 to 63. The pairs in `bench/rust/` have the same algorithm and the same output. Times, instructions and memory are from `bench/rust/compare.py` (best of 5 runs). The cycle ratio is the median of 25 pairs of runs, in user cycles. Read the numbers as ratios; the cycle ratio is the best measure of speed here.
+Measured 2026-12-26 at commit `3d50900` on a shared host at a load of 28 to 47. The pairs in `bench/rust/` have the same algorithm and the same output. Times, instructions and memory are from `bench/rust/compare.py` (best of 5 runs). The cycle ratio is the median of 25 pairs of runs, in user cycles. Read the numbers as ratios; the cycle ratio is the best measure of speed here.
 
 | Program | Release, osso | Rust | Time, ratio | Cycles, ratio | Instructions, ratio | Memory, osso | Rust | Dev time, ratio |
 |---|---|---|---|---|---|---|---|---|
-| `ints` | 533 ms | 426 ms | 1.3 | 1.3 | 2.1 | < 15 MB | < 15 MB | 3.3 |
-| `floats` | 194 ms | 45 ms | 4.3 | 5.1 | 4.7 | < 15 MB | < 15 MB | 10.9 |
-| `lists` | 389 ms | 93 ms | 4.2 | 5.6 | 4.2 | 89 MB | 17 MB | 1.5 |
-| `maps` | 796 ms | 341 ms | 2.3 | 3.0 | 2.2 | 21 MB | < 15 MB | 0.8 |
-| `text` | 212 ms | 102 ms | 2.1 | 2.8 | 2.4 | 64 MB | 17 MB | 0.7 |
-| `records` | 678 ms | 246 ms | 2.8 | 2.7 | 2.1 | 123 MB | 47 MB | 0.9 |
-| `trees` | 606 ms | 994 ms | 0.6 | 0.5 | 0.5 | 24 MB | 18 MB | 0.3 |
-| `tasks` | 174 ms | 84 ms | 2.1 | 1.2 | 1.6 | < 15 MB | < 15 MB | 3.6 |
+| `ints` | 427 ms | 365 ms | 1.2 | 1.2 | 2.0 | < 15 MB | < 15 MB | 3.3 |
+| `floats` | 211 ms | 35 ms | 6.0 | 7.1 | 7.0 | < 15 MB | < 15 MB | 7.3 |
+| `lists` | 332 ms | 66 ms | 5.1 | 5.0 | 4.3 | 89 MB | 16 MB | 1.6 |
+| `maps` | 575 ms | 201 ms | 2.9 | 2.6 | 1.8 | 21 MB | < 15 MB | 0.9 |
+| `text` | 166 ms | 82 ms | 2.0 | 2.6 | 2.2 | 64 MB | 17 MB | 0.6 |
+| `records` | 549 ms | 199 ms | 2.8 | 2.5 | 2.0 | 123 MB | 46 MB | 0.8 |
+| `trees` | 458 ms | 943 ms | 0.5 | 0.5 | 0.4 | 24 MB | 18 MB | 0.5 |
+| `tasks` | 164 ms | 117 ms | 1.4 | 1.1 | 1.6 | < 15 MB | < 15 MB | 2.9 |
 
-The geometric mean for release programs is 2.1 for time, 2.2 for cycles and 2.1 for instructions. At the first measurement of the day the mean of the times was 4.6. The cycle ratio of one program changes by up to 20% between two runs of the measurement. For a decision about one change, compare the old and the new program directly, with a copy of the old one as a control.
+The geometric mean for release programs is 2.1 for time, 2.1 for cycles and 2.0 for instructions. The cycle ratio of one program changes by up to 20% between two runs of the measurement. For a decision about one change, compare the old and the new program directly, with a copy of the old one as a control.
 
-- **The rest of the difference:** each value is one word that describes itself, so each read and write of a float in a struct or a list converts it and tests its tag. (The table is from before floats were in the word: `floats` now needs 1.48 times the cycles in release and 0.6 times in dev.) An item of a `List<bool>` needs 8 bytes, and 1 in Rust; this is most of the difference in the prime sieve of `lists`. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
+- **The rest of the difference:** each value is one word that describes itself, so each read and write of a float in a struct or a list converts it and tests its tag. This is most of the loop of `floats`, which has the largest ratio. An item of a `List<bool>` needs 8 bytes, and 1 in Rust; this is most of the difference in the prime sieve of `lists`. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
 
 One project from 10 copies of each program, 2,853 lines in each language:
 
 | Build | Clean, osso | Rust | After an edit, osso | Rust | Directory, osso | Rust |
 |---|---|---|---|---|---|---|
-| dev | 76 ms | 2,354 ms | 82 ms | 2,111 ms | 14 MB | 16 MB |
-| release | 2,391 ms | 4,235 ms | 2,526 ms | 3,373 ms | 14 MB | 2 MB |
+| dev | 21 ms | 1,717 ms | 35 ms | 1,675 ms | 14 MB | 16 MB |
+| release | 1,888 ms | 2,870 ms | 2,091 ms | 2,787 ms | 14 MB | 2 MB |
 
 - A release build of this project took 33.9 s before large functions stayed functions and the program became several units.
 
