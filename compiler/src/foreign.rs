@@ -40,10 +40,12 @@ pub fn check(
             name,
             interface: interfaces.iter().find(|interface| interface.module == *name),
         };
+        // A wrong type gives one error, not one for each function that has it.
+        let mut compared = Vec::new();
         for (index, item) in program.module(module).tree.items.iter().enumerate() {
             let id = ItemId { module, index: index as u32 };
             for (tree, method) in functions_without_body(&item.kind) {
-                let error = checker.function(id, method, tree).err();
+                let error = checker.function(id, method, tree, &mut compared).err();
                 errors.extend(error.map(|error| (module, error)));
             }
         }
@@ -77,6 +79,7 @@ impl Checker<'_> {
         item: ItemId,
         method: Option<u32>,
         tree: &ast::Function,
+        compared: &mut Vec<ItemId>,
     ) -> Result<(), Diagnostic> {
         let path = path_in_module(self.signatures, item, method);
         // The compiler itself reports a failed `assert`.
@@ -137,7 +140,7 @@ impl Checker<'_> {
         }
         let types = self.interface.map_or(&[][..], |interface| &interface.types);
         for ty in params.iter().chain([result]) {
-            if let Some(message) = self.wrong_type(ty, types, &mut Vec::new()) {
+            if let Some(message) = self.wrong_type(ty, types, compared) {
                 return fail("E0453", message, "declare the same type in both languages".into());
             }
         }
@@ -282,6 +285,11 @@ mod tests {
         assert_eq!(
             one(good, &[], "f(H) -> A"),
             "E0453 the Rust type `A` is a handle, so it has no fields"
+        );
+        let twice = "struct A { x: int, fn g(self) -> int ! ForeignError; } fn f(a: A) -> A ! ForeignError;";
+        assert_eq!(
+            errors(twice, &[], &["A::g(A) -> int", "f(A) -> A"]),
+            ["E0453 the Rust type `A` is a handle, so it has no fields"]
         );
         assert_eq!(
             one("fn f(x: int) -> str ! ForeignError;", &[], "f(float) -> str"),
