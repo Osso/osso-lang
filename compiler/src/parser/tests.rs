@@ -186,6 +186,28 @@ fn code_in_a_string_gets_a_raw_string() {
 }
 
 #[test]
+fn an_open_brace_in_a_string_is_the_error() {
+    let fix = |source: &str| {
+        let error = parse(source).errors.remove(0);
+        assert_eq!((error.code, error.message.contains("starts a value")), ("E0003", true));
+        error.fix.map(|fix| fix.replacement)
+    };
+    assert_eq!(fix("fn f() { g(\"{\"); }"), Some("r".into()));
+    assert_eq!(fix("fn f() { g(\"if a {\"); }"), Some("r".into()));
+    assert_eq!(fix("fn f() { g(\"a {name\"); }"), None);
+    assert_eq!(fix("fn f() {\n    g(\"{\\\"a\\\": 1}\");\n}"), None);
+}
+
+#[test]
+fn self_with_a_type_loses_the_type() {
+    let source = "struct S { a: int, fn f(self: S, b: int) {} fn g(mut self: S) {} }";
+    let errors = parse(source).errors;
+    let texts: Vec<_> = errors.iter().map(|e| e.fix.as_ref().unwrap().span.text(source)).collect();
+    assert_eq!(texts, [": S", ": S"]);
+    assert_eq!(codes("fn f(self: S, b: int) {}"), ["E0134", "E0100"]);
+}
+
+#[test]
 fn bit_operators_name_the_method() {
     for (operator, method) in [
         ("&", "bit_and"),

@@ -84,6 +84,10 @@ fn numbers_convert_only_where_it_is_exact() {
         ]
     );
     assert_eq!(
+        body_errors("assert(true) == false;"),
+        ["E0412 `==` cannot combine `()` and `bool` <assert(true == false)>"]
+    );
+    assert_eq!(
         body_errors("let mut b = b\"a\"; b.push(\"\\n\"); if b[0] == \"10\" {}"),
         [
             "E0401 expected `int`, found `str` [if the number is a byte, write `b'\\n'`]",

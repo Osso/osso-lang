@@ -1,7 +1,7 @@
 use super::{ASSIGNED_VALUE, Failed, Parse, Parser};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
-use crate::lexer::{BRACE_HELP, Token};
+use crate::lexer::{BRACE_HELP, Token, is_code};
 use crate::literal::decode;
 use crate::span::Span;
 
@@ -595,13 +595,9 @@ impl Parser<'_> {
     /// A space after the brace shows code in a text, such as `"body { margin: 0 }"`. The errors since
     /// `before` are about that code, so one error that names the raw string replaces them.
     fn explain_brace(&mut self, before: usize, literal: Span, brace: usize) {
-        let text = literal.text(self.source);
-        // `r` alone is enough when the text has no quote, no escape and no other value.
-        let is_raw_safe = text.matches('"').count() == 2
-            && !text.contains('\\')
-            && !text.contains("}}")
-            && text.split('{').skip(1).all(|rest| rest.starts_with([' ', '}']));
-        if self.source.as_bytes()[brace + 1] == b' ' && is_raw_safe {
+        let contents = literal.text(self.source).trim_matches('"');
+        let is_text = self.source.as_bytes()[brace + 1] == b' ' && !contents.contains('"');
+        if is_text && is_code(contents) {
             self.errors.truncate(before);
             let message = "`{` starts a value in this text, but no value follows";
             let start = Span::new(literal.start as usize, literal.start as usize);

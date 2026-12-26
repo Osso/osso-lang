@@ -640,7 +640,12 @@ impl<'a> Checker<'a> {
         let is_equality = matches!(operator, BinaryOp::Eq | BinaryOp::NotEq);
         let option = self.builtin().option;
         let is_fallible = |ty: &Type| matches!(ty, Type::Fallible { .. });
-        let error = if is_fallible(left) || is_fallible(right) {
+        let [first, second] = operands.map(|operand| self.text(operand));
+        let asserted = first.strip_prefix("assert(").and_then(|rest| rest.strip_suffix(')'));
+        let error = if let Some(condition) = asserted {
+            let whole = format!("assert({condition} {} {second})", operator.text());
+            error.fix(span, whole)
+        } else if is_fallible(left) || is_fallible(right) {
             error.help(HANDLE_FIRST)
         } else if has_float && self.is_number(left) && self.is_number(right) {
             error.help("convert the exact number with `to_float()`, or write a float such as `2f`")

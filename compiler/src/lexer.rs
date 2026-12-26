@@ -1,4 +1,4 @@
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, Fix};
 use crate::habits;
 use crate::literal::{self, radix};
 use crate::span::Span;
@@ -389,14 +389,23 @@ impl Lexer<'_> {
             Ok(end) => self.position = end,
             Err(is_interpolation) => {
                 self.skip_while(|byte| byte != b'\n');
-                self.error("E0003", start, "this string has no end on its line");
-                let error = self.out.errors.last_mut().expect("the error is new");
-                let help = if is_interpolation {
-                    BRACE_HELP
+                let (message, help) = if is_interpolation {
+                    ("`{` starts a value in this string, and the value has no end", BRACE_HELP)
                 } else {
-                    "write `\"` at its end, and `\\n` for a line break; only a raw string `r\"...\"` can have several lines"
+                    (
+                        "this string has no end on its line",
+                        "write `\"` at its end, and `\\n` for a line break; only a raw string `r\"...\"` can have several lines",
+                    )
                 };
-                error.help = Some(help.into());
+                self.error("E0003", start, message);
+                let error = self.out.errors.last_mut().expect("the error is new");
+                let contents = self.source[start..self.position].split('"').nth(1);
+                if is_interpolation && contents.is_some_and(is_code) {
+                    error.fix =
+                        Some(Fix { span: Span::new(start, start), replacement: "r".into() });
+                } else {
+                    error.help = Some(help.into());
+                }
             }
         }
         self.push(token, start);
@@ -414,6 +423,14 @@ fn is_word(byte: u8) -> bool {
         table
     };
     IS_WORD[byte as usize]
+}
+
+/// Whether the braces in a string are part of code, as in `body { margin: 0 }`, and the string would
+/// be right as a raw string. `contents` has no quote.
+pub fn is_code(contents: &str) -> bool {
+    !contents.contains('\\')
+        && !contents.contains("}}")
+        && contents.split('{').skip(1).all(|rest| rest.is_empty() || rest.starts_with([' ', '}']))
 }
 
 /// The offset after the closing quote of the string that opens at `open`.

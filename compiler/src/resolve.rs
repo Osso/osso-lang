@@ -324,8 +324,13 @@ impl<'a> Resolver<'a> {
         let ending = format!("::{rest}");
         let all: Vec<_> = own.chain(standard::names()).collect();
         let exact: Vec<_> = all.iter().copied().filter(|known| known.ends_with(&ending)).collect();
-        if !exact.is_empty() || name.contains("::") {
+        if !exact.is_empty() {
             return exact;
+        }
+        if let Some((root, after)) = rest.split_once("::") {
+            let ending = format!("::{after}");
+            let is_own = |known: &&str| !standard::is_standard(known) && known.ends_with(&ending);
+            return all.into_iter().filter(|known| root != "std" && is_own(known)).collect();
         }
         let last = |known: &&'a str| known.rsplit("::").next().unwrap_or(known);
         let near = closest(rest, all.iter().map(last));
@@ -632,6 +637,13 @@ mod tests {
                 "app E0203 `load` is already defined in this module",
             ]
         );
+    }
+
+    #[test]
+    fn a_wrong_project_name_leads_to_the_module_of_the_project() {
+        let program = program(&[("site", "use app::http;"), ("site::http", "")]);
+        let fix = resolve(&program).errors[0].1.fix.clone().unwrap();
+        assert_eq!(fix.replacement, "site::http");
     }
 
     #[test]

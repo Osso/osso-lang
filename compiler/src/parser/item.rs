@@ -333,10 +333,23 @@ impl Parser<'_> {
             return Ok(None);
         }
         let span = self.since(start);
+        if self.peek() == Token::Colon {
+            self.typed_receiver()?;
+        }
         if self.peek() != Token::CloseParen {
             self.expect(Token::Comma)?;
         }
         Ok(Some(Receiver { mutable, span }))
+    }
+
+    /// Rust and Python habit: `self: Name`.
+    fn typed_receiver(&mut self) -> Parse<()> {
+        let start = self.advance();
+        self.ty()?;
+        let span = self.since(start);
+        let message = "`self` has no type: a method stands in the body of its type";
+        self.report(Diagnostic::new("E0100", span, message).fix(span, ""));
+        Ok(())
     }
 
     /// Rust habit: `&self`, `&mut self`.
