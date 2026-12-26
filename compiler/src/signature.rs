@@ -114,6 +114,11 @@ impl TypeSignature {
     pub fn method(&self, name: &str) -> Option<&FunctionSignature> {
         self.methods.iter().find(|method| &*method.name == name)
     }
+
+    /// Whether the runtime keeps the data of a value: a method has no body here.
+    pub fn has_hidden_data(&self) -> bool {
+        self.methods.iter().any(|method| !method.has_body)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

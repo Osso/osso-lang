@@ -6,7 +6,7 @@ use crate::diagnostic::Diagnostic;
 use crate::habits::Habit;
 use crate::hir::{self, Conversion, ExprKind, LocalId, Part, Statement};
 use crate::literal;
-use crate::signature::{FieldSignature, TypeBody, VariantFields};
+use crate::signature::{FieldSignature, FunctionSignature, TypeBody, TypeSignature, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
 use std::sync::Arc;
@@ -117,7 +117,12 @@ impl<'a> Checker<'a> {
                 (ExprKind::While { condition, body }, Type::unit())
             }),
             E::For { pattern, values, body } => self.for_loop(pattern, values, body),
-            E::Return(value) => (self.return_value(value.as_deref(), span), self.never()),
+            E::Return(value) => {
+                if !self.require_body("return", span) {
+                    return self.invalid(span);
+                }
+                (self.return_value(value.as_deref(), span), self.never())
+            }
             E::Break(value) => (self.break_value(value.as_deref(), span), self.never()),
             E::Continue => {
                 self.require_loop("continue", span);
@@ -344,6 +349,10 @@ impl<'a> Checker<'a> {
         let name = path.span.text(self.source);
         let declared = match (&signature.body, variant) {
             (TypeBody::Struct(declared), _) => {
+                if declared.is_empty() && signature.has_hidden_data() {
+                    self.report_hidden_data(signature, span);
+                    return self.invalid(span);
+                }
                 self.check_field_access(item, declared, fields.iter().map(|field| &field.name));
                 declared
             }
@@ -383,6 +392,29 @@ impl<'a> Checker<'a> {
             Some(index) => ExprKind::Variant { item, variant: index as u32, fields },
         };
         hir::Expr { kind, ty, span }
+    }
+
+    /// Reports a literal of a type such as `List`, whose data is not in fields.
+    fn report_hidden_data(&mut self, signature: &TypeSignature, span: Span) {
+        let name = &signature.name;
+        let creates = |method: &&FunctionSignature| method.public && method.receiver.is_none();
+        let help = match &**name {
+            "bool" => "write `false`".into(),
+            "int" | "num" => "write `0`".into(),
+            "float" => "write `0.0f`".into(),
+            "str" => "write `\"\"`".into(),
+            "bytes" => "write `b\"\"`".into(),
+            "List" => "write `[]`".into(),
+            "Map" => "write `[:]`".into(),
+            "Task" => "call `spawn`".into(),
+            _ => match signature.methods.iter().find(creates) {
+                Some(method) => format!("call `{name}::{}`", method.name),
+                None => "call a function that gives one".into(),
+            },
+        };
+        let message =
+            format!("`{name}` has no fields to set, so a literal cannot make a value of it");
+        self.report(Diagnostic::new("E0445", span, message).help(help));
     }
 
     fn record_values(
@@ -854,6 +886,9 @@ impl<'a> Checker<'a> {
             }
             return self.invalid(span);
         };
+        if !self.require_body("?", span) {
+            return self.invalid(span);
+        }
         let result = self.inference.shallow(&self.result.clone()).clone();
         let (declared_value, declared) = match &result {
             Type::Fallible { value, errors } => (Type::clone(value), errors.to_vec()),
@@ -1332,6 +1367,20 @@ impl<'a> Checker<'a> {
         let help = "write `for (index, item) in list.enumerate()`";
         self.report(Diagnostic::new("E0401", pattern.span, message).help(help));
         Type::Unknown
+    }
+
+    /// Reports a `return` or a `?` in a place without a function to leave.
+    fn require_body(&mut self, word: &str, span: Span) -> bool {
+        let Some(place) = self.no_body.filter(|_| self.depth == 0) else { return true };
+        let message =
+            format!("`{word}` cannot stand in {place}, because there is no function to leave");
+        let help = if word == "?" {
+            "handle the error with `match` or `unwrap_or`, or move the code to a function"
+        } else {
+            "write the value as the last expression, or move the code to a function"
+        };
+        self.report(Diagnostic::new("E0444", span, message).help(help));
+        false
     }
 
     fn return_value(&mut self, value: Option<&'a ast::Expr>, span: Span) -> ExprKind {

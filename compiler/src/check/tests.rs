@@ -420,6 +420,42 @@ fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
 }
 
 #[test]
+fn return_and_question_need_a_function_to_leave() {
+    let start = "struct B {} pure fn g() -> int ! B { Err(B {}) }";
+    let places = [
+        ("a constant", "const A: int = { LEAVE; 1 };"),
+        ("a default value", "struct S { a: int = { LEAVE; 1 } }"),
+        ("a default value", "fn f(a: int = { LEAVE; 1 }) -> int ! B { a }"),
+        ("a default value", "trait P { fn f(self, a: int = { LEAVE; 1 }); }"),
+        ("a contract", "fn f(a: int) -> int ! B requires { LEAVE; true } { a }"),
+        ("a contract", "fn f(a: int) -> int ! B ensures { LEAVE; true } { a }"),
+    ];
+    for (place, source) in places {
+        for (word, leave) in [("return", "return 1"), ("?", "g()?")] {
+            let found = errors(&format!("{start} {}", source.replace("LEAVE", leave)));
+            assert_eq!(found.len(), 1, "{found:?}");
+            let error = format!("E0444 `{word}` cannot stand in {place}, because");
+            assert!(found[0].starts_with(&error), "{found:?}");
+        }
+    }
+    let closure = "requires [a].all(x => { if x > 1 { return false; } true })";
+    assert_eq!(errors(&format!("fn f(a: int) -> int {closure} {{ return a; }}")), NONE);
+}
+
+#[test]
+fn a_literal_cannot_make_a_value_of_a_type_without_fields_to_set() {
+    let error = |name: &str, help: &str| {
+        format!(
+            "E0445 `{name}` has no fields to set, so a literal cannot make a value of it [{help}]"
+        )
+    };
+    assert_eq!(body_errors("let _: int = int {};"), [error("int", "write `0`")]);
+    assert_eq!(body_errors("let _: List<int> = List {};"), [error("List", "write `[]`")]);
+    assert_eq!(body_errors("let _: Set<int> = Set {};"), [error("Set", "call `Set::from`")]);
+    assert_eq!(errors("struct Own {} fn f() -> Own { Own {} }"), NONE);
+}
+
+#[test]
 fn a_header_names_hash_and_reflect_only_when_the_fields_have_them() {
     let key = "E0402 `float` does not implement `Hash` [a map key cannot contain a `float` or a function]";
     assert_eq!(errors("struct S: Hash { a: int, f: float }"), [key]);

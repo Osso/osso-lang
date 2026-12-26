@@ -506,6 +506,9 @@ struct Checker<'a> {
     matched: Vec<LocalId>,
     /// The declared result of the function, or the result of the closure around this point.
     result: Type,
+    /// The part of a declaration that is checked now, when it is not the body of a function.
+    /// `return` and `?` have no function to leave there.
+    no_body: Option<&'static str>,
     loops: Vec<LoopContext>,
     /// The value of each open pipe step.
     holes: Vec<LocalId>,
@@ -561,6 +564,7 @@ impl<'a> Checker<'a> {
             in_place: Vec::new(),
             matched: Vec::new(),
             result: Type::unit(),
+            no_body: None,
             loops: Vec::new(),
             holes: Vec::new(),
             pure: false,
@@ -588,6 +592,7 @@ impl<'a> Checker<'a> {
             params.push(self.declare("self", ty, receiver.mutable, receiver.span));
         }
         let mut defaults = Vec::new();
+        self.no_body = Some("a default value");
         for (param, signature) in function.params.iter().zip(&signature.params) {
             // A default cannot use other parameters, because the caller evaluates it.
             let default = param.default.as_ref().map(|value| {
@@ -598,6 +603,7 @@ impl<'a> Checker<'a> {
             });
             defaults.push(default);
         }
+        self.no_body = None;
         for (param, signature) in function.params.iter().zip(&signature.params) {
             let name = &param.name;
             params.push(self.declare(&name.text, signature.ty.clone(), param.mutable, name.span));
@@ -677,6 +683,7 @@ impl<'a> Checker<'a> {
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         self.scopes.push(Vec::new());
+        self.no_body = Some("a contract");
         for contract in &function.contracts {
             if contract.kind == ast::ContractKind::Requires {
                 requires.push(self.expect(&contract.condition, &bool));
@@ -688,6 +695,7 @@ impl<'a> Checker<'a> {
                 ensures.push(self.expect(&contract.condition, &bool));
             }
         }
+        self.no_body = None;
         self.scopes.pop();
         self.pure = pure;
         let result = (!ensures.is_empty()).then_some(result);
@@ -700,6 +708,7 @@ impl<'a> Checker<'a> {
         ty: &Type,
         uses: &mut Vec<Use>,
     ) -> (Body, Vec<Diagnostic>) {
+        self.no_body = Some("a constant");
         let value = self.expect(value, ty);
         uses.append(&mut self.constants);
         self.finish(Body::plain(value))
@@ -711,6 +720,7 @@ impl<'a> Checker<'a> {
         values: impl Iterator<Item = (Option<&'a ast::Expr>, &'a Type)>,
     ) -> (Body, Vec<Diagnostic>) {
         self.pure = true;
+        self.no_body = Some("a default value");
         let defaults = values.map(|(value, ty)| value.map(|value| self.expect(value, ty)));
         let defaults = defaults.collect();
         let kind = ExprKind::Tuple(Vec::new());
@@ -1157,7 +1167,7 @@ impl<'a> Checker<'a> {
         }
         let Some(signature) = self.type_signature(named.item) else { return true };
         let plain = [builtin.bool, builtin.int, builtin.num, builtin.str, builtin.bytes];
-        let has_hidden_data = signature.methods.iter().any(|method| !method.has_body)
+        let has_hidden_data = signature.has_hidden_data()
             && !plain.contains(&named.item)
             && named.item != builtin.option;
         if is_reflect && has_hidden_data {
