@@ -535,6 +535,7 @@ impl Parser<'_> {
     pub(super) fn string_parts(&mut self, literal: Span) -> Parse<Vec<StringPart>> {
         let bytes = self.source.as_bytes();
         let Some(contents) = self.string_contents(literal, 1) else { return Ok(Vec::new()) };
+        let before = self.errors.len();
         let end = contents.end as usize;
         let mut parts = Vec::new();
         let mut text_start = contents.start as usize;
@@ -571,7 +572,7 @@ impl Parser<'_> {
                     }
                     let value = self
                         .embedded(Span::new(at + 1, close), Self::expr)
-                        .inspect_err(|_| self.explain_brace())?;
+                        .inspect_err(|_| self.explain_brace(before, literal, at))?;
                     parts.push(StringPart::Value(value));
                     at = close + 1;
                     text_start = at;
@@ -590,7 +591,23 @@ impl Parser<'_> {
     }
 
     /// The writer of a wrong value in a string perhaps wanted a brace.
-    fn explain_brace(&mut self) {
+    ///
+    /// A space after the brace shows code in a text, such as `"body { margin: 0 }"`. The errors since
+    /// `before` are about that code, so one error that names the raw string replaces them.
+    fn explain_brace(&mut self, before: usize, literal: Span, brace: usize) {
+        let text = literal.text(self.source);
+        // `r` alone is enough when the text has no quote, no escape and no other value.
+        let is_raw_safe = text.matches('"').count() == 2
+            && !text.contains('\\')
+            && !text.contains("}}")
+            && text.split('{').skip(1).all(|rest| rest.starts_with([' ', '}']));
+        if self.source.as_bytes()[brace + 1] == b' ' && is_raw_safe {
+            self.errors.truncate(before);
+            let message = "`{` starts a value in this text, but no value follows";
+            let start = Span::new(literal.start as usize, literal.start as usize);
+            self.report(Diagnostic::new("E0100", literal, message).fix(start, "r"));
+            return;
+        }
         let error = self.errors.last_mut().expect("a failed value has an error");
         if error.fix.is_none() {
             error.help.get_or_insert_with(|| BRACE_HELP.into());

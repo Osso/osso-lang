@@ -133,7 +133,7 @@ An `IDENT` that names a variant without fields in scope is a compile error with 
 - [x] `x += 1` is a statement, not an expression.
 - [x] A `let ... else` block must leave the enclosing block.
 - [x] In an interpolation, a `"` starts a nested string.
-- [x] A string ends on its line. Only a raw string, `r"..."` or `r#"..."#`, can have several lines. It has any number of `#`, the same on both sides. A word directly after its end is an error that names the form with one more `#`.
+- [x] A string ends on its line. Only a raw string, `r"..."` or `r#"..."#`, can have several lines. It has any number of `#`, the same on both sides. A word directly after its end is an error that names the form with one more `#`. Code in a normal string, such as `"a { margin: 0 }"`, is one error with the fix to insert `r`.
 
 ## How it works
 

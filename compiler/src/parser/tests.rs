@@ -165,10 +165,23 @@ fn rust_habits_name_the_replacement() {
 
 #[test]
 fn a_wrong_value_in_a_string_names_the_way_to_write_a_brace() {
-    for text in ["int f() { return 1; }", "{a b}", "{1 +}", ".x { color: red }"] {
+    for text in ["{a b}", "{1 +}", "{a:>8}", "{ a: {b} }", r"\n{ a: 1 }", "{ \"a\": 1 }"] {
         let parsed = parse(&format!("fn f() {{ print(\"{text}\"); }}"));
         let help = parsed.errors[0].help.as_deref().unwrap_or_default();
         assert!(help.contains("for a brace, write `{{`"), "{text}: {help}");
+    }
+}
+
+#[test]
+fn code_in_a_string_gets_a_raw_string() {
+    for text in ["int f() { return 1; }", ".x { color: red }", "a {} b { c; d } { e: 1 }"] {
+        let source = format!("fn f() {{ let a = \"{text}\"; }}");
+        let parsed = parse(&source);
+        assert_eq!(parsed.errors.len(), 1, "{text}");
+        let fix = parsed.errors[0].fix.as_ref().unwrap();
+        assert_eq!((fix.replacement.as_str(), fix.span.start), ("r", 17), "{text}");
+        let fixed = source.replace("a = \"", "a = r\"");
+        assert!(parse(&fixed).errors.is_empty(), "{text}");
     }
 }
 
