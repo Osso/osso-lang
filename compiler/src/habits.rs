@@ -190,12 +190,20 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("List" | "Range", "every") => return Some(Habit::Name("all")),
         ("List" | "Range", "some") => return Some(Habit::Name("any")),
         ("List", "head") => return Some(Habit::Name("first")),
+        ("bytes", "contains" | "includes") => "write `data.find(part).is_some()`",
+        ("bytes", "all" | "any" | "filter" | "fold") => "write a loop: `for byte in data { ... }`",
+        ("bytes", "ends_with") => {
+            "write `data.len() >= n && data.slice(data.len() - n..data.len()) == end`"
+        }
+        ("bytes", "index_of" | "index") => return Some(Habit::Name("find")),
+        ("str", "byte_at") => "write `text.to_bytes()[index]`",
         ("List" | "str", "has" | "includes") => return Some(Habit::Name("contains")),
         ("Map" | "Set", "contains" | "contains_key" | "includes" | "has_key") => {
             return Some(Habit::Name("has"));
         }
         ("Map", "items") => return Some(Habit::Name("entries")),
         ("Map" | "Set", "delete" | "pop" | "discard") => return Some(Habit::Name("remove")),
+        ("Set", "to_list" | "items") => return Some(Habit::Name("values")),
         ("Set", "add") => return Some(Habit::Name("insert")),
         ("str", "to_upper" | "to_uppercase" | "to_upper_case") => {
             return Some(Habit::Name("upper"));
@@ -216,6 +224,27 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         _ => return None,
     };
     Some(Habit::Help(help))
+}
+
+/// Help for a function that the type of the same name has in another language.
+pub fn function(ty: &str, word: &str) -> Option<&'static str> {
+    Some(match (ty, word) {
+        ("float", "from") => "convert an `int` or `num` with `x.to_float()`",
+        ("int", "from") => {
+            "a `num` or `float` has `floor()`, `ceil()` and `round()`; a text needs `int::parse(text)`"
+        }
+        ("num", "from") => {
+            "an `int` is also a `num`; a `float` has `to_num()`, and a text needs `num::parse(text)`"
+        }
+        ("str", "from") => "write the value in a text: `\"{value}\"`",
+        ("bytes", "from") => "a text has `to_bytes()`",
+        ("List", "filled" | "repeat" | "fill") => "write `[value].repeat(count)`",
+        ("List", "with_capacity") => "the empty list is `[]`, and it grows with `push`",
+        ("List", "from") => {
+            "a range has `to_list()`, a `Set` has `values()` and a `Map` has `entries()`"
+        }
+        _ => return None,
+    })
 }
 
 /// `toUpperCase` as `to_upper_case`.

@@ -30,6 +30,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 
 ### check
 
+- [x] CHOSEN: a missing or needless `}` gives one error, not one for each later method. The columns show where a function without its `}` ends.
 - [x] CHOSEN: a missing name is one error in each module, with the number of other places. `--json` has each place.
 - [x] CHOSEN: an error for an unknown method, field, parameter, variant or public name gives the similar name as its fix. When no name is similar, it lists all names that are possible there. A name that is a function or a method of a type in the module gives this type: `regex::parse` gives `Regex::new(..)`.
 - [x] CHOSEN: `osso check [file or project]` reports all errors without a build. `--json` prints one object per line with byte offsets and the fix, for agents. It is not in the brief; `build` reports the same errors.

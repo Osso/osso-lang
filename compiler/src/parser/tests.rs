@@ -105,7 +105,26 @@ fn pipe_steps_need_exactly_one_hole() {
 }
 
 #[test]
+fn a_wrong_number_of_braces_gives_one_error() {
+    let methods = "    fn two(self) -> int {\n        2\n    }\n}\nfn main() {}\n";
+    let open = format!(
+        "struct S {{\n    fn one(self) {{\n        if a {{\n            b();\n    }}\n\n{methods}"
+    );
+    assert_eq!(codes(&open), ["E0100"]);
+    let closed =
+        format!("struct S {{\n    fn one(self) {{\n        a();\n    }}\n    }}\n\n{methods}");
+    assert_eq!(codes(&closed), ["E0134"]);
+    let number = format!(
+        "struct S {{\n    fn one(self) {{\n        a(); }}\n        2\n    }}\n\n{methods}"
+    );
+    assert_eq!(codes(&number), ["E0100"]);
+    // This one is inside the other function, which has its `}`.
+    assert_eq!(codes("fn a() {\n    fn b() {}\n    let c = 1;\n}\n"), ["E0100"]);
+}
+
+#[test]
 fn rust_habits_name_the_replacement() {
+    assert_eq!(body_codes("let a = [0; 5]; let b = f([[1]; n + 1]);"), ["E0100"; 2]);
     assert_eq!(codes("fn f(&self) {}"), ["E0111", "E0134"]);
     assert_eq!(codes("fn f(a: &mut int) {}"), ["E0111"]);
     assert_eq!(codes("struct A {} impl A { fn f(self) {} }"), ["E0137"]);

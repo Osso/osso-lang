@@ -788,6 +788,9 @@ impl Parser<'_> {
             }
             return Ok(ExprKind::Map(entries));
         }
+        if self.peek() == Token::Semicolon {
+            return self.repeated_item(first);
+        }
         let mut items = vec![first];
         if self.eat(Token::Comma) {
             items.extend(self.list(Token::CloseBracket, Self::list_item)?);
@@ -795,6 +798,17 @@ impl Parser<'_> {
             return self.unexpected("`,` or `]`");
         }
         Ok(ExprKind::List(items))
+    }
+
+    /// Rust habit: `[item; count]`.
+    fn repeated_item(&mut self, item: Expr) -> Parse<ExprKind> {
+        let start = self.advance();
+        let count = self.expr()?;
+        self.expect(Token::CloseBracket)?;
+        let fix = format!("].repeat({})", count.span.text(self.source));
+        let error = Diagnostic::new("E0100", start, "a list has no `;`");
+        self.report(error.fix(self.since(start), fix));
+        Ok(ExprKind::List(vec![item]))
     }
 
     fn list_item(&mut self) -> Parse<Expr> {
@@ -957,6 +971,10 @@ impl Parser<'_> {
                     return Ok((statements, None));
                 }
                 Token::End => return self.unexpected("`}`"),
+                _ if self.is_after_open_function() => {
+                    self.report_open_function();
+                    return Ok((statements, None));
+                }
                 _ => {}
             }
             let before = self.position;
@@ -968,6 +986,21 @@ impl Parser<'_> {
                 }
                 Err(Failed) => self.recover_statement(before),
             }
+        }
+    }
+
+    /// Whether the next function starts before the end of this one. The columns show it, because a
+    /// function inside another one is a different error.
+    fn is_after_open_function(&self) -> bool {
+        self.at_method() && self.is_first_of_line() && self.column() <= self.function_column
+    }
+
+    /// Reports it once for all blocks that are open.
+    fn report_open_function(&mut self) {
+        let span = self.span();
+        if self.errors.last().is_none_or(|error| error.span != span) {
+            let error = Diagnostic::new("E0100", span, "the function before this one has no end");
+            self.report(error.help("a `}` is missing before this line"));
         }
     }
 

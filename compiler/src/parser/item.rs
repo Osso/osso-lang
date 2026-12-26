@@ -18,6 +18,10 @@ impl Parser<'_> {
     pub(super) fn module(&mut self) -> Module {
         let mut module = Module::default();
         while self.peek() != Token::End {
+            if self.is_in_wrong_type && self.eat(Token::CloseBrace) {
+                self.is_in_wrong_type = false;
+                continue;
+            }
             let before = self.position;
             let parsed = if self.peek() == Token::Use {
                 self.import(module.items.is_empty()).map(|import| module.uses.push(import))
@@ -29,6 +33,7 @@ impl Parser<'_> {
                 if self.position == before {
                     self.advance();
                 }
+                self.is_in_wrong_type = true;
                 self.skip_until(Self::starts_item);
             }
         }
@@ -188,12 +193,15 @@ impl Parser<'_> {
     }
 
     fn check_free_function(&mut self, function: &Function) {
-        if let Some(receiver) = &function.receiver {
+        if let Some(receiver) = &function.receiver
+            && !self.is_in_wrong_type
+        {
             let message = "only a method has a `self` parameter";
-            self.report(
-                Diagnostic::new("E0134", receiver.span, message)
-                    .help("move this function into the body of its `struct`, `enum` or `trait`"),
-            );
+            self.report(Diagnostic::new("E0134", receiver.span, message).help(
+                "move this function into its `struct`, `enum` or `trait`; if it is already there, \
+                     one `}` before it is too many",
+            ));
+            self.is_in_wrong_type = true;
         }
     }
 
@@ -261,6 +269,7 @@ impl Parser<'_> {
     }
 
     fn function(&mut self) -> Parse<Function> {
+        self.function_column = self.column();
         let pure = self.eat(Token::Pure);
         self.expect(Token::Fn)?;
         let name = self.name()?;
@@ -478,7 +487,7 @@ impl Parser<'_> {
     }
 
     /// Looks past attributes and `pub`.
-    fn at_method(&self) -> bool {
+    pub(super) fn at_method(&self) -> bool {
         let mut distance = 0;
         while self.ahead(distance) == Token::Hash {
             let mut depth = 0;
@@ -612,6 +621,7 @@ impl Parser<'_> {
     }
 
     fn test(&mut self) -> Parse<Test> {
+        self.function_column = self.column();
         self.advance();
         if self.peek() != Token::Str {
             let error = Diagnostic::new("E0100", self.span(), "the name of a test is a text");

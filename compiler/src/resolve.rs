@@ -412,6 +412,8 @@ impl Visit<'_> {
 
 /// A list of names that is longer than this hides the useful ones.
 const FEW_NAMES: usize = 12;
+/// Nobody reads a list that is longer than this. The longest one of `std` is shorter.
+const MOST_NAMES: usize = 60;
 
 /// Completes the error for an unknown name with the fix, or with the names that it can be: all, or
 /// of many only those that have a word in common with it.
@@ -422,8 +424,13 @@ pub fn suggest(error: Diagnostic, name: &Name, kind: &str, known: &[&str]) -> Di
         None => {
             let similar: Vec<&str> =
                 known.iter().copied().filter(|other| share_word(&name.text, other)).collect();
-            if known.len() <= FEW_NAMES || similar.is_empty() {
+            if known.len() <= FEW_NAMES || similar.is_empty() && known.len() <= MOST_NAMES {
                 return error.help(format!("the {kind} are `{}`", known.join("`, `")));
+            }
+            if similar.is_empty() {
+                let count = known.len();
+                return error
+                    .help(format!("none of the {count} {kind} has a word of `{}`", name.text));
             }
             error.help(format!(
                 "of the {} {kind}, these have a word of `{}`: `{}`",

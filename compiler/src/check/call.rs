@@ -214,7 +214,10 @@ impl<'a> Checker<'a> {
             "new" | "empty" if item == builtin.list => {
                 error.help("the empty list is `[]`: `let mut list: List<int> = [];`")
             }
-            _ => suggest(error, name, "names in it", &names),
+            word => match habits::function(&signature.name, word) {
+                Some(help) if item.module == builtin.str.module => error.help(help),
+                _ => suggest(error, name, "names in it", &names),
+            },
         });
         None
     }

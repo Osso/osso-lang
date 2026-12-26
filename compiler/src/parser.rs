@@ -50,6 +50,10 @@ struct Parser<'a> {
     holes: Option<Vec<Span>>,
     /// Whether the current closure had a `?`.
     has_try: bool,
+    /// The column of the function or test around the current token.
+    function_column: usize,
+    /// Whether the parser left a wrong type and now reads the rest of it as items.
+    is_in_wrong_type: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -62,6 +66,8 @@ impl<'a> Parser<'a> {
             records_allowed: true,
             holes: None,
             has_try: false,
+            function_column: 0,
+            is_in_wrong_type: false,
         }
     }
 
@@ -218,6 +224,11 @@ impl<'a> Parser<'a> {
                 "a variant has no number; write a method that gives it, with `match self { ... }`"
                     .into(),
             ),
+            ("a method or `}`", token)
+                if token != Token::Ident && self.previous().text(self.source) == "}" =>
+            {
+                Some("the `}` before this ended a method; one `}` is probably too many".into())
+            }
             ("a type", Token::OpenBracket) => Some("write a list type: `List<T>`".into()),
             ("a type", Token::Eq) => Some("write `let name = value;`, without `:`".into()),
             ("`=`", Token::Comma) => Some("write `let (a, b) = ...;`".into()),
@@ -324,6 +335,13 @@ impl<'a> Parser<'a> {
                 self.skip_rest_of_statement();
             }
         }
+    }
+
+    /// The number of bytes before the first word of the current line.
+    fn column(&self) -> usize {
+        let before = &self.source[..self.span().start as usize];
+        let line = &before[before.rfind('\n').map_or(0, |end| end + 1)..];
+        line.len() - line.trim_start().len()
     }
 
     fn is_first_of_line(&self) -> bool {

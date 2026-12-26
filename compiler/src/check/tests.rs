@@ -886,6 +886,31 @@ fn rust_methods_name_the_replacement() {
 }
 
 #[test]
+fn an_import_that_makes_a_cycle_is_not_the_help() {
+    let errors = check_all(&[
+        ("app::view", "use app::store;\npub struct View { at: store::Item }"),
+        ("app::store", "pub struct Item { id: int }\nfn f() { let views: List<View> = []; }"),
+    ]);
+    let help = "it is in `app::view`, which imports `app::store`; move it into a module that both can import";
+    assert_eq!(errors, [format!("E0300 there is no type `View` [{help}]")]);
+}
+
+#[test]
+fn a_function_of_another_language_names_the_osso_form() {
+    assert_eq!(
+        body_errors("let a = float::from(3); let b = List::filled(3, 0);"),
+        [
+            "E0404 `float` has no `from` [convert an `int` or `num` with `x.to_float()`]",
+            "E0404 `List` has no `filled` [write `[value].repeat(count)`]"
+        ]
+    );
+    assert_eq!(
+        body_errors("let a = b\"a\".contains(b\"b\");"),
+        ["E0404 `bytes` has no method `contains` [write `data.find(part).is_some()`]"]
+    );
+}
+
+#[test]
 fn private_parts_stay_in_their_module() {
     let store = (
         "store",

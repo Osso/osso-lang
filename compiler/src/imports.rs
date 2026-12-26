@@ -295,8 +295,17 @@ pub(crate) fn possible_imports(
     found.extend(declaring_modules(&library, None, word, is_module));
     found.sort();
     found.dedup();
-    let lines: Vec<String> = found.iter().map(|import| format!("`{}`", import.line())).collect();
-    (!lines.is_empty()).then(|| format!("add {}", lines.join(" or ")))
+    let own = &program.module(from).source.name;
+    let (cyclic, possible): (Vec<_>, Vec<_>) =
+        found.iter().partition(|import| leads_to(program, import.module(), own));
+    let lines: Vec<String> = possible.iter().map(|import| format!("`{}`", import.line())).collect();
+    if !lines.is_empty() {
+        return Some(format!("add {}", lines.join(" or ")));
+    }
+    let module = cyclic.first()?.module();
+    Some(format!(
+        "it is in `{module}`, which imports `{own}`; move it into a module that both can import"
+    ))
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
