@@ -182,6 +182,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             "`x.to_num()` gives an `Option<num>`, and a `num` has `fixed(digits)`"
         }
         ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
+        ("num", "div") => {
+            "`/` gives an exact `num`; for whole numbers, write `a.div(b)` in the place of `a / b`"
+        }
         ("int" | "num", "sqrt") => "write `x.to_float().sqrt()`",
         ("int", "rem" | "mod" | "modulo") => "write `a % b`",
         ("List" | "Map" | "Set" | "bytes", "length" | "size" | "count") => {
@@ -197,9 +200,6 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("List", "head") => return Some(Habit::Name("first")),
         ("bytes", "contains" | "includes") => "write `data.find(part).is_some()`",
         ("bytes", "all" | "any" | "filter" | "fold") => "write a loop: `for byte in data { ... }`",
-        ("bytes", "ends_with") => {
-            "write `data.len() >= n && data.slice(data.len() - n..data.len()) == end`"
-        }
         ("bytes", "index_of" | "index") => return Some(Habit::Name("find")),
         ("str", "byte_at") => "write `text.to_bytes()[index]`",
         ("List" | "str", "has" | "includes") => return Some(Habit::Name("contains")),
@@ -361,7 +361,7 @@ mod tests {
             ("assert 1 == 1;", "`assert(condition);`"),
             ("print \"a\";", "`print(value);`"),
             ("let x = None;", "`let name: Option<int> = None;`"),
-            ("print(1, 2);", "(value: Show)"),
+            ("print(1, 2);", "`print(\"{a} {b}\")`"),
             ("let mut a = 1; let mut b = 2; (a, b) = (b, a);", "`let (x, y) = ...; a = x; b = y;`"),
             ("let x = [1].first() ?? 0;", "`value.unwrap_or(other)`"),
             ("let x = [1].first() ?: 0;", "`value.unwrap_or(other)`"),

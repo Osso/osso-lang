@@ -872,6 +872,8 @@ impl<'a> Checker<'a> {
                 "remove the text: a failure shows the condition; for your own text, write \
                  `if !condition { panic(\"text\"); }`"
                     .to_string()
+            } else if matches!(&*signature.name, "print" | "print_error") {
+                format!("write one text: `{}(\"{{a}} {{b}}\")`", signature.name)
             } else {
                 format!("the parameters are ({})", names.join(", "))
             };
@@ -904,6 +906,15 @@ impl<'a> Checker<'a> {
         let value = self.infer(&arg.value, Want::Type(ty));
         if !self.inference.unify(&value.ty, ty) {
             self.mismatch(&value.ty.clone(), ty, value.span);
+        }
+        if !arg.mutable && self.is_fixed(&value) {
+            // Perhaps the writer of the function wanted a variable of its own.
+            let message = "the function changes the variable of the caller, and this is not a `let mut` variable";
+            let help = "store it in a `let mut` variable and write `mut` before it; or, if the function \
+                        needs only a copy, remove `mut` from its parameter and start it with \
+                        `let mut name = name;`";
+            self.report(Diagnostic::new("E0407", arg.value.span, message).help(help));
+            return value;
         }
         if !arg.mutable && matches!(value.root().kind, ExprKind::Local(_) | ExprKind::Invalid) {
             let start = arg.value.span.start as usize;

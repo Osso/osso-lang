@@ -606,14 +606,32 @@ fn only_mutable_variables_change() {
         errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
         ["E0407 the function changes this argument, so the call must say `mut` <mut >"]
     );
-    for call in ["add([0])", "add(mut [0])"] {
+    assert_eq!(
+        errors(&format!("{start} fn f() {{ add(mut [0]); }}")),
+        [
+            "E0408 this value is temporary, so a change to it would be lost [store it in a `let mut` variable first]"
+        ]
+    );
+    for call in ["add([0])", "let a = [0]; add(a)", "if let Some(a) = Some([0]) { add(a); }"] {
         assert_eq!(
             errors(&format!("{start} fn f() {{ {call}; }}")),
             [
-                "E0408 this value is temporary, so a change to it would be lost [store it in a `let mut` variable first]"
+                "E0407 the function changes the variable of the caller, and this is not a `let mut` variable [store it in a `let mut` variable and write `mut` before it; or, if the function needs only a copy, remove `mut` from its parameter and start it with `let mut name = name;`]"
             ]
         );
     }
+    assert_eq!(
+        body_errors("let half = 7 / 2; let _ = [1, 2].take(half);"),
+        [
+            "E0401 expected `int`, found `num` [`/` gives an exact `num`: write `a.div(b)` for a whole number in `half = 7 / 2`]"
+        ]
+    );
+    assert_eq!(
+        body_errors("let _ = (7 / 2).div(2);"),
+        [
+            "E0404 `num` has no method `div` [`/` gives an exact `num`; for whole numbers, write `a.div(b)` in the place of `a / b`]"
+        ]
+    );
 }
 
 #[test]

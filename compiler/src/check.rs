@@ -1488,6 +1488,15 @@ impl<'a> Checker<'a> {
         (is_exact && self.is(wanted, builtin.float)).then_some("x.to_float()")
     }
 
+    /// The statement `name = a / b` that gave the variable at `span` its value and its type.
+    fn division_behind(&self, span: Span) -> Option<&'a str> {
+        let name = self.text(span);
+        let local = self.locals.iter().rev().find(|local| &*local.name == name)?;
+        let (statement, _) = self.source[local.span.start as usize..].split_once(';')?;
+        let value = statement.strip_prefix(name)?.strip_prefix(" = ")?;
+        (value.contains(" / ") && !value.contains('\n')).then_some(statement)
+    }
+
     fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {
         let message = format!("expected `{}`, found `{}`", self.show(wanted), self.show(found));
         let builtin = self.builtin();
@@ -1528,6 +1537,14 @@ impl<'a> Checker<'a> {
             }
             _ if self.is(found, builtin.option) && !self.is(wanted, builtin.option) => {
                 error.help("handle `None` with `match`, `let ... else` or `unwrap_or`")
+            }
+            _ if self.is(found, builtin.num)
+                && self.is(wanted, builtin.int)
+                && let Some(division) = self.division_behind(span) =>
+            {
+                error.help(format!(
+                    "`/` gives an exact `num`: write `a.div(b)` for a whole number in `{division}`"
+                ))
             }
             _ if self.is(found, builtin.num) && self.is(wanted, builtin.int) => {
                 error.help("use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division; if the int starts a sum, write its type: `let sum: num = ...`")

@@ -1577,6 +1577,18 @@ impl<'a> Checker<'a> {
         self.check_changeable(place);
     }
 
+    /// Whether the value is temporary, or a part of an immutable variable of this function.
+    pub(super) fn is_fixed(&self, value: &hir::Expr) -> bool {
+        match value.root().kind {
+            ExprKind::Local(local) => {
+                let index = local.0 as usize;
+                !self.locals[index].mutable && self.depths[index] == self.depth
+            }
+            ExprKind::Invalid => false,
+            _ => true,
+        }
+    }
+
     /// Reports a place that cannot change: an immutable or captured variable, or a temporary.
     fn check_changeable(&mut self, place: &hir::Expr) {
         let root = place.root();
