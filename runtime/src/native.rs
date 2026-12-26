@@ -621,6 +621,8 @@ fn text(method: &str) -> Option<Native> {
             Value::option(parts.map(|(first, second)| pair(Value::str(first), Value::str(second))))
         }),
         "trim" => native!(|a| Value::str(a.value(0).as_str().trim())),
+        "trim_start" => native!(|a| Value::str(a.value(0).as_str().trim_start())),
+        "trim_end" => native!(|a| Value::str(a.value(0).as_str().trim_end())),
         "lower" => native!(|a| Value::str(a.value(0).as_str().to_lowercase())),
         "upper" => native!(|a| Value::str(a.value(0).as_str().to_uppercase())),
         "contains" => native!(|a| Value::bool(a.value(0).as_str().contains(a.value(1).as_str()))),
@@ -927,6 +929,7 @@ fn set_functions(method: &str) -> Option<Native> {
             Value::set(items)
         }),
         "len" => native!(|a| len(set(&a.value(0)).len())),
+        "is_empty" => native!(|a| Value::bool(set(&a.value(0)).is_empty())),
         "has" => native!(|a| Value::bool(set(&a.value(0)).contains_key(&a.value(1)))),
         "values" => native!(|a| Value::list(set(&a.value(0)).keys().cloned().collect())),
         "insert" => native!(|a| Value::bool(set_mut(a.place(0)).insert(a.value(1), ()).is_none())),

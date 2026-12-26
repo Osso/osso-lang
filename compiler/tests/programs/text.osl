@@ -14,4 +14,11 @@ fn main() {
     print([1234.fixed(0, thousands: " "), 1234.fixed(1)]);
     print("aé😀".code_points());
     assert("".code_points().is_empty());
+    for padded in ["  a b \n", "", "\t\u{a0}é", "x"] {
+        print([padded.trim(), padded.trim_start(), padded.trim_end()]);
+    }
+    let mut seen: Set<int> = Set::from([]);
+    print(seen.is_empty());
+    seen.insert(1);
+    print(seen.is_empty());
 }

@@ -204,6 +204,8 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             return Some(Habit::Name("lower"));
         }
         ("str", "strip") => return Some(Habit::Name("trim")),
+        ("str", "lstrip" | "trim_left") => return Some(Habit::Name("trim_start")),
+        ("str", "rstrip" | "trim_right") => return Some(Habit::Name("trim_end")),
         ("str", "index_of" | "index") => return Some(Habit::Name("find")),
         ("str", "bytes" | "as_bytes" | "encode") => return Some(Habit::Name("to_bytes")),
         ("str", "splitlines") => return Some(Habit::Name("lines")),

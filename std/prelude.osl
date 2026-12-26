@@ -137,6 +137,8 @@ pub struct str: Show & Ord & Hash {
     /// The parts before and after the first `separator`.
     pub pure fn split_once(self, separator: str) -> Option<(str, str)>;
     pub pure fn trim(self) -> str;
+    pub pure fn trim_start(self) -> str;
+    pub pure fn trim_end(self) -> str;
     pub pure fn lower(self) -> str;
     pub pure fn upper(self) -> str;
     pub pure fn contains(self, part: str) -> bool;
@@ -285,6 +287,7 @@ pub struct Map<K: Hash, V> {
 pub struct Set<T: Hash> {
     pub pure fn from(values: List<T>) -> Set<T>;
     pub pure fn len(self) -> int;
+    pub pure fn is_empty(self) -> bool;
     pub pure fn has(self, value: T) -> bool;
     pub pure fn values(self) -> List<T>;
     /// Whether the value is new.
