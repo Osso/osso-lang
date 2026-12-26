@@ -43,12 +43,21 @@ fn main() -> () ! IoError {
         Ok(_) => print("listed"),
         Err(e: IoError) => print(e.message),
     }
+    fs::remove_dir_all(temporary)?;
+    fs::create_dir(temporary)?;
+    fs::write_text("{temporary}/file", "")?;
+    match fs::remove_dir(temporary) {
+        Ok(_) => print("removed a directory with a file"),
+        Err(e: IoError) => print("{e.path == temporary}"),
+    }
+    fs::remove_file("{temporary}/file")?;
     fs::remove_dir(temporary)?;
+    print(fs::exists(temporary));
     fs::create_dir(temporary)?;
     let other = fs::create_temp_dir()?;
     print("{fs::list(temporary)?} {other != temporary}");
-    fs::remove_dir(temporary)?;
-    fs::remove_dir(other)?;
+    fs::remove_dir_all(temporary)?;
+    fs::remove_dir_all(other)?;
     match fs::metadata(temporary) {
         Ok(_) => print("still there"),
         Err(e: IoError) => print(e.kind),
@@ -75,7 +84,7 @@ fn main() -> () ! IoError {
     }
     let stat = Command::new("stat", ["-c", "%a", "{file}.old"]).output()?;
     print("{stat.code} {stat.stdout.to_str()}");
-    fs::remove_dir(directory)?;
+    fs::remove_dir_all(directory)?;
     print(fs::exists(directory));
 
     let sort = Command { ...Command::new("sort", []), input: b"b\na\n" };

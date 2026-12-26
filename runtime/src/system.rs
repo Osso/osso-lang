@@ -275,6 +275,10 @@ pub fn find_fs(name: &str) -> Option<Native> {
         }),
         "remove_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);
+            done(path.as_str(), fs::remove_dir(path.as_str()))
+        }),
+        "remove_dir_all" => native!(Effect::Files, |a| {
+            let path = a.value(0);
             done(path.as_str(), fs::remove_dir_all(path.as_str()))
         }),
         "join" => native!(|a| {

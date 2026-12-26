@@ -153,8 +153,11 @@ pub fn remove_file(path: str) -> () ! IoError;
 /// name. This is slow, and a program that is stopped does not need it.
 pub fn sync(path: str) -> () ! IoError;
 
-/// Removes a directory with everything in it.
+/// Removes an empty directory. A directory with something in it is an error.
 pub fn remove_dir(path: str) -> () ! IoError;
+
+/// Removes a directory with everything in it.
+pub fn remove_dir_all(path: str) -> () ! IoError;
 
 /// The two parts with one `/` between them. An absolute `part` replaces `base`.
 pub pure fn join(base: str, part: str) -> str;

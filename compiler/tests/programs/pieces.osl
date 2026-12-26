@@ -55,5 +55,5 @@ fn main() -> () ! IoError {
     print(message(reader.read_exact(100)));
     reader.seek(3)?;
     print(reader.read_line()?);
-    fs::remove_dir(directory)?;
+    fs::remove_dir_all(directory)?;
 }

@@ -30,7 +30,7 @@ fn main() -> () ! IoError {
     }
     report(process.wait());
     report(process.wait());
-    fs::remove_dir(directory)?;
+    fs::remove_dir_all(directory)?;
 
     // More input and output than a pipe can hold.
     let big = "0123456789abcde\n".repeat(20000).to_bytes();

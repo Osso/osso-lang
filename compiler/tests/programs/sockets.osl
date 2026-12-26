@@ -23,7 +23,7 @@ fn main() -> () ! IoError | TaskPanicked {
     print(problem(Listener::tcp("127.0.0.1:99999")));
     print(fails(Stream::unix(fs::join(directory, "none"))));
     print(fails(Listener::unix("x".repeat(200))));
-    fs::remove_dir(directory)?;
+    fs::remove_dir_all(directory)?;
 }
 
 fn problem<T>(result: T ! IoError) -> str {
