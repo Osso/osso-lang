@@ -1,6 +1,6 @@
 # Comparison with Rust: eight small programs
 
-Measured 2026-12-26 at commit `3d50900` on a shared host at a load of 28 to 47. The pairs in `bench/rust/` have the same algorithm and the same output. Times, instructions and memory are from `bench/rust/compare.py` (best of 5 runs). The cycle ratio is the median of 25 pairs of runs, in user cycles. Read the numbers as ratios; the cycle ratio is the best measure of speed here.
+Measured 2026-12-26 at commit `762cf1b` on a shared host at a load of 28 to 47. The pairs in `bench/rust/` have the same algorithm and the same output. Times, instructions and memory are from `bench/rust/compare.py` (best of 5 runs). The cycle ratio is the median of 25 pairs of runs, in user cycles. Read the numbers as ratios; the cycle ratio is the best measure of speed here.
 
 | Program | Release, osso | Rust | Time, ratio | Cycles, ratio | Instructions, ratio | Memory, osso | Rust | Dev time, ratio |
 |---|---|---|---|---|---|---|---|---|
