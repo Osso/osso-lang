@@ -401,13 +401,34 @@ impl Visit<'_> {
     }
 }
 
-/// Completes the error for an unknown name with the fix, or with all names that it can be.
+/// A list of names that is longer than this hides the useful ones.
+const FEW_NAMES: usize = 12;
+
+/// Completes the error for an unknown name with the fix, or with the names that it can be: all, or
+/// of many only those that have a word in common with it.
 pub fn suggest(error: Diagnostic, name: &Name, kind: &str, known: &[&str]) -> Diagnostic {
     match closest(&name.text, known.iter().copied()) {
         Some(near) => error.fix(name.span, near),
         None if known.is_empty() => error,
-        None => error.help(format!("the {kind} are `{}`", known.join("`, `"))),
+        None => {
+            let similar: Vec<&str> =
+                known.iter().copied().filter(|other| share_word(&name.text, other)).collect();
+            if known.len() <= FEW_NAMES || similar.is_empty() {
+                return error.help(format!("the {kind} are `{}`", known.join("`, `")));
+            }
+            error.help(format!(
+                "of the {} {kind}, these have a word of `{}`: `{}`",
+                known.len(),
+                name.text,
+                similar.join("`, `")
+            ))
+        }
     }
+}
+
+/// Whether two names have a word in common. Short words such as `is` and `to` say little.
+fn share_word(name: &str, other: &str) -> bool {
+    name.split('_').any(|word| word.len() > 2 && other.split('_').any(|part| part == word))
 }
 
 /// The candidate that is most like `name`, if it is close enough to be a typing error.

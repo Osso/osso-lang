@@ -727,6 +727,12 @@ fn pure_functions_use_only_pure_functions() {
 }
 
 #[test]
+fn a_long_list_of_methods_has_only_the_similar_ones() {
+    let errors = body_errors("let a = [1].get_first();");
+    assert!(errors[0].ends_with("these have a word of `get_first`: `get`, `first`]"), "{errors:?}");
+}
+
+#[test]
 fn rust_methods_name_the_replacement() {
     assert_eq!(
         body_errors("let a = [1].iter();"),
