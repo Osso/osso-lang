@@ -271,6 +271,10 @@ pub fn type_name(word: &str) -> Option<&'static str> {
         "HashMap" | "BTreeMap" | "Record" | "dict" | "Dict" => "Map",
         "HashSet" | "BTreeSet" | "set" => "Set",
         "Optional" => "Option",
+        "Debug" | "Display" | "ToString" | "Stringable" | "Printable" => "Show",
+        "PartialOrd" | "Comparable" | "Ordered" => "Ord",
+        "Hashable" => "Hash",
+        "Iterator" | "IntoIterator" | "Iterable" => "Iterate",
         _ => return None,
     })
 }
@@ -290,6 +294,13 @@ pub fn type_replacement(word: &str) -> Option<&'static str> {
         "Callable" | "Function" | "Func" | "Fn" | "FnMut" | "FnOnce" => {
             "write a function type: `fn(int) -> str`"
         }
+        "Eq" | "PartialEq" | "Equal" | "Equatable" | "Equals" => {
+            "leave it out: `==` and `!=` work for every type"
+        }
+        "Clone" | "Copy" | "Cloneable" => {
+            "leave it out: `let mut copy = value;` is a copy for every type"
+        }
+        "Default" => "give the fields their values in the type: `struct Size { width: int = 80 }`",
         "Box" | "Rc" | "Arc" => "write the type itself; values are shared automatically",
         _ => return None,
     })
@@ -369,6 +380,26 @@ mod tests {
             let help = found[0].help.as_deref().unwrap_or_default();
             assert!(help.contains(wanted), "{body}: {found:?}");
             assert_eq!(found[0].fix, None, "{body}");
+        }
+    }
+
+    #[test]
+    fn traits_of_other_languages_say_what_to_write() {
+        for (name, wanted) in [
+            ("Eq", "leave it out: `==`"),
+            ("Clone", "leave it out: `let mut copy = value;`"),
+            ("Default", "`struct Size { width: int = 80 }`"),
+        ] {
+            for text in [format!("struct S: {name} {{}}"), format!("fn f<T: {name}>(a: T) {{}}")] {
+                let error = &errors(&text)[0];
+                let help = error.help.as_deref().unwrap_or_default();
+                assert!(help.contains(wanted), "{text}: {help}");
+            }
+        }
+        for (name, right) in [("Display", "Show"), ("Comparable", "Ord"), ("Hashable", "Hash")] {
+            let text = format!("fn f<T: {name}>(a: T) {{}}");
+            let fix = errors(&text)[0].fix.clone().expect("it has a fix");
+            assert_eq!(apply(&text, vec![fix]), format!("fn f<T: {right}>(a: T) {{}}"));
         }
     }
 
