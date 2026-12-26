@@ -490,6 +490,30 @@ fn only_mutable_variables_change() {
         errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
         ["E0407 the function changes this argument, so the call must say `mut` <mut >"]
     );
+    for call in ["add([0])", "add(mut [0])"] {
+        assert_eq!(
+            errors(&format!("{start} fn f() {{ {call}; }}")),
+            [
+                "E0408 this value is temporary, so a change to it would be lost [store it in a `let mut` variable first]"
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_dot_after_a_type_gets_the_path() {
+    let start =
+        "struct S { a: int, fn make() -> S { S { a: 1 } } fn show(self) {} } enum E { A, B(int) }";
+    let check = |value: &str| errors(&format!("{start} fn f() {{ let x = {value}; }}"));
+    let is_path =
+        |what: &str, path: &str| [format!("E0400 a {what} of a type needs `::`: `{path}` <::>")];
+    assert_eq!(check("S.make()"), is_path("function", "S::make"));
+    assert_eq!(check("E.A"), is_path("variant", "E::A"));
+    assert_eq!(check("E.B(1)"), is_path("variant", "E::B"));
+    assert_eq!(
+        check("S.show()"),
+        ["E0400 `S` is a type, not a value [build a value with `Type { field: value }`]"]
+    );
 }
 
 #[test]

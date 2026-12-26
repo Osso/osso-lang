@@ -635,6 +635,9 @@ impl<'a> Checker<'a> {
     // Access
 
     fn field(&mut self, value: &'a ast::Expr, name: &'a ast::Name, span: Span) -> hir::Expr {
+        if self.refuse_dot_after_type(value, name) {
+            return self.invalid(span);
+        }
         let value = self.infer(value, Want::Any);
         let ty = self.inference.shallow(&value.ty).clone();
         if ty == Type::Unknown {
@@ -1467,10 +1470,7 @@ impl<'a> Checker<'a> {
 
     /// Reports a place that cannot change: an immutable or captured variable, or a temporary.
     fn check_changeable(&mut self, place: &hir::Expr) {
-        let mut root = place;
-        while let ExprKind::Field { value, .. } | ExprKind::Index { value, .. } = &root.kind {
-            root = value;
-        }
+        let root = place.root();
         let local = match root.kind {
             ExprKind::Local(local) => local,
             ExprKind::Invalid => return,

@@ -42,6 +42,17 @@ pub struct Expr {
     pub span: Span,
 }
 
+impl Expr {
+    /// The variable or value that this place is a part of.
+    pub fn root(&self) -> &Expr {
+        let mut root = self;
+        while let ExprKind::Field { value, .. } | ExprKind::Index { value, .. } = &root.kind {
+            root = value;
+        }
+        root
+    }
+}
+
 #[derive(Debug)]
 pub enum Part {
     Text(Span),

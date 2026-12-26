@@ -867,12 +867,6 @@ impl<'a> Checker<'a> {
     }
 
     fn argument(&mut self, arg: &'a ast::Argument, ty: &Type, mutable: bool) -> hir::Expr {
-        let start = arg.value.span.start as usize;
-        if mutable && !arg.mutable {
-            let message = "the function changes this argument, so the call must say `mut`";
-            let error = Diagnostic::new("E0407", arg.value.span, message);
-            self.report(error.fix(Span::new(start, start), "mut "));
-        }
         if !mutable {
             if arg.mutable {
                 let message = "the function does not change this argument; remove `mut`";
@@ -884,6 +878,12 @@ impl<'a> Checker<'a> {
         let value = self.infer(&arg.value, Want::Type(ty));
         if !self.inference.unify(&value.ty, ty) {
             self.mismatch(&value.ty.clone(), ty, value.span);
+        }
+        if !arg.mutable && matches!(value.root().kind, ExprKind::Local(_) | ExprKind::Invalid) {
+            let start = arg.value.span.start as usize;
+            let message = "the function changes this argument, so the call must say `mut`";
+            let error = Diagnostic::new("E0407", arg.value.span, message);
+            self.report(error.fix(Span::new(start, start), "mut "));
         }
         self.check_mutable(&value);
         value
@@ -941,6 +941,10 @@ impl<'a> Checker<'a> {
         span: Span,
         want: Want,
     ) -> hir::Expr {
+        if self.refuse_dot_after_type(value, name) {
+            self.check_stray(args);
+            return self.invalid(span);
+        }
         let mut receiver = self.infer(value, Want::Any);
         let mut ty = self.inference.resolve(&receiver.ty);
         let mut found = self.find_method(&ty, &name.text);
@@ -978,6 +982,32 @@ impl<'a> Checker<'a> {
         callee.type_args =
             self.function_arguments(signature, callee.type_args, type_args, name.span);
         self.finish_call(callee, signature, Some(receiver), args, span, want)
+    }
+
+    /// The habit `Type.name` for a function or a variant of a type.
+    pub(super) fn refuse_dot_after_type(&mut self, value: &ast::Expr, name: &Name) -> bool {
+        let ast::ExprKind::Path { path, .. } = &value.kind else { return false };
+        if path.segments.len() == 1 && self.local(&path.segments[0].text).is_some() {
+            return false;
+        }
+        let Some(signature) =
+            self.type_at(&path.segments).and_then(|item| self.type_signature(item))
+        else {
+            return false;
+        };
+        let is_function =
+            signature.method(&name.text).is_some_and(|method| method.receiver.is_none());
+        let is_variant = matches!(&signature.body, TypeBody::Enum(variants)
+            if variants.iter().any(|(variant, _)| *variant == name.text));
+        if !is_function && !is_variant {
+            return false;
+        }
+        let what = if is_function { "function" } else { "variant" };
+        let message =
+            format!("a {what} of a type needs `::`: `{}::{}`", self.text(value.span), name.text);
+        let dot = Span::new(value.span.end as usize, name.span.start as usize);
+        self.report(Diagnostic::new("E0400", name.span, message).fix(dot, "::"));
+        true
     }
 
     pub(super) fn find_method(&self, ty: &Type, name: &str) -> Option<Method<'a>> {
