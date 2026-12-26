@@ -542,9 +542,14 @@ pub fn to_hex(value: &Value) -> String {
     }
 }
 
-pub fn parse_hex(text: &str) -> Option<Value> {
-    let valid = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_hexdigit());
-    if !valid { None } else { BigInt::parse_bytes(text.as_bytes(), 16).map(Value::big) }
+pub fn to_octal(value: &Value) -> String {
+    format!("{:o}", &*to_big(value))
+}
+
+/// Reads digits of the base `radix`, without a sign.
+pub fn parse_digits(text: &str, radix: u32) -> Option<Value> {
+    let valid = !text.is_empty() && text.chars().all(|digit| digit.is_digit(radix));
+    if !valid { None } else { BigInt::parse_bytes(text.as_bytes(), radix).map(Value::big) }
 }
 
 /// A larger exponent in a text would make a number with millions of digits.

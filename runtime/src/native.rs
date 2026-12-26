@@ -544,7 +544,11 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("int", "parse") => native!(|a| Value::option(number::parse_int(a.value(0).as_str()))),
         ("int", "to_hex") => native!(|a| Value::str(number::to_hex(&a.value(0)))),
         ("int", "parse_hex") => {
-            native!(|a| Value::option(number::parse_hex(a.value(0).as_str())))
+            native!(|a| Value::option(number::parse_digits(a.value(0).as_str(), 16)))
+        }
+        ("int", "to_octal") => native!(|a| Value::str(number::to_octal(&a.value(0)))),
+        ("int", "parse_octal") => {
+            native!(|a| Value::option(number::parse_digits(a.value(0).as_str(), 8)))
         }
         ("num", "parse") => native!(|a| Value::option(number::parse_num(a.value(0).as_str()))),
         (_, "abs") => native!(|a| abs(a.value(0))),
@@ -1398,6 +1402,8 @@ mod tests {
         );
         let hex = |digits| show(&call("int::parse_hex", vec![text(digits)]));
         assert_eq!(["2F", "", "-1", "0x1"].map(hex), ["Some(47)", "None", "None", "None"]);
+        let octal = |digits| show(&call("int::parse_octal", vec![text(digits)]));
+        assert_eq!(["0644", "", "-1", "8"].map(octal), ["Some(420)", "None", "None", "None"]);
     }
 
     #[test]

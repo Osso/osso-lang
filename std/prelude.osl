@@ -56,6 +56,10 @@ pub struct int: Show & Ord & Hash {
     /// Hexadecimal digits in lower case, without zeros at the start: `255.to_hex()` is `ff`, and
     /// `(-255).to_hex()` is `-ff`.
     pub pure fn to_hex(self) -> str;
+    /// Reads octal digits, such as `644`, without a sign or `0o`.
+    pub pure fn parse_octal(text: str) -> Option<int>;
+    /// Octal digits without zeros at the start: `420.to_octal()` is `644`.
+    pub pure fn to_octal(self) -> str;
 }
 
 /// An exact rational number.

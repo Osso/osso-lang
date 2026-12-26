@@ -153,6 +153,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("str", "split_whitespace" | "fields") => return Some(Habit::Name("words")),
         ("int", "hex" | "to_hex_string") => return Some(Habit::Name("to_hex")),
+        ("int", "oct" | "octal" | "to_oct" | "to_octal_string") => {
+            return Some(Habit::Name("to_octal"));
+        }
         ("str", "format") => "write the value in the text: `\"{value}\"`",
         ("str", "join") => "write `list.join(separator)`",
         ("str", "zfill") => "write `text.pad_start(width, \"0\")`",
