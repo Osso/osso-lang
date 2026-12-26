@@ -28,6 +28,9 @@ use infer::{Inference, any_variable};
 use osso_runtime::code::Constant;
 use osso_runtime::effect::Effect;
 
+/// A loop that `loop` writes better: only `loop` can be the last value of a function.
+const ENDLESS: &str = "while true";
+
 /// Identifies a function body: a function, a method (by position), a constant or a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BodyId {
@@ -1430,6 +1433,12 @@ impl<'a> Checker<'a> {
             }
             _ if self.is(wanted, builtin.str) => {
                 error.help("put the value in a string: `\"{value}\"`")
+            }
+            _ if *found == Type::unit() && self.source[span.start as usize..].starts_with(ENDLESS) => {
+                let start = span.start as usize;
+                error
+                    .help("write `loop`, which ends only with `break` or `return`")
+                    .fix(Span::new(start, start + ENDLESS.len()), "loop")
             }
             _ if *found == Type::unit() => {
                 error.help("the last line of the block has a `;`, or the block has no value")

@@ -317,6 +317,15 @@ fn a_fallible_closure_can_run_for_ever() {
 }
 
 #[test]
+fn an_endless_while_as_the_result_is_a_loop() {
+    let found = errors("fn f(a: int) -> int { while true { if a > 1 { return a; } } }");
+    assert!(
+        found.iter().any(|error| error.starts_with("E0401") && error.contains("write `loop`")),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn help_for_an_option_fits_the_result_of_the_function() {
     let help = |result: &str| {
         let source = format!(
