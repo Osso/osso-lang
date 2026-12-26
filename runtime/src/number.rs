@@ -6,16 +6,21 @@ use crate::value::{Data, Ratio, Value};
 use num_bigint::{BigInt, Sign};
 use num_integer::Integer;
 use num_traits::{One, Pow, Signed, ToPrimitive, Zero};
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt::Display;
 
 /// Numerator and denominator. The denominator is positive.
 type Terms = (BigInt, BigInt);
 
-pub fn to_big(value: &Value) -> BigInt {
-    match (value.as_wide(), value.data()) {
-        (Some(wide), _) => wide.into(),
-        (_, Some(Data::Big(big))) => BigInt::clone(big),
+/// A big int stays in its object, because a copy takes longer than most operations.
+pub fn to_big(value: &Value) -> Cow<'_, BigInt> {
+    if let Some(small) = value.as_small() {
+        return Cow::Owned(small.into());
+    }
+    match (value.data(), value.as_wide()) {
+        (Some(Data::Big(big)), _) => Cow::Borrowed(big),
+        (_, Some(wide)) => Cow::Owned(wide.into()),
         _ => unreachable!("the type checker allows only an int here"),
     }
 }
@@ -24,7 +29,7 @@ fn to_ratio(value: &Value) -> Terms {
     match value.data() {
         Some(Data::Ratio(Ratio::Small(a, b))) => ((*a).into(), (*b).into()),
         Some(Data::Ratio(Ratio::Big(terms))) => (**terms).clone(),
-        _ => (to_big(value), BigInt::one()),
+        _ => (to_big(value).into_owned(), BigInt::one()),
     }
 }
 
@@ -145,7 +150,7 @@ fn arithmetic(
     left: &Value,
     right: &Value,
     wide: impl Fn(i128, i128) -> Option<i128>,
-    big: impl Fn(BigInt, BigInt) -> BigInt,
+    big: impl Fn(&BigInt, &BigInt) -> BigInt,
     small_ratio: impl Fn((i128, i128), (i128, i128)) -> (i128, i128),
     ratio: impl Fn(Terms, Terms) -> Terms,
     floats: impl Fn(f64, f64) -> f64,
@@ -165,7 +170,7 @@ fn arithmetic(
         }
         return from_lowest_terms(ratio(to_ratio(left), to_ratio(right)));
     }
-    Value::big(big(to_big(left), to_big(right)))
+    Value::big(big(&to_big(left), &to_big(right)))
 }
 
 pub fn add(left: &Value, right: &Value) -> Value {
@@ -250,6 +255,9 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     if let Some([(a, b), (c, d)]) = small_ratios(left, right) {
         return Some((a * d).cmp(&(c * b)));
     }
+    if !is_ratio(left) && !is_ratio(right) {
+        return Some(to_big(left).cmp(&to_big(right)));
+    }
     let ((a, b), (c, d)) = (to_ratio(left), to_ratio(right));
     Some((a * d).cmp(&(c * b)))
 }
@@ -257,7 +265,15 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
 /// `None` for a negative exponent, or one that is too large for any memory.
 pub fn power(base: &Value, exponent: &Value) -> Option<Value> {
     let exponent = u32::try_from(exponent.as_small()?).ok()?;
-    Some(Value::big(to_big(base).pow(exponent)))
+    if let Some(wide) = base.as_wide() {
+        if let Some(result) = wide.checked_pow(exponent) {
+            return Some(Value::wide(result));
+        }
+        if wide == 2 {
+            return Some(Value::big(BigInt::one() << exponent));
+        }
+    }
+    Some(Value::big(Pow::pow(&*to_big(base), exponent)))
 }
 
 /// A bit operation on two ints. A negative int is as in two's complement with endless ones, so the
@@ -266,11 +282,11 @@ fn bits(
     left: &Value,
     right: &Value,
     wide: impl Fn(i128, i128) -> i128,
-    big: impl Fn(BigInt, BigInt) -> BigInt,
+    big: impl Fn(&BigInt, &BigInt) -> BigInt,
 ) -> Value {
     match wides(left, right) {
         Some((a, b)) => Value::wide(wide(a, b)),
-        None => Value::big(big(to_big(left), to_big(right))),
+        None => Value::big(big(&to_big(left), &to_big(right))),
     }
 }
 
@@ -301,7 +317,7 @@ pub fn shift_left(value: &Value, count: &Value) -> Option<Value> {
     {
         return Some(Value::wide(wide << count));
     }
-    Some(Value::big(to_big(value) << count))
+    Some(Value::big(&*to_big(value) << count))
 }
 
 /// Rounds down. `None` when `count` is negative or too large.
@@ -309,7 +325,7 @@ pub fn shift_right(value: &Value, count: &Value) -> Option<Value> {
     let count = u32::try_from(count.as_small()?).ok()?;
     Some(match value.as_wide() {
         Some(wide) => Value::wide(wide >> count.min(i128::BITS - 1)),
-        None => Value::big(to_big(value) >> count),
+        None => Value::big(&*to_big(value) >> count),
     })
 }
 
@@ -525,7 +541,7 @@ pub fn parse_int(text: &str) -> Option<Value> {
 pub fn to_hex(value: &Value) -> String {
     match value.as_small() {
         Some(small) if small >= 0 => format!("{small:x}"),
-        _ => format!("{:x}", to_big(value)),
+        _ => format!("{:x}", &*to_big(value)),
     }
 }
 
@@ -562,7 +578,7 @@ pub fn parse_num(text: &str) -> Option<Value> {
     if let (Some(small), -18..=0) = (digits.as_small(), exponent) {
         return Some(from_small_ratio(small.into(), 10i128.pow(exponent.unsigned_abs())));
     }
-    let digits = to_big(&digits);
+    let digits = to_big(&digits).into_owned();
     let power = BigInt::from(10).pow(exponent.unsigned_abs());
     Some(if exponent >= 0 { Value::big(digits * power) } else { from_ratio(digits, power) })
 }

@@ -3,6 +3,7 @@
 use crate::code::check_stack;
 use crate::ordered::Ordered;
 use num_bigint::BigInt;
+use num_traits::ToPrimitive;
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
@@ -287,9 +288,11 @@ impl Value {
 
     /// Always the smallest of the three forms, so equal ints look equal.
     pub fn big(value: BigInt) -> Self {
-        match i128::try_from(&value) {
-            Ok(wide) => Value::wide(wide),
-            Err(_) => Value::object(Data::Big(Box::new(value))),
+        // Most results are clearly too large, and the conversion is slow.
+        let wide = if value.bits() > 128 { None } else { value.to_i128() };
+        match wide {
+            Some(wide) => Value::wide(wide),
+            None => Value::object(Data::Big(Box::new(value))),
         }
     }
 

@@ -1,0 +1,12 @@
+// The limits between the three forms of an int, and operations that only read a large one.
+fn main() {
+    let large = 2.pow(127);
+    let huge = 3.pow(200);
+    print((large - 1, large, -large, -large - 1));
+    print((large > large - 1, -large - 1 < -large, huge > large, -huge < 5, huge <= huge));
+    print((huge - huge, huge - (huge - 1), large + large == 2.pow(128)));
+    print(((-2).pow(127) == -large, (-2).pow(129), 2.pow(200).shift_right(199)));
+    print((huge % large, (-huge) % 7, 5 % -huge == 5 - huge, (-5).div(huge)));
+    print([huge, 1, -huge, large].sorted_by(x => x) == [-huge, 1, large, huge]);
+    print(huge == 3.pow(100) * 3.pow(100));
+}
