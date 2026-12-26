@@ -350,6 +350,15 @@ fn read_line() -> io::Result<Option<String>> {
     Ok(Some(line))
 }
 
+/// What is there now, at most `limit` bytes. It is empty only at the end.
+fn read_input(limit: usize) -> io::Result<Vec<u8>> {
+    let mut input = io::stdin().lock();
+    let found = input.fill_buf()?;
+    let data = found[..limit.min(found.len())].to_vec();
+    input.consume(data.len());
+    Ok(data)
+}
+
 const INPUT: &str = "standard input";
 
 pub fn find_io(name: &str) -> Option<Native> {
@@ -371,6 +380,13 @@ pub fn find_io(name: &str) -> Option<Native> {
                 result(INPUT, read_line(), |line| Value::option(line.map(Value::str)))
             })
         }
+        "read" => native!(Effect::Input, |a| {
+            let limit = count_of(&a.value(0));
+            if limit == 0 {
+                panic("`read` needs a limit of at least 1");
+            }
+            result(INPUT, read_input(limit), from_bytes)
+        }),
         "read_exact" => native!(Effect::Input, |a| {
             let count = count_of(&a.value(0));
             let mut bytes = Vec::new();

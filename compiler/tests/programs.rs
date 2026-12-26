@@ -1,7 +1,7 @@
 //! Runs whole programs with the installed command.
 
 use std::fmt::Write as _;
-use std::io::Write as _;
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -362,6 +362,33 @@ fn a_program_reads_input_that_is_not_text() {
     child.stdin.take().unwrap().write_all(b"a\0\xff\r\n").unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!((&*output.stdout, output.status.code()), (&b"a\0\xff\r\n"[..], Some(0)));
+}
+
+#[test]
+fn a_program_reads_the_input_that_is_there() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_read.osl");
+    let source = "use std::fs::IoError; use std::io;
+        fn main() -> () ! IoError {
+            loop {
+                let data = io::read(3)?;
+                print(data);
+                if data.is_empty() { return; }
+            }
+        }";
+    std::fs::write(&file, source).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_osso"));
+    command.arg("run").arg(&file).stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut next = || output.next().unwrap().unwrap();
+    input.write_all(b"ab").unwrap();
+    assert_eq!(next(), "b\"ab\"");
+    input.write_all(b"cdef").unwrap();
+    assert_eq!([next(), next()], ["b\"cde\"", "b\"f\""]);
+    drop(input);
+    assert_eq!(next(), "b\"\"");
+    assert!(child.wait().unwrap().success());
 }
 
 #[test]
