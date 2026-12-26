@@ -93,7 +93,7 @@ pure fn ends(items: List<int>) -> bool
 pure fn floats(a: float) -> bool
     ensures result
 {
-    a.is_nan() || a.abs() >= 0f && a == a && -a <= a.abs()
+    (a.is_nan() || a.abs() >= 0f && a == a && -a <= a.abs()) && a.is_finite() == (a - a == 0f)
 }
 
 pure fn replaced(items: List<(int, str)>, index: int) -> List<(int, str)>

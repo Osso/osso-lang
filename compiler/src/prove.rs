@@ -1703,6 +1703,7 @@ impl<'a> Prover<'a> {
             }
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
             "float::abs" => format!("(fp.abs {a})"),
+            "float::is_finite" => format!("(not (or (fp.isNaN {a}) (fp.isInfinite {a})))"),
             "float::is_nan" => format!("(fp.isNaN {a})"),
             "int::min" | "num::min" => format!("(ite (< {b} {a}) {b} {a})"),
             "int::max" | "num::max" => format!("(ite (> {b} {a}) {b} {a})"),

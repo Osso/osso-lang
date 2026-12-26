@@ -105,6 +105,8 @@ pub struct float: Show {
     /// The logarithm to the base e.
     pub pure fn ln(self) -> float;
     pub pure fn is_nan(self) -> bool;
+    /// Whether it is neither NaN nor an infinity.
+    pub pure fn is_finite(self) -> bool;
     /// The exact value, or `None` for NaN and the infinities.
     pub pure fn to_num(self) -> Option<num>;
     pub pure fn parse(text: str) -> Option<float>;
