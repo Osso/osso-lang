@@ -710,6 +710,12 @@ fn padding(text: &Value, width: &Value, fill: &Value) -> String {
     repeat_text(fill, count_of(width).saturating_sub(text.as_str().chars().count()))
 }
 
+fn encode_hex(data: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let digit = |number: u8| char::from(DIGITS[usize::from(number)]);
+    data.iter().flat_map(|byte| [digit(byte >> 4), digit(byte & 15)]).collect()
+}
+
 fn byte_functions(method: &str) -> Option<Native> {
     Some(match method {
         "len" => native!(|a| len(bytes(&a.value(0)).len())),
@@ -764,10 +770,9 @@ fn byte_functions(method: &str) -> Option<Native> {
         }
         "to_base64" => native!(|a| Value::str(base64::STANDARD.encode(bytes(&a.value(0))))),
         "to_base64_url" => native!(|a| Value::str(base64::URL.encode(bytes(&a.value(0))))),
-        "to_hex" => native!(|a| {
-            Value::str(
-                bytes(&a.value(0)).iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
-            )
+        "to_hex" => native!(|a| Value::str(encode_hex(bytes(&a.value(0))))),
+        "to_list" => native!(|a| {
+            Value::list(bytes(&a.value(0)).iter().map(|byte| Value::int((*byte).into())).collect())
         }),
         "to_str" => {
             native!(|a| Value::option(std::str::from_utf8(bytes(&a.value(0))).ok().map(Value::str)))

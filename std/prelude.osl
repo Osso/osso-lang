@@ -178,6 +178,7 @@ pub struct bytes: Show & Ord & Hash {
     /// All bytes, `count` times.
     pub pure fn repeat(self, count: int) -> bytes;
     /// Two lowercase digits for each byte.
+    pub pure fn to_list(self) -> List<int>;
     pub pure fn to_hex(self) -> str;
     /// Reads two digits for each byte, also uppercase ones.
     pub pure fn from_hex(text: str) -> Option<bytes>;

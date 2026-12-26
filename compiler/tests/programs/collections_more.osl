@@ -30,6 +30,7 @@ fn main() {
     print(data.split(b"--"));
     print(b"".split(b","));
     print([b"\x00\xffA".to_hex(), b"".to_hex()]);
+    print([b"\x00\xffA".to_list(), b"".to_list()]);
     print(["a": 1, "b": 2] == ["b": 2, "a": 1]);
     print(has_processor());
     print([sha256(b"").to_hex(), sha256(b"abc").to_hex()]);
