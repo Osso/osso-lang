@@ -328,32 +328,73 @@ pub(crate) fn check_stack() {
 /// Runs `work` with this thread prepared for compiled code. `stack` is the usable size of this
 /// thread's stack below this call.
 pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
-    let mut words = vec![0u64; tables().constants.len()];
-    let here = std::ptr::from_ref(&words).addr();
-    let thread = Thread {
-        stack_limit: here - stack + RESERVE,
-        constants: words.as_mut_ptr(),
-        entries: Entry::addresses(),
-    };
-    /// Restores the outer thread state and frees the memory of this one, also after a panic.
-    struct Restore {
-        outer: *const Thread,
-        constants: *const [u64],
-    }
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            THREAD.set(self.outer);
-            // SAFETY: the table lives longer than this, and owns each constant that it holds.
-            unsafe {
-                for word in (*self.constants).iter().filter(|word| **word != 0) {
-                    drop(Value::from_word(*word));
-                }
-            }
-            crate::reflect::clear_known();
-            crate::value::give_back_spares();
-        }
-    }
-    let _restore =
-        Restore { outer: THREAD.replace(&raw const thread), constants: &raw const *words };
+    let here = std::ptr::from_ref(&stack).addr();
+    let _state = ThreadState::enter(here - stack);
     work()
+}
+
+/// The state of a thread that is prepared for compiled code. The end restores the outer state and
+/// frees the memory of this one, also after a panic.
+struct ThreadState {
+    outer: *const Thread,
+    thread: *mut Thread,
+    constants: *mut [u64],
+}
+
+impl ThreadState {
+    /// `stack_end` is the lowest address of the stack.
+    fn enter(stack_end: usize) -> Self {
+        let constants = Box::into_raw(vec![0u64; tables().constants.len()].into_boxed_slice());
+        let thread = Box::into_raw(Box::new(Thread {
+            stack_limit: stack_end + RESERVE,
+            constants: constants.cast(),
+            entries: Entry::addresses(),
+        }));
+        Self { outer: THREAD.replace(thread), thread, constants }
+    }
+}
+
+impl Drop for ThreadState {
+    fn drop(&mut self) {
+        THREAD.set(self.outer);
+        // SAFETY: both come from `enter`, and compiled code no longer runs. The table owns each
+        // constant that it holds.
+        unsafe {
+            let constants = Box::from_raw(self.constants);
+            for word in constants.iter().filter(|word| **word != 0) {
+                drop(Value::from_word(*word));
+            }
+            drop(Box::from_raw(self.thread));
+        }
+        crate::reflect::clear_known();
+        crate::value::give_back_spares();
+    }
+}
+
+/// Runs `work` on a thread that belongs to another program. The first call prepares the thread, and
+/// its state stays until the thread ends.
+pub fn run_as_guest<T>(work: impl FnOnce() -> T) -> T {
+    thread_local! {
+        static STATE: ThreadState = {
+            // The stores that the end of the state needs must live longer, so they come first.
+            crate::reflect::clear_known();
+            crate::value::prepare_free();
+            ThreadState::enter(stack_end())
+        };
+    }
+    STATE.with(|_| work())
+}
+
+/// The lowest address of the stack of this thread.
+fn stack_end() -> usize {
+    // SAFETY: the calls fill the values that they get, and the attributes are freed once.
+    unsafe {
+        let mut attributes = std::mem::zeroed();
+        let error = libc::pthread_getattr_np(libc::pthread_self(), &raw mut attributes);
+        assert_eq!(error, 0, "the system does not tell the stack of this thread");
+        let (mut start, mut size) = (std::ptr::null_mut(), 0);
+        libc::pthread_attr_getstack(&raw const attributes, &raw mut start, &raw mut size);
+        libc::pthread_attr_destroy(&raw mut attributes);
+        start.addr()
+    }
 }

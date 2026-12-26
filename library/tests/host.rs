@@ -1,0 +1,219 @@
+//! A Rust program that uses libraries from `osso build --library`.
+
+use osso_host::{Bytes, Function, Library, Live, data};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::LazyLock;
+
+data! {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Item { name: String, sizes: Vec<i64>, data: Bytes, kind: Kind }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Kind {
+        Plain,
+        Pair(i64, bool),
+        Named { label: String, weight: Option<f64> },
+    }
+}
+
+const SOURCE: &str = r#"
+use std::json;
+
+pub struct Item { pub name: str, pub sizes: List<int>, pub data: bytes, pub kind: Kind }
+
+pub enum Kind { Plain, Pair(int, bool), Named { label: str, weight: Option<float> } }
+
+struct Row { id: int, text: str }
+
+const NAMES: List<str> = ["a", "b", "c"];
+
+pub fn twice(item: Item) -> List<Item> { [item, item] }
+
+pub fn count(words: Map<str, int>, extra: (int, bool)) -> Map<str, int> {
+    let mut words = words;
+    words["extra"] = extra.0;
+    words
+}
+
+pub fn half(value: int) -> int ! str {
+    if value % 2 == 1 { return Err("{value} is odd"); }
+    value.div(2)
+}
+
+pub fn large(value: int) -> int { value * value }
+
+pub fn item(index: int) -> str { NAMES[index] }
+
+pub fn depth(value: int) -> int { if value == 0 { 0 } else { 1 + depth(value - 1) } }
+
+pub fn encode(id: int) -> str { json::encode(Row { id, text: "é".chars()[0] }) }
+
+pub fn nothing() {}
+"#;
+
+/// The command, with the shared object beside it. `cargo test` alone does not make the object.
+fn osso() -> &'static Path {
+    static OSSO: LazyLock<PathBuf> = LazyLock::new(|| {
+        let packages = ["build", "-p", "osso", "-p", "osso-library"];
+        let status = Command::new(env!("CARGO")).args(packages).status().unwrap();
+        assert!(status.success());
+        Path::new(env!("CARGO_TARGET_TMPDIR")).with_file_name("debug").join("osso")
+    });
+    &OSSO
+}
+
+fn project(name: &str, source: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("osso.toml"), format!("name = \"{name}\"\n")).unwrap();
+    std::fs::write(root.join("src/main.osl"), source).unwrap();
+    root
+}
+
+fn build(root: &Path, options: &[&str]) -> Output {
+    Command::new(osso()).arg("build").arg(root).args(options).output().unwrap()
+}
+
+fn open(root: &Path, options: &[&str]) -> Library {
+    let output = build(root, options);
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{error}");
+    Library::open(Path::new(String::from_utf8(output.stdout).unwrap().trim_end())).unwrap()
+}
+
+fn check_calls(library: &Library) {
+    let twice: Function<(Item,), Vec<Item>> = library.function("twice").unwrap();
+    for kind in [
+        Kind::Plain,
+        Kind::Pair(i64::MIN, true),
+        Kind::Named { label: "é".into(), weight: Some(-0.5) },
+        Kind::Named { label: String::new(), weight: None },
+    ] {
+        let data = Bytes(vec![0, 255]);
+        let item = Item { name: "x".into(), sizes: vec![1, i64::MAX], data, kind };
+        assert_eq!(twice.call((item.clone(),)), Ok(vec![item.clone(), item]));
+    }
+    type Words = BTreeMap<String, i64>;
+    let count: Function<(Words, (i64, bool)), Words> = library.function("count").unwrap();
+    let words = |pairs: &[(&str, i64)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+    let counted = count.call((words(&[("a", 1)]), (7, true)));
+    assert_eq!(counted, Ok(words(&[("a", 1), ("extra", 7)])));
+    let nothing: Function<(), ()> = library.function("nothing").unwrap();
+    assert_eq!(nothing.call(()), Ok(()));
+}
+
+fn check_errors(library: &Library) {
+    let number = |name| library.function::<(i64,), i64>(name).unwrap();
+    assert_eq!(number("half").call((8,)), Ok(4));
+    assert_eq!(number("half").call((7,)), Err("7 is odd".into()));
+    let error = number("large").call((i64::MAX,)).unwrap_err();
+    assert!(error.contains("does not fit in 64 bits"), "{error}");
+    let item: Function<(i64,), String> = library.function("item").unwrap();
+    for _ in 0..3 {
+        let error = item.call((3,)).unwrap_err();
+        assert!(error.starts_with("panic: the index 3 is outside a list of length 3"), "{error}");
+        assert!(error.contains("main.osl:"), "{error}");
+        assert_eq!(item.call((2,)), Ok("c".into()));
+    }
+}
+
+/// Threads of the host have small stacks, and they end while the library stays.
+fn check_threads(library: &Library) {
+    let depth: Function<(i64,), i64> = library.function("depth").unwrap();
+    let encode: Function<(i64,), String> = library.function("encode").unwrap();
+    for _ in 0..20 {
+        std::thread::scope(|scope| {
+            for id in 0..8 {
+                let (depth, encode) = (&depth, &encode);
+                scope.spawn(move || {
+                    assert_eq!(depth.call((1000,)), Ok(1000));
+                    let error = depth.call((100_000_000,)).unwrap_err();
+                    assert!(error.contains("the stack is full"), "{error}");
+                    let text = format!(r#"{{"id":{id},"text":"é"}}"#);
+                    assert_eq!(encode.call((id,)).unwrap().replace(' ', ""), text);
+                });
+            }
+        });
+    }
+}
+
+#[test]
+fn a_library_works_in_both_modes() {
+    let root = project("calls", SOURCE);
+    // Both are in this process at the same time, each with its own runtime.
+    let libraries = [open(&root, &["--library"]), open(&root, &["--library", "--release"])];
+    for library in &libraries {
+        check_calls(library);
+        check_errors(library);
+        check_threads(library);
+    }
+}
+
+#[test]
+fn the_types_of_both_languages_must_agree() {
+    let library = open(&project("types", SOURCE), &["--library"]);
+    let error = library.function::<(i64,), f64>("half").err().unwrap();
+    assert_eq!(error, "the program has `half(int) -> int`, but Rust has `half(int) -> float`");
+    let error = library.function::<(), ()>("missing").err().unwrap();
+    assert_eq!(error, "the module `types` has no `pub fn missing`");
+    mod other {
+        osso_host::data! { pub struct Item { name: String } }
+    }
+    let error = library.function::<(other::Item,), Vec<other::Item>>("twice").err().unwrap();
+    assert!(error.ends_with("but Rust has `struct Item { name: str }`"), "{error}");
+}
+
+#[test]
+fn a_change_gives_the_new_code_or_an_error() {
+    let source = |body: &str| format!("pub fn value() -> int {{ {body} }}");
+    let root = project("live", &source("1"));
+    let file = root.join("src/main.osl");
+    let mut live: Live<Function<(), i64>> =
+        Live::new(osso(), &root, |library| library.function("value"));
+    let value = |live: &Live<Function<(), i64>>| live.get().map_err(str::to_string)?.call(());
+    assert_eq!(value(&live), Ok(1));
+    assert!(!live.refresh());
+    std::fs::write(&file, source("20")).unwrap();
+    assert!(live.refresh());
+    assert_eq!(value(&live), Ok(20));
+    std::fs::write(&file, source("300 +")).unwrap();
+    assert!(live.refresh());
+    assert!(value(&live).unwrap_err().starts_with("error[E"));
+    std::fs::write(&file, "pub fn value() -> str { \"\" }").unwrap();
+    assert!(live.refresh());
+    let error = "the program has `value() -> str`, but Rust has `value() -> int`";
+    assert_eq!(value(&live), Err(error.into()));
+    std::fs::remove_file(&file).unwrap();
+    assert!(live.refresh());
+    assert!(value(&live).unwrap_err().contains("main.osl is missing"));
+    std::fs::write(&file, source("4000")).unwrap();
+    assert!(live.refresh());
+    assert_eq!(value(&live), Ok(4000));
+}
+
+#[test]
+fn a_library_needs_functions_that_a_host_can_call() {
+    let errors = |source: &str| {
+        let output = build(&project("refused", source), &["--library"]);
+        assert_eq!(output.status.code(), Some(2));
+        String::from_utf8(output.stderr).unwrap()
+    };
+    assert!(errors("fn f() {}").contains("has no `pub fn`"));
+    for (source, reason) in [
+        ("pub fn f(x: num) {}", "because of the type `num`"),
+        ("pub fn f<T>(x: T) {}", "because it has type parameters"),
+        ("pub fn f(mut x: int) { x = 1; }", "a `mut` parameter"),
+        ("pub fn f(x: fn(int) -> int) {}", "because of a function"),
+    ] {
+        let error = errors(source);
+        assert!(error.contains("E0454") && error.contains(reason), "{error}");
+    }
+    let root = project("program", "fn main() {}");
+    let output = build(&root, &[]);
+    assert!(output.status.success());
+    let error = Library::open(&root.join(".osso/dev/program")).err().unwrap();
+    assert!(error.contains("dev/program: "), "{error}");
+}

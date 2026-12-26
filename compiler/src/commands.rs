@@ -10,7 +10,7 @@ use osso::analysis::{Analysis, analyze};
 use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
 use osso::image::Image;
-use osso::link::{self, Mode};
+use osso::link::{self, LibraryError, Mode};
 use osso::load::{self, Outcome};
 use osso::program::{ModuleId, Program, Source};
 use osso::project::Project;
@@ -104,6 +104,21 @@ fn compile(project: Project, mode: Mode) -> Result<Compiled, ExitCode> {
     let (program, analysis) = (ManuallyDrop::new(program), ManuallyDrop::new(analysis));
     let image = link::build(&program, &analysis, &name, mode).map_err(fail)?;
     Ok(Compiled { image, bindings })
+}
+
+/// As `compile`, for the public functions of the main module.
+fn compile_library(project: Project, mode: Mode) -> Result<Compiled, ExitCode> {
+    let name = project.name.clone();
+    let (program, analysis, bindings) = analyze_project(project)?;
+    match link::build_library(&program, &analysis, &name, mode) {
+        Ok(image) => Ok(Compiled { image, bindings }),
+        Err(LibraryError::Program(module, errors)) => {
+            let errors: Vec<_> = errors.into_iter().map(|error| (module, error)).collect();
+            report(&program, &errors);
+            Err(ExitCode::from(FAILURE))
+        }
+        Err(LibraryError::Other(message)) => Err(fail(message)),
+    }
 }
 
 /// Checks the sources of a project. Prints the problems.

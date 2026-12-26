@@ -1,14 +1,16 @@
-use super::{compile, fail, one_path, take_mode, wrong_use};
-use osso::image::write_executable;
+use super::{compile, compile_library, fail, one_path, take_mode, wrong_use};
+use osso::image::{THIS_PROGRAM, write};
 use osso::link::Mode;
 use osso::project::{ARTIFACTS, Project, load_program};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "build [file or project] [-o <file>] [--release [--contracts]]";
+const USAGE: &str = "build [file or project] [-o <file>] [--library] [--release [--contracts]]";
 
 pub fn run(args: &[&str]) -> ExitCode {
     let (mode, mut args) = take_mode(args);
+    let is_library = args.contains(&"--library");
+    args.retain(|arg| *arg != "--library");
     let output = match args.iter().position(|arg| *arg == "-o") {
         Some(at) if at + 1 < args.len() => args.drain(at..at + 2).nth(1),
         Some(_) => return wrong_use("`-o` needs a file", USAGE),
@@ -22,15 +24,22 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(project) => project,
         Err(message) => return fail(message),
     };
-    let output = output.map_or_else(|| default_output(&project, mode), PathBuf::from);
-    let compiled = match compile(project, mode) {
+    let output = output.map_or_else(|| default_output(&project, mode, is_library), PathBuf::from);
+    let base = match is_library {
+        true => match library_base() {
+            Ok(base) => base,
+            Err(message) => return fail(message),
+        },
+        false => PathBuf::from(THIS_PROGRAM),
+    };
+    let compiled = match if is_library { compile_library } else { compile }(project, mode) {
         Ok(compiled) => compiled,
         Err(code) => return code,
     };
     let directory = output.parent().filter(|directory| !directory.as_os_str().is_empty());
-    let written = directory.map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
-        write_executable(&compiled.image, compiled.bindings.object.as_deref(), &output)
-    });
+    let written = directory
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| write(&base, &compiled.image, compiled.bindings.object.as_deref(), &output));
     match written {
         Ok(()) => {
             println!("{}", output.display());
@@ -40,13 +49,30 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
+/// The shared object of the crate `osso-library`, which is beside the command.
+fn library_base() -> Result<PathBuf, String> {
+    let command = std::env::current_exe().map_err(|error| format!("the command: {error}"))?;
+    let base = command.with_file_name("libosso_library.so");
+    match base.is_file() {
+        true => Ok(base),
+        false => Err(format!(
+            "{} is missing; `cargo build --release` in the repository of osso makes it, and it must \
+             be beside the command",
+            base.display()
+        )),
+    }
+}
+
 /// The artifact directory of the project, or the current directory for a single file.
-fn default_output(project: &Project, mode: Mode) -> PathBuf {
+fn default_output(project: &Project, mode: Mode, is_library: bool) -> PathBuf {
+    let name = match is_library {
+        true => format!("lib{}.so", project.name),
+        false => project.name.clone(),
+    };
     match &project.root {
-        Some(root) => root
-            .join(ARTIFACTS)
-            .join(if mode == Mode::Dev { "dev" } else { "release" })
-            .join(&project.name),
-        None => PathBuf::from(&project.name),
+        Some(root) => {
+            root.join(ARTIFACTS).join(if mode == Mode::Dev { "dev" } else { "release" }).join(name)
+        }
+        None => PathBuf::from(name),
     }
 }

@@ -1,6 +1,8 @@
 mod commands;
 
+use osso::image::THIS_PROGRAM;
 use osso_runtime::task::STACK;
+use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -8,6 +10,7 @@ usage: osso <command>
 
   run [path] [-- <args>]    compile a file or project in memory and run it
   build [path] [-o <file>]  write an executable; a project puts it in .osso/dev/
+                            `--library` writes a shared library for a Rust program
   test [path] [--only <text>] [--limit <seconds>]
                             run the tests that changed since they passed
                             `--release` makes `build` and `test` use LLVM
@@ -34,7 +37,7 @@ fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
-    match osso::image::attached() {
+    match osso::image::attached(Path::new(THIS_PROGRAM)) {
         Ok(None) => std::thread::scope(|scope| {
             let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
             let command = thread.spawn_scoped(scope, || command(&args));

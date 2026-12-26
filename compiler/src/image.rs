@@ -2,11 +2,13 @@
 //!
 //! `osso build` writes a copy of the `osso` command with an image at its end. So the program has
 //! the runtime that its code was made for, and the command that starts sees the image and runs it.
+//! `osso build --library` does the same with the shared object of the crate `osso-library`.
 
 use crate::trace::Trace;
 use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::operations::{Hook, TypeInfo};
+use osso_runtime::reflect::Shape;
 use osso_runtime::value::TypeId;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, Permissions};
@@ -20,6 +22,8 @@ pub struct Header {
     /// The code is a shared object from LLVM, and an offset is an index of its code table.
     pub is_object: bool,
     pub main: usize,
+    /// Only a library has them.
+    pub exports: Option<Exports>,
     /// Module and path of each runtime function. The code starts with one word for each address.
     pub natives: Vec<(String, String)>,
     pub types: Vec<TypeInfo>,
@@ -28,6 +32,21 @@ pub struct Header {
     pub methods: HashMap<(TypeId, u32), usize>,
     /// The code of the types' own `show` and `compare`.
     pub hooks: HashMap<(TypeId, Hook), usize>,
+}
+
+/// The functions that a library offers.
+#[derive(Serialize, Deserialize)]
+pub struct Exports {
+    /// The text for `osso_binding::Interface::parse`.
+    pub interface: String,
+    /// In the order of the interface.
+    pub functions: Vec<Export>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Export {
+    pub code: usize,
+    pub params: Vec<Shape>,
 }
 
 pub struct Image {
@@ -49,18 +68,18 @@ pub struct Stored {
 const MARK: [u8; 8] = *b"ossoimg1";
 const END: usize = 5 * 8;
 
-const THIS_PROGRAM: &str = "/proc/self/exe";
+pub const THIS_PROGRAM: &str = "/proc/self/exe";
 
-/// Writes a program that runs without the `osso` command.
-/// `object` has the Rust libraries of the project.
-pub fn write_executable(image: &Image, object: Option<&Path>, path: &Path) -> io::Result<()> {
+/// Writes a program or library that works without the `osso` command: a copy of the file `base`
+/// with the image at its end. `object` has the Rust libraries of the project.
+pub fn write(base: &Path, image: &Image, object: Option<&Path>, path: &Path) -> io::Result<()> {
     let object = object.map_or(Ok(Vec::new()), std::fs::read)?;
     let header = postcard::to_stdvec(&image.header).map_err(io::Error::other)?;
     let trace = postcard::to_stdvec(&image.trace).map_err(io::Error::other)?;
     // The old program can still run, so a new file replaces it.
     let new = path.with_added_extension("new");
     let mut file = File::create(&new)?;
-    io::copy(&mut File::open(THIS_PROGRAM)?, &mut file)?;
+    io::copy(&mut File::open(base)?, &mut file)?;
     let parts = [&header, &image.code, &trace, &object];
     for part in parts {
         file.write_all(part)?;
@@ -73,9 +92,9 @@ pub fn write_executable(image: &Image, object: Option<&Path>, path: &Path) -> io
     std::fs::rename(new, path)
 }
 
-/// The image at the end of the running program, if there is one.
-pub fn attached() -> io::Result<Option<Stored>> {
-    let mut file = File::open(THIS_PROGRAM)?;
+/// The image at the end of a program or library, if there is one.
+pub fn attached(path: &Path) -> io::Result<Option<Stored>> {
+    let mut file = File::open(path)?;
     file.seek(SeekFrom::End(-(END as i64)))?;
     let mut end = [0; END];
     file.read_exact(&mut end)?;

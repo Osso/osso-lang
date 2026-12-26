@@ -1,5 +1,7 @@
 # Rust libraries in a project
 
+The other direction is in [Osso in a Rust program](libraries.md).
+
 [examples/bindings](../../examples/bindings) is a complete project: copy its files and change them.
 
 1. Put a Rust crate in `bindings/`, beside `src/`. Its `Cargo.toml` needs `crate-type = ["cdylib"]` below `[lib]`, and the dependency `osso-binding = { path = "../.osso/osso-binding" }`. `osso` writes that directory itself.
@@ -15,7 +17,7 @@
 | `bytes` | `osso_binding::Bytes` |
 | `List<T>`, `Option<T>`, `Map<K, V>` | `Vec<T>`, `Option<T>`, `BTreeMap<K, V>` |
 | `()` and tuples | the same |
-| a struct or enum with the same fields | the type inside `data! { ... }`, and `data Name;` in `library!` |
+| a struct or enum with the same fields and variants | the type inside `data! { ... }`, and `data Name;` in `library!` |
 | a struct without fields, only with functions | `Handle<T>`, where `T` implements `Named`; the value stays in Rust |
 
 - A `num` has no form in Rust: send an `int`, a `float` or a `str`.

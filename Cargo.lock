@@ -497,6 +497,24 @@ name = "osso-binding"
 version = "0.1.0"
 
 [[package]]
+name = "osso-host"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "osso-binding",
+]
+
+[[package]]
+name = "osso-library"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "osso",
+ "osso-binding",
+ "osso-host",
+]
+
+[[package]]
 name = "osso-runtime"
 version = "0.1.0"
 dependencies = [

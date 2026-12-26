@@ -1,6 +1,6 @@
 //! Puts an image in memory, connects it to the runtime, and runs it.
 
-use crate::image::{Header, Image, Stored};
+use crate::image::{Export, Header, Image, Stored};
 use crate::llvm;
 use crate::trace::{MAX_CALLS, Trace};
 use addr2line::gimli::{self, EndianSlice, LittleEndian};
@@ -48,6 +48,37 @@ pub fn run_stored(image: Stored, args: Vec<String>) -> Result<Outcome, String> {
     start(image.header, &image.code, &libraries, move || {
         postcard::from_bytes(&trace).expect("the file of the program is complete")
     })
+}
+
+/// The functions of a library from `osso build --library`.
+pub struct Guest {
+    pub interface: String,
+    functions: Vec<Export>,
+}
+
+impl Guest {
+    /// Makes the library ready. A copy of the runtime can do this once.
+    pub fn open(image: Stored) -> Result<Self, String> {
+        let mut header = image.header;
+        let exports = header.exports.take().ok_or("this is a program and not a library")?;
+        let trace = image.trace;
+        let mut libraries = osso_std::libraries();
+        if !image.object.is_empty() {
+            libraries.extend(load_object(&image.object)?);
+        }
+        let address = prepare(header, &image.code, &libraries, move || {
+            postcard::from_bytes(&trace).expect("the file of the library is complete")
+        })?;
+        let mut functions = exports.functions;
+        functions.iter_mut().for_each(|function| function.code = address(function.code));
+        Ok(Self { interface: exports.interface, functions })
+    }
+
+    /// Calls a function with encoded arguments, on the stack of the caller.
+    pub fn call(&self, index: usize, input: &[u8]) -> Vec<u8> {
+        let function = &self.functions[index];
+        foreign::answer(function.code, &function.params, input)
+    }
 }
 
 /// As `run`, but only makes the code ready. Its functions are for `run_function`.

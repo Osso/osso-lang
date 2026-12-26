@@ -784,6 +784,11 @@ unsafe fn give_back(object: *mut Object, count: usize) {
     unsafe { dealloc(object.cast(), layout(count)) }
 }
 
+/// Makes the store that `free` needs on this thread.
+pub(crate) fn prepare_free() {
+    PENDING.with(|_| ());
+}
+
 /// Gives the spare blocks of this thread to the allocator, because the thread can end.
 pub(crate) fn give_back_spares() {
     for count in 0..SPARE_SIZES {

@@ -1,15 +1,17 @@
 //! Calls to Rust libraries, through the byte format of `osso_binding`.
 
+use crate::code::{Panic, call_with, run_as_guest};
 use crate::effect::Effect;
 use crate::native::{Native, native};
-use crate::operations::{type_info, type_named};
+use crate::operations::{show, type_info, type_named};
 use crate::ordered::Ordered;
 use crate::reflect::Shape;
 use crate::value::{Data, Shared, TypeId, Value};
-use osso_binding::{Buffer, Call, Input, Interface, Library, OK, write_sized, write_word};
+use osso_binding::{Buffer, Call, FAILED, Input, Interface, Library, OK, write_sized, write_word};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -161,7 +163,7 @@ impl Function {
         let (kind, bytes) = buffer.bytes().split_first().expect("the first byte is the kind");
         let mut output = Input(bytes);
         if *kind == OK {
-            return Ok(self.read(&self.declaration.result, &mut output));
+            return Ok(read(&self.declaration.result, &mut output, Some(self.library)));
         }
         Err(text(&mut output))
     }
@@ -179,46 +181,77 @@ impl Function {
         let ty = type_named("std::prelude", "ForeignError");
         Value::err(Value::record(ty, 0, fields.map(Value::str).into()))
     }
+}
 
-    fn read(&self, shape: &Shape, input: &mut Input) -> Value {
-        match shape {
-            Shape::Bool => Value::bool(input.take(1)[0] == 1),
-            Shape::Int => Value::int(input.word().cast_signed()),
-            Shape::Float => Value::float(f64::from_bits(input.word())),
-            Shape::Str => Value::str(text(input)),
-            Shape::Bytes => Value::object(Data::Bytes(input.sized().into())),
-            Shape::Option(item) => {
-                let is_some = input.take(1)[0] == 1;
-                Value::option(is_some.then(|| self.read(item, input)))
+/// `library` owns the handles in the value. Without one, the compiler allows no handle.
+fn read(shape: &Shape, input: &mut Input, library: Option<&'static Library>) -> Value {
+    match shape {
+        Shape::Bool => Value::bool(input.take(1)[0] == 1),
+        Shape::Int => Value::int(input.word().cast_signed()),
+        Shape::Float => Value::float(f64::from_bits(input.word())),
+        Shape::Str => Value::str(text(input)),
+        Shape::Bytes => Value::object(Data::Bytes(input.sized().into())),
+        Shape::Option(item) => {
+            let is_some = input.take(1)[0] == 1;
+            Value::option(is_some.then(|| read(item, input, library)))
+        }
+        Shape::List(item) => {
+            Value::list((0..input.word()).map(|_| read(item, input, library)).collect())
+        }
+        Shape::Map(entry) => {
+            let entries = (0..input.word())
+                .map(|_| (read(&entry.0, input, library), read(&entry.1, input, library)));
+            Value::map(entries.collect::<Ordered<_>>())
+        }
+        Shape::Tuple(items) => {
+            let items = items.iter().map(|item| read(item, input, library)).collect();
+            Value::record(TypeId::TUPLE, 0, items)
+        }
+        Shape::Declared(ty, _) => {
+            let info = type_info(*ty);
+            let variant = if info.is_enum { input.word() as u32 } else { 0 };
+            let shapes = &info.variants[variant as usize].shapes;
+            if !info.is_enum && shapes.is_empty() {
+                let library = library.expect("only a library gives a handle");
+                let handle = Handle { ty: *ty, address: input.word(), library };
+                return Value::object(Data::Shared(Arc::new(handle)));
             }
-            Shape::List(item) => {
-                Value::list((0..input.word()).map(|_| self.read(item, input)).collect())
-            }
-            Shape::Map(entry) => {
-                let entries = (0..input.word())
-                    .map(|_| (self.read(&entry.0, input), self.read(&entry.1, input)));
-                Value::map(entries.collect::<Ordered<_>>())
-            }
-            Shape::Tuple(items) => {
-                let items = items.iter().map(|item| self.read(item, input)).collect();
-                Value::record(TypeId::TUPLE, 0, items)
-            }
-            Shape::Declared(ty, _) => {
-                let info = type_info(*ty);
-                let variant = if info.is_enum { input.word() as u32 } else { 0 };
-                let shapes = &info.variants[variant as usize].shapes;
-                if !info.is_enum && shapes.is_empty() {
-                    let handle = Handle { ty: *ty, address: input.word(), library: self.library };
-                    return Value::object(Data::Shared(Arc::new(handle)));
-                }
-                let fields = shapes.iter().map(|shape| self.read(shape, input)).collect();
-                Value::record(*ty, variant, fields)
-            }
-            Shape::Num | Shape::Set(_) | Shape::Param(_) | Shape::Opaque => {
-                unreachable!("no Rust type has this form")
-            }
+            let fields = shapes.iter().map(|shape| read(shape, input, library)).collect();
+            Value::record(*ty, variant, fields)
+        }
+        Shape::Num | Shape::Set(_) | Shape::Param(_) | Shape::Opaque => {
+            unreachable!("no Rust type has this form")
         }
     }
+}
+
+/// Calls a function of the program for a host, with the byte format of a call to a library. The
+/// result starts with `OK` or `FAILED`.
+pub fn answer(code: usize, params: &[Shape], input: &[u8]) -> Vec<u8> {
+    let mut input = Input(input);
+    let mut out = Vec::with_capacity(64);
+    out.push(OK);
+    let work = AssertUnwindSafe(|| {
+        run_as_guest(|| {
+            let args = params.iter().map(|shape| read(shape, &mut input, None)).collect();
+            let result = call_with(code, args);
+            if result.is_err() {
+                return Err(show(&result.fields()[0]));
+            }
+            write(&result, &mut out)
+        })
+    });
+    let message = match catch_unwind(work) {
+        Ok(Ok(())) => return out,
+        Ok(Err(message)) => message,
+        Err(payload) => match payload.downcast::<Panic>() {
+            Ok(panic) => format!("panic: {}\n{}", panic.message, panic.trace),
+            Err(_) => "the runtime panicked".into(),
+        },
+    };
+    let mut failed = vec![FAILED];
+    write_sized(&mut failed, message.as_bytes());
+    failed
 }
 
 /// A buffer that goes back to its library.

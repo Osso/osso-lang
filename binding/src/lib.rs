@@ -45,6 +45,19 @@ pub const VERSION: u32 = 1;
 /// The function that a shared object exports, without the `extern "C"` name of the platform.
 pub const ENTRY: &str = "osso_library";
 
+/// The functions that a library from `osso build --library` exports.
+///
+/// `extern "C" fn() -> u32`: the `VERSION` of its format.
+pub const LIBRARY_VERSION: &str = "osso_version";
+/// `extern "C" fn() -> Buffer`: makes the library ready. The result has `OK` and the text of its
+/// interface, or `FAILED` and a message.
+pub const LIBRARY_INTERFACE: &str = "osso_interface";
+/// `extern "C" fn(usize, *const u8, usize) -> Buffer`: calls the function with this position in the
+/// interface. The rest is as for `Call`.
+pub const LIBRARY_CALL: &str = "osso_call";
+/// `extern "C" fn(Buffer)`
+pub const LIBRARY_FREE: &str = "osso_free";
+
 /// Bytes that belong to the library. The receiver gives them back with `Library::free`.
 #[repr(C)]
 pub struct Buffer {
@@ -106,7 +119,8 @@ pub struct Interface {
 }
 
 impl Interface {
-    fn show(&self) -> String {
+    /// The text for `parse`.
+    pub fn show(&self) -> String {
         [&[self.module.clone()][..], &self.types, &[String::new()], &self.functions]
             .concat()
             .join("\n")
@@ -124,6 +138,8 @@ impl Interface {
 pub trait Data: Sized {
     /// The type in the osso language.
     fn describe() -> String;
+    /// Adds the declarations of the structs and enums in this type.
+    fn declare(_: &mut Vec<String>) {}
     fn write(self, out: &mut Vec<u8>);
     fn read(input: &mut Input) -> Self;
 }
@@ -226,6 +242,9 @@ impl<T: Data> Data for Option<T> {
     fn describe() -> String {
         format!("Option<{}>", T::describe())
     }
+    fn declare(out: &mut Vec<String>) {
+        T::declare(out);
+    }
     fn write(self, out: &mut Vec<u8>) {
         out.push(self.is_some().into());
         if let Some(value) = self {
@@ -241,6 +260,9 @@ impl<T: Data> Data for Vec<T> {
     fn describe() -> String {
         format!("List<{}>", T::describe())
     }
+    fn declare(out: &mut Vec<String>) {
+        T::declare(out);
+    }
     fn write(self, out: &mut Vec<u8>) {
         write_word(out, self.len() as u64);
         self.into_iter().for_each(|item| item.write(out));
@@ -253,6 +275,10 @@ impl<T: Data> Data for Vec<T> {
 impl<K: Data + Ord, V: Data> Data for BTreeMap<K, V> {
     fn describe() -> String {
         format!("Map<{}, {}>", K::describe(), V::describe())
+    }
+    fn declare(out: &mut Vec<String>) {
+        K::declare(out);
+        V::declare(out);
     }
     fn write(self, out: &mut Vec<u8>) {
         write_word(out, self.len() as u64);
@@ -323,6 +349,9 @@ macro_rules! tuples {
         impl<$($ty: Data),+> Data for ($($ty,)+) {
             fn describe() -> String {
                 format!("({})", [$($ty::describe()),+].join(", "))
+            }
+            fn declare(out: &mut Vec<String>) {
+                $($ty::declare(out);)+
             }
             fn write(self, out: &mut Vec<u8>) {
                 let ($($name,)+) = self;
@@ -396,8 +425,18 @@ pub trait Declared: Data {
     fn declaration() -> String;
 }
 
-/// Declares structs with named fields and enums whose variants have positional data. The osso
-/// module declares the same types.
+/// Adds the declaration of `T`, and says whether it is new. A part of `data!`.
+#[doc(hidden)]
+pub fn declare_once<T: Declared>(out: &mut Vec<String>) -> bool {
+    let declaration = T::declaration();
+    let is_new = !out.contains(&declaration);
+    if is_new {
+        out.push(declaration);
+    }
+    is_new
+}
+
+/// Declares structs with named fields, and enums. The osso module declares the same types.
 #[macro_export]
 macro_rules! data {
     () => {};
@@ -408,6 +447,11 @@ macro_rules! data {
         impl $crate::Data for $name {
             fn describe() -> String {
                 stringify!($name).into()
+            }
+            fn declare(out: &mut Vec<String>) {
+                if $crate::declare_once::<Self>(out) {
+                    $(<$ty as $crate::Data>::declare(out);)+
+                }
             }
             fn write(self, out: &mut Vec<u8>) {
                 $($crate::Data::write(self.$field, out);)+
@@ -428,9 +472,9 @@ macro_rules! data {
 
         $crate::data! { $($rest)* }
     };
-    ($(#[$meta:meta])* $public:vis enum $name:ident { $($variant:ident $(($($ty:ty),+))?),+ $(,)? } $($rest:tt)*) => {
+    ($(#[$meta:meta])* $public:vis enum $name:ident { $($variant:ident $(($($ty:ty),+))? $({ $($field:ident: $part:ty),+ $(,)? })?),+ $(,)? } $($rest:tt)*) => {
         $(#[$meta])*
-        $public enum $name { $($variant $(($($ty),+))?),+ }
+        $public enum $name { $($variant $(($($ty),+))? $({ $($field: $part),+ })?),+ }
 
         const _: () = {
             /// The position of each variant.
@@ -440,13 +484,21 @@ macro_rules! data {
                 fn describe() -> String {
                     stringify!($name).into()
                 }
+                fn declare(out: &mut Vec<String>) {
+                    if $crate::declare_once::<Self>(out) {
+                        $($($(<$ty as $crate::Data>::declare(out);)+)?)+
+                        $($($(<$part as $crate::Data>::declare(out);)+)?)+
+                    }
+                }
                 fn write(self, out: &mut Vec<u8>) {
-                    $($crate::write_variant!(self, out, $name, Position, $variant $(($($ty),+))?);)+
+                    $($crate::write_variant!(self, out, $name, Position, $variant $(($($ty),+))? $({ $($field),+ })?);)+
                 }
                 fn read(input: &mut $crate::Input) -> Self {
                     let variant = input.word();
                     $(if variant == Position::$variant as u64 {
-                        return $name::$variant $(($(<$ty as $crate::Data>::read(input)),+))?;
+                        return $name::$variant
+                            $(($(<$ty as $crate::Data>::read(input)),+))?
+                            $({ $($field: <$part as $crate::Data>::read(input)),+ })?;
                     })+
                     unreachable!("the compiler checked the variants")
                 }
@@ -457,7 +509,13 @@ macro_rules! data {
             fn declaration() -> String {
                 let variants = [$({
                     let types: &[String] = &[$($(<$ty as $crate::Data>::describe()),+)?];
+                    let fields: &[String] = &[$($(format!(
+                        "{}: {}", stringify!($field), <$part as $crate::Data>::describe()
+                    )),+)?];
                     match types {
+                        [] if !fields.is_empty() => {
+                            format!("{} {{ {} }}", stringify!($variant), fields.join(", "))
+                        }
                         [] => stringify!($variant).to_string(),
                         _ => format!("{}({})", stringify!($variant), types.join(", ")),
                     }
@@ -490,6 +548,12 @@ macro_rules! write_variant {
             $crate::write_word($out, $position::$variant as u64);
             $crate::Data::write(a, $out);
             return $crate::Data::write(b, $out);
+        }
+    };
+    ($value:expr, $out:expr, $name:ident, $position:ident, $variant:ident { $($field:ident),+ }) => {
+        if let $name::$variant { $($field),+ } = $value {
+            $crate::write_word($out, $position::$variant as u64);
+            return { $($crate::Data::write($field, $out);)+ };
         }
     };
 }

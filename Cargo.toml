@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["binding", "compiler", "runtime", "std-bindings"]
+members = ["binding", "compiler", "host", "library", "runtime", "std-bindings"]
 
 [profile.dev.package."*"]
 debug = false

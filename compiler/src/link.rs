@@ -5,9 +5,9 @@ use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
 use crate::contract_numbers::numbers;
 use crate::diagnostic::Diagnostic;
-use crate::foreign::path_in_module;
+use crate::foreign::{self, path_in_module};
 use crate::hir::{Body, LocalId};
-use crate::image::{Header, Image};
+use crate::image::{Export, Exports, Header, Image};
 use crate::ir::{Callee, Direct, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
 use crate::lower::{Context, add_opened, lower};
@@ -68,6 +68,46 @@ pub fn build(
     };
     image.header.main = offsets[0];
     Ok(image)
+}
+
+/// Compiles the public functions of the module `name` as a library.
+pub fn build_library(
+    program: &Program,
+    analysis: &Analysis,
+    name: &str,
+    mode: Mode,
+) -> Result<Image, LibraryError> {
+    let module = program.find(name).expect("a project has its main module");
+    let exports = foreign::exports(program, &analysis.signatures, module)
+        .map_err(|errors| LibraryError::Program(module, errors))?;
+    if exports.functions.is_empty() {
+        let message = format!("the module `{name}` has no `pub fn`, so the library would be empty");
+        return Err(LibraryError::Other(message));
+    }
+    let context = mode.context(program, analysis);
+    let functions = lower_all(&context, analysis);
+    let linker = Linker::new(program, analysis);
+    let entry = |item: &ItemId| FunctionId::Body(BodyId { item: *item, method: None });
+    let entries: Vec<_> = exports.functions.iter().map(entry).collect();
+    let mut offered: Vec<_> = exports.functions.iter().map(|item| linker.export(*item)).collect();
+    let implementations = context.implementations();
+    let (mut image, offsets) = match mode {
+        Mode::Dev => linker.link(emit_all(&functions), &implementations, &entries),
+        Mode::Release { .. } => linker
+            .link_release(functions, &implementations, &entries)
+            .map_err(LibraryError::Other)?,
+    };
+    for (function, code) in offered.iter_mut().zip(offsets) {
+        function.code = code;
+    }
+    image.header.exports =
+        Some(Exports { interface: exports.interface.show(), functions: offered });
+    Ok(image)
+}
+
+pub enum LibraryError {
+    Program(ModuleId, Vec<Diagnostic>),
+    Other(String),
 }
 
 /// A test in an image.
@@ -435,6 +475,17 @@ impl<'a> Linker<'a> {
         TypeInfo { module, name: signature.name.to_string(), is_enum, variants }
     }
 
+    /// A function of the library. Its code has no place yet.
+    fn export(&self, item: ItemId) -> Export {
+        let Signature::Function(signature) = self.analysis.signatures.get(item) else {
+            unreachable!("a library offers only functions")
+        };
+        Export {
+            code: 0,
+            params: signature.params.iter().map(|param| self.shape(&param.ty)).collect(),
+        }
+    }
+
     fn shape(&self, ty: &Type) -> Shape {
         let all = |types: &[Type]| types.iter().map(|ty| self.shape(ty)).collect::<Vec<_>>();
         let named = match ty {
@@ -563,6 +614,7 @@ impl<'a> Linker<'a> {
         let header = Header {
             is_object,
             main: 0,
+            exports: None,
             natives: natives.map(|n| native_name(self.program, self.analysis, n)).collect(),
             types: self.declared,
             constants: self.constants.into_list(),
