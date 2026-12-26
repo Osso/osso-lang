@@ -53,6 +53,7 @@ entries! {
     Iterate = helper::iterate(),
     Next = helper::next(),
     Find = helper::find(),
+    Pop = helper::pop(),
     Shape = helper::shape(),
     Foreign = crate::foreign::call(),
     ContractFailed = helper::contract_failed(),

@@ -1666,8 +1666,10 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.op(Op::Store { address, value });
             }
             Statement::Expr(value) => {
-                let value = self.value(value);
-                self.drop(value);
+                if !self.discard(value) {
+                    let value = self.value(value);
+                    self.drop(value);
+                }
             }
         }
     }

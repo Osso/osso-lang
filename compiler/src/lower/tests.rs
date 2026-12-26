@@ -1,7 +1,7 @@
 use super::{Context, add_opened, lower};
 use crate::analysis::analyze;
 use crate::bindings::Bindings;
-use crate::ir::{Function, Op, verify};
+use crate::ir::{Callee, Function, Helper, Op, verify};
 use crate::program::{Program, Source};
 use crate::standard;
 
@@ -177,6 +177,25 @@ fn a_length_is_read_without_a_copy_of_the_collection() {
         |is_wanted: fn(&Op) -> bool| function.code.iter().filter(|op| is_wanted(op)).count();
     assert_eq!(count(|op| matches!(op, Op::Length { .. })), 3);
     assert_eq!(count(|op| matches!(op, Op::Field { .. } | Op::Copy { .. } | Op::Call { .. })), 0);
+}
+
+#[test]
+fn a_popped_item_needs_no_option() {
+    let functions = lowered(
+        "fn take(mut own_stack: List<str>) -> str {
+            own_stack.pop();
+            match own_stack.pop() { Some(item) => item, None => own_stack.last().unwrap_or(\"\") }
+        }",
+    );
+    let is_take =
+        |function: &&Function| function.names.iter().any(|(_, name)| &**name == "own_stack");
+    let take = functions.iter().find(is_take).unwrap();
+    let calls = take.code.iter().filter_map(|op| match op {
+        Op::Call { callee, .. } => Some(callee),
+        _ => None,
+    });
+    let calls: Vec<_> = calls.collect();
+    assert!(matches!(calls[..], [Callee::Helper(Helper::Pop), Callee::Helper(Helper::Pop)]));
 }
 
 #[test]

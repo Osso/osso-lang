@@ -1097,6 +1097,15 @@ pub mod helper {
         find
     }
 
+    /// Removes the last item of a list. It is the word 0 when there is none.
+    pub fn pop() -> Native {
+        extern "C-unwind" fn pop(first: *mut u64, count: usize) -> u64 {
+            let args = Args::new(first, count);
+            list_mut(args.place(0)).pop().map_or(0, Value::into_word)
+        }
+        pop
+    }
+
     /// The first argument has parameters, and the others are their types.
     pub fn shape() -> Native {
         native!(|a| {

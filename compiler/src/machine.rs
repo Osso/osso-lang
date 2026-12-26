@@ -1017,6 +1017,7 @@ pub fn helper_entry(helper: Helper) -> Entry {
         Helper::Iterate => Entry::Iterate,
         Helper::Next => Entry::Next,
         Helper::Find => Entry::Find,
+        Helper::Pop => Entry::Pop,
         Helper::Shape => Entry::Shape,
         Helper::ContractFailed => Entry::ContractFailed,
         Helper::AssertFailed => Entry::AssertFailed,

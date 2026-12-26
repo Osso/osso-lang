@@ -1432,6 +1432,7 @@ impl Writer<'_, '_> {
                 self.call_with_area(Entry::Foreign, &words)
             }
             Callee::Helper(Helper::SetByte) => self.set_byte(&words, args),
+            Callee::Helper(Helper::Pop) => self.pop(&words),
             Callee::Helper(helper) => self.call_with_area(helper_entry(*helper), &words),
             Callee::Value => {
                 let function = self.borrowed(&words[0]);
@@ -1911,6 +1912,36 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&done);
         UNIT.to_string()
+    }
+
+    /// `Helper::Pop`. The runtime copies a shared list, and answers for an empty one.
+    fn pop(&mut self, words: &[String]) -> String {
+        let (slow, done) = (self.block(), self.block());
+        let variable = self.value(&format!("inttoptr i64 {} to ptr", words[0]));
+        let object = self.load_word(&variable);
+        let is_own = self.is_own(&object);
+        self.expect(&is_own, &slow);
+        let layout = list_layout();
+        let length = self.part_of_object(Memory::Header, &object, "i64", layout.length);
+        let has_item = self.value(&format!("icmp ne i64 {length}, 0"));
+        self.expect(&has_item, &slow);
+        let shorter = self.value(&format!("sub i64 {length}, 1"));
+        let first = self.part_of_object(Memory::Header, &object, "ptr", layout.items);
+        let place = self.value(&format!("getelementptr i64, ptr {first}, i64 {shorter}"));
+        let tag = self.module.debug.tag(Memory::Value);
+        let item = self.value(&format!("load i64, ptr {place}{tag}"));
+        let object = self.value(&format!("inttoptr i64 {object} to ptr"));
+        let place = self.value(&format!("getelementptr i8, ptr {object}, i64 {}", layout.length));
+        let tag = self.module.debug.tag(Memory::Header);
+        self.line(&format!("store i64 {shorter}, ptr {place}{tag}"));
+        let fast = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        let other = self.call_with_area(Entry::Pop, words);
+        let last = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i64 [ {item}, %{fast} ], [ {other}, %{last} ]"))
     }
 
     /// The byte of a value. Continues at `slow` when the value is not from 0 to 255.
