@@ -3,17 +3,21 @@ const ON: bool = true;
 const READ: int = 63;
 const BAD: int = -1;
 const HALF: num = 0.5;
+const LOWEST: int = -9_223_372_036_854_775_809;
+const LAST: int = 0xff;
 
 pure fn name(code: int) -> str {
     match code {
         READ | 64 => "file",
         BAD => "bad",
+        LOWEST..=-2 => "low",
+        100..=LAST => "high",
         _ => "other",
     }
 }
 
 fn main() {
-    print([63, 64, -1, 0].map(name));
+    print([63, 64, -1, 0, -2, LOWEST, LOWEST - 1, 99, 100, 255, 256].map(name));
     let text = "stop\n";
     if let STOP = text {
         print("stopped");

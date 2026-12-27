@@ -277,6 +277,17 @@ fn a_constant_in_a_pattern_stands_for_its_value() {
     assert_eq!(matching("ONE => {}")[0][..5], *"E0426");
     assert_eq!(matching("ONE => {} 1 => {} _ => {}")[0][..5], *"E0427");
     assert_eq!(matching("NAME => {} _ => {}")[0][..5], *"E0401");
+    assert_eq!(matching("-1..=ONE => {} ONE..=5 => {} _ => {}"), NONE);
+    assert_eq!(
+        matching("ONE..=NAME => {} _ => {}"),
+        ["E0401 the pattern is for `str`, but the value is `int`"]
+    );
+    assert_eq!(matching("ONE..=TWO => {} _ => {}")[0][..5], *"E0436");
+    assert_eq!(matching("n..=5 => {} _ => {}")[0][..5], *"E0436");
+    assert_eq!(
+        matching("ONE..=-0x1 => {} _ => {}"),
+        ["E0121 this range has no values, because it starts after its end"]
+    );
     assert_eq!(
         matching("TWO => {} _ => {}"),
         [

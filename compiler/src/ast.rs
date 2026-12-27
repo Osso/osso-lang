@@ -489,6 +489,24 @@ pub struct Pattern {
     pub span: Span,
 }
 
+/// The first or last value of a range pattern.
+#[derive(Debug)]
+pub enum RangeEnd {
+    /// An int, maybe with a `-`.
+    Number(Span),
+    /// The name of a constant.
+    Const(Path),
+}
+
+impl RangeEnd {
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Number(span) => *span,
+            Self::Const(path) => path.span,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum PatternKind {
     Wildcard,
@@ -497,8 +515,8 @@ pub enum PatternKind {
     /// A string without interpolation.
     String,
     Range {
-        start: Span,
-        end: Span,
+        start: RangeEnd,
+        end: RangeEnd,
     },
     Binding {
         name: Name,

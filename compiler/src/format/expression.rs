@@ -420,7 +420,11 @@ impl Formatter<'_> {
                 self.source_text(pattern.span)
             }
             PatternKind::Range { start, end } => {
-                concat([self.number(*start), text("..="), self.number(*end)])
+                let end_of = |end: &RangeEnd| match end {
+                    RangeEnd::Number(span) => self.number(*span),
+                    RangeEnd::Const(path) => self.path(path),
+                };
+                concat([end_of(start), text("..="), end_of(end)])
             }
             PatternKind::Binding { name, ty: None } => self.name(name),
             PatternKind::Binding { name, ty: Some(ty) } => {

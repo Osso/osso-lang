@@ -11,6 +11,8 @@ use crate::resolve::{ItemId, suggest};
 use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
+use osso_runtime::number::compare;
+use std::cmp::Ordering;
 
 impl<'a> Checker<'a> {
     /// Checks a pattern against the type of the value and declares its variables.
@@ -52,9 +54,17 @@ impl<'a> Checker<'a> {
             P::Range { start, end } => {
                 let int = self.int();
                 self.literal_pattern(pattern.span, &int, ty);
-                let [start, end] =
-                    [start, end].map(|span| literal::constant(ast::Literal::Int, self.text(*span)));
-                PatternKind::Range { start, end }
+                match [start, end].map(|end| self.range_end(end)) {
+                    [Some(start), Some(end)] => {
+                        if compare(&start.value(), &end.value()) == Some(Ordering::Greater) {
+                            let message =
+                                "this range has no values, because it starts after its end";
+                            self.report(Diagnostic::new("E0121", pattern.span, message));
+                        }
+                        PatternKind::Range { start, end }
+                    }
+                    _ => PatternKind::Wildcard,
+                }
             }
             P::Binding { name, ty: written } => {
                 if let Some(written) = written {
@@ -90,18 +100,48 @@ impl<'a> Checker<'a> {
         };
         let (item, const_type) = self.const_at(segments)?;
         self.literal_pattern(pattern.span, const_type, ty);
+        Some(
+            self.const_value(item, pattern.span)
+                .map_or(PatternKind::Wildcard, PatternKind::Literal),
+        )
+    }
+
+    /// The value of a first or last int of a range.
+    fn range_end(&mut self, end: &ast::RangeEnd) -> Option<Constant> {
+        let path = match end {
+            ast::RangeEnd::Number(span) => {
+                return Some(literal::constant(ast::Literal::Int, self.text(*span)));
+            }
+            ast::RangeEnd::Const(path) => path,
+        };
+        let Some((item, const_type)) = self.const_at(&path.segments) else {
+            let message = format!("there is no constant `{}`", self.text(path.span));
+            let help = "a range pattern needs literals or constants; for other values, compare in a guard: `n if n >= low && n <= high => ...`";
+            self.report(Diagnostic::new("E0436", path.span, message).help(help));
+            return None;
+        };
+        let int = self.int();
+        self.same_type(const_type, &int, path.span);
+        if *const_type != int {
+            return None;
+        }
+        self.const_value(item, path.span)
+    }
+
+    /// The value of a constant in a pattern at `span`. It must be a literal.
+    fn const_value(&mut self, item: ItemId, span: Span) -> Option<Constant> {
         let module = self.shared.program.module(item.module);
         let ast::ItemKind::Const(declared) = &module.tree.items[item.index as usize].kind else {
             unreachable!("the signature is one of a constant");
         };
         let value = constant_literal(&declared.value, &module.source.text);
         if value.is_none() {
-            let name = pattern.span.text(self.source);
+            let name = span.text(self.source);
             let message = format!("the value of `{name}` is not a literal, so it is not a pattern");
             let help = format!("compare it in a condition: `value if value == {name} => ...`");
-            self.report(Diagnostic::new("E0436", pattern.span, message).help(help));
+            self.report(Diagnostic::new("E0436", span, message).help(help));
         }
-        Some(value.map_or(PatternKind::Wildcard, PatternKind::Literal))
+        value
     }
 
     /// `WRTIE` with a wrong letter would be a new variable that matches everything.

@@ -1,5 +1,5 @@
 use super::{Parse, Parser};
-use crate::ast::{FieldPattern, Literal, Pattern, PatternKind, StringPart};
+use crate::ast::{FieldPattern, Literal, Pattern, PatternKind, RangeEnd, StringPart};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
 
@@ -96,35 +96,51 @@ impl Parser<'_> {
         let start = self.span();
         let literal = self.signed_number()?;
         let first = self.since(start);
-        let operator = self.span();
-        let is_exclusive = self.eat(Token::Range);
-        if !is_exclusive && !self.eat(Token::RangeInclusive) {
+        if !self.starts_range() {
             return Ok(PatternKind::Literal(literal));
         }
-        if !matches!(self.peek(), Token::Minus | Token::Int | Token::Num | Token::Float) {
-            let span = first.to(operator);
-            let error = Diagnostic::new("E0121", span, "a range pattern needs its last number");
-            let limit = first.text(self.source);
-            return self
-                .fail(error.help(format!("compare in a guard: `n if n >= {limit} => ...`")));
-        }
-        let second = self.span();
-        let last = self.signed_number()?;
-        let end = self.since(second);
+        self.range_pattern(RangeEnd::Number(first), literal)
+    }
+
+    fn starts_range(&self) -> bool {
+        matches!(self.peek(), Token::Range | Token::RangeInclusive)
+    }
+
+    /// The part of a range pattern from the `..=`. A constant counts as an int here; the checker
+    /// knows its type.
+    fn range_pattern(&mut self, start: RangeEnd, first: Literal) -> Parse<PatternKind> {
+        let operator = self.span();
+        let is_exclusive = self.peek() == Token::Range;
+        self.advance();
+        let (end, last) = match self.peek() {
+            Token::Ident => (RangeEnd::Const(self.path()?), Literal::Int),
+            Token::Minus | Token::Int | Token::Num | Token::Float => {
+                let second = self.span();
+                let last = self.signed_number()?;
+                (RangeEnd::Number(self.since(second)), last)
+            }
+            _ => {
+                let span = start.span().to(operator);
+                let error = Diagnostic::new("E0121", span, "a range pattern needs its last number");
+                let limit = start.span().text(self.source);
+                return self
+                    .fail(error.help(format!("compare in a guard: `n if n >= {limit} => ...`")));
+            }
+        };
         if is_exclusive {
-            let span = operator.to(end);
+            let span = operator.to(end.span());
             let error = Diagnostic::new("E0121", span, "a range pattern includes its last number");
-            let text = end.text(self.source).replace([' ', '_'], "");
+            let text = end.span().text(self.source).replace([' ', '_'], "");
             self.report(match text.parse::<i64>().ok().and_then(|end| end.checked_sub(1)) {
                 Some(end) => error.fix(span, format!("..={end}")),
                 None => error.help("write `..=` and the last number"),
             });
         }
-        if (literal, last) != (Literal::Int, Literal::Int) {
-            let span = first.to(end);
+        if (first, last) != (Literal::Int, Literal::Int) {
+            let span = start.span().to(end.span());
             self.report(Diagnostic::new("E0121", span, "a range pattern needs two int values"));
         }
-        Ok(PatternKind::Range { start: first, end })
+        Ok(PatternKind::Range { start, end })
     }
 
     fn signed_number(&mut self) -> Parse<Literal> {
@@ -142,6 +158,9 @@ impl Parser<'_> {
     /// A lone lowercase or unknown name is a binding; the resolver rejects names of variants.
     fn named_pattern(&mut self) -> Parse<PatternKind> {
         let path = self.path()?;
+        if self.starts_range() {
+            return self.range_pattern(RangeEnd::Const(path), Literal::Int);
+        }
         match self.peek() {
             Token::OpenParen => {
                 self.advance();
