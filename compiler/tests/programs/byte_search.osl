@@ -1,4 +1,4 @@
-// `find`, `starts_with`, `ends_with` and `slice_from` of `bytes`, also with bytes that are not text.
+// `find`, `starts_with`, `ends_with` and `slice` of `bytes`, also with bytes that are not text.
 
 fn main() {
     let data = b"\xffab\0ab\n";
@@ -10,7 +10,7 @@ fn main() {
     print(b"".find(b""));
     print("{data.starts_with(b"\xffa")} {data.starts_with(b"")} {b"a".starts_with(b"ab")}");
     print("{data.ends_with(b"b\n")} {data.ends_with(b"")} {b"b".ends_with(b"ab")}");
-    print("{data.slice_from(5)} {data.slice_from(7)}");
+    print("{data.slice(5..)} {data.slice(7..)}");
 
     let mut places: List<int> = [];
     let mut at = 0;

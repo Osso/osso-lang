@@ -520,12 +520,14 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
     assert_eq!(unfit, "`reflect::build` cannot make `int` from Data::Bool(true)");
     let no_integer = failing("p12", "print((1.0f / 0.0f).round());").1;
     assert_eq!(no_integer, "inf has no nearest integer");
-    let inside = failing("p8", r#"print("é".slice_from(1));"#).1;
+    let inside = failing("p8", r#"print("é".find("é", 1));"#).1;
     assert_eq!(inside, "the position 1 is inside a character");
     let outside = failing("p9", r#"print("é".find("é", 3));"#).1;
     assert_eq!(outside, "the position 3 is outside a length of 2");
     let slice = failing("p13", "print([1, 2].slice(0..=2));").1;
     assert_eq!(slice, "the range 0..3 is outside a length of 2");
+    let open = failing("p16", "print([1, 2].slice(3..));").1;
+    assert_eq!(open, "the range 3.. is outside a length of 2");
     let split = failing("p14", r#"print("é".slice(0..1));"#).1;
     assert_eq!(split, "0..1 splits a character");
     let deep = "fn down(n: int) -> int { 1 + down(n + 1) } fn main() { print(down(0)); }";

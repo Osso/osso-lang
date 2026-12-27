@@ -37,11 +37,11 @@ fn differs(text: str) -> bool {
 fn main() {
     let alphabet = "abcdefghijklmnopqrst";
     for length in 0..20 {
-        let text = alphabet.slice(0..length);
+        let text = alphabet.slice(..length);
         assert(length_of(text) == if length < 19 { length } else { -1 });
         // One other byte at each position.
         for at in 0..length {
-            let changed = "{text.slice(0..at)}#{text.slice(at + 1..length)}";
+            let changed = "{text.slice(..at)}#{text.slice(at + 1..)}";
             assert(length_of(changed) == -1);
         }
     }

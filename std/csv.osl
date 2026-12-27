@@ -26,7 +26,7 @@ pub pure fn parse(text: str) -> List<Row> ! SyntaxError {
     let mut rows = [];
     let mut index = 0;
     while index < lines.len() {
-        let line = lines[index].slice(0..row_end(lines[index]));
+        let line = lines[index].slice(..row_end(lines[index]));
         if line.contains("\"") {
             let (fields, next) = quoted_row(lines, index)?;
             rows.push(Row { line: index + 1, fields });
@@ -68,7 +68,7 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
             at += 1;
             loop {
                 let Some(end) = line.find("\"", at) else {
-                    field += line.slice_from(at) + "\n";
+                    field += line.slice(at..) + "\n";
                     index += 1;
                     if index == lines.len() {
                         return Err(error("a quoted field has no closing quote"));

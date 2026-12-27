@@ -518,6 +518,8 @@ struct Checker<'a> {
     open_errors: Vec<u32>,
     /// `?` in a test accepts every error, which fails the test.
     is_test: bool,
+    /// The argument of a `slice`, where a range can have no end.
+    sliced: Option<Span>,
     /// The uses of constants in this body.
     constants: Vec<Use>,
     obligations: Vec<Obligation>,
@@ -571,6 +573,7 @@ impl<'a> Checker<'a> {
             pure: false,
             open_errors: Vec::new(),
             is_test: false,
+            sliced: None,
             constants: Vec::new(),
             obligations: Vec::new(),
             open_bounds: Vec::new(),
@@ -1601,6 +1604,9 @@ impl<'a> Checker<'a> {
             ),
             _ if self.is(found, builtin.str) && self.is(wanted, builtin.bytes) => {
                 error.help("convert with `to_bytes()`, or write a literal as `b\"...\"`")
+            }
+            _ if self.is(found, builtin.list) && self.is(wanted, builtin.bytes) => {
+                error.help(habits::LIST_TO_BYTES)
             }
             _ if self.is(wanted, builtin.str) => {
                 error.help("put the value in a string: `\"{value}\"`")

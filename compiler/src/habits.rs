@@ -83,12 +83,16 @@ pub enum Habit {
     Help(&'static str),
 }
 
+/// The way from a list of ints to `bytes`.
+pub const LIST_TO_BYTES: &str = "write `pack(list, Format::U8, Order::Big)?`, with `use std::binary::{Format, Order, pack};` at the top";
+
 /// The replacement of a method that a type of the prelude does not have.
 pub fn method(ty: &str, word: &str) -> Option<Habit> {
     let help = match (ty, &*snake_case(word)) {
-        ("List", "extend" | "append_all" | "push_all" | "concat" | "add_all") => {
+        ("List" | "bytes", "extend" | "append_all" | "push_all" | "concat" | "add_all") => {
             "write `a + b` or `a += b;`"
         }
+        ("List", "to_bytes" | "as_bytes") => LIST_TO_BYTES,
         ("List", "index_of" | "index" | "find_index") => {
             "`list.position(x => x == value)` gives the index as an `Option`"
         }
@@ -104,11 +108,11 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("List", "group_by") => "write a loop that fills a `Map` with lists",
         ("List", "chunks" | "windows") => "write a loop with `list.slice(start..end)`",
-        ("bytes", "enumerate" | "to_list" | "map") => {
+        ("bytes", "enumerate" | "map") => {
             "write a loop with the index: `for at in 0..data.len() { let byte = data[at]; }`"
         }
         ("str", "rsplit_once" | "rsplit" | "rfind" | "rindex" | "last_index_of" | "rpartition") => {
-            "write `let parts = text.split(sign);`: `parts.last()` is the end, and `parts.slice(0..parts.len() - 1).join(sign)` the part before it; for a path, use `fs::parent` and `fs::file_name`"
+            "write `let parts = text.split(sign);`: `parts.last()` is the end, and `parts.slice(..parts.len() - 1).join(sign)` the part before it; for a path, use `fs::parent` and `fs::file_name`"
         }
         ("List", "clear") => "write `list = [];`",
         ("Map", "clear") => "write `map = [:];`",
@@ -166,10 +170,6 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("Option", "unwrap" | "expect" | "get" | "value") | ("Fallible", "unwrap" | "expect") => {
             "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that can fail"
         }
-        ("Fallible", "is_err") => {
-            "write `if let Err(_) = value { ... }`, or `value == Err(MyError { ... })` in a test"
-        }
-        ("Fallible", "is_ok") => "write `if let Ok(_) = value { ... }`",
         ("Option", "unwrap_or_else" | "unwrap_or_default") => "write `option.unwrap_or(value)`",
         ("str", "skip" | "drop" | "take" | "first" | "last") => {
             "`text.chars()` is a list with these methods, and its `join(\"\")` gives a text"
@@ -192,8 +192,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("List", "append" | "add") => return Some(Habit::Name("push")),
         ("List", "reverse" | "rev") => return Some(Habit::Name("reversed")),
-        ("List", "slice_from" | "drop") => return Some(Habit::Name("skip")),
-        ("List", "slice_to") => return Some(Habit::Name("take")),
+        ("List", "drop") => return Some(Habit::Name("skip")),
+        ("List" | "str" | "bytes", "slice_from") => "write `x.slice(start..)`",
+        ("List" | "str" | "bytes", "slice_to") => "write `x.slice(..end)`",
         ("List", "reduce") => return Some(Habit::Name("fold")),
         ("List" | "Range", "every") => return Some(Habit::Name("all")),
         ("List" | "Range", "some") => return Some(Habit::Name("any")),
@@ -242,8 +243,13 @@ pub fn function(ty: &str, word: &str) -> Option<&'static str> {
             "an `int` is also a `num`; a `float` has `to_num()`, and a text needs `num::parse(text)`"
         }
         ("str", "from") => "write the value in a text: `\"{value}\"`",
-        ("bytes", "from") => "a text has `to_bytes()`",
+        ("bytes", "from") => {
+            "a text has `to_bytes()`; for a list of ints, use `pack` of `std::binary`"
+        }
+        ("bytes", "from_list" | "from_ints") => LIST_TO_BYTES,
         ("List", "filled" | "repeat" | "fill") => "write `[value].repeat(count)`",
+        ("Set", "from") => "write `Set::from(list)`",
+        ("Map", "from") => "write `[\"key\": value]`, or `[:]` for an empty map",
         ("List", "with_capacity") => "the empty list is `[]`, and it grows with `push`",
         ("List", "from") => {
             "a range has `to_list()`, a `Set` has `values()` and a `Map` has `entries()`"
@@ -379,7 +385,8 @@ mod tests {
             ("let f = (x: Error) => 1;", "`int ! IoError | CliError`"),
             ("let x = \"a/b\".rfind(\"/\");", "`parts.last()`"),
             ("let x = [1][-1];", "`value[value.len() - 1]`"),
-            ("let x = [1][0..];", "`value.slice(start..value.len())`"),
+            ("let x = 2..;", "`0..items.len()`"),
+            ("for n in 1.. { print(n); }", "use `loop`"),
         ] {
             let found = errors(&format!("fn main() {{ {body} }}"));
             let help = found[0].help.as_deref().unwrap_or_default();

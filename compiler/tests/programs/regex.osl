@@ -3,7 +3,7 @@ use std::regex::{Match, Regex};
 const YEAR: Regex = Regex { pattern: r"\b(19|20)\d{2}([a-z])?\b" };
 
 pure fn shorter(found: Match) -> str {
-    "'" + found.text.slice(2..found.text.byte_len())
+    "'" + found.text.slice(2..)
 }
 
 fn main() {
@@ -19,14 +19,14 @@ fn main() {
         Ok(_) => print("accepted"),
         Err(e) => print(e),
     }
-    print((text.find("1999"), text.find("x"), "é".slice(0..2)));
+    print((text.find("1999"), text.find("x"), "é".slice(..2)));
     print(
         (
             "é-é-".find("-", 3),
             "é-é-".find("-", 2),
             "é".find("", 2),
-            "é-é".slice_from(3),
-            "é".slice_from(2),
+            "é-é".slice(3..),
+            "é".slice(2..),
         ),
     );
     let word = Regex { pattern: r"\b[a-z]+(\d)?" };

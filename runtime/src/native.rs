@@ -215,11 +215,12 @@ fn order(left: &Value, right: &Value) -> Value {
 }
 
 /// The items from `start` to before `end` of a list, `bytes` or text, or a panic.
-fn part(whole: &Value, start: &Value, end: &Value) -> Value {
-    let limits = |length| match (index_of(start), index_of(end)) {
+/// Without an end, the part has all from `start`.
+fn part(whole: &Value, start: &Value, end: Option<&Value>) -> Value {
+    let limits = |length| match (index_of(start), end.map_or(Some(length), index_of)) {
         (Some(start), Some(end)) if start <= end && end <= length => start..end,
         _ => {
-            let (start, end) = (show(start), show(end));
+            let (start, end) = (show(start), end.map_or(String::new(), show));
             panic(format!("the range {start}..{end} is outside a length of {length}"))
         }
     };
@@ -242,7 +243,7 @@ fn slice_method() -> Native {
     native!(|a| {
         let (whole, range) = (a.value(0), a.value(1));
         let [start, end] = range.fields() else { unreachable!("a range has two fields") };
-        part(&whole, start, end)
+        part(&whole, start, Some(end))
     })
 }
 
@@ -610,7 +611,6 @@ fn text(method: &str) -> Option<Native> {
             let skipped = text.as_str().len() - rest.len();
             Value::option(find_part(rest, part.as_str()).map(|at| len(skipped + at)))
         }),
-        "slice_from" => native!(|a| Value::str(rest(a.value(0).as_str(), &a.value(1)))),
         "slice" => slice_method(),
         "chars" => native!(|a| {
             let text = a.value(0);
@@ -734,10 +734,6 @@ fn byte_functions(method: &str) -> Option<Native> {
             Value::option(found.map(|byte| Value::int(byte.into())))
         }),
         "slice" => slice_method(),
-        "slice_from" => native!(|a| {
-            let data = a.value(0);
-            part(&data, &a.value(1), &len(bytes(&data).len()))
-        }),
         "find" => native!(|a| {
             let (data, part, start) = (a.value(0), a.value(1), a.value(2));
             let data = bytes(&data);
@@ -823,6 +819,8 @@ fn option(method: &str) -> Option<Native> {
 
 fn fallible(method: &str) -> Option<Native> {
     Some(match method {
+        "is_ok" => native!(|a| Value::bool(!a.value(0).is_err())),
+        "is_err" => native!(|a| Value::bool(a.value(0).is_err())),
         "unwrap_or" => native!(|a| {
             let (value, other) = (a.value(0), a.value(1));
             if value.is_err() { other } else { value }
@@ -1081,7 +1079,9 @@ pub mod helper {
     pub fn slice() -> Native {
         native!(|a| {
             let (whole, start) = (a.value(0), a.value(1));
-            part(&whole, &start, &range_end(a.value(2), &a.value(3)))
+            let end = a.value(2);
+            let end = (end != Value::UNIT).then(|| range_end(end, &a.value(3)));
+            part(&whole, &start, end.as_ref())
         })
     }
 

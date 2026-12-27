@@ -122,6 +122,8 @@ pub enum ExprKind {
         end: Box<Expr>,
         inclusive: bool,
     },
+    /// The end that `items.slice(2..)` does not write: the length of the items.
+    Length,
     Ok(Box<Expr>),
     /// The error has the type of one member of the union, or is a union itself.
     Err(Box<Expr>),
@@ -316,6 +318,7 @@ impl Expr {
             | ExprKind::Const(_)
             | ExprKind::Default { .. }
             | ExprKind::Continue
+            | ExprKind::Length
             | ExprKind::Invalid => {}
             ExprKind::Function(function) => callee(function, change),
             ExprKind::String(parts) => {

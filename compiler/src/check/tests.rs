@@ -846,7 +846,13 @@ fn pure_functions_use_only_pure_functions() {
     assert_eq!(
         errors("pure fn f() { print(1); }"),
         [
-            "E0430 a pure function cannot use `print`, which is not pure [call it in a function that is not `pure`, or declare `print` as `pure fn` if it is yours]"
+            "E0430 a pure function cannot use `print`, which is not pure [call it in a function that is not `pure`]"
+        ]
+    );
+    assert_eq!(
+        errors("fn add(n: int) -> int { n + 1 } pure fn f() -> int { add(1) + add(2) }"),
+        [
+            "E0430 a pure function cannot use `add`, which is not pure [write `pure fn add` when it has no input or output; else call it in a function that is not `pure`]"
         ]
     );
     assert_eq!(errors("pure fn f() -> List<()> { [1].map(x => print(x)) }")[0][..5], *"E0430");
@@ -1160,7 +1166,18 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("assert(1 < 2, \"small\");", "remove the text"),
         ("let mut xs = [1]; xs.append(2);", "<push>"),
         ("print([1].reverse());", "<reversed>"),
-        ("print([1].slice_from(1));", "<skip>"),
+        ("print([1].drop(1));", "<skip>"),
+        ("print([1].to_bytes());", "`pack(list, Format::U8, Order::Big)?`"),
+        ("print(bytes::from_list([1]));", "`pack(list, Format::U8, Order::Big)?`"),
+        ("let b: bytes = [1];", "`pack(list, Format::U8, Order::Big)?`"),
+        ("print(bytes([1]));", "`pack` of `std::binary`"),
+        ("print(Set([1]));", "`Set::from(list)`"),
+        ("print(Map());", "`[:]`"),
+        ("let mut b = b\"a\"; b.extend(b\"b\");", "`a += b;`"),
+        ("print(\"abc\".slice_from(1));", "`x.slice(start..)`"),
+        ("print([1].slice_to(1));", "`x.slice(..end)`"),
+        ("let xs = [1]; print(xs[1..]);", "<xs.slice(1..)>"),
+        ("print(\"abc\"[..2]);", "<\"abc\".slice(..2)>"),
         ("print([1].map(5));", "`x => value`"),
         ("print([1].fold(0, print(1)));", "`(a, b) => value`"),
         ("print(\"abc\".take(2));", "`text.chars()`"),
@@ -1194,8 +1211,6 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("let f: fn() -> int ! E = e();", "`() => value`"),
         ("let k = K.A;", "`K::A`"),
         ("assert_eq(1, 1);", "`assert(a == b);`"),
-        ("assert(e().is_err());", "`if let Err(_) = value { ... }`"),
-        ("print(e().is_ok());", "`if let Ok(_) = value { ... }`"),
     ] {
         let found = errors(&format!("{types} fn main() {{ {body} }}"));
         assert!(found.len() == 1 && found[0].contains(text), "{body}: {found:?}");

@@ -975,6 +975,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.op(Op::Jump(next));
                 self.after_exit()
             }
+            // Only the runtime function for `slice` gets it.
+            ExprKind::Length => self.word(UNIT),
             ExprKind::Invalid => unreachable!("a program with errors is not lowered"),
         }
     }

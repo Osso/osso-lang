@@ -14,7 +14,7 @@ fn main() {
         let packed = compress(text, format);
         print((packed.len() < 200, decompress(packed, format, text.len()).unwrap_or(b"") == text));
         show(packed, format, text.len() - 1);
-        show(packed.slice(0..packed.len() - 1), format, text.len());
+        show(packed.slice(..packed.len() - 1), format, text.len());
         show(packed + b"ab", format, text.len());
         show(compress(b"", format), format, 0);
         show(b"", format, 10);

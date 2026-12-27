@@ -54,6 +54,8 @@ fn main() {
         }
     }
     print(number(false).unwrap_or(1) + number(true).unwrap_or(1));
+    print((number(true).is_ok(), number(true).is_err()));
+    print((number(false).is_ok(), number(false).is_err()));
     let half: num = number(false).unwrap_or(1) / 2;
     print(half);
     let kept: int ! Missing | Bad = number(false).map_err(e => Bad::Long(e.name.char_count()));

@@ -13,6 +13,7 @@ use crate::program::ModuleId;
 use crate::resolve::{ItemId, Meaning, not_in_module, suggest};
 use crate::signature::{FunctionSignature, Signature, TypeBody, VariantFields, look_up};
 use crate::span::Span;
+use crate::standard::is_standard;
 use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
 
@@ -432,7 +433,7 @@ impl<'a> Checker<'a> {
         signature: &FunctionSignature,
         span: Span,
     ) -> (ExprKind, Type) {
-        self.check_purity(signature, span);
+        self.check_purity(callee.item, signature, span);
         if signature.params.iter().any(|param| param.mutable) {
             let message = "a function with a `mut` parameter cannot be a value";
             self.report(Diagnostic::new("E0433", span, message).help("call it from a closure"));
@@ -480,16 +481,24 @@ impl<'a> Checker<'a> {
         args
     }
 
-    fn check_purity(&mut self, signature: &FunctionSignature, span: Span) {
-        if self.pure && !signature.pure {
-            let message =
-                format!("a pure function cannot use `{}`, which is not pure", signature.name);
-            let help = format!(
-                "call it in a function that is not `pure`, or declare `{}` as `pure fn` if it is yours",
-                signature.name
-            );
-            self.report(Diagnostic::new("E0430", span, message).help(help));
+    /// Reports each function that is not pure once.
+    fn check_purity(&mut self, item: ItemId, signature: &FunctionSignature, span: Span) {
+        if !self.pure || signature.pure {
+            return;
         }
+        let name = &signature.name;
+        let message = format!("a pure function cannot use `{name}`, which is not pure");
+        if self.errors.iter().any(|error| error.message == message) {
+            return;
+        }
+        let help = if is_standard(&self.shared.program.module(item.module).source.name) {
+            "call it in a function that is not `pure`".into()
+        } else {
+            format!(
+                "write `pure fn {name}` when it has no input or output; else call it in a function that is not `pure`"
+            )
+        };
+        self.report(Diagnostic::new("E0430", span, message).help(help));
     }
 
     // Calls
@@ -602,7 +611,7 @@ impl<'a> Checker<'a> {
                 return self.call_value(callee, args, span);
             }
         };
-        self.check_purity(signature, path.span);
+        self.check_purity(item, signature, path.span);
         let type_args = self.function_arguments(signature, outer, type_args, path.span);
         let callee = Callee { item, method, type_args, implementer: None };
         self.finish_call(callee, signature, None, args, span, want)
@@ -625,6 +634,8 @@ impl<'a> Checker<'a> {
         } else if item == builtin.float {
             "convert an `int` or `num` with `x.to_float()`, and a text with `float::parse(text)`"
                 .into()
+        } else if let Some(help) = habits::function(name, "from") {
+            help.into()
         } else {
             format!("build a value with `{name} {{ field: value }}`")
         };
@@ -1015,9 +1026,15 @@ impl<'a> Checker<'a> {
                 return self.invalid(span);
             }
         }
-        self.check_purity(signature, name.span);
+        self.check_purity(callee.item, signature, name.span);
         callee.type_args =
             self.function_arguments(signature, callee.type_args, type_args, name.span);
+        let builtin = self.builtin();
+        if &*name.text == "slice"
+            && [builtin.str, builtin.bytes, builtin.list].contains(&callee.item)
+        {
+            self.sliced = args.first().map(|range| range.value.span);
+        }
         self.finish_call(callee, signature, Some(receiver), args, span, want)
     }
 

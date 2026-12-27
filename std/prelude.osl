@@ -140,8 +140,6 @@ pub struct str: Show & Ord & Hash {
     pub pure fn find(self, part: str, start: int = 0) -> Option<int>;
     /// The text between two positions in bytes. It panics when a position is inside a character.
     pub pure fn slice(self, range: Range) -> str;
-    /// The text from a position in bytes to the end. It panics when the position is inside a character.
-    pub pure fn slice_from(self, start: int) -> str;
     /// The parts before and after the first `separator`.
     pub pure fn split_once(self, separator: str) -> Option<(str, str)>;
     pub pure fn trim(self) -> str;
@@ -171,8 +169,6 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn get(self, index: int) -> Option<int>;
     /// It panics when the range is not inside the bytes.
     pub pure fn slice(self, range: Range) -> bytes;
-    /// The bytes from a position to the end. It panics when the position is outside.
-    pub pure fn slice_from(self, start: int) -> bytes;
     /// The text, or `None` when the bytes are not valid UTF-8.
     pub pure fn to_str(self) -> Option<str>;
     /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
@@ -216,6 +212,8 @@ pub enum Option<T> {
 /// The methods of each value that can be an error: `str ! IoError` has those of
 /// `Fallible<str, IoError>`.
 pub struct Fallible<T, E> {
+    pub pure fn is_ok(self) -> bool;
+    pub pure fn is_err(self) -> bool;
     /// The value, or `other` after any error.
     pub pure fn unwrap_or(self, other: T) -> T;
     /// The same value, or the error that `change` makes from the error.

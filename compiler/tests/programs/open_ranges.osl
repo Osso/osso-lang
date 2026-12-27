@@ -1,0 +1,29 @@
+// `..end` starts at 0. Only in the call of `slice`, `start..` ends at the length.
+
+struct Text {
+    words: List<str>,
+
+    fn slice(self, range: Range) -> str {
+        self.words.slice(range).join(" ")
+    }
+}
+
+fn main() {
+    let items = [1, 2, 3, 4];
+    print("{items.slice(2..)} {items.slice(4..)} {items.slice(..2)} {items.slice(..=2)}");
+    let text = "héllo";
+    print("{text.slice(3..)} {text.slice(..3)}");
+    let data = b"abcd";
+    let at = 1;
+    print("{data.slice(at + 1..)} {data.slice(..at)}");
+    // The start has a slice of its own.
+    print(items.slice(range: items.slice(3..).len()..));
+    print([[1, 2], [3, 4]].map(pair => pair.slice(1..)));
+
+    for n in ..2 {
+        print(n);
+    }
+    let first = ..3;
+    print("{items.slice(first)} {(..2).to_list()}");
+    print(Text { words: ["a", "b", "c"] }.slice(..2));
+}

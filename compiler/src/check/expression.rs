@@ -73,17 +73,7 @@ impl<'a> Checker<'a> {
                 return self.binary(*operator, left, right, span);
             }
             E::Range { start, end, inclusive } => {
-                let (Some(start), Some(end)) = (start, end) else {
-                    let message = "a range needs a start and an end";
-                    let help = "write both, for example `0..items.len()`";
-                    self.report(Diagnostic::new("E0413", span, message).help(help));
-                    return self.invalid(span);
-                };
-                let int = self.int();
-                let start = Box::new(self.expect(start, &int));
-                let end = Box::new(self.expect(end, &int));
-                let kind = ExprKind::Range { start, end, inclusive: *inclusive };
-                (kind, self.plain(self.builtin().range))
+                return self.range(start.as_deref(), end.as_deref(), *inclusive, span);
             }
             E::Pipe { value, step } => return self.pipe(value, step, span, want),
             E::Try(value) => return self.try_value(value, span),
@@ -803,17 +793,42 @@ impl<'a> Checker<'a> {
         "only a tuple has parts with numbers".into()
     }
 
+    /// `..end` starts at 0. Only `slice` knows the end of `start..`.
+    fn range(
+        &mut self,
+        start: Option<&'a ast::Expr>,
+        end: Option<&'a ast::Expr>,
+        inclusive: bool,
+        span: Span,
+    ) -> hir::Expr {
+        let int = self.int();
+        let without = |kind| hir::Expr { kind, ty: int.clone(), span };
+        if end.is_none() && self.sliced != Some(span) {
+            let message = "a range without an end is only for `slice`, as in `items.slice(2..)`";
+            let help =
+                "write the end, for example `0..items.len()`; to count without an end, use `loop`";
+            self.report(Diagnostic::new("E0413", span, message).help(help));
+            return self.invalid(span);
+        }
+        let start = match start {
+            Some(start) => self.expect(start, &int),
+            None => without(ExprKind::Literal(literal::constant(Literal::Int, "0"))),
+        };
+        let end = match end {
+            Some(end) => self.expect(end, &int),
+            None => without(ExprKind::Length),
+        };
+        let kind = ExprKind::Range { start: Box::new(start), end: Box::new(end), inclusive };
+        hir::Expr { kind, ty: self.plain(self.builtin().range), span }
+    }
+
     /// Habit of other languages: `list[1..3]`, `list[-1]`.
     fn wrong_index(&self, value: Span, index: &ast::Expr, span: Span) -> Option<Diagnostic> {
         let value = self.text(value);
         match &index.kind {
-            ast::ExprKind::Range { start, end, .. } => {
+            ast::ExprKind::Range { .. } => {
                 let error = Diagnostic::new("E0417", span, "`[index]` gives one item, not a part");
-                Some(if start.is_some() && end.is_some() {
-                    error.fix(span, format!("{value}.slice({})", self.text(index.span)))
-                } else {
-                    error.help("write both ends: `value.slice(start..value.len())`")
-                })
+                Some(error.fix(span, format!("{value}.slice({})", self.text(index.span))))
             }
             ast::ExprKind::Unary { operator: ast::UnaryOp::Negate, operand }
                 if matches!(operand.kind, ast::ExprKind::Literal(_)) =>
@@ -837,6 +852,8 @@ impl<'a> Checker<'a> {
             }
             Type::Named(named) if named.item == builtin.bytes => (self.int(), self.int()),
             _ => {
+                // The error below changes it to a `slice`.
+                self.sliced = Some(index.span);
                 self.infer(index, Want::Any);
                 let part = self.wrong_index(value_span, index, span);
                 if self.is(&ty, builtin.str)

@@ -909,7 +909,7 @@ impl<'a> Prover<'a> {
                 unknown("it uses a function as a value")
             }
             ExprKind::Map(_) => unknown("it uses a map"),
-            ExprKind::Range { .. } => unknown("it uses a range"),
+            ExprKind::Range { .. } | ExprKind::Length => unknown("it uses a range"),
             ExprKind::Invalid => unreachable!("the program has no errors"),
         }
     }

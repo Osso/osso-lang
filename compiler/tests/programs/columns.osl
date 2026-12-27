@@ -11,5 +11,5 @@ fn main() {
         fit("abc", 100000000000000000000) == "abc",
     ]);
     let line = "日本語 text";
-    print(line.slice_from(fit(line, 4).byte_len()));
+    print(line.slice(fit(line, 4).byte_len()..));
 }

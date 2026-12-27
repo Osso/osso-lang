@@ -9,5 +9,7 @@ failure: no none
 default
 failure: 8 letters
 8
+(true, false)
+(false, true)
 0.5
 6 letters

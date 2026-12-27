@@ -52,7 +52,7 @@ pub struct Regex {
             result += text.slice(end..found.start) + change(found);
             end = found.end;
         }
-        result + text.slice(end..text.byte_len())
+        result + text.slice(end..)
     }
 }
 
