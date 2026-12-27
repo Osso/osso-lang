@@ -59,6 +59,8 @@ struct Parser<'a> {
     function_column: usize,
     /// Whether the parser left a wrong type and now reads the rest of it as items.
     is_in_wrong_type: bool,
+    /// The keywords that the program uses as names. The error at the first use says so.
+    keyword_names: Vec<&'a str>,
 }
 
 impl<'a> Parser<'a> {
@@ -73,6 +75,7 @@ impl<'a> Parser<'a> {
             has_try: false,
             function_column: 0,
             is_in_wrong_type: false,
+            keyword_names: Vec::new(),
         }
     }
 
@@ -166,12 +169,24 @@ impl<'a> Parser<'a> {
         Some(format!("the `{{` in line {line} has no `}}`"))
     }
 
+    /// Whether this is a later use of a keyword as a name, which has an error already.
+    fn is_at_keyword_name(&self) -> bool {
+        let before = self.position.checked_sub(1).map(|_| self.previous().text(self.source));
+        self.keyword_names.iter().any(|name| *name == self.text() || Some(*name) == before)
+    }
+
     fn unexpected<T>(&mut self, wanted: &str) -> Parse<T> {
         let is_in_text =
             self.peek() == Token::End && (self.span().start as usize) < self.source.len();
         let found = if is_in_text { "`}`" } else { self.peek().describe() };
         let error =
             Diagnostic::new("E0100", self.span(), format!("expected {wanted}, found {found}"));
+        if matches!(wanted, "a name" | "a pattern") && Token::keyword(self.text()).is_some() {
+            let name = self.text();
+            self.keyword_names.push(name);
+        } else if self.is_at_keyword_name() {
+            return Err(Failed);
+        }
         let open = if self.peek() == Token::End { self.open_brace_help() } else { None };
         if let Some(help) = open.or_else(|| self.keyword_help(wanted)) {
             return self.fail(error.help(help));

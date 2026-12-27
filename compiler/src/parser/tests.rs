@@ -319,6 +319,9 @@ fn a_keyword_is_not_a_name() {
     let help = |source: &str| parse(source).errors[0].help.clone().unwrap_or_default();
     assert_eq!(help("fn f() { let match = 1; }"), "`match` is a keyword; use another name");
     assert_eq!(help("fn loop() {}"), "`loop` is a keyword; use another name");
+    // A later use is the same mistake.
+    assert_eq!(codes("fn f() { let loop = 1; g(loop.a); g(\"{loop}\"); g(loop + 1); }"), ["E0100"]);
+    assert_eq!(codes("fn f() { let loop = 1; g(loop); let y = ; }"), ["E0100"; 2]);
     let ty = |value: &str| help(&format!("const A = {value};"));
     assert_eq!(ty("[[-0.5f]]"), "write the type: `A: List<List<float>> = ...`");
     assert_eq!(ty("[\"a\": 1]"), "write the type: `A: Map<str, int> = ...`");
