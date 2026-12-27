@@ -71,7 +71,7 @@ Measured 2026-12-23 in user instructions, because the host was busy (load 40 to 
 
 - Text padding, readable errors of `std`, `?` in tests, and an error parameter that can be a union.
 - It found a double free in the new padding functions and lost errors on output.
-- Still missing: `--version` in `std::cli`, a required `List` argument, and a transaction function in `std::sqlite`.
+- `--version` in `std::cli`, a required `List` argument and `transaction` in `std::sqlite` came later from its needs.
 
 # Comparison with Rust: the `hackernews` CLI
 
