@@ -350,6 +350,15 @@ fn a_keyword_is_not_a_name() {
 }
 
 #[test]
+fn an_arm_without_a_comma_has_a_fix_and_hides_nothing() {
+    let source = "fn f() { match n {\n1 => a\n2 => b\n_ => c\n}; let x = ; }";
+    let errors = parse(source).errors;
+    let fixes: Vec<_> =
+        errors.iter().map(|e| e.fix.as_ref().map(|fix| &*fix.replacement)).collect();
+    assert_eq!(fixes, [Some(","), Some(","), None], "{errors:?}");
+}
+
+#[test]
 fn an_arm_ends_at_the_brace_of_its_block() {
     for next in ["(2, _)", "-1"] {
         let arms = format!("1 => if a {{ 1 }} else {{ 2 }} {next} => 3, _ => 4");

@@ -656,6 +656,22 @@ fn a_type_of_the_project_wins_over_a_habit() {
 }
 
 #[test]
+fn methods_of_other_languages_name_the_osso_form() {
+    for (call, form) in [
+        ("\"a\".trim_end_matches(\"b\")", "strip_suffix(part).unwrap_or(text)"),
+        ("\"a\".removeprefix(\"b\")", "strip_prefix(part).unwrap_or(text)"),
+        ("\"a\".parse_float()", "float::parse(text)"),
+        ("Some(1).or(None)", "if first.is_some() { first } else { second }"),
+    ] {
+        let found = body_errors(&format!("let _ = {call};"));
+        assert!(found.len() == 1 && found[0].contains(form), "{found:?}");
+    }
+    let forms = "let t = \"ab\"; let a = Some(1); let b: Option<int> = None;
+        print(t.strip_suffix(\"b\").unwrap_or(t)); print(if a.is_some() { a } else { b });";
+    assert_eq!(body_errors(forms), NONE);
+}
+
+#[test]
 fn an_option_with_a_condition_has_two_forms() {
     let start = "let o: Option<int> = Some(1);";
     let found = body_errors(&format!("{start} print(o.is_some_and(x => x > 0));"));

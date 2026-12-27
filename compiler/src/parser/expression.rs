@@ -982,7 +982,14 @@ impl Parser<'_> {
                 self.report(error.fix(self.span(), ","));
                 self.advance();
             } else if !self.eat(Token::Comma) && !block_like {
-                break;
+                let ends = matches!(self.peek(), Token::CloseBrace | Token::End);
+                if ends || !self.is_first_of_line() {
+                    break;
+                }
+                let end = self.previous().end as usize;
+                let at = Span::new(end, end);
+                let error = Diagnostic::new("E0100", at, "an arm ends with `,`");
+                self.report(error.fix(at, ","));
             }
         }
         if self.peek() != Token::CloseBrace {

@@ -154,7 +154,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("str", "len" | "length" | "size" | "count") => "use `char_count()` or `byte_len()`",
         ("str", "push" | "push_str" | "append" | "concat") => "add text with `text += \"more\"`",
-        ("str", "to_int" | "to_num" | "to_float" | "parse") => {
+        ("str", "to_int" | "to_num" | "to_float" | "parse" | "parse_int" | "parse_float") => {
             "use `int::parse(text)`, `num::parse(text)` or `float::parse(text)`"
         }
         ("str", "char_at" | "at") => "write `text.chars()[index]`",
@@ -182,6 +182,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("Option", "unwrap_or_else" | "unwrap_or_default") => "write `option.unwrap_or(value)`",
         ("str", "skip" | "drop" | "take" | "first" | "last") => {
             "`text.chars()` is a list with these methods, and its `join(\"\")` gives a text"
+        }
+        ("Option", "or" | "or_else") => {
+            "write `if first.is_some() { first } else { second }`, or `first.unwrap_or(value)`"
         }
         ("Option", "map_or") => "write `option.map(x => ...).unwrap_or(value)`",
         ("Option", "is_some_and" | "exists") => {
@@ -247,6 +250,12 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             return Some(Habit::Name("lower"));
         }
         ("str", "strip") => return Some(Habit::Name("trim")),
+        ("str", "trim_prefix" | "remove_prefix" | "removeprefix" | "trim_start_matches") => {
+            "`text.strip_prefix(part).unwrap_or(text)` removes the part once"
+        }
+        ("str", "trim_suffix" | "remove_suffix" | "removesuffix" | "trim_end_matches") => {
+            "`text.strip_suffix(part).unwrap_or(text)` removes the part once"
+        }
         ("str", "lstrip" | "trim_left") => return Some(Habit::Name("trim_start")),
         ("str", "rstrip" | "trim_right") => return Some(Habit::Name("trim_end")),
         ("str", "index_of" | "index") => return Some(Habit::Name("find")),
