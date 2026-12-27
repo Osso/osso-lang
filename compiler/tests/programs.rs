@@ -95,6 +95,21 @@ fn the_programs_of_the_guide_run() {
 }
 
 #[test]
+fn the_guide_names_each_module_of_the_standard_library() {
+    let guide = include_str!("../../docs/wiki/guide.md");
+    let folder = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../std")).unwrap();
+    for file in folder {
+        let path = file.unwrap().path();
+        let module = path.file_stem().unwrap().to_str().unwrap();
+        let name = if module == "prelude" { "`prelude`" } else { &format!("`std::{module}`") };
+        assert!(
+            guide.contains(&format!("| {name}")) || guide.contains(&format!(", {name}")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn programs_of_the_standard_library_give_their_expected_output() {
     check_programs("tests/programs", 5);
 }

@@ -2,7 +2,30 @@
 
 For a writer who knows Rust, Python or TypeScript. Each example is a whole program, and a test checks it. The exact rules are in the [language contract](../specs/language.md).
 
-**All methods and functions are declared in [`std/`](../../std/)**, with a comment for each. Look there before you write a helper. `std/prelude.osl` has `str`, `bytes`, `List`, `Map`, `Option` and the numbers, and needs no import.
+**All methods and functions are declared in [`std/`](../../std/)**, with a comment for each. Look there before you write a helper. `std/prelude.osl` needs no import. The other modules need one, such as `use std::fs;`.
+
+| Module | What it has |
+|---|---|
+| `prelude` | `str`, `bytes`, `List`, `Map`, `Set`, `Option`, numbers; hexadecimal, octal and base64 texts; `print_error` |
+| `std::binary` | ints and floats of 1 to 8 bytes from and to `bytes`; `pack` makes `bytes` from a `List<int>`; `Packed` is a list that needs less memory |
+| `std::cli` | the arguments of a program as a struct, with `--help` |
+| `std::csv`, `std::json`, `std::toml` | read and write these formats |
+| `std::deflate` | compression for gzip, ZIP and PNG |
+| `std::env` | arguments, environment variables, the current directory |
+| `std::fs` | files, directories, links and paths; `Reader` and `Writer` for large files; `replace_text` changes a file in one step |
+| `std::hash` | SHA-1, SHA-2 and CRC-32 |
+| `std::http` | client and server; `encode_part` and `decode_part` for `a%20b` |
+| `std::io` | standard input and output, also as `bytes` |
+| `std::process` | run other programs; `exit` |
+| `std::random` | random numbers and bytes |
+| `std::reflect` | the fields and variants of a type |
+| `std::regex` | regular expressions |
+| `std::socket` | TCP and Unix sockets |
+| `std::sqlite` | SQLite databases |
+| `std::task` | threads and channels |
+| `std::terminal` | the columns that a text takes (`width`, `fit`), also for `語` and `😀`; keys and full screen |
+| `std::time` | the clock, dates and times; `Date::parse` reads `2026-01-31` |
+| `std::url` | addresses and relative links |
 
 ## A project
 
@@ -146,6 +169,5 @@ fn main() {
 ## Find more
 
 - [Examples](../../examples/), each with its output
-- In `prelude.osl`: `data.to_base64()` and `bytes::from_base64(text)`, `data.to_hex()` and `bytes::from_hex(text)`, `int::parse_hex(text)`, `int::parse_octal(text)`, and `data.to_str_lossy()` for `bytes` that are perhaps not UTF-8. `Date::parse(text)` of `std::time` reads `2026-01-31`. `std::binary` reads and writes numbers of 1 to 8 bytes in `bytes`; its `pack` makes `bytes` from a `List<int>`. `print_error` writes to the standard error output. `encode_part` and `decode_part` of `std::http` write and read `a%20b`.
 - [Standard library](../specs/standard-library.md), [tools](../specs/tooling.md), [grammar](../specs/grammar.md)
 - Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not.
