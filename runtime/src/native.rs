@@ -296,11 +296,17 @@ fn is_true(function: &Value, item: &Value) -> bool {
 }
 
 fn sorted_by(list: &Value, key: &Value) -> Value {
-    let keyed = list.as_list().iter().map(|item| {
-        let key = call_value(key, [item.clone()]);
-        (key_start(&key), key, item.clone())
-    });
-    let mut keyed: Vec<_> = keyed.collect();
+    let items = list.as_list();
+    let keys: Vec<_> = items.iter().map(|item| call_value(key, [item.clone()])).collect();
+    if let Some(ranks) = keys.iter().map(number_rank).collect::<Option<Vec<_>>>() {
+        drop(keys);
+        // Half the memory of the general form below, which matters for millions of numbers.
+        let mut ranked: Vec<_> = ranks.into_iter().zip(items.iter().cloned()).collect();
+        ranked.sort_by_key(|(rank, _)| *rank);
+        return Value::list(ranked.into_iter().map(|(_, item)| item).collect());
+    }
+    let keyed = keys.into_iter().zip(items);
+    let mut keyed: Vec<_> = keyed.map(|(key, item)| (key_start(&key), key, item.clone())).collect();
     keyed.sort_by(|(a_start, a, _), (b_start, b, _)| match (a_start, b_start) {
         (Some(a), Some(b)) if a != b => a.cmp(b),
         _ => order(a, b),
@@ -315,10 +321,15 @@ fn key_start(key: &Value) -> Option<u64> {
         Some(Data::Record { ty: TypeId::TUPLE, fields, .. }) => fields.first().and_then(key_start),
         Some(Data::Str(text)) => Some(first_bytes(text.as_bytes())),
         Some(Data::Bytes(bytes)) => Some(first_bytes(bytes)),
-        _ => match key.as_float() {
-            Some(number) => Some(float_start(number)),
-            None => key.as_small().map(|number| number as u64 ^ (1 << 63)),
-        },
+        _ => number_rank(key),
+    }
+}
+
+/// The place of a float or a small int among all of its type: it alone decides the order.
+fn number_rank(key: &Value) -> Option<u64> {
+    match key.as_float() {
+        Some(number) => Some(float_start(number)),
+        None => key.as_small().map(|number| number as u64 ^ (1 << 63)),
     }
 }
 
