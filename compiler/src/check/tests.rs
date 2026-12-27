@@ -616,6 +616,19 @@ fn an_operator_on_a_fallible_value_asks_for_the_error() {
 }
 
 #[test]
+fn the_type_of_an_unknown_value_is_no_second_error() {
+    let count = |body: &str| {
+        let errors = body_errors(body);
+        assert!(errors[0].starts_with("E0400 there is no `missing` here"), "{errors:?}");
+        errors.len()
+    };
+    assert_eq!(count("let Some(a) = Some(missing(1)) else { return; }; if a <= a {}"), 1);
+    assert_eq!(count("let a = [missing(1)]; a[0].round();"), 1);
+    assert_eq!(count("let mut a = []; a.push(missing(1)); a[0].round();"), 1);
+    assert_eq!(count("let a = [missing(1)]; a.round();"), 2);
+}
+
+#[test]
 fn only_mutable_variables_change() {
     assert_eq!(body_errors("let mut a = [1]; a.push(2); a[0] = 3;"), NONE);
     assert_eq!(body_errors("let a = [1]; a.push(2);"), ["E0408 `a` is not mutable <mut >"]);
@@ -633,7 +646,9 @@ fn only_mutable_variables_change() {
     assert_eq!(errors(&format!("{start} fn f() {{ let mut a = [0]; add(mut a); }}")), NONE);
     assert_eq!(
         errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
-        ["E0407 the function changes this argument, so the call must say `mut` <mut >"]
+        [
+            "E0407 the function changes this argument, so the call must say `mut` [with `mut`, the variable changes too; if the function needs only a copy, remove `mut` from its parameter and start it with `let mut name = name;`] <mut >"
+        ]
     );
     assert_eq!(
         errors(&format!("{start} fn f() {{ add(mut [0]); }}")),

@@ -931,7 +931,9 @@ impl<'a> Checker<'a> {
             let start = arg.value.span.start as usize;
             let message = "the function changes this argument, so the call must say `mut`";
             let error = Diagnostic::new("E0407", arg.value.span, message);
-            self.report(error.fix(Span::new(start, start), "mut "));
+            let help = "with `mut`, the variable changes too; if the function needs only a copy, remove \
+                        `mut` from its parameter and start it with `let mut name = name;`";
+            self.report(error.help(help).fix(Span::new(start, start), "mut "));
         }
         self.check_mutable(&value);
         value

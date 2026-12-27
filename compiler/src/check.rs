@@ -1364,7 +1364,11 @@ impl<'a> Checker<'a> {
             return value;
         }
         let (found, target) = (found.clone(), target.clone());
-        if found == Type::Unknown || target == Type::Unknown || self.is_never(&found) {
+        if found == Type::Unknown || target == Type::Unknown {
+            self.inference.unify(&found, &target);
+            return value;
+        }
+        if self.is_never(&found) {
             return value;
         }
         match (&found, &target) {

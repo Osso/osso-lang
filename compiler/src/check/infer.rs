@@ -85,7 +85,6 @@ impl Inference {
             return a.item == b.item;
         }
         match (left.clone(), right.clone()) {
-            (Type::Unknown, _) | (_, Type::Unknown) => true,
             (Type::Variable(a), Type::Variable(b)) if a == b => true,
             (Type::Variable(index), other) | (other, Type::Variable(index)) => {
                 if contains_variable(&self.resolve(&other), index) {
@@ -95,6 +94,8 @@ impl Inference {
                 self.solved.push(index);
                 true
             }
+            // After an error, a variable is unknown too, so that its later uses are no more errors.
+            (Type::Unknown, _) | (_, Type::Unknown) => true,
             (Type::Named(a), Type::Named(b)) => self.unify_all(&a.args, &b.args),
             (Type::Traits(a), Type::Traits(b)) => {
                 a.len() == b.len()
