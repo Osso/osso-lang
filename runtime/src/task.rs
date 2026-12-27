@@ -2,7 +2,7 @@
 
 use crate::code::{self, Panic, call_value, panic};
 use crate::effect::Effect;
-use crate::native::{Native, native};
+use crate::native::{Native, native, optional};
 use crate::operations::type_named;
 use crate::system::duration;
 use crate::value::{Data, Portable, Shared, TypeId, Value};
@@ -172,10 +172,10 @@ pub fn find(name: &str) -> Option<Native> {
             send(shared(&a.value(0)), &a.value(1));
             Value::UNIT
         }),
-        "Channel::recv" => native!(|a| Value::option(receive(shared(&a.value(0))))),
-        "receive_within" => native!(|a| {
+        "Channel::recv" => optional!(|a| receive(shared(&a.value(0)))),
+        "receive_within" => optional!(|a| {
             let time = duration(&a.value(1), "wait");
-            Value::option(receive_within(shared(&a.value(0)), time).map(Value::option))
+            receive_within(shared(&a.value(0)), time).map(Value::option)
         }),
         "Channel::close" => native!(|a| {
             close(shared(&a.value(0)));

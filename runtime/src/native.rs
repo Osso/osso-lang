@@ -17,7 +17,19 @@ use std::cmp::Ordering;
 use std::io::Write;
 
 /// Compiled code passes the address of the first argument and their number.
-pub type Native = extern "C-unwind" fn(*mut u64, usize) -> u64;
+pub type Code = extern "C-unwind" fn(*mut u64, usize) -> u64;
+
+/// A function of the runtime.
+#[derive(Clone, Copy)]
+pub struct Native {
+    pub code: Code,
+    /// The same function for a result that is an `Option`, which gives the word of the value, or 0 for
+    /// `None`. So release code can take the result apart without an object.
+    pub opened: Option<Code>,
+}
+
+/// It ends the name of `Native::opened`, which has no declaration in `std`.
+pub const OPENED: char = '?';
 
 /// The arguments of one call.
 pub struct Args {
@@ -113,10 +125,28 @@ macro_rules! native {
             let work: fn($crate::native::Args) -> Value = $work;
             work($crate::native::Args::new(first, count)).into_word()
         }
-        wrapper as Native
+        $crate::native::Native { code: wrapper, opened: None }
     }};
 }
 pub(crate) use native;
+
+/// As `native!`, for a function whose result is an `Option`.
+macro_rules! optional {
+    (|$args:pat_param| $work:expr) => {{
+        fn work(args: $crate::native::Args) -> Option<Value> {
+            let work: fn($crate::native::Args) -> Option<Value> = |$args| $work;
+            work(args)
+        }
+        extern "C-unwind" fn whole(first: *mut u64, count: usize) -> u64 {
+            Value::option(work($crate::native::Args::new(first, count))).into_word()
+        }
+        extern "C-unwind" fn opened(first: *mut u64, count: usize) -> u64 {
+            work($crate::native::Args::new(first, count)).map_or(0, Value::into_word)
+        }
+        $crate::native::Native { code: whole, opened: Some(opened) }
+    }};
+}
+pub(crate) use optional;
 
 fn changed() -> Value {
     Value::UNIT
@@ -458,6 +488,14 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
     outer.chain_update(inner.finalize()).finalize().to_vec()
 }
 
+/// The code of a function by its name, which can end with `OPENED`.
+pub fn find_code(module: &str, name: &str) -> Option<Code> {
+    match name.strip_suffix(OPENED) {
+        Some(name) => find(module, name)?.opened,
+        None => Some(find(module, name)?.code),
+    }
+}
+
 /// Finds a function of `std` by its path, such as `List::push`.
 pub fn find(module: &str, name: &str) -> Option<Native> {
     match module {
@@ -465,9 +503,9 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::http" if name == "encode_part" => {
             Some(native!(|a| { Value::str(encode_url_part(a.value(0).as_str())) }))
         }
-        "std::http" if name == "decode_part" => Some(native!(|a| {
-            Value::option(decode_url_part(a.value(0).as_str()).map(Value::str))
-        })),
+        "std::http" if name == "decode_part" => {
+            Some(optional!(|a| { decode_url_part(a.value(0).as_str()).map(Value::str) }))
+        }
         "std::binary" => crate::binary::find(name),
         "std::cli" => crate::cli::find(name),
         "std::env" => crate::system::find_env(name),
@@ -567,21 +605,21 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         }
         ("float", "is_finite") => native!(|a| Value::bool(float(&a.value(0)).is_finite())),
         ("float", "is_nan") => native!(|a| Value::bool(float(&a.value(0)).is_nan())),
-        ("float", "to_num") => native!(|a| Value::option(number::from_float(float(&a.value(0))))),
-        ("float", "parse") => native!(|a| {
+        ("float", "to_num") => optional!(|a| number::from_float(float(&a.value(0)))),
+        ("float", "parse") => optional!(|a| {
             let parsed = a.value(0).as_str().parse().ok();
-            Value::option(parsed.map(Value::float))
+            parsed.map(Value::float)
         }),
-        ("int", "parse") => native!(|a| Value::option(number::parse_int(a.value(0).as_str()))),
+        ("int", "parse") => optional!(|a| number::parse_int(a.value(0).as_str())),
         ("int", "to_hex") => native!(|a| Value::str(number::to_hex(&a.value(0)))),
         ("int", "parse_hex") => {
-            native!(|a| Value::option(number::parse_digits(a.value(0).as_str(), 16)))
+            optional!(|a| number::parse_digits(a.value(0).as_str(), 16))
         }
         ("int", "to_octal") => native!(|a| Value::str(number::to_octal(&a.value(0)))),
         ("int", "parse_octal") => {
-            native!(|a| Value::option(number::parse_digits(a.value(0).as_str(), 8)))
+            optional!(|a| number::parse_digits(a.value(0).as_str(), 8))
         }
-        ("num", "parse") => native!(|a| Value::option(number::parse_num(a.value(0).as_str()))),
+        ("num", "parse") => optional!(|a| number::parse_num(a.value(0).as_str())),
         (_, "abs") => native!(|a| abs(a.value(0))),
         (_, "min") => native!(|a| pick(a, Ordering::Less)),
         (_, "max") => native!(|a| pick(a, Ordering::Greater)),
@@ -623,10 +661,10 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
 
 fn text(method: &str) -> Option<Native> {
     Some(match method {
-        "from_code_point" => native!(|a| { Value::option(char_of(&a.value(0)).map(character)) }),
-        "from_code_points" => native!(|a| {
+        "from_code_point" => optional!(|a| { char_of(&a.value(0)).map(character) }),
+        "from_code_points" => optional!(|a| {
             let text = a.value(0).as_list().iter().map(char_of).collect::<Option<String>>();
-            Value::option(text.map(Value::str))
+            text.map(Value::str)
         }),
         "code_points" => native!(|a| {
             let number = |character| Value::int(i64::from(u32::from(character)));
@@ -635,11 +673,11 @@ fn text(method: &str) -> Option<Native> {
         "is_empty" => native!(|a| Value::bool(a.value(0).as_str().is_empty())),
         "byte_len" => native!(|a| len(a.value(0).as_str().len())),
         "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
-        "find" => native!(|a| {
+        "find" => optional!(|a| {
             let (text, part, start) = (a.value(0), a.value(1), a.value(2));
             let rest = rest(text.as_str(), &start);
             let skipped = text.as_str().len() - rest.len();
-            Value::option(find_part(rest, part.as_str()).map(|at| len(skipped + at)))
+            find_part(rest, part.as_str()).map(|at| len(skipped + at))
         }),
         "slice" => slice_method(),
         "chars" => native!(|a| {
@@ -656,12 +694,12 @@ fn text(method: &str) -> Option<Native> {
             strings(text.as_str().split(separator.as_str()))
         }),
         "split_once" => {
-            native!(|a| {
+            optional!(|a| {
                 let (text, separator) = (a.value(0), a.value(1));
                 let (text, separator) = (text.as_str(), separator.as_str());
-                Value::option(find_part(text, separator).map(|at| {
+                find_part(text, separator).map(|at| {
                     pair(Value::str(&text[..at]), Value::str(&text[at + separator.len()..]))
-                }))
+                })
             })
         }
         "trim" => native!(|a| Value::str(a.value(0).as_str().trim())),
@@ -683,12 +721,12 @@ fn text(method: &str) -> Option<Native> {
             native!(|a| Value::bool(a.value(0).as_str().starts_with(a.value(1).as_str())))
         }
         "ends_with" => native!(|a| Value::bool(a.value(0).as_str().ends_with(a.value(1).as_str()))),
-        "strip_prefix" => native!(|a| {
-            Value::option(a.value(0).as_str().strip_prefix(a.value(1).as_str()).map(Value::str))
-        }),
-        "strip_suffix" => native!(|a| {
-            Value::option(a.value(0).as_str().strip_suffix(a.value(1).as_str()).map(Value::str))
-        }),
+        "strip_prefix" => {
+            optional!(|a| { a.value(0).as_str().strip_prefix(a.value(1).as_str()).map(Value::str) })
+        }
+        "strip_suffix" => {
+            optional!(|a| { a.value(0).as_str().strip_suffix(a.value(1).as_str()).map(Value::str) })
+        }
         "replace" => native!(|a| {
             let (text, old, new) = (a.value(0), a.value(1), a.value(2));
             if find_part(text.as_str(), old.as_str()).is_none() {
@@ -759,12 +797,12 @@ fn encode_hex(data: &[u8]) -> String {
 fn byte_functions(method: &str) -> Option<Native> {
     Some(match method {
         "len" => native!(|a| len(bytes(&a.value(0)).len())),
-        "get" => native!(|a| {
+        "get" => optional!(|a| {
             let found = index_of(&a.value(1)).and_then(|i| bytes(&a.value(0)).get(i).copied());
-            Value::option(found.map(|byte| Value::int(byte.into())))
+            found.map(|byte| Value::int(byte.into()))
         }),
         "slice" => slice_method(),
-        "find" => native!(|a| {
+        "find" => optional!(|a| {
             let (data, part, start) = (a.value(0), a.value(1), a.value(2));
             let data = bytes(&data);
             let Some(start) = index_of(&start).filter(|start| *start <= data.len()) else {
@@ -772,7 +810,7 @@ fn byte_functions(method: &str) -> Option<Native> {
                 panic(format!("the position {} is outside a length of {length}", show(&start)))
             };
             let found = memchr::memmem::find(&data[start..], bytes(&part));
-            Value::option(found.map(|at| len(start + at)))
+            found.map(|at| len(start + at))
         }),
         "starts_with" => {
             native!(|a| Value::bool(bytes(&a.value(0)).starts_with(bytes(&a.value(1)))))
@@ -808,13 +846,13 @@ fn byte_functions(method: &str) -> Option<Native> {
             from_bytes(parts.join(bytes(&separator)))
         }),
         "from_hex" => {
-            native!(|a| { Value::option(decode_hex(a.value(0).as_str()).map(from_bytes)) })
+            optional!(|a| { decode_hex(a.value(0).as_str()).map(from_bytes) })
         }
-        "from_base64" => native!(|a| {
-            Value::option(base64::STANDARD.decode(a.value(0).as_str()).map(from_bytes))
-        }),
+        "from_base64" => {
+            optional!(|a| { base64::STANDARD.decode(a.value(0).as_str()).map(from_bytes) })
+        }
         "from_base64_url" => {
-            native!(|a| { Value::option(base64::URL.decode(a.value(0).as_str()).map(from_bytes)) })
+            optional!(|a| { base64::URL.decode(a.value(0).as_str()).map(from_bytes) })
         }
         "to_base64" => native!(|a| Value::str(base64::STANDARD.encode(bytes(&a.value(0))))),
         "to_base64_url" => native!(|a| Value::str(base64::URL.encode(bytes(&a.value(0))))),
@@ -823,7 +861,7 @@ fn byte_functions(method: &str) -> Option<Native> {
             Value::list(bytes(&a.value(0)).iter().map(|byte| Value::int((*byte).into())).collect())
         }),
         "to_str" => {
-            native!(|a| Value::option(std::str::from_utf8(bytes(&a.value(0))).ok().map(Value::str)))
+            optional!(|a| std::str::from_utf8(bytes(&a.value(0))).ok().map(Value::str))
         }
         _ => return None,
     })
@@ -840,9 +878,9 @@ fn option(method: &str) -> Option<Native> {
             let (option, other) = (a.value(0), a.value(1));
             inner(&option).unwrap_or(other)
         }),
-        "map" => native!(|a| {
+        "map" => optional!(|a| {
             let (option, change) = (a.value(0), a.value(1));
-            Value::option(inner(&option).map(|value| call_value(&change, [value])))
+            inner(&option).map(|value| call_value(&change, [value]))
         }),
         "or_error" => native!(|a| {
             let (option, error) = (a.value(0), a.value(1));
@@ -876,12 +914,12 @@ fn list(method: &str) -> Option<Native> {
     Some(match method {
         "len" => native!(|a| len(a.value(0).as_list().len())),
         "is_empty" => native!(|a| Value::bool(a.value(0).as_list().is_empty())),
-        "get" => native!(|a| {
+        "get" => optional!(|a| {
             let (list, index) = (a.value(0), a.value(1));
-            Value::option(index_of(&index).and_then(|index| list.as_list().get(index)).cloned())
+            index_of(&index).and_then(|index| list.as_list().get(index)).cloned()
         }),
-        "first" => native!(|a| Value::option(a.value(0).as_list().first().cloned())),
-        "last" => native!(|a| Value::option(a.value(0).as_list().last().cloned())),
+        "first" => optional!(|a| a.value(0).as_list().first().cloned()),
+        "last" => optional!(|a| a.value(0).as_list().last().cloned()),
         "slice" => slice_method(),
         "take" => native!(|a| {
             let (list, count) = (a.value(0), a.value(1));
@@ -909,7 +947,7 @@ fn list(method: &str) -> Option<Native> {
             list_mut(a.place(0)).push(a.value(1));
             changed()
         }),
-        "pop" => native!(|a| Value::option(list_mut(a.place(0)).pop())),
+        "pop" => optional!(|a| list_mut(a.place(0)).pop()),
         "insert" => native!(|a| {
             let (index, value) = (a.value(1), a.value(2));
             let items = list_mut(a.place(0));
@@ -938,13 +976,13 @@ fn list(method: &str) -> Option<Native> {
                 list.as_list().iter().filter(|item| is_true(&keep, item)).cloned().collect(),
             )
         }),
-        "find" => native!(|a| {
+        "find" => optional!(|a| {
             let (list, matches) = (a.value(0), a.value(1));
-            Value::option(list.as_list().iter().find(|item| is_true(&matches, item)).cloned())
+            list.as_list().iter().find(|item| is_true(&matches, item)).cloned()
         }),
-        "position" => native!(|a| {
+        "position" => optional!(|a| {
             let (list, matches) = (a.value(0), a.value(1));
-            Value::option(list.as_list().iter().position(|item| is_true(&matches, item)).map(len))
+            list.as_list().iter().position(|item| is_true(&matches, item)).map(len)
         }),
         "enumerate" => native!(|a| {
             let list = a.value(0);
@@ -989,7 +1027,7 @@ fn map_functions(method: &str) -> Option<Native> {
         }),
         "len" => native!(|a| len(map(&a.value(0)).len())),
         "is_empty" => native!(|a| Value::bool(map(&a.value(0)).is_empty())),
-        "get" => native!(|a| Value::option(map(&a.value(0)).get(&a.value(1)).cloned())),
+        "get" => optional!(|a| map(&a.value(0)).get(&a.value(1)).cloned()),
         "has" => native!(|a| Value::bool(map(&a.value(0)).contains_key(&a.value(1)))),
         "keys" => native!(|a| Value::list(map(&a.value(0)).keys().cloned().collect())),
         "values" => native!(|a| Value::list(map(&a.value(0)).values().cloned().collect())),
@@ -998,12 +1036,12 @@ fn map_functions(method: &str) -> Option<Native> {
             let entries = map(&all).iter().map(|(key, value)| pair(key.clone(), value.clone()));
             Value::list(entries.collect())
         }),
-        "insert" => native!(|a| {
+        "insert" => optional!(|a| {
             let (key, value) = (a.value(1), a.value(2));
-            Value::option(map_mut(a.place(0)).insert(key, value))
+            map_mut(a.place(0)).insert(key, value)
         }),
         // The other entries keep their order.
-        "remove" => native!(|a| Value::option(map_mut(a.place(0)).remove(&a.value(1)))),
+        "remove" => optional!(|a| map_mut(a.place(0)).remove(&a.value(1))),
         _ => return None,
     })
 }
@@ -1044,9 +1082,9 @@ fn range(method: &str) -> Option<Native> {
             let keep = a.value(1);
             Value::list(ints(&a.value(0)).filter(|int| is_true(&keep, int)).collect())
         }),
-        "find" => native!(|a| {
+        "find" => optional!(|a| {
             let matches = a.value(1);
-            Value::option(ints(&a.value(0)).find(|int| is_true(&matches, int)))
+            ints(&a.value(0)).find(|int| is_true(&matches, int))
         }),
         "any" => native!(|a| {
             let matches = a.value(1);
@@ -1105,15 +1143,15 @@ fn advance(next: &mut Value, end: &Value) -> Option<Value> {
 pub mod helper {
     use super::*;
 
-    pub fn interpolate() -> Native {
-        native!(|a| Value::str(show_all(&a.taken())))
+    pub fn interpolate() -> Code {
+        native!(|a| Value::str(show_all(&a.taken()))).code
     }
 
-    pub fn list() -> Native {
-        native!(|a| Value::list(a.all()))
+    pub fn list() -> Code {
+        native!(|a| Value::list(a.all())).code
     }
 
-    pub fn map() -> Native {
+    pub fn map() -> Code {
         native!(|a| {
             let mut entries = Ordered::default();
             let mut values = a.all().into_iter();
@@ -1122,29 +1160,32 @@ pub mod helper {
             }
             Value::map(entries)
         })
+        .code
     }
 
-    pub fn range() -> Native {
+    pub fn range() -> Code {
         native!(|a| {
             let (start, end) = (a.value(0), range_end(a.value(1), &a.value(2)));
             Value::small_record(TypeId::RANGE, 0, [start, end])
         })
+        .code
     }
 
-    pub fn slice() -> Native {
+    pub fn slice() -> Code {
         native!(|a| {
             let (whole, start) = (a.value(0), a.value(1));
             let end = a.value(2);
             let end = (end != Value::UNIT).then(|| range_end(end, &a.value(3)));
             part(&whole, &start, end.as_ref())
         })
+        .code
     }
 
-    pub fn index() -> Native {
-        native!(|a| item_at(&a.value(0), &a.value(1)))
+    pub fn index() -> Code {
+        native!(|a| item_at(&a.value(0), &a.value(1))).code
     }
 
-    pub fn iterate() -> Native {
+    pub fn iterate() -> Code {
         native!(|a| {
             let values = a.value(0);
             let mut items: Vec<Value> = match values.data() {
@@ -1161,10 +1202,11 @@ pub mod helper {
             items.reverse();
             Value::object(Data::Iterator(Iterator::Items(items)))
         })
+        .code
     }
 
     /// The next item, or the word 0 at the end.
-    pub fn next() -> Native {
+    pub fn next() -> Code {
         extern "C-unwind" fn next(first: *mut u64, count: usize) -> u64 {
             let args = Args::new(first, count);
             let item = match args.place(0).data_mut() {
@@ -1178,7 +1220,7 @@ pub mod helper {
     }
 
     /// The value of a key of a map, or the word 0.
-    pub fn find() -> Native {
+    pub fn find() -> Code {
         extern "C-unwind" fn find(first: *mut u64, count: usize) -> u64 {
             let args = Args::new(first, count);
             let (entries, key) = (args.value(0), args.value(1));
@@ -1188,7 +1230,7 @@ pub mod helper {
     }
 
     /// Removes the last item of a list. It is the word 0 when there is none.
-    pub fn pop() -> Native {
+    pub fn pop() -> Code {
         extern "C-unwind" fn pop(first: *mut u64, count: usize) -> u64 {
             let args = Args::new(first, count);
             list_mut(args.place(0)).pop().map_or(0, Value::into_word)
@@ -1197,19 +1239,20 @@ pub mod helper {
     }
 
     /// The first argument has parameters, and the others are their types.
-    pub fn shape() -> Native {
+    pub fn shape() -> Code {
         native!(|a| {
             let all = a.all();
             let args: Vec<_> = all[1..].iter().map(|arg| Shape::from_value(arg).clone()).collect();
             Shape::from_value(&all[0]).substitute(&args).into_value()
         })
+        .code
     }
 
-    pub fn contract_failed() -> Native {
-        native!(|a| break_contract(a.value(0).as_str()))
+    pub fn contract_failed() -> Code {
+        native!(|a| break_contract(a.value(0).as_str())).code
     }
 
-    pub fn set_byte() -> Native {
+    pub fn set_byte() -> Code {
         native!(|a| {
             let (index, byte) = (a.value(1), byte_of(&a.value(2)));
             let data = a.place(0);
@@ -1219,9 +1262,10 @@ pub mod helper {
             }
             changed()
         })
+        .code
     }
 
-    pub fn assert_failed() -> Native {
+    pub fn assert_failed() -> Code {
         native!(|a| {
             let values = a.all();
             let mut message = format!("the assertion is false: {}", values[0].as_str());
@@ -1234,6 +1278,7 @@ pub mod helper {
             }
             panic(message)
         })
+        .code
     }
 }
 
@@ -1419,7 +1464,7 @@ mod tests {
         let native = find("std::prelude", name).unwrap_or_else(|| panic!("{name} is missing"));
         let mut words: Vec<u64> = args.into_iter().map(Value::into_word).collect();
         // SAFETY: the words are owned and the result is a new value.
-        unsafe { Value::from_word(native(words.as_mut_ptr(), words.len())) }
+        unsafe { Value::from_word((native.code)(words.as_mut_ptr(), words.len())) }
     }
 
     /// Calls a function that changes its first argument, and returns the result and the new value.
@@ -1428,7 +1473,7 @@ mod tests {
         let mut words = vec![&raw mut place as u64];
         words.extend(args.into_iter().map(Value::into_word));
         // SAFETY: as in `call`; the first word is the address of a live value.
-        let result = unsafe { Value::from_word(native(words.as_mut_ptr(), words.len())) };
+        let result = unsafe { Value::from_word((native.code)(words.as_mut_ptr(), words.len())) };
         (show(&result), show(&place))
     }
 

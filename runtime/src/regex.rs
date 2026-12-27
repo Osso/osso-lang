@@ -1,7 +1,7 @@
 //! `std::regex`. A pattern is a text in the program; this keeps its compiled form.
 
 use crate::code::panic;
-use crate::native::{Native, native, rest};
+use crate::native::{Native, native, optional, rest};
 use crate::operations::type_named;
 use crate::value::{TypeId, Value};
 use foldhash::HashMap;
@@ -75,7 +75,7 @@ fn found(text: &str, captures: &Captures) -> Value {
 
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
-        "problem" => native!(|a| Value::option(compile(a.value(0).as_str()).err().map(Value::str))),
+        "problem" => optional!(|a| compile(a.value(0).as_str()).err().map(Value::str)),
         "is_match" => {
             native!(|a| { Value::bool(compiled(&a.value(0)).regex.is_match(a.value(1).as_str())) })
         }
@@ -96,7 +96,7 @@ pub fn find(name: &str) -> Option<Native> {
             }
             Value::list(all)
         }),
-        "search" => native!(|a| {
+        "search" => optional!(|a| {
             let (pattern, text, start) = (compiled(&a.value(0)), a.value(1), a.value(2));
             let anchored = if a.value(3).is_true() { Anchored::Yes } else { Anchored::No };
             let text = text.as_str();
@@ -104,7 +104,7 @@ pub fn find(name: &str) -> Option<Native> {
             let captures = &mut *pattern.captures.borrow_mut();
             let input = Input::new(text).range(start..).anchored(anchored);
             pattern.regex.search_captures(&input, captures);
-            Value::option(captures.is_match().then(|| found(text, captures)))
+            captures.is_match().then(|| found(text, captures))
         }),
         _ => return None,
     })

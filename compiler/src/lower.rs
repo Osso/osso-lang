@@ -30,6 +30,7 @@ use crate::span::Span;
 use crate::standard::PRELUDE;
 use crate::types::{Named, Type};
 use foldhash::{HashMap, HashSet};
+use osso_runtime::native;
 use osso_runtime::value::{TypeId, Value};
 
 /// The types without fields, because Rust code can keep something in them, and all types that contain
@@ -93,7 +94,7 @@ pub struct Context<'a> {
     map: ItemId,
     bytes: ItemId,
     str: ItemId,
-    option: ItemId,
+    pub option: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
     numbers: [ItemId; 4],
@@ -257,11 +258,18 @@ impl<'a> Context<'a> {
         if !self.has_only_defaults(BodyId { item, method }) {
             Callee::Function(FunctionId::Body(BodyId { item, method }))
         } else {
-            let native = Native { item, method };
+            let native = Native { item, method, is_opened: false };
             let module = &self.program.module(item.module).source.name;
             let is_foreign = is_foreign(module, &path_in_module(self.signatures, item, method));
             if is_foreign { Callee::Foreign(native) } else { Callee::Native(native) }
         }
+    }
+
+    /// The form of a runtime function that gives the word of the value of its `Option`, or 0 for `None`.
+    pub fn opened(&self, native: Native) -> Option<Native> {
+        let module = &self.program.module(native.item.module).source.name;
+        let name = path_in_module(self.signatures, native.item, native.method);
+        native::find(module, &name)?.opened.map(|_| Native { is_opened: true, ..native })
     }
 
     /// The code of a call. A trait method of a known type is found now, others at run time.

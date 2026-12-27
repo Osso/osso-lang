@@ -2,7 +2,7 @@
 
 use crate::code::{Panic, call_with, run_as_guest};
 use crate::effect::Effect;
-use crate::native::{Native, native};
+use crate::native::{Code, native};
 use crate::operations::{show, type_info, type_named};
 use crate::ordered::Ordered;
 use crate::reflect::Shape;
@@ -136,7 +136,7 @@ pub fn function_value(declaration: &Declaration) -> Value {
 }
 
 /// The first argument is the function.
-pub fn call() -> Native {
+pub fn call() -> Code {
     native!(|a| {
         let mut args = a.all().into_iter();
         let function = args.next().expect("the function is the first argument");
@@ -148,6 +148,7 @@ pub fn call() -> Native {
         .expect("the compiler passes a foreign function here");
         function.call(&args).unwrap_or_else(|message| function.error(message))
     })
+    .code
 }
 
 impl Function {

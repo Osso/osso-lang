@@ -8,6 +8,11 @@ use crate::standard;
 
 /// Lowers a whole program and checks the ownership in every function.
 fn lowered(source: &str) -> Vec<Function> {
+    both_forms(source).0
+}
+
+/// The code of a dev build, and of a release build.
+fn both_forms(source: &str) -> (Vec<Function>, Vec<Function>) {
     let mut sources: Vec<_> = standard::sources().collect();
     sources.push(Source { name: "app".into(), file: "app.osl".into(), text: source.into() });
     let program = Program::parse(sources);
@@ -23,9 +28,10 @@ fn lowered(source: &str) -> Vec<Function> {
         analysis.bodies.iter().flat_map(|(id, body)| lower(&context, *id, body)).collect();
     add_opened(&context, &analysis, &mut functions);
     check(&functions);
+    let mut in_parts = functions.clone();
     // It checks its result itself.
-    split(&mut functions.clone());
-    functions
+    split(&mut in_parts, &context);
+    (functions, in_parts)
 }
 
 fn check(functions: &[Function]) {
@@ -343,12 +349,27 @@ fn a_closure_that_is_only_called_has_no_object() {
     );
 }
 
+#[test]
+fn an_option_of_the_runtime_that_nothing_needs_whole_has_no_object() {
+    // The calls that give the word of the value, also in `std`.
+    let opened = |end: &str| {
+        let source = format!(
+            "fn rest(text: str) -> Option<str> {{ text.strip_prefix(\"a\") }}
+            fn main() {{ let found = rest(\"ab\"); {end} }}"
+        );
+        let functions = both_forms(&source).1;
+        let is_opened = |op: &&Op| matches!(op, Op::Call { callee: Callee::Native(native), .. } if native.is_opened);
+        functions.iter().flat_map(|function| &function.code).filter(is_opened).count()
+    };
+    let whole = opened("print([found].len());");
+    assert_eq!(opened("if let Some(text) = found { print(text); }"), whole + 1);
+}
+
 /// The objects that release code makes for the function with the variable `start` and for all that it calls.
 fn objects(source: &str) -> usize {
-    let mut functions = lowered(source);
+    let (lowered, functions) = both_forms(source);
     let is_start = |function: &&Function| function.names.iter().any(|(_, name)| &**name == "start");
-    let mut reached = vec![functions.iter().find(is_start).unwrap().id];
-    split(&mut functions);
+    let mut reached = vec![lowered.iter().find(is_start).unwrap().id];
     let (mut next, mut count) = (0, 0);
     while let Some(id) = reached.get(next).copied() {
         next += 1;

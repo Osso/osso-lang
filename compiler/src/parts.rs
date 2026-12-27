@@ -6,10 +6,11 @@
 //! has one version for each combination that its callers use.
 
 use crate::closures::call_directly;
-use crate::ir::{Callee, Function, FunctionId, InParts, Label, Op, Position, Slot, verify};
-use crate::lower::UNIT;
+use crate::ir::{Callee, Function, FunctionId, InParts, Label, Native, Op, Position, Slot, verify};
+use crate::lower::{Context, UNIT};
 use crate::resolve::ItemId;
 use foldhash::{HashMap, HashSet};
+use osso_runtime::value::{NONE, SOME};
 
 /// The number of words up to which a value is in parts.
 const MOST_WORDS: u32 = 8;
@@ -34,6 +35,14 @@ enum Kind {
 impl Kind {
     /// It also fills a slot whose value nobody reads.
     const EMPTY_TUPLE: Self = Self::Record { item: None, variant: 0 };
+}
+
+fn some(option: ItemId) -> Kind {
+    Kind::Record { item: Some(option), variant: SOME }
+}
+
+fn none(option: ItemId) -> Kind {
+    Kind::Record { item: Some(option), variant: NONE }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -168,7 +177,7 @@ impl Analysis {
     }
 
     /// Finds what the operations need, when all slots are in their webs.
-    fn read_all(&mut self, function: &Function) {
+    fn read_all(&mut self, function: &Function, context: &Context) {
         for slot in 0..self.web_of.len() {
             self.web_of[slot] = root(&mut self.web_of, slot);
         }
@@ -177,7 +186,7 @@ impl Analysis {
             self.interface.clone().into_iter().for_each(|slot| self.keep_whole(slot));
         }
         for (at, op) in function.code.iter().enumerate() {
-            self.read(op, self.facts[at], Slot(function.slots));
+            self.read(op, self.facts[at], Slot(function.slots), context);
         }
     }
 
@@ -195,7 +204,7 @@ impl Analysis {
         self.webs[web].add(Form { kind, fields: fields as u32 });
     }
 
-    fn read(&mut self, op: &Op, fact: Option<Fact>, result: Slot) {
+    fn read(&mut self, op: &Op, fact: Option<Fact>, result: Slot, context: &Context) {
         match op {
             Op::Move { to, .. } if fact == Some(Fact::Err) => self.add(*to, Kind::Err, 1),
             Op::Return { .. } if fact == Some(Fact::Err) => self.add(result, Kind::Err, 1),
@@ -223,6 +232,13 @@ impl Analysis {
             Op::Closure { to, function, captures } => {
                 self.add(*to, Kind::Closure(*function), captures.len());
                 captures.iter().for_each(|slot| self.keep_whole(*slot));
+            }
+            Op::Call { to, callee: Callee::Native(native), args }
+                if context.opened(*native).is_some() =>
+            {
+                self.add(*to, some(context.option), 1);
+                self.add(*to, none(context.option), 0);
+                args.iter().for_each(|slot| self.keep_whole(*slot));
             }
             // `solve` reads these.
             Op::Call { callee: Callee::Function(id), .. } if can_split(*id) => {}
@@ -376,7 +392,7 @@ fn facts(function: &Function) -> Vec<Option<Fact>> {
 
 /// Removes the records that no operation needs as an object, and adds the versions of functions that
 /// this needs.
-pub fn split(functions: &mut Vec<Function>) {
+pub fn split(functions: &mut Vec<Function>, context: &Context) {
     functions.iter_mut().for_each(call_directly);
     let ids: HashMap<FunctionId, usize> =
         functions.iter().map(|function| function.id).zip(0..).collect();
@@ -384,14 +400,15 @@ pub fn split(functions: &mut Vec<Function>) {
         functions.iter().map(|function| Analysis::new(function, &ids)).collect();
     join_calls(&mut analyses);
     for (function, analysis) in functions.iter().zip(&mut analyses) {
-        analysis.read_all(function);
+        analysis.read_all(function, context);
     }
     solve(&mut analyses);
     let mut versions: Vec<_> = (0..functions.len()).map(|index| (index, InParts::NONE)).collect();
     let mut known: HashSet<_> = versions.iter().copied().collect();
     let mut done = Vec::new();
     while let Some((index, in_parts)) = versions.get(done.len()).copied() {
-        let mut rewrite = Rewrite::new(&analyses, &functions[index], index, in_parts);
+        let mut rewrite =
+            Rewrite::new(&analyses, &functions[index], index, in_parts, context.option);
         rewrite.run();
         versions.extend(rewrite.called.iter().copied().filter(|version| known.insert(*version)));
         done.push(rewrite.end());
@@ -468,6 +485,7 @@ struct Rewrite<'a> {
     function: &'a Function,
     analysis: &'a Analysis,
     in_parts: InParts,
+    option: ItemId,
     /// Whether the slots of each web are in parts.
     is_split: Vec<bool>,
     /// The new slot of each slot, or the first of its words.
@@ -486,6 +504,7 @@ impl<'a> Rewrite<'a> {
         function: &'a Function,
         index: usize,
         in_parts: InParts,
+        option: ItemId,
     ) -> Self {
         let analysis = &analyses[index];
         let mut is_split: Vec<_> = analysis.webs.iter().map(|web| !web.is_whole).collect();
@@ -506,6 +525,7 @@ impl<'a> Rewrite<'a> {
             function,
             analysis,
             in_parts,
+            option,
             is_split,
             places,
             slots,
@@ -700,6 +720,9 @@ impl<'a> Rewrite<'a> {
                 let site = &self.analysis.sites[self.called.len()];
                 self.call(*id, site);
             }
+            Op::Call { to, callee: Callee::Native(native), args } if self.is_in_parts(*to) => {
+                self.optional(*to, *native, args);
+            }
             Op::Field { to, record, index } if self.is_in_parts(*record) => {
                 let from = self.field(*record, fact, *index);
                 self.code.push(Op::Copy { to: self.place(*to), from });
@@ -755,6 +778,20 @@ impl<'a> Rewrite<'a> {
         self.drop_all(self.words(value).skip(1));
         self.code.push(Op::Jump(otherwise));
         self.code.push(Op::Label(item));
+    }
+
+    /// Calls a runtime function that gives an `Option`, in its opened form.
+    fn optional(&mut self, to: Slot, native: Native, args: &[Slot]) {
+        let (item, missing, end) = (self.new_slots(1), self.new_label(), self.new_label());
+        let callee = Callee::Native(Native { is_opened: true, ..native });
+        let args = args.iter().map(|slot| self.place(*slot)).collect();
+        self.code.push(Op::Call { to: item, callee, args });
+        self.code.push(Op::IsItem { value: item, otherwise: missing });
+        self.make(to, some(self.option), &[item]);
+        self.code.push(Op::Jump(end));
+        self.code.push(Op::Label(missing));
+        self.make(to, none(self.option), &[]);
+        self.code.push(Op::Label(end));
     }
 
     /// Returns the words of a slot.

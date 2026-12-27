@@ -116,6 +116,8 @@ pub struct Position {
 pub struct Native {
     pub item: ItemId,
     pub method: Option<u32>,
+    /// It gives the word of the value, or 0 for `None`, instead of an `Option`.
+    pub is_opened: bool,
 }
 
 /// A value that an operation reads.

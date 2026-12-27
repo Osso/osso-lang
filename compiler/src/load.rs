@@ -99,7 +99,7 @@ fn load_code(code: &[u8], natives: &[(String, String)]) -> Result<usize, String>
 }
 
 fn find_native((module, name): &(String, String)) -> Result<usize, String> {
-    let function = native::find(module, name);
+    let function = native::find_code(module, name);
     let function = function.ok_or_else(|| format!("the runtime has no `{module}::{name}`"))?;
     Ok(function as *const () as usize)
 }

@@ -1,6 +1,6 @@
 //! `std::binary`: numbers in the formats of files, networks and hardware.
 
-use crate::native::{Native, native};
+use crate::native::{Native, native, optional};
 use crate::operations::type_named;
 use crate::value::{Data, Value};
 
@@ -100,17 +100,17 @@ pub fn find(name: &str) -> Option<Native> {
             let items = data.as_bytes().chunks_exact(size);
             Value::list(items.map(|item| int_of(item, signed, big)).collect())
         }),
-        "read" => native!(|a| {
+        "read" => optional!(|a| {
             let (data, (size, signed)) = (a.value(0), FORMATS[variant(&a.value(2))]);
             let big = is_big(&a.value(3));
-            Value::option(part(data.as_bytes(), &a.value(1), size).map(|b| int_of(b, signed, big)))
+            part(data.as_bytes(), &a.value(1), size).map(|b| int_of(b, signed, big))
         }),
         "pack_floats" => native!(|a| {
             pack_floats(a.value(0).as_list(), float_size(&a.value(1)), is_big(&a.value(2)))
         }),
-        "read_float" => native!(|a| {
+        "read_float" => optional!(|a| {
             let (data, size, big) = (a.value(0), float_size(&a.value(2)), is_big(&a.value(3)));
-            Value::option(part(data.as_bytes(), &a.value(1), size).map(|b| float_of(b, big)))
+            part(data.as_bytes(), &a.value(1), size).map(|b| float_of(b, big))
         }),
         _ => return None,
     })

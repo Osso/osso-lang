@@ -3,7 +3,7 @@
 use crate::code::panic;
 use crate::effect::Effect;
 use crate::input::Input;
-use crate::native::{Native, bytes, count_of, native};
+use crate::native::{Native, bytes, count_of, native, optional};
 use crate::number;
 use crate::operations::{show, type_named};
 use crate::system::{from_bytes, result};
@@ -253,10 +253,10 @@ pub fn find(name: &str) -> Option<Native> {
             let stream = |socket| object(Stream::new(path.as_str().to_string(), None, socket));
             result(path.as_str(), UnixStream::connect(path.as_str()), stream)
         }),
-        "Stream::peer_ip" => native!(|a| {
+        "Stream::peer_ip" => optional!(|a| {
             let stream = a.value(0);
             let stream: &Stream = shared(&stream);
-            Value::option(stream.peer.map(|peer| Value::str(peer.to_string())))
+            stream.peer.map(|peer| Value::str(peer.to_string()))
         }),
         "Stream::read_line" => native!(|a| {
             let (stream, limit) = (a.value(0), count_of(&a.value(1)));

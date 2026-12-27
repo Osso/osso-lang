@@ -26,6 +26,7 @@ use osso_runtime::code::Constant;
 use osso_runtime::contract::{Input, can_generate};
 use osso_runtime::effect::Effect;
 use osso_runtime::foreign::Declaration;
+use osso_runtime::native::OPENED;
 use osso_runtime::operations::{Hook, TypeInfo, VariantInfo};
 use osso_runtime::reflect::{self, Shape};
 use osso_runtime::value::{TypeId, Value};
@@ -65,7 +66,9 @@ pub fn build(
     let implementations = context.implementations();
     let (mut image, offsets) = match mode {
         Mode::Dev => linker.link(emit_all(&functions), &implementations, &[main]),
-        Mode::Release { .. } => linker.link_release(functions, &implementations, &[main])?,
+        Mode::Release { .. } => {
+            linker.link_release(functions, &context, &implementations, &[main])?
+        }
     };
     image.header.main = offsets[0];
     Ok(image)
@@ -95,7 +98,7 @@ pub fn build_library(
     let (mut image, offsets) = match mode {
         Mode::Dev => linker.link(emit_all(&functions), &implementations, &entries),
         Mode::Release { .. } => linker
-            .link_release(functions, &implementations, &entries)
+            .link_release(functions, &context, &implementations, &entries)
             .map_err(LibraryError::Other)?,
     };
     for (function, code) in offered.iter_mut().zip(offsets) {
@@ -172,7 +175,9 @@ pub fn build_tests(
     let keys = keys(program, analysis, &codes, &implementations, &entries);
     let (image, offsets) = match mode {
         Mode::Dev => linker.link(codes, &implementations, &entries),
-        Mode::Release { .. } => linker.link_release(functions, &implementations, &entries)?,
+        Mode::Release { .. } => {
+            linker.link_release(functions, &context, &implementations, &entries)?
+        }
     };
     for (test, (key, offset)) in tests.iter_mut().zip(keys.into_iter().zip(offsets)) {
         test.key = key;
@@ -553,10 +558,11 @@ impl<'a> Linker<'a> {
     fn link_release(
         mut self,
         mut functions: Vec<Function>,
+        context: &Context,
         implementations: &[Implementation],
         entries: &[FunctionId],
     ) -> Result<(Image, Vec<usize>), String> {
-        parts::split(&mut functions);
+        parts::split(&mut functions, context);
         functions.extend(self.native_wrappers(implementations));
         for op in functions.iter().flat_map(|function| &function.code) {
             if let Op::Call { callee: Callee::Native(native), .. } = op {
@@ -836,7 +842,11 @@ fn distance(at: usize, to: usize) -> u32 {
 /// The module and the path in it, such as `List::push`.
 fn native_name(program: &Program, analysis: &Analysis, native: Native) -> (String, String) {
     let module = program.module(native.item.module).source.name.clone();
-    (module, path_in_module(&analysis.signatures, native.item, native.method))
+    let mut name = path_in_module(&analysis.signatures, native.item, native.method);
+    if native.is_opened {
+        name.push(OPENED);
+    }
+    (module, name)
 }
 
 /// The types of the prelude that have their own form at run time.
@@ -876,7 +886,8 @@ mod tests {
         for index in 0..program.module(module).tree.items.len() as u32 {
             let item = ItemId { module, index };
             let mut check = |method: Option<u32>| {
-                let (module, name) = native_name(&program, &analysis, Native { item, method });
+                let (module, name) =
+                    native_name(&program, &analysis, Native { item, method, is_opened: false });
                 if native::find(&module, &name).is_none() {
                     missing.push(name);
                 }

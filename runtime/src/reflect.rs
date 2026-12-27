@@ -1,7 +1,7 @@
 //! Descriptions of types at run time. The compiler passes one for each `T: Reflect`.
 
 use crate::code::{Constant, check_stack, panic};
-use crate::native::{Native, native, pair};
+use crate::native::{Native, native, optional, pair};
 use crate::operations::{VariantInfo, show, type_info, type_named};
 use crate::ordered::Ordered;
 use crate::value::{Data, Shared, TypeId, Value};
@@ -410,10 +410,10 @@ pub fn find(name: &str) -> Option<Native> {
             let names = info.variants.iter().map(|variant| Value::str(variant.name.clone()));
             Value::list(names.collect())
         }),
-        "attribute" => native!(|a| {
+        "attribute" => optional!(|a| {
             let info = type_info(type_id(&a.value(0)));
             let variant = &info.variants[number_of(&a.value(1)) as usize];
-            Value::option(attribute(variant, &a.value(2), Shape::from_value(&a.value(3))))
+            attribute(variant, &a.value(2), Shape::from_value(&a.value(3)))
         }),
         "take_apart" => native!(|a| {
             take_apart(&a.value(0), Shape::from_value(&a.value(1)), Types::find().data)
