@@ -66,3 +66,32 @@ test "the lowest bits of large results" {
             == [4294967240, 23, 4611686018427256832, 87],
     );
 }
+
+/// Release code calls the runtime for a large int and for a float that needs an object. Such a call
+/// keeps the floats that the loop has in registers.
+fn mixed_sums(numbers: List<float>, start: int) -> (float, float, int, int) {
+    let mut sum = 0.25f;
+    let mut product = 1f;
+    let mut large = start;
+    let mut below = 0;
+    for i in 0..numbers.len() {
+        sum += numbers[i] * 2f;
+        large += large + i;
+        product = product * 1.5f - sum;
+        if large - i < start * 8 {
+            below += 1;
+        }
+        sum -= numbers[i];
+    }
+    (sum, product, large, below)
+}
+
+test "floats stay when an int or a float needs an object" {
+    let numbers = [1.5f, 1e300.to_float(), -1e300.to_float(), 1e-300.to_float(), 0f, 2.25f];
+    let (sum, product, large, below) = mixed_sums(numbers, 5);
+    let (same_sum, same_product, larger, same_below) = mixed_sums(numbers, 4611686018427387903);
+    assert(sum == 2.25f);
+    assert((sum, product, below) == (same_sum, same_product, same_below));
+    assert(large == 377);
+    assert(larger == 295147905179352825849);
+}

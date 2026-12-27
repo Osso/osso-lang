@@ -402,6 +402,10 @@ no:
             entry = load_entry("%f", Entry::SameBytes),
         )
         .unwrap();
+        // A `rare_` function keeps all registers. A normal call destroys the registers for floats, so
+        // one on a rare path of a loop would put each float of the loop in memory. The unwinder does
+        // not restore these registers, so such a function must not panic.
+        //
         // The two forms of a float; see `Value::float`.
         writeln!(
             out,
@@ -418,8 +422,7 @@ other:
   %is_zero = fcmp oeq double %d, 0.0
   br i1 %is_zero, label %word, label %object
 object:
-  {make}
-  %v = call i64 %f(double %d)
+  %v = call preserve_allcc i64 {make}(ptr %t, double %d)
   ret i64 %v
 }}
 define internal double @number(i64 %v) alwaysinline {{
@@ -441,12 +444,60 @@ define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
   %v = load i64, ptr %to{value}
   %w = call i64 @float(ptr %t, double %d)
   store i64 %w, ptr %to{value}
-  call void @release(ptr %t, i64 %v)
+  call void @release_number(ptr %t, i64 %v)
+  ret void
+}}
+define internal void @release_number(ptr %t, i64 %v) alwaysinline {{
+  %bits = and i64 %v, 3
+  %no = icmp ne i64 %bits, 0
+  br i1 %no, label %done, label %count, !prof !{{!\"branch_weights\", i32 2000, i32 1}}
+count:
+  %p = inttoptr i64 %v to ptr
+  %old = load i64, ptr %p{count}
+  %last = icmp eq i64 %old, 1
+  br i1 %last, label %free, label %less
+less:
+  %new = sub i64 %old, 1
+  store i64 %new, ptr %p{count}
+  br label %done
+free:
+  call preserve_allcc void {free}(ptr %t, i64 %v)
+  br label %done
+done:
   ret void
 }}",
-            make = load_entry("%f", Entry::Float),
+            make = rare(Entry::Float),
+            free = rare(Entry::Free),
         )
         .unwrap();
+        let two = "i64 %a, i64 %b";
+        for (entry, args) in [
+            (Entry::Free, "i64 %a"),
+            (Entry::Float, "double %a"),
+            (Entry::Add, two),
+            (Entry::Subtract, two),
+            (Entry::Multiply, two),
+            (Entry::Less, two),
+            (Entry::LessEqual, two),
+            (Entry::Greater, two),
+            (Entry::GreaterEqual, two),
+        ] {
+            let name = rare(entry);
+            let load = load_entry("%f", entry);
+            let (ty, call, result) = match entry {
+                Entry::Free => ("void", "call void", "ret void"),
+                _ => ("i64", "%r = call i64", "ret i64 %r"),
+            };
+            writeln!(
+                out,
+                "define internal preserve_allcc {ty} {name}(ptr %t, {args}) noinline cold nounwind uwtable {{
+  {load}
+  {call} %f({args})
+  {result}
+}}"
+            )
+            .unwrap();
+        }
     }
 
     /// LLVM forgets the positions of code that it puts into a function without a subprogram, so
@@ -535,6 +586,7 @@ define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
             pads: HashMap::default(),
             floats: Slots::default(),
             small: Slots::default(),
+            ints: Slots::default(),
             exits: HashSet::default(),
             conditions: None,
             is_fast: false,
@@ -551,6 +603,11 @@ define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
         writer.body(function, place);
         self.out.push_str("}\n");
     }
+}
+
+/// The function that keeps all registers; see `head`.
+fn rare(entry: Entry) -> String {
+    format!("@rare{}", entry as usize)
 }
 
 fn load_entry(to: &str, entry: Entry) -> String {
@@ -593,6 +650,8 @@ struct Writer<'a, 'm> {
     floats: Slots,
     /// The slots that have a small int in the fast version; see `version`.
     small: Slots,
+    /// The slots that nearly always have a small int; see `int_slots`.
+    ints: Slots,
     is_fast: bool,
     /// The slots that always have the same word; see `word_slots`.
     words: HashMap<Slot, u64>,
@@ -813,7 +872,8 @@ impl Writer<'_, '_> {
             self.locate(place, function.positions.first().map(|position| position.span));
             self.check_stack();
         }
-        self.small = int_slots(function, self.module.direct).without(&self.floats);
+        self.ints = int_slots(function, self.module.direct).without(&self.floats);
+        self.small = self.ints.clone();
         if self.small.iter().next().is_some() {
             for param in (0..function.params).map(Slot) {
                 self.leave_if_big(param, 0);
@@ -875,6 +935,11 @@ impl Writer<'_, '_> {
         }
         // The last block can be empty, after an operation that does not continue.
         self.line("unreachable");
+    }
+
+    /// Whether the function has a `double` that a normal call would put in memory; see `head`.
+    fn has_floats(&self) -> bool {
+        self.floats.iter().next().is_some()
     }
 
     /// Whether an operation certainly gives a small int.
@@ -991,7 +1056,9 @@ impl Writer<'_, '_> {
             Op::Drop { slot } if self.small.contains(*slot) || self.borrowed.contains(*slot) => {}
             Op::Drop { slot } => {
                 let value = self.load(*slot);
-                self.line(&format!("call void @release(ptr %t, i64 {value})"));
+                let is_number = self.has_floats() && self.ints.contains(*slot);
+                let name = if is_number { "release_number" } else { "release" };
+                self.line(&format!("call void @{name}(ptr %t, i64 {value})"));
             }
             Op::Record { to, item, variant, fields } => {
                 let ty =
@@ -1029,7 +1096,7 @@ impl Writer<'_, '_> {
                     (Operands::Texts, BinaryOp::Eq | BinaryOp::NotEq) => {
                         self.text_equality(*operator, *left, *right)
                     }
-                    _ => self.binary(*operator, *to, *left, *right),
+                    _ => self.binary((*operator, *operands), *to, *left, *right),
                 };
                 self.store(*to, &value);
             }
@@ -1660,7 +1727,7 @@ impl Writer<'_, '_> {
         let value = self.load(operand.slot);
         let number = self.number_in(&value);
         if !operand.is_kept {
-            self.line(&format!("call void @release(ptr %t, i64 {value})"));
+            self.line(&format!("call void @release_number(ptr %t, i64 {value})"));
         }
         number
     }
@@ -1781,7 +1848,13 @@ impl Writer<'_, '_> {
     }
 
     /// Small ints are handled here, everything else in the runtime.
-    fn binary(&mut self, operator: BinaryOp, to: Slot, first: Operand, second: Operand) -> String {
+    fn binary(
+        &mut self,
+        (operator, kind): (BinaryOp, Operands),
+        to: Slot,
+        first: Operand,
+        second: Operand,
+    ) -> String {
         if matches!(operator, BinaryOp::Eq | BinaryOp::NotEq) {
             return self.equality(operator, first, second);
         }
@@ -1814,7 +1887,12 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&slow);
         self.retain_kept(operands);
-        let result = self.entry(entry, "i64", &slow_args);
+        let result = if self.has_floats() && kind == Operands::Ints && operator != BinaryOp::Rem {
+            let name = rare(entry);
+            self.value(&format!("call preserve_allcc i64 {name}(ptr %t, {slow_args})"))
+        } else {
+            self.entry(entry, "i64", &slow_args)
+        };
         self.join(to, (&fast, &end), &result, &done)
     }
 
