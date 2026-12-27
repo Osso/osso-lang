@@ -26,8 +26,13 @@ pub pure fn sha1(data: bytes) -> bytes;
 /// make two texts with the same hash, so do not use it to find changes on purpose.
 pub pure fn md5(data: bytes) -> bytes;
 
-/// The CRC-32 checksum of gzip, ZIP and PNG. It finds damage, not a change on purpose.
-pub pure fn crc32(data: bytes) -> int;
+/// The CRC-32 checksum of gzip, ZIP and PNG. It finds damage, not a change on purpose. For data in
+/// pieces, `after` is the checksum of all data before: `sum = crc32(part, after: sum);`.
+pub pure fn crc32(data: bytes, after: int = 0) -> int;
+
+/// The CRC-32C checksum of iSCSI, ext4, Btrfs and S3, with `after` as in `crc32`. Some formats, such
+/// as ext4, store all bits inverted: a start value `s` is `after: 0xffffffff - s`.
+pub pure fn crc32c(data: bytes, after: int = 0) -> int;
 
 /// A hash of data that comes in pieces, such as a file that is larger than the memory:
 /// `let mut hasher = Hasher::sha256();`, `hasher.update(part);` for each part, then `hasher.finish()`.

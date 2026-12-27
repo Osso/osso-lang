@@ -10,6 +10,7 @@ use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::any::Any;
+use std::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u64};
 use std::sync::Arc;
 
 /// What `Hasher` of `std` holds. An update makes a new one, because a copy of it in the program must
@@ -69,10 +70,13 @@ pub fn find(name: &str) -> Option<Native> {
     }
     Some(match name {
         "crc32" => native!(|a| {
-            let mut sum = flate2::Crc::new();
+            let mut sum = crc32fast::Hasher::new_with_initial(checksum(&a.value(1)));
             sum.update(bytes(&a.value(0)));
-            Value::int(sum.sum().into())
+            Value::int(sum.finalize().into())
         }),
+        "crc32c" => {
+            native!(|a| { Value::int(crc32c(checksum(&a.value(1)), bytes(&a.value(0))).into()) })
+        }
         "Hasher::md5" => native!(|_| Hasher::Md5(Md5::new()).into_value()),
         "Hasher::sha1" => native!(|_| Hasher::Sha1(Sha1::new()).into_value()),
         "Hasher::sha256" => native!(|_| Hasher::Sha256(Sha256::new()).into_value()),
@@ -104,6 +108,53 @@ pub fn find(name: &str) -> Option<Native> {
         "sha512" => native!(|a| digest::<Sha512>(&a.value(0))),
         _ => return None,
     })
+}
+
+/// The checksum of the data before.
+fn checksum(after: &Value) -> u32 {
+    let Some(checksum) = after.as_small().and_then(|after| u32::try_from(after).ok()) else {
+        panic("`after` must be a checksum, which has 32 bits")
+    };
+    checksum
+}
+
+/// CRC-32C of RFC 3720. The table is for old processors only.
+fn crc32c(after: u32, data: &[u8]) -> u32 {
+    if is_x86_feature_detected!("sse4.2") {
+        // SAFETY: the processor has the instructions.
+        !unsafe { crc32c_instructions(!after, data) }
+    } else {
+        !crc32c_table(!after, data)
+    }
+}
+
+#[target_feature(enable = "sse4.2")]
+fn crc32c_instructions(start: u32, data: &[u8]) -> u32 {
+    let (words, rest) = data.as_chunks::<8>();
+    let crc = words
+        .iter()
+        .fold(u64::from(start), |crc, word| _mm_crc32_u64(crc, u64::from_le_bytes(*word)));
+    // The instruction leaves the upper half zero.
+    rest.iter().fold(crc as u32, |crc, byte| _mm_crc32_u8(crc, *byte))
+}
+
+fn crc32c_table(start: u32, data: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut table = [0; 256];
+        let mut index = 0;
+        while index < 256 {
+            let mut crc = index as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                crc = (crc >> 1) ^ (0x82f6_3b78 * (crc & 1));
+                bit += 1;
+            }
+            table[index] = crc;
+            index += 1;
+        }
+        table
+    };
+    data.iter().fold(start, |crc, byte| (crc >> 8) ^ TABLE[usize::from(crc as u8 ^ byte)])
 }
 
 /// RFC 2104. It has read the key already, so each message costs only its own blocks.
@@ -142,4 +193,18 @@ fn pbkdf2_sha256(password: &[u8], salt: &[u8], rounds: usize) -> [u8; 32] {
         }
     }
     key
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{crc32c, crc32c_table};
+
+    #[test]
+    fn the_table_and_the_instruction_give_the_same_checksum() {
+        let data: Vec<u8> = (0..1000_u32).map(|index| (index * index / 7) as u8).collect();
+        for length in 0..data.len() {
+            let after = (length as u32).wrapping_mul(0x0101_0101);
+            assert_eq!(crc32c(after, &data[..length]), !crc32c_table(!after, &data[..length]));
+        }
+    }
 }

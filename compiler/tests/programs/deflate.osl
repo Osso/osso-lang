@@ -1,5 +1,5 @@
 use std::deflate::{Format, compress, decompress};
-use std::hash::crc32;
+use std::hash::{crc32, crc32c};
 
 fn show(data: bytes, format: Format, limit: int) {
     match decompress(data, format, limit) {
@@ -34,4 +34,17 @@ fn main() {
     // This refers to bytes before the start of the data.
     show(b"\x63\xc3\x00\x81\xc4\xa4\x64\x34\xc4\x80\x0c\x00", Format::Raw, 100);
     print([crc32(b""), crc32(b"123456789"), crc32(b"\x00\xff")]);
+    // The last two are from RFC 3720.
+    print([
+        crc32c(b""),
+        crc32c(b"123456789"),
+        crc32c(b"\x00".repeat(32)),
+        crc32c(b"\xff".repeat(32)),
+    ]);
+    let data = text.slice(..100);
+    for at in 0..101 {
+        let (first, second) = (data.slice(..at), data.slice(at..));
+        assert(crc32(second, crc32(first)) == crc32(data));
+        assert(crc32c(second, after: crc32c(first)) == crc32c(data));
+    }
 }
