@@ -299,7 +299,11 @@ impl<'a> Resolver<'a> {
         }
         match self.module_named(path, before.len()) {
             Ok(module) => self.member(module, last, from),
-            Err(_) if whole.as_ref().is_err_and(|error| error.fix.is_some()) => {
+            // `std` is no module, so in `std::name` the name is the unknown one.
+            Err(_)
+                if whole.as_ref().is_err_and(|error| error.fix.is_some())
+                    || &*before[0].text == "std" && before.len() == 1 =>
+            {
                 whole.map(Meaning::Module)
             }
             Err(error) => Err(error),
@@ -320,6 +324,10 @@ impl<'a> Resolver<'a> {
                     error.help(format!("write the full path: `{}`", full.join("` or `")))
                 }
                 Some(near) => error.fix(span, near),
+                None if name.starts_with("std::") => {
+                    let all: Vec<_> = standard::names().filter(|name| *name != PRELUDE).collect();
+                    error.help(format!("the modules are `{}`", all.join("`, `")))
+                }
                 None => error.help("paths are absolute and start with the project name or `std`"),
             }
         })
@@ -483,11 +491,13 @@ pub fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Opt
 
 /// `to_text` and `to_hex` differ in a word, not in a letter, so equal words at the start do not count.
 fn without_common_words<'a>(mut a: &'a str, mut b: &'a str) -> (&'a str, &'a str) {
-    while let (Some((word, rest)), Some((other, other_rest))) =
-        (a.split_once('_'), b.split_once('_'))
-        && word == other
-    {
-        (a, b) = (rest, other_rest);
+    for separator in ["::", "_"] {
+        while let (Some((word, rest)), Some((other, other_rest))) =
+            (a.split_once(separator), b.split_once(separator))
+            && word == other
+        {
+            (a, b) = (rest, other_rest);
+        }
     }
     (a, b)
 }
@@ -524,6 +534,10 @@ mod tests {
         assert_eq!(near("splt_once"), Some("split_once"));
         assert_eq!(near("to_hxe"), Some("to_hex"));
         assert_eq!(near("to_text"), None);
+        let module = |name| closest(name, ["std::hash", "std::regex", "app::shape"].into_iter());
+        assert_eq!(module("std::path"), None);
+        assert_eq!(module("std::regx"), Some("std::regex"));
+        assert_eq!(module("app::shpae"), Some("app::shape"));
     }
 
     fn program(modules: &[(&str, &str)]) -> Program {
@@ -609,6 +623,18 @@ mod tests {
                 "it is in another module: `use app::a::oth_text;`; `app::b` has `oth_er`",
             ]
         );
+    }
+
+    #[test]
+    fn an_unknown_module_of_std_gives_the_known_ones() {
+        for import in ["std::path", "std::path::{join}", "std::path::join"] {
+            let program = program(&[("app", &format!("use {import};"))]);
+            let errors = resolve(&program).errors;
+            let (_, error) = &errors[0];
+            assert_eq!(error.message, "there is no module `std::path`");
+            let help = error.help.as_deref().unwrap();
+            assert!(help.contains("`std::env`, `std::fs`") && !help.contains("prelude"), "{help}");
+        }
     }
 
     #[test]

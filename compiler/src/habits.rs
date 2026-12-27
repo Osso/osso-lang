@@ -70,7 +70,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
             "an assignment is a statement, not a value; put it on its own line"
         }
         "!" => {
-            "handle a missing value with `match`, `unwrap_or(other)` or `let Some(x) = ... else`"
+            "pass an error on with `?`; handle a missing value with `match`, `unwrap_or(other)` or `let Some(x) = ... else`"
         }
         "?" => "write `if condition { a } else { b }`, or the type `Option<T>`",
         _ => return None,
