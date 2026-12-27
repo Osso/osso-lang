@@ -9,6 +9,8 @@ pub const MANIFEST: &str = "osso.toml";
 pub const ARTIFACTS: &str = ".osso";
 const EXTENSION: &str = "osl";
 
+const NAME_HELP: &str = "use letters, digits and `_`, and start with a letter";
+
 #[derive(Debug)]
 pub struct Project {
     /// The name of the main module and the first part of all other module names.
@@ -30,7 +32,11 @@ pub fn load(path: &Path) -> Result<Project, String> {
         };
     }
     load_around(path)?.ok_or_else(|| {
-        format!("{}: there is no {MANIFEST} here or in a directory above", path.display())
+        format!(
+            "{}: there is no {MANIFEST} here or in a directory above; a project has {MANIFEST} \
+             with the line `name = \"app\"`, and src/main.osl",
+            path.display()
+        )
     })
 }
 
@@ -88,10 +94,20 @@ fn load_project(root: &Path) -> Result<Project, String> {
         text.parse().map_err(|error: toml::de::Error| fail(error.to_string()))?;
     let name = table.get("name").and_then(|name| name.as_str());
     let name = name.ok_or_else(|| fail("it needs a line `name = \"...\"`".into()))?.to_string();
-    if !is_name(&name) || name == "std" {
-        return Err(fail(format!("`{name}` cannot be a project name")));
+    if name == "std" {
+        return Err(fail("`std` is the standard library; use another name".into()));
+    }
+    if !is_name(&name) {
+        return Err(fail(format!("`{name}` cannot be a project name; {NAME_HELP}")));
     }
     let directory = root.join("src");
+    if !directory.join("main").with_extension(EXTENSION).is_file() {
+        return Err(format!(
+            "{}: the file src/main.{EXTENSION} is missing; it has `fn main()`, or the functions \
+             of a library",
+            root.display()
+        ));
+    }
     let mut files = Vec::new();
     collect_files(&directory, &mut files)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
@@ -99,9 +115,6 @@ fn load_project(root: &Path) -> Result<Project, String> {
     for file in files {
         let relative = file.strip_prefix(&directory).expect("the file is in the directory");
         sources.push(read(&file, module_name(&name, relative)?)?);
-    }
-    if !sources.iter().any(|source| source.name == name) {
-        return Err(format!("{}: the file main.{EXTENSION} is missing", directory.display()));
     }
     let (tests, sources) = sources.into_iter().partition(|s| s.name.ends_with(TEST_SUFFIX));
     Ok(Project { name, root: Some(root.to_path_buf()), sources, tests })
@@ -131,8 +144,7 @@ fn module_part(path: &Path) -> Result<String, String> {
     if is_name(stem) {
         return Ok(stem.to_string());
     }
-    let help = "use letters, digits and `_`, and start with a letter";
-    Err(format!("{}: the name cannot be a module name; {help}", path.display()))
+    Err(format!("{}: the name cannot be a module name; {NAME_HELP}", path.display()))
 }
 
 fn is_name(text: &str) -> bool {

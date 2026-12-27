@@ -936,6 +936,24 @@ fn each_command_names_the_wrong_argument() {
     }
 }
 
+#[test]
+fn a_new_project_learns_what_is_missing() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("new_project");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    for (file, text, problem) in [
+        ("osso.toml", "", "it needs a line `name = \"...\"`"),
+        ("osso.toml", "name = \"my-app\"", "use letters, digits and `_`"),
+        ("osso.toml", "name = \"app\"", "the file src/main.osl is missing"),
+        ("src/main.osl", "fn main() {}", ""),
+    ] {
+        std::fs::write(root.join(file), text).unwrap();
+        let message = String::from_utf8(osso(&["run", root.to_str().unwrap()]).stderr).unwrap();
+        assert!(message.contains(problem) && message.is_empty() == problem.is_empty(), "{message}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// `perf` finds the names of functions in this file.
 #[test]
 fn a_program_can_give_its_function_names_to_perf() {
