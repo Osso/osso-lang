@@ -523,7 +523,14 @@ fn default_text(value: &Value) -> Option<String> {
         Some((ty, variant)) => kebab(&type_info(ty).variants[variant as usize].name),
         None => show(value),
     };
-    Some(text).filter(|text| !text.is_empty())
+    let needs_quotes = text.trim() != text || text.contains(char::is_control);
+    if text.is_empty() {
+        None
+    } else if needs_quotes {
+        Some(format!("{text:?}"))
+    } else {
+        Some(text)
+    }
 }
 
 fn page(about: &str, usage: &str, sections: &[(&str, Vec<(String, String)>)]) -> String {
