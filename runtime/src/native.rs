@@ -782,6 +782,11 @@ fn byte_functions(method: &str) -> Option<Native> {
         }),
         "is_empty" => native!(|a| Value::bool(bytes(&a.value(0)).is_empty())),
         "split" => native!(|a| split_bytes(bytes(&a.value(0)), bytes(&a.value(1)))),
+        "join" => native!(|a| {
+            let (parts, separator) = (a.value(0), a.value(1));
+            let parts: Vec<_> = parts.as_list().iter().map(bytes).collect();
+            from_bytes(parts.join(bytes(&separator)))
+        }),
         "from_hex" => {
             native!(|a| { Value::option(decode_hex(a.value(0).as_str()).map(from_bytes)) })
         }

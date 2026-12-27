@@ -1521,13 +1521,20 @@ impl<'a> Checker<'a> {
                 ))
             }
             (_, Type::Function { params, .. }) if !matches!(found, Type::Function { .. }) => {
-                let head = match params.len() {
-                    0 => "()",
-                    1 => "x",
-                    2 => "(a, b)",
-                    _ => "(a, b, ...)",
-                };
+                let head = closure_head(params.len());
                 error.help(format!("write a closure, which runs later: `{head} => value`"))
+            }
+            (Type::Function { params: found, .. }, Type::Function { params, .. })
+                if found.len() != params.len() =>
+            {
+                let head = closure_head(params.len());
+                let function = self.text(span);
+                error.help(if found.len() < params.len() {
+                    format!("write a closure: `{head} => {function}(...)`")
+                } else {
+                    let args = head.trim_matches(['(', ')']);
+                    format!("write a closure: `{head} => {function}({args})`")
+                })
             }
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error with `match` or `unwrap_or`, or pass it on with `?`")
@@ -1597,11 +1604,17 @@ impl<'a> Checker<'a> {
             _ if self.is(found, builtin.bytes)
                 && self.source[..span.start as usize].ends_with(".join(") =>
             {
-                error.help("`join` makes a text; add `bytes` in a loop: `for part in parts { all += part; }`")
+                error.help("`join` makes a text; for `bytes`, write `bytes::join(parts, separator)`")
             }
             _ if self.is(found, builtin.bytes) && self.is(wanted, builtin.str) => error.help(
                 "convert with `to_str()`, an `Option`, or with `to_str_lossy()`",
             ),
+            _ if self.is(found, builtin.str)
+                && self.is(wanted, builtin.bytes)
+                && self.text(span).contains(".join(") =>
+            {
+                error.help("a list of texts needs `join(...).to_bytes()`, and a list of `bytes` needs `bytes::join(parts, separator)`")
+            }
             _ if self.is(found, builtin.str) && self.is(wanted, builtin.bytes) => {
                 error.help("convert with `to_bytes()`, or write a literal as `b\"...\"`")
             }
@@ -1623,6 +1636,16 @@ impl<'a> Checker<'a> {
             _ => error,
         };
         self.report(error);
+    }
+}
+
+/// The parameters of a closure, as a help text shows them.
+fn closure_head(count: usize) -> &'static str {
+    match count {
+        0 => "()",
+        1 => "x",
+        2 => "(a, b)",
+        _ => "(a, b, ...)",
     }
 }
 

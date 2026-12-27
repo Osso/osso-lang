@@ -110,7 +110,7 @@ fn numbers_convert_only_where_it_is_exact() {
     assert_eq!(
         body_errors("let all = [b\"a\"].join(b\"\");"),
         [
-            "E0401 expected `str`, found `bytes` [`join` makes a text; add `bytes` in a loop: `for part in parts { all += part; }`]"
+            "E0401 expected `str`, found `bytes` [`join` makes a text; for `bytes`, write `bytes::join(parts, separator)`]"
         ]
     );
     assert_eq!(
@@ -1208,6 +1208,9 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("if Some(1) { }", "`value.is_some()`"),
         ("let s = \"a\" * 3;", "`text.repeat(count)`"),
         ("let f: fn() -> int = 1;", "`() => value`"),
+        ("print([[b\"a\"]].map(bytes::join));", "`x => bytes::join(x)`"),
+        ("print([1].map(e));", "`x => e(...)`"),
+        ("let b: bytes = [b\"a\"].join(\"\");", "`bytes::join(parts, separator)`"),
         ("let f: fn() -> int ! E = e();", "`() => value`"),
         ("let k = K.A;", "`K::A`"),
         ("assert_eq(1, 1);", "`assert(a == b);`"),

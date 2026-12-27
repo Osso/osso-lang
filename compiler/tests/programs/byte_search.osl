@@ -1,4 +1,4 @@
-// `find`, `starts_with`, `ends_with` and `slice` of `bytes`, also with bytes that are not text.
+// `find`, `starts_with`, `ends_with`, `slice` and `join` of `bytes`, also with bytes that are not text.
 
 fn main() {
     let data = b"\xffab\0ab\n";
@@ -19,4 +19,9 @@ fn main() {
         at = found + 1;
     }
     print(places);
+
+    let parts = [b"a", b"", b"\xff\0"];
+    print("{bytes::join(parts)} {bytes::join(parts, b", ")}");
+    print("{bytes::join([])} {bytes::join([], b"x")} {bytes::join([b"one"], b"x")}");
+    print(bytes::join(data.split(b"a"), b"a") == data);
 }

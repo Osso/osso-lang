@@ -175,6 +175,8 @@ pub struct bytes: Show & Ord & Hash {
     /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
     pub pure fn to_str_lossy(self) -> str;
     pub pure fn split(self, separator: bytes) -> List<bytes>;
+    /// The parts one after the other, with `separator` between them.
+    pub pure fn join(parts: List<bytes>, separator: bytes = b"") -> bytes;
     /// The position of the first `part` at `start` or after it. It panics when `start` is outside.
     pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;
     pub pure fn starts_with(self, part: bytes) -> bool;
