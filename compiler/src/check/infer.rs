@@ -1,6 +1,7 @@
 //! Type variables and their solutions.
 
 use crate::types::{Named, Type};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, Default)]
@@ -8,6 +9,9 @@ pub struct Inference {
     solutions: Vec<Option<Type>>,
     /// The variables in the order of their solutions, to undo a failed attempt.
     solved: Vec<u32>,
+    /// The success types of places that can fail, for variables that go there. Such a variable can
+    /// become this type, or a fallible type with it, so this is no solution.
+    hints: HashMap<u32, Type>,
 }
 
 impl Inference {
@@ -26,6 +30,26 @@ impl Inference {
             }
         }
         ty
+    }
+
+    pub fn is_open(&self, ty: &Type) -> bool {
+        matches!(self.shallow(ty), Type::Variable(_))
+    }
+
+    /// Notes what a variable without a solution probably is.
+    pub fn hint(&mut self, variable: &Type, value: Type) {
+        if let Type::Variable(index) = *self.shallow(variable) {
+            self.hints.insert(index, value);
+        }
+    }
+
+    /// The type of a plain value for a place of this type.
+    pub fn plain<'t>(&'t self, ty: &'t Type) -> &'t Type {
+        match self.shallow(ty) {
+            Type::Fallible { value, .. } => self.shallow(value),
+            Type::Variable(index) if let Some(hint) = self.hints.get(index) => self.shallow(hint),
+            ty => ty,
+        }
     }
 
     /// Replaces every solved variable.

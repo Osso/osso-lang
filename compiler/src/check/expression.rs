@@ -30,10 +30,7 @@ impl Want<'_> {
     /// The wanted type of a plain value, also when the place needs a fallible one.
     fn plain(self, checker: &Checker) -> Option<Type> {
         let Want::Type(ty) = self else { return None };
-        match checker.inference.shallow(ty).clone() {
-            Type::Fallible { value, .. } => Some(checker.inference.shallow(&value).clone()),
-            ty => Some(ty),
-        }
+        Some(checker.inference.plain(ty).clone())
     }
 }
 

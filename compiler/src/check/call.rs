@@ -318,15 +318,34 @@ impl<'a> Checker<'a> {
     /// Uses the wanted type to solve type variables early. A difference is reported later.
     pub(super) fn guide(&mut self, ty: &Type, want: Want) {
         let Want::Type(wanted) = want else { return };
+        let ty = &self.inference.shallow(ty).clone();
         match (self.inference.shallow(wanted).clone(), ty) {
             // The value converts to the trait later, so the trait must not become its own type.
             (Type::Traits(_), Type::Variable(_)) => {}
+            // `T` can be the value or the whole fallible type. The arguments of the call decide.
+            (Type::Fallible { value, .. }, Type::Variable(_)) => {
+                self.inference.hint(ty, Type::clone(&value));
+            }
             (Type::Fallible { value, .. }, _) if !matches!(ty, Type::Fallible { .. }) => {
                 self.guide(ty, Want::Type(&value));
             }
             (wanted, _) => {
+                if !matches!(ty, Type::Fallible { .. } | Type::Variable(_)) {
+                    let hint = self.inference.plain(&wanted).clone();
+                    self.inference.unify(ty, &hint);
+                }
                 self.inference.unify(ty, &wanted);
             }
+        }
+    }
+
+    /// Takes the plain value for a result that no argument decided.
+    fn settle(&mut self, result: &Type, want: Want) {
+        if let Want::Type(wanted) = want
+            && let Type::Fallible { value, .. } = self.inference.shallow(wanted).clone()
+            && self.inference.is_open(result)
+        {
+            self.guide(result, Want::Type(&value));
         }
     }
 
@@ -784,6 +803,7 @@ impl<'a> Checker<'a> {
         let params: Vec<_> = signature.params.iter().map(|param| one(&param.ty)).collect();
         self.guide(&result, want);
         let args = self.arguments(signature, &params, args, span);
+        self.settle(&result, want);
         let receiver = receiver.map(Box::new);
         hir::Expr { kind: ExprKind::Call { callee, receiver, args }, ty: result, span }
     }

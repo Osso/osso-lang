@@ -1,0 +1,135 @@
+//! A type parameter can be a value or a whole fallible type. The arguments decide, also when the place
+//! of the call needs a fallible value.
+
+use std::task::Channel;
+
+struct Failure {
+    text: str,
+}
+
+struct Refusal {
+    text: str,
+}
+
+enum Op {
+    Create { reply: Channel<int ! Failure> },
+}
+
+fn ask<T>(op: fn(Channel<T>) -> Op) -> T {
+    let reply: Channel<T> = Channel::new();
+    match op(reply) {
+        Op::Create { reply: other } => {
+            other.send(7);
+        }
+    }
+    let Some(answer) = reply.recv() else {
+        panic("closed");
+    };
+    answer
+}
+
+fn settled<T>(answer: T ! Failure) -> T ! Refusal {
+    match answer {
+        Ok(value) => value,
+        Err(failure) => return Err(Refusal { text: failure.text }),
+    }
+}
+
+fn direct() -> int ! Refusal {
+    settled(ask(reply => Op::Create { reply }))?
+}
+
+fn known() -> int ! Failure {
+    ask(reply => Op::Create { reply })
+}
+
+fn known_try() -> int ! Failure {
+    let value = ask(reply => Op::Create { reply })?;
+    value + 1
+}
+
+fn known_argument() -> int {
+    let take = (answer: int ! Failure) => answer.unwrap_or(0);
+    take(ask(reply => Op::Create { reply }))
+}
+
+fn same<T>(value: T) -> T {
+    value
+}
+
+fn wait<T>(reply: Channel<T>) -> T {
+    let Some(answer) = reply.recv() else {
+        panic("closed");
+    };
+    answer
+}
+
+fn run<T>(work: fn() -> T) -> T {
+    work()
+}
+
+fn tried(n: int) -> int ! Failure {
+    if n > 3 {
+        return Err(Failure { text: "{n}" });
+    }
+    n
+}
+
+fn passed(n: int) -> int ! Failure {
+    same(tried(n))
+}
+
+fn waited() -> int ! Failure {
+    let reply: Channel<int ! Failure> = Channel::new();
+    reply.send(tried(9));
+    wait(reply)
+}
+
+fn nums() -> List<num> ! Failure {
+    same([1, 2])
+}
+
+fn deep() -> List<List<num>> ! Failure {
+    same(same([[1], []]))
+}
+
+fn ran() -> List<num> ! Failure {
+    run(() => [1])
+}
+
+fn ran_tried() -> int ! Failure {
+    run(() => tried(5))
+}
+
+fn maybe() -> Option<num> ! Failure {
+    same(Some(1))
+}
+
+fn one() -> num ! Failure {
+    same(1)
+}
+
+fn pair() -> (num, List<num>) ! Failure {
+    same((1, [2]))
+}
+
+fn table() -> Map<str, num> ! Failure {
+    run(() => ["a": 1])
+}
+
+fn folded() -> List<num> ! Failure {
+    [1, 2].fold([], (all, x) => all + [x / 2])
+}
+
+fn main() {
+    print(
+        "{passed(2).unwrap_or(0)} {passed(5).is_err()} {waited().is_err()} {nums().unwrap_or([])} {deep().unwrap_or([])} {ran().unwrap_or([])} {ran_tried().is_err()}",
+    );
+    print(
+        "{maybe().unwrap_or(None)} {one().unwrap_or(0)} {pair().unwrap_or((0, []))} {table().unwrap_or([:])} {folded().unwrap_or([])}",
+    );
+    print(direct().unwrap_or(0));
+    print(known().unwrap_or(0));
+    print(known_try().unwrap_or(0));
+    print(known_argument());
+}
