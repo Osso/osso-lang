@@ -1,0 +1,36 @@
+/// The same as `overwrite`, one byte at a time.
+fn by_hand(data: bytes, at: int, part: bytes) -> bytes {
+    let mut data = data;
+    for i in 0..part.len() {
+        data[at + i] = part[i];
+    }
+    data
+}
+
+struct Page {
+    data: bytes,
+}
+
+fn main() {
+    let start = b"0123456789";
+    for at in 0..11 {
+        for length in 0..11 - at {
+            let mut data = start;
+            let part = b"abcdefghij".slice(..length);
+            data.overwrite(at, part);
+            assert(data == by_hand(start, at, part));
+        }
+    }
+    print(start.to_str());
+
+    // The value can be a part of itself, and a place in other values.
+    let mut data = start;
+    data.overwrite(2, data.slice(..5));
+    print(data.to_str());
+    data.overwrite(0, data);
+    print(data.to_str());
+    let mut pages = [Page { data: b"one" }, Page { data: b"two" }];
+    let old = pages;
+    pages[1].data.overwrite(1, b"HO");
+    print("{pages[1].data.to_str()} {old[1].data.to_str()}");
+}

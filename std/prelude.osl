@@ -213,6 +213,9 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn ends_with(self, part: bytes) -> bool;
     /// It panics when `byte` is not from 0 to 255.
     pub pure fn push(mut self, byte: int);
+    /// Puts `part` in the place of the bytes from `at` on; the length stays the same. It panics when
+    /// `part` does not fit there.
+    pub pure fn overwrite(mut self, at: int, part: bytes);
     /// All bytes, `count` times.
     pub pure fn repeat(self, count: int) -> bytes;
     pub pure fn to_list(self) -> List<int>;

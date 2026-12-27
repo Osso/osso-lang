@@ -433,6 +433,18 @@ fn bytes_mut(value: &mut Value) -> &mut Vec<u8> {
     }
 }
 
+fn overwrite(whole: &mut Value, start: &Value, part: &[u8]) {
+    let length = bytes(whole).len();
+    let fits = |start: &usize| start.checked_add(part.len()).is_some_and(|end| end <= length);
+    let Some(at) = index_of(start).filter(fits) else {
+        let (start, count) = (show(start), part.len());
+        panic(format!("{count} bytes from position {start} do not fit into a length of {length}"))
+    };
+    if !part.is_empty() {
+        bytes_mut(whole)[at..at + part.len()].copy_from_slice(part);
+    }
+}
+
 /// Every byte that can have a meaning in an URL becomes `%XX`.
 fn encode_url_part(text: &str) -> String {
     let mut out = String::new();
@@ -820,6 +832,11 @@ fn byte_functions(method: &str) -> Option<Native> {
         "push" => native!(|a| {
             let byte = byte_of(&a.value(1));
             bytes_mut(a.place(0)).push(byte);
+            changed()
+        }),
+        "overwrite" => native!(|a| {
+            let (start, part) = (a.value(1), a.value(2));
+            overwrite(a.place(0), &start, bytes(&part));
             changed()
         }),
         "repeat" => native!(|a| {

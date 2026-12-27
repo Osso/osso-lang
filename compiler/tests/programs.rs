@@ -534,6 +534,12 @@ fn a_panic_ends_the_program_with_a_report() {
     }
     let outside = failing("p13", r#"let mut data = b"ab"; data[2] = 1;"#).1;
     assert_eq!(outside, "the index 2 is outside bytes of length 2");
+    for at in ["-1", "2", "2.pow(70)"] {
+        let source = format!("let mut data = b\"abc\"; data.overwrite({at}, b\"xy\");");
+        let message = failing("overwrite", &source).1;
+        assert!(message.starts_with("2 bytes from position "), "{message}");
+        assert!(message.ends_with(" do not fit into a length of 3"), "{message}");
+    }
     let below = failing("p14", r#"let mut data = b"a"; data[0] -= 98;"#).1;
     assert!(below.starts_with("-1 is not a byte; a byte is from 0 to 255"), "{below}");
     let (_, unfit) = panic_message(
