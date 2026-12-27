@@ -1,19 +1,19 @@
 # Comparison with Rust: eight small programs
 
-Measured 2026-12-26 at commit `762cf1b` on a shared host at a load of 28 to 47. The pairs in `bench/rust/` have the same algorithm and the same output. Times, instructions and memory are from `bench/rust/compare.py` (best of 5 runs). The cycle ratio is the median of 25 pairs of runs, in user cycles. Read the numbers as ratios; the cycle ratio is the best measure of speed here.
+Measured 2026-12-27 at commit `7519bb9` on a shared host at a load of 22 to 37, with `bench/rust/compare.py`. The pairs in `bench/rust/` have the same algorithm and the same output. Times are the best of 5 runs. The cycle ratio is the median of 25 pairs of runs, in user cycles. Read the numbers as ratios; the cycle ratio is the best measure of speed here.
 
 | Program | Release, osso | Rust | Time, ratio | Cycles, ratio | Instructions, ratio | Memory, osso | Rust | Dev time, ratio |
 |---|---|---|---|---|---|---|---|---|
-| `ints` | 427 ms | 365 ms | 1.2 | 1.2 | 2.0 | < 15 MB | < 15 MB | 3.3 |
-| `floats` | 211 ms | 35 ms | 6.0 | 7.1 | 7.0 | < 15 MB | < 15 MB | 7.3 |
-| `lists` | 332 ms | 66 ms | 5.1 | 5.0 | 4.3 | 89 MB | 16 MB | 1.6 |
-| `maps` | 575 ms | 201 ms | 2.9 | 2.6 | 1.8 | 21 MB | < 15 MB | 0.9 |
-| `text` | 166 ms | 82 ms | 2.0 | 2.6 | 2.2 | 64 MB | 17 MB | 0.6 |
-| `records` | 549 ms | 199 ms | 2.8 | 2.5 | 2.0 | 123 MB | 46 MB | 0.8 |
-| `trees` | 458 ms | 943 ms | 0.5 | 0.5 | 0.4 | 24 MB | 18 MB | 0.5 |
-| `tasks` | 164 ms | 117 ms | 1.4 | 1.1 | 1.6 | < 15 MB | < 15 MB | 2.9 |
+| `ints` | 371 ms | 314 ms | 1.2 | 1.2 | 2.0 | < 16 MB | < 16 MB | 3.5 |
+| `floats` | 250 ms | 42 ms | 5.9 | 7.2 | 7.0 | < 16 MB | < 16 MB | 5.4 |
+| `lists` | 570 ms | 98 ms | 5.8 | 6.0 | 4.3 | 89 MB | 16 MB | 1.4 |
+| `maps` | 293 ms | 132 ms | 2.2 | 2.5 | 1.7 | 20 MB | < 16 MB | 0.6 |
+| `text` | 133 ms | 51 ms | 2.6 | 2.6 | 2.2 | 65 MB | 17 MB | 0.7 |
+| `records` | 425 ms | 142 ms | 3.0 | 2.8 | 2.0 | 123 MB | 47 MB | 1.0 |
+| `trees` | 763 ms | 2,013 ms | 0.4 | 0.5 | 0.4 | 24 MB | 18 MB | 0.3 |
+| `tasks` | 213 ms | 99 ms | 2.1 | 1.3 | 1.6 | < 16 MB | < 16 MB | 3.1 |
 
-The geometric mean for release programs is 2.1 for time, 2.1 for cycles and 2.0 for instructions. The cycle ratio of one program changes by up to 20% between two runs of the measurement. For a decision about one change, compare the old and the new program directly, with a copy of the old one as a control.
+The geometric mean for release programs is 2.2 for time, 2.2 for cycles and 2.0 for instructions. The cycle ratio of one program changes by up to 35% between two runs of the measurement. For a decision about one change, compare the old and the new program directly, with a copy of the old one as a control. Records that live in variables instead of in an object made larger programs faster (numbers in [compiler.md](../specs/compiler.md)), but not these eight.
 
 - **The rest of the difference:** each value is one word that describes itself, so each read and write of a float in a struct or a list converts it and tests its tag. This is most of the loop of `floats`, which has the largest ratio. An item of a `List<bool>` needs 8 bytes, and 1 in Rust; this is most of the difference in the prime sieve of `lists`. List items are found through checks of the object, and a loop repeats them. Reference counts of lists and structs stay.
 - `trees` is faster than Rust. The probable reason is the allocator, which was not tested alone: Osso programs use mimalloc, and the Rust program uses the one of the system.
@@ -22,8 +22,8 @@ One project from 10 copies of each program, 2,853 lines in each language:
 
 | Build | Clean, osso | Rust | After an edit, osso | Rust | Directory, osso | Rust |
 |---|---|---|---|---|---|---|
-| dev | 21 ms | 1,717 ms | 35 ms | 1,675 ms | 14 MB | 16 MB |
-| release | 1,888 ms | 2,870 ms | 2,091 ms | 2,787 ms | 14 MB | 2 MB |
+| dev | 22 ms | 1,475 ms | 22 ms | 2,479 ms | 14 MB | 16 MB |
+| release | 2,913 ms | 3,998 ms | 2,404 ms | 2,842 ms | 14 MB | 2 MB |
 
 - A release build of this project took 33.9 s before large functions stayed functions and the program became several units.
 

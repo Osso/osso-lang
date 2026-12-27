@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Compares osso with Rust: `python3 bench/rust/compare.py [run|build]`, both without an argument.
+"""Compares osso with Rust.
 
 Each program is here in both languages, with the same algorithm and the same output. `run` measures
 the programs. `build` makes one project per language from copies of them and measures its builds.
 Build the command first: `cargo build --release`. It needs `rustc`, `cargo` and `perf`.
 """
 
+import argparse
 import os
 import re
 import resource
@@ -22,6 +23,7 @@ OSSO = TARGET / "release/osso"
 WORK = TARGET / "compare"
 PROGRAMS = ["ints", "floats", "lists", "maps", "text", "records", "trees", "tasks"]
 RUNS = 5
+PAIRS = 25
 COPIES = 10
 EDITS = 7
 
@@ -31,6 +33,20 @@ def call(*command, cwd=WORK):
     if result.returncode != 0:
         sys.exit(f"{command}\n{result.stdout}{result.stderr}")
     return result.stdout
+
+
+def count(event, executable):
+    counted = subprocess.run(
+        ["perf", "stat", "-x", ",", "-e", event, executable],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=True,
+    )
+    return int(counted.stderr.split(",")[0])
+
+
+def cycle_ratio(ours, rusts):
+    """The median of pairs of runs, because other work on the machine changes each run."""
+    pairs = [count("cycles:u", ours) / count("cycles:u", rusts) for _ in range(PAIRS)]
+    return statistics.median(pairs)
 
 
 def measure(executable):
@@ -45,21 +61,17 @@ def measure(executable):
         process.returncode = os.waitstatus_to_exitcode(status)
         if process.returncode != 0:
             sys.exit(f"{executable} ended with {process.returncode}")
-    counted = subprocess.run(
-        ["perf", "stat", "-x", ",", "-e", "instructions:u", executable],
-        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=True,
-    )
-    instructions = int(counted.stderr.split(",")[0])
     # A process starts as a copy of this one, so a smaller peak is not known.
     own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     memory = f"{usage.ru_maxrss / 1024:.0f} MB" if usage.ru_maxrss > own else f"< {own / 1024:.0f} MB"
-    return min(times), instructions, memory, output
+    return min(times), count("instructions:u", executable), memory, output
 
 
 def compare_runs():
-    print("| Program | Time, osso | Rust | Ratio | Instructions, osso | Rust | Ratio | Memory, osso | Rust |")
-    print("|---|---|---|---|---|---|---|---|---|")
-    slowdowns = []
+    print("| Program | Time, osso | Rust | Ratio | Cycles, ratio "
+          "| Instructions, osso | Rust | Ratio | Memory, osso | Rust |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    ratios = []
     for profile in ("release", "dev"):
         for name in PROGRAMS:
             ours, rusts = WORK / f"{name}-osso", WORK / f"{name}-rust"
@@ -70,14 +82,17 @@ def compare_runs():
             time_b, count_b, memory_b, output_b = measure(rusts)
             if output_a != output_b:
                 sys.exit(f"{name}: the outputs are different")
+            cycles = ""
             if release:
-                slowdowns.append(time_a / time_b)
+                cycles = f"{cycle_ratio(ours, rusts):.1f}"
+                ratios.append((time_a / time_b, float(cycles), count_a / count_b))
             print(
                 f"| `{name}`, {profile} | {time_a * 1000:.0f} ms | {time_b * 1000:.0f} ms "
-                f"| {time_a / time_b:.1f} | {count_a / 1e6:,.0f} M | {count_b / 1e6:,.0f} M "
+                f"| {time_a / time_b:.1f} | {cycles} | {count_a / 1e6:,.0f} M | {count_b / 1e6:,.0f} M "
                 f"| {count_a / count_b:.1f} | {memory_a} | {memory_b} |", flush=True,
             )
-    print(f"\nGeometric mean of the time ratios, release: {statistics.geometric_mean(slowdowns):.1f}")
+    means = [f"{statistics.geometric_mean(column):.1f}" for column in zip(*ratios)]
+    print("\nGeometric means, release: time {}, cycles {}, instructions {}".format(*means))
 
 
 def write_project(root, suffix, manifest, main):
@@ -140,12 +155,14 @@ def compare_builds():
 
 
 def main():
-    parts = sys.argv[1:] or ["run", "build"]
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("part", nargs="?", choices=["run", "build"], help="without it, both")
+    part = parser.parse_args().part
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
-    if "run" in parts:
+    if part != "build":
         compare_runs()
-    if "build" in parts:
+    if part != "run":
         compare_builds()
     shutil.rmtree(WORK)
 
