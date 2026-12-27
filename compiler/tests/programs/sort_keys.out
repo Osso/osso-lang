@@ -6,3 +6,8 @@
 [[], [3], [2, 1]]
 [(1, "y"), (1, "b"), (2, "x"), (2, "a")]
 [false, true, true]
+["", "a", "abcdefgh", "abcdefghb", "abcdefghi", "b", "z", "é", "日"]
+[b"", b"\x00", b"a", b"a\x00", b"a\x00\x00", b"abcdefgh", b"abcdefgh\x00", b"\xff"]
+[-1180591620717411303424, -5, -1, 0, 3, 4611686018427387904, 1180591620717411303424]
+[("", 9), ("same start 1", 1), ("same start 1", 2), ("same start 2", 1)]
+[("same start 1", 1), ("same start 2", 1), ("same start 1", 2), ("", 9)]

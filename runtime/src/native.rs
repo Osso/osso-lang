@@ -272,23 +272,33 @@ fn is_true(function: &Value, item: &Value) -> bool {
 fn sorted_by(list: &Value, key: &Value) -> Value {
     let keyed = list.as_list().iter().map(|item| {
         let key = call_value(key, [item.clone()]);
-        (first_number(&key), key, item.clone())
+        (key_start(&key), key, item.clone())
     });
     let mut keyed: Vec<_> = keyed.collect();
-    keyed.sort_by(|(a_first, a, _), (b_first, b, _)| match (a_first, b_first) {
+    keyed.sort_by(|(a_start, a, _), (b_start, b, _)| match (a_start, b_start) {
         (Some(a), Some(b)) if a != b => a.cmp(b),
         _ => compare(a, b).unwrap_or(Ordering::Equal),
     });
     Value::list(keyed.into_iter().map(|(_, _, item)| item).collect())
 }
 
-/// The number that `compare` reads first. Beside the key, it decides most comparisons of a sort
-/// without a read of the key object.
-fn first_number(key: &Value) -> Option<i64> {
+/// The start of what `compare` reads: two different ones have the order of their keys. Beside the
+/// key, it decides most comparisons of a sort without a read of the key object.
+fn key_start(key: &Value) -> Option<u64> {
     match key.data() {
-        Some(Data::Record { ty: TypeId::TUPLE, fields, .. }) => fields.first()?.as_small(),
-        _ => key.as_small(),
+        Some(Data::Record { ty: TypeId::TUPLE, fields, .. }) => fields.first().and_then(key_start),
+        Some(Data::Str(text)) => Some(first_bytes(text.as_bytes())),
+        Some(Data::Bytes(bytes)) => Some(first_bytes(bytes)),
+        _ => key.as_small().map(|number| number as u64 ^ (1 << 63)),
     }
+}
+
+/// The first 8 bytes as a number, with zeros for the missing ones.
+fn first_bytes(bytes: &[u8]) -> u64 {
+    let mut start = [0; 8];
+    let length = bytes.len().min(8);
+    start[..length].copy_from_slice(&bytes[..length]);
+    u64::from_be_bytes(start)
 }
 
 /// The first item whose key has no better one: `wanted` is the order of a better key to the best.
