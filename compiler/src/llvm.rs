@@ -11,8 +11,8 @@ mod choice;
 use crate::ast::BinaryOp;
 use crate::borrow::{borrowed_args, borrowed_params, lent_slots};
 use crate::ir::{
-    Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Operands, Ownership,
-    Slot, Slots, compared_literals, float_slots, int_slots, masked_slots, word_slots,
+    Callee, Direct, Function, FunctionId, Helper, Items, Label, Native, Op, Operand, Operands,
+    Ownership, Slot, Slots, compared_literals, float_slots, int_slots, masked_slots, word_slots,
 };
 use crate::lower::{TRUTH, UNIT};
 use crate::machine::{Target, helper_entry, operation};
@@ -61,6 +61,10 @@ pub struct Program<'a> {
 /// The number of operations of one unit. More units use more processors, but a unit does not know the
 /// large functions of the others.
 const UNIT_SIZE: usize = 3000;
+
+/// The number of operations of a loop that can return to the fast version; see `large_loops`. The
+/// smallest useful interpreter has about 100, and loops over numbers have fewer than 80.
+const LARGE_LOOP: usize = 100;
 const MAX_UNITS: usize = 16;
 /// The number of operations up to which a unit has a copy of a function of another unit, so that LLVM
 /// can put it into its callers.
@@ -896,6 +900,9 @@ impl Writer<'_, '_> {
     fn version(&mut self, function: &Function, place: Option<(usize, usize)>) {
         self.is_fast = self.small.iter().next().is_some();
         let mut ownership = Ownership::new(function);
+        // As `ownership`, but also with the slots that own no reference.
+        let mut filled = Ownership::new(function);
+        let returns = if self.is_fast { Vec::new() } else { large_loops(function) };
         let mut positions = function.positions.iter().peekable();
         // The operations before this one are part of a choice, which is complete.
         let mut next = 0;
@@ -909,6 +916,12 @@ impl Writer<'_, '_> {
             }
             self.position = index;
             ownership.before(op);
+            filled.before(op);
+            if let Op::Jump(label) = op
+                && returns.contains(&index)
+            {
+                self.return_if_small(*label, &filled.owned);
+            }
             let mut owned = ownership.owned.clone();
             let kept = borrowed_args(op, self.module.borrowed);
             kept.filter(|slot| !self.lent.contains(*slot)).for_each(|slot| owned.insert(slot));
@@ -927,6 +940,7 @@ impl Writer<'_, '_> {
                 }
             }
             ownership.after(op);
+            filled.after(op);
             if let Some(slot) = op.fills()
                 && self.lent.contains(slot)
             {
@@ -971,6 +985,24 @@ impl Writer<'_, '_> {
             self.expect(&is_small, &format!("G{next}"));
             self.exits.insert(next);
         }
+    }
+
+    /// Before the next round of a loop in the general version: continues in the fast version when all
+    /// its ints are small again. `filled` are the slots that have a value.
+    fn return_if_small(&mut self, label: Label, filled: &Slots) {
+        let ints: Vec<Slot> = self.ints.iter().filter(|slot| filled.contains(*slot)).collect();
+        if self.ints.iter().next().is_none() {
+            return;
+        }
+        let mut all = "-1".to_string();
+        for slot in ints {
+            let word = self.load(slot);
+            all = self.value(&format!("and i64 {all}, {word}"));
+        }
+        let are_small = self.value(&format!("trunc i64 {all} to i1"));
+        let next = self.block();
+        self.line(&format!("br i1 {are_small}, label %F{}, label %{next}", label.0));
+        self.start(&next);
     }
 
     /// Adds a reference to a value for a slot.
@@ -2265,6 +2297,27 @@ fn outgoing(op: &Op) -> usize {
         Op::Err { .. } => 1,
         _ => 0,
     }
+}
+
+/// The jumps back to the start of a large loop that is in no other loop, such as the loop of an
+/// interpreter. LLVM improves a small loop much more when nothing else enters it: with a way back
+/// from the general version, a product of matrices took 20% more instructions.
+fn large_loops(function: &Function) -> Vec<usize> {
+    let mut labels = HashMap::default();
+    let mut loops: Vec<(usize, usize)> = Vec::new();
+    for (index, op) in function.code.iter().enumerate() {
+        match op {
+            Op::Label(label) => _ = labels.insert(*label, index),
+            Op::Jump(label) => {
+                if let Some(start) = labels.get(label) {
+                    loops.retain(|(inner, _)| inner <= start);
+                    loops.push((*start, index));
+                }
+            }
+            _ => {}
+        }
+    }
+    loops.into_iter().filter(|(start, end)| end - start >= LARGE_LOOP).map(|(_, end)| end).collect()
 }
 
 fn result_type(function: &Function) -> String {

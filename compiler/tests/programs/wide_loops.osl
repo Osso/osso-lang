@@ -1,0 +1,64 @@
+/// An int that leaves the small range and comes back, in a loop that is large enough to return to
+/// the fast version. Each round also has a text and a list, which must stay whole.
+const BIG: int = 9_223_372_036_854_775_807;
+
+struct Instr {
+    op: int,
+    a: int,
+    b: int,
+}
+
+fn run(code: List<Instr>, rounds: int) -> str {
+    let mut r = [0].repeat(8);
+    let mut pc = 0;
+    let mut seen: List<str> = [];
+    let mut last = 0;
+    let mut done = 0;
+    loop {
+        let each = code[pc];
+        pc += 1;
+        last = match each.op {
+            0 => each.a,
+            1 => r[each.a] + r[each.b],
+            2 => r[each.a] - r[each.b],
+            3 => r[each.a] * each.b,
+            4 => BIG + each.b,
+            5 => r[each.a] % 1000,
+            6 => {
+                done += 1;
+                if done == rounds {
+                    break;
+                }
+                pc = 0;
+                done
+            }
+            7 => {
+                seen.push("{last}");
+                if seen.len() > 3 {
+                    seen = seen.slice(1..);
+                }
+                last
+            }
+            _ => panic("no operation {each.op}"),
+        };
+        r[pc % 8] = last;
+    }
+    "{r} {seen} {last}"
+}
+
+fn main() {
+    let code = [
+        Instr { op: 0, a: 7, b: 0 },
+        Instr { op: 4, a: 0, b: 5 },
+        Instr { op: 7, a: 0, b: 0 },
+        Instr { op: 1, a: 2, b: 2 },
+        Instr { op: 2, a: 4, b: 2 },
+        Instr { op: 2, a: 5, b: 3 },
+        Instr { op: 3, a: 6, b: 3 },
+        Instr { op: 5, a: 4, b: 0 },
+        Instr { op: 6, a: 0, b: 0 },
+    ];
+    for rounds in [1, 2, 3, 1000] {
+        print(run(code, rounds));
+    }
+}
