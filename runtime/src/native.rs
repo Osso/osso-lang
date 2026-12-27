@@ -1010,6 +1010,12 @@ fn range(method: &str) -> Option<Native> {
     Some(match method {
         "next" => native!(|a| next_in_range(a.place(0))),
         "to_list" => native!(|a| Value::list(ints(&a.value(0)).collect())),
+        "reversed" => native!(|a| {
+            let mut items: Vec<_> = ints(&a.value(0)).collect();
+            items.reverse();
+            Value::list(items)
+        }),
+        "step_by" => native!(|a| Value::list(steps(&a.value(0), &a.value(1)))),
         "map" => native!(|a| {
             let change = a.value(1);
             Value::list(ints(&a.value(0)).map(|int| call_value(&change, [int])).collect())
@@ -1039,6 +1045,20 @@ fn ints(range: &Value) -> impl std::iter::Iterator<Item = Value> {
     let [start, end] = range.fields() else { unreachable!("a range has a start and an end") };
     let (mut next, end) = (start.clone(), end.clone());
     std::iter::from_fn(move || advance(&mut next, &end))
+}
+
+fn steps(range: &Value, step: &Value) -> Vec<Value> {
+    if compare(step, &Value::int(1)) == Some(Ordering::Less) {
+        panic(format!("the step {} is less than 1", show(step)));
+    }
+    let [start, end] = range.fields() else { unreachable!("a range has a start and an end") };
+    let mut next = start.clone();
+    let mut items = Vec::new();
+    while compare(&next, end) == Some(Ordering::Less) {
+        let after = number::add(&next, step);
+        items.push(std::mem::replace(&mut next, after));
+    }
+    items
 }
 
 fn next_in_range(range: &mut Value) -> Value {

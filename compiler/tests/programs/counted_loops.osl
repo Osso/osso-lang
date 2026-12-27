@@ -1,0 +1,79 @@
+// `for` over a range that goes down or takes steps, with and without a list of the ints.
+
+fn stops(range: Range) -> List<int> {
+    let mut seen = [];
+    for at in range.reversed() {
+        seen.push(at);
+    }
+    for at in range.step_by(2) {
+        seen.push(at);
+    }
+    seen
+}
+
+fn loud(name: str, value: int) -> int {
+    print(name);
+    value
+}
+
+fn main() {
+    for at in (0..3).reversed() {
+        print(at);
+    }
+    for at in (1..=3).reversed() {
+        print(at);
+    }
+    for at in (0..10).step_by(4) {
+        print(at);
+    }
+    for at in (0..=8).step_by(4) {
+        print(at);
+    }
+    // The start comes first, and an empty range has no int.
+    for at in (loud("start", 2)..loud("end", 2)).reversed() {
+        print("never {at}");
+    }
+    for at in (3..0).step_by(1) {
+        print("never {at}");
+    }
+    for at in (3..=2).reversed() {
+        print("never {at}");
+    }
+    print("{(0..4).reversed()} {(0..=9).step_by(3)} {(5..5).reversed()} {(5..5).step_by(9)}");
+    print(stops(-2..3));
+
+    // Numbers that need more than one word.
+    let big = 2.pow(62);
+    for at in (big - 2..big + 1).reversed() {
+        print(at);
+    }
+    for at in (-big - 3..=-big + 2).step_by(3) {
+        print(at);
+    }
+    print((big..big * 4).step_by(big));
+
+    let mut found = 0;
+    for at in (0..100).reversed() {
+        if at % 2 == 0 {
+            continue;
+        }
+        if at < 50 {
+            break;
+        }
+        found += at;
+    }
+    print(found);
+
+    // A change of the end in the loop does not change the loop.
+    let mut end = 3;
+    for at in (0..end).reversed() {
+        end += at;
+    }
+    print(end);
+    let step = 3;
+    for at in (0..7).step_by(step) {
+        print(at);
+    }
+    let texts = ["a", "b", "c"];
+    print((0..texts.len()).reversed().map(at => texts[at]).join(""));
+}

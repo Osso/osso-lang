@@ -236,6 +236,10 @@ pub struct Range: Iterate<int> {
     pub pure fn any(self, matches: fn(int) -> bool) -> bool;
     pub pure fn all(self, matches: fn(int) -> bool) -> bool;
     pub pure fn to_list(self) -> List<int>;
+    /// The ints from the last one down to `start`.
+    pub pure fn reversed(self) -> List<int>;
+    /// Each int that is a whole number of steps from `start`. It panics when `step` is less than 1.
+    pub pure fn step_by(self, step: int) -> List<int>;
 }
 
 pub struct List<T> {

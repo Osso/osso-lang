@@ -191,7 +191,8 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             return Some(Habit::Name("len"));
         }
         ("List", "append" | "add") => return Some(Habit::Name("push")),
-        ("List", "reverse" | "rev") => return Some(Habit::Name("reversed")),
+        ("List" | "Range", "reverse" | "rev") => return Some(Habit::Name("reversed")),
+        ("Range", "step") => return Some(Habit::Name("step_by")),
         ("List", "drop") => return Some(Habit::Name("skip")),
         ("List" | "str" | "bytes", "slice_from") => "write `x.slice(start..)`",
         ("List" | "str" | "bytes", "slice_to") => "write `x.slice(..end)`",

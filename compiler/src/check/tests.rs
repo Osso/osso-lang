@@ -1166,6 +1166,8 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("assert(1 < 2, \"small\");", "remove the text"),
         ("let mut xs = [1]; xs.append(2);", "<push>"),
         ("print([1].reverse());", "<reversed>"),
+        ("print((0..3).rev());", "<reversed>"),
+        ("print((0..9).step(3));", "<step_by>"),
         ("print([1].drop(1));", "<skip>"),
         ("print([1].to_bytes());", "`pack(list, Format::U8, Order::Big)?`"),
         ("print(bytes::from_list([1]));", "`pack(list, Format::U8, Order::Big)?`"),

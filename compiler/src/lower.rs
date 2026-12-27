@@ -1,5 +1,6 @@
 //! Lowers typed trees to the intermediate form.
 
+mod counted;
 mod cursor;
 mod equality;
 mod length;
@@ -88,6 +89,7 @@ pub struct Context<'a> {
     int: ItemId,
     float: ItemId,
     list: ItemId,
+    range: ItemId,
     map: ItemId,
     bytes: ItemId,
     str: ItemId,
@@ -129,6 +131,7 @@ impl<'a> Context<'a> {
             int: item("int"),
             float,
             list: item("List"),
+            range: item("Range"),
             map: item("Map"),
             bytes: item("bytes"),
             str: item("str"),
@@ -1991,8 +1994,8 @@ impl<'s, 'a> Builder<'s, 'a> {
         is_custom: bool,
         body: &'a hir::Expr,
     ) -> Slot {
-        if let ExprKind::Range { start, end, inclusive } = &values.kind {
-            return self.count(pattern, (start, end, *inclusive), body, values.span);
+        if let Some(unit) = self.for_ints(pattern, values, body) {
+            return unit;
         }
         if let Some(unit) = self.for_pairs(pattern, values, body) {
             return unit;
@@ -2019,51 +2022,21 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.unit()
     }
 
-    /// A `for` loop over the ints of a range that has no other use, so it needs no iterator.
-    fn count(
-        &mut self,
-        pattern: &'a hir::Pattern,
-        (start, last, inclusive): (&'a hir::Expr, &'a hir::Expr, bool),
-        body: &'a hir::Expr,
-        span: Span,
-    ) -> Slot {
-        let start = self.value(start);
-        let last = self.value(last);
-        let position = self.slot();
-        self.move_to(position, start);
-        self.live.push(position);
-        let (next, end) = (self.label(), self.label());
-        let depth = self.live.len();
-        self.op(Op::Label(next));
-        self.at(span);
-        let operator = if inclusive { BinaryOp::LessEq } else { BinaryOp::Less };
-        let has_next = self.typed_operation(
-            operator,
-            Operands::Ints,
-            Operand::kept(position),
-            Operand::kept(last),
-        );
-        self.take(has_next);
-        self.op(Op::Branch { condition: has_next, otherwise: end });
-        let value = self.count_on(position);
-        self.bind_owned(pattern, value);
-        self.for_body(body, Loop { next, end, result: None, depth });
-        self.op(Op::Label(end));
-        self.drop(position);
-        self.drop(last);
-        self.unit()
-    }
-
     /// The int in `position`, which then becomes the next int.
     fn count_on(&mut self, position: Slot) -> Slot {
         let value = self.fill(|to| Op::Copy { to, from: position });
         let one = self.word(ONE);
+        self.move_by(position, BinaryOp::Add, one);
+        value
+    }
+
+    /// Changes the int in `position`.
+    fn move_by(&mut self, position: Slot, operator: BinaryOp, distance: Slot) {
         let after =
-            self.typed_operation(BinaryOp::Add, Operands::Ints, Operand::kept(position), one);
+            self.typed_operation(operator, Operands::Ints, Operand::kept(position), distance);
         self.take(after);
         self.op(Op::Drop { slot: position });
         self.op(Op::Move { to: position, from: after });
-        value
     }
 
     /// Declares the variables of a pattern that always matches, and takes the value.
