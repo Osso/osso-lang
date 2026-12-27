@@ -184,6 +184,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             "`text.chars()` is a list with these methods, and its `join(\"\")` gives a text"
         }
         ("Option", "map_or") => "write `option.map(x => ...).unwrap_or(value)`",
+        ("Option", "is_some_and" | "exists") => {
+            "write `if let Some(x) = option && x > 0 { ... }`, or `option.map(x => x > 0).unwrap_or(false)`"
+        }
         ("Option", "and_then" | "flat_map") => {
             "write `match` or `let Some(x) = option else { ... }`"
         }

@@ -163,6 +163,8 @@ fn rust_habits_name_the_replacement() {
     );
     assert_eq!(body_codes("let c = parse::<int>(a); let d = a < b;"), [""; 0]);
     assert_eq!(body_codes("let c = parse<int>(a); a.get<List<b::C>>();"), ["E0162"; 2]);
+    // Each `mut` of a closure once, and nothing after it.
+    assert_eq!(body_codes("let f = (mut a: int, mut b: int) => a + b; f(1, 2);"), ["E0100"; 2]);
     assert_eq!(body_codes("f(a < b, c > (d)); let e = a < b && c > (d);"), [""; 0]);
     assert_eq!(body_codes("let a = (b += 1);"), ["E0100"]);
     assert_eq!(body_codes("unsafe { f(); }")[..1], ["E0150"]);

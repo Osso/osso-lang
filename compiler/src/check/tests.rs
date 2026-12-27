@@ -645,6 +645,27 @@ fn a_pattern_changes_parts_in_place() {
 }
 
 #[test]
+fn a_type_of_the_project_wins_over_a_habit() {
+    let ast = "pub struct Array { pub n: int, pub fn new() -> Array { Array { n: 1 } } }";
+    let source = "fn f() -> int { Array::new().n }";
+    let found = check_all(&[("app", source), ("app::ast", ast)]);
+    let help = "[add `use app::ast::Array;`, or run `osso fmt`]";
+    assert!(found.len() == 1 && found[0].ends_with(help), "{found:?}");
+    let found = errors(source);
+    assert!(found.len() == 1 && !found[0].contains("use app"), "{found:?}");
+}
+
+#[test]
+fn an_option_with_a_condition_has_two_forms() {
+    let start = "let o: Option<int> = Some(1);";
+    let found = body_errors(&format!("{start} print(o.is_some_and(x => x > 0));"));
+    assert!(found.len() == 1 && found[0].contains("if let Some(x) = option && x > 0"), "{found:?}");
+    let forms =
+        "if let Some(x) = o && x > 0 { print(x); } print(o.map(x => x > 0).unwrap_or(false));";
+    assert_eq!(body_errors(&format!("{start} {forms}")), NONE);
+}
+
+#[test]
 fn an_option_has_no_index() {
     let found = errors("fn f(items: Option<List<int>>) -> int { items[0] }");
     assert!(found.len() == 1 && found[0].ends_with("`let ... else` or `unwrap_or`]"), "{found:?}");

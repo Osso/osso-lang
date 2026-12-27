@@ -149,6 +149,16 @@ impl Parser<'_> {
 
     /// A name, `_` for a parameter that the closure does not use, or a tuple with its parts.
     fn closure_pattern(&mut self) -> Parse<Pattern> {
+        let span = self.span();
+        if self.eat(Token::Mut) {
+            let name = if self.peek() == Token::Ident { self.text() } else { "part" };
+            let help = format!(
+                "return the new value from the closure, or write a function: `fn change(mut {name}: Type) {{ ... }}`"
+            );
+            self.report(
+                Diagnostic::new("E0100", span, "a closure has no `mut` parameters").help(help),
+            );
+        }
         match self.peek() {
             Token::OpenParen => self.pattern(),
             Token::Underscore => Ok(Pattern { kind: PatternKind::Wildcard, span: self.advance() }),

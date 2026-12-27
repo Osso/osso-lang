@@ -7,7 +7,7 @@ use crate::ast::{self, Name};
 use crate::diagnostic::Diagnostic;
 use crate::habits::{self, Habit};
 use crate::hir::{self, Arg, Callee, Conversion, ExprKind};
-use crate::imports::{full_path_error, import_help};
+use crate::imports::{full_path_error, import_help, possible_imports};
 use crate::literal;
 use crate::program::ModuleId;
 use crate::resolve::{ItemId, Meaning, not_in_module, suggest};
@@ -155,6 +155,11 @@ impl<'a> Checker<'a> {
             let span = before[0].span.to(missing.span);
             let name = self.text(span);
             let message = format!("there is no type or module `{name}` here");
+            // A type of the project can have a name that other languages use for something else.
+            if let Some(help) = possible_imports(self.shared.program, self.module, name, true) {
+                self.report(Diagnostic::new("E0400", span, message).help(help));
+                return None;
+            }
             if let Some(replacement) = habits::type_name(name) {
                 self.report(Diagnostic::new("E0400", span, message).fix(span, replacement));
                 return None;

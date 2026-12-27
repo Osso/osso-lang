@@ -733,13 +733,14 @@ impl Collector<'_> {
     fn unknown_type(&mut self, name: &Name) {
         let error =
             Diagnostic::new("E0300", name.span, format!("there is no type `{}`", name.text));
+        // A type of the project can have a name that other languages use for something else.
+        if let Some(help) = possible_imports(self.program, self.module, &name.text, false) {
+            return self.report(error.help(help));
+        }
         if let Some(replacement) = habits::type_name(&name.text) {
             return self.report(error.fix(name.span, replacement));
         }
         if let Some(help) = habits::type_replacement(&name.text) {
-            return self.report(error.help(help));
-        }
-        if let Some(help) = possible_imports(self.program, self.module, &name.text, false) {
             return self.report(error.help(help));
         }
         let prelude = self.program.find(PRELUDE);
@@ -1121,6 +1122,15 @@ mod tests {
                 assert_eq!(errors(&source), [""; 0], "{}", path.display());
             }
         }
+    }
+
+    #[test]
+    fn a_type_of_the_project_wins_over_a_habit() {
+        let source = ("app", "fn f(a: Function) {}");
+        let help = |modules: &[(&str, &str)]| diagnostics(modules)[0].help.clone().unwrap();
+        let found = help(&[source, ("app::ast", "pub struct Function {}")]);
+        assert_eq!(found, "add `use app::ast::Function;`, or run `osso fmt`");
+        assert_eq!(help(&[source]), "write a function type: `fn(int) -> str`");
     }
 
     #[test]
