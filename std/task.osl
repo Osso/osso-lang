@@ -17,8 +17,20 @@ pub struct Channel<T> {
     pub fn send(self, value: T);
     /// Waits for a value. `None` means that the channel is closed and empty.
     pub fn recv(self) -> Option<T>;
+
+    /// As `recv`, but it waits at most this number of seconds. With 0 it does not wait.
+    pub fn recv_within(self, seconds: num) -> Option<T> ! TimedOut {
+        receive_within(self, seconds).or_error(TimedOut {})
+    }
+
     pub fn close(self);
 }
+
+/// No value came in time.
+pub struct TimedOut {}
+
+/// `None` means that no value came in time.
+fn receive_within<T>(channel: Channel<T>, seconds: num) -> Option<Option<T>>;
 
 /// How many tasks can run at the same time on this computer, at least 1.
 /// A test that calls it `uses environment`.

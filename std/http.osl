@@ -130,6 +130,17 @@ pub fn get(url: str) -> Response ! HttpError {
     Request::new("GET", url).send()
 }
 
+/// The text for the content of an HTML or XML element, and for a value between quotes: each of `&`,
+/// `<`, `>`, `"` and `'` becomes a reference such as `&lt;`.
+pub pure fn escape_html(text: str) -> str {
+    text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+}
+
 /// The value as one part of an URL, such as `a%20b` (percent encoding).
 pub pure fn encode_part(value: str) -> str;
 

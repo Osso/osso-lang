@@ -44,6 +44,8 @@ pub struct Connection {
     /// `?` in `sql`: a tuple such as `(id, name)`, one value, or `()`. SQLite has no exact fractions,
     /// so it keeps the nearest `float` of a `num` that is not an integer. As a `num`, a query gives
     /// the digits of that float: 0.1 comes back as 0.1, but 1 / 3 as 0.3333333333333333.
+    /// A value is an `int`, `num`, `float`, `bool`, `str`, `bytes` or an `Option` of one. Another
+    /// value, such as an enum or a list, is a panic: give its text.
     pub fn execute<P: Reflect>(self, sql: str, params: P) -> int ! SqlError {
         run(self, sql, values_of(params)?).map_err(to_sql_error)?
     }

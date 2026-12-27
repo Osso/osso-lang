@@ -24,6 +24,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Server::listen(address)`, `next` and `respond` are a server for local tools: a preview, a webhook or the end of a login in the browser. It has no TLS. `next` gives one request, and the program starts a task when it wants to answer several at a time. `read(limit)` reads the body only when the program asks, so it can first refuse the sender. A request without a response gets the status 500.
 - [x] CHOSEN: `Received` is plain data, so a test calls the code that answers without a server.
 - [x] CHOSEN: a request has a limit of 30 seconds, which `timeout_seconds` changes. A body over 1 GiB is an error.
+- [x] CHOSEN: `http::escape_html(text)` is for content and for values between quotes. Five programs that give pages had this function.
 - [x] CHOSEN: `http::format_date(unix)` and `http::parse_date(text)` are the dates of headers such as `last-modified`. Three servers had their own table of months for it. `parse_date` also reads the two old forms, as RFC 9110 asks.
 
 ### Random values and base64
@@ -103,6 +104,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### Hashes (`std::hash`)
 
 - [x] CHOSEN: `sha256`, `sha384`, `sha512`, `sha1` and `crc32`, because several programs need each of them. `sha1` is only for old formats. There is no MD5: one program needed it.
+- [x] CHOSEN: `hmac_sha256(key, data)`, because four programs wrote it themselves. A key for a password (PBKDF2) is a loop over it.
 
 ### Binary data (`std::binary`)
 

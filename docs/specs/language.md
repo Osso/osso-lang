@@ -117,7 +117,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 ### Concurrency
 
 - [x] PROPOSED: isolated tasks with messages; no async coloring.
-- [x] CHOSEN: `spawn(f)` gives `Task<T>`; `join()` gives `T ! TaskPanicked`. When `T` can fail too, the errors are one union: `int ! Bad` gives `int ! Bad | TaskPanicked`. `Channel<T>` has `send`, `recv` and `close`. Tasks are OS threads in the first version.
+- [x] CHOSEN: `spawn(f)` gives `Task<T>`; `join()` gives `T ! TaskPanicked`. When `T` can fail too, the errors are one union: `int ! Bad` gives `int ! Bad | TaskPanicked`. `Channel<T>` has `send`, `recv`, `recv_within(seconds)` and `close`. `recv_within` gives the error `TimedOut` when no value came, so a task can wait for messages and also do something at a time; two programs had one more task for each timer. Tasks are OS threads in the first version.
 - [x] CHOSEN: a message is copied into the receiving task, so reference counts stay non-atomic. Revise if measurements show that copies dominate.
 
 ### Purity

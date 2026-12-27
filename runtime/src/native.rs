@@ -436,10 +436,26 @@ fn find_hash(name: &str) -> Option<Native> {
         }),
         "sha1" => native!(|a| digest::<Sha1>(&a.value(0))),
         "sha256" => native!(|a| digest::<Sha256>(&a.value(0))),
+        "hmac_sha256" => {
+            native!(|a| { from_bytes(hmac_sha256(bytes(&a.value(0)), bytes(&a.value(1)))) })
+        }
         "sha384" => native!(|a| digest::<Sha384>(&a.value(0))),
         "sha512" => native!(|a| digest::<Sha512>(&a.value(0))),
         _ => return None,
     })
+}
+
+/// RFC 2104.
+fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut block = [0; 64];
+    if key.len() > block.len() {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let inner = Sha256::new().chain_update(block.map(|byte| byte ^ 0x36)).chain_update(data);
+    let outer = Sha256::new().chain_update(block.map(|byte| byte ^ 0x5c));
+    outer.chain_update(inner.finalize()).finalize().to_vec()
 }
 
 /// Finds a function of `std` by its path, such as `List::push`.

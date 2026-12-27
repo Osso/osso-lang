@@ -312,6 +312,9 @@ impl<'a> Parser<'a> {
             ("f", text) if text.starts_with('"') => {
                 Some("remove `f`; every text can contain `{value}`")
             }
+            ("br" | "rb", text) if text.starts_with(['"', '#']) => {
+                Some("bytes have no raw form; write `r\"...\".to_bytes()`")
+            }
             (_, "[") if self.ahead(1) == Token::CloseBracket => {
                 Some("write a list type: `List<T>`")
             }

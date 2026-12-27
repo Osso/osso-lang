@@ -490,6 +490,12 @@ fn seconds(duration: Duration) -> Value {
     number::add(&whole, &part.expect("the divisor is not zero"))
 }
 
+/// `action` is what the program wants to do for this time.
+pub(crate) fn duration(seconds: &Value, action: &str) -> Duration {
+    Duration::try_from_secs_f64(number::to_float(seconds))
+        .unwrap_or_else(|_| panic(format!("cannot {action} for {} seconds", show(seconds))))
+}
+
 fn whole_seconds(unix: &Value) -> libc::time_t {
     let whole = number::floor(unix);
     whole.as_small().unwrap_or_else(|| panic(format!("the time {} is too large", show(unix))))
@@ -552,11 +558,7 @@ pub fn find_time(name: &str) -> Option<Native> {
         }),
         "monotonic" => native!(Effect::Clock, |_| seconds(START.elapsed())),
         "sleep" => native!(|a| {
-            let wanted = a.value(0);
-            match Duration::try_from_secs_f64(number::to_float(&wanted)) {
-                Ok(duration) => std::thread::sleep(duration),
-                Err(_) => panic(format!("cannot sleep for {} seconds", show(&wanted))),
-            }
+            std::thread::sleep(duration(&a.value(0), "sleep"));
             Value::UNIT
         }),
         "utc" => native!(|a| date_time(&a.value(0), libc::gmtime_r)),

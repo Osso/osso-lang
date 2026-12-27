@@ -4,12 +4,14 @@ use crate::code::{self, Panic, call_value, panic};
 use crate::effect::Effect;
 use crate::native::{Native, native};
 use crate::operations::type_named;
+use crate::system::duration;
 use crate::value::{Data, Portable, Shared, TypeId, Value};
 use std::any::Any;
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// The stack of each thread of a program, also the main thread, so a recursion that works in `main`
 /// works in a task. The system gives memory only for used pages.
@@ -97,6 +99,17 @@ fn receive(channel: &Channel) -> Option<Value> {
     }
 }
 
+/// Waits at most this time. The outer `Option` is `None` when the time is over.
+fn receive_within(channel: &Channel, time: Duration) -> Option<Option<Value>> {
+    let is_waiting = |queue: &mut Queue| queue.values.is_empty() && !queue.is_closed;
+    let queue = channel.changed.wait_timeout_while(lock(&channel.queue), time, is_waiting);
+    let (mut queue, _) = queue.expect("the lock is not poisoned");
+    if is_waiting(&mut queue) {
+        return None;
+    }
+    Some(queue.values.pop_front().map(Portable::into_value))
+}
+
 fn close(channel: &Channel) {
     lock(&channel.queue).is_closed = true;
     channel.changed.notify_all();
@@ -160,6 +173,10 @@ pub fn find(name: &str) -> Option<Native> {
             Value::UNIT
         }),
         "Channel::recv" => native!(|a| Value::option(receive(shared(&a.value(0))))),
+        "receive_within" => native!(|a| {
+            let time = duration(&a.value(1), "wait");
+            Value::option(receive_within(shared(&a.value(0)), time).map(Value::option))
+        }),
         "Channel::close" => native!(|a| {
             close(shared(&a.value(0)));
             Value::UNIT

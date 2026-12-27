@@ -1,0 +1,47 @@
+use std::hash;
+use std::http;
+use std::task;
+use std::task::{Channel, TimedOut};
+use std::time;
+
+fn show(value: Option<str> ! TimedOut) -> str {
+    match value {
+        Ok(Some(text)) => text,
+        Ok(None) => "closed",
+        Err(TimedOut {}) => "nothing in time",
+    }
+}
+
+fn main() {
+    let channel: Channel<str> = Channel::new();
+    print(show(channel.recv_within(0)));
+    let start = time::monotonic();
+    print(show(channel.recv_within(0.05)));
+    print(time::monotonic() - start >= 0.05);
+    channel.send("first");
+    channel.send("second");
+    print(show(channel.recv_within(0)));
+    print(show(channel.recv_within(60)));
+    // The value of another task ends the wait, and so does `close`.
+    let sender = task::spawn(() => {
+        time::sleep(0.02);
+        channel.send("from a task");
+        time::sleep(0.02);
+        channel.close();
+    });
+    print(show(channel.recv_within(1e18)));
+    print(show(channel.recv_within(60)));
+    print(show(channel.recv_within(0)));
+    print([sender.join()]);
+    // An optional value in the channel is not the same as a closed channel.
+    let optional: Channel<Option<int>> = Channel::new();
+    optional.send(None);
+    print(optional.recv_within(0));
+
+    // RFC 4231, cases 2 and 6.
+    let data = b"what do ya want for nothing?";
+    print(hash::hmac_sha256(b"Jefe", data).to_hex());
+    let long = b"Test Using Larger Than Block-Size Key - Hash Key First";
+    print(hash::hmac_sha256(b"\xaa".repeat(131), long).to_hex());
+    print(http::escape_html("<a href=\"x\">Tom & 'Jerry'</a> &lt;"));
+}

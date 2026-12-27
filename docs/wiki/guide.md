@@ -13,7 +13,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::deflate` | compression for gzip, ZIP and PNG |
 | `std::env` | arguments, environment variables, the current directory |
 | `std::fs` | files, directories, links and paths; `Reader` and `Writer` for large files; `replace_text` changes a file in one step |
-| `std::hash` | SHA-1, SHA-2 and CRC-32 |
+| `std::hash` | SHA-1, SHA-2, HMAC-SHA256 and CRC-32 |
 | `std::http` | client and server; `encode_part` and `decode_part` for `a%20b` |
 | `std::io` | standard input and output, also as `bytes` |
 | `std::process` | run other programs; `exit` |
@@ -82,7 +82,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`.
 - `Item { ...first, count: 5 }` is a copy of `first` with another count. The `...first` comes first.
 - A `mut` parameter changes the variable of the caller, also a list or a number. The call says it: `rename(mut second, ...)`. For a copy that only the function changes, write no `mut` in the parameter, and start with `let mut items = items;`. A method that changes `self`, or calls a method that does, has `mut self`.
-- `{` in a text starts a value, which can have texts of its own: `"{names.join(", ")}"`. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. So write a pattern raw: `r"[0-9]{4}"`.
+- `{` in a text starts a value, which can have texts of its own: `"{names.join(", ")}"`. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. A raw string is the text as it stands, so `r"{name}"` does not contain the value of `name`. Write a pattern raw: `r"[0-9]{4}"`.
 - `a.name(...)` is always a method of the value `a`. A function of a module is `plan::name(...)`, also when a variable has the name `plan`.
 - There is no character type. `text.chars()` gives texts of one character. `text.slice(2..5)`, `text.slice(..3)` and `text.slice(3..)` give a part, also of `bytes` and of a list. Positions count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `text.code_points()` gives the Unicode numbers, and `str::from_code_points(numbers)` makes a text from them. `bytes` has `len()`; `+` and `+=` join two of them, and `bytes::join(parts, b",")` joins a list.
 - An `int` has no size limit: `2.pow(200)` is exact, and `int::parse` reads any number of digits. `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
