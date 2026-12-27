@@ -3,7 +3,7 @@
 use crate::ast::{ItemKind, Name, Path, Use};
 use crate::diagnostic::Diagnostic;
 use crate::program::{ModuleId, Program, TEST_SUFFIX};
-use crate::span::Span;
+use crate::span::{Span, line_column};
 use crate::standard::{self, PRELUDE};
 use foldhash::HashMap;
 
@@ -188,16 +188,19 @@ impl<'a> Resolver<'a> {
         for (index, item) in self.program.module(module).tree.items.iter().enumerate() {
             let Some(name) = declared_name(&item.kind) else { continue };
             let declared = &mut self.items[module.0 as usize];
-            if declared.contains_key(&*name.text) {
-                self.duplicate(module, name);
+            if let Some(other) = declared.get(&*name.text) {
+                let other = &self.program.module(module).tree.items[*other as usize];
+                let other = declared_name(&other.kind).expect("a declared item has a name").span;
+                self.duplicate(module, name, other);
             } else {
                 declared.insert(&name.text, index as u32);
             }
         }
     }
 
-    fn duplicate(&mut self, module: ModuleId, name: &Name) {
-        let message = format!("`{}` is already defined in this module", name.text);
+    fn duplicate(&mut self, module: ModuleId, name: &Name, other: Span) {
+        let line = line_column(&self.program.module(module).source.text, other.start).0;
+        let message = format!("`{}` is already defined in line {line} of this module", name.text);
         let help = "rename one of them";
         self.errors.push((module, Diagnostic::new("E0203", name.span, message).help(help)));
     }
@@ -238,13 +241,13 @@ impl<'a> Resolver<'a> {
                 if self.is_of_prelude(module, name) {
                     continue;
                 }
-                if let Some((known, _)) = scope.names.get(&name.text) {
+                if let Some((known, other)) = scope.names.get(&name.text) {
                     if *known == meaning {
                         let message = format!("`{}` is already imported", name.text);
                         let error = Diagnostic::new("E0203", name.span, message);
                         self.errors.push((module, error.help("remove this import")));
                     } else {
-                        self.duplicate(module, name);
+                        self.duplicate(module, name, *other);
                     }
                 } else {
                     scope.names.insert(name.text.clone(), (meaning, name.span));
@@ -633,8 +636,8 @@ mod tests {
         assert_eq!(
             errors(&[("app", "use app::store::load;\nfn load() {}\nfn a() {}\nfn a() {}"), store]),
             [
-                "app E0203 `a` is already defined in this module",
-                "app E0203 `load` is already defined in this module",
+                "app E0203 `a` is already defined in line 3 of this module",
+                "app E0203 `load` is already defined in line 2 of this module",
             ]
         );
     }
