@@ -645,6 +645,23 @@ fn a_pattern_changes_parts_in_place() {
 }
 
 #[test]
+fn a_function_with_fewer_errors_goes_into_a_closure() {
+    let start =
+        "struct A {} struct B {} fn narrow(n: int) -> int ! A { n } fn plain(n: int) -> int { n }
+        fn other(n: int) -> str { \"a\" } fn run(work: fn(int) -> int ! A | B) {}";
+    for name in ["narrow", "plain", "stored"] {
+        let found = errors(&format!(
+            "{start} fn f() {{ let stored = (n: int) => narrow(n)? + 1; run({name}); }}"
+        ));
+        let help = format!("[write a closure, which can have more errors: `x => {name}(x)`]");
+        assert!(found.len() == 1 && found[0].ends_with(&help), "{found:?}");
+        assert_eq!(errors(&format!("{start} fn f() {{ run(x => plain(x)); }}")), [""; 0]);
+    }
+    let found = errors(&format!("{start} fn f() {{ run(other); }}"));
+    assert!(!found[0].contains("more errors"), "{found:?}");
+}
+
+#[test]
 fn a_variable_with_an_unhandled_error_is_reported_once() {
     let start = "struct Bad {} struct Point { x: int } fn list() -> List<int> ! Bad { [1] }
         fn point() -> Point ! Bad { Point { x: 1 } }";

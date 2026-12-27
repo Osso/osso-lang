@@ -1538,6 +1538,21 @@ impl<'a> Checker<'a> {
         (value.contains(" / ") && !value.contains('\n')).then_some(statement)
     }
 
+    /// Whether two functions differ only in this: `found` has fewer errors.
+    fn has_fewer_errors(&self, found: &Type, wanted: &Type) -> bool {
+        let (found, wanted) = (self.inference.resolve(found), self.inference.resolve(wanted));
+        let Type::Function { params: found_params, result: found } = found else { return false };
+        let Type::Function { params, result } = wanted else { return false };
+        let Type::Fallible { value: wanted, errors: allowed } = &*result else { return false };
+        let is_result_equal = match &*found {
+            Type::Fallible { value, errors } => {
+                value == wanted && errors.iter().all(|error| allowed.contains(error))
+            }
+            value => value == &**wanted,
+        };
+        is_result_equal && found_params == params
+    }
+
     fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {
         let message = format!("expected `{}`, found `{}`", self.show(wanted), self.show(found));
         let builtin = self.builtin();
@@ -1573,6 +1588,14 @@ impl<'a> Checker<'a> {
                     let args = head.trim_matches(['(', ')']);
                     format!("write a closure: `{head} => {function}({args})`")
                 })
+            }
+            (_, Type::Function { params, .. }) if self.has_fewer_errors(found, wanted) => {
+                let head = closure_head(params.len());
+                let args = head.trim_matches(['(', ')']);
+                let function = self.text(span);
+                error.help(format!(
+                    "write a closure, which can have more errors: `{head} => {function}({args})`"
+                ))
             }
             (Type::Fallible { .. }, _) => {
                 error.help("handle the error with `match` or `unwrap_or`, or pass it on with `?`")
