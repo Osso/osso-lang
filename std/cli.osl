@@ -1,7 +1,8 @@
 use std::env;
 use std::process;
 
-/// The text that `--help` shows for a command or an argument.
+/// The text that `--help` shows for a field or, before a variant, for a command:
+/// `#[Help { text: "Store one item" }] Add { name: str },`.
 pub struct Help {
     pub text: str,
 }

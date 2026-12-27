@@ -86,6 +86,7 @@ fn the_programs_of_the_guide_run() {
         "1 x tea, 3 x coffee, true\nbody { margin: 0 }\n{tea}\n",
         "[(\"c\", 0), (\"b\", 1), (\"a\", 1)]\n",
         "wrong line: milk\n",
+        "Hello 0 people.\n",
         "42\n",
     ];
     assert_eq!(programs.len(), expected.len());

@@ -80,7 +80,8 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 
 - `: Show` after the name of the type is a trait. Its method `show` makes the text for `print` and for `"{item}"`.
 - An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`.
-- A `mut` parameter changes the variable of the caller. The call says it: `rename(mut second, ...)`. A method that changes `self`, or calls a method that does, has `mut self`.
+- `Item { ...first, count: 5 }` is a copy of `first` with another count. The `...first` comes first.
+- A `mut` parameter changes the variable of the caller, also a list or a number. The call says it: `rename(mut second, ...)`. For a copy that only the function changes, write no `mut` in the parameter, and start with `let mut items = items;`. A method that changes `self`, or calls a method that does, has `mut self`.
 - `{` in a text starts a value, which can have texts of its own: `"{names.join(", ")}"`. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. So write a pattern raw: `r"[0-9]{4}"`.
 - `a.name(...)` is always a method of the value `a`. A function of a module is `plan::name(...)`, also when a variable has the name `plan`.
 - There is no character type. `text.chars()` gives texts of one character. `text.slice(2..5)`, `text.slice(..3)` and `text.slice(3..)` give a part, also of `bytes` and of a list. Positions count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `text.code_points()` gives the Unicode numbers, and `str::from_code_points(numbers)` makes a text from them. `bytes` has `len()`; `+` and `+=` join two of them, and `bytes::join(parts, b",")` joins a list.
@@ -147,6 +148,30 @@ fn main() {
 - `?` gives an error to the caller. In a function that gives an `Option`, `items.first()?` gives `None` to the caller. In a function that can fail, give `None` an error first: `items.first().or_error(MyError { ... })?`. In another function, write `let Some(x) = value else { ... };`.
 - There is no `unwrap`. A test can use `?` on every error, also in `assert(load(path)? == "x")`, and then it fails with this error. A helper function of a test needs the error in its result type. For a fault of the program, write `let Some(x) = value else { panic("...") };`.
 - An assignment has no value, so an arm of a `match` needs braces: `"a" => { out += "x"; }`.
+
+## Arguments of a program
+
+```osso
+use std::cli;
+use std::cli::{Help, Short};
+
+struct Args {
+    #[Help { text: "who gets a greeting" }]
+    names: List<str>,
+    #[Short { letter: "g" }]
+    #[Help { text: "the first word" }]
+    greeting: str = "Hello",
+    loud: bool,
+}
+
+fn main() {
+    let args = cli::parse::<Args>("greet", "Greets people.");
+    let end = if args.loud { "!" } else { "." };
+    print("{args.greeting} {args.names.len()} people{end}");
+}
+```
+
+`greet Ann Bo -g Hi --loud` prints `Hi 2 people!`. `greet --help` shows each argument with its help, and a wrong argument ends the program with exit code 2. With `osso run`, the arguments come after `--`. For commands such as `shop add tea`, use an enum: the variant `Add { name: str }` is the command `add` with its arguments, and `#[Help { ... }]` stands before the variant.
 
 ## Tests
 
