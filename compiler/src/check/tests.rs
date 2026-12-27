@@ -645,6 +645,12 @@ fn a_pattern_changes_parts_in_place() {
 }
 
 #[test]
+fn an_option_has_no_index() {
+    let found = errors("fn f(items: Option<List<int>>) -> int { items[0] }");
+    assert!(found.len() == 1 && found[0].contains("handle `None` first with `match`"), "{found:?}");
+}
+
+#[test]
 fn a_function_with_fewer_errors_goes_into_a_closure() {
     let start =
         "struct A {} struct B {} fn narrow(n: int) -> int ! A { n } fn plain(n: int) -> int { n }

@@ -899,6 +899,8 @@ impl<'a> Checker<'a> {
                         error.help(help)
                     } else if self.is(&ty, builtin.str) {
                         error.help("use `chars()`, `split()` or `lines()`")
+                    } else if self.is(&ty, builtin.option) {
+                        error.help("handle `None` first with `match`, `let ... else` or `??`")
                     } else if matches!(ty, Type::Tuple(_)) {
                         error.help(TUPLE_ITEMS)
                     } else {
