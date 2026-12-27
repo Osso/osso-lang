@@ -3,7 +3,8 @@
 use super::Checker;
 use crate::ast::BinaryOp;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{Arg, Callee, Expr, ExprKind, Part};
+use crate::effect::{Facts, has_no_effect};
+use crate::hir::{Callee, Expr, ExprKind};
 use crate::signature::{FunctionSignature, Signature};
 use crate::types::Type;
 
@@ -45,7 +46,7 @@ impl Checker<'_> {
             return;
         }
         let is_literal = matches!(statement.kind, ExprKind::Literal(_));
-        if has_value && !is_literal && self.has_no_effect(statement) {
+        if has_value && !is_literal && has_no_effect(self, statement) {
             let message = "this value is lost, and the statement changes nothing";
             let help = self.help_for_lost_value(statement, &ty);
             self.report(Diagnostic::new("E0455", statement.span, message).help(help));
@@ -90,58 +91,6 @@ impl Checker<'_> {
         }
     }
 
-    fn has_no_effect(&self, expr: &Expr) -> bool {
-        let all = |items: &[Expr]| items.iter().all(|item| self.has_no_effect(item));
-        match &expr.kind {
-            ExprKind::Literal(_)
-            | ExprKind::Local(_)
-            | ExprKind::Const(_)
-            | ExprKind::Function(_)
-            | ExprKind::Closure { .. } => true,
-            ExprKind::Struct { spread, fields, .. } => {
-                spread.as_ref().is_none_or(|spread| self.has_no_effect(spread))
-                    && fields.iter().all(|(_, value)| self.has_no_effect(value))
-            }
-            ExprKind::Variant { fields, .. } => {
-                fields.iter().all(|(_, value)| self.has_no_effect(value))
-            }
-            ExprKind::String(parts) => parts.iter().all(|part| match part {
-                Part::Text(_) => true,
-                Part::Value(value) => self.has_no_effect(value),
-            }),
-            ExprKind::Tuple(items) | ExprKind::List(items) => all(items),
-            ExprKind::Not(value)
-            | ExprKind::Negate(value)
-            | ExprKind::Field { value, .. }
-            | ExprKind::Convert { value, .. } => self.has_no_effect(value),
-            ExprKind::Binary { left, right, .. } => {
-                self.has_no_effect(left) && self.has_no_effect(right)
-            }
-            ExprKind::Index { value, index } => {
-                self.has_no_effect(value) && self.has_no_effect(index)
-            }
-            ExprKind::Call { callee, receiver, args } => {
-                let signature = self.callee_signature(callee);
-                signature.pure
-                    && signature.receiver != Some(true)
-                    && receiver.as_ref().is_none_or(|receiver| self.has_no_effect(receiver))
-                    && args.iter().all(|arg| self.argument_has_no_effect(arg))
-            }
-            _ => false,
-        }
-    }
-
-    /// The function can call a closure that it gets.
-    fn argument_has_no_effect(&self, arg: &Arg) -> bool {
-        let is_function = matches!(self.inference.resolve(&arg.value.ty), Type::Function { .. });
-        match &arg.value.kind {
-            _ if arg.mutable => false,
-            ExprKind::Closure { body, .. } => self.has_no_effect(body),
-            ExprKind::Function(callee) => self.callee_signature(callee).pure,
-            _ => !is_function && self.has_no_effect(&arg.value),
-        }
-    }
-
     fn callee_signature(&self, callee: &Callee) -> &FunctionSignature {
         let method = callee.method.unwrap_or(0) as usize;
         match self.shared.signatures.get(callee.item) {
@@ -150,6 +99,17 @@ impl Checker<'_> {
             Signature::Impl { methods, .. } => &methods[method],
             _ => unreachable!("a callee is a function or a method"),
         }
+    }
+}
+
+impl Facts for Checker<'_> {
+    fn signature(&self, callee: &Callee) -> &FunctionSignature {
+        self.callee_signature(callee)
+    }
+
+    /// It does not look into declared types.
+    fn can_hold_function(&self, ty: &Type) -> bool {
+        self.inference.resolve(ty).any(&|ty| matches!(ty, Type::Function { .. }))
     }
 }
 

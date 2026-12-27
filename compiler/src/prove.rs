@@ -12,6 +12,7 @@ mod solver;
 use crate::analysis::Analysis;
 use crate::ast::BinaryOp;
 use crate::check::BodyId;
+use crate::effect;
 use crate::foreign::path_in_module;
 use crate::hir::{
     self, Arg, Body, Condition, Conversion, Expr, ExprKind, LocalId, Pattern, PatternKind,
@@ -1450,6 +1451,15 @@ impl<'a> Prover<'a> {
             let closure = Closure { frame, param, body };
             return self.call_with_closure(&path, receiver, closure, &ty, state);
         }
+        if let (Callee::Native(native), Some(receiver), [other]) = (&code, receiver, args)
+            && effect::has_no_effect(&self.context, &other.value)
+        {
+            let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+            if let "Option::unwrap_or" | "Fallible::unwrap_or" = &*path {
+                self.trust(&path);
+                return self.value_or(frame, receiver, &other.value, state);
+            }
+        }
         let exprs: Vec<_> = receiver.into_iter().chain(args.iter().map(|arg| &arg.value)).collect();
         let flows = self.eval_all(frame, &exprs, state)?;
         self.then(flows, |this, mut state, mut values| {
@@ -1513,6 +1523,30 @@ impl<'a> Prover<'a> {
             } else {
                 this.use_contract(inner, locals, state, &ty, signature.pure, site)
             }
+        })
+    }
+
+    /// `optional.unwrap_or(other)`, where only a missing value needs `other`.
+    fn value_or(
+        &mut self,
+        frame: Frame<'a>,
+        optional: &'a Expr,
+        other: &'a Expr,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        let of = self.ty(frame, &optional.ty);
+        let good = if matches!(of, Type::Fallible { .. }) { 0 } else { SOME as usize };
+        let flows = self.eval(frame, optional, state)?;
+        self.then(flows, |this, state, value| {
+            let value = this.short(value, &of)?;
+            let is_good = this.is_variant(&of, good, &value)?;
+            this.split(frame, &is_good, state, |this, state, is_good| {
+                if is_good {
+                    Ok(vec![(state, Exit::Value(this.field(&of, good, 0, &value)?))])
+                } else {
+                    this.eval(frame, other, state)
+                }
+            })
         })
     }
 

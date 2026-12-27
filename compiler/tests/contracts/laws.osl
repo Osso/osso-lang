@@ -166,6 +166,14 @@ pure fn a_default_replaces_only_errors(n: int) -> int
     checked(n).unwrap_or(0)
 }
 
+/// The other value is calculated only when it is needed.
+pure fn a_default_that_can_fail(items: List<int>, value: Option<int>) -> int
+    requires value.is_some() || !items.is_empty()
+    ensures value != None || result == items[0]
+{
+    value.unwrap_or(items[0])
+}
+
 pure fn kept(items: List<int>, least: int) -> List<int>
     ensures result.len() <= items.len()
     ensures result.all(n => n >= least && items.contains(n))

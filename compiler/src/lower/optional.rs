@@ -5,7 +5,8 @@
 
 use super::{Builder, FALSE, NONE, ONE, SOME, TRUE, Target, UNIT, ZERO};
 use crate::ast::BinaryOp;
-use crate::hir::{self, ExprKind, Part};
+use crate::effect;
+use crate::hir::{self, ExprKind};
 use crate::ir::{Callee, Constant, FunctionId, Helper, Items, Label, Op, Operand, Operands, Slot};
 use crate::types::Type;
 
@@ -193,7 +194,7 @@ impl<'a> Builder<'_, 'a> {
 
     fn map_source(&mut self, map: Change<'a>) -> Source<'a> {
         let option = self.source_of(map.option, map.change);
-        let early = (!self.is_simple(map.change)).then(|| self.value(map.change));
+        let early = (!self.has_no_effect(map.change)).then(|| self.value(map.change));
         Source::Map(map, Box::new(option), early)
     }
 
@@ -269,7 +270,7 @@ impl<'a> Builder<'_, 'a> {
         })?;
         let change = &args[0].value;
         let value = self.value(fallible);
-        let early = (!self.is_simple(change)).then(|| self.value(change));
+        let early = (!self.has_no_effect(change)).then(|| self.value(change));
         let result = self.slot();
         let (failed, end) = (self.label(), self.label());
         self.op(Op::IsOk { value, otherwise: failed });
@@ -285,6 +286,32 @@ impl<'a> Builder<'_, 'a> {
         let error = self.call(Callee::Value, vec![change, error]);
         self.take(error);
         self.op(Op::Err { to: result, error });
+        self.op(Op::Label(end));
+        self.live.push(result);
+        Some(result)
+    }
+
+    /// `result.unwrap_or(other)` for a fallible value, or `None` for another expression.
+    pub(super) fn success_or(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let context = self.shared.context;
+        let (fallible, args) = method_call(expr, |callee| {
+            callee.item == context.fallible && context.is_method(callee, "unwrap_or")
+        })?;
+        let other = &args[0].value;
+        let value = self.value(fallible);
+        let early = (!self.has_no_effect(other)).then(|| self.value(other));
+        let result = self.slot();
+        let (failed, end) = (self.label(), self.label());
+        self.op(Op::IsOk { value, otherwise: failed });
+        if let Some(other) = early {
+            self.op(Op::Drop { slot: other });
+        }
+        self.op(Op::Move { to: result, from: value });
+        self.op(Op::Jump(end));
+        self.op(Op::Label(failed));
+        self.drop(value);
+        let other = early.unwrap_or_else(|| self.value(other));
+        self.move_to(result, other);
         self.op(Op::Label(end));
         self.live.push(result);
         Some(result)
@@ -344,7 +371,7 @@ impl<'a> Builder<'_, 'a> {
         true
     }
 
-    /// `option.unwrap_or(other)` and `option.or_error(other)`, or `None` for another expression. A simple
+    /// `option.unwrap_or(other)` and `option.or_error(other)`, or `None` for another expression. A pure
     /// `other` is made only when the value is missing.
     pub(super) fn or_other(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         let context = self.shared.context;
@@ -354,9 +381,9 @@ impl<'a> Builder<'_, 'a> {
             callee.item == context.option && (is_error || context.is_method(callee, "unwrap_or"))
         })?;
         let other = &args[0].value;
-        let is_simple = self.is_simple(other);
+        let is_lazy = self.has_no_effect(other);
         let source = self.source_of(optional, other);
-        let early = (!is_simple).then(|| self.value(other));
+        let early = (!is_lazy).then(|| self.value(other));
         let result = self.slot();
         let (missing, end) = (self.label(), self.label());
         self.read_source(&source, result, missing);
@@ -377,6 +404,11 @@ impl<'a> Builder<'_, 'a> {
         Some(result)
     }
 
+    /// Whether nobody sees when this value is made, so it is made only when it is needed.
+    fn has_no_effect(&self, expr: &hir::Expr) -> bool {
+        effect::has_no_effect(self.shared.context, expr)
+    }
+
     /// The operands of an `Option`. A variable is not copied when `other` cannot change it.
     fn source_of(&mut self, optional: &'a hir::Expr, other: &'a hir::Expr) -> Source<'a> {
         let is_unchanged = self.changes_nothing(other);
@@ -390,10 +422,10 @@ impl<'a> Builder<'_, 'a> {
                 Source::Item(Read { items, collection, index })
             }
             // The call comes when the result is read, so nothing visible can be between.
-            Some(GetKind::Call(call, callee)) if self.is_simple(other) => {
+            Some(GetKind::Call(call, callee)) if self.has_no_effect(other) => {
                 Source::Call(call, callee)
             }
-            Some(GetKind::Map(map)) if self.is_simple(other) => self.map_source(map),
+            Some(GetKind::Map(map)) if self.has_no_effect(other) => self.map_source(map),
             _ => {
                 let kept = if is_unchanged { self.peek(optional) } else { None };
                 Source::Option(kept.map_or_else(|| self.value(optional).into(), Operand::kept))
@@ -460,36 +492,6 @@ impl<'a> Builder<'_, 'a> {
             Source::Map(_, option, _) => self.drop_source(option),
             Source::Call(..) | Source::Option(_) => {}
         }
-    }
-
-    /// Whether nobody sees if this value is made or not: it cannot panic, wait or change a variable.
-    fn is_simple(&self, expr: &hir::Expr) -> bool {
-        match &expr.kind {
-            ExprKind::Literal(_)
-            | ExprKind::Local(_)
-            | ExprKind::Closure { .. }
-            | ExprKind::Function(_) => true,
-            ExprKind::Convert { value, .. } => self.is_simple(value),
-            ExprKind::Field { value, .. } => self.is_simple(value),
-            ExprKind::Tuple(items) | ExprKind::List(items) => {
-                items.iter().all(|item| self.is_simple(item))
-            }
-            ExprKind::Struct { spread: None, fields, .. } | ExprKind::Variant { fields, .. } => {
-                fields.iter().all(|(_, value)| self.is_simple(value))
-            }
-            ExprKind::String(parts) => parts.iter().all(|part| match part {
-                Part::Text(_) => true,
-                Part::Value(value) => self.has_simple_text(&value.ty) && self.is_simple(value),
-            }),
-            _ => false,
-        }
-    }
-
-    /// Whether the text of a value needs no function of the program.
-    fn has_simple_text(&self, ty: &Type) -> bool {
-        let context = self.shared.context;
-        matches!(ty, Type::Named(named)
-            if named.item == context.str || context.numbers.contains(&named.item))
     }
 
     /// Fills `to` with the item, or continues at `missing`. It keeps the operands, but not those of a

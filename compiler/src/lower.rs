@@ -14,6 +14,7 @@ mod tests;
 use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp};
 use crate::check::BodyId;
+use crate::effect::Facts;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
 use crate::ir::{
@@ -33,9 +34,14 @@ use foldhash::{HashMap, HashSet};
 use osso_runtime::native;
 use osso_runtime::value::{TypeId, Value};
 
-/// The types without fields, because Rust code can keep something in them, and all types that contain
-/// them.
-fn resources(program: &Program, signatures: &Signatures, prelude: ModuleId) -> HashSet<ItemId> {
+/// The types that contain a function value or a value of a trait. With `is_native_included`, also the
+/// types without fields, because Rust code can keep something in them, and all types that contain them.
+fn holders(
+    program: &Program,
+    signatures: &Signatures,
+    prelude: ModuleId,
+    is_native_included: bool,
+) -> HashSet<ItemId> {
     let mut found = HashSet::default();
     let mut open = Vec::new();
     for module in program.ids().filter(|module| *module != prelude) {
@@ -45,7 +51,7 @@ fn resources(program: &Program, signatures: &Signatures, prelude: ModuleId) -> H
             let types = signature.body.types();
             if !types.is_empty() {
                 open.push((item, types));
-            } else if matches!(signature.body, TypeBody::Struct(_)) {
+            } else if is_native_included && matches!(signature.body, TypeBody::Struct(_)) {
                 found.insert(item);
             }
         }
@@ -53,7 +59,7 @@ fn resources(program: &Program, signatures: &Signatures, prelude: ModuleId) -> H
     loop {
         let before = open.len();
         open.retain(|(item, types)| {
-            let holds = types.iter().any(|ty| can_hold_resource(ty, &found));
+            let holds = types.iter().any(|ty| can_hold(ty, &found));
             if holds {
                 found.insert(*item);
             }
@@ -66,12 +72,12 @@ fn resources(program: &Program, signatures: &Signatures, prelude: ModuleId) -> H
 }
 
 /// A generic function cannot know it, but then its caller still has the value.
-fn can_hold_resource(ty: &Type, resources: &HashSet<ItemId>) -> bool {
-    let any = |types: &[Type]| types.iter().any(|ty| can_hold_resource(ty, resources));
+fn can_hold(ty: &Type, holders: &HashSet<ItemId>) -> bool {
+    let any = |types: &[Type]| types.iter().any(|ty| can_hold(ty, holders));
     match ty {
-        Type::Named(named) => resources.contains(&named.item) || any(&named.args),
+        Type::Named(named) => holders.contains(&named.item) || any(&named.args),
         Type::Tuple(types) | Type::Union(types) => any(types),
-        Type::Fallible { value, errors } => can_hold_resource(value, resources) || any(errors),
+        Type::Fallible { value, errors } => can_hold(value, holders) || any(errors),
         Type::Function { .. } | Type::Traits(_) => true,
         Type::Param(_) | Type::SelfType | Type::Variable(_) | Type::Unknown => false,
     }
@@ -101,6 +107,8 @@ pub struct Context<'a> {
     numbers: [ItemId; 4],
     /// The types whose values can hold something that closes, such as a socket.
     resources: HashSet<ItemId>,
+    /// The types whose values can hold a function.
+    function_holders: HashSet<ItemId>,
     /// The traits whose methods the runtime has for every type, `Show` and `Ord`. It finds the
     /// methods that a type has itself.
     automatic: [ItemId; 2],
@@ -141,7 +149,8 @@ impl<'a> Context<'a> {
             fallible: item("Fallible"),
             joined: ["str", "bytes", "List"].map(item),
             numbers: ["int", "num", "float", "bool"].map(item),
-            resources: resources(program, &analysis.signatures, prelude),
+            resources: holders(program, &analysis.signatures, prelude, true),
+            function_holders: holders(program, &analysis.signatures, prelude, false),
             automatic: ["Show", "Ord"].map(item),
         }
     }
@@ -185,7 +194,7 @@ impl<'a> Context<'a> {
 
     /// Whether a variable of this type keeps its value to the end of its scope.
     fn keeps(&self, ty: &Type) -> bool {
-        self.is_number(ty) || can_hold_resource(ty, &self.resources)
+        self.is_number(ty) || can_hold(ty, &self.resources)
     }
 
     fn methods(&self, item: ItemId) -> &'a [FunctionSignature] {
@@ -335,6 +344,17 @@ impl<'a> Context<'a> {
             (_, Some(method)) => &self.methods(callee.item)[method as usize],
             _ => unreachable!("a callee is a function or a method"),
         }
+    }
+}
+
+impl Facts for Context<'_> {
+    fn signature(&self, callee: &hir::Callee) -> &FunctionSignature {
+        Context::signature(self, callee)
+    }
+
+    fn can_hold_function(&self, ty: &Type) -> bool {
+        let is_open = |ty: &Type| matches!(ty, Type::Param(_) | Type::SelfType);
+        ty.any(&is_open) || can_hold(ty, &self.function_holders)
     }
 }
 
@@ -922,6 +942,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     .or_other(expr)
                     .or_else(|| self.whole_map(expr))
                     .or_else(|| self.map_error(expr))
+                    .or_else(|| self.success_or(expr))
                     .or_else(|| self.tested(expr))
                     .or_else(|| self.slice(expr))
                     .or_else(|| self.length(expr));
@@ -1541,7 +1562,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 || &self.shared.body.locals[capture.local.0 as usize].ty,
                 |(_, ty)| *ty,
             );
-            can_hold_resource(ty, &self.shared.context.resources)
+            can_hold(ty, &self.shared.context.resources)
         });
         let captures: Vec<_> = captured.into_iter().map(|capture| self.capture(capture)).collect();
         captures.iter().for_each(|slot| self.take(*slot));

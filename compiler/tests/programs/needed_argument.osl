@@ -1,0 +1,109 @@
+//! A pure argument of `unwrap_or`, `or_error`, `map` and `map_err` is calculated only when it is needed.
+//! One with an effect always runs.
+
+struct Missing {
+    text: str,
+}
+
+struct Job {
+    run: fn() -> str,
+
+    pure fn result(self) -> str {
+        (self.run)()
+    }
+}
+
+trait Named {
+    pure fn name(self) -> str;
+}
+
+struct Worker: Named & Show & Ord {
+    run: fn() -> str,
+
+    pure fn name(self) -> str {
+        (self.run)()
+    }
+
+    pure fn show(self) -> str {
+        (self.run)()
+    }
+
+    pure fn compare(self, other: Worker) -> int {
+        (self.run)().byte_len() - (other.run)().byte_len()
+    }
+}
+
+struct Reader {
+    data: List<int>,
+    place: int,
+
+    pure fn missing(self, what: str) -> Missing {
+        Missing { text: "no {what} at {self.place} of {self.data.len()}" }
+    }
+
+    pure fn next(mut self) -> int ! Missing {
+        let found = self.data.get(self.place).or_error(self.missing("number"))?;
+        self.place += 1;
+        found
+    }
+}
+
+pure fn broken(text: str) -> str {
+    panic("somebody needs {text}")
+}
+
+fn loud(text: str) -> str {
+    print("  loud {text}");
+    text
+}
+
+pure fn endless(items: List<int>, at: int) -> int {
+    items.get(at).unwrap_or(endless(items, at - 1))
+}
+
+pure fn adder(by: int) -> fn(int) -> int {
+    assert(by > 0);
+    n => n + by
+}
+
+pure fn parsed(text: str) -> int ! str {
+    int::parse(text).or_error("`{text}` is not a number")
+}
+
+fn name_or<T: Named>(value: Option<str>, worker: T) -> str {
+    value.unwrap_or(worker.name())
+}
+
+fn show(name: str, value: str) {
+    print("{name}: {value}");
+}
+
+fn main() {
+    let some = Some("here");
+    let none: Option<str> = None;
+    show("pure, not needed", some.unwrap_or(broken("this")));
+    show("first of a list", ["one"].first().unwrap_or(broken("that")));
+    show("an index, not needed", some.unwrap_or(["a"][7]));
+    show("a loud one, not needed", some.unwrap_or(loud("a")));
+    show("a loud one, needed", none.unwrap_or(loud("b")));
+    let texts = some.unwrap_or(["c", "d"].map(text => loud(text)).join(" "));
+    show("a loud closure", texts);
+    let job = Job { run: () => loud("job") };
+    show("a loud function in a record", some.unwrap_or(job.result()));
+    let worker = Worker { run: () => loud("worker") };
+    show("a loud function in a value of any type", name_or(some, worker));
+    show("a loud text", some.unwrap_or("{worker}"));
+    show("a loud comparison", "{Some(false).unwrap_or(worker < worker)}");
+    show("endless", "{endless([4, 5], 3)}");
+    show("map", "{Some(1).map(adder(2)).unwrap_or(0)} {None.map(adder(0)).is_none()}");
+    let mut reader = Reader { data: [7], place: 0 };
+    for _ in 0..2 {
+        match reader.next() {
+            Ok(number) => show("next", "{number}"),
+            Err(error) => show("next", error.text),
+        }
+    }
+    show("a result, not needed", "{parsed("12").unwrap_or([0][3])}");
+    show("a result, needed", "{parsed("x").unwrap_or([0, 1][1])}");
+    show("a loud result, not needed", "{parsed("3").unwrap_or(loud("e").char_count())}");
+}

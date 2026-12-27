@@ -206,6 +206,8 @@ pub enum Option<T> {
 
     pub pure fn is_some(self) -> bool;
     pub pure fn is_none(self) -> bool;
+    /// The value, or `other`. A pure argument is calculated only when it is needed, here and in the
+    /// other methods of `Option` and `Fallible`.
     pub pure fn unwrap_or(self, other: T) -> T;
     pub pure fn map<U>(self, change: fn(T) -> U) -> Option<U>;
     /// The value, or `error` as the error of a fallible result.

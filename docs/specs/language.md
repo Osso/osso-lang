@@ -123,6 +123,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 ### Purity
 
 - [x] PROPOSED: purity is visible in signatures. CHOSEN: `pure fn` is checked: every function that it names is pure, so it does no I/O. It can panic. It can change its own variables and its `mut` parameters, because a `mut` parameter is only one more result.
+- [x] CHOSEN: a pure argument of `unwrap_or`, `or_error`, `map` and `map_err` is calculated only when it is needed, as in `items.get(at).or_error(self.missing(at))?`. An argument is pure when it only names, builds or indexes values and all its calls are to `pure` functions without `mut` parameters; a call, a text or a comparison that gets an impure closure, or a value that can hold a function, is not pure. In a generic function, a value of type `T` can hold one. So nobody can see that it was skipped, except by the time or by a panic that does not come. Each other argument is always calculated, before the method runs. In the ports, 214 of 232 uses of `or_error` build a value, and a byte reader lost 18% of its instructions to errors that nobody read. A second method such as `or_error_with(() => ...)` would make each author choose.
 - [x] CHOSEN: a `pure fn` can call a function value that it receives. It is then as pure as that value; a function value made inside a `pure fn` is always pure.
 
 ## Implementation inventory

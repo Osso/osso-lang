@@ -1,0 +1,27 @@
+pure, not needed: here
+first of a list: one
+an index, not needed: here
+  loud a
+a loud one, not needed: here
+  loud b
+a loud one, needed: b
+  loud c
+  loud d
+a loud closure: here
+  loud job
+a loud function in a record: here
+  loud worker
+a loud function in a value of any type: here
+  loud worker
+a loud text: here
+  loud worker
+  loud worker
+a loud comparison: false
+endless: 5
+map: 3 true
+next: 7
+next: no number at 1 of 1
+a result, not needed: 12
+a result, needed: 1
+  loud e
+a loud result, not needed: 3
