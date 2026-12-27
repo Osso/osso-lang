@@ -206,14 +206,14 @@ impl<'a> Resolver<'a> {
     }
 
     /// Reports a name of the prelude, which has the same meaning in each module.
-    fn is_of_prelude(&mut self, module: ModuleId, name: &Name) -> bool {
+    fn is_of_prelude(&mut self, module: ModuleId, name: &Name, help: &str) -> bool {
         let prelude = self.program.find(PRELUDE).filter(|prelude| *prelude != module);
         let is_taken =
             prelude.is_some_and(|prelude| self.items[prelude.0 as usize].contains_key(&*name.text));
         if is_taken {
             let message = format!("`{}` has a fixed meaning in every module", name.text);
             let error = Diagnostic::new("E0206", name.span, message);
-            self.errors.push((module, error.help("give this another name")));
+            self.errors.push((module, error.help(help)));
         }
         is_taken
     }
@@ -223,7 +223,7 @@ impl<'a> Resolver<'a> {
         let program = self.program;
         for (index, item) in program.module(module).tree.items.iter().enumerate() {
             if let Some(name) = declared_name(&item.kind) {
-                if self.is_of_prelude(module, name) {
+                if self.is_of_prelude(module, name, "give this another name") {
                     continue;
                 }
                 let meaning = Meaning::Item(ItemId { module, index: index as u32 });
@@ -238,7 +238,11 @@ impl<'a> Resolver<'a> {
                     Meaning::Item(item) => item.module,
                 };
                 imports.push((target, import.span));
-                if self.is_of_prelude(module, name) {
+                let help = match meaning {
+                    Meaning::Module(_) => "a module has the name of its file, so rename the file",
+                    Meaning::Item(_) => "give it another name in its module",
+                };
+                if self.is_of_prelude(module, name, help) {
                     continue;
                 }
                 if let Some((known, other)) = scope.names.get(&name.text) {
@@ -563,6 +567,16 @@ mod tests {
                 "app::other E0206 `print` has a fixed meaning in every module",
             ]
         );
+    }
+
+    #[test]
+    fn a_module_with_a_name_of_the_prelude_needs_another_file_name() {
+        let prelude = (PRELUDE, "pub fn print() {}");
+        let app = ("app", "use app::print;\nfn main() {}");
+        let program = program(&[prelude, app, ("app::print", "pub fn text() {}")]);
+        let (_, error) = &resolve(&program).errors[0];
+        let help = "a module has the name of its file, so rename the file";
+        assert_eq!(error.help.as_deref(), Some(help));
     }
 
     #[test]
