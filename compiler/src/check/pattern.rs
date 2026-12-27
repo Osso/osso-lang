@@ -296,7 +296,15 @@ impl<'a> Checker<'a> {
             if *ty != Type::Unknown {
                 let message =
                     format!("`{}` matches a fallible value, not `{}`", name.text, self.show(ty));
-                self.report(Diagnostic::new("E0423", name.span, message));
+                let diagnostic = Diagnostic::new("E0423", name.span, message);
+                self.report(match ty {
+                    Type::Union(members) => diagnostic.help(format!(
+                        "this is the error itself: write the pattern without `{}(...)`, such as `error: {} => ...`",
+                        name.text,
+                        self.show(&members[0])
+                    )),
+                    _ => diagnostic,
+                });
             }
             self.declare_all(&fields, mutable);
             return PatternKind::Wildcard;
