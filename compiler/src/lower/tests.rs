@@ -316,6 +316,30 @@ fn only_the_last_read_of_a_field_takes_its_value() {
 }
 
 #[test]
+fn the_variants_of_an_enum_share_their_words() {
+    // They have twelve fields together, and at most four at a time.
+    assert_eq!(
+        objects(
+            "enum Step { A(int, int, int, int), B(int, int, int, int), C(int, int, int, int) }
+            fn main() {
+                for n in 0..3 {
+                    match step(n) {
+                        Step::A(a, b, c, d) => print(a + b + c + d),
+                        Step::B(a, b, c, d) => print(a * b * c * d),
+                        Step::C(a, b, c, d) => print(a - b - c - d),
+                    }
+                }
+            }
+            fn step(n: int) -> Step {
+                if n == 0 { return Step::A(n, 1, 2, 3); }
+                if n == 1 { Step::B(n, 4, 5, 6) } else { Step::C(n, 7, 8, 9) }
+            }"
+        ),
+        0
+    );
+}
+
+#[test]
 fn a_closure_that_is_only_called_has_no_object() {
     // With captured values, without them, as a copy, and with a record as the result.
     assert_eq!(

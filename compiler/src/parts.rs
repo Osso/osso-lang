@@ -1,8 +1,8 @@
 //! Records that live in slots instead of in an object, for release code.
 //!
 //! Most records live only until the next few operations take them apart. When the code of a function
-//! shows each place that makes and that reads such a value, every field gets a slot of its own, and
-//! there is no object. A function can also get its arguments and give its result in this form: it then
+//! shows each place that makes and that reads such a value, its fields are in slots, and there is no
+//! object. The variants of an enum use the same slots, because a value has one variant at a time. A function can also get its arguments and give its result in this form: it then
 //! has one version for each combination that its callers use.
 
 use crate::closures::call_directly;
@@ -93,36 +93,21 @@ impl Web {
         self.forms.len() > 1
     }
 
+    /// A value has one form at a time, so the forms share the words of their fields.
     fn words(&self) -> u32 {
-        u32::from(self.has_tag()) + self.forms.iter().map(|form| form.fields).sum::<u32>()
+        self.start() + self.forms.iter().map(|form| form.fields).max().unwrap_or(0)
     }
 
-    /// The position of the first field of a form.
-    fn start(&self, form: Form) -> u32 {
-        let before = self.forms.iter().take_while(|other| **other != form);
-        u32::from(self.has_tag()) + before.map(|form| form.fields).sum::<u32>()
+    /// The position of the first field.
+    fn start(&self) -> u32 {
+        u32::from(self.has_tag())
     }
 
-    /// The position in `other`, which has all these forms, of each word.
+    /// The positions in `other`, which has all these forms, of the words.
     fn words_in(&self, other: &Web) -> Vec<u32> {
-        let mut words: Vec<u32> = (0..u32::from(self.has_tag())).collect();
-        for form in &self.forms {
-            let start = other.start(*form);
-            words.extend(start..start + form.fields);
-        }
-        words
+        let first = other.start() - self.start();
+        (first..first + self.words()).collect()
     }
-
-    fn with_field(&self, fact: Option<Fact>, index: u32) -> impl Iterator<Item = Form> {
-        self.forms.iter().copied().filter(move |form| form.agrees(fact) && form.fields > index)
-    }
-}
-
-/// A read of a field.
-struct Read {
-    web: usize,
-    fact: Option<Fact>,
-    index: u32,
 }
 
 /// A call of a function that can have versions.
@@ -139,7 +124,6 @@ struct Analysis {
     /// The parameters and the result.
     interface: Vec<Slot>,
     sites: Vec<Site>,
-    reads: Vec<Read>,
     /// What is known before each operation about the value that it reads.
     facts: Vec<Option<Fact>>,
 }
@@ -171,7 +155,6 @@ impl Analysis {
             webs: vec![Web::default(); function.slots as usize + 1],
             interface: (0..function.params).map(Slot).chain([result]).collect(),
             sites,
-            reads: Vec::new(),
             facts,
         }
     }
@@ -242,10 +225,7 @@ impl Analysis {
             }
             // `solve` reads these.
             Op::Call { callee: Callee::Function(id), .. } if can_split(*id) => {}
-            Op::Field { to, record, index }
-            | Op::TakeField { to, record, index }
-            | Op::PeekField { to, record, index } => {
-                self.reads.push(Read { web: self.web(*record), fact, index: *index });
+            Op::Field { to, .. } | Op::TakeField { to, .. } | Op::PeekField { to, .. } => {
                 self.keep_whole(*to);
             }
             _ => {
@@ -253,19 +233,6 @@ impl Analysis {
                 op.fills().into_iter().for_each(|slot| self.keep_whole(slot));
             }
         }
-    }
-
-    /// Marks the webs with a field that several forms can have. Returns whether one is new.
-    fn mark_unclear(&mut self) -> bool {
-        let mut is_changed = false;
-        for read in &self.reads {
-            let web = &mut self.webs[read.web];
-            if !web.is_whole && web.with_field(read.fact, read.index).nth(1).is_some() {
-                web.is_whole = true;
-                is_changed = true;
-            }
-        }
-        is_changed
     }
 
     /// Marks the webs that never have an object.
@@ -468,7 +435,6 @@ fn solve(analyses: &mut [Analysis]) {
                     }
                 }
             }
-            is_changed |= analyses[index].mark_unclear();
         }
         if !is_changed {
             // Only now are all forms known.
@@ -625,8 +591,7 @@ impl<'a> Rewrite<'a> {
     /// `fields` are new slots.
     fn make(&mut self, to: Slot, kind: Kind, fields: &[Slot]) {
         let (first, web) = (self.place(to), self.web(to));
-        let start = web.start(Form { kind, fields: fields.len() as u32 });
-        let words: Vec<_> = (start..start + fields.len() as u32).collect();
+        let words: Vec<_> = (web.start()..web.start() + fields.len() as u32).collect();
         let pairs = words.iter().zip(fields);
         self.code
             .extend(pairs.map(|(word, from)| Op::Move { to: Slot(first.0 + word), from: *from }));
@@ -641,16 +606,16 @@ impl<'a> Rewrite<'a> {
             self.code.push(Op::Drop { slot: record });
             return error;
         }
-        let error = self.field(from, Some(Fact::Err), 0);
+        let error = self.field(from, 0);
         self.drop_all(self.words(from).filter(|slot| *slot != error));
         error
     }
 
     /// The word with a field. When no form has it, the code is never reached.
-    fn field(&self, record: Slot, fact: Option<Fact>, index: u32) -> Slot {
+    fn field(&self, record: Slot, index: u32) -> Slot {
         let web = self.web(record);
-        let form = web.with_field(fact, index).next();
-        Slot(self.place(record).0 + form.map_or(0, |form| web.start(form) + index))
+        let word = Some(web.start() + index).filter(|word| *word < web.words());
+        Slot(self.place(record).0 + word.unwrap_or(0))
     }
 
     /// An operation on slots that are not in parts.
@@ -724,15 +689,15 @@ impl<'a> Rewrite<'a> {
                 self.optional(*to, *native, args);
             }
             Op::Field { to, record, index } if self.is_in_parts(*record) => {
-                let from = self.field(*record, fact, *index);
+                let from = self.field(*record, *index);
                 self.code.push(Op::Copy { to: self.place(*to), from });
             }
             Op::TakeField { to, record, index } if self.is_in_parts(*record) => {
-                let from = self.field(*record, fact, *index);
+                let from = self.field(*record, *index);
                 self.code.push(Op::Take { to: self.place(*to), from });
             }
             Op::PeekField { to, record, index } if self.is_in_parts(*record) => {
-                let from = self.field(*record, fact, *index);
+                let from = self.field(*record, *index);
                 self.code.push(Op::CopyAddress { to: self.place(*to), from });
             }
             Op::IsVariant { value, variant, otherwise } if self.is_in_parts(*value) => {
