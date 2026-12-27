@@ -1,0 +1,66 @@
+// A field whose type is a struct brings its fields as arguments of the same command.
+
+use std::cli;
+use std::cli::{AtLeast, CliError, Help, Named, Short};
+
+enum Color {
+    Auto,
+    Never,
+}
+
+struct Screen {
+    color: Color = Color::Auto,
+    #[AtLeast { value: 20 }]
+    width: Option<int>,
+}
+
+struct Output {
+    #[Help { text: "write JSON" }]
+    #[Short { letter: "j" }]
+    json: bool,
+    screen: Screen,
+    #[Named]
+    #[Help { text: "add a field" }]
+    add: List<str>,
+}
+
+struct Input<T> {
+    #[Help { text: "the file to read" }]
+    file: str,
+    #[Named]
+    key: T,
+}
+
+struct Nothing {}
+
+enum Command {
+    #[Help { text: "show rows" }]
+    Show { input: Input<int>, first: int = 10, output: Output, columns: List<str> },
+    Count { input: Input<str>, nothing: Nothing, output: Output },
+    Both { output: Output, action: Action },
+}
+
+enum Action {
+    Start { input: Input<num> },
+    Stop,
+}
+
+fn try(line: str) {
+    match cli::read::<Command>("tool", "", line.words()) {
+        Ok(command) => print(command),
+        Err(CliError::Help(text)) => print(text),
+        Err(CliError::Wrong(text)) => print("wrong: {text.lines()[0]}"),
+    }
+}
+
+fn main() {
+    try("show a.csv --key 3");
+    try("show --json a.csv x y --first 2 --key=3 --width 40 --add p --add q --color never z");
+    try("count a.csv -j --key 3");
+    try("count a.csv");
+    try("count a.csv b --key k");
+    try("count a.csv --key k --width 3");
+    try("both --json start f --key 0.5");
+    try("both stop");
+    try("show --help");
+}

@@ -1,0 +1,23 @@
+Command::Show { input: Input { file: "a.csv", key: 3 }, first: 10, output: Output { json: false, screen: Screen { color: Color::Auto, width: None }, add: [] }, columns: [] }
+Command::Show { input: Input { file: "a.csv", key: 3 }, first: 2, output: Output { json: true, screen: Screen { color: Color::Never, width: Some(40) }, add: ["p", "q"] }, columns: ["x", "y", "z"] }
+Command::Count { input: Input { file: "a.csv", key: "3" }, nothing: Nothing {}, output: Output { json: true, screen: Screen { color: Color::Auto, width: None }, add: [] } }
+wrong: the option `--key` is missing
+wrong: the argument `b` is one too many
+wrong: `width` must be at least 20, not `3`
+Command::Both { output: Output { json: true, screen: Screen { color: Color::Auto, width: None }, add: [] }, action: Action::Start { input: Input { file: "f", key: 0.5 } } }
+Command::Both { output: Output { json: false, screen: Screen { color: Color::Auto, width: None }, add: [] }, action: Action::Stop }
+show rows
+
+usage: tool show <file> [columns...] [options]
+
+arguments:
+  <file>            the file to read
+  [columns...]
+
+options:
+  --key <value>     (required)
+  --first <value>   (default: 10)
+  -j, --json        write JSON
+  --color <value>   (one of auto, never) (default: auto)
+  --width <value>   (at least 20)
+  --add <value>...  add a field

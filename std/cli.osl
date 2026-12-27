@@ -45,7 +45,8 @@ pub enum CliError {
 /// are options with the name of the field: `--max-depth 3`. One `List` takes all other values. An enum
 /// whose variants are only names is a value such as `most-voted`, also in an `Option`. An enum
 /// whose variants have data gives the commands: the variant `Sms(Sms)` is `sms`, with its own
-/// arguments. With a `version`, the only argument `--version` prints it.
+/// arguments. A field whose type is a struct adds the fields of that struct to the same command, so
+/// several commands can share options: `Show { file: str, output: Output }`. With a `version`, the only argument `--version` prints it.
 pub fn parse<T: Reflect>(program: str, about: str, version: str = "") -> T {
     if version != "" && env::args() == ["--version"] {
         print("{program} {version}");

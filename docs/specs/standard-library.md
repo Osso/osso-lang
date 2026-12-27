@@ -117,6 +117,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: with `version: "1.2"`, `cli::parse` handles `--version`. A `List` with `#[Required {}]` needs at least one value.
 - [x] CHOSEN: `#[AtLeast { value: 0 }]` is the smallest number that a field accepts. An int has no unsigned form, so this keeps out `--limit -1`. `AtMost` is the largest. Both work for `int`, `num` and `float`; on another type they are a panic.
 - [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there, and a `List` an option that can come several times: `--tag a --tag b`. Only one `List` without it is possible, because it takes all other values; a second one is a panic. `#[Positional {}]` makes an `Option`, or a field with a default value, a value in order that can be missing: `[url]`.
+- [x] CHOSEN: a field whose type is a struct is not one argument: the fields of the struct are arguments of the same command. So commands share options, as in `Show { file: str, output: Output }` with `struct Output { json: bool, csv: bool }`. A second argument with the same name or letter is a panic. Reason: six of the ported programs repeat options in each command, one of them the same three nine times.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
 
 ## Sources

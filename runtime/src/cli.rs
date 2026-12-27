@@ -7,7 +7,7 @@ use crate::operations::{VariantInfo, field_default, show, type_info, type_named}
 use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::value::{TypeId, Value};
 use std::cmp::Ordering;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt::Write;
 
 /// The attribute types of `std::cli`.
@@ -109,6 +109,41 @@ fn is_command(shape: &Shape) -> bool {
     matches!(shape, Shape::Declared(ty, _) if type_info(*ty).is_enum) && !is_choice(shape)
 }
 
+/// A struct in a field: its fields are arguments of the same command.
+fn as_group(shape: &Shape) -> Option<(TypeId, &[Shape])> {
+    match shape {
+        Shape::Declared(ty, args) if !type_info(*ty).is_enum => Some((*ty, args)),
+        _ => None,
+    }
+}
+
+/// The values of the fields of a variant, where the values of a group make one record.
+fn grouped(
+    (ty, index): (TypeId, u32),
+    args: &[Shape],
+    values: &mut std::vec::IntoIter<Value>,
+) -> Vec<Value> {
+    let shapes = type_info(ty).variants[index as usize].shapes.iter();
+    let value = |shape: &Shape| match as_group(&shape.substitute(args)) {
+        Some((ty, args)) => Value::record(ty, 0, grouped((ty, 0), args, values)),
+        None => values.next().expect("each field has a value"),
+    };
+    shapes.map(value).collect()
+}
+
+/// Two arguments of one command cannot have the same name or letter.
+fn check_names(fields: &[Field]) {
+    let names = fields.iter().map(|field| format!("--{}", field.name));
+    let letters = fields.iter().filter_map(|field| Some(format!("-{}", field.short?)));
+    let mut known = HashSet::new();
+    for name in names.chain(letters) {
+        if known.contains(&name) {
+            panic(format!("two arguments of one command are `{name}`; change one of them"));
+        }
+        known.insert(name);
+    }
+}
+
 impl Types {
     fn find() -> Self {
         let find = |name| type_named("std::cli", name);
@@ -123,6 +158,11 @@ impl Types {
         }
     }
 
+    fn all(self) -> [TypeId; 7] {
+        let Self { help, short, required, at_least, at_most, named, positional } = self;
+        [help, short, required, at_least, at_most, named, positional]
+    }
+
     fn fields(self, ty: TypeId, index: u32, args: &[Shape]) -> Vec<Field> {
         let variant = &type_info(ty).variants[index as usize];
         let names = variant.fields.iter().flatten().enumerate();
@@ -133,13 +173,22 @@ impl Types {
         )| {
             let shape = shape.substitute(args);
             let default = field_default(ty, index, position);
+            let has = |ty| find_attribute(attributes, ty).is_some();
+            if let Some((group, args)) = as_group(&shape) {
+                if default.is_some() || self.all().into_iter().any(has) {
+                    panic(format!(
+                        "`{name}` is not one argument: the fields of `{}` are; write attributes and default values there",
+                        shape.show()
+                    ));
+                }
+                return self.fields(group, 0, args);
+            }
             if shape == Shape::Bool && default == Some(Value::TRUE) {
                 panic(format!(
                     "the option `--{}` makes the field true, so its default must be false",
                     kebab(name)
                 ));
             }
-            let has = |ty| find_attribute(attributes, ty).is_some();
             let limit = |ty| {
                 let attribute = find_attribute(attributes, ty)?;
                 let shape = shape_of_values(&shape);
@@ -164,9 +213,11 @@ impl Types {
             let short = attribute(attributes, self.short);
             let (least, most) = (limit(self.at_least), limit(self.at_most));
             let required = has(self.required);
-            Field { name: kebab(name), shape, form, help, required, default, short, least, most }
+            let name = kebab(name);
+            vec![Field { name, shape, form, help, required, default, short, least, most }]
         };
-        let fields: Vec<_> = parts.map(field).collect();
+        let fields: Vec<_> = parts.flat_map(field).collect();
+        check_names(&fields);
         if let Some(second) = fields.iter().filter(|field| field.form == Form::Rest).nth(1) {
             panic(format!(
                 "only one list can take all other values; write `#[Named {{}}]` at `{}` for an option that can come several times",
@@ -186,9 +237,17 @@ impl Types {
         };
         let info = type_info(*ty);
         if !info.is_enum {
-            let fields = self.fields(*ty, 0, type_args);
-            let command = Command { path: path.into(), about: about.into(), fields };
-            return Ok(Value::record(*ty, 0, self.read_fields(&command, args)?));
+            let command = Command {
+                path: path.into(),
+                about: about.into(),
+                fields: self.fields(*ty, 0, type_args),
+            };
+            let values = self.read_fields(&command, args)?;
+            return Ok(Value::record(
+                *ty,
+                0,
+                grouped((*ty, 0), type_args, &mut values.into_iter()),
+            ));
         }
         let usage = || self.command_usage(shape, path, about);
         let word = match args.words.pop_front() {
@@ -211,8 +270,11 @@ impl Types {
                 panic(format!("the command `{word}` must have named fields or one type"))
             }
             _ => {
+                let variant = (*ty, position as u32);
                 let fields = self.fields(*ty, position as u32, type_args);
-                self.read_fields(&Command { path, about: about.into(), fields }, args)?
+                let values =
+                    self.read_fields(&Command { path, about: about.into(), fields }, args)?;
+                grouped(variant, type_args, &mut values.into_iter())
             }
         };
         Ok(Value::record(*ty, position as u32, fields))

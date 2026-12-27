@@ -589,6 +589,30 @@ fn main() { let _ = cli::parse::<Args>(\"x\", \"\"); }";
 }
 
 #[test]
+fn a_struct_among_the_arguments_adds_different_ones() {
+    let failing = |name: &str, fields: &str| {
+        let source = format!(
+            "use std::cli; use std::cli::{{Help, Short}};
+struct Output {{ #[Short {{ letter: \"j\" }}] json: bool = false }}
+struct Args {{ {fields} }}
+fn main() {{ let _ = cli::parse::<Args>(\"x\", \"\"); }}"
+        );
+        panic_message(name, &source).1
+    };
+    assert_eq!(
+        failing("cli_same_name", "json: Option<str>, output: Output"),
+        "two arguments of one command are `--json`; change one of them"
+    );
+    assert_eq!(
+        failing("cli_same_letter", "output: Output, #[Short { letter: \"j\" }] joined: bool"),
+        "two arguments of one command are `-j`; change one of them"
+    );
+    let not_one = "`output` is not one argument: the fields of `Output` are; write attributes and default values there";
+    assert_eq!(failing("cli_group_default", "output: Output = Output {}"), not_one);
+    assert_eq!(failing("cli_group_help", "#[Help { text: \"a\" }] output: Output"), not_one);
+}
+
+#[test]
 fn toml_loses_no_entry_that_is_none() {
     let source = "use std::toml; fn main() { print(toml::encode([\"a\": None, \"b\": Some(1)])); }";
     let message = panic_message("toml_none", source).1;
