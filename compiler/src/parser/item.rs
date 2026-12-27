@@ -1,4 +1,4 @@
-use super::{Failed, IMPORTED_SELF, Parse, Parser};
+use super::{Failed, IMPORTED_SELF, Parse, Parser, certain};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
@@ -73,8 +73,7 @@ impl Parser<'_> {
             if path.span.text(self.source) == "std" {
                 let modules: Vec<_> =
                     imported.iter().map(|name| format!("std::{}", name.text)).collect();
-                let error =
-                    Diagnostic::new(IMPORTED_SELF, path.span, "a module has its own import line");
+                let error = certain(IMPORTED_SELF, path.span, "a module has its own import line");
                 self.report(error.fix(self.since(path.span), modules.join(";\nuse ")));
             }
             names = Some(imported);
@@ -106,7 +105,7 @@ impl Parser<'_> {
                 [] => module.to_string(),
                 _ => format!("{module};\nuse {module}::{{{}}}", others.join(", ")),
             };
-            let error = Diagnostic::new(IMPORTED_SELF, at, "a module has its own import line");
+            let error = certain(IMPORTED_SELF, at, "a module has its own import line");
             self.report(error.fix(self.since(path.span), lines));
         }
         Ok(names)

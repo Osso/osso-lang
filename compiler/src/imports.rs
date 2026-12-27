@@ -299,8 +299,10 @@ pub(crate) fn possible_imports(
     let (cyclic, possible): (Vec<_>, Vec<_>) =
         found.iter().partition(|import| leads_to(program, import.module(), own));
     let lines: Vec<String> = possible.iter().map(|import| format!("`{}`", import.line())).collect();
-    if !lines.is_empty() {
-        return Some(format!("add {}", lines.join(" or ")));
+    match &lines[..] {
+        [] => {}
+        [line] => return Some(format!("add {line}, or run `osso fmt`")),
+        lines => return Some(format!("add {}", lines.join(" or "))),
     }
     let module = cyclic.first()?.module();
     Some(format!(

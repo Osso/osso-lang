@@ -1,4 +1,4 @@
-use super::{ASSIGNED_VALUE, Failed, Parse, Parser};
+use super::{ASSIGNED_VALUE, Failed, Parse, Parser, certain};
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{BRACE_HELP, Token, is_code};
@@ -168,7 +168,7 @@ impl Parser<'_> {
             let assigned = self.expr()?;
             let span = value.span.to(assigned.span);
             let text = span.text(self.source);
-            let error = Diagnostic::new(ASSIGNED_VALUE, span, "an assignment has no value");
+            let error = certain(ASSIGNED_VALUE, span, "an assignment has no value");
             self.report(error.fix(span, format!("{{ {text}; }}")));
         }
         Ok(value)

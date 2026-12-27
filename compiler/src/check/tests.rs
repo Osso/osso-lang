@@ -452,7 +452,7 @@ fn a_call_of_a_method_as_a_function_shows_the_method_call() {
     assert_eq!(check("Vec::new()"), ["E0400 there is no type or module `Vec` here <List>"]);
     assert_eq!(
         check("fs::Writer::append(\"a\")"),
-        ["E0400 there is no type or module `fs` here [add `use std::fs;`]"]
+        ["E0400 there is no type or module `fs` here [add `use std::fs;`, or run `osso fmt`]"]
     );
     let own = "fn min(a: int, b: int) -> int { a } fn f() { min(1, 2); }";
     assert_eq!(errors(own), NONE);

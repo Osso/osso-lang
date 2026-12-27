@@ -35,6 +35,11 @@ const IMPORTED_SELF: &str = "E0161";
 /// The syntax errors with one certain meaning. `fmt` applies their fixes.
 pub const CERTAIN: [&str; 2] = [ASSIGNED_VALUE, IMPORTED_SELF];
 
+/// An error with one of the codes in `CERTAIN`.
+fn certain(code: &'static str, span: Span, message: &str) -> Diagnostic {
+    Diagnostic::new(code, span, message).help("`osso fmt` does this in each place")
+}
+
 /// The error is already in `Parser::errors`; the caller recovers or passes it on.
 struct Failed;
 type Parse<T> = Result<T, Failed>;
