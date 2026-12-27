@@ -143,13 +143,14 @@ impl Writer<'_, '_> {
                 Op::Drop { .. } => {}
                 Op::Binary { operator, to, left, right, .. } => {
                     let (left, right) = (read(left.slot), read(right.slot));
-                    let word = self.arithmetic(*operator, &left, &right, "");
+                    let word = self.arithmetic(*operator, *to, (&left, &right), "");
                     side.fill(*to, word);
                 }
                 Op::Call { to, callee: Callee::Native(native), args } => {
                     let words: Vec<_> = args.iter().map(|slot| read(*slot)).collect();
                     let operation = self.module.direct[native];
-                    let word = self.direct_fast(operation, &words[0], &words[words.len() - 1], "");
+                    let word =
+                        self.direct_fast(operation, *to, (&words[0], &words[words.len() - 1]), "");
                     side.fill(*to, word);
                 }
                 _ => unreachable!("`side` accepts only the operations above"),

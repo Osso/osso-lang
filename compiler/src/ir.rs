@@ -511,6 +511,53 @@ pub fn word_slots(function: &Function) -> HashMap<Slot, u64> {
     words
 }
 
+/// The ints of which only the lowest bits have an effect: their one use is a mask, as in
+/// `(a * b).bit_and(0xFFFF)` and `(a + b) % 65536`, or a sum or a product that is itself such an int.
+pub fn masked_slots(
+    function: &Function,
+    direct: &HashMap<Native, Direct>,
+    words: &HashMap<Slot, u64>,
+) -> Slots {
+    let mut uses = vec![0; function.slots as usize];
+    for op in &function.code {
+        if !matches!(op, Op::Drop { .. }) {
+            op.visit_uses(|slot| uses[slot.0 as usize] += 1);
+        }
+    }
+    let number = |slot: &Slot| words.get(slot).filter(|word| *word & 1 == 1).map(|word| word >> 1);
+    let is_mask = |slot: &Slot| number(slot).is_some_and(|number| number <= i64::MAX as u64 >> 1);
+    let mut masked = Slots::new(function.slots);
+    // In this order, the use of an int is found before the operation that makes it.
+    for op in function.code.iter().rev() {
+        let is_masked = op.fills().is_some_and(|to| masked.contains(to));
+        let operands = match op {
+            Op::Binary { operands: Operands::Ints, operator, left, right, .. } => match operator {
+                BinaryOp::Rem if number(&right.slot).is_some_and(u64::is_power_of_two) => {
+                    vec![left.slot]
+                }
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul if is_masked => {
+                    vec![left.slot, right.slot]
+                }
+                _ => continue,
+            },
+            Op::Call { callee: Callee::Native(native), args, .. } => match direct.get(native) {
+                Some(Direct::And) if is_masked || args.iter().any(is_mask) => args.clone(),
+                Some(Direct::Or | Direct::Xor) if is_masked => args.clone(),
+                Some(Direct::Left) if is_masked => vec![args[0]],
+                _ => continue,
+            },
+            Op::Move { from, .. } | Op::Take { from, .. } if is_masked => vec![*from],
+            _ => continue,
+        };
+        for slot in operands {
+            if uses[slot.0 as usize] == 1 {
+                masked.insert(slot);
+            }
+        }
+    }
+    masked
+}
+
 /// The slots of short literals that are only compared with texts. The code can contain their bytes, so
 /// they need no object.
 pub fn compared_literals(function: &Function) -> HashMap<Slot, Box<str>> {

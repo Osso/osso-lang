@@ -42,3 +42,27 @@ test "values in values" {
     assert(items[99].tags == ["b1"]);
     assert(items.map(item => item.id).len() == 100);
 }
+
+/// Only the lowest bits of the calculations have an effect, so release code does not test their size.
+fn lowest_bits(a: int, b: int) -> List<int> {
+    let product = a * b + a;
+    [
+        product.bit_and(0xFFFFFFFF),
+        (a + a - b) % 65536,
+        a.bit_xor(b).shift_left(13).bit_and(4611686018427387903),
+        (a * a * a).bit_and(255),
+    ]
+}
+
+test "the lowest bits of large results" {
+    assert(lowest_bits(3, 5) == [18, 1, 49152, 27]);
+    // The largest small int.
+    assert(
+        lowest_bits(4611686018427387903, -2305843009213706297) == [12344, 12343, 101122048, 255],
+    );
+    // Two ints that are not small.
+    assert(
+        lowest_bits(1180591620717411303431, -18446744073709551625)
+            == [4294967240, 23, 4611686018427256832, 87],
+    );
+}

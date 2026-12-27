@@ -12,7 +12,7 @@ use crate::ast::BinaryOp;
 use crate::borrow::{borrowed_args, borrowed_params, lent_slots};
 use crate::ir::{
     Callee, Direct, Function, FunctionId, Helper, Items, Native, Op, Operand, Operands, Ownership,
-    Slot, Slots, compared_literals, float_slots, int_slots, word_slots,
+    Slot, Slots, compared_literals, float_slots, int_slots, masked_slots, word_slots,
 };
 use crate::lower::{TRUTH, UNIT};
 use crate::machine::{Target, helper_entry, operation};
@@ -535,6 +535,7 @@ define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
             conditions: None,
             is_fast: false,
             words: HashMap::default(),
+            masked: Slots::default(),
             literals: HashMap::default(),
             borrowed: Slots::default(),
             lent: Slots::default(),
@@ -590,6 +591,8 @@ struct Writer<'a, 'm> {
     is_fast: bool,
     /// The slots that always have the same word; see `word_slots`.
     words: HashMap<Slot, u64>,
+    /// The ints of which only the lowest bits have an effect; see `masked_slots`.
+    masked: Slots,
     /// The literals that need no object; see `compared_literals`.
     literals: HashMap<Slot, Box<str>>,
     /// The parameters that the caller frees, and the arguments without a reference; see `borrow.rs`.
@@ -776,6 +779,7 @@ impl Writer<'_, '_> {
         self.floats = float_slots(function, self.module.direct).without(&passed);
         self.lent = lent_slots(function, self.module.borrowed, &self.floats);
         self.words = word_slots(function);
+        self.masked = masked_slots(function, self.module.direct, &self.words);
         self.literals = compared_literals(function);
         for slot in 0..function.slots {
             let ty = if self.floats.contains(Slot(slot)) { "double" } else { "i64" };
@@ -1338,7 +1342,7 @@ impl Writer<'_, '_> {
         let (slow, fast_end, done) = (self.block(), self.block(), self.block());
         let known: Vec<_> = words.iter().map(String::as_str).zip(slots.iter().copied()).collect();
         self.expect_small(&known, &slow);
-        let fast = self.direct_fast(operation, left, right, &slow);
+        let fast = self.direct_fast(operation, to, (left, right), &slow);
         self.line(&format!("br label %{fast_end}"));
         self.start(&fast_end);
         self.line(&format!("br label %{done}"));
@@ -1375,7 +1379,13 @@ impl Writer<'_, '_> {
     }
 
     /// The result for words of small ints.
-    fn direct_fast(&mut self, operation: Direct, left: &str, right: &str, slow: &str) -> String {
+    fn direct_fast(
+        &mut self,
+        operation: Direct,
+        to: Slot,
+        (left, right): (&str, &str),
+        slow: &str,
+    ) -> String {
         match operation {
             Direct::And => self.value(&format!("and i64 {left}, {right}")),
             Direct::Or => self.value(&format!("or i64 {left}, {right}")),
@@ -1383,7 +1393,7 @@ impl Writer<'_, '_> {
                 let bits = self.value(&format!("xor i64 {left}, {right}"));
                 self.value(&format!("or i64 {bits}, 1"))
             }
-            Direct::Left | Direct::Right => self.shift(operation, left, right, slow),
+            Direct::Left | Direct::Right => self.shift(operation, to, (left, right), slow),
             Direct::Div => self.floor_division(left, right, slow).0,
             // Words of small ints have the order of the ints.
             Direct::Min => self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})")),
@@ -1396,16 +1406,24 @@ impl Writer<'_, '_> {
     }
 
     /// Continues at `slow` when the count is not from 0 to 63, or the result is not small.
-    fn shift(&mut self, operation: Direct, value: &str, count: &str, slow: &str) -> String {
+    fn shift(
+        &mut self,
+        operation: Direct,
+        to: Slot,
+        (value, count): (&str, &str),
+        slow: &str,
+    ) -> String {
         let count = self.value(&format!("lshr i64 {count}, 1"));
         let is_valid = self.value(&format!("icmp ult i64 {count}, 64"));
         self.expect(&is_valid, slow);
         let shifted = if matches!(operation, Direct::Left) {
             let even = self.value(&format!("sub i64 {value}, 1"));
             let shifted = self.value(&format!("shl i64 {even}, {count}"));
-            let back = self.value(&format!("ashr i64 {shifted}, {count}"));
-            let fits = self.value(&format!("icmp eq i64 {back}, {even}"));
-            self.expect(&fits, slow);
+            if !self.masked.contains(to) {
+                let back = self.value(&format!("ashr i64 {shifted}, {count}"));
+                let fits = self.value(&format!("icmp eq i64 {back}, {even}"));
+                self.expect(&fits, slow);
+            }
             shifted
         } else {
             self.value(&format!("ashr i64 {value}, {count}"))
@@ -1737,7 +1755,7 @@ impl Writer<'_, '_> {
         let (slow, done) = (self.block(), self.block());
         self.expect_small(&operands.map(|(word, operand)| (word.as_str(), operand.slot)), &slow);
         let fast = if compare.is_empty() {
-            self.arithmetic(operator, left, right, &slow)
+            self.arithmetic(operator, to, (left, right), &slow)
         } else {
             let result = self.value(&format!("icmp {compare} i64 {left}, {right}"));
             self.bool(&result)
@@ -2052,9 +2070,31 @@ impl Writer<'_, '_> {
         self.value(&format!("add i64 {word}, {even}"))
     }
 
+    /// A small int with the 63 lowest bits of the result.
+    fn lowest_bits(&mut self, operator: BinaryOp, left: &str, right: &str) -> String {
+        if operator == BinaryOp::Mul {
+            let even = self.value(&format!("sub i64 {left}, 1"));
+            let factor = self.value(&format!("ashr i64 {right}, 1"));
+            let product = self.value(&format!("mul i64 {even}, {factor}"));
+            return self.value(&format!("or i64 {product}, 1"));
+        }
+        let name = if operator == BinaryOp::Add { "add" } else { "sub" };
+        let even = self.value(&format!("sub i64 {right}, 1"));
+        self.value(&format!("{name} i64 {left}, {even}"))
+    }
+
     /// The word of a small int `n` is `2n + 1`. A sum or difference with the even `2n` of the right
     /// side is a word again, and it overflows only when the result is not small.
-    fn arithmetic(&mut self, operator: BinaryOp, left: &str, right: &str, slow: &str) -> String {
+    fn arithmetic(
+        &mut self,
+        operator: BinaryOp,
+        to: Slot,
+        (left, right): (&str, &str),
+        slow: &str,
+    ) -> String {
+        if operator != BinaryOp::Rem && self.masked.contains(to) {
+            return self.lowest_bits(operator, left, right);
+        }
         if operator == BinaryOp::Mul {
             for (word, factor) in [(left, right), (right, left)] {
                 if let Ok(factor @ 3..) = factor.parse::<i64>() {

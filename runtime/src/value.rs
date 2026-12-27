@@ -293,7 +293,14 @@ impl Value {
         if let Some(small) = i64::try_from(value).ok().and_then(Value::small) {
             return small;
         }
-        Value::object(Data::Wide(Wide { low: value as u64, high: (value >> 64) as i64 }))
+        let wide = Wide { low: value as u64, high: (value >> 64) as i64 };
+        let object = allocate(0);
+        // Not with `object`: calculations make many of these, and a move of the whole `Data` is slow.
+        // SAFETY: the new block has space for an object.
+        unsafe {
+            object.write(Object { count: Cell::new(1), data: Data::Wide(wide) });
+            Value::from_word(object as u64)
+        }
     }
 
     /// Always the smallest of the three forms, so equal ints look equal.
@@ -823,6 +830,13 @@ unsafe fn destroy(object: *mut Object) {
 }
 
 fn free(object: *mut Object) {
+    // SAFETY: the count reached zero, so nothing else refers to `object`.
+    if let Data::Wide(_) = unsafe { &(*object).data } {
+        // It owns nothing, so only the block is left.
+        // SAFETY: as above.
+        unsafe { give_back(object, 0) };
+        return;
+    }
     // SAFETY: the count reached zero, so nothing else refers to `object`.
     if let Data::Str(_) | Data::Bytes(_) | Data::Float(_) = unsafe { &(*object).data } {
         // It holds no other values, so it needs no queue.
