@@ -215,7 +215,9 @@ impl Parser<'_> {
                 self.expect(Token::OpenBracket)?;
             }
             let path = self.path()?;
-            if &*path.segments[0].text == "derive" && self.peek() == Token::OpenParen {
+            if path.segments[0].text.eq_ignore_ascii_case("derive")
+                && self.peek() == Token::OpenParen
+            {
                 let end = self.skip_attribute();
                 let span = start.to(end);
                 self.report(

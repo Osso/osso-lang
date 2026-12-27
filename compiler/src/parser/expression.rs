@@ -619,6 +619,12 @@ impl Parser<'_> {
                     let value = self
                         .embedded(Span::new(at + 1, close), Self::expr)
                         .inspect_err(|_| self.explain_brace(before, literal, at))?;
+                    if matches!(
+                        value.kind,
+                        ExprKind::String(_) | ExprKind::Literal(Literal::RawStr)
+                    ) {
+                        self.refuse_text_as_value(Span::new(at, close + 1));
+                    }
                     parts.push(StringPart::Value(value));
                     at = close + 1;
                     text_start = at;
@@ -634,6 +640,13 @@ impl Parser<'_> {
         }
         parts.retain(|part| !matches!(part, StringPart::Text(span) if span.start == span.end));
         Ok(parts)
+    }
+
+    /// In `["{", "}"]`, the text `", "` is a value between braces, so the list has one string.
+    fn refuse_text_as_value(&mut self, braces: Span) {
+        let text = braces.text(self.source);
+        let message = format!("`{text}` is a value in this string, so this is one string");
+        self.report(Diagnostic::new("E0169", braces, message).fix(braces, format!("{{{text}}}")));
     }
 
     /// The writer of a wrong value in a string perhaps wanted a brace.

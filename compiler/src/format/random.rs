@@ -196,7 +196,10 @@ impl Random {
             4 => self.pick(&["[:]", "()", "Color::Red", "User::load"]),
             5 => {
                 let value = inner(self);
-                let value = if value.contains('\n') { "value".into() } else { value };
+                // A text alone between the braces is an error.
+                let is_text = value.starts_with(['"', 'r']) && value.ends_with(['"', '#']);
+                let is_plain = !value.contains('\n') && !is_text;
+                let value = if is_plain { value } else { "value".into() };
                 format!("\"a {{ {value} }} b\"")
             }
             6 => self.block_like(depth - 1),

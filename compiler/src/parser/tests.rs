@@ -153,6 +153,7 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(codes("struct A {} impl A { fn f(self) {} }"), ["E0137"]);
     assert_eq!(codes("struct A {} impl A: Eq {}"), ["E0137"]);
     assert_eq!(codes("#[derive(Debug, Clone)] struct A {}"), ["E0136"]);
+    assert_eq!(codes("#[Derive(Reflect)] struct A {}"), ["E0136"]);
     assert_eq!(codes("mod tests;"), ["E0133"]);
     assert_eq!(codes("use a::*;"), ["E0130"]);
     assert_eq!(codes("use a::{self, b};"), ["E0161"]);
@@ -500,6 +501,17 @@ fn one_mistake_gives_one_error_and_hides_no_other() {
         let is_later = errors.iter().map(|error| error.span.start as usize >= rest);
         assert_eq!(is_later.collect::<Vec<_>>(), [false, true, true], "{body}: {errors:?}");
     }
+}
+
+#[test]
+fn two_braces_in_quotes_are_not_one_string() {
+    let source = r#"fn f() { g(["{", "}"], a == "{" || a == "}"); }"#;
+    let errors = parse(source).errors;
+    let fixes: Vec<_> =
+        errors.iter().map(|e| (e.code, &*e.fix.as_ref().unwrap().replacement)).collect();
+    assert_eq!(fixes, [("E0169", r#"{{", "}}"#), ("E0169", r#"{{" || a == "}}"#)]);
+    let right = r#"g(["{{", "}}"], "{a.join(", ")}", "{if a { "b" } else { "c" }}", r"{", r"}");"#;
+    assert_eq!(body_codes(right), [""; 0]);
 }
 
 #[test]
