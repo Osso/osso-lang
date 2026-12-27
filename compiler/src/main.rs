@@ -17,7 +17,8 @@ usage: osso <command>
   prove <function> [path]   prove the contract of a function; `--all` takes every contract
   eval '<expression>'       print the value of an expression
   check [--json] [path]     report the errors of a file or project; --json prints one per line
-  fmt [--check] [path...]   format files; the default path is the current directory";
+  fmt [--check] [path...]   format files; the default path is the current directory
+  --version                 print the version";
 
 /// The compiler makes many small objects in many threads, where the allocator of the system waits for
 /// the kernel.
@@ -68,6 +69,10 @@ fn command(args: &[String]) -> ExitCode {
         ["fmt", ref rest @ ..] => commands::fmt::run(rest),
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        ["version" | "--version" | "-V"] => {
+            println!("osso {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         [] => {

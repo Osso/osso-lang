@@ -70,6 +70,16 @@ fn check_programs(directory: &str, least: usize) {
 }
 
 #[test]
+fn the_version_is_printed() {
+    let output = osso(&["--version"]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        concat!("osso ", env!("CARGO_PKG_VERSION"), "\n")
+    );
+    assert!(output.status.success());
+}
+
+#[test]
 fn examples_give_their_expected_output() {
     check_programs("../examples", 10);
 }
