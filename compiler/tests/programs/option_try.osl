@@ -1,0 +1,77 @@
+// `?` on an `Option` leaves a function that gives an `Option`.
+
+struct Clock {
+    hour: int,
+    minute: int,
+
+    fn parse(text: str) -> Option<Clock> {
+        let (hour, minute) = text.split_once(":")?;
+        Some(Clock { hour: number(hour, 23)?, minute: number(minute, 59)? })
+    }
+}
+
+fn number(text: str, limit: int) -> Option<int> {
+    let value = int::parse(text)?;
+    if value > limit { None } else { Some(value) }
+}
+
+/// The result has another type than the values.
+fn first_word(lines: List<str>, at: int) -> Option<str> {
+    let word = lines.get(at)?.words().first()?;
+    Some("{word} {word.chars().last()?}")
+}
+
+/// In a loop, and with values that the function has already changed.
+fn sum(mut seen: List<str>, texts: List<str>) -> Option<int> {
+    let mut total = 0;
+    for text in texts {
+        seen.push(text);
+        total += int::parse(text)?;
+    }
+    Some(total)
+}
+
+/// Both values are options, and the outer one leaves.
+fn inner(items: List<Option<int>>) -> Option<Option<int>> {
+    let item = items.first()?;
+    Some(item)
+}
+
+fn nested(items: List<Option<int>>) -> Option<int> {
+    Some(items.first()?? + 1)
+}
+
+/// A closure that gives an option leaves only itself.
+fn closure(texts: List<str>) -> List<Option<int>> {
+    let double: fn(str) -> Option<int> = text => Some(int::parse(text)? * 2);
+    texts.map(double)
+}
+
+fn loud(name: str, value: Option<int>) -> Option<int> {
+    print(name);
+    value
+}
+
+fn order() -> Option<int> {
+    Some(loud("a", Some(1))? + loud("b", None)? + loud("c", Some(3))?)
+}
+
+fn checked(text: str) -> Option<int> {
+    int::parse(text)?;
+    Some(text.byte_len())
+}
+
+fn main() {
+    print("{Clock::parse("12:30").map(clock => clock.hour * 60 + clock.minute)}");
+    for text in ["12", "24:00", "12:x", ":"] {
+        print(Clock::parse(text).is_none());
+    }
+    print("{first_word(["", "one two"], 1)} {first_word(["", "one"], 0)} {first_word([], 0)}");
+    let mut seen = [];
+    print("{sum(mut seen, ["1", "2"])} {sum(mut seen, ["3", "x", "4"])} {seen}");
+    print("{inner([Some(1)])} {inner([None])} {inner([])}");
+    print("{nested([Some(1)])} {nested([None])} {nested([])}");
+    print(closure(["4", "x"]));
+    print(order());
+    print("{checked("12")} {checked("x")}");
+}

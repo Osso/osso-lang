@@ -343,14 +343,43 @@ fn help_for_an_option_fits_the_result_of_the_function() {
     };
     assert_eq!(help(""), "return early with `let Some(x) = value else { return; };`");
     assert_eq!(
-        help(" -> Option<int>"),
-        "return early with `let Some(x) = value else { return None; };`"
+        help(" -> Option<int> ! E"),
+        "return early with `let Some(x) = value else { return None; };`, or give `None` an error: `value.or_error(MyError { ... })?`"
     );
     assert_eq!(help(" -> int ! E"), "give `None` an error: `value.or_error(MyError { ... })?`");
     assert_eq!(
         help(" -> int"),
         "return early with `let Some(x) = value else { return other; };`, or use another value: `value.unwrap_or(other)`"
     );
+}
+
+#[test]
+fn a_question_mark_on_an_option_needs_an_option_as_the_result() {
+    let check =
+        |code: &str| errors(&format!("struct E {{ a: int }} fn g() -> int ! E {{ 1 }} {code}"));
+    assert_eq!(check("fn f(a: List<int>) -> Option<int> { Some(a.first()? + 1) }"), NONE);
+    assert_eq!(
+        check("fn f(a: List<Option<int>>) -> Option<str> { Some(\"{a.first()??}\") }"),
+        NONE
+    );
+    assert_eq!(
+        check("fn f(a: List<str>) -> Option<List<int>> { Some(a.map(x => int::parse(x)?)) }"),
+        [
+            "E0418 `?` gives `None` to the caller, so the closure must give an `Option` [`?` leaves only the closure: use a `for` loop to leave the function, or another value: `value.unwrap_or(other)`]"
+        ]
+    );
+    assert_eq!(
+        check("fn f() -> Option<int> { Some(g()?) }"),
+        [
+            "E0411 `?` returns `E`, which the result type `Option<int>` does not have [declare the result as `Option<int> ! E`, or handle the error]"
+        ]
+    );
+    assert_eq!(
+        check("fn f(a: List<int>) -> Option<int> { Some(a?) }"),
+        ["E0418 `?` needs a fallible value or an `Option`, found `List<int>` [remove the `?`]"]
+    );
+    let contract = check("fn f(a: List<int>) -> Option<int> requires a.first()? > 1 { None }");
+    assert!(contract[0].starts_with("E0444"), "{contract:?}");
 }
 
 #[test]

@@ -167,8 +167,11 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("str", "isdigit" | "is_digit" | "is_numeric") => {
             "write `text.chars().all(c => \"0123456789\".contains(c))`"
         }
-        ("Option", "unwrap" | "expect" | "get" | "value") | ("Fallible", "unwrap" | "expect") => {
-            "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that can fail"
+        ("Fallible", "unwrap" | "expect") => {
+            "use `match`, `unwrap_or`, or `?` in a function that can fail"
+        }
+        ("Option", "unwrap" | "expect" | "get" | "value") => {
+            "use `match`, `let ... else`, `unwrap_or`, or `?` in a function that gives an `Option`"
         }
         ("Option", "unwrap_or_else" | "unwrap_or_default") => "write `option.unwrap_or(value)`",
         ("str", "skip" | "drop" | "take" | "first" | "last") => {

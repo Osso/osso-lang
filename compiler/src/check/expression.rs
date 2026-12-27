@@ -10,6 +10,7 @@ use crate::signature::{FieldSignature, FunctionSignature, TypeBody, TypeSignatur
 use crate::span::Span;
 use crate::types::{Named, Type};
 use foldhash::HashSet;
+use osso_runtime::value::{NONE, SOME};
 use std::sync::Arc;
 
 /// What the surrounding code does with a value.
@@ -914,9 +915,12 @@ impl<'a> Checker<'a> {
             return "a test fails with `let Some(x) = value else { panic(\"no value\") };`";
         }
         match self.inference.resolve(&self.result) {
+            Type::Fallible { value, .. } if self.is(&value, self.builtin().option) => {
+                "return early with `let Some(x) = value else { return None; };`, or give `None` an error: `value.or_error(MyError { ... })?`"
+            }
             Type::Fallible { .. } => "give `None` an error: `value.or_error(MyError { ... })?`",
-            result if self.is(&result, self.builtin().option) => {
-                "return early with `let Some(x) = value else { return None; };`"
+            _ if self.depth > 0 => {
+                "`?` leaves only the closure: use a `for` loop to leave the function, or another value: `value.unwrap_or(other)`"
             }
             result if result == Type::unit() => {
                 "return early with `let Some(x) = value else { return; };`"
@@ -927,19 +931,64 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn item_of_option(&self, ty: &Type) -> Option<Type> {
+        match ty {
+            Type::Named(option) if option.item == self.builtin().option => {
+                Some(option.args[0].clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the function, or the closure, has an `Option` as its result.
+    fn gives_option(&self) -> bool {
+        self.item_of_option(&self.inference.resolve(&self.result)).is_some()
+    }
+
+    /// `value?` is `let Some(item) = value else { return None; };` with a hidden name.
+    fn try_option(&mut self, value: hir::Expr, item: Type, span: Span) -> hir::Expr {
+        if !self.require_body("?", span) {
+            return self.invalid(span);
+        }
+        let none =
+            ExprKind::Variant { item: self.builtin().option, variant: NONE, fields: Vec::new() };
+        let none = hir::Expr { kind: none, ty: self.result.clone(), span };
+        let leave = ExprKind::Return(Some(Box::new(none)));
+        let leave = hir::Expr { kind: leave, ty: self.never(), span };
+        self.scoped(|checker| {
+            let local = checker.declare("_", item.clone(), false, span);
+            let binding = hir::PatternKind::Binding(local);
+            let binding = hir::Pattern { kind: binding, ty: item.clone(), span };
+            let kind = hir::PatternKind::Variant { variant: SOME, fields: vec![binding] };
+            let pattern = hir::Pattern { kind, ty: value.ty.clone(), span };
+            let statements = vec![Statement::Let { pattern, value, otherwise: Some(leave) }];
+            let found = hir::Expr { kind: ExprKind::Local(local), ty: item.clone(), span };
+            let kind = ExprKind::Block { statements, value: Some(Box::new(found)) };
+            hir::Expr { kind, ty: item, span }
+        })
+    }
+
     fn try_value(&mut self, value: &'a ast::Expr, span: Span) -> hir::Expr {
         let value = self.infer(value, Want::Any);
         let found = self.inference.resolve(&value.ty);
         let Type::Fallible { value: ok, errors } = &found else {
-            if found != Type::Unknown {
-                let message = format!("`?` needs a fallible value, found `{}`", self.show(&found));
+            if let Some(item) = self.item_of_option(&found)
+                && self.gives_option()
+            {
+                return self.try_option(value, item, span);
+            }
+            if self.item_of_option(&found).is_some() {
+                let place = if self.depth > 0 { "closure" } else { "function" };
+                let message =
+                    format!("`?` gives `None` to the caller, so the {place} must give an `Option`");
                 let error = Diagnostic::new("E0418", span, message);
-                let help = if self.is(&found, self.builtin().option) {
-                    self.help_for_none()
-                } else {
-                    "remove the `?`"
-                };
-                self.report(error.help(help));
+                self.report(error.help(self.help_for_none()));
+            } else if found != Type::Unknown {
+                let message = format!(
+                    "`?` needs a fallible value or an `Option`, found `{}`",
+                    self.show(&found)
+                );
+                self.report(Diagnostic::new("E0418", span, message).help("remove the `?`"));
             }
             return self.invalid(span);
         };

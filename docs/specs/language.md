@@ -71,6 +71,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 - [x] USER: exhaustive error handling, also at library boundaries.
 - [x] PROPOSED: errors are unions in the signature: `fn load(id: int) -> User ! HttpError | DecodeError`.
 - [x] PROPOSED: `?` propagates. It is a compile error when the caller's union lacks an error type, and the message gives the corrected signature. CHOSEN: `?` in a test accepts every error and fails the test.
+- [x] CHOSEN: in a function or closure whose result is an `Option`, `value?` on an `Option` is `let Some(x) = value else { return None; };` with a hidden name. In every other function it is E0418, also with the result `Option<T> ! E`, where `None` can be a success or a failure: the program says which. A closure needs a known result type. Reason: 192 places in 51 projects wrote the long form, and new writers wrote `?` first.
 - [x] PROPOSED: `match` is exhaustive. CHOSEN: match a fallible value with `Ok(user)`, `Err(HttpError::Timeout)` and `Err(e: DecodeError)`.
 - [x] PROPOSED: an unmapped foreign failure becomes the mandatory `ForeignError`. CHOSEN: it has the library, the function and the message. A caught Rust panic also becomes `ForeignError`.
 - [x] CHOSEN: a catch-all arm such as `Err(_)` counts as exhaustive only because the program states it. The compiler never adds one.

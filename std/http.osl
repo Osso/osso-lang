@@ -72,9 +72,7 @@ pub struct Request {
         if !self.follow_redirects || ![301, 302, 303, 307, 308].contains(response.status) {
             return None;
         }
-        let Some(location) = response.header("location") else {
-            return None;
-        };
+        let location = response.header("location")?;
         let url = Url::parse(response.url).resolve(location).show();
         let headers = self.without(["authorization", "cookie", "content-length", "host"]);
         let is_same = response.status >= 307 || self.method == "GET" || self.method == "HEAD";
