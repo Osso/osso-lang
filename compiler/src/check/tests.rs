@@ -964,6 +964,10 @@ fn rust_methods_name_the_replacement() {
     let in_own = |body: &str| check_all(&[("app", &format!("{own}\nfn f(p: P) {{ {body} }}"))]);
     assert_eq!(in_own("p.run();"), ["E0404 `P` has no method `run` [the methods are `walk`]"]);
     assert_eq!(
+        in_own("p.f();"),
+        ["E0404 `P` has no method `f` [`f` is a function, not a method: write `f(p)`]"]
+    );
+    assert_eq!(
         in_own("p.walk(distance: 2);")[1],
         "E0406 `walk` has no parameter `distance` [the parameters are `speed`]"
     );

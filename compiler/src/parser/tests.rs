@@ -319,6 +319,12 @@ fn a_keyword_is_not_a_name() {
     let help = |source: &str| parse(source).errors[0].help.clone().unwrap_or_default();
     assert_eq!(help("fn f() { let match = 1; }"), "`match` is a keyword; use another name");
     assert_eq!(help("fn loop() {}"), "`loop` is a keyword; use another name");
+    let ty = |value: &str| help(&format!("const A = {value};"));
+    assert_eq!(ty("[[-0.5f]]"), "write the type: `A: List<List<float>> = ...`");
+    assert_eq!(ty("[\"a\": 1]"), "write the type: `A: Map<str, int> = ...`");
+    let raw = "a raw string ends with as many `#` as it starts with: `r#\"...\"#`";
+    assert_eq!(help("fn f() { g(r\"}\"#); }"), raw);
+    assert_eq!(help("fn f() { g(r#\"a\"##); }"), raw);
     assert_eq!(help("fn f() { let a = b ** 2; }"), "write `a.pow(b)`");
     let division = help("fn f() {\n    let a = b // 2;\n    print(a);\n}");
     assert!(division.contains("`//` starts a comment"), "{division}");

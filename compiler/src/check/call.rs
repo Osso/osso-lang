@@ -1190,6 +1190,10 @@ impl<'a> Checker<'a> {
             self.report(error.help(help).fix(dot, "::"));
             return;
         }
+        if let Some(help) = self.function_help(receiver, ty, name) {
+            self.report(error.help(help));
+            return;
+        }
         let call = Span { start: receiver.span.end, end: span.end };
         let error = match (&*name.text, self.method_habit(ty, name)) {
             (
@@ -1231,6 +1235,22 @@ impl<'a> Checker<'a> {
             _ => "",
         };
         habits::method(owner, &name.text)
+    }
+
+    /// How to call a function, not a method, that takes the receiver first.
+    fn function_help(&self, receiver: &hir::Expr, ty: &Type, name: &Name) -> Option<String> {
+        let Type::Named(Named { item: owner, .. }) = ty else { return None };
+        let found =
+            self.meaning(&name.text).or_else(|| self.visible_item(owner.module, &name.text));
+        let Some(Meaning::Item(item)) = found else { return None };
+        let Signature::Function(function) = self.shared.signatures.get(item) else { return None };
+        let (first, others) = function.params.split_first()?;
+        if !matches!(&first.ty, Type::Named(named) if named.item == *owner) {
+            return None;
+        }
+        let (name, value) = (&name.text, self.text(receiver.span));
+        let others = if others.is_empty() { "" } else { ", ..." };
+        Some(format!("`{name}` is a function, not a method: write `{name}({value}{others})`"))
     }
 
     fn similar_method(&self, error: Diagnostic, ty: &Type, name: &Name) -> Diagnostic {

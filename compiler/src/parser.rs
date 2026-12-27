@@ -195,9 +195,35 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// The type of the literal that starts at a distance; `int` for all that is not a literal.
+    fn type_of_literal(&self, distance: usize) -> String {
+        let simple = match self.ahead(distance) {
+            Token::Str | Token::RawStr => "str",
+            Token::Bytes => "bytes",
+            Token::True | Token::False => "bool",
+            Token::Num => "num",
+            Token::Float => "float",
+            Token::Minus => return self.type_of_literal(distance + 1),
+            Token::OpenBracket => {
+                let first = self.type_of_literal(distance + 1);
+                return match self.ahead(distance + 2) {
+                    Token::Colon => format!("Map<{first}, {}>", self.type_of_literal(distance + 3)),
+                    _ => format!("List<{first}>"),
+                };
+            }
+            _ => "int",
+        };
+        simple.into()
+    }
+
     /// The help for a keyword where a name must be.
     fn keyword_help(&self, wanted: &str) -> Option<String> {
         match (wanted, self.peek()) {
+            (_, Token::Hash)
+                if self.lexemes[self.position.saturating_sub(1)].token == Token::RawStr =>
+            {
+                Some("a raw string ends with as many `#` as it starts with: `r#\"...\"#`".into())
+            }
             ("`:`", Token::Ident) => {
                 let (first, second) = (self.previous().text(self.source), self.text());
                 let is_type_first =
@@ -253,15 +279,7 @@ impl<'a> Parser<'a> {
                 self.previous().text(self.source)
             )),
             ("`:`", Token::Eq) => {
-                let ty = match self.ahead(1) {
-                    Token::Str | Token::RawStr => "str",
-                    Token::Bytes => "bytes",
-                    Token::True | Token::False => "bool",
-                    Token::Num => "num",
-                    Token::Float => "float",
-                    Token::OpenBracket => "List<int>",
-                    _ => "int",
-                };
+                let ty = self.type_of_literal(1);
                 let name = self.previous().text(self.source);
                 Some(format!("write the type: `{name}: {ty} = ...`"))
             }
