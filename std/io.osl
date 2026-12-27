@@ -1,6 +1,8 @@
 use std::fs::IoError;
 
-/// Writes text to standard output without a new line.
+/// Writes text to standard output without a new line. When the reader has closed it, as in
+/// `program | head`, the program ends with exit code 0; after another failure, such as a full disk,
+/// it ends with a message and exit code 1.
 pub fn write(text: str);
 
 /// Writes bytes to standard output, for data that is not text.

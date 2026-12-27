@@ -475,8 +475,9 @@ fn output_that_cannot_be_written() {
     assert_eq!(run(closed_pipe(), Stdio::piped()).status.code(), Some(0));
     let full = std::fs::File::create("/dev/full").unwrap();
     let full = run(full.into(), Stdio::piped());
-    assert!(text(&full.stderr).contains("cannot write to standard output"));
-    assert_eq!(full.status.code(), Some(101));
+    let error =
+        "a\nerror: cannot write to standard output: No space left on device (os error 28)\n";
+    assert_eq!((text(&full.stderr), full.status.code()), (error.into(), Some(1)));
 }
 
 #[test]

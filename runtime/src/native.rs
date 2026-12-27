@@ -336,7 +336,11 @@ pub(crate) fn write_out(data: &[u8]) {
         Ok(()) => {}
         // A closed pipe, as in `program | head`, is not a bug of the program.
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
-        Err(error) => panic(format!("cannot write to standard output: {error}")),
+        // A full disk is not a bug either.
+        Err(error) => {
+            write_error(format!("error: cannot write to standard output: {error}\n").as_bytes());
+            std::process::exit(1)
+        }
     }
 }
 
