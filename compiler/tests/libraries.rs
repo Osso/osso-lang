@@ -168,7 +168,7 @@ fn main() -> () ! HttpError | DecodeError | IoError {
     let body = task::spawn(() => next_body(one));
     for length in ["no", "5000"] {
         let stream = Stream::tcp("127.0.0.1:{port}")?;
-        stream.write("POST / HTTP/1.1\r\nConnection: Upgrade\r\nContent-Length: {length}\r\n\r\nabc")?;
+        stream.write("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: {length}\r\n\r\nabc")?;
         if length == "no" {
             print(stream.read_line()?);
         }
@@ -246,10 +246,127 @@ GET / 127.0.0.1
 [Err(the request has its response already)]
 [200]
 Some("HTTP/1.1 400 Bad Request")
-[Err(the body ended too early, or `read` was called before)]
+[Err(the body ended too early)]
 true
 None Some("1") None
 "#;
+    assert_eq!(osso(&["run", file.to_str().unwrap()]), (expected.into(), String::new(), 0));
+}
+
+#[test]
+fn http_server_reads_requests_on_the_wire() {
+    let source = r##"use std::fs::IoError;
+use std::http::{Exchange, HttpError, Response, Server};
+use std::socket::Stream;
+use std::task;
+
+fn main() -> () ! HttpError | IoError {
+    let server = Server::listen("127.0.0.1:0")?;
+    let port = server.port()?;
+    task::spawn(() => serve(server));
+    let post = "POST /a HTTP/1.1\r\nHost: a\r\n";
+    let chunked = "{post}Transfer-Encoding: chunked\r\n";
+    let last = "Connection: close\r\n";
+    let cases = [
+        ("two requests", "{post}Content-Length: 3\r\n\r\nabcGET /b HTTP/1.1\r\nHost: a\r\n{last}\r\n"),
+        ("chunks", "{chunked}\r\n3;x=1\r\nabc\r\n0A\r\n0123456789\r\n0\r\nX: 1\r\n\r\nGET /b HTTP/1.1\r\nHost: a\r\n{last}\r\n"),
+        ("too large", "{post}Content-Length: 21\r\n\r\n012345678901234567890GET /b HTTP/1.1\r\nHost: a\r\n\r\n"),
+        ("too many chunks", "{chunked}\r\n15\r\n012345678901234567890\r\n0\r\n\r\nGET /b HTTP/1.1\r\nHost: a\r\n\r\n"),
+        ("head only", "HEAD /b HTTP/1.1\r\nHost: a\r\n{last}\r\n"),
+        ("old", "GET /b HTTP/1.0\r\n\r\n"),
+        ("asks", "{post}Expect: 100-continue\r\nContent-Length: 1\r\n{last}\r\nx"),
+        ("not read", "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nxGET /b HTTP/1.1\r\nHost: a\r\n\r\n"),
+        ("cut", "{post}Content-Length: 9\r\n\r\nabc"),
+        ("cut chunk", "{chunked}\r\n9\r\nabc"),
+        ("wrong chunk", "{chunked}\r\n+3\r\nabc\r\n0\r\n\r\n"),
+        ("long chunk", "{chunked}\r\n2\r\nabc\r\n0\r\n\r\n"),
+        ("two lengths", "{post}Content-Length: 3\r\nContent-Length: 9\r\n\r\nabc"),
+        ("signed length", "{post}Content-Length: +3\r\n\r\nabc"),
+        ("length and chunks", "{chunked}Content-Length: 3\r\n\r\nabc"),
+        ("other encoding", "{post}Transfer-Encoding: gzip, chunked\r\n\r\nabc"),
+        ("no host", "GET /b HTTP/1.1\r\n\r\n"),
+        ("space in a name", "GET /b HTTP/1.1\r\nHost : a\r\n\r\n"),
+        ("HTTP/2", "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"),
+        ("long head", "GET /b HTTP/1.1\r\nHost: a\r\nX: {"x".repeat(70000)}\r\n\r\n"),
+        ("no head", "GET /b"),
+    ];
+    for (name, request) in cases {
+        let stream = Stream::tcp("127.0.0.1:{port}")?;
+        stream.write(request)?;
+        stream.end()?;
+        let mut lines = [];
+        while let Some(line) = stream.read_line()? {
+            if !line.is_empty() && !line.starts_with("Date: ") {
+                lines.push(line);
+            }
+        }
+        print("{name}: {lines.join(" | ")}");
+    }
+    // A client that sends nothing does not stop the others.
+    let idle = [0, 1, 2, 3, 4, 5, 6, 7].map(_ => Stream::tcp("127.0.0.1:{port}"));
+    let clients = (0..40).to_list().map(_ => task::spawn(() => first_line(port)));
+    let answers = clients.map(client => client.join()).filter(line => line == Ok(Some("HTTP/1.1 200 OK")));
+    print("{idle.len()} {answers.len()}");
+    // A server that is gone frees its port.
+    let port = port_of_a_server()?;
+    print(Server::listen("127.0.0.1:{port}")?.port()? == port);
+}
+
+fn port_of_a_server() -> int ! HttpError {
+    Server::listen("127.0.0.1:0")?.port()?
+}
+
+fn first_line(port: int) -> Option<str> ! IoError {
+    let stream = Stream::tcp("127.0.0.1:{port}")?;
+    stream.write("GET /b HTTP/1.1\r\nHost: a\r\n\r\n")?;
+    stream.read_line()?
+}
+
+fn serve(server: Server) -> () ! HttpError {
+    loop {
+        let exchange = server.next()?;
+        task::spawn(() => answer(exchange));
+    }
+}
+
+fn answer(exchange: Exchange) -> () ! HttpError {
+    let mut text = exchange.request.path;
+    if text == "/a" {
+        text = match exchange.read(20) {
+            Ok(Some(body)) => "{body.len()} bytes",
+            Ok(None) => "too large",
+            Err(error) => error.message,
+        };
+    }
+    exchange.respond(Response { status: 200, body: "{text}\n".to_bytes() })?;
+}
+"##;
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("http_wire.osl");
+    std::fs::write(&file, source).unwrap();
+    let expected = "two requests: HTTP/1.1 200 OK | Content-Length: 8 | 3 bytes | HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
+chunks: HTTP/1.1 200 OK | Content-Length: 9 | 13 bytes | HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
+too large: HTTP/1.1 200 OK | Connection: close | Content-Length: 10 | too large
+too many chunks: HTTP/1.1 200 OK | Connection: close | Content-Length: 10 | too large
+head only: HTTP/1.1 200 OK | Connection: close | Content-Length: 3
+old: HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
+asks: HTTP/1.1 100 Continue | HTTP/1.1 200 OK | Connection: close | Content-Length: 8 | 1 bytes
+not read: HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
+cut: HTTP/1.1 200 OK | Connection: close | Content-Length: 25 | the body ended too early
+cut chunk: HTTP/1.1 200 OK | Connection: close | Content-Length: 25 | the body ended too early
+wrong chunk: HTTP/1.1 200 OK | Connection: close | Content-Length: 27 | the body has a wrong chunk
+long chunk: HTTP/1.1 200 OK | Connection: close | Content-Length: 27 | the body has a wrong chunk
+two lengths: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
+signed length: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
+length and chunks: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
+other encoding: HTTP/1.1 501 Not Implemented | Connection: close | Content-Length: 0
+no host: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
+space in a name: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
+HTTP/2: HTTP/1.1 505 HTTP Version Not Supported | Connection: close | Content-Length: 0
+long head: HTTP/1.1 431 Request Header Fields Too Large | Connection: close | Content-Length: 0
+no head: 
+8 40
+true
+";
     assert_eq!(osso(&["run", file.to_str().unwrap()]), (expected.into(), String::new(), 0));
 }
 
