@@ -11,7 +11,7 @@ use crate::task::{lock, shared};
 use crate::value::{Data, Shared, TypeId, Value};
 use std::io::{self, ErrorKind, Read, Write};
 use std::mem::{offset_of, zeroed};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -34,6 +34,8 @@ enum Source {
 
 struct Stream {
     address: String,
+    /// The computer at the other end of a TCP connection.
+    peer: Option<IpAddr>,
     socket: Arc<UnixStream>,
     reader: Mutex<Input<Socket>>,
     /// Keeps the texts of two tasks apart.
@@ -89,9 +91,11 @@ impl Listener {
         match &self.source {
             Source::Tcp(listener) => {
                 let (socket, address) = listener.accept()?;
-                Stream::tcp(address.to_string(), socket)
+                Stream::tcp(address.to_string(), address.ip(), socket)
             }
-            Source::Unix(listener) => Ok(Stream::new(self.address.clone(), listener.accept()?.0)),
+            Source::Unix(listener) => {
+                Ok(Stream::new(self.address.clone(), None, listener.accept()?.0))
+            }
         }
     }
 
@@ -104,17 +108,18 @@ impl Listener {
 }
 
 impl Stream {
-    fn new(address: String, socket: UnixStream) -> Self {
+    fn new(address: String, peer: Option<IpAddr>, socket: UnixStream) -> Self {
         let socket = Arc::new(socket);
         let reader = Mutex::new(Input::new(Socket(socket.clone())));
-        Self { address, socket, reader, writing: Mutex::default() }
+        Self { address, peer, socket, reader, writing: Mutex::default() }
     }
 
     /// Both kinds of socket have the same operations after they are connected, so one type is enough.
-    fn tcp(address: String, socket: TcpStream) -> io::Result<Self> {
+    fn tcp(address: String, peer: IpAddr, socket: TcpStream) -> io::Result<Self> {
         // A short request must not wait for more data.
         socket.set_nodelay(true)?;
-        Ok(Self::new(address, OwnedFd::from(socket).into()))
+        // A socket for IPv6 can give an IPv4 address as `::ffff:127.0.0.1`.
+        Ok(Self::new(address, Some(peer.to_canonical()), OwnedFd::from(socket).into()))
     }
 
     fn write(&self, data: &[u8]) -> io::Result<()> {
@@ -147,7 +152,7 @@ fn connect(address: &str, limit: Duration) -> io::Result<Stream> {
     let mut last = io::Error::other("the name has no address");
     for target in places(address)? {
         match TcpStream::connect_timeout(&target, limit) {
-            Ok(socket) => return Stream::tcp(address.to_string(), socket),
+            Ok(socket) => return Stream::tcp(address.to_string(), target.ip(), socket),
             Err(error) => last = error,
         }
     }
@@ -245,8 +250,13 @@ pub fn find(name: &str) -> Option<Native> {
         }),
         "Stream::unix" => native!(Effect::Network, |a| {
             let path = a.value(0);
-            let stream = |socket| object(Stream::new(path.as_str().to_string(), socket));
+            let stream = |socket| object(Stream::new(path.as_str().to_string(), None, socket));
             result(path.as_str(), UnixStream::connect(path.as_str()), stream)
+        }),
+        "Stream::peer_ip" => native!(|a| {
+            let stream = a.value(0);
+            let stream: &Stream = shared(&stream);
+            Value::option(stream.peer.map(|peer| Value::str(peer.to_string())))
         }),
         "Stream::read_line" => native!(|a| {
             let (stream, limit) = (a.value(0), count_of(&a.value(1)));

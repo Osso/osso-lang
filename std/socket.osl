@@ -26,8 +26,14 @@ pub struct Stream {
     /// Connects to a socket file.
     pub fn unix(path: str) -> Stream ! IoError;
 
-    /// The next line without its end. `None` means that the other program has ended its text. A line
-    /// of more than `limit` bytes is an error, and its rest is still to come. The rest can be empty.
+    /// The IP address of the computer at the other end, such as `127.0.0.1` or `::1`. `None` for a
+    /// socket file.
+    pub pure fn peer_ip(self) -> Option<str>;
+
+    /// The next line without its end, which is `\n` or `\r\n`. `None` means that the other program has
+    /// ended its text. A line of more than `limit` bytes is an error, and its rest is still to come.
+    /// The rest can be empty. A line that is not UTF-8 text is an error too, and it is gone: for such
+    /// data, use `read`. After a line, `read` gives what came after it.
     pub fn read_line(self, limit: int = 1048576) -> Option<str> ! IoError;
 
     /// Waits for data and gives what is there, at most `limit` bytes. It is empty only at the end.

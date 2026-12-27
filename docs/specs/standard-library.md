@@ -24,6 +24,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Server::listen(address)`, `next` and `respond` are a server for local tools: a preview, a webhook or the end of a login in the browser. It has no TLS and no limit for slow clients. `next` gives one request, and the program starts a task when it wants to answer several at a time. `read(limit)` reads the body only when the program asks, so it can first refuse the sender. A request without a response gets the status 500.
 - [x] CHOSEN: `Received` is plain data, so a test calls the code that answers without a server.
 - [x] CHOSEN: a request has a limit of 30 seconds, which `timeout_seconds` changes. A body over 1 GiB is an error.
+- [x] CHOSEN: `http::format_date(unix)` and `http::parse_date(text)` are the dates of headers such as `last-modified`. Three servers had their own table of months for it. `parse_date` also reads the two old forms, as RFC 9110 asks.
 
 ### Random values and base64
 
@@ -37,6 +38,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `read` gives what is there, and `read_exact(count)` waits for all of it. Without `read_exact`, each program for a binary protocol needs its own loop, and one that forgets the loop fails only when the network splits the data. An error, such as a timeout, loses no data.
 - [x] CHOSEN: a socket file has the mode `0600` from the start. `Listener::unix` replaces the file of a program that has ended, but not a socket in use and not another kind of file.
 - [x] CHOSEN: a read has no time limit until `set_timeout`. After a timeout, no data is lost. A line has a limit of 1 MiB, which `read_line(limit)` changes, so another program cannot fill the memory.
+- [x] CHOSEN: `peer_ip()` is the address of the other computer, for a log or a limit for each client. It has no port, because the system chooses that one, and it is `None` for a socket file.
 
 ### SQLite (`std::sqlite`)
 

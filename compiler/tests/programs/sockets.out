@@ -9,6 +9,8 @@ true false
 ["<client 2>", "<second é>", "<no end>"]
 ["<client 0>", "<second é>", "<no end>"]
 ["<client 1>", "<second é>", "<no end>"]
+Some("127.0.0.1") Some("127.0.0.1") None None
+Some("127.0.0.1") Some("127.0.0.1")
 IoErrorKind::TimedOut
 Some("start end")
 [b"abcd", b"ef"]

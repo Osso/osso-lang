@@ -1,0 +1,23 @@
+// The dates of HTTP headers. `email.utils.formatdate` of Python gives the same texts.
+
+use std::http::{format_date, parse_date};
+
+fn main() {
+    for unix in [0, 784111777, 951782400, 1800000000.75, -1] {
+        print("{format_date(unix)} {parse_date(format_date(unix))}");
+    }
+    for text in [
+        "Sunday, 06-Nov-94 08:49:37 GMT",
+        "Friday, 01-Jan-69 00:00:00 GMT",
+        "Sun Nov  6 08:49:37 1994",
+        "Sat, 31 Dec 2016 23:59:60 GMT",
+        "Sun, 06 Nov 1994 08:49:37 UTC",
+        "Thu, 31 Feb 1994 08:49:37 GMT",
+        "Sun, 06 Nov 1994 24:00:00 GMT",
+        "Sun, 06 Nov 1994 8:49:37 GMT",
+        "0",
+        "",
+    ] {
+        print("{text}: {parse_date(text)}");
+    }
+}

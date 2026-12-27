@@ -16,6 +16,7 @@ fn main() -> () ! IoError | TaskPanicked {
     let listener = Listener::tcp("127.0.0.1:0")?;
     let port = listener.port()?.unwrap_or(0);
     talk(listener, () => Stream::tcp("127.0.0.1:{port}"))?;
+    peers(directory)?;
     partial_reads()?;
     exact_reads()?;
     print(fails(Stream::tcp("127.0.0.1:1")));
@@ -24,6 +25,22 @@ fn main() -> () ! IoError | TaskPanicked {
     print(fails(Stream::unix(fs::join(directory, "none"))));
     print(fails(Listener::unix("x".repeat(200))));
     fs::remove_dir_all(directory)?;
+}
+
+fn peers(directory: str) -> () ! IoError {
+    let listener = Listener::tcp("127.0.0.1:0")?;
+    let client = Stream::tcp("localhost:{listener.port()?.unwrap_or(0)}")?;
+    let path = fs::join(directory, "peer.sock");
+    let local = Listener::unix(path)?;
+    let other = Stream::unix(path)?;
+    print(
+        "{client.peer_ip()} {listener.accept()?.peer_ip()} {other.peer_ip()} {local.accept()?.peer_ip()}",
+    );
+    // The system has one listener for both kinds of address.
+    if let Ok(both) = Listener::tcp("[::]:0") {
+        let client = Stream::tcp("127.0.0.1:{both.port()?.unwrap_or(0)}")?;
+        print("{client.peer_ip()} {both.accept()?.peer_ip()}");
+    }
 }
 
 fn problem<T>(result: T ! IoError) -> str {
