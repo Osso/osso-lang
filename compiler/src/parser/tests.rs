@@ -149,6 +149,7 @@ fn rust_habits_name_the_replacement() {
     assert_eq!(codes("fn f(&self) {}"), ["E0111", "E0134"]);
     assert_eq!(codes("fn f(a: &mut int) {}"), ["E0111"]);
     assert_eq!(codes("struct A {} impl A { fn f(self) {} }"), ["E0137"]);
+    assert_eq!(codes("struct A {} impl A: Eq {}"), ["E0137"]);
     assert_eq!(codes("#[derive(Debug, Clone)] struct A {}"), ["E0136"]);
     assert_eq!(codes("mod tests;"), ["E0133"]);
     assert_eq!(codes("use a::*;"), ["E0130"]);

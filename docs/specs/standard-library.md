@@ -104,7 +104,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### Hashes (`std::hash`)
 
 - [x] CHOSEN: `sha256`, `sha384`, `sha512`, `sha1` and `crc32`, because several programs need each of them. `sha1` is only for old formats. There is no MD5: one program needed it.
-- [x] CHOSEN: `hmac_sha256(key, data)`, because four programs wrote it themselves. A key for a password (PBKDF2) is a loop over it.
+- [x] CHOSEN: `hmac_sha256(key, data)`, because four programs wrote it themselves. `pbkdf2_sha256(password, salt, rounds)` gives the 32 bytes for a stored password, because both servers with logins wrote it themselves; in the runtime it has the speed of OpenSSL or near it.
 
 ### Binary data (`std::binary`)
 

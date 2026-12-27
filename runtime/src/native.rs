@@ -466,26 +466,58 @@ fn find_hash(name: &str) -> Option<Native> {
         }),
         "sha1" => native!(|a| digest::<Sha1>(&a.value(0))),
         "sha256" => native!(|a| digest::<Sha256>(&a.value(0))),
-        "hmac_sha256" => {
-            native!(|a| { from_bytes(hmac_sha256(bytes(&a.value(0)), bytes(&a.value(1)))) })
-        }
+        "hmac_sha256" => native!(|a| {
+            from_bytes(HmacSha256::new(bytes(&a.value(0))).sign(bytes(&a.value(1))).to_vec())
+        }),
+        "pbkdf2_sha256" => native!(|a| {
+            let (password, salt, rounds) = (a.value(0), a.value(1), count_of(&a.value(2)));
+            if rounds == 0 {
+                panic("`rounds` must be at least 1");
+            }
+            from_bytes(pbkdf2_sha256(bytes(&password), bytes(&salt), rounds).to_vec())
+        }),
         "sha384" => native!(|a| digest::<Sha384>(&a.value(0))),
         "sha512" => native!(|a| digest::<Sha512>(&a.value(0))),
         _ => return None,
     })
 }
 
-/// RFC 2104.
-fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut block = [0; 64];
-    if key.len() > block.len() {
-        block[..32].copy_from_slice(&Sha256::digest(key));
-    } else {
-        block[..key.len()].copy_from_slice(key);
+/// RFC 2104. It has read the key already, so each message costs only its own blocks.
+struct HmacSha256 {
+    inner: Sha256,
+    outer: Sha256,
+}
+
+impl HmacSha256 {
+    fn new(key: &[u8]) -> Self {
+        let mut block = [0; 64];
+        if key.len() > block.len() {
+            block[..32].copy_from_slice(&Sha256::digest(key));
+        } else {
+            block[..key.len()].copy_from_slice(key);
+        }
+        let start = |mask: u8| Sha256::new().chain_update(block.map(|byte| byte ^ mask));
+        Self { inner: start(0x36), outer: start(0x5c) }
     }
-    let inner = Sha256::new().chain_update(block.map(|byte| byte ^ 0x36)).chain_update(data);
-    let outer = Sha256::new().chain_update(block.map(|byte| byte ^ 0x5c));
-    outer.chain_update(inner.finalize()).finalize().to_vec()
+
+    fn sign(&self, data: &[u8]) -> [u8; 32] {
+        let inner = self.inner.clone().chain_update(data).finalize();
+        self.outer.clone().chain_update(inner).finalize().into()
+    }
+}
+
+/// The first block of RFC 8018, which has 32 bytes.
+fn pbkdf2_sha256(password: &[u8], salt: &[u8], rounds: usize) -> [u8; 32] {
+    let mac = HmacSha256::new(password);
+    let mut block = mac.sign(&[salt, &[0, 0, 0, 1]].concat());
+    let mut key = block;
+    for _ in 1..rounds {
+        block = mac.sign(&block);
+        for (byte, other) in key.iter_mut().zip(block) {
+            *byte ^= other;
+        }
+    }
+    key
 }
 
 /// The code of a function by its name, which can end with `OPENED`.

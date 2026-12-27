@@ -96,6 +96,12 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("List", "index_of" | "index" | "find_index") => {
             "`list.position(x => x == value)` gives the index as an `Option`"
         }
+        (
+            "List",
+            "binary_search" | "binary_search_by" | "lower_bound" | "bisect_left" | "bisect",
+        ) => {
+            "`list.partition_point(x => x < value)` is the number of items before `value` in a sorted list"
+        }
         ("List", "sum") => "write `list.fold(0, (sum, x) => sum + x)`",
         ("List", "flat_map" | "flatten") => {
             "write a loop with `all += part;` that starts with an empty list"
@@ -181,9 +187,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("Option", "and_then" | "flat_map") => {
             "write `match` or `let Some(x) = option else { ... }`"
         }
-        ("float", "to_fixed") => {
-            "`x.to_num()` gives an `Option<num>`, and a `num` has `fixed(digits)`"
-        }
+        ("float" | "num", "to_fixed" | "format") => return Some(Habit::Name("fixed")),
         ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
         ("num", "div") => {
             "`/` gives an exact `num`; for whole numbers, write `a.div(b)` in the place of `a / b`"

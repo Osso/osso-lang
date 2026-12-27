@@ -468,6 +468,14 @@ impl Parser<'_> {
             );
             return self.fail(Diagnostic::new("E0137", self.since(start), message).help(help));
         }
+        if self.peek() == Token::Colon {
+            let message = "a type names its traits in its declaration, not in an `impl` block";
+            let name = implemented.span.text(self.source);
+            let help = format!(
+                "where `{name}` is declared, write the trait after the name, as in `{name}: Show`; `==` needs no trait"
+            );
+            return self.fail(Diagnostic::new("E0137", self.since(start), message).help(help));
+        }
         self.expect(Token::For)?;
         let target = self.ty()?;
         self.expect(Token::OpenBrace)?;

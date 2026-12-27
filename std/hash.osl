@@ -7,6 +7,11 @@ pub pure fn sha256(data: bytes) -> bytes;
 /// tokens.
 pub pure fn hmac_sha256(key: bytes, data: bytes) -> bytes;
 
+/// The 32 bytes of PBKDF2 with HMAC-SHA256: a slow hash for passwords, or a key from a password. Use
+/// `random::data(16)` as the salt and 600,000 rounds, and store both beside the hash. It panics when
+/// `rounds` is less than 1.
+pub pure fn pbkdf2_sha256(password: bytes, salt: bytes, rounds: int) -> bytes;
+
 /// The 48 bytes of the SHA-384 hash.
 pub pure fn sha384(data: bytes) -> bytes;
 
