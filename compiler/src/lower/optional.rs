@@ -1,8 +1,9 @@
 //! An `Option` that the program takes apart at once: the value has its own slot, and no object is
-//! made. This is so for `get` of a list, a map and `bytes`, for `first`, `last` and `pop` of a list, and
-//! for a call of a function of the program.
+//! made. This is so for `get` of a list, a map and `bytes`, for `first`, `last` and `pop` of a list, for
+//! a call of a function of the program, and for `map` of such an `Option`. `map` and `map_err` call the
+//! closure here, so release code can put the code of the closure in place of the call.
 
-use super::{Builder, FALSE, ONE, SOME, TRUE, Target, UNIT, ZERO};
+use super::{Builder, FALSE, NONE, ONE, SOME, TRUE, Target, UNIT, ZERO};
 use crate::ast::BinaryOp;
 use crate::hir::{self, ExprKind, Part};
 use crate::ir::{Callee, Constant, FunctionId, Helper, Items, Label, Op, Operand, Operands, Slot};
@@ -26,6 +27,15 @@ enum GetKind<'a> {
     },
     /// A call, and what gives its result without an object.
     Call(&'a hir::Expr, Callee),
+    Map(Change<'a>),
+}
+
+/// `option.map(change)`.
+#[derive(Clone, Copy)]
+struct Change<'a> {
+    call: &'a hir::Expr,
+    option: &'a hir::Expr,
+    change: &'a hir::Expr,
 }
 
 #[derive(Clone, Copy)]
@@ -47,10 +57,26 @@ enum Source<'a> {
     Item(Read),
     Call(&'a hir::Expr, Callee),
     Option(Operand),
+    /// The function has a slot when it must be made before the `Option` is read.
+    Map(Change<'a>, Box<Source<'a>>, Option<Slot>),
 }
 
 impl<'a> Builder<'_, 'a> {
     pub(super) fn get_of(&self, expr: &'a hir::Expr) -> Option<Get<'a>> {
+        let kind = self.map_of(expr).map(GetKind::Map).or_else(|| self.item_or_call(expr))?;
+        let Type::Named(option) = &expr.ty else { unreachable!("all give an `Option`") };
+        Some(Get { kind, operands: self.known_operands(&option.args[0]) })
+    }
+
+    fn map_of(&self, expr: &'a hir::Expr) -> Option<Change<'a>> {
+        let context = self.shared.context;
+        let (option, args) = method_call(expr, |callee| {
+            callee.item == context.option && context.is_method(callee, "map")
+        })?;
+        Some(Change { call: expr, option, change: &args[0].value })
+    }
+
+    fn item_or_call(&self, expr: &'a hir::Expr) -> Option<GetKind<'a>> {
         let context = self.shared.context;
         let mut method = "";
         let item = method_call(expr, |callee| {
@@ -65,7 +91,7 @@ impl<'a> Builder<'_, 'a> {
             method = found.copied().unwrap_or_default();
             found.is_some()
         });
-        let kind = match item {
+        Some(match item {
             Some(_) if method == "pop" => GetKind::Call(expr, Callee::Helper(Helper::Pop)),
             Some((collection, args)) => {
                 let index = match method {
@@ -76,9 +102,7 @@ impl<'a> Builder<'_, 'a> {
                 GetKind::Item { collection, index, items: context.items(&collection.ty) }
             }
             None => GetKind::Call(expr, self.opened_function(expr)?),
-        };
-        let Type::Named(option) = &expr.ty else { unreachable!("both give an `Option`") };
-        Some(Get { kind, operands: self.known_operands(&option.args[0]) })
+        })
     }
 
     /// The opened version of the function that a call names, when its declared result is an `Option`.
@@ -163,7 +187,107 @@ impl<'a> Builder<'_, 'a> {
                 Source::Item(Read { items: *items, collection, index })
             }
             GetKind::Call(call, callee) => Source::Call(call, callee.clone()),
+            GetKind::Map(map) => self.map_source(*map),
         }
+    }
+
+    fn map_source(&mut self, map: Change<'a>) -> Source<'a> {
+        let option = self.source_of(map.option, map.change);
+        let early = (!self.is_simple(map.change)).then(|| self.value(map.change));
+        Source::Map(map, Box::new(option), early)
+    }
+
+    /// `option.map(change)` where the program needs the whole `Option`, or `None` for another expression.
+    pub(super) fn whole_map(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let map = self.map_of(expr)?;
+        let source = self.map_source(map);
+        let (item, result) = (self.slot(), self.slot());
+        let (missing, end) = (self.label(), self.label());
+        self.read_source(&source, item, missing);
+        let option = self.shared.context.option;
+        let fields = vec![item];
+        self.op(Op::Record { to: result, item: Some(option), variant: SOME, fields });
+        self.op(Op::Jump(end));
+        self.op(Op::Label(missing));
+        self.op(Op::Tag { to: result, item: option, variant: NONE });
+        self.op(Op::Label(end));
+        self.drop_source(&source);
+        self.live.push(result);
+        Some(result)
+    }
+
+    /// `is_some`, `is_none`, `is_ok` and `is_err`, or `None` for another expression.
+    pub(super) fn tested(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let context = self.shared.context;
+        let mut is_wanted = false;
+        let (tested, _) = method_call(expr, |callee| {
+            let names = match callee.item {
+                item if item == context.option => ["is_some", "is_none"],
+                item if item == context.fallible => ["is_ok", "is_err"],
+                _ => return false,
+            };
+            is_wanted = context.is_method(callee, names[0]);
+            is_wanted || context.is_method(callee, names[1])
+        })?;
+        let (other, end) = (self.label(), self.label());
+        let source = match self.get_of(tested) {
+            Some(get) => self.source(&get),
+            None => {
+                let kept = self.peek(tested).map(Operand::kept);
+                Source::Option(kept.unwrap_or_else(|| self.value(tested).into()))
+            }
+        };
+        match &source {
+            Source::Option(value) if matches!(tested.ty, Type::Fallible { .. }) => {
+                self.op(Op::IsOk { value: value.slot, otherwise: other });
+            }
+            Source::Option(value) => {
+                self.op(Op::IsVariant { value: value.slot, variant: SOME, otherwise: other });
+            }
+            _ => {
+                let item = self.slot();
+                self.read_source(&source, item, other);
+                self.op(Op::Drop { slot: item });
+            }
+        }
+        let result = self.slot();
+        self.op(Op::Word { to: result, word: if is_wanted { TRUE } else { FALSE } });
+        self.op(Op::Jump(end));
+        self.op(Op::Label(other));
+        self.op(Op::Word { to: result, word: if is_wanted { FALSE } else { TRUE } });
+        self.op(Op::Label(end));
+        self.drop_source(&source);
+        self.live.push(result);
+        Some(result)
+    }
+
+    /// `result.map_err(change)`, or `None` for another expression.
+    pub(super) fn map_error(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let context = self.shared.context;
+        let (fallible, args) = method_call(expr, |callee| {
+            callee.item == context.fallible && context.is_method(callee, "map_err")
+        })?;
+        let change = &args[0].value;
+        let value = self.value(fallible);
+        let early = (!self.is_simple(change)).then(|| self.value(change));
+        let result = self.slot();
+        let (failed, end) = (self.label(), self.label());
+        self.op(Op::IsOk { value, otherwise: failed });
+        if let Some(change) = early {
+            self.op(Op::Drop { slot: change });
+        }
+        self.op(Op::Move { to: result, from: value });
+        self.op(Op::Jump(end));
+        self.op(Op::Label(failed));
+        let error = self.fill(|to| Op::Field { to, record: value, index: 0 });
+        self.drop(value);
+        let change = early.unwrap_or_else(|| self.value(change));
+        let error = self.call(Callee::Value, vec![change, error]);
+        self.take(error);
+        self.op(Op::Err { to: result, error });
+        self.op(Op::Label(end));
+        self.live.push(result);
+        Some(result)
     }
 
     /// The index of an item. That of the last item is -1 in an empty list.
@@ -269,6 +393,7 @@ impl<'a> Builder<'_, 'a> {
             Some(GetKind::Call(call, callee)) if self.is_simple(other) => {
                 Source::Call(call, callee)
             }
+            Some(GetKind::Map(map)) if self.is_simple(other) => self.map_source(map),
             _ => {
                 let kept = if is_unchanged { self.peek(optional) } else { None };
                 Source::Option(kept.map_or_else(|| self.value(optional).into(), Operand::kept))
@@ -290,7 +415,31 @@ impl<'a> Builder<'_, 'a> {
                 self.op(Op::IsVariant { value: record, variant: SOME, otherwise: missing });
                 self.op(Op::Field { to, record, index: 0 });
             }
+            Source::Map(map, option, None) => {
+                let item = self.slot();
+                self.read_source(option, item, missing);
+                let change = self.value(map.change);
+                self.change(map, change, item, to);
+            }
+            Source::Map(map, option, Some(change)) => {
+                let (item, unused, end) = (self.slot(), self.label(), self.label());
+                self.read_source(option, item, unused);
+                self.change(map, *change, item, to);
+                self.op(Op::Jump(end));
+                self.op(Op::Label(unused));
+                self.op(Op::Drop { slot: *change });
+                self.op(Op::Jump(missing));
+                self.op(Op::Label(end));
+            }
         }
+    }
+
+    /// Fills `to` with what the function makes from the item.
+    fn change(&mut self, map: &Change<'a>, change: Slot, item: Slot, to: Slot) {
+        let outer = std::mem::replace(&mut self.span, map.call.span);
+        let changed = self.call(Callee::Value, vec![change, item]);
+        self.move_to(to, changed);
+        self.span = outer;
     }
 
     fn opened_call(&mut self, call: &'a hir::Expr, opened: Callee) -> Slot {
@@ -308,6 +457,7 @@ impl<'a> Builder<'_, 'a> {
         match source {
             Source::Item(read) => self.drop_operands(read),
             Source::Option(option) if !option.is_kept => self.drop(option.slot),
+            Source::Map(_, option, _) => self.drop_source(option),
             Source::Call(..) | Source::Option(_) => {}
         }
     }
@@ -315,7 +465,10 @@ impl<'a> Builder<'_, 'a> {
     /// Whether nobody sees if this value is made or not: it cannot panic, wait or change a variable.
     fn is_simple(&self, expr: &hir::Expr) -> bool {
         match &expr.kind {
-            ExprKind::Literal(_) | ExprKind::Local(_) => true,
+            ExprKind::Literal(_)
+            | ExprKind::Local(_)
+            | ExprKind::Closure { .. }
+            | ExprKind::Function(_) => true,
             ExprKind::Convert { value, .. } => self.is_simple(value),
             ExprKind::Field { value, .. } => self.is_simple(value),
             ExprKind::Tuple(items) | ExprKind::List(items) => {

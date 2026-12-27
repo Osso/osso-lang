@@ -1,0 +1,34 @@
+half 6
+adder 1
+half 7
+adder 1
+$Some(4) $None
+checked 5
+naming a
+5
+checked 1
+naming a
+a $Fault::Small
+$Some(14) $None
+$Some((3, [3])) $Some(10) 8
+$Some("$4") $Some("$-1") $None
+half 8
+4 a
+half 2
+called 1
+$Some([1, 2, 1, 2]) $Some([1, 2, 3])
+checked 1
+checked 2
+checked 3
+checked 4
+$[false, false, true, true] $[true, true, false, false]
+true false true false
+half 4
+half 5
+true true true false true
+checked 4
+checked 1
+true true true 1
+half 3
+half 2
+end

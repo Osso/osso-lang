@@ -330,6 +330,22 @@ fn a_closure_that_is_only_called_has_no_object() {
         ),
         0
     );
+    // `map` and `map_err` call it here.
+    assert_eq!(
+        objects(
+            "fn main() {
+                let start = 1;
+                let found = [1, 2].get(start).map(i => i + start);
+                if found.is_some() && let Some(n) = found { print(n); }
+                match pair(start).map_err(text => text.char_count() + start) {
+                    Ok((n, m)) => print(n + m),
+                    Err(n) => print(n),
+                }
+            }
+            fn pair(n: int) -> (int, int) ! str { if n > 1 { Err(\"a\") } else { Ok((n, n)) } }"
+        ),
+        0
+    );
     // Another function calls it, or it is not known which one it is.
     assert_eq!(
         objects(

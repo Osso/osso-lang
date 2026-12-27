@@ -1,0 +1,97 @@
+enum Fault {
+    Small,
+    Named(str),
+}
+
+struct Item {
+    name: str,
+    next: Option<int>,
+}
+
+fn half(n: int) -> Option<int> {
+    print("half {n}");
+    if n % 2 == 0 { Some(n.div(2)) } else { None }
+}
+
+fn checked(n: int) -> int ! Fault {
+    print("checked {n}");
+    if n < 3 {
+        return Err(Fault::Small);
+    }
+    Ok(n)
+}
+
+fn adder(n: int) -> fn(int) -> int {
+    print("adder {n}");
+    x => x + n
+}
+
+fn naming(prefix: str) -> fn(Fault) -> str {
+    print("naming {prefix}");
+    fault => "{prefix} ${fault}"
+}
+
+fn next_of(items: Map<str, Item>, name: str) -> Option<str> {
+    items.get(name).map(item => item.next).map(next => "$" + "{next.unwrap_or(-1)}")
+}
+
+fn twice(n: int) -> int {
+    n * 2
+}
+
+fn named(n: int, limit: int) -> int ! str {
+    let value = checked(n).map_err(fault => "{limit}: ${fault}")?;
+    Ok(value + limit)
+}
+
+fn main() {
+    // The option first, then the function, then the call. The function is made also for `None`.
+    print("${half(6).map(adder(1))} ${half(7).map(adder(1))}");
+    for n in [5, 1] {
+        match checked(n).map_err(naming("a")) {
+            Ok(value) => print(value),
+            Err(text) => print(text),
+        }
+    }
+
+    // A chain, a function of the program, and a closure that nobody calls.
+    let mut list = [3, 4, 5];
+    let step = list.len();
+    print(
+        "${list.get(1).map(x => x + step).map(twice)} ${list.get(9).map(twice).map(x => x.show())}",
+    );
+    print(
+        "${list.first().map(x => (x, [x]))} ${list.pop().map(twice)} {list.last().map(twice).unwrap_or(0)}",
+    );
+    let item = Item { name: "a", next: Some(4) };
+    let items = ["a": item, "b": Item { ...item, next: None }];
+    print("${next_of(items, "a")} ${next_of(items, "b")} ${next_of(items, "c")}");
+    if let Some((n, text)) = half(8).map(n => (n, item.name)) {
+        print("{n} {text}");
+    }
+    half(2).map(n => print("called {n}"));
+
+    // The variable keeps its value, also when the closure has a copy of it.
+    let mut found = Some([1, 2]);
+    let longer = found.map(items => items + found.unwrap_or([]));
+    found = found.map(items => items + [3]);
+    print("${longer} ${found}");
+
+    let mut results: List<int ! str> = [];
+    for n in 1..5 {
+        results.push(named(n, n));
+    }
+    print("${results.map(result => result.is_ok())} ${results.map(result => result.is_err())}");
+
+    // Tests of an item, of a call, of a variable and of a field.
+    print(
+        "{list.get(0).is_some()} {list.get(7).is_some()} {items.get("c").is_none()} {items.get("a").is_none()}",
+    );
+    print(
+        "{half(4).is_some()} {half(5).is_none()} {found.is_some()} {found.is_none()} {item.next.is_some()}",
+    );
+    print("{checked(4).is_ok()} {checked(1).is_err()} {list.pop().is_some()} {list.len()}");
+    if half(3).is_none() && !half(2).map(twice).is_none() {
+        print("end");
+    }
+}

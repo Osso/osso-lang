@@ -95,6 +95,7 @@ pub struct Context<'a> {
     bytes: ItemId,
     str: ItemId,
     pub option: ItemId,
+    fallible: ItemId,
     /// The types whose `+` joins two values.
     joined: [ItemId; 3],
     numbers: [ItemId; 4],
@@ -137,6 +138,7 @@ impl<'a> Context<'a> {
             bytes: item("bytes"),
             str: item("str"),
             option: item("Option"),
+            fallible: item("Fallible"),
             joined: ["str", "bytes", "List"].map(item),
             numbers: ["int", "num", "float", "bool"].map(item),
             resources: resources(program, &analysis.signatures, prelude),
@@ -916,9 +918,14 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
             }
             ExprKind::Call { callee, receiver, args } => {
-                if let Some(value) =
-                    self.or_other(expr).or_else(|| self.slice(expr)).or_else(|| self.length(expr))
-                {
+                let inline = self
+                    .or_other(expr)
+                    .or_else(|| self.whole_map(expr))
+                    .or_else(|| self.map_error(expr))
+                    .or_else(|| self.tested(expr))
+                    .or_else(|| self.slice(expr))
+                    .or_else(|| self.length(expr));
+                if let Some(value) = inline {
                     return value;
                 }
                 self.function_call(callee, receiver.as_deref(), args, expr.span)
@@ -1242,7 +1249,11 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// Whether this expression certainly changes no variable and does not leave the function.
     fn changes_nothing(&self, expr: &hir::Expr) -> bool {
         match &expr.kind {
-            ExprKind::Literal(_) | ExprKind::Local(_) | ExprKind::Const(_) => true,
+            ExprKind::Literal(_)
+            | ExprKind::Local(_)
+            | ExprKind::Const(_)
+            | ExprKind::Closure { .. }
+            | ExprKind::Function(_) => true,
             ExprKind::Not(value) | ExprKind::Negate(value) | ExprKind::Field { value, .. } => {
                 self.changes_nothing(value)
             }
@@ -2119,5 +2130,6 @@ const TRUE: u64 = Value::tag_word(TypeId::BOOL, 1);
 pub const TRUTH: u64 = TRUE - FALSE;
 const ZERO: u64 = 0b01;
 const ONE: u64 = 0b11;
-/// The position of `Some` in `Option`.
+/// The positions of the variants of `Option`.
+const NONE: u32 = 0;
 const SOME: u32 = 1;
