@@ -213,6 +213,9 @@ impl<'a> Parser<'a> {
             ("a pattern", Token::Range) => {
                 Some("write `_` for each value that you do not use, such as `Name(_, _)`".into())
             }
+            ("an expression", Token::Else) => {
+                Some("`else` follows the `}` of an `if`: `if a { ... } else { ... }`".into())
+            }
             ("a pattern", Token::Else) => Some("write `_ => ...` for all other values".into()),
             ("`in`", Token::Comma) => {
                 Some("write `for (index, value) in list.enumerate() { ... }`".into())

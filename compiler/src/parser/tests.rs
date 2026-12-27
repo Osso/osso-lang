@@ -131,9 +131,13 @@ fn an_open_brace_has_its_line_in_the_help() {
         ("fn a() {\n    if b {\n        c(\"{d} }}\");\n}\n", 2),
         ("fn a() {\n    match b {\n        1 => {{\n            c();\n        }\n    }\n}\n", 3),
         ("fn a() {\n    b();\n", 1),
+        ("fn a() {\n    if b {\n        c();\n    else {\n        d();\n    }\n}\n", 2),
+        ("fn a() -> int {\n    if b {\n        1\n    else {\n        2\n    }\n}\n", 2),
+        ("fn a() {\n    if b {\n        if c {}\n    else if d {\n    }\n}\n", 2),
         ("struct S {\n    n: int,\n\nfn a() {\n    b();\n}\n", 1),
     ] {
         let errors = parse(source).errors;
+        assert_eq!(errors.len(), 1, "{source}: {errors:?}");
         let help = format!("the `{{` in line {line} has no `}}`");
         assert_eq!(errors[0].help, Some(help), "{source}: {errors:?}");
     }

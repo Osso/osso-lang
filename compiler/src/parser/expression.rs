@@ -1001,18 +1001,49 @@ impl Parser<'_> {
                     self.report_open_function();
                     return Ok((statements, None));
                 }
+                Token::Else if self.is_in_if_body() => {
+                    self.report_open_if_body();
+                    return Ok((statements, None));
+                }
                 _ => {}
             }
             let before = self.position;
             match self.statement() {
                 Ok(Step::Statement(statement)) => statements.push(statement),
                 Ok(Step::Value(value)) => {
-                    self.advance();
+                    if !self.eat(Token::CloseBrace) {
+                        self.report_open_if_body();
+                    }
                     return Ok((statements, Some(Box::new(value))));
                 }
                 Err(Failed) => self.recover_statement(before),
             }
         }
+    }
+
+    /// Whether the innermost open `{` is the one of an `if`: the `if` is in the same line.
+    fn is_in_if_body(&self) -> bool {
+        let mut closed = 0;
+        let before = &self.lexemes[..self.position];
+        let open = before.iter().rposition(|lexeme| match lexeme.token {
+            Token::CloseBrace => {
+                closed += 1;
+                false
+            }
+            Token::OpenBrace if closed > 0 => {
+                closed -= 1;
+                false
+            }
+            token => token == Token::OpenBrace,
+        });
+        open.is_some_and(|open| {
+            let line = self.source[..before[open].span.start as usize].rfind('\n').unwrap_or(0);
+            before[..open]
+                .iter()
+                .rev()
+                .take_while(|lexeme| lexeme.span.start as usize >= line)
+                .any(|lexeme| lexeme.token == Token::If)
+        })
     }
 
     /// Whether the next function starts before the end of this one. The columns show it, because a
@@ -1029,6 +1060,12 @@ impl Parser<'_> {
             let help = self.open_brace_help();
             self.report(error.help(help.unwrap_or("a `}` is missing before this line".into())));
         }
+    }
+
+    fn report_open_if_body(&mut self) {
+        let error = Diagnostic::new("E0100", self.span(), "the block before `else` has no end");
+        let help = self.open_brace_help();
+        self.report(error.help(help.unwrap_or("write `}` before `else`".into())));
     }
 
     /// Continues after the statement that starts at `before`: after its `;`, after its last block, or
@@ -1083,7 +1120,7 @@ impl Parser<'_> {
             Some(value) => value,
             None => self.expr()?,
         };
-        if self.peek() == Token::CloseBrace {
+        if self.peek() == Token::CloseBrace || self.peek() == Token::Else && self.is_in_if_body() {
             return Ok(Step::Value(value));
         }
         if let Some(operator) = assignment_operator(self.peek()) {
