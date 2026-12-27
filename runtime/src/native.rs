@@ -752,9 +752,14 @@ fn repeat<T: Clone>(items: &[T], count: usize, name: fn(usize) -> String) -> Vec
     if size.is_none_or(|size| result.try_reserve_exact(size).is_err()) {
         panic(format!("there is no memory for {} {count} times", name(items.len())));
     }
-    // Something empty can have any count.
-    while result.len() < items.len() * count {
+    let size = items.len() * count;
+    if size > 0 {
         result.extend_from_slice(items);
+    }
+    // To copy all that is there is much faster than one copy for each time.
+    while result.len() < size {
+        let part = result.len().min(size - result.len());
+        result.extend_from_within(..part);
     }
     result
 }

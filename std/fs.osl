@@ -102,6 +102,10 @@ pub struct Writer {
 /// it: the lock does not stop one that only reads or writes. The file must exist, and it needs the
 /// permission to write, or to read for a `shared` lock. It is the lock of `fcntl`, which SQLite uses
 /// too; the command `flock` has another one.
+///
+/// To end a lock earlier, put it in a block of its own, or in a `mut` variable of the type
+/// `Option<FileLock>` and set that to `None`. A `shared` lock cannot change into a full one: end it,
+/// then take the other. Another program can change the file between the two, so read it again.
 pub struct FileLock {
     /// Waits until no other lock is in the way, also one of this program: a second `take` in the same
     /// scope waits forever. `shared` locks can be there together. With `part`, the lock is only for
