@@ -1,5 +1,6 @@
 use std::json;
 use std::json::DecodeError;
+use std::socket::Stream;
 use std::time;
 use std::time::Date;
 use std::url::Url;
@@ -244,7 +245,7 @@ pub struct Server {
 }
 
 /// A request that waits for its response. Without a response, the client gets the status 500 when no
-/// task has the exchange any more.
+/// task has the exchange any more, or 400 or 408 after an error of `read`.
 pub struct Exchange {
     pub request: Received,
     waiting: Waiting,
@@ -252,13 +253,22 @@ pub struct Exchange {
     /// Reads the body, once. `None` when it has more than `limit` bytes. A body that ends too early is
     /// an error, and so is a client that sends nothing for 30 seconds.
     pub fn read(self, limit: int) -> Option<bytes> ! HttpError {
-        let body = read_body(self.waiting, limit).map_err(to_http_error)?;
-        if body.len() > limit { None } else { Some(body) }
+        read_body(self.waiting, limit).map_err(to_http_error)?
     }
 
     /// The server writes the length of the body itself.
     pub fn respond(self, response: Response) -> () ! HttpError {
         respond(self.waiting, response).map_err(to_http_error)?;
+    }
+
+    /// Sends the response without a length and gives the connection, on which the program sends the
+    /// rest: a large file, events, or the messages of a WebSocket after the status 101. The server
+    /// takes no more requests from this connection. What the client sends, and a body that `read` did
+    /// not take, comes from the stream. The rest of the response ends with `close` or `end`, unless
+    /// `response` has the header `content-length`.
+    pub fn open(self, response: Response) -> Stream ! HttpError {
+        let opened = open(self.waiting, response).map_err(to_http_error)?;
+        stream_of(opened.descriptor, opened.start, self.request.remote)
     }
 }
 
@@ -302,6 +312,13 @@ pure fn to_http_error(error: ForeignError) -> HttpError {
 
 struct Waiting {}
 
+/// A connection that the server does not own any more. Only `stream_of` closes it.
+struct Opened {
+    descriptor: int,
+    /// What the server has read after the request.
+    start: bytes,
+}
+
 struct Exchanged {
     response: Response,
     /// How long the exchange took.
@@ -316,10 +333,13 @@ fn next(server: Server) -> Waiting ! ForeignError;
 
 fn received(waiting: Waiting) -> Received ! ForeignError;
 
-/// At most `limit` bytes and one more, which shows that the body is too large.
-fn read_body(waiting: Waiting, limit: int) -> bytes ! ForeignError;
+fn read_body(waiting: Waiting, limit: int) -> Option<bytes> ! ForeignError;
 
 fn respond(waiting: Waiting, response: Response) -> () ! ForeignError;
+
+fn open(waiting: Waiting, response: Response) -> Opened ! ForeignError;
+
+fn stream_of(descriptor: int, start: bytes, remote: str) -> Stream;
 
 /// Sends one request, without a redirect.
 fn send(request: Request) -> Exchanged ! ForeignError;

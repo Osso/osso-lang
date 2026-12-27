@@ -13,7 +13,12 @@ pub struct Input<R> {
 
 impl<R: Read> Input<R> {
     pub fn new(source: R) -> Self {
-        Self { source: BufReader::with_capacity(BLOCK, source), started: Vec::new() }
+        Self::after(Vec::new(), source)
+    }
+
+    /// Gives these bytes first.
+    pub fn after(started: Vec<u8>, source: R) -> Self {
+        Self { source: BufReader::with_capacity(BLOCK, source), started }
     }
 
     pub fn line(&mut self, limit: usize) -> io::Result<Option<String>> {

@@ -4,7 +4,7 @@ use crate::http::Response;
 use osso_binding::{Bytes, Handle, Named, data};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::os::fd::OwnedFd;
+use std::os::fd::{IntoRawFd, OwnedFd};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -49,6 +49,12 @@ data! {
         headers: Vec<(String, String)>,
         remote: String,
     }
+
+    /// A connection that the server does not own any more, and what it has read after the request.
+    pub struct Opened {
+        descriptor: i64,
+        start: Bytes,
+    }
 }
 
 struct Request {
@@ -60,6 +66,8 @@ struct Request {
     is_asking: bool,
     /// The client can send another request on this connection.
     is_kept: bool,
+    /// For a program that forgets the response, or cannot give one because the body is wrong.
+    status_without_response: u16,
     /// Gives the connection back to its thread.
     done: Sender<Connection>,
 }
@@ -120,33 +128,56 @@ pub fn received(waiting: Handle<Waiting>) -> Result<Received, String> {
     Ok(waiting.received.clone())
 }
 
-pub fn read_body(waiting: Handle<Waiting>, limit: i64) -> Result<Bytes, String> {
+/// `None` for a body of more than `limit` bytes.
+pub fn read_body(waiting: Handle<Waiting>, limit: i64) -> Result<Option<Bytes>, String> {
     let limit = u64::try_from(limit).map_err(|_| "the limit is negative")?;
     let mut request = lock(&waiting.request);
     let request = request.as_mut().ok_or("the request has its response already")?;
     if std::mem::replace(&mut request.is_read, true) {
         return Err("`read` was called before".into());
     }
-    request.read(limit.saturating_add(1)).map(Bytes).map_err(|error| match error.kind() {
-        ErrorKind::UnexpectedEof => "the body ended too early".into(),
-        ErrorKind::WouldBlock => "the client sent nothing for 30 seconds".into(),
-        _ => error.to_string(),
+    request.read(limit).map(|body| body.map(Bytes)).map_err(|error| {
+        let is_late = error.kind() == ErrorKind::WouldBlock;
+        request.status_without_response = if is_late { 408 } else { 400 };
+        match error.kind() {
+            ErrorKind::UnexpectedEof => "the body ended too early".into(),
+            ErrorKind::WouldBlock => "the client sent nothing for 30 seconds".into(),
+            _ => error.to_string(),
+        }
     })
 }
 
 pub fn respond(waiting: Handle<Waiting>, response: Response) -> Result<(), String> {
-    let status = u16::try_from(response.status).ok().filter(|status| (200..1000).contains(status));
+    let status = checked_status(&response, 200)?;
+    let request = take_request(&waiting)?;
+    request.respond(status, &response.headers, &response.body.0).map_err(|error| error.to_string())
+}
+
+pub fn open(waiting: Handle<Waiting>, response: Response) -> Result<Opened, String> {
+    let status = checked_status(&response, 101)?;
+    let request = take_request(&waiting)?;
+    request.open(status, &response.headers, &response.body.0).map_err(|error| error.to_string())
+}
+
+fn take_request(waiting: &Waiting) -> Result<Request, String> {
+    lock(&waiting.request).take().ok_or_else(|| "the request has its response already".into())
+}
+
+/// The status, if the server can send this response.
+fn checked_status(response: &Response, least: u16) -> Result<u16, String> {
+    let status = u16::try_from(response.status).ok();
+    let status = status.filter(|status| (least..1000).contains(status));
     let status = status.ok_or_else(|| format!("{} is not a status", response.status))?;
     response.headers.iter().try_for_each(|(name, value)| check_header(name, value))?;
-    let request = lock(&waiting.request).take().ok_or("the request has its response already")?;
-    request.respond(status, &response.headers, &response.body.0).map_err(|error| error.to_string())
+    Ok(status)
 }
 
 impl Drop for Waiting {
     fn drop(&mut self) {
         if let Some(request) = lock(&self.request).take() {
             // A client that is gone does not need the answer.
-            let _ = request.respond(500, &[], b"");
+            let status = request.status_without_response;
+            let _ = request.respond(status, &[], b"");
         }
     }
 }
@@ -227,14 +258,22 @@ fn serve(stream: TcpStream, requests: &Sender<Request>) -> io::Result<()> {
             Some(Ok(head)) => head,
             Some(Err(Refused(status))) => {
                 connection.is_open = false;
-                connection.write(status, &[], b"", true)?;
+                connection.write(status, &[], Some(0), b"")?;
                 break;
             }
         };
         let (done, back) = channel();
         let Head { received, body, is_asking, is_kept } = head;
-        let request =
-            Request { received, connection, body, is_read: false, is_asking, is_kept, done };
+        let request = Request {
+            received,
+            connection,
+            body,
+            is_read: false,
+            is_asking,
+            is_kept,
+            status_without_response: 500,
+            done,
+        };
         // It fails when the server is dropped.
         if requests.send(request).is_err() {
             return Ok(());
@@ -356,8 +395,8 @@ impl Connection {
         &mut self,
         status: u16,
         headers: &[(String, String)],
+        length: Option<usize>,
         body: &[u8],
-        has_body: bool,
     ) -> io::Result<()> {
         let has = |name: &str| headers.iter().any(|header| header.0.eq_ignore_ascii_case(name));
         let mut answer = format!("HTTP/1.1 {status} {}\r\n", reason(status));
@@ -370,12 +409,15 @@ impl Connection {
         if !self.is_open && !has("connection") {
             answer += "Connection: close\r\n";
         }
-        if ![204, 304].contains(&status) {
-            answer += &format!("Content-Length: {}\r\n", body.len());
+        let has_body = ![204, 304].contains(&status);
+        if let Some(length) = length
+            && has_body
+        {
+            answer += &format!("Content-Length: {length}\r\n");
         }
         answer += "\r\n";
         let mut answer = answer.into_bytes();
-        if has_body && ![204, 304].contains(&status) {
+        if has_body {
             answer.extend_from_slice(body);
         }
         self.stream.write_all(&answer)
@@ -392,21 +434,28 @@ impl Connection {
 }
 
 impl Request {
-    /// At most `most` bytes of the body.
-    fn read(&mut self, most: u64) -> io::Result<Vec<u8>> {
+    /// The body, or `None` when it has more than `limit` bytes.
+    fn read(&mut self, limit: u64) -> io::Result<Option<Vec<u8>>> {
+        // The rest of a body that is not complete is not the next request.
+        let is_kept = std::mem::take(&mut self.is_kept);
+        if matches!(self.body, Body::Sized(size) if size > limit) {
+            return Ok(None);
+        }
         if std::mem::take(&mut self.is_asking) {
             self.connection.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
         }
-        let result = match self.body {
+        let body = match self.body {
             Body::Sized(size) => {
                 let mut body = Vec::new();
-                self.connection.take(size.min(most), &mut body).map(|()| body)
+                self.connection.take(size, &mut body)?;
+                body
             }
-            Body::Chunked => self.connection.chunks(most),
+            // One more byte shows that the body is too large.
+            Body::Chunked => self.connection.chunks(limit.saturating_add(1))?,
         };
-        // The rest of a body that is not complete is not the next request.
-        self.is_kept &= result.as_ref().is_ok_and(|body| (body.len() as u64) < most);
-        result
+        let is_complete = body.len() as u64 <= limit;
+        self.is_kept = is_kept && is_complete;
+        Ok(is_complete.then_some(body))
     }
 
     fn respond(mut self, status: u16, headers: &[(String, String)], body: &[u8]) -> io::Result<()> {
@@ -415,12 +464,28 @@ impl Request {
         });
         let is_done = self.is_read || self.body == Body::Sized(0);
         self.connection.is_open = self.is_kept && is_done && !is_closed;
-        let has_body = self.received.method != "HEAD";
-        let result = self.connection.write(status, headers, body, has_body);
+        let sent = if self.received.method == "HEAD" { b"" } else { body };
+        let result = self.connection.write(status, headers, Some(body.len()), sent);
         self.connection.is_open &= result.is_ok();
         // The thread waits for it.
         let _ = self.done.send(self.connection);
         result
+    }
+
+    /// Sends the start of a response. The thread of the connection ends, because `done` is gone.
+    fn open(
+        mut self,
+        status: u16,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> io::Result<Opened> {
+        self.connection.is_open = false;
+        self.connection.write(status, headers, None, body)?;
+        let Connection { stream, buffer, .. } = self.connection;
+        // A new `Stream` has no limits.
+        stream.set_read_timeout(None)?;
+        stream.set_write_timeout(None)?;
+        Ok(Opened { descriptor: stream.into_raw_fd().into(), start: Bytes(buffer) })
     }
 }
 
@@ -504,6 +569,7 @@ fn body_of(lengths: &[&str], encodings: &[&str], is_new: bool) -> Result<Body, R
 
 fn reason(status: u16) -> &'static str {
     match status {
+        101 => "Switching Protocols",
         200 => "OK",
         201 => "Created",
         202 => "Accepted",

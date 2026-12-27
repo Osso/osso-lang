@@ -275,6 +275,8 @@ fn main() -> () ! HttpError | IoError {
         ("head only", "HEAD /b HTTP/1.1\r\nHost: a\r\n{last}\r\n"),
         ("old", "GET /b HTTP/1.0\r\n\r\n"),
         ("asks", "{post}Expect: 100-continue\r\nContent-Length: 1\r\n{last}\r\nx"),
+        ("asks too much", "{post}Expect: 100-continue\r\nContent-Length: 21\r\n\r\n"),
+        ("no answer", "POST /c HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nabc"),
         ("not read", "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nxGET /b HTTP/1.1\r\nHost: a\r\n\r\n"),
         ("cut", "{post}Content-Length: 9\r\n\r\nabc"),
         ("cut chunk", "{chunked}\r\n9\r\nabc"),
@@ -331,6 +333,9 @@ fn serve(server: Server) -> () ! HttpError {
 
 fn answer(exchange: Exchange) -> () ! HttpError {
     let mut text = exchange.request.path;
+    if text == "/c" {
+        let _ = exchange.read(20)?;
+    }
     if text == "/a" {
         text = match exchange.read(20) {
             Ok(Some(body)) => "{body.len()} bytes",
@@ -350,6 +355,8 @@ too many chunks: HTTP/1.1 200 OK | Connection: close | Content-Length: 10 | too 
 head only: HTTP/1.1 200 OK | Connection: close | Content-Length: 3
 old: HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
 asks: HTTP/1.1 100 Continue | HTTP/1.1 200 OK | Connection: close | Content-Length: 8 | 1 bytes
+asks too much: HTTP/1.1 200 OK | Connection: close | Content-Length: 10 | too large
+no answer: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
 not read: HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
 cut: HTTP/1.1 200 OK | Connection: close | Content-Length: 25 | the body ended too early
 cut chunk: HTTP/1.1 200 OK | Connection: close | Content-Length: 25 | the body ended too early
@@ -559,4 +566,63 @@ fn check_drops(output: &str) {
 
 fn files_in(directory: &Path) -> usize {
     std::fs::read_dir(directory).unwrap().count()
+}
+
+#[test]
+fn http_server_gives_a_connection_to_the_program() {
+    let source = r#"use std::fs::IoError;
+use std::http;
+use std::http::{HttpError, Response, Server};
+use std::socket::Stream;
+use std::task;
+use std::task::TaskPanicked;
+
+fn main() -> () ! HttpError | IoError | TaskPanicked {
+    let server = Server::listen("127.0.0.1:0")?;
+    let port = server.port()?;
+    // The client sends the first message together with its request.
+    let client = Stream::tcp("127.0.0.1:{port}")?;
+    client.write("GET /ws HTTP/1.1\r\nHost: a\r\nUpgrade: echo\r\n\r\nfirst\n")?;
+    let exchange = server.next()?;
+    let headers = [("connection", "Upgrade"), ("upgrade", "echo")];
+    let stream = exchange.open(Response { status: 101, headers })?;
+    print("{stream.peer_ip()} {stream.read_line()?}");
+    client.write("second\n")?;
+    print(stream.read_line()?);
+    stream.write("answer\n")?;
+    while let Some(line) = client.read_line()? {
+        if !line.starts_with("Date: ") { print(line); }
+        if line == "answer" { break; }
+    }
+    // A read that waits in another task ends.
+    let waiting = task::spawn(() => stream.read());
+    stream.close();
+    print("{waiting.join()?} {client.read()?}");
+    stream.close();
+    print([stream.write("x").is_ok(), exchange.respond(Response { status: 200 }).is_ok()]);
+
+    let get = task::spawn(() => http::get("http://127.0.0.1:{port}/large"));
+    let exchange = server.next()?;
+    print([exchange.open(Response { status: 1 })]);
+    let stream = exchange.open(Response { status: 200, body: b"start " })?;
+    for i in 0..3 { stream.write("{i} ")?; }
+    stream.end()?;
+    print(get.join()?.text()?);
+}
+"#;
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("http_open.osl");
+    std::fs::write(&file, source).unwrap();
+    let expected = r#"Some("127.0.0.1") Some("first")
+Some("second")
+HTTP/1.1 101 Switching Protocols
+connection: Upgrade
+upgrade: echo
+
+answer
+b"" b""
+[false, false]
+[Err(1 is not a status)]
+start 0 1 2 
+"#;
+    assert_eq!(osso(&["run", file.to_str().unwrap()]), (expected.into(), String::new(), 0));
 }

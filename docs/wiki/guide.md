@@ -14,7 +14,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::env` | arguments, environment variables, the current directory |
 | `std::fs` | files, directories, links and paths; `Reader` and `Writer` for large files; `replace_text` changes a file in one step |
 | `std::hash` | SHA-1, SHA-2, MD5, HMAC-SHA256 and CRC-32; `Hasher` for data in pieces |
-| `std::http` | client and server; `encode_part` and `decode_part` for `a%20b` |
+| `std::http` | client and server, also for WebSockets (`Exchange.open`); `encode_part` and `decode_part` for `a%20b` |
 | `std::io` | standard input and output, also as `bytes` |
 | `std::process` | run other programs; `exit` |
 | `std::random` | random numbers and bytes |

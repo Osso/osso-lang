@@ -51,6 +51,10 @@ pub struct Stream {
     /// Tells the other program that nothing more comes. This program can still read.
     pub fn end(self) -> () ! IoError;
 
+    /// Ends the connection in both directions, for every task that has it: a read that waits gives the
+    /// end, and a write is an error. `end` still lets this program read.
+    pub fn close(self);
+
     /// The longest time to wait in each read and write; then the error has the kind `TimedOut`, and a
     /// later read continues at the same place. `None`, as in a new stream, is no limit.
     pub fn set_timeout(self, seconds: Option<num>) -> () ! IoError;

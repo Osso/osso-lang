@@ -490,6 +490,7 @@ pub fn find(module: &str, name: &str) -> Option<Native> {
         "std::http" if name == "decode_part" => {
             Some(optional!(|a| { decode_url_part(a.value(0).as_str()).map(Value::str) }))
         }
+        "std::http" if name == "stream_of" => Some(crate::socket::stream_of_exchange()),
         "std::binary" => crate::binary::find(name),
         "std::cli" => crate::cli::find(name),
         "std::env" => crate::system::find_env(name),

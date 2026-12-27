@@ -109,8 +109,13 @@ impl Listener {
 
 impl Stream {
     fn new(address: String, peer: Option<IpAddr>, socket: UnixStream) -> Self {
+        Self::after(Vec::new(), address, peer, socket)
+    }
+
+    /// A stream that gives the bytes in `start` first.
+    fn after(start: Vec<u8>, address: String, peer: Option<IpAddr>, socket: UnixStream) -> Self {
         let socket = Arc::new(socket);
-        let reader = Mutex::new(Input::new(Socket(socket.clone())));
+        let reader = Mutex::new(Input::after(start, Socket(socket.clone())));
         Self { address, peer, socket, reader, writing: Mutex::default() }
     }
 
@@ -286,12 +291,32 @@ pub fn find(name: &str) -> Option<Native> {
             let end = |stream: &Stream| stream.socket.shutdown(Shutdown::Write);
             on_stream(&a.value(0), end, |()| Value::UNIT)
         }),
+        "Stream::close" => native!(|a| {
+            let stream = a.value(0);
+            let stream: &Stream = shared(&stream);
+            // An error means that the connection is gone already.
+            let _ = stream.socket.shutdown(Shutdown::Both);
+            Value::UNIT
+        }),
         "Stream::set_timeout" => native!(|a| {
             let (stream, seconds) = (a.value(0), a.value(1));
             let limit = seconds.fields().first().map(duration);
             on_stream(&stream, |stream| stream.set_timeout(limit), |()| Value::UNIT)
         }),
         _ => return None,
+    })
+}
+
+/// The connection of a request that the server of `std::http` gives to the program.
+pub fn stream_of_exchange() -> Native {
+    native!(|a| {
+        let (start, remote) = (a.value(1), a.value(2));
+        let descriptor = i32::try_from(count_of(&a.value(0))).expect("a descriptor is an `i32`");
+        // SAFETY: `open` in `std-bindings/src/server.rs` gave up this descriptor, and only
+        // `Exchange::open` calls this function, once for each.
+        let socket = unsafe { OwnedFd::from_raw_fd(descriptor) };
+        let (start, remote) = (bytes(&start).to_vec(), remote.as_str());
+        object(Stream::after(start, remote.to_string(), remote.parse().ok(), socket.into()))
     })
 }
 
