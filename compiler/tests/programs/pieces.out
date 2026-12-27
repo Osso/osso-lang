@@ -18,3 +18,9 @@ b"\n"
 b""
 the data ends after 4 of 100 bytes
 Some("cd")
+b"01"
+b"a123bcd789"
+b"a12\x00\x00\x00\x00e"
+b"e\x00"
+b"a1f"
+No such file or directory

@@ -1049,6 +1049,14 @@ impl<'a> Checker<'a> {
                 ty = num;
             }
         }
+        let sliced = &*name.text == "slice"
+            && match &found {
+                Some(method) => self.takes_open_range(method.callee.item),
+                None => ty == Type::Unknown,
+            };
+        if sliced {
+            self.sliced = args.first().map(|range| range.value.span);
+        }
         let Some(Method { mut callee, signature }) = found else {
             self.check_stray(args);
             if ty != Type::Unknown {
@@ -1074,13 +1082,13 @@ impl<'a> Checker<'a> {
         self.check_purity(callee.item, signature, name.span);
         callee.type_args =
             self.function_arguments(signature, callee.type_args, type_args, name.span);
-        let builtin = self.builtin();
-        if &*name.text == "slice"
-            && [builtin.str, builtin.bytes, builtin.list].contains(&callee.item)
-        {
-            self.sliced = args.first().map(|range| range.value.span);
-        }
         self.finish_call(callee, signature, Some(receiver), args, span, want)
+    }
+
+    /// Whether the `slice` of this type knows the end of `start..`.
+    fn takes_open_range(&self, item: ItemId) -> bool {
+        let builtin = self.builtin();
+        [builtin.str, builtin.bytes, builtin.list].contains(&item)
     }
 
     /// The habit `Type.name` for a function or a variant of a type.

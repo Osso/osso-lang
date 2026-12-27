@@ -17,6 +17,28 @@ fn message<T>(outcome: T ! IoError) -> str {
     }
 }
 
+fn change_in_place(path: str) -> () ! IoError {
+    Writer::create(path)?.write("0123456789")?;
+    let reader = Reader::open(path)?;
+    print(reader.read_exact(2)?);
+    let writer = Writer::open(path)?;
+    writer.write("a")?;
+    writer.seek(4)?;
+    writer.write("bc")?;
+    writer.write("d")?;
+    reader.seek(0)?;
+    print(reader.read()?);
+    writer.set_len(3)?;
+    writer.write("e")?;
+    print(fs::read_bytes(path)?);
+    writer.set_len(9)?;
+    print(fs::read_bytes(path)?.slice(7..));
+    let end = Writer::append(path)?;
+    end.set_len(2)?;
+    end.write("f")?;
+    print(fs::read_bytes(path)?);
+}
+
 fn main() -> () ! IoError {
     let directory = fs::create_temp_dir()?;
     let path = fs::join(directory, "a");
@@ -55,5 +77,7 @@ fn main() -> () ! IoError {
     print(message(reader.read_exact(100)));
     reader.seek(3)?;
     print(reader.read_line()?);
+    change_in_place(path)?;
+    print(message(Writer::open(fs::join(directory, "none"))));
     fs::remove_dir_all(directory)?;
 }

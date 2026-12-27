@@ -65,8 +65,8 @@ pub struct Reader: Iterate<str ! IoError> {
     /// Exactly `count` bytes. An earlier end is an error.
     pub fn read_exact(self, count: int) -> bytes ! IoError;
 
-    /// The next read starts at this byte of the file. A position after the end is allowed: there is
-    /// nothing to read there. A negative position panics.
+    /// The next read starts at this byte of the file, and it sees what a `Writer` has changed. A
+    /// position after the end is allowed: there is nothing to read there. A negative position panics.
     pub fn seek(self, position: int) -> () ! IoError;
 }
 
@@ -78,6 +78,17 @@ pub struct Writer {
 
     /// Writes at the end of the file, or makes the file.
     pub fn append(path: str) -> Writer ! IoError;
+
+    /// Changes a file in place, from its first byte. The file must exist and keeps its contents.
+    pub fn open(path: str) -> Writer ! IoError;
+
+    /// The next write starts at this byte of the file. After the end, the bytes between are zero. A
+    /// negative position panics, and so does a writer from `append`.
+    pub fn seek(self, position: int) -> () ! IoError;
+
+    /// Cuts the file to this number of bytes, or adds zeros at its end. The place of the next write
+    /// stays the same.
+    pub fn set_len(self, length: int) -> () ! IoError;
 
     /// Writes the text as it is, so a line needs its `\n`.
     pub fn write(self, text: str) -> () ! IoError;

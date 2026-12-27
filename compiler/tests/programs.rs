@@ -573,11 +573,23 @@ fn random_values_need_a_possible_count_and_range() {
 }
 
 #[test]
-fn a_reader_has_no_negative_position() {
-    let source = "use std::fs::{IoError, Reader};
-fn main() -> () ! IoError { Reader::open(\"/dev/null\")?.seek(-4)?; }";
-    let message = panic_message("reader_seek", source).1;
-    assert_eq!(message, "`seek` needs a position of at least 0, not -4");
+fn a_file_has_only_possible_positions() {
+    let failing = |name: &str, call: &str| {
+        let main = format!("fn main() -> () ! IoError {{ {call}?; }}");
+        panic_message(name, &format!("use std::fs::{{IoError, Reader, Writer}};\n{main}")).1
+    };
+    let below = "needs a position of at least 0, not -4";
+    let seek = format!("`seek` {below}");
+    assert_eq!(failing("position1", "Reader::open(\"/dev/null\")?.seek(-4)"), seek);
+    assert_eq!(failing("position2", "Writer::open(\"/dev/null\")?.seek(-4)"), seek);
+    assert_eq!(
+        failing("position3", "Writer::open(\"/dev/null\")?.set_len(-1)"),
+        "`set_len` needs a length of at least 0, not -1"
+    );
+    assert_eq!(
+        failing("position4", "Writer::append(\"/dev/null\")?.seek(0)"),
+        "`append` writes only at the end of the file; use `Writer::open` with `seek`"
+    );
 }
 
 #[test]

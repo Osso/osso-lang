@@ -1245,6 +1245,13 @@ fn a_pattern_can_have_a_type_without_a_name() {
 }
 
 #[test]
+fn only_a_known_slice_refuses_a_range_without_an_end() {
+    assert_eq!(body_errors("print(absent.slice(7..));").len(), 1);
+    let errors = body_errors("print([1].take(7..));");
+    assert!(errors.iter().any(|error| error.starts_with("E0413")), "{errors:?}");
+}
+
+#[test]
 fn a_returned_error_needs_err() {
     assert_eq!(
         errors("struct E {} fn f() -> int ! E { return E {}; }"),

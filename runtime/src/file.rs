@@ -10,7 +10,7 @@ use crate::task::{lock, shared};
 use crate::value::{Data, Shared, TypeId, Value};
 use std::cmp::Ordering;
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
 
 struct Reader {
@@ -22,6 +22,8 @@ struct Reader {
 /// give one.
 struct Writer {
     path: String,
+    /// The system puts each write at the end of the file.
+    appends: bool,
     file: Mutex<File>,
 }
 
@@ -62,14 +64,26 @@ fn read<T>(
     result(&reader.path, work(&mut lock(&reader.input)), value)
 }
 
-fn write(writer: &Value, data: &[u8]) -> Value {
+fn change(writer: &Value, work: impl FnOnce(&mut File) -> io::Result<()>) -> Value {
     let writer: &Writer = shared(writer);
-    result(&writer.path, lock(&writer.file).write_all(data), |()| Value::UNIT)
+    result(&writer.path, work(&mut lock(&writer.file)), |()| Value::UNIT)
 }
 
-fn writer(path: &str, file: io::Result<File>) -> Value {
+fn write(writer: &Value, data: &[u8]) -> Value {
+    change(writer, |file| file.write_all(data))
+}
+
+/// A place in a file or its length; `need` starts the message when it is negative.
+fn offset(need: &str, value: &Value) -> u64 {
+    if compare(value, &Value::int(0)) == Some(Ordering::Less) {
+        panic(format!("{need} of at least 0, not {}", show(value)));
+    }
+    count_of(value) as u64
+}
+
+fn writer(path: &str, appends: bool, file: io::Result<File>) -> Value {
     let object = |file| {
-        let writer = Writer { path: path.to_string(), file: Mutex::new(file) };
+        let writer = Writer { path: path.to_string(), appends, file: Mutex::new(file) };
         Value::object(Data::Shared(Arc::new(writer)))
     };
     result(path, file, object)
@@ -103,20 +117,34 @@ pub fn find(name: &str) -> Option<Native> {
             read(&reader, |input| input.exact(count), from_bytes)
         }),
         "Reader::seek" => native!(|a| {
-            let (reader, position) = (a.value(0), a.value(1));
-            if compare(&position, &Value::int(0)) == Some(Ordering::Less) {
-                panic(format!("`seek` needs a position of at least 0, not {}", show(&position)));
-            }
-            read(&reader, |input| input.seek(count_of(&position) as u64), |()| Value::UNIT)
+            let (reader, position) = (a.value(0), offset("`seek` needs a position", &a.value(1)));
+            read(&reader, |input| input.seek(position), |()| Value::UNIT)
         }),
         "Writer::create" => native!(Effect::Files, |a| {
             let path = a.value(0);
-            writer(path.as_str(), File::create(path.as_str()))
+            writer(path.as_str(), false, File::create(path.as_str()))
+        }),
+        "Writer::open" => native!(Effect::Files, |a| {
+            let path = a.value(0);
+            writer(path.as_str(), false, File::options().write(true).open(path.as_str()))
         }),
         "Writer::append" => native!(Effect::Files, |a| {
             let path = a.value(0);
             let file = File::options().append(true).create(true).open(path.as_str());
-            writer(path.as_str(), file)
+            writer(path.as_str(), true, file)
+        }),
+        "Writer::seek" => native!(|a| {
+            let (writer, position) = (a.value(0), offset("`seek` needs a position", &a.value(1)));
+            if shared::<Writer>(&writer).appends {
+                panic(
+                    "`append` writes only at the end of the file; use `Writer::open` with `seek`",
+                );
+            }
+            change(&writer, |file| file.seek(SeekFrom::Start(position)).map(|_| ()))
+        }),
+        "Writer::set_len" => native!(|a| {
+            let (writer, length) = (a.value(0), offset("`set_len` needs a length", &a.value(1)));
+            change(&writer, |file| file.set_len(length))
         }),
         "Writer::write" => native!(|a| write(&a.value(0), a.value(1).as_str().as_bytes())),
         "Writer::write_bytes" => native!(|a| write(&a.value(0), bytes(&a.value(1)))),
