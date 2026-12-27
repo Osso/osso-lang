@@ -2,6 +2,8 @@
 
 For a writer who knows Rust, Python or TypeScript. Each example is a whole program, and a test checks it. The exact rules are in the [language contract](../specs/language.md).
 
+**All methods and functions are declared in [`std/`](../../std/)**, with a comment for each. Look there before you write a helper. `std/prelude.osl` has `str`, `bytes`, `List`, `Map`, `Option` and the numbers, and needs no import.
+
 ## A project
 
 `osso.toml` has the name of the project: `name = "shop"`. This name is the first part of each module path.
@@ -13,7 +15,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `src/db/store.osl` | `shop::db::store` | `use shop::db::store;` |
 | `src/price.test.osl` | tests of `shop::price` | it sees the private items too |
 
-There is no `mod`, `crate` or `super`, and modules cannot import each other in a cycle. A single file is also a program: `osso run words.osl`. `osso fmt` adds missing imports and removes unused ones.
+There is no `mod`, `crate` or `super`, and modules cannot import each other in a cycle. A module and its items need two lines: `use shop::price;` and `use shop::price::{Total, total};`, not `{self, Total}`. A single file is also a program: `osso run words.osl`. `osso fmt` adds missing imports and removes unused ones.
 
 ## Values, methods and texts
 
@@ -59,7 +61,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - `{` in a text starts a value, which can have texts of its own: `"{names.join(", ")}"`. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. So write a pattern raw: `r"[0-9]{4}"`.
 - `a.name(...)` is always a method of the value `a`. A function of a module is `plan::name(...)`, also when a variable has the name `plan`.
 - There is no character type. `text.chars()` gives texts of one character. Positions, as in `text.slice(0..3)`, count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `text.code_points()` gives the Unicode numbers, and `str::from_code_points(numbers)` makes a text from them. `bytes` has `len()`, and `+` and `+=` join two of them.
-- `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
+- An `int` has no size limit: `2.pow(200)` is exact, and `int::parse` reads any number of digits. `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
 - The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`. `a % b` exists.
 - `+` and `+=` also join lists: `all += part;`. `push` adds one item.
 - A constant stands outside the functions and needs its type: `const LIMIT: int = 10;`.
@@ -139,12 +141,11 @@ fn main() {
 }
 ```
 
-`assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. When `assert(a == b)` fails, the message shows both values. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`: it needs its own `use` lines, also for private items. A `pure` function does no input or output, and it calls only functions that are `pure` too, also in its own module. You can leave `pure` out everywhere, except in a contract (`requires`, `ensures`) and where a trait asks for it.
+`assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. When `assert(a == b)` fails, the message shows both values. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`: it needs its own `use` lines, also for private items. A test that touches the computer names it: `test "load" uses files { ... }`, with `files`, `network`, `clock`, `processes`, `environment`, `input`, `random` or `libraries`. A `pure` function does no input or output, and it calls only functions that are `pure` too, also in its own module. You can leave `pure` out everywhere, except in a contract (`requires`, `ensures`) and where a trait asks for it.
 
 ## Find more
 
 - [Examples](../../examples/), each with its output
-- The declarations in [`std/`](../../std/): the comment of each function says what it does. `prelude.osl` has `str`, `List`, `Map`, `Option` and the numbers; it needs no import.
-- Also in `prelude.osl`: `data.to_base64()` and `bytes::from_base64(text)`, `data.to_hex()` and `bytes::from_hex(text)`, `int::parse_hex(text)`, `int::parse_octal(text)`, and `data.to_str_lossy()` for `bytes` that are perhaps not UTF-8. `Date::parse(text)` of `std::time` reads `2026-01-31`. `std::binary` reads and writes numbers of 1 to 8 bytes in `bytes`. `print_error` writes to the standard error output. `encode_part` and `decode_part` of `std::http` write and read `a%20b`.
+- In `prelude.osl`: `data.to_base64()` and `bytes::from_base64(text)`, `data.to_hex()` and `bytes::from_hex(text)`, `int::parse_hex(text)`, `int::parse_octal(text)`, and `data.to_str_lossy()` for `bytes` that are perhaps not UTF-8. `Date::parse(text)` of `std::time` reads `2026-01-31`. `std::binary` reads and writes numbers of 1 to 8 bytes in `bytes`. `print_error` writes to the standard error output. `encode_part` and `decode_part` of `std::http` write and read `a%20b`.
 - [Standard library](../specs/standard-library.md), [tools](../specs/tooling.md), [grammar](../specs/grammar.md)
 - Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not.
