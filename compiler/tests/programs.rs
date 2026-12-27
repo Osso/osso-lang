@@ -940,20 +940,24 @@ fn each_command_names_the_wrong_argument() {
 #[test]
 fn a_program_can_give_its_function_names_to_perf() {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let source = "fn main() { print(5); }";
+    let source = "fn main() {\n    print(5);\n}";
     let file = directory.join("perf_names.osl");
     std::fs::write(&file, source).unwrap();
-    for mode in [&[][..], &["--release"]] {
+    for (mode, detail, name) in [
+        (&[][..], "1", " main"),
+        (&["--release"], "1", " main"),
+        (&["--release"], "lines", "perf_names.osl:2"),
+    ] {
         let program = directory.join(format!("perf_names{}", mode.len()));
         let args = ["build", file.to_str().unwrap(), "-o", program.to_str().unwrap()];
         let built = osso(&[&args, mode].concat());
         assert_eq!(text(&built.stderr), "");
         let mut command = Command::new(&program);
-        let child = command.env("OSSO_PERF", "1").stdout(Stdio::piped()).spawn().unwrap();
+        let child = command.env("OSSO_PERF", detail).stdout(Stdio::piped()).spawn().unwrap();
         let names = format!("/tmp/perf-{}.map", child.id());
         assert_eq!(text(&child.wait_with_output().unwrap().stdout), "5\n");
         let functions = std::fs::read_to_string(&names).unwrap();
-        assert!(functions.lines().any(|line| line.ends_with(" main")), "{functions}");
+        assert!(functions.lines().any(|line| line.ends_with(name)), "{functions}");
         std::fs::remove_file(names).unwrap();
         std::fs::remove_file(program).unwrap();
     }

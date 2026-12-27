@@ -131,12 +131,18 @@ impl Object {
             let mut place: libc::Dl_info = std::mem::zeroed();
             libc::dladdr(table.cast(), &raw mut place);
             let (base, bytes) = (place.dli_fbase.addr(), bytes.to_vec());
-            if wants_names() {
+            if let Some(detail) = wanted_names() {
                 let functions = object_functions(&bytes)?;
                 let start = functions.iter().map(|(start, ..)| start).min().unwrap_or(&0);
                 let end = functions.iter().map(|(_, end, _)| end).max().unwrap_or(&0);
                 detach_from_file(base + start, base + end)?;
-                write_names(functions, base)?;
+                write_names(
+                    match detail {
+                        Detail::Functions => functions,
+                        Detail::Lines => object_lines(&bytes, functions)?,
+                    },
+                    base,
+                )?;
             }
             code::set_tracer(Box::new(move |frames| {
                 describe_object(&bytes, base, frames)
@@ -152,9 +158,19 @@ impl Object {
     }
 }
 
-/// Whether the user wants a profile with the names of functions.
-fn wants_names() -> bool {
-    std::env::var_os("OSSO_PERF").is_some_and(|value| value == "1")
+/// What a profile shows for each address.
+enum Detail {
+    Functions,
+    Lines,
+}
+
+/// The profile that the user wants.
+fn wanted_names() -> Option<Detail> {
+    match std::env::var("OSSO_PERF").as_deref() {
+        Ok("1") => Some(Detail::Functions),
+        Ok("lines") => Some(Detail::Lines),
+        _ => None,
+    }
 }
 
 /// Tells `perf` the names of the functions in memory, in the file where it looks for them.
@@ -213,6 +229,28 @@ fn object_functions(object: &[u8]) -> Result<Vec<(usize, usize, String)>, String
         functions.push((start, start + symbol.size() as usize, name));
     }
     Ok(functions)
+}
+
+/// The source lines of functions. Code that the compiler added has the name of its function.
+fn object_lines(
+    object: &[u8],
+    functions: Vec<(usize, usize, String)>,
+) -> Result<Vec<(usize, usize, String)>, String> {
+    let object = object::File::parse(object).map_err(|error| error.to_string())?;
+    let context = positions(&object).map_err(|error| error.to_string())?;
+    let mut lines = Vec::new();
+    for (start, end, function) in functions {
+        let places = context.find_location_range(start as u64, end as u64);
+        for (address, size, place) in places.map_err(|error| error.to_string())? {
+            let name = match (place.file, place.line) {
+                (Some(file), Some(line)) => format!("{file}:{line}"),
+                _ => function.clone(),
+            };
+            let address = address as usize;
+            lines.push((address.max(start), end.min(address + size as usize), name));
+        }
+    }
+    Ok(lines)
 }
 
 type Positions<'a> = addr2line::Context<EndianSlice<'a, LittleEndian>>;
@@ -298,7 +336,7 @@ fn prepare(
     } else {
         let base = load_code(code, &header.natives)?;
         let trace: &'static LazyLock<Trace, _> = Box::leak(Box::new(LazyLock::new(trace)));
-        if wants_names() {
+        if wanted_names().is_some() {
             let functions = trace.functions();
             write_names(functions.map(|(start, end, name)| (start, end, name.into())), base)?;
         }

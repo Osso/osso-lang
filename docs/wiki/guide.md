@@ -199,4 +199,4 @@ fn main() {
 
 - [Examples](../../examples/), each with its output
 - [Standard library](../specs/standard-library.md), [tools](../specs/tooling.md), [grammar](../specs/grammar.md)
-- Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not. To see where the time goes, set `OSSO_PERF=1` for the program and use `perf record` and `perf report`: they then know the names of its functions.
+- Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not. To see where the time goes, set `OSSO_PERF=1` for the program and use `perf record` and `perf report`: they then know the names of its functions. For the hot lines of a release build, set `OSSO_PERF=lines` and use `perf script -F ip,sym | awk '{print $2}' | sort | uniq -c | sort -rn | head`.
