@@ -1460,9 +1460,10 @@ impl<'a> Prover<'a> {
             && effect::has_no_effect(&self.context, &other.value)
         {
             let path = path_in_module(&self.analysis.signatures, native.item, native.method);
-            if let "Option::unwrap_or" | "Fallible::unwrap_or" = &*path {
+            if let "Option::unwrap_or" | "Fallible::unwrap_or" | "Option::or_error" = &*path {
                 self.trust(&path);
-                return self.value_or(frame, receiver, &other.value, state);
+                let result = (path == "Option::or_error").then_some(&ty);
+                return self.value_or(frame, receiver, &other.value, result, state);
             }
         }
         let exprs: Vec<_> = receiver.into_iter().chain(args.iter().map(|arg| &arg.value)).collect();
@@ -1531,12 +1532,14 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// `optional.unwrap_or(other)`, where only a missing value needs `other`.
+    /// `optional.unwrap_or(other)`, where only a missing value needs `other`. With a fallible
+    /// `result`, it is `optional.or_error(other)`.
     fn value_or(
         &mut self,
         frame: Frame<'a>,
         optional: &'a Expr,
         other: &'a Expr,
+        result: Option<&Type>,
         state: State,
     ) -> Step<Flows<Term>> {
         let of = self.ty(frame, &optional.ty);
@@ -1547,10 +1550,17 @@ impl<'a> Prover<'a> {
             let is_good = this.is_variant(&of, good, &value)?;
             this.split(frame, &is_good, state, |this, state, is_good| {
                 if is_good {
-                    Ok(vec![(state, Exit::Value(this.field(&of, good, 0, &value)?))])
-                } else {
-                    this.eval(frame, other, state)
+                    let inner = this.field(&of, good, 0, &value)?;
+                    let kept = result.map(|ty| this.data(ty, 0, std::slice::from_ref(&inner)));
+                    return Ok(vec![(state, Exit::Value(kept.unwrap_or(Ok(inner))?))]);
                 }
+                let flows = this.eval(frame, other, state)?;
+                let Some(result) = result else { return Ok(flows) };
+                let from = this.ty(frame, &other.ty);
+                this.then(flows, |this, state, error| {
+                    let failure = this.failure(&error, &from, result)?;
+                    Ok(vec![(state, Exit::Value(failure))])
+                })
             })
         })
     }
@@ -1781,6 +1791,10 @@ impl<'a> Prover<'a> {
             "Option::is_some" | "Option::is_none" => {
                 let variant = if path == "Option::is_some" { SOME } else { NONE };
                 self.is_variant(receiver.expect("a method"), variant as usize, a)?
+            }
+            "Fallible::is_ok" => self.is_variant(receiver.expect("a method"), 0, a)?,
+            "Fallible::is_err" => {
+                format!("(not {})", self.is_variant(receiver.expect("a method"), 0, a)?)
             }
             "Option::unwrap_or" => {
                 let of = receiver.expect("a method");
