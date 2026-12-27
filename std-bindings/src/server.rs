@@ -14,6 +14,8 @@ use std::time::{Duration, Instant, SystemTime};
 const MOST_CONNECTIONS: usize = 500;
 /// For the first line and the headers, and also for the lines after a body in chunks.
 const MOST_HEAD: usize = 64 * 1024;
+/// The most that one read of a connection gives.
+const BLOCK: usize = 64 * 1024;
 const MOST_HEADERS: usize = 100;
 /// For a complete head, and for each part of a body.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -74,8 +76,10 @@ struct Request {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Body {
+    /// The bytes that are still to come.
     Sized(u64),
-    Chunked,
+    /// The bytes that are still to come in this chunk.
+    Chunked { rest: u64, is_first: bool },
 }
 
 struct Connection {
@@ -130,24 +134,49 @@ pub fn received(waiting: Handle<Waiting>) -> Result<Received, String> {
 
 /// `None` for a body of more than `limit` bytes.
 pub fn read_body(waiting: Handle<Waiting>, limit: i64) -> Result<Option<Bytes>, String> {
-    let limit = u64::try_from(limit).map_err(|_| "the limit is negative")?;
+    let limit = usize::try_from(limit).map_err(|_| "the limit is negative")?;
+    with_body(&waiting, |request| {
+        if request.is_read {
+            return Err(io::Error::other("the body was read before"));
+        }
+        request.is_read = true;
+        Ok(request.read(limit)?.map(Bytes))
+    })
+}
+
+pub fn read_part(waiting: Handle<Waiting>, limit: i64) -> Result<Bytes, String> {
+    let limit = usize::try_from(limit).ok().filter(|limit| *limit > 0);
+    let limit = limit.ok_or("`read_part` needs a limit of at least 1")?;
+    with_body(&waiting, |request| {
+        request.is_read = true;
+        request.read_part(limit).map(Bytes)
+    })
+}
+
+fn with_body<T>(
+    waiting: &Waiting,
+    read: impl FnOnce(&mut Request) -> io::Result<T>,
+) -> Result<T, String> {
     let mut request = lock(&waiting.request);
     let request = request.as_mut().ok_or("the request has its response already")?;
-    if std::mem::replace(&mut request.is_read, true) {
-        return Err("`read` was called before".into());
-    }
-    request.read(limit).map(|body| body.map(Bytes)).map_err(|error| {
-        let is_late = error.kind() == ErrorKind::WouldBlock;
-        request.status_without_response = if is_late { 408 } else { 400 };
-        match error.kind() {
-            ErrorKind::UnexpectedEof => "the body ended too early".into(),
-            ErrorKind::WouldBlock => "the client sent nothing for 30 seconds".into(),
-            _ => error.to_string(),
-        }
+    read(request).map_err(|error| {
+        let (status, message) = match error.kind() {
+            ErrorKind::UnexpectedEof => (400, "the body ended too early".into()),
+            ErrorKind::WouldBlock => (408, "the client sent nothing for 30 seconds".into()),
+            ErrorKind::InvalidData => (400, error.to_string()),
+            _ => (500, error.to_string()),
+        };
+        request.is_kept &= status == 500;
+        request.status_without_response = status;
+        message
     })
 }
 
 pub fn respond(waiting: Handle<Waiting>, response: Response) -> Result<(), String> {
+    let length = response.headers.iter().find(|(name, _)| is_length(name));
+    if let Some((name, _)) = length {
+        return Err(format!("the server writes the header `{name}` itself; remove it"));
+    }
     let status = checked_status(&response, 200)?;
     let request = take_request(&waiting)?;
     request.respond(status, &response.headers, &response.body.0).map_err(|error| error.to_string())
@@ -182,10 +211,11 @@ impl Drop for Waiting {
     }
 }
 
+fn is_length(name: &str) -> bool {
+    ["content-length", "transfer-encoding"].contains(&name.to_ascii_lowercase().as_str())
+}
+
 fn check_header(name: &str, value: &str) -> Result<(), String> {
-    if ["content-length", "transfer-encoding"].contains(&name.to_ascii_lowercase().as_str()) {
-        return Err(format!("the server writes the header `{name}` itself; remove it"));
-    }
     let is_name = |byte: u8| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte);
     let is_valid = !name.is_empty() && name.bytes().all(is_name);
     if !is_valid || value.contains(|c: char| c.is_ascii_control() && c != '\t') {
@@ -292,15 +322,16 @@ impl Connection {
             return Err(ErrorKind::WouldBlock.into());
         }
         self.stream.set_read_timeout(Some(rest))?;
-        let mut part = [0; 16 * 1024];
-        let count = loop {
-            match self.stream.read(&mut part) {
+        let length = self.buffer.len();
+        self.buffer.resize(length + BLOCK, 0);
+        let result = loop {
+            match self.stream.read(&mut self.buffer[length..]) {
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                result => break result?,
+                result => break result,
             }
         };
-        self.buffer.extend_from_slice(&part[..count]);
-        Ok(count > 0)
+        self.buffer.truncate(length + result.as_ref().copied().unwrap_or(0));
+        Ok(result? > 0)
     }
 
     /// `None` when the client sends no more requests.
@@ -327,20 +358,6 @@ impl Connection {
         }
     }
 
-    /// Moves up to `count` bytes to `body`.
-    fn take(&mut self, count: u64, body: &mut Vec<u8>) -> io::Result<()> {
-        let mut rest = count;
-        while rest > 0 {
-            if self.buffer.is_empty() && !self.fill(Instant::now() + TIMEOUT)? {
-                return Err(ErrorKind::UnexpectedEof.into());
-            }
-            let part = self.buffer.len().min(usize::try_from(rest).unwrap_or(usize::MAX));
-            body.extend(self.buffer.drain(..part));
-            rest -= part as u64;
-        }
-        Ok(())
-    }
-
     /// A line of a body in chunks, without its end.
     fn line(&mut self) -> io::Result<Vec<u8>> {
         let deadline = Instant::now() + TIMEOUT;
@@ -359,36 +376,30 @@ impl Connection {
         }
     }
 
-    /// At most `most` bytes of the body.
-    fn chunks(&mut self, most: u64) -> io::Result<Vec<u8>> {
-        let mut body = Vec::new();
-        loop {
-            let line = self.line()?;
-            let size = chunk_size(&line).ok_or_else(wrong_chunk)?;
-            if size == 0 {
-                break;
-            }
-            let rest = most - body.len() as u64;
-            self.take(size.min(rest), &mut body)?;
-            if size >= rest {
-                return Ok(body);
-            }
-            if !self.line()?.is_empty() {
-                return Err(wrong_chunk());
-            }
+    /// The size of the next chunk; 0 after the last one.
+    fn next_chunk(&mut self, is_first: bool) -> io::Result<u64> {
+        if !is_first && !self.line()?.is_empty() {
+            return Err(wrong_chunk());
         }
-        // The program does not see the headers after the body.
+        let line = self.line()?;
+        let size = chunk_size(&line).ok_or_else(wrong_chunk)?;
+        if size == 0 {
+            self.skip_trailer()?;
+        }
+        Ok(size)
+    }
+
+    /// The program does not see the headers after a body in chunks.
+    fn skip_trailer(&mut self) -> io::Result<()> {
         let mut length = 0;
-        loop {
+        while length <= MOST_HEAD {
             let line = self.line()?;
-            length += line.len();
             if line.is_empty() {
-                return Ok(body);
+                return Ok(());
             }
-            if length > MOST_HEAD {
-                return Err(wrong_chunk());
-            }
+            length += line.len();
         }
+        Err(wrong_chunk())
     }
 
     fn write(
@@ -435,34 +446,54 @@ impl Connection {
 
 impl Request {
     /// The body, or `None` when it has more than `limit` bytes.
-    fn read(&mut self, limit: u64) -> io::Result<Option<Vec<u8>>> {
-        // The rest of a body that is not complete is not the next request.
-        let is_kept = std::mem::take(&mut self.is_kept);
-        if matches!(self.body, Body::Sized(size) if size > limit) {
+    fn read(&mut self, limit: usize) -> io::Result<Option<Vec<u8>>> {
+        if matches!(self.body, Body::Sized(size) if size > limit as u64) {
             return Ok(None);
         }
+        let mut body = Vec::new();
+        // One more byte shows that the body is too large.
+        while body.len() <= limit {
+            let part = self.read_part((limit - body.len()).saturating_add(1))?;
+            if part.is_empty() {
+                return Ok(Some(body));
+            }
+            body.extend(part);
+        }
+        Ok(None)
+    }
+
+    /// The next bytes of the body, at most `most`. They are empty only at its end.
+    fn read_part(&mut self, most: usize) -> io::Result<Vec<u8>> {
         if std::mem::take(&mut self.is_asking) {
             self.connection.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
         }
-        let body = match self.body {
-            Body::Sized(size) => {
-                let mut body = Vec::new();
-                self.connection.take(size, &mut body)?;
-                body
-            }
-            // One more byte shows that the body is too large.
-            Body::Chunked => self.connection.chunks(limit.saturating_add(1))?,
-        };
-        let is_complete = body.len() as u64 <= limit;
-        self.is_kept = is_kept && is_complete;
-        Ok(is_complete.then_some(body))
+        if let Body::Chunked { rest: 0, is_first } = self.body {
+            self.body = match self.connection.next_chunk(is_first)? {
+                0 => Body::Sized(0),
+                rest => Body::Chunked { rest, is_first: false },
+            };
+        }
+        let (Body::Sized(rest) | Body::Chunked { rest, .. }) = &mut self.body;
+        let count = most.min(usize::try_from(*rest).unwrap_or(usize::MAX));
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let buffer = &self.connection.buffer;
+        if buffer.is_empty() && !self.connection.fill(Instant::now() + TIMEOUT)? {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        let buffer = &mut self.connection.buffer;
+        let part: Vec<u8> = buffer.drain(..count.min(buffer.len())).collect();
+        *rest -= part.len() as u64;
+        Ok(part)
     }
 
     fn respond(mut self, status: u16, headers: &[(String, String)], body: &[u8]) -> io::Result<()> {
         let is_closed = headers.iter().any(|(name, value)| {
             name.eq_ignore_ascii_case("connection") && has_word(value, "close")
         });
-        let is_done = self.is_read || self.body == Body::Sized(0);
+        // The rest of a body is not the next request.
+        let is_done = self.body == Body::Sized(0);
         self.connection.is_open = self.is_kept && is_done && !is_closed;
         let sent = if self.received.method == "HEAD" { b"" } else { body };
         let result = self.connection.write(status, headers, Some(body.len()), sent);
@@ -561,7 +592,9 @@ fn body_of(lengths: &[&str], encodings: &[&str], is_new: bool) -> Result<Body, R
         ([length], []) if length.bytes().all(|byte| byte.is_ascii_digit()) => {
             length.parse().map(Body::Sized).map_err(|_| Refused(400))
         }
-        ([], [encoding]) if is_new && encoding.eq_ignore_ascii_case("chunked") => Ok(Body::Chunked),
+        ([], [encoding]) if is_new && encoding.eq_ignore_ascii_case("chunked") => {
+            Ok(Body::Chunked { rest: 0, is_first: true })
+        }
         ([], [_, ..]) if is_new => Err(Refused(501)),
         _ => Err(Refused(400)),
     }

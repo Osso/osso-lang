@@ -256,6 +256,12 @@ pub struct Exchange {
         read_body(self.waiting, limit).map_err(to_http_error)?
     }
 
+    /// Waits for the next bytes of the body, at most `limit`. They are empty only at its end. This is
+    /// for a body that is too large for the memory, such as a file; the errors are those of `read`.
+    pub fn read_part(self, limit: int = 65536) -> bytes ! HttpError {
+        read_part(self.waiting, limit).map_err(to_http_error)?
+    }
+
     /// The server writes the length of the body itself.
     pub fn respond(self, response: Response) -> () ! HttpError {
         respond(self.waiting, response).map_err(to_http_error)?;
@@ -334,6 +340,8 @@ fn next(server: Server) -> Waiting ! ForeignError;
 fn received(waiting: Waiting) -> Received ! ForeignError;
 
 fn read_body(waiting: Waiting, limit: int) -> Option<bytes> ! ForeignError;
+
+fn read_part(waiting: Waiting, limit: int) -> bytes ! ForeignError;
 
 fn respond(waiting: Waiting, response: Response) -> () ! ForeignError;
 

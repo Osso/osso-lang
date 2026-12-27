@@ -1,4 +1,6 @@
-use crate::server::{Opened, Received, listen, next, open, port, read_body, received, respond};
+use crate::server::{
+    Opened, Received, listen, next, open, port, read_body, read_part, received, respond,
+};
 use osso_binding::{Bytes, data, library};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -122,6 +124,7 @@ library! {
     "next" => next,
     "received" => received,
     "read_body" => read_body,
+    "read_part" => read_part,
     "respond" => respond,
     "open" => open,
 }

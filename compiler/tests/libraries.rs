@@ -275,6 +275,9 @@ fn main() -> () ! HttpError | IoError {
         ("head only", "HEAD /b HTTP/1.1\r\nHost: a\r\n{last}\r\n"),
         ("old", "GET /b HTTP/1.0\r\n\r\n"),
         ("asks", "{post}Expect: 100-continue\r\nContent-Length: 1\r\n{last}\r\nx"),
+        ("in parts", "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 12\r\n\r\n0123456789abGET /b HTTP/1.1\r\nHost: a\r\n{last}\r\n"),
+        ("chunks in parts", "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n0123456\r\n1\r\n7\r\n0\r\nX: 1\r\n\r\nGET /b HTTP/1.1\r\nHost: a\r\n{last}\r\n"),
+        ("cut in parts", "POST /p HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n012\r\n"),
         ("asks too much", "{post}Expect: 100-continue\r\nContent-Length: 21\r\n\r\n"),
         ("no answer", "POST /c HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nabc"),
         ("not read", "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nxGET /b HTTP/1.1\r\nHost: a\r\n\r\n"),
@@ -333,6 +336,17 @@ fn serve(server: Server) -> () ! HttpError {
 
 fn answer(exchange: Exchange) -> () ! HttpError {
     let mut text = exchange.request.path;
+    if text == "/p" {
+        let mut parts = [];
+        loop {
+            let part = exchange.read_part(5)?;
+            if part.is_empty() {
+                break;
+            }
+            parts.push(part.to_str().unwrap_or("?"));
+        }
+        text = "{parts.join(" ")}, {[exchange.read(5)]}, {exchange.read_part()?.len()}";
+    }
     if text == "/c" {
         let _ = exchange.read(20)?;
     }
@@ -355,6 +369,9 @@ too many chunks: HTTP/1.1 200 OK | Connection: close | Content-Length: 10 | too 
 head only: HTTP/1.1 200 OK | Connection: close | Content-Length: 3
 old: HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
 asks: HTTP/1.1 100 Continue | HTTP/1.1 200 OK | Connection: close | Content-Length: 8 | 1 bytes
+in parts: HTTP/1.1 200 OK | Content-Length: 51 | 01234 56789 ab, [Err(the body was read before)], 0 | HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
+chunks in parts: HTTP/1.1 200 OK | Content-Length: 47 | 01234 56 7, [Err(the body was read before)], 0 | HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
+cut in parts: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
 asks too much: HTTP/1.1 200 OK | Connection: close | Content-Length: 10 | too large
 no answer: HTTP/1.1 400 Bad Request | Connection: close | Content-Length: 0
 not read: HTTP/1.1 200 OK | Connection: close | Content-Length: 3 | /b
@@ -604,7 +621,7 @@ fn main() -> () ! HttpError | IoError | TaskPanicked {
     let get = task::spawn(() => http::get("http://127.0.0.1:{port}/large"));
     let exchange = server.next()?;
     print([exchange.open(Response { status: 1 })]);
-    let stream = exchange.open(Response { status: 200, body: b"start " })?;
+    let stream = exchange.open(Response { status: 200, headers: [("content-length", "12")], body: b"start " })?;
     for i in 0..3 { stream.write("{i} ")?; }
     stream.end()?;
     print(get.join()?.text()?);
