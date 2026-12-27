@@ -1156,6 +1156,8 @@ impl<'a> Checker<'a> {
             types.iter().all(|ty| self.has_parts_with(ty, wanted, checked, in_declaration))
         };
         let named = match ty {
+            // A description cannot say which of the errors JSON or a table row is.
+            Type::Union(_) if wanted.item == self.builtin().reflect => return false,
             Type::Tuple(items) | Type::Union(items) => return all(items),
             // It stands for a type argument, which has its own check.
             Type::Param(_) if in_declaration => return true,
@@ -1204,7 +1206,8 @@ impl<'a> Checker<'a> {
         match ty {
             Type::Param(_) => format!("add the bound: `{ty_text}: {trait_text}`"),
             _ if wanted.item == builtin.reflect => {
-                "only plain data has a description: no functions, trait values, tasks or channels"
+                "only plain data has a description: no functions, trait values, tasks, channels or \
+                 unions of errors; an enum can hold each of several types"
                     .into()
             }
             _ if wanted.item == builtin.hash

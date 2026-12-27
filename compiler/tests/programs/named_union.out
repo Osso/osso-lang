@@ -1,0 +1,15 @@
+a: 9
+none: none is missing
+bad: bad is damaged at 3
+a long name: more than 12 bytes
+[Missing { path: "none" }, Damaged { path: "bad", line: 3 }, Limit::Bytes(12)]
+["none is missing", "bad is damaged at 3", "more than 12 bytes"]
+x is missing
+y is damaged at 1
+true
+Report { path: "z", cause: Some(Damaged { path: "y", line: 1 }) }
+[true, false, false]
+[Report { path: "none", cause: Some(Missing { path: "none" }) }, Report { path: "a", cause: None }]
+true true
+true
+Some(2)

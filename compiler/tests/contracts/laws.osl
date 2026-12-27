@@ -220,4 +220,23 @@ pure fn nested(rows: List<List<int>>) -> bool
     rows.all(row => row.all(n => n > row.len()))
 }
 
+struct Inner {
+    value: int,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+type Either = Outer | Inner;
+
+/// An error that holds another error of the union stays itself.
+pure fn one_of_two(value: int) -> bool
+    ensures result == (value == 1)
+{
+    let inner = Inner { value };
+    let either: Either = Outer { inner };
+    either != inner && either == Outer { inner: Inner { value: 1 } }
+}
+
 fn main() {}

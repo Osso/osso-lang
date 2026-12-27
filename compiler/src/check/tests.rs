@@ -972,6 +972,27 @@ fn rust_methods_name_the_replacement() {
 }
 
 #[test]
+fn an_alias_of_no_struct_and_no_enum_has_no_values() {
+    let used = |target: &str, body: &str| {
+        errors(&format!(
+            "struct A {{}} struct B {{}} type F = {target}; fn fail() -> int ! F {{ 1 }} fn main() {{ {body} }}"
+        ))
+    };
+    let no_struct = ["E0400 `F` is not a struct or an enum [it is another name for `A | B`]"];
+    for body in ["let f = F {};", "let f = F;", "let f = F(A {});", "let f = F::new();"] {
+        assert_eq!(used("A | B", body), no_struct, "{body}");
+    }
+    assert_eq!(used("A", "let f = F {};"), [""; 0]);
+    let several = "match fail() { Ok(_) => {}, Err(e: F) => {} }";
+    assert_eq!(
+        used("A | B", several),
+        [
+            "E0421 this pattern is not one of the errors `A | B` [write one arm for each error, or a name without a type for all of them]"
+        ]
+    );
+}
+
+#[test]
 fn an_import_that_makes_a_cycle_is_not_the_help() {
     let errors = check_all(&[
         ("app::view", "use app::store;\npub struct View { at: store::Item }"),
@@ -1091,7 +1112,8 @@ fn reflection_needs_plain_data() {
     let missing = |ty: &str| {
         format!(
             "E0402 `{ty}` does not implement `Reflect` [only plain data has a description: no \
-             functions, trait values, tasks or channels]"
+             functions, trait values, tasks, channels or unions of errors; an enum can hold each of \
+             several types]"
         )
     };
     let unbound = "E0402 `T` does not implement `Reflect` [add the bound: `T: Reflect`]";

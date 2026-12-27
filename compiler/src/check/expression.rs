@@ -543,7 +543,8 @@ impl<'a> Checker<'a> {
         // one of several, as in `read() == Err(NotFound {})`.
         let guide = self.inference.resolve(&first.ty);
         let has_num = !self.is_number(&guide) && guide.any(&|ty| self.is(ty, self.builtin().num));
-        let is_guide = has_num || guide.any(&|ty| matches!(ty, Type::Fallible { .. }));
+        let is_guide =
+            has_num || guide.any(&|ty| matches!(ty, Type::Fallible { .. } | Type::Union(_)));
         let second = self.infer(second, if is_guide { Want::Type(&guide) } else { Want::Any });
         (first, second)
     }
@@ -576,11 +577,22 @@ impl<'a> Checker<'a> {
         if a == Type::Unknown || b == Type::Unknown {
             return None;
         }
-        if !self.inference.unify(&a, &b) {
-            self.operand_mismatch(operator, [&a, &b], spans, span);
-            return None;
-        }
-        let ty = self.inference.resolve(&a);
+        let is_equality = matches!(operator, BinaryOp::Eq | BinaryOp::NotEq);
+        let (left, right) = match (&a, &b) {
+            // One error of the union, as in `failure == NotFound {}`.
+            (Type::Union(all), Type::Named(_)) if is_equality && self.has_error(all, &b) => {
+                (left, self.convert(Conversion::Widen, right, a.clone()))
+            }
+            (Type::Named(_), Type::Union(all)) if is_equality && self.has_error(all, &a) => {
+                (self.convert(Conversion::Widen, left, b), right)
+            }
+            _ if self.inference.unify(&a, &b) => (left, right),
+            _ => {
+                self.operand_mismatch(operator, [&a, &b], spans, span);
+                return None;
+            }
+        };
+        let ty = self.inference.resolve(&left.ty);
         if let Type::Variable(_) = ty {
             let message =
                 format!("the types of the operands of `{}` are not known", operator.text());

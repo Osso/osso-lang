@@ -71,6 +71,7 @@ fn operators_group_by_precedence() {
 
 #[test]
 fn pipes_take_whole_steps() {
+    assert_eq!(body_codes("a.0. // text\n f(); b(1.);"), ["E0002"]);
     assert_eq!(expression_shape("a + b |> f(_)? |> g(db, _)"), "(((a + b) |> f[_]?) |> g[db _])");
     assert_eq!(expression_shape("x => x |> f(_)"), "fn((x |> f[_]))");
 }
@@ -87,7 +88,8 @@ fn pipe_steps_need_exactly_one_hole() {
     assert_eq!(body_codes("a |> f(_, _);"), ["E0142"]);
     assert_eq!(body_codes("f(_);"), ["E0147"]);
     assert_eq!(body_codes("f(_ => 1);"), [""; 0]);
-    assert_eq!(codes("type F = A | B; fn f() {}"), ["E0101"]);
+    assert_eq!(codes("type F = A | B; fn f() {}"), [""; 0]);
+    assert_eq!(body_codes("let f = a | b;"), ["E0101"]);
     assert_eq!(body_codes("match a { Some([\"x\", [b]]) => 1, _ => 2, }"), ["E0156"]);
     assert_eq!(body_codes("match a { 1 => x = 2, _ => f(y => x += y), }"), ["E0155", "E0155"]);
     assert_eq!(

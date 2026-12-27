@@ -587,6 +587,11 @@ impl Collector<'_> {
                 self.check_error_types(&errors, ty.span);
                 Type::fallible(value_type, errors)
             }
+            TypeKind::Union(errors) => {
+                let errors = all(errors);
+                self.check_error_types(&errors, ty.span);
+                Type::union(errors)
+            }
         }
     }
 
@@ -1041,7 +1046,7 @@ fn has_self(ty: &ast::Type) -> bool {
             let is_self = matches!(&path.path.segments[..], [name] if &*name.text == "Self");
             is_self || path.args.iter().any(has_self)
         }),
-        TypeKind::Tuple(items) => items.iter().any(has_self),
+        TypeKind::Tuple(items) | TypeKind::Union(items) => items.iter().any(has_self),
         TypeKind::Function { params, result } => {
             params.iter().any(has_self) || result.as_deref().is_some_and(has_self)
         }
@@ -1056,7 +1061,9 @@ fn returns_function_with_self(ty: &ast::Type) -> bool {
         TypeKind::Named(paths) => {
             paths.iter().any(|path| path.args.iter().any(returns_function_with_self))
         }
-        TypeKind::Tuple(items) => items.iter().any(returns_function_with_self),
+        TypeKind::Tuple(items) | TypeKind::Union(items) => {
+            items.iter().any(returns_function_with_self)
+        }
         TypeKind::Function { params, result } => {
             params.iter().any(has_self) || result.as_deref().is_some_and(returns_function_with_self)
         }

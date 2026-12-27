@@ -632,12 +632,8 @@ impl Parser<'_> {
             return Err(Failed);
         }
         self.expect(Token::Eq)?;
-        let ty = self.ty()?;
+        let ty = self.alias_type()?;
         self.expect_semicolon();
-        if self.peek() == Token::Or {
-            self.skip_until(|parser| parser.peek() == Token::Semicolon);
-            self.advance();
-        }
         Ok(Alias { name, generics, ty })
     }
 

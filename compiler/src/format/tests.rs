@@ -195,7 +195,7 @@ fn methods_with_bodies_are_separated() {
 
 #[test]
 fn types_keep_the_parentheses_that_matter() {
-    let source = "type A = fn(int) -> (int, str) ! E | F;\ntype B = (fn() -> int) ! E;\n";
+    let source = "type A = fn(int) -> (int, str) ! E | F;\ntype B = (fn() -> int) ! E;\ntype C = E | app::F;\n";
     assert_eq!(formatted(source), source);
 }
 

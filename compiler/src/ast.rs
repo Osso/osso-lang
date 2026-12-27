@@ -227,6 +227,8 @@ pub enum TypeKind {
         value: Box<Type>,
         errors: Vec<Type>,
     },
+    /// Several errors joined with `|`, only as the target of an alias.
+    Union(Vec<Type>),
 }
 
 #[derive(Debug)]

@@ -356,6 +356,10 @@ impl Formatter<'_> {
                 docs.push(indent_if_broken(union(errors)));
                 group(concat(docs))
             }
+            TypeKind::Union(errors) => {
+                let errors = errors.iter().map(|error| self.plain_type(error)).collect();
+                group(indent_if_broken(union(errors)))
+            }
         }
     }
 
@@ -363,7 +367,7 @@ impl Formatter<'_> {
     fn plain_type(&mut self, ty: &Type) -> Doc {
         let doc = self.ty(ty);
         match ty.kind {
-            TypeKind::Function { .. } | TypeKind::Fallible { .. } => {
+            TypeKind::Function { .. } | TypeKind::Fallible { .. } | TypeKind::Union(_) => {
                 concat([text("("), doc, text(")")])
             }
             _ => doc,

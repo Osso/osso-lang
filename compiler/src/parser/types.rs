@@ -11,12 +11,28 @@ impl Parser<'_> {
             return Ok(value);
         }
         let start = value.span;
-        let mut errors = vec![self.plain_type()?];
+        let first = self.plain_type()?;
+        let kind = TypeKind::Fallible { value: Box::new(value), errors: self.union(first)? };
+        Ok(Type { kind, span: self.since(start) })
+    }
+
+    /// The type of an alias, which can also name several errors: `A | B`.
+    pub(super) fn alias_type(&mut self) -> Parse<Type> {
+        let ty = self.ty()?;
+        if self.peek() != Token::Or {
+            return Ok(ty);
+        }
+        let start = ty.span;
+        let kind = TypeKind::Union(self.union(ty)?);
+        Ok(Type { kind, span: self.since(start) })
+    }
+
+    fn union(&mut self, first: Type) -> Parse<Vec<Type>> {
+        let mut errors = vec![first];
         while self.eat(Token::Or) {
             errors.push(self.plain_type()?);
         }
-        let kind = TypeKind::Fallible { value: Box::new(value), errors };
-        Ok(Type { kind, span: self.since(start) })
+        Ok(errors)
     }
 
     fn plain_type(&mut self) -> Parse<Type> {

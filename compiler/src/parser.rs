@@ -340,7 +340,7 @@ impl<'a> Parser<'a> {
             ("<", "<") => Some("write `a.shift_left(b)`"),
             (">", ">") => Some("write `a.shift_right(b)`"),
             (_, "|") => Some(
-                "errors with `|` stand only after `!`, such as `int ! A | B`; a union has no name. \
+                "errors with `|` stand only after `!`, such as `int ! A | B`, or in `type Name = A | B;`. \
                  For the bits of two ints, write `a.bit_or(b)`",
             ),
             (_, "if") => Some("write `if condition { a } else { b }`"),

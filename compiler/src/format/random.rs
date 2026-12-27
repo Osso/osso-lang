@@ -329,6 +329,9 @@ impl Random {
             3 => format!("impl<T: Show> Show for List<T> {{ {method} }}\n"),
             4 => format!("const A: {} = {};\n", self.ty(1), self.expr(2, false)),
             5 => format!("test \"a\" uses files, network {}\n", self.block(2)),
+            6 if self.one_in(3) => {
+                format!("type A<T> = {} | B<T> | app::C;\n", self.pick(&["A", "app::B"]))
+            }
             6 => format!("type A<T> = {};\n", self.ty(2)),
             _ => {
                 let body = self.block(3);
@@ -352,9 +355,20 @@ fn with_comments(source: &str, random: &mut Random) -> String {
     for (number, place) in starts.iter().enumerate().rev() {
         let start = lexed.lexemes[*place].span.start as usize;
         let before = if random.one_in(2) { "\n" } else { " " };
-        text.insert_str(start, &format!("{before}// comment {number}\n"));
+        if !space_is_an_error(source, start) {
+            text.insert_str(start, &format!("{before}// comment {number}\n"));
+        }
     }
     text
+}
+
+/// `1. name` has a wrong number, and `a ?? b` and `a ?: b` are operators of other languages.
+fn space_is_an_error(source: &str, position: usize) -> bool {
+    let (before, after) = source.split_at(position);
+    let after_number = before
+        .strip_suffix('.')
+        .is_some_and(|rest| rest.ends_with(|last: char| last.is_ascii_digit()));
+    after_number || after.starts_with("??") || after.starts_with("?:")
 }
 
 #[test]

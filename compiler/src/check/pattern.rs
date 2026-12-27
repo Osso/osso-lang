@@ -178,12 +178,14 @@ impl<'a> Checker<'a> {
         mutable: bool,
     ) -> Option<PatternKind> {
         use ast::PatternKind as P;
+        let mut names_several = false;
         let member = match &pattern.kind {
             P::Binding { ty: Some(written), .. } => {
                 let written = self.written(written);
                 if written == Type::Unknown {
                     return Some(PatternKind::Wildcard);
                 }
+                names_several = matches!(written, Type::Union(_));
                 members.iter().position(|member| self.inference.unify(member, &written))
             }
             P::Path(path) | P::Tuple { path, .. } | P::Record { path, .. } => {
@@ -195,7 +197,12 @@ impl<'a> Checker<'a> {
         let Some(member) = member else {
             let union = self.show(&Type::Union(members.into()));
             let message = format!("this pattern is not one of the errors `{union}`");
-            self.report(Diagnostic::new("E0421", pattern.span, message));
+            let error = Diagnostic::new("E0421", pattern.span, message);
+            self.report(if names_several {
+                error.help("write one arm for each error, or a name without a type for all of them")
+            } else {
+                error
+            });
             return Some(PatternKind::Wildcard);
         };
         let inner = self.pattern(pattern, &members[member], mutable);

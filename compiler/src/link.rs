@@ -387,7 +387,9 @@ impl<'a> Linker<'a> {
         if inputs.iter().all(|input| can_generate(&input.shape, &|ty| self.shapes_in(ty))) {
             Ok(inputs)
         } else {
-            Err("it has a parameter that is not plain data, such as a function or a trait value")
+            Err(
+                "it has a parameter that is not plain data, such as a function, a trait value or a union of errors",
+            )
         }
     }
 

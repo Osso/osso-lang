@@ -1,0 +1,93 @@
+//! A name for a union of errors.
+
+struct Missing {
+    path: str,
+}
+
+struct Damaged {
+    path: str,
+    line: int,
+}
+
+enum Limit {
+    Lines(int),
+    Bytes(int),
+}
+
+type Failure = Missing | Damaged;
+type Every = Failure | Limit;
+type With<E> = Missing | E;
+
+fn load(path: str) -> str ! Failure {
+    if path == "none" {
+        return Err(Missing { path });
+    }
+    if path == "bad" {
+        return Err(Damaged { path, line: 3 });
+    }
+    "text of {path}"
+}
+
+fn limited(path: str) -> int ! Every {
+    let text = load(path)?;
+    if text.byte_len() > 12 {
+        return Err(Limit::Bytes(12));
+    }
+    text.byte_len()
+}
+
+fn generic(path: str) -> int ! With<Limit> {
+    match load(path) {
+        Ok(text) => text.byte_len(),
+        Err(e: Missing) => return Err(e),
+        Err(_: Damaged) => return Err(Limit::Lines(3)),
+    }
+}
+
+/// The union is also the type of a value: the error of any function above.
+fn explain(failure: Every) -> str {
+    match failure {
+        Missing { path } => "{path} is missing",
+        Damaged { path, line } => "{path} is damaged at {line}",
+        Limit::Lines(count) => "more than {count} lines",
+        Limit::Bytes(count) => "more than {count} bytes",
+    }
+}
+
+struct Report {
+    path: str,
+    cause: Option<Failure>,
+}
+
+fn main() {
+    let mut seen: List<Every> = [];
+    for path in ["a", "none", "bad", "a long name"] {
+        match limited(path) {
+            Ok(size) => print("{path}: {size}"),
+            Err(failure) => {
+                print("{path}: {explain(failure)}");
+                seen.push(failure);
+            }
+        }
+    }
+    print(seen);
+    print(seen.map(explain));
+    print(explain(Missing { path: "x" }));
+    let failure: Failure = Damaged { path: "y", line: 1 };
+    print(explain(failure));
+    let same: Failure = Damaged { path: "y", line: 1 };
+    print("{failure == same}");
+    let report = Report { path: "z", cause: Some(failure) };
+    print(report);
+    print([generic("a"), generic("bad"), generic("none")].map(answer => answer.is_ok()));
+    let reports = ["none", "a"].map(path => match load(path) {
+        Ok(_) => Report { path, cause: None },
+        Err(cause) => Report { path, cause: Some(cause) },
+    });
+    print(reports);
+    // One error compares with the union, also inside a list.
+    print("{seen[0] == Missing { path: "none" }} {Limit::Bytes(1) != seen[2]}");
+    print([failure] == [Damaged { path: "y", line: 1 }]);
+    let counts: Map<Every, int> = [Limit::Lines(1): 1, Missing { path: "q" }: 2];
+    print(counts.get(Missing { path: "q" }));
+}

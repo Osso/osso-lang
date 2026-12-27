@@ -115,7 +115,7 @@ impl<'a> Checker<'a> {
                 return Some(Target::Type(item));
             }
             return match self.meaning(&last.text) {
-                Some(Meaning::Item(item)) => self.item_target(item),
+                Some(Meaning::Item(item)) => self.item_target(item, last.span),
                 Some(Meaning::Module(_)) => {
                     let message = format!("`{}` is a module, not a value", last.text);
                     let help = format!("write a name in it: `{}::name`", last.text);
@@ -130,6 +130,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(item) = self.type_at(before) {
             return self.type_member(item, last);
+        }
+        if let Some(item) = self.item_at(before) {
+            return self.item_target(item, before[0].span.to(before[before.len() - 1].span));
         }
         let module = match before {
             [module] => self.meaning(&module.text),
@@ -161,16 +164,27 @@ impl<'a> Checker<'a> {
             return None;
         };
         if let Some(Meaning::Item(item)) = self.visible_item(module, &last.text) {
-            return self.aliased(item).map(Target::Type).or_else(|| self.item_target(item));
+            return match self.aliased(item) {
+                Some(item) => Some(Target::Type(item)),
+                None => self.item_target(item, path.span),
+            };
         }
         self.report(not_in_module(self.shared.program, module, last));
         None
     }
 
-    fn item_target(&self, item: ItemId) -> Option<Target<'a>> {
+    /// A function or a constant. An alias has no values of its own.
+    fn item_target(&mut self, item: ItemId, span: Span) -> Option<Target<'a>> {
         match self.shared.signatures.get(item) {
             Signature::Function(signature) => Some(Target::Function(item, signature)),
             Signature::Const(_) => Some(Target::Const(item)),
+            Signature::Alias(Type::Unknown, _) => None,
+            Signature::Alias(ty, _) => {
+                let message = format!("`{}` is not a struct or an enum", self.text(span));
+                let help = format!("it is another name for `{}`", self.show(ty));
+                self.report(Diagnostic::new("E0400", span, message).help(help));
+                None
+            }
             _ => None,
         }
     }

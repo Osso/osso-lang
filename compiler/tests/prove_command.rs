@@ -28,9 +28,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 22, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 23, "{report}");
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("22 passed, 0 failed") && code == 0, "{report}");
+    assert!(report.starts_with("23 passed, 0 failed") && code == 0, "{report}");
 }
 
 #[test]
@@ -260,7 +260,7 @@ unknown: unknown "change" at unknown.osl:26
 unknown: unknown "One::one" at unknown.osl:16
   it is a method of a trait, for every type that implements it
 unknown: unknown "call" at unknown.osl:20
-  it has a parameter that is not plain data, such as a function or a trait value
+  it has a parameter that is not plain data, such as a function, a trait value or a union of errors
 unknown: unknown "show" at unknown.osl:23
   it is not a `pure fn`
 "#,

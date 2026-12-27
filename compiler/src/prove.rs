@@ -491,6 +491,11 @@ impl<'a> Prover<'a> {
         if from == to {
             return Ok(value.to_string());
         }
+        if let (Type::Named(_), Type::Union(members)) = (from, to)
+            && let Some(member) = members.iter().position(|member| member == from)
+        {
+            return self.data(to, member, &[value.to_string()]);
+        }
         let (Kind::Data(old), Kind::Data(new)) = (self.kind(from)?, self.kind(to)?) else {
             return unknown("it converts a value in a way that `prove` does not know");
         };
