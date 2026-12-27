@@ -1,0 +1,38 @@
+use std::hash;
+use std::hash::Hasher;
+
+pure fn in_parts(start: Hasher, data: bytes, size: int) -> bytes {
+    let mut hasher = start;
+    let mut at = 0;
+    while at < data.len() {
+        let end = (at + size).min(data.len());
+        hasher.update(data.slice(at..end));
+        at = end;
+    }
+    hasher.finish()
+}
+
+fn main() {
+    print(hash::md5(b"").to_hex());
+    print(hash::md5(b"message digest").to_hex());
+
+    let data = "The quick brown fox jumps over the lazy dog. ".repeat(50).to_bytes();
+    for size in [1, 7, 63, 64, 65, 128, 5000] {
+        assert(in_parts(Hasher::md5(), data, size) == hash::md5(data));
+        assert(in_parts(Hasher::sha1(), data, size) == hash::sha1(data));
+        assert(in_parts(Hasher::sha256(), data, size) == hash::sha256(data));
+        assert(in_parts(Hasher::sha384(), data, size) == hash::sha384(data));
+        assert(in_parts(Hasher::sha512(), data, size) == hash::sha512(data));
+    }
+
+    // A copy has its own state, and `finish` does not end the hasher.
+    let mut first = Hasher::sha256();
+    first.update(b"ab");
+    let mut second = first;
+    second.update(b"c");
+    assert(second.finish() == hash::sha256(b"abc"));
+    assert(first.finish() == hash::sha256(b"ab"));
+    first.update(b"c");
+    assert(first.finish() == second.finish());
+    print(second.finish().to_hex());
+}

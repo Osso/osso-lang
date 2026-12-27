@@ -22,5 +22,23 @@ pub pure fn sha512(data: bytes) -> bytes;
 /// with the same hash, so do not use it to find changes on purpose.
 pub pure fn sha1(data: bytes) -> bytes;
 
+/// The 16 bytes of the MD5 hash, for old formats and protocols such as the `ETag` of S3. Others can
+/// make two texts with the same hash, so do not use it to find changes on purpose.
+pub pure fn md5(data: bytes) -> bytes;
+
 /// The CRC-32 checksum of gzip, ZIP and PNG. It finds damage, not a change on purpose.
 pub pure fn crc32(data: bytes) -> int;
+
+/// A hash of data that comes in pieces, such as a file that is larger than the memory:
+/// `let mut hasher = Hasher::sha256();`, `hasher.update(part);` for each part, then `hasher.finish()`.
+pub struct Hasher {
+    pub pure fn sha256() -> Hasher;
+    pub pure fn sha384() -> Hasher;
+    pub pure fn sha512() -> Hasher;
+    pub pure fn sha1() -> Hasher;
+    pub pure fn md5() -> Hasher;
+
+    pub pure fn update(mut self, data: bytes);
+    /// The hash of all data until now. More can follow.
+    pub pure fn finish(self) -> bytes;
+}

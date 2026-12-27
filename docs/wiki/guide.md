@@ -13,7 +13,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::deflate` | compression for gzip, ZIP and PNG |
 | `std::env` | arguments, environment variables, the current directory |
 | `std::fs` | files, directories, links and paths; `Reader` and `Writer` for large files; `replace_text` changes a file in one step |
-| `std::hash` | SHA-1, SHA-2, HMAC-SHA256 and CRC-32 |
+| `std::hash` | SHA-1, SHA-2, MD5, HMAC-SHA256 and CRC-32; `Hasher` for data in pieces |
 | `std::http` | client and server; `encode_part` and `decode_part` for `a%20b` |
 | `std::io` | standard input and output, also as `bytes` |
 | `std::process` | run other programs; `exit` |
@@ -85,7 +85,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - `{` in a text starts a value, which can have texts of its own: `"{names.join(", ")}"`. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. A raw string is the text as it stands, so `r"{name}"` does not contain the value of `name`. Write a pattern raw: `r"[0-9]{4}"`.
 - `a.name(...)` is always a method of the value `a`. A function of a module is `plan::name(...)`, also when a variable has the name `plan`.
 - There is no character type. `text.chars()` gives texts of one character. `text.slice(2..5)`, `text.slice(..3)` and `text.slice(3..)` give a part, also of `bytes` and of a list. Positions count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `text.code_points()` gives the Unicode numbers, and `str::from_code_points(numbers)` makes a text from them. `bytes` has `len()`; `+` and `+=` join two of them, and `bytes::join(parts, b",")` joins a list.
-- An `int` has no size limit: `2.pow(200)` is exact, and `int::parse` reads any number of digits. `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. An `int` is accepted where a `num` is wanted. There is no `as`: write `count.to_float()`.
+- An `int` has no size limit: `2.pow(200)` is exact, and `int::parse` reads any number of digits. An `int` of more than 63 bits is exact but about ten times slower, so in code for hashes or ciphers mask with `bit_and` before a value gets that large. `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. An `int` is accepted where a `num` is wanted. There is no `as`: write `count.to_float()`.
 - `==` works on your own structs and enums, on lists and on maps, without a declaration.
 - The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`, `a.gcd(b)`. `a % b` exists. `value.fixed(2)` is rounded text of a `num` or a float, and `float::pi()` is π.
 - `for i in 0..n` counts up, and `0..=n` includes `n`. `(0..n).reversed()` goes down, and `(0..n).step_by(4)` takes steps. `items.enumerate()` gives `(index, item)`. A `while` loop is for the other cases.
@@ -146,7 +146,7 @@ fn main() {
 }
 ```
 
-- `T ! E` is a result that can fail, and `T ! A | B` has two kinds of error. A success needs no `Ok(...)`: the last value is the result. There is no `(T ! A) ! B`. `type Failure = A | B;` names a union, for `T ! Failure` and for a parameter such as `failure: Failure`.
+- `T ! E` is a result that can fail, and `T ! A | B` has two kinds of error. A success needs no `Ok(...)`: the last value is the result. There is no `(T ! A) ! B`. `type Failure = A | B;` names a union, for `T ! Failure` and for a parameter such as `failure: Failure`. A `match` on a fallible value has arms such as `Err(e: A) => ...`; on the error itself, `e: A => ...`.
 - `?` gives an error to the caller. In a function that gives an `Option`, `items.first()?` gives `None` to the caller. In a function that can fail, give `None` an error first: `items.first().or_error(MyError { ... })?`. The error is built only when it is needed, also when a `pure` function builds it. In another function, write `let Some(x) = value else { ... };`.
 - There is no `unwrap`. A test can use `?` on every error, also in `assert(load(path)? == "x")`, and then it fails with this error. A helper function of a test needs the error in its result type. For a fault of the program, write `let Some(x) = value else { panic("...") };`.
 - An assignment has no value, so an arm of a `match` needs braces: `"a" => { out += "x"; }`.

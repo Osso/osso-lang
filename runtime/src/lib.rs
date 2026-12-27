@@ -11,6 +11,7 @@ pub mod effect;
 pub mod entry;
 mod file;
 pub mod foreign;
+mod hash;
 mod input;
 pub mod json;
 mod key_hash;
