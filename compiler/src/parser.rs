@@ -135,13 +135,40 @@ impl<'a> Parser<'a> {
         Err(Failed)
     }
 
+    /// The help for a `{` before the current token that has no `}`. The indentation shows which one it
+    /// is: a `}` belongs to a line that starts in the same column or a later one.
+    fn open_brace_help(&self) -> Option<String> {
+        let mut open: Vec<Span> = Vec::new();
+        let mut before = 0;
+        let mut unclosed = None;
+        for Lexeme { token, span } in &self.lexemes[..self.position] {
+            match token {
+                Token::OpenBrace => open.push(*span),
+                Token::CloseBrace => {
+                    let brace = open.pop()?;
+                    let is_first = self.source[before..span.start as usize].contains('\n');
+                    if is_first && self.column_at(brace) > self.column_at(*span) {
+                        unclosed = unclosed.or(Some(brace));
+                    }
+                }
+                _ => {}
+            }
+            before = span.end as usize;
+        }
+        let last = open.pop()?;
+        let start = unclosed.unwrap_or(last).start as usize;
+        let line = self.source[..start].matches('\n').count() + 1;
+        Some(format!("the `{{` in line {line} has no `}}`"))
+    }
+
     fn unexpected<T>(&mut self, wanted: &str) -> Parse<T> {
         let is_in_text =
             self.peek() == Token::End && (self.span().start as usize) < self.source.len();
         let found = if is_in_text { "`}`" } else { self.peek().describe() };
         let error =
             Diagnostic::new("E0100", self.span(), format!("expected {wanted}, found {found}"));
-        if let Some(help) = self.keyword_help(wanted) {
+        let open = if self.peek() == Token::End { self.open_brace_help() } else { None };
+        if let Some(help) = open.or_else(|| self.keyword_help(wanted)) {
             return self.fail(error.help(help));
         }
         let is_type = wanted == "a type" && self.text() != "?";
@@ -349,8 +376,13 @@ impl<'a> Parser<'a> {
 
     /// The number of bytes before the first word of the current line.
     fn column(&self) -> usize {
-        let before = &self.source[..self.span().start as usize];
-        let line = &before[before.rfind('\n').map_or(0, |end| end + 1)..];
+        self.column_at(self.span())
+    }
+
+    /// The number of bytes before the first word of the line of this token.
+    fn column_at(&self, token: Span) -> usize {
+        let before = self.source[..token.start as usize].rfind('\n').map_or(0, |end| end + 1);
+        let line = &self.source[before..token.end as usize];
         line.len() - line.trim_start().len()
     }
 

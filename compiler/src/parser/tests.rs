@@ -125,6 +125,21 @@ fn a_wrong_number_of_braces_gives_one_error() {
 }
 
 #[test]
+fn an_open_brace_has_its_line_in_the_help() {
+    for (source, line) in [
+        ("fn a() {\n    if b {\n        c();\n}\n\nfn d() {\n}\n", 2),
+        ("fn a() {\n    if b {\n        c(\"{d} }}\");\n}\n", 2),
+        ("fn a() {\n    match b {\n        1 => {{\n            c();\n        }\n    }\n}\n", 3),
+        ("fn a() {\n    b();\n", 1),
+        ("struct S {\n    n: int,\n\nfn a() {\n    b();\n}\n", 1),
+    ] {
+        let errors = parse(source).errors;
+        let help = format!("the `{{` in line {line} has no `}}`");
+        assert_eq!(errors[0].help, Some(help), "{source}: {errors:?}");
+    }
+}
+
+#[test]
 fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("let a = [0; 5]; let b = f([[1]; n + 1]);"), ["E0100"; 2]);
     assert_eq!(codes("fn f(&self) {}"), ["E0111", "E0134"]);

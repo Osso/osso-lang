@@ -1026,7 +1026,8 @@ impl Parser<'_> {
         let span = self.span();
         if self.errors.last().is_none_or(|error| error.span != span) {
             let error = Diagnostic::new("E0100", span, "the function before this one has no end");
-            self.report(error.help("a `}` is missing before this line"));
+            let help = self.open_brace_help();
+            self.report(error.help(help.unwrap_or("a `}` is missing before this line".into())));
         }
     }
 
