@@ -647,7 +647,7 @@ fn a_pattern_changes_parts_in_place() {
 #[test]
 fn an_option_has_no_index() {
     let found = errors("fn f(items: Option<List<int>>) -> int { items[0] }");
-    assert!(found.len() == 1 && found[0].contains("handle `None` first with `match`"), "{found:?}");
+    assert!(found.len() == 1 && found[0].ends_with("`let ... else` or `unwrap_or`]"), "{found:?}");
 }
 
 #[test]
