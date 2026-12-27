@@ -143,7 +143,16 @@ impl<'a> Checker<'a> {
                 self.report(error);
                 return None;
             }
-            let span = before[0].span.to(before[before.len() - 1].span);
+            // In `fs::Writer::append` without `use std::fs;`, only `fs` is missing.
+            let missing = match (self.meaning(&before[0].text), before) {
+                (Some(Meaning::Module(module)), [_, name]) => {
+                    self.report(not_in_module(self.shared.program, module, name));
+                    return None;
+                }
+                (Some(_), _) => &before[before.len() - 1],
+                (None, _) => &before[0],
+            };
+            let span = before[0].span.to(missing.span);
             let name = self.text(span);
             let message = format!("there is no type or module `{name}` here");
             if let Some(replacement) = habits::type_name(name) {
