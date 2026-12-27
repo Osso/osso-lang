@@ -327,7 +327,10 @@ impl Lexer<'_> {
             self.position += 1;
             self.skip_while(is_digit);
         }
+        // In `pair.0. // text`, the second point belongs to the next name.
+        let is_index = self.out.lexemes.last().is_some_and(|last| last.token == Token::Dot);
         if token == Token::Int
+            && !is_index
             && self.byte(0) == b'.'
             && self.byte(1) != b'.'
             && !is_word(self.byte(1))
