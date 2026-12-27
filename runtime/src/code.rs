@@ -9,7 +9,6 @@ use crate::foreign::{Declaration, function_value};
 use crate::number;
 use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
-use foldhash::HashMap;
 use serde::{Deserialize, Serialize};
 use std::arch::naked_asm;
 use std::cell::Cell;
@@ -79,8 +78,28 @@ impl Constant {
 #[derive(Default)]
 pub struct Tables {
     pub constants: Vec<Constant>,
-    /// The code of each trait method for each type that implements the trait.
-    pub methods: HashMap<(TypeId, u32), usize>,
+    pub methods: Methods,
+}
+
+/// The code of each trait method for each type that implements the trait.
+#[derive(Default)]
+pub struct Methods {
+    /// By the type, and then by the number of the method. 0 is a method that the type does not have.
+    rows: Vec<Vec<usize>>,
+}
+
+impl FromIterator<((TypeId, u32), usize)> for Methods {
+    fn from_iter<T: IntoIterator<Item = ((TypeId, u32), usize)>>(all: T) -> Self {
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        for ((ty, method), code) in all {
+            let (ty, method) = (ty.0 as usize, method as usize);
+            rows.resize_with(rows.len().max(ty + 1), Vec::new);
+            let row = &mut rows[ty];
+            row.resize(row.len().max(method + 1), 0);
+            row[method] = code;
+        }
+        Self { rows }
+    }
 }
 
 static TABLES: OnceLock<Tables> = OnceLock::new();
@@ -95,7 +114,9 @@ fn tables() -> &'static Tables {
 }
 
 pub(crate) fn method(ty: TypeId, method: u32) -> usize {
-    *tables().methods.get(&(ty, method)).expect("the type checker found the implementation")
+    let code = tables().methods.rows[ty.0 as usize][method as usize];
+    assert!(code != 0, "the type checker found the implementation");
+    code
 }
 
 pub(crate) fn constant(index: usize) -> u64 {
