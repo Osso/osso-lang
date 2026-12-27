@@ -63,12 +63,16 @@ impl<V> Ordered<V> {
     }
 
     pub fn get(&self, key: &Value) -> Option<&V> {
+        // Many maps stay empty, and then the hash of the key is not needed.
+        if self.is_empty() {
+            return None;
+        }
         let position = self.position(key).ok()?;
         self.entries[position].as_ref().map(|entry| &entry.value)
     }
 
     pub fn contains_key(&self, key: &Value) -> bool {
-        self.position(key).is_ok()
+        self.get(key).is_some()
     }
 
     /// The position of the key, or its hash when it is new.
