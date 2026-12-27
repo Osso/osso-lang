@@ -382,7 +382,8 @@ impl<'a> Resolver<'a> {
             let names: Vec<_> =
                 names.map(|id| self.program.module(*id).source.name.as_str()).collect();
             let message = format!("modules import each other: {}", names.join(" -> "));
-            let help = "move the shared items into a module that both import";
+            let help =
+                "move the items that this line names into a new module, which both modules import";
             let last = *cycle.last().expect("a cycle has a module");
             self.errors.push((last, Diagnostic::new("E0204", span, message).help(help)));
         }
@@ -415,7 +416,11 @@ impl Visit<'_> {
         for &(target, span) in &self.imports[module.0 as usize] {
             if self.states[target.0 as usize] == State::Open {
                 let start = path.iter().position(|open| *open == target).expect("it is open");
-                self.cycles.push((path[start..].to_vec(), span));
+                let cycle = &path[start..];
+                // An import of several names closes the same cycle with each of them.
+                if self.cycles.iter().all(|(known, _)| known != cycle) {
+                    self.cycles.push((cycle.to_vec(), span));
+                }
             } else {
                 self.module(target, path);
             }
@@ -708,7 +713,13 @@ mod tests {
 
     #[test]
     fn import_cycles_are_reported_once() {
-        let modules = [("a", "use b;"), ("b", "use c;"), ("c", "use a;"), ("d", "use a;")];
+        let names = "use a::{one, two};";
+        let modules = [
+            ("a", "use b; pub fn one() {} pub fn two() {}"),
+            ("b", "use c;"),
+            ("c", names),
+            ("d", "use a;"),
+        ];
         assert_eq!(errors(&modules), ["c E0204 modules import each other: a -> b -> c -> a"]);
     }
 }

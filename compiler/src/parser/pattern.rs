@@ -17,7 +17,19 @@ impl Parser<'_> {
         Ok(Pattern { kind: PatternKind::Or(choices), span: self.since(start) })
     }
 
+    /// Reports a `mut` before a part of a pattern, and continues after it.
+    fn refuse_mut(&mut self) {
+        let span = self.span();
+        if !self.eat(Token::Mut) {
+            return;
+        }
+        let name = if self.peek() == Token::Ident { self.text() } else { "part" };
+        let help = format!("bind `{name}` without `mut`, then write `let mut {name} = {name};`");
+        self.report(Diagnostic::new("E0100", span, "a pattern has no `mut`").help(help));
+    }
+
     fn single_pattern(&mut self) -> Parse<Pattern> {
+        self.refuse_mut();
         let start = self.span();
         let kind = match self.peek() {
             Token::Underscore if self.ahead(1) == Token::Colon => {

@@ -333,7 +333,11 @@ fn a_keyword_is_not_a_name() {
     assert!(division.contains("`//` starts a comment"), "{division}");
     assert_eq!(
         help("fn f() { let (mut a, b) = c; }"),
-        "bind the part without `mut`, then write `let mut part = part;`"
+        "bind `a` without `mut`, then write `let mut a = a;`"
+    );
+    assert_eq!(
+        codes("fn f() { let (mut a, mut b) = c; for mut d in e {} let y = ; }"),
+        ["E0100"; 4]
     );
     let about_types = help("fn f(items: mut List<int>) {}");
     assert!(about_types.contains("write `mut` before the name"), "{about_types}");

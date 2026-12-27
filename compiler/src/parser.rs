@@ -283,9 +283,6 @@ impl<'a> Parser<'a> {
             {
                 Some("write the whole assignment: `x = x || y;`".into())
             }
-            ("a pattern", Token::Mut) => {
-                Some("bind the part without `mut`, then write `let mut part = part;`".into())
-            }
             ("an expression", Token::Fn) => {
                 Some("write a closure: `x => x + 1` or `(a, b) => { ... }`".into())
             }
