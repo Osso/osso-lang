@@ -703,6 +703,26 @@ impl<'a> Checker<'a> {
 
     // Access
 
+    /// The help for the use of a value that can still be an error. A variable gets the error once,
+    /// because the correction is where it gets its value.
+    pub(super) fn unhandled_help(&mut self, value: &hir::Expr) -> Option<String> {
+        if !matches!(self.inference.shallow(&value.ty), Type::Fallible { .. }) {
+            return None;
+        }
+        if let ExprKind::Local(local) = value.kind {
+            let local = &mut self.locals[local.0 as usize];
+            local.ty = Type::Unknown;
+            // A step of a pipe has no name.
+            if &*local.name != "_" {
+                let name = &local.name;
+                return Some(format!(
+                    "handle the error where `{name}` gets its value, for example with `?`"
+                ));
+            }
+        }
+        Some(HANDLE_FIRST.into())
+    }
+
     fn field(&mut self, value: &'a ast::Expr, name: &'a ast::Name, span: Span) -> hir::Expr {
         if self.refuse_dot_after_type(value, name) {
             return self.invalid(span);
@@ -743,9 +763,10 @@ impl<'a> Checker<'a> {
                 let end = name.span.end as usize;
                 error.fix(Span::new(end, end), "()")
             }
-            (Type::Fallible { .. }, _) => {
-                error.help("handle the error first, for example with `?`")
-            }
+            (Type::Fallible { .. }, _) => match self.unhandled_help(&value) {
+                Some(help) => error.help(help),
+                None => error,
+            },
             (Type::Tuple(_), _) => error.help(TUPLE_ITEMS),
             _ if let Some(habit) = self.method_habit(&ty, name) => match habit {
                 Habit::Name(replacement) => error.fix(name.span, format!("{replacement}()")),
@@ -873,7 +894,10 @@ impl<'a> Checker<'a> {
                 } else if ty != Type::Unknown {
                     let message = format!("`{}` has no `[index]`", self.show(&ty));
                     let error = Diagnostic::new("E0417", span, message);
-                    self.report(if self.is(&ty, builtin.str) {
+                    let unhandled = self.unhandled_help(&value);
+                    self.report(if let Some(help) = unhandled {
+                        error.help(help)
+                    } else if self.is(&ty, builtin.str) {
                         error.help("use `chars()`, `split()` or `lines()`")
                     } else if matches!(ty, Type::Tuple(_)) {
                         error.help(TUPLE_ITEMS)
@@ -1459,8 +1483,9 @@ impl<'a> Checker<'a> {
                 iterate = self.declared_traits(&ty).into_iter().find(|t| t.item == builtin.iterate);
                 iterate.as_ref().map(|found| found.args[0].clone()).unwrap_or_else(|| {
                     let message = format!("`for` cannot read the values of `{}`", self.show(&ty));
-                    let help =
-                        "use a `List`, `Map`, `Set`, `bytes`, range, or a type that implements `Iterate`";
+                    let help = self.unhandled_help(&values).unwrap_or_else(|| {
+                        "use a `List`, `Map`, `Set`, `bytes`, range, or a type that implements `Iterate`".into()
+                    });
                     self.report(Diagnostic::new("E0419", values.span, message).help(help));
                     Type::Unknown
                 })

@@ -645,6 +645,24 @@ fn a_pattern_changes_parts_in_place() {
 }
 
 #[test]
+fn a_variable_with_an_unhandled_error_is_reported_once() {
+    let start = "struct Bad {} struct Point { x: int } fn list() -> List<int> ! Bad { [1] }
+        fn point() -> Point ! Bad { Point { x: 1 } }";
+    let help = "[handle the error where `a` gets its value, for example with `?`]";
+    for (value, uses) in [
+        ("list()", "print(a[0] + a[1]); print(a.len());"),
+        ("list()", "print(a.len()); for x in a { print(x); }"),
+        ("list()", "for x in a { print(x); } match a { Ok(_) => {}, Err(_) => {} }"),
+        ("point()", "print(a.x); print(a.x);"),
+    ] {
+        let found = errors(&format!("{start} fn f() {{ let a = {value}; {uses} }}"));
+        assert!(found.len() == 1 && found[0].ends_with(help), "{found:?}");
+    }
+    let found = errors(&format!("{start} fn f() {{ print(list()[0]); }}"));
+    assert!(found[0].ends_with("[handle the error first, for example with `?`]"), "{found:?}");
+}
+
+#[test]
 fn an_operator_on_a_fallible_value_asks_for_the_error() {
     let start = "struct Bad {} fn read() -> int ! Bad { 1 }";
     for body in ["read() == 1", "1 + read()", "read() == \"a\""] {

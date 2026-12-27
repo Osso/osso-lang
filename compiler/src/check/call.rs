@@ -1206,9 +1206,7 @@ impl<'a> Checker<'a> {
             }
             (_, Some(Habit::Name(replacement))) => error.fix(name.span, replacement),
             (_, Some(Habit::Help(help))) => error.help(help),
-            _ if matches!(ty, Type::Fallible { .. }) => {
-                error.help("first handle the error with `match`, `?` or `unwrap_or`")
-            }
+            _ if let Some(help) = self.unhandled_help(receiver) => error.help(help),
             _ if self.is(ty, self.builtin().range) => {
                 error.help("`(0..9).to_list()` is a list, which has more methods than a range")
             }
