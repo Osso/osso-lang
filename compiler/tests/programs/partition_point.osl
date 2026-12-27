@@ -1,0 +1,38 @@
+//! `partition_point` against a count of the items at the start that match.
+
+struct Row {
+    start: int,
+    name: str,
+}
+
+pure fn counted(items: List<int>, limit: int) -> int {
+    items.position(item => item >= limit).unwrap_or(items.len())
+}
+
+fn main() {
+    for size in 0..40 {
+        let items = (0..size).map(n => (n * n).div(3));
+        for limit in -1..600 {
+            let found = items.partition_point(item => item < limit);
+            assert(found == counted(items, limit));
+        }
+    }
+    let rows = ["a", "f", "k"].enumerate().map(((at, name)) => Row { start: at * 10, name });
+    let at = 12;
+    let place = rows.partition_point(row => row.start <= at);
+    print("{place}: {rows[place - 1].name}");
+    print([].partition_point(item => item == 1));
+    print([true, true, false].partition_point(item => item));
+    print(["b", "d"].partition_point(text => text < "c"));
+    // The calls show that the list is halved.
+    let mut words = ["ant", "bee", "cat", "dog"];
+    print(words.partition_point(word => {
+        print("  {word}");
+        word < "cow"
+    }));
+    // A place that the search itself fills.
+    words.insert(words.partition_point(word => word < "cow"), "cow");
+    print(words.join(" "));
+    let huge = [2.pow(70), 2.pow(80), 2.pow(90)];
+    print(huge.partition_point(item => item < 2.pow(85)));
+}

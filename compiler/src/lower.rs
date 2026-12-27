@@ -7,6 +7,7 @@ mod length;
 mod optional;
 mod pairs;
 mod pattern;
+mod search;
 mod slice;
 #[cfg(test)]
 mod tests;
@@ -203,6 +204,12 @@ impl<'a> Context<'a> {
             Signature::Impl { methods, .. } => methods,
             _ => &[],
         }
+    }
+
+    /// The position of a method that the type certainly has.
+    fn method(&self, item: ItemId, name: &str) -> u32 {
+        let found = self.methods(item).iter().position(|method| &*method.name == name);
+        found.expect("the prelude declares it") as u32
     }
 
     /// The code of every method of a trait for every type that implements it.
@@ -945,6 +952,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     .or_else(|| self.success_or(expr))
                     .or_else(|| self.tested(expr))
                     .or_else(|| self.slice(expr))
+                    .or_else(|| self.partition_point(expr))
                     .or_else(|| self.length(expr));
                 if let Some(value) = inline {
                     return value;

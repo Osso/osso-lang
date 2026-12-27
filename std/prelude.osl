@@ -48,6 +48,19 @@ pub struct int: Show & Ord & Hash {
     pub pure fn shift_right(self, count: int) -> int;
     pub pure fn min(self, other: int) -> int;
     pub pure fn max(self, other: int) -> int;
+
+    /// The largest int that divides both without a rest. It is 0 when both are 0, and never negative.
+    pub pure fn gcd(self, other: int) -> int {
+        let mut large = self.abs();
+        let mut small = other.abs();
+        while small != 0 {
+            let rest = large % small;
+            large = small;
+            small = rest;
+        }
+        large
+    }
+
     pub pure fn to_float(self) -> float;
     /// Reads decimal digits with an optional `-`.
     pub pure fn parse(text: str) -> Option<int>;
@@ -85,7 +98,22 @@ pub struct num: Show & Ord & Hash {
 
 /// An IEEE 754 binary64 number. It is not `Ord` or `Hash`, because NaN has no order.
 pub struct float: Show {
+    /// The ratio of the length of a circle to its diameter: `float::pi()`.
+    pub pure fn pi() -> float {
+        3.141592653589793f
+    }
+
     pub pure fn show(self) -> str;
+
+    /// Rounded decimal text with exactly `digits` digits after the point, as `fixed` of a `num`.
+    /// NaN and the infinities give the same text as `show`.
+    pub pure fn fixed(self, digits: int, thousands: str = "") -> str {
+        match self.to_num() {
+            Some(exact) => exact.fixed(digits, thousands: thousands),
+            None => self.show(),
+        }
+    }
+
     pub pure fn abs(self) -> float;
     pub pure fn sqrt(self) -> float;
     /// NaN when one of the numbers is NaN.
@@ -273,6 +301,10 @@ pub struct List<T> {
     pub pure fn find(self, matches: fn(T) -> bool) -> Option<T>;
     /// The index of the first item that matches.
     pub pure fn position(self, matches: fn(T) -> bool) -> Option<int>;
+    /// How many items at the start match, when all items that match come first. In a sorted list,
+    /// `items.partition_point(item => item < x)` is the place of the first `x`, or the place where it
+    /// belongs. It halves the list, so a million items need 20 calls of `matches`.
+    pub pure fn partition_point(self, matches: fn(T) -> bool) -> int;
     /// Each item with its index.
     pub pure fn enumerate(self) -> List<(int, T)>;
     /// The items of both lists in pairs, up to the end of the shorter list.

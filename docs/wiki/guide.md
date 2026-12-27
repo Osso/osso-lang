@@ -7,7 +7,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | Module | What it has |
 |---|---|
 | `prelude` | `str`, `bytes`, `List`, `Map`, `Set`, `Option`, numbers; hexadecimal, octal and base64 texts; `print_error` |
-| `std::binary` | ints and floats of 1 to 8 bytes from and to `bytes`; `pack` makes `bytes` from a `List<int>`; `Packed` is a list that needs less memory |
+| `std::binary` | binary files and protocols: ints and floats of 1 to 8 bytes from and to `bytes`; `pack` makes `bytes` from a `List<int>`; `Packed` is a list that needs less memory |
 | `std::cli` | the arguments of a program as a struct, with `--help` |
 | `std::csv`, `std::json`, `std::toml` | read and write these formats |
 | `std::deflate` | compression for gzip, ZIP and PNG |
@@ -79,19 +79,20 @@ fn main() {
 It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 
 - `: Show` after the name of the type is a trait. Its method `show` makes the text for `print` and for `"{item}"`.
-- An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`.
+- An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`. The copy costs nothing until one of the two changes; that first change copies the list, the map or the record once. So give a large list to a function without a thought, but do not keep a second name for it while you change it in a loop.
 - `Item { ...first, count: 5 }` is a copy of `first` with another count. The `...first` comes first.
 - A `mut` parameter changes the variable of the caller, also a list or a number. The call says it: `rename(mut second, ...)`. For a copy that only the function changes, write no `mut` in the parameter, and start with `let mut items = items;`. A method that changes `self`, or calls a method that does, has `mut self`.
 - `{` in a text starts a value, which can have texts of its own: `"{names.join(", ")}"`. For a brace, write `{{` or a raw string, `r"..."` or `r#"..."#`. A raw string is the text as it stands, so `r"{name}"` does not contain the value of `name`. Write a pattern raw: `r"[0-9]{4}"`.
 - `a.name(...)` is always a method of the value `a`. A function of a module is `plan::name(...)`, also when a variable has the name `plan`.
 - There is no character type. `text.chars()` gives texts of one character. `text.slice(2..5)`, `text.slice(..3)` and `text.slice(3..)` give a part, also of `bytes` and of a list. Positions count bytes, and a position inside a character is a panic. The size is `byte_len()` or `char_count()`. `text.code_points()` gives the Unicode numbers, and `str::from_code_points(numbers)` makes a text from them. `bytes` has `len()`; `+` and `+=` join two of them, and `bytes::join(parts, b",")` joins a list.
 - An `int` has no size limit: `2.pow(200)` is exact, and `int::parse` reads any number of digits. `1 / 2` is the exact number `0.5` (`num`). `a.div(b)` gives an `int`. `0.5` is a `num` too; a float is `0.5f`. There is no `as`: write `count.to_float()`.
-- The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`. `a % b` exists.
+- The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`, `a.gcd(b)`. `a % b` exists. `value.fixed(2)` is rounded text of a `num` or a float, and `float::pi()` is π.
 - `for i in 0..n` counts up, and `0..=n` includes `n`. `(0..n).reversed()` goes down, and `(0..n).step_by(4)` takes steps. `items.enumerate()` gives `(index, item)`. A `while` loop is for the other cases.
 - `+` and `+=` also join lists: `all += part;`. `push` adds one item.
 - A constant stands outside the functions and needs its type: `const LIMIT: int = 10;`.
 - A `Map` and a `Set` keep the order in which keys were added. `map.get(key)` gives a copy. `map[key]` is the value in the map, and the key must exist, so this makes groups without a copy: `if !groups.has(key) { groups.insert(key, []); }`, then `groups[key].push(item);`.
 - A method such as `items.sorted_by(key)` or `text.trim()` gives a new value and does not change the old one. A line that loses this value is an error; write `items = items.sorted_by(key);`. To lose a value on purpose, write `let _ = value;`.
+- In a sorted list, `items.partition_point(item => item < x)` is a binary search. It gives the number of items before `x`, so `items.get(place)` is `x` if the list has it, and `items.insert(place, x)` keeps the order.
 - `items.sorted_by(key)` is the only sort. For several keys, the key is a tuple. For the reverse order, the key is `-count`, or a struct with the trait `Ord` and your own `compare`:
 
 ```osso
@@ -196,4 +197,4 @@ fn main() {
 
 - [Examples](../../examples/), each with its output
 - [Standard library](../specs/standard-library.md), [tools](../specs/tooling.md), [grammar](../specs/grammar.md)
-- Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not.
+- Speed: `osso build --release`. A dev build checks contracts and shows the values of variables in a panic; a release build does not. To see where the time goes, set `OSSO_PERF=1` for the program and use `perf record` and `perf report`: they then know the names of its functions.

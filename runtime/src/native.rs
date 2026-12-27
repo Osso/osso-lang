@@ -984,6 +984,10 @@ fn list(method: &str) -> Option<Native> {
             let (list, matches) = (a.value(0), a.value(1));
             list.as_list().iter().position(|item| is_true(&matches, item)).map(len)
         }),
+        "partition_point" => native!(|a| {
+            let (list, matches) = (a.value(0), a.value(1));
+            len(list.as_list().partition_point(|item| is_true(&matches, item)))
+        }),
         "enumerate" => native!(|a| {
             let list = a.value(0);
             let items = list.as_list().iter().enumerate();
