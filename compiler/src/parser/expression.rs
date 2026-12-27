@@ -250,6 +250,15 @@ impl Parser<'_> {
             if level <= minimum || operator == BinaryOp::And && self.ahead(1) == Token::Let {
                 break;
             }
+            if operator == BinaryOp::Less && self.is_at_type_arguments() {
+                let start = self.span().start as usize;
+                let error = Diagnostic::new(
+                    "E0162",
+                    self.span(),
+                    "the type arguments of a call need `::` before them",
+                );
+                return self.fail(error.fix(Span::new(start, start), "::"));
+            }
             self.advance();
             let right = self.binary(level)?;
             let span = left.span.to(right.span);
@@ -281,6 +290,24 @@ impl Parser<'_> {
             "write them in the type of the variable: `let name: {ty} = {name}::{function}(...);`"
         );
         self.fail(Diagnostic::new("E0162", self.since(start), message).help(help))
+    }
+
+    /// Whether `<` starts `<int>(` or `<List<int>>(`. With a comma it can be two comparisons:
+    /// `f(a < b, c > (d))`.
+    fn is_at_type_arguments(&self) -> bool {
+        let mut depth = 0;
+        for distance in 0.. {
+            match self.ahead(distance) {
+                Token::Less => depth += 1,
+                Token::Greater => depth -= 1,
+                Token::Ident | Token::PathSep => {}
+                _ => return false,
+            }
+            if depth == 0 {
+                return self.ahead(distance + 1) == Token::OpenParen;
+            }
+        }
+        false
     }
 
     fn check_comparison_chain(&mut self) {
