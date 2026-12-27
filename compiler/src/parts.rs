@@ -5,6 +5,7 @@
 //! there is no object. A function can also get its arguments and give its result in this form: it then
 //! has one version for each combination that its callers use.
 
+use crate::closures::call_directly;
 use crate::ir::{Callee, Function, FunctionId, InParts, Label, Op, Position, Slot, verify};
 use crate::lower::UNIT;
 use crate::resolve::ItemId;
@@ -24,6 +25,7 @@ enum Kind {
         item: Option<ItemId>,
         variant: u32,
     },
+    Closure(FunctionId),
     Err,
     /// `None`, which is the word 0.
     Nothing,
@@ -218,6 +220,10 @@ impl Analysis {
             }
             Op::Word { to, word: 0 } => self.add(*to, Kind::Nothing, 0),
             Op::Word { to, word: UNIT } => self.add(*to, Kind::EMPTY_TUPLE, 0),
+            Op::Closure { to, function, captures } => {
+                self.add(*to, Kind::Closure(*function), captures.len());
+                captures.iter().for_each(|slot| self.keep_whole(*slot));
+            }
             // `solve` reads these.
             Op::Call { callee: Callee::Function(id), .. } if can_split(*id) => {}
             Op::Field { to, record, index }
@@ -261,10 +267,10 @@ impl Analysis {
 
 /// Whether a function can have versions. The others are called through an address.
 fn can_split(id: FunctionId) -> bool {
-    matches!(id, FunctionId::Body(_) | FunctionId::Opened(_))
+    matches!(id, FunctionId::Body(_) | FunctionId::Opened(_) | FunctionId::Closure(..))
 }
 
-fn root(union: &mut [usize], slot: usize) -> usize {
+pub fn root(union: &mut [usize], slot: usize) -> usize {
     let mut root = slot;
     while union[root] != root {
         union[root] = union[union[root]];
@@ -274,7 +280,7 @@ fn root(union: &mut [usize], slot: usize) -> usize {
 }
 
 /// Returns whether the slots were in two webs.
-fn join(union: &mut [usize], one: Slot, other: Slot) -> bool {
+pub fn join(union: &mut [usize], one: Slot, other: Slot) -> bool {
     let (one, other) = (root(union, one.0 as usize), root(union, other.0 as usize));
     union[one] = other;
     one != other
@@ -371,6 +377,7 @@ fn facts(function: &Function) -> Vec<Option<Fact>> {
 /// Removes the records that no operation needs as an object, and adds the versions of functions that
 /// this needs.
 pub fn split(functions: &mut Vec<Function>) {
+    functions.iter_mut().for_each(call_directly);
     let ids: HashMap<FunctionId, usize> =
         functions.iter().map(|function| function.id).zip(0..).collect();
     let mut analyses: Vec<_> =
@@ -584,7 +591,9 @@ impl<'a> Rewrite<'a> {
         if let Some(kind) = kind.filter(|_| web.has_tag()) {
             self.code.push(match kind {
                 Kind::Record { item: Some(item), variant } => Op::Tag { to: first, item, variant },
-                Kind::Record { item: None, .. } => Op::Word { to: first, word: UNIT },
+                Kind::Record { item: None, .. } | Kind::Closure(_) => {
+                    Op::Word { to: first, word: UNIT }
+                }
                 Kind::Err => Op::Word { to: first, word: ERR_TAG },
                 Kind::Nothing => Op::Word { to: first, word: 0 },
             });
@@ -672,6 +681,10 @@ impl<'a> Rewrite<'a> {
             Op::Record { to, item, variant, fields } if self.is_in_parts(*to) => {
                 let fields: Vec<_> = fields.iter().map(|slot| self.place(*slot)).collect();
                 self.make(*to, Kind::Record { item: *item, variant: *variant }, &fields);
+            }
+            Op::Closure { to, function, captures } if self.is_in_parts(*to) => {
+                let captures: Vec<_> = captures.iter().map(|slot| self.place(*slot)).collect();
+                self.make(*to, Kind::Closure(*function), &captures);
             }
             Op::Tag { to, item, variant } if self.is_in_parts(*to) => {
                 self.make(*to, Kind::Record { item: Some(*item), variant: *variant }, &[]);

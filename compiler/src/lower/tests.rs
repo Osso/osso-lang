@@ -309,6 +309,40 @@ fn only_the_last_read_of_a_field_takes_its_value() {
     assert_eq!(count("for _ in 0..2 { let items = s.items; } S { items: [] }"), 0);
 }
 
+#[test]
+fn a_closure_that_is_only_called_has_no_object() {
+    // With captured values, without them, as a copy, and with a record as the result.
+    assert_eq!(
+        objects(
+            "fn main() {
+                let start = [1, 2];
+                let at = (i: int) => (start.len() + i, \"a\");
+                let next = (i: int) => i + 1;
+                let same = at;
+                for i in 0..3 { let (n, text) = same(next(i)); print(n + text.char_count()); }
+            }"
+        ),
+        0
+    );
+    // Another function calls it, or it is not known which one it is.
+    assert_eq!(
+        objects(
+            "fn main() { let start = 1; let add = (i: int) => i + start; print([1, 2].map(add).len()); }"
+        ),
+        1
+    );
+    assert_eq!(
+        objects(
+            "fn main() {
+                let start = 1;
+                let change = if start > 0 { (i: int) => i + start } else { (i: int) => i - start };
+                print(change(1));
+            }"
+        ),
+        2
+    );
+}
+
 /// The objects that release code makes for the function with the variable `start` and for all that it calls.
 fn objects(source: &str) -> usize {
     let mut functions = lowered(source);
@@ -320,7 +354,7 @@ fn objects(source: &str) -> usize {
         next += 1;
         for op in &functions.iter().find(|function| function.id == id).unwrap().code {
             match op {
-                Op::Record { .. } | Op::Err { .. } => count += 1,
+                Op::Record { .. } | Op::Err { .. } | Op::Closure { .. } => count += 1,
                 Op::Call { callee: Callee::Function(id), .. } if !reached.contains(id) => {
                     reached.push(*id);
                 }

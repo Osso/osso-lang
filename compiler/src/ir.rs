@@ -29,10 +29,10 @@ pub enum FunctionId {
     /// A body with the result `Option<T>`, which gives the word of the value, or 0 for `None`. So a
     /// caller that takes the result apart needs no object.
     Opened(BodyId),
-    /// A version of `Body` or `Opened`; see `parts`. Only in release code.
+    /// A version of another function of the body; see `parts`. Only in release code.
     Version {
         body: BodyId,
-        is_opened: bool,
+        of: Original,
         in_parts: InParts,
     },
     /// A closure in a body, by its position there.
@@ -41,6 +41,14 @@ pub enum FunctionId {
     Default(BodyId, u32),
     /// A runtime function that is called as a trait method.
     Native(Native),
+}
+
+/// The function that a version comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Original {
+    Body,
+    Opened,
+    Closure(u32),
 }
 
 /// The parameters, by their position, and then the result that have a slot for each field instead of an
@@ -64,15 +72,14 @@ impl InParts {
 
 impl FunctionId {
     pub fn version(self, in_parts: InParts) -> Self {
-        match self {
-            FunctionId::Body(body) if in_parts != InParts::NONE => {
-                FunctionId::Version { body, is_opened: false, in_parts }
-            }
-            FunctionId::Opened(body) if in_parts != InParts::NONE => {
-                FunctionId::Version { body, is_opened: true, in_parts }
-            }
-            _ => self,
-        }
+        let (body, of) = match self {
+            _ if in_parts == InParts::NONE => return self,
+            FunctionId::Body(body) => (body, Original::Body),
+            FunctionId::Opened(body) => (body, Original::Opened),
+            FunctionId::Closure(body, index) => (body, Original::Closure(index)),
+            _ => return self,
+        };
+        FunctionId::Version { body, of, in_parts }
     }
 }
 

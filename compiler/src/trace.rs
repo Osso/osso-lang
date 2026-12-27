@@ -1,7 +1,7 @@
 //! Describes the calls of a panic: source positions and the values of variables.
 
 use crate::check::BodyId;
-use crate::ir::FunctionId;
+use crate::ir::{FunctionId, Original};
 use crate::lower::UNIT;
 use crate::machine::{Code, Owned, Place};
 use crate::program::Program;
@@ -153,7 +153,9 @@ pub fn function_name(id: FunctionId, body: BodyId, signatures: &Signatures) -> S
         _ => "a test".into(),
     };
     match id {
-        FunctionId::Closure(..) => format!("a closure in {name}"),
+        FunctionId::Closure(..) | FunctionId::Version { of: Original::Closure(_), .. } => {
+            format!("a closure in {name}")
+        }
         _ => name,
     }
 }
