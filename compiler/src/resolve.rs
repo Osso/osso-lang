@@ -208,14 +208,18 @@ impl<'a> Resolver<'a> {
     /// Reports a name of the prelude, which has the same meaning in each module.
     fn is_of_prelude(&mut self, module: ModuleId, name: &Name, help: &str) -> bool {
         let prelude = self.program.find(PRELUDE).filter(|prelude| *prelude != module);
-        let is_taken =
-            prelude.is_some_and(|prelude| self.items[prelude.0 as usize].contains_key(&*name.text));
-        if is_taken {
-            let message = format!("`{}` has a fixed meaning in every module", name.text);
-            let error = Diagnostic::new("E0206", name.span, message);
-            self.errors.push((module, error.help(help)));
-        }
-        is_taken
+        let Some(prelude) = prelude else { return false };
+        let Some(index) = self.items[prelude.0 as usize].get(&*name.text) else { return false };
+        let kind = match &self.program.module(prelude).tree.items[*index as usize].kind {
+            ItemKind::Function(_) => "a function",
+            ItemKind::Trait(_) => "a trait",
+            ItemKind::Const(_) => "a constant",
+            _ => "a type",
+        };
+        let message = format!("`{}` is {kind} of the prelude, which every module has", name.text);
+        let error = Diagnostic::new("E0206", name.span, message);
+        self.errors.push((module, error.help(help)));
+        true
     }
 
     fn scope(&mut self, module: ModuleId) -> (Scope, Vec<Import>) {
@@ -562,9 +566,9 @@ mod tests {
         assert_eq!(
             errors(&[prelude, app, ("app::other", "pub fn print() {}")]),
             [
-                "app E0206 `int` has a fixed meaning in every module",
-                "app E0206 `print` has a fixed meaning in every module",
-                "app::other E0206 `print` has a fixed meaning in every module",
+                "app E0206 `int` is a type of the prelude, which every module has",
+                "app E0206 `print` is a function of the prelude, which every module has",
+                "app::other E0206 `print` is a function of the prelude, which every module has",
             ]
         );
     }
