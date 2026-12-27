@@ -96,8 +96,9 @@ pub struct num: Show & Ord & Hash {
     pub pure fn parse(text: str) -> Option<num>;
 }
 
-/// An IEEE 754 binary64 number. It is not `Ord` or `Hash`, because NaN has no order.
-pub struct float: Show {
+/// An IEEE 754 binary64 number. `<`, `<=`, `>` and `>=` are false for NaN, but `compare` and so
+/// `sorted_by`, `min_by` and `max_by` put NaN after all other floats. It is not `Hash`.
+pub struct float: Show & Ord {
     /// The ratio of the length of a circle to its diameter: `float::pi()`.
     pub pure fn pi() -> float {
         3.141592653589793f
@@ -114,6 +115,7 @@ pub struct float: Show {
         }
     }
 
+    pub pure fn compare(self, other: float) -> int;
     pub pure fn abs(self) -> float;
     pub pure fn sqrt(self) -> float;
     /// NaN when one of the numbers is NaN.

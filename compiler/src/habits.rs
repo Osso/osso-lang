@@ -189,6 +189,21 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("float" | "num", "to_fixed" | "format") => return Some(Habit::Name("fixed")),
         ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
+        ("float", "tan") => "write `x.sin() / x.cos()`",
+        ("float", "asin") => "write `x.atan2((1f - x * x).sqrt())`",
+        ("float", "acos") => "write `(1f - x * x).sqrt().atan2(x)`",
+        ("float", "atan") => "write `x.atan2(1f)`",
+        ("float", "sinh") => "write `(x.exp() - (-x).exp()) / 2f`",
+        ("float", "cosh") => "write `(x.exp() + (-x).exp()) / 2f`",
+        ("float", "log") => {
+            "`x.ln()` is the logarithm to the base e; for the base b, write `x.ln() / b.ln()`"
+        }
+        ("float", "log10") => "write `x.ln() / 10f.ln()`",
+        ("float", "log2") => "write `x.ln() / 2f.ln()`",
+        ("float", "exp2") => "write `2f.pow(x)`",
+        ("float", "hypot") => "write `(x * x + y * y).sqrt()`",
+        ("float", "sqr") => "write `x * x`",
+        ("float", "is_inf" | "is_infinite") => "write `x.abs() == 1f / 0f`",
         ("num", "div") => {
             "`/` gives an exact `num`; for whole numbers, write `a.div(b)` in the place of `a / b`"
         }
@@ -244,6 +259,10 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
 pub fn function(ty: &str, word: &str) -> Option<&'static str> {
     Some(match (ty, word) {
         ("float", "from") => "convert an `int` or `num` with `x.to_float()`",
+        ("float", "infinity" | "INFINITY" | "inf" | "INF") => "write `1f / 0f`",
+        ("float", "nan" | "NAN" | "NaN") => "write `0f / 0f`",
+        ("float", "PI") => "write `float::pi()`",
+        ("float", "e" | "E") => "write `1f.exp()`",
         ("int", "from") => {
             "a `num` or `float` has `floor()`, `ceil()` and `round()`; a text needs `int::parse(text)`"
         }

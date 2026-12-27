@@ -307,7 +307,14 @@ fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut Output) {
     }
 }
 
-/// The built-in order of numbers, text, bytes, bools and tuples of them.
+/// The order of `compare` and of sorting. NaN is after all other floats.
+pub fn order(left: &Value, right: &Value) -> Ordering {
+    let is_nan = |value: &Value| value.as_float().is_some_and(f64::is_nan);
+    compare(left, right).unwrap_or_else(|| is_nan(left).cmp(&is_nan(right)))
+}
+
+/// The order of `<` for numbers, text, bytes, bools and tuples of them: `None` for a NaN beside
+/// another float.
 pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     if let (Some(a), Some(b)) = (left.as_small(), right.as_small()) {
         return Some(a.cmp(&b));
@@ -318,7 +325,7 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
         (
             Some(Data::Record { ty: TypeId::TUPLE, fields: a, .. }),
             Some(Data::Record { fields: b, .. }),
-        ) => return compare_parts(a, b),
+        ) => return Some(compare_parts(a, b)),
         _ => {}
     }
     if let Some(code) = methods(left).compare {
@@ -331,25 +338,25 @@ pub fn compare(left: &Value, right: &Value) -> Option<Ordering> {
     match (left.data(), right.data()) {
         (Some(Data::Bytes(a)), Some(Data::Bytes(b))) => Some(a.cmp(b)),
         (Some(Data::Record { fields: a, .. }), Some(Data::Record { fields: b, .. })) => {
-            compare_parts(a, b)
+            Some(compare_parts(a, b))
         }
         _ => number::compare(left, right),
     }
 }
 
-fn compare_parts(left: &[Value], right: &[Value]) -> Option<Ordering> {
+fn compare_parts(left: &[Value], right: &[Value]) -> Ordering {
     for (a, b) in left.iter().zip(right) {
         let order = if let (Some(a), Some(b)) = (a.as_small(), b.as_small()) {
-            Some(a.cmp(&b))
+            a.cmp(&b)
         } else {
             check_stack();
-            compare(a, b)
+            order(a, b)
         };
-        if order != Some(Ordering::Equal) {
+        if order != Ordering::Equal {
             return order;
         }
     }
-    Some(Ordering::Equal)
+    Ordering::Equal
 }
 
 #[cfg(test)]

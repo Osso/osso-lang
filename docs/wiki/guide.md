@@ -78,7 +78,7 @@ fn main() {
 
 It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 
-- `: Show` after the name of the type is a trait. Its method `show` makes the text for `print` and for `"{item}"`.
+- `: Show` after the name of the type is a trait. Its method `show` makes the text for `print` and for `"{item}"`. A type without it shows its source form: `Item { name: "tea", count: 1 }`, or `Color::Red` for an enum. The float `2f` shows as `2.0`.
 - An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`. The copy costs nothing until one of the two changes; that first change copies the list, the map or the record once. So give a large list to a function without a thought, but do not keep a second name for it while you change it in a loop.
 - `Item { ...first, count: 5 }` is a copy of `first` with another count. The `...first` comes first.
 - A `mut` parameter changes the variable of the caller, also a list or a number. The call says it: `rename(mut second, ...)`. For a copy that only the function changes, write no `mut` in the parameter, and start with `let mut items = items;`. A method that changes `self`, or calls a method that does, has `mut self`.
@@ -94,7 +94,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - A `Map` and a `Set` keep the order in which keys were added. `map.get(key)` gives a copy. `map[key]` is the value in the map, and the key must exist, so this makes groups without a copy: `if !groups.has(key) { groups.insert(key, []); }`, then `groups[key].push(item);`.
 - A method such as `items.sorted_by(key)` or `text.trim()` gives a new value and does not change the old one. A line that loses this value is an error; write `items = items.sorted_by(key);`. To lose a value on purpose, write `let _ = value;`.
 - In a sorted list, `items.partition_point(item => item < x)` is a binary search. It gives the number of items before `x`, so `items.get(place)` is `x` if the list has it, and `items.insert(place, x)` keeps the order.
-- `items.sorted_by(key)` is the only sort. For several keys, the key is a tuple. For the reverse order, the key is `-count`, or a struct with the trait `Ord` and your own `compare`:
+- `items.sorted_by(key)` is the only sort. A float can be the key, and NaN comes last. For several keys, the key is a tuple. For the reverse order, the key is `-count`, or a struct with the trait `Ord` and your own `compare`:
 
 ```osso
 struct Down: Ord {

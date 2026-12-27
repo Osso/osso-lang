@@ -85,7 +85,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn meaning(&self, name: &str) -> Option<Meaning> {
+    pub(super) fn meaning(&self, name: &str) -> Option<Meaning> {
         look_up(self.shared.program, self.shared.resolved, self.module, name)
     }
 
@@ -727,7 +727,7 @@ impl<'a> Checker<'a> {
             let help = if self.depth > 0 {
                 "a closure cannot declare its errors: write `Err(...)?` here, and the other results without `Ok`".into()
             } else if is_result {
-                format!("declare the result as `{all_text}`")
+                self.declare_errors(&members, &errors, &all)
             } else {
                 format!("write the type before the value: `let name: {all_text} = ...`")
             };

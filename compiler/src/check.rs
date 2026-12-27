@@ -507,6 +507,8 @@ struct Checker<'a> {
     matched: Vec<LocalId>,
     /// The declared result of the function, or the result of the closure around this point.
     result: Type,
+    /// The alias in the declared result that names its errors.
+    failure: Option<&'a str>,
     /// The part of a declaration that is checked now, when it is not the body of a function.
     /// `return` and `?` have no function to leave there.
     no_body: Option<&'static str>,
@@ -567,6 +569,7 @@ impl<'a> Checker<'a> {
             in_place: Vec::new(),
             matched: Vec::new(),
             result: Type::unit(),
+            failure: None,
             no_body: None,
             loops: Vec::new(),
             holes: Vec::new(),
@@ -590,6 +593,7 @@ impl<'a> Checker<'a> {
         self.bounds.extend(signature.generics.iter().cloned());
         self.pure = signature.pure;
         self.result = signature.result.clone();
+        self.failure = function.result.as_ref().and_then(|ty| self.alias_of_errors(ty));
         let mut params = Vec::new();
         if let Some(receiver) = &function.receiver {
             let ty = self.self_type.cloned().unwrap_or(Type::Unknown);
@@ -976,8 +980,13 @@ impl<'a> Checker<'a> {
 
     /// The type as the user writes it.
     fn show(&self, ty: &Type) -> String {
-        let list = |types: &[Type], separator: &str| {
-            types.iter().map(|ty| self.show(ty)).collect::<Vec<_>>().join(separator)
+        let texts = |types: &[Type]| types.iter().map(|ty| self.show(ty)).collect::<Vec<_>>();
+        let list = |types: &[Type]| texts(types).join(", ");
+        // The order of the members in the type depends on the order in which files were read.
+        let union = |members: &[Type]| {
+            let mut texts = texts(members);
+            texts.sort();
+            texts.join(" | ")
         };
         match self.inference.resolve(ty) {
             Type::Named(named) => self.show_named(&named),
@@ -985,15 +994,15 @@ impl<'a> Checker<'a> {
                 traits.iter().map(|named| self.show_named(named)).collect::<Vec<_>>().join(" & ")
             }
             Type::Tuple(items) if items.len() == 1 => format!("({},)", self.show(&items[0])),
-            Type::Tuple(items) => format!("({})", list(&items, ", ")),
+            Type::Tuple(items) => format!("({})", list(&items)),
             Type::Function { params, result } => {
-                format!("fn({}) -> {}", list(&params, ", "), self.show(&result))
+                format!("fn({}) -> {}", list(&params), self.show(&result))
             }
             Type::Fallible { value, errors } => {
-                let errors = if errors.is_empty() { "{}".into() } else { list(&errors, " | ") };
+                let errors = if errors.is_empty() { "{}".into() } else { union(&errors) };
                 format!("{} ! {errors}", self.show(&value))
             }
-            Type::Union(members) => list(&members, " | "),
+            Type::Union(members) => union(&members),
             Type::Param(index) => {
                 self.generics.get(index as usize).map_or("_".into(), |g| g.name.text.to_string())
             }
@@ -1227,16 +1236,14 @@ impl<'a> Checker<'a> {
                     self.missing_trait_help(item, wanted)
                 )
             }
-            Type::Named(named) if is_order && named.item == builtin.float => {
-                "a `float` can be NaN; compare a `num`, such as `x.to_num().unwrap_or(0)`".into()
-            }
             Type::Named(named)
                 if is_standard(&self.shared.program.module(named.item.module).source.name) =>
             {
                 let is_own =
                     !is_standard(&self.shared.program.module(wanted.item.module).source.name);
                 if is_order {
-                    "`int`, `num`, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key".into()
+                    "numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key"
+                        .into()
                 } else if let Some((arg, bound)) = self.missing_bound(named, wanted) {
                     format!("`{}` must implement `{}`", self.show(&arg), self.show_named(&bound))
                 } else if is_own {
@@ -1431,6 +1438,30 @@ impl<'a> Checker<'a> {
         }
         self.mismatch(&found, &target, value.span);
         self.invalid(value.span)
+    }
+
+    /// `Failure` in `int ! Failure`, when it is an alias.
+    fn alias_of_errors(&self, result: &ast::Type) -> Option<&'a str> {
+        let ast::TypeKind::Fallible { errors, .. } = &result.kind else { return None };
+        errors.iter().find_map(|error| {
+            let ast::TypeKind::Named(paths) = &error.kind else { return None };
+            let [name] = &paths.first()?.path.segments[..] else { return None };
+            let Meaning::Item(item) = self.meaning(&name.text)? else { return None };
+            match &self.shared.program.module(item.module).tree.items[item.index as usize].kind {
+                ItemKind::Alias(alias) => Some(&*alias.name.text),
+                _ => None,
+            }
+        })
+    }
+
+    /// How the result of the function gets the errors `found`; `all` is the result with them.
+    fn declare_errors(&mut self, found: &[Type], declared: &[Type], all: &Type) -> String {
+        let Some(alias) = self.failure else {
+            return format!("declare the result as `{}`", self.show(all));
+        };
+        let mut missing = self.members(found);
+        missing.retain(|error| !self.has_error(declared, error));
+        format!("add `{}` to the type `{alias}`", self.show(&Type::Union(missing.into())))
     }
 
     fn widens(&mut self, from: &[Type], to: &[Type]) -> bool {

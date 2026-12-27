@@ -1,0 +1,12 @@
+[-inf, -2.5, -1.0, -1e-300, 0.0, -0.0, 2.5, 3.0, 1e300, inf, NaN, NaN]
+[inf, 1e300, 3.0, 2.5, 0.0, -0.0, -1e-300, -1.0, -2.5, -inf, NaN, NaN]
+[-inf, -2.5, -1.0, -1e-300, 0.0, -0.0, 2.5, 3.0, 1e300, inf, NaN, NaN]
+[-inf, -2.5, -1.0, -1e-300, 0.0, -0.0, 2.5, 3.0, 1e300, inf, NaN, NaN]
+Some(-inf) Some(NaN)
+None
+1.0 2.0: (true, true, false, false) (-1, -1, -1)
+2.0 1.0: (false, false, true, true) (1, 1, 1)
+0.0 -0.0: (false, true, false, true) (0, 0, 1)
+NaN 1.0: (false, false, false, false) (1, 1, 1)
+1.0 NaN: (false, false, false, false) (-1, -1, -1)
+NaN NaN: (false, false, false, false) (0, 0, 1)

@@ -1021,7 +1021,7 @@ impl<'a> Checker<'a> {
                 self.show(&Type::union(errors.to_vec())),
             );
             let help = if self.depth == 0 {
-                format!("declare the result as `{}`, or handle the error", self.show(&all))
+                format!("{}, or handle the error", self.declare_errors(errors, &declared, &all))
             } else {
                 "handle the error in the closure with `match` or `unwrap_or`, use a `for` loop in place of the closure, or move the body to a function that declares the error".into()
             };

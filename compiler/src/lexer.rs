@@ -266,7 +266,9 @@ impl Lexer<'_> {
             let error = error.fix(span, format!("\"{text}\""));
             let byte = format!("b{}", span.text(self.source));
             self.out.errors.push(match literal::byte(&byte) {
-                Some(_) => error.help(format!("the number of a byte is `{byte}`")),
+                Some(_) => error.help(format!(
+                    "there is no character type: this is a text, and `{byte}` is the number of the byte"
+                )),
                 None => error,
             });
             return self.push(Token::Str, start);

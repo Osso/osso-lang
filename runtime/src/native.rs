@@ -6,7 +6,7 @@
 use crate::base64;
 use crate::code::{break_contract, call_value, panic};
 use crate::number;
-use crate::operations::{compare, show, show_all, show_quoted_value};
+use crate::operations::{compare, order, show, show_all, show_quoted_value};
 use crate::ordered::Ordered;
 use crate::reflect::Shape;
 use crate::system::from_bytes;
@@ -240,10 +240,6 @@ pub(crate) fn pair(first: Value, second: Value) -> Value {
     Value::small_record(TypeId::TUPLE, 0, [first, second])
 }
 
-fn order(left: &Value, right: &Value) -> Value {
-    Value::int(compare(left, right).map_or(0, |order| order as i64))
-}
-
 /// The items from `start` to before `end` of a list, `bytes` or text, or a panic.
 /// Without an end, the part has all from `start`.
 fn part(whole: &Value, start: &Value, end: Option<&Value>) -> Value {
@@ -307,7 +303,7 @@ fn sorted_by(list: &Value, key: &Value) -> Value {
     let mut keyed: Vec<_> = keyed.collect();
     keyed.sort_by(|(a_start, a, _), (b_start, b, _)| match (a_start, b_start) {
         (Some(a), Some(b)) if a != b => a.cmp(b),
-        _ => compare(a, b).unwrap_or(Ordering::Equal),
+        _ => order(a, b),
     });
     Value::list(keyed.into_iter().map(|(_, _, item)| item).collect())
 }
@@ -319,8 +315,21 @@ fn key_start(key: &Value) -> Option<u64> {
         Some(Data::Record { ty: TypeId::TUPLE, fields, .. }) => fields.first().and_then(key_start),
         Some(Data::Str(text)) => Some(first_bytes(text.as_bytes())),
         Some(Data::Bytes(bytes)) => Some(first_bytes(bytes)),
-        _ => key.as_small().map(|number| number as u64 ^ (1 << 63)),
+        _ => match key.as_float() {
+            Some(number) => Some(float_start(number)),
+            None => key.as_small().map(|number| number as u64 ^ (1 << 63)),
+        },
     }
+}
+
+/// A number with the order of the floats, where both zeros are equal and NaN is the last.
+fn float_start(number: f64) -> u64 {
+    if number.is_nan() {
+        return u64::MAX;
+    }
+    // Adding a zero makes a negative zero positive.
+    let bits = (number + 0.0).to_bits();
+    if number < 0.0 { !bits } else { bits | 1 << 63 }
 }
 
 /// The first 8 bytes as a number, with zeros for the missing ones.
@@ -339,7 +348,7 @@ fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Value {
     let best = items.fold(first, |best, item| {
         let found = key_of(item);
         match best {
-            Some((key, _)) if compare(&found, &key) == Some(wanted) => Some((found, item)),
+            Some((key, _)) if order(&found, &key) == wanted => Some((found, item)),
             other => other,
         }
     });
@@ -573,7 +582,7 @@ fn prelude(name: &str) -> Option<Native> {
         }),
         ("", "panic") => native!(|a| panic(a.value(0).as_str())),
         (_, "show") => native!(|a| Value::str(show(&a.value(0)))),
-        (_, "compare") => native!(|a| order(&a.value(0), &a.value(1))),
+        (_, "compare") => native!(|a| Value::int(order(&a.value(0), &a.value(1)) as i64)),
         ("int" | "num" | "float", _) => numbers(ty, method)?,
         ("str", _) => text(method)?,
         ("bytes", _) => byte_functions(method)?,

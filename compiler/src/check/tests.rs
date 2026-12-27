@@ -181,6 +181,21 @@ fn errors_cannot_be_ignored() {
         errors(&format!("{start} fn c() -> int ! B {{ Err(A {{}}) }}")),
         ["E0411 the result type does not have the error `A` [declare the result as `int ! A | B`]"]
     );
+    let named = |body: &str| {
+        let rest =
+            format!("struct C {{}} type Failure = A | C; fn c() -> int ! Failure {{ {body} }}");
+        errors(&format!("{start} {rest}"))
+    };
+    assert_eq!(
+        named("a()? + b()?"),
+        [
+            "E0411 `?` returns `B`, which the result type `int ! A | C` does not have [add `B` to the type `Failure`, or handle the error]"
+        ]
+    );
+    assert_eq!(
+        named("Err(B {})"),
+        ["E0411 the result type does not have the error `B` [add `B` to the type `Failure`]"]
+    );
     assert_eq!(errors(&format!("{start} fn c(a: int) {{ let b = {choice}; }}")), NONE);
     assert_eq!(
         errors(&format!("{start} fn c(x: bool) {{ let b = if x {{ a() }} else {{ b() }}; }}")),
@@ -734,13 +749,13 @@ fn generic_calls_infer_their_types() {
     assert_eq!(
         body_errors("let _ = [1] < [2];"),
         [
-            "E0402 `List<int>` does not implement `Ord` [`int`, `num`, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key]"
+            "E0402 `List<int>` does not implement `Ord` [numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key]"
         ]
     );
     assert_eq!(
-        body_errors("let _ = [1].sorted_by(x => (x, 0.5f));"),
+        body_errors("let _ = [1].sorted_by(x => (x, [0.5f]));"),
         [
-            "E0402 `(int, float)` does not implement `Ord` [`float` has no order: a `float` can be NaN; compare a `num`, such as `x.to_num().unwrap_or(0)`]"
+            "E0402 `(int, List<float>)` does not implement `Ord` [`List<float>` has no order: numbers, `str`, `bytes`, `bool` and tuples of them have an order; compare such a key]"
         ]
     );
     assert_eq!(
@@ -1009,6 +1024,14 @@ fn a_function_of_another_language_names_the_osso_form() {
         [
             "E0404 `float` has no `from` [convert an `int` or `num` with `x.to_float()`]",
             "E0404 `List` has no `filled` [write `[value].repeat(count)`]"
+        ]
+    );
+    // `sin` is like `asin`, but it is not a correction.
+    assert_eq!(
+        body_errors("let a = 0.5f.asin() + float::INFINITY;"),
+        [
+            "E0404 `float` has no method `asin` [write `x.atan2((1f - x * x).sqrt())`]",
+            "E0404 `float` has no `INFINITY` [write `1f / 0f`]"
         ]
     );
     assert_eq!(
