@@ -2,6 +2,7 @@ use super::{Context, add_opened, lower};
 use crate::analysis::analyze;
 use crate::bindings::Bindings;
 use crate::ir::{Callee, Function, Helper, Op, verify};
+use crate::parts::split;
 use crate::program::{Program, Source};
 use crate::standard;
 
@@ -21,14 +22,20 @@ fn lowered(source: &str) -> Vec<Function> {
     let mut functions: Vec<_> =
         analysis.bodies.iter().flat_map(|(id, body)| lower(&context, *id, body)).collect();
     add_opened(&context, &analysis, &mut functions);
-    for function in &functions {
+    check(&functions);
+    // It checks its result itself.
+    split(&mut functions.clone());
+    functions
+}
+
+fn check(functions: &[Function]) {
+    for function in functions {
         if let Err(message) = verify(function) {
             let code: Vec<_> =
                 function.code.iter().enumerate().map(|(i, op)| format!("{i:4} {op:?}")).collect();
             panic!("{message}\n{}", code.join("\n"));
         }
     }
-    functions
 }
 
 #[test]
@@ -300,4 +307,79 @@ fn only_the_last_read_of_a_field_takes_its_value() {
     assert_eq!(count("let items = s.items; S { ...s, count: 1 }"), 0);
     assert_eq!(count("let mut t = s; let items = t.items; change(mut t.items); t"), 0);
     assert_eq!(count("for _ in 0..2 { let items = s.items; } S { items: [] }"), 0);
+}
+
+/// The objects that release code makes for the function with the variable `start` and for all that it calls.
+fn objects(source: &str) -> usize {
+    let mut functions = lowered(source);
+    let is_start = |function: &&Function| function.names.iter().any(|(_, name)| &**name == "start");
+    let mut reached = vec![functions.iter().find(is_start).unwrap().id];
+    split(&mut functions);
+    let (mut next, mut count) = (0, 0);
+    while let Some(id) = reached.get(next).copied() {
+        next += 1;
+        for op in &functions.iter().find(|function| function.id == id).unwrap().code {
+            match op {
+                Op::Record { .. } | Op::Err { .. } => count += 1,
+                Op::Call { callee: Callee::Function(id), .. } if !reached.contains(id) => {
+                    reached.push(*id);
+                }
+                _ => {}
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn a_record_that_nothing_needs_whole_has_no_object() {
+    let types = "struct Point { x: int, y: List<int> }
+        enum Shape { Dot, Line(Point), Two { a: str, b: int } }";
+    let count = |code: &str| objects(&format!("{types} {code}"));
+    // As a result, also through two functions and with a `None`.
+    assert_eq!(
+        count(
+            "fn point(n: int) -> Point { if n > 1 { return Point { x: n, y: [n] }; } Point { x: 1, y: [] } }
+            fn other(n: int) -> Point { point(n + 1) }
+            fn some(n: int) -> Option<(int, str)> { if n > 1 { Some((n, \"a\")) } else { None } }
+            fn main() {
+                let start = other(1);
+                print(start.x + start.y.len());
+                if let Some((n, text)) = some(start.x) { print(text.pad_start(n)); }
+            }"
+        ),
+        0
+    );
+    // As an argument, and as a value with several variants.
+    assert_eq!(
+        count(
+            "fn shape(n: int) -> Shape {
+                if n == 0 { Shape::Dot } else if n == 1 { Shape::Two { a: \"a\", b: n } } else { Shape::Dot }
+            }
+            fn size(shape: Shape) -> int {
+                match shape { Shape::Dot => 0, Shape::Two { a, b } => a.char_count() + b, Shape::Line(p) => p.x }
+            }
+            fn main() { let start = shape(1); print(size(start)); }"
+        ),
+        0
+    );
+    // `?` gives the error to a result of another type.
+    assert_eq!(
+        count(
+            "fn point(n: int) -> Point ! str { if n > 1 { return Err(\"a\"); } Point { x: n, y: [] } }
+            fn twice(n: int) -> (int, int) ! str { let p = point(n)?; (p.x, p.y.len()) }
+            fn main() {
+                let start = 1;
+                match twice(start) { Ok((a, b)) => print(a + b), Err(text) => print(text) }
+            }"
+        ),
+        0
+    );
+    // A list needs the object, and so does a function that is a value.
+    assert_eq!(
+        count(
+            "fn main() { let start = Point { x: 1, y: [] }; let all = [start]; print(all.len()); }"
+        ),
+        1
+    );
 }

@@ -564,6 +564,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         let mut function = Function {
             id,
             params,
+            results: 1,
             address_params,
             slots: self.slots,
             labels: self.labels,
@@ -1488,6 +1489,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.shared.done.push(Function {
             id,
             params: count + 1,
+            results: 1,
             address_params: Vec::new(),
             slots: result.0 + 1,
             labels: 0,

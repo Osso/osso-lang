@@ -2,7 +2,7 @@
 //! made. This is so for `get` of a list, a map and `bytes`, for `first`, `last` and `pop` of a list, and
 //! for a call of a function of the program.
 
-use super::{Builder, FALSE, ONE, SOME, TRUE, Target, ZERO};
+use super::{Builder, FALSE, ONE, SOME, TRUE, Target, UNIT, ZERO};
 use crate::ast::BinaryOp;
 use crate::hir::{self, ExprKind, Part};
 use crate::ir::{Callee, Constant, FunctionId, Helper, Items, Label, Op, Operand, Operands, Slot};
@@ -14,7 +14,8 @@ const MISSING: u64 = 0;
 /// An expression that gives an `Option` without an object.
 pub(super) struct Get<'a> {
     kind: GetKind<'a>,
-    has_floats: bool,
+    /// What is known about the type of the item.
+    operands: Operands,
 }
 
 enum GetKind<'a> {
@@ -77,7 +78,7 @@ impl<'a> Builder<'_, 'a> {
             None => GetKind::Call(expr, self.opened_function(expr)?),
         };
         let Type::Named(option) = &expr.ty else { unreachable!("both give an `Option`") };
-        Some(Get { kind, has_floats: self.is_float(&option.args[0]) })
+        Some(Get { kind, operands: self.known_operands(&option.args[0]) })
     }
 
     /// The opened version of the function that a call names, when its declared result is an `Option`.
@@ -190,10 +191,12 @@ impl<'a> Builder<'_, 'a> {
         self.op(Op::Jump(end));
         self.op(Op::Label(missing));
         // Each path fills the slot, because its drop does not look at `present`.
-        self.op(if get.has_floats {
-            Op::Constant { to: item, constant: Constant::Float(0_f64.to_bits()) }
-        } else {
-            Op::Word { to: item, word: ZERO }
+        self.op(match get.operands {
+            Operands::Floats => {
+                Op::Constant { to: item, constant: Constant::Float(0_f64.to_bits()) }
+            }
+            Operands::Ints => Op::Word { to: item, word: ZERO },
+            _ => Op::Word { to: item, word: UNIT },
         });
         self.op(Op::Word { to: present, word: FALSE });
         self.op(Op::Label(end));

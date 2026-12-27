@@ -169,6 +169,7 @@ pub fn native_wrapper(native: Native, params: u32) -> Function {
     Function {
         id: FunctionId::Native(native),
         params,
+        results: 1,
         address_params: Vec::new(),
         slots: params + 1,
         labels: 0,
@@ -718,6 +719,9 @@ impl Emitter<'_> {
             Op::Return { value } => {
                 self.load_slot(Rax, *value);
                 self.leave();
+            }
+            Op::SetPart { .. } | Op::Part { .. } => {
+                unreachable!("only release code has versions of functions")
             }
             // ud2
             Op::Unreachable => self.bytes.extend([0x0f, 0x0b]),

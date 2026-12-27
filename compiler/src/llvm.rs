@@ -104,6 +104,7 @@ pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec
             out: String::new(),
             debug: Debug::new(program),
             files: &files,
+            functions: program.functions,
             ids: &ids,
             direct: &program.direct,
             borrowed: &borrowed,
@@ -140,7 +141,8 @@ pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec
                 module.function(index, function, program.origins[index].as_ref(), linkage);
             } else {
                 let params = ", i64".repeat(function.params as usize);
-                writeln!(module.out, "declare hidden i64 @f{index}(ptr{params})").unwrap();
+                let ty = result_type(function);
+                writeln!(module.out, "declare hidden {ty} @f{index}(ptr{params})").unwrap();
             }
         }
         for index in own {
@@ -192,6 +194,7 @@ struct Module<'a> {
     debug: Debug,
     /// The offsets at which the lines of each file start.
     files: &'a [Vec<u32>],
+    functions: &'a [Function],
     ids: &'a HashMap<FunctionId, usize>,
     direct: &'a HashMap<Native, Direct>,
     /// The parameters of each function that its caller frees.
@@ -520,7 +523,8 @@ define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
         let program = origin.map(|origin| self.subprogram(origin));
         let debug = program.map_or(String::new(), |program| format!(" !dbg !{program}"));
         let inline = if function.code.len() > LARGE { " noinline" } else { "" };
-        writeln!(self.out, "define {linkage} i64 @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
+        let ty = result_type(function);
+        writeln!(self.out, "define {linkage} {ty} @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
         let mut writer = Writer {
             module: self,
@@ -540,6 +544,7 @@ define internal void @put_float(ptr %t, ptr %to, double %d) alwaysinline {{
             borrowed: Slots::default(),
             lent: Slots::default(),
             position: 0,
+            results: function.results,
         };
         let place = program.zip(origin.map(|origin| origin.file));
         writer.locate(place, None);
@@ -598,6 +603,8 @@ struct Writer<'a, 'm> {
     /// The parameters that the caller frees, and the arguments without a reference; see `borrow.rs`.
     borrowed: Slots,
     lent: Slots,
+    /// The number of words that the function returns.
+    results: u32,
     /// The index of the current operation.
     position: usize,
     /// The operations of the general version where the fast version can continue.
@@ -784,6 +791,14 @@ impl Writer<'_, '_> {
         for slot in 0..function.slots {
             let ty = if self.floats.contains(Slot(slot)) { "double" } else { "i64" };
             self.line(&format!("%s{slot} = alloca {ty}"));
+        }
+        // The words of a result except the first, on their way from or to their slots.
+        let parts = function.code.iter().map(|op| match op {
+            Op::SetPart { index, .. } | Op::Part { index, .. } => *index,
+            _ => 0,
+        });
+        for index in 1..=parts.max().unwrap_or(0) {
+            self.line(&format!("%r{index} = alloca i64"));
         }
         self.line("%borrowed = alloca i64");
         self.line("%panic = alloca { ptr, i32 }");
@@ -1188,9 +1203,17 @@ impl Writer<'_, '_> {
                 self.continue_if(&is_item, otherwise.0);
             }
             Op::IsOk { value, otherwise } => self.is_ok(*value, otherwise.0),
+            Op::SetPart { index, value } => {
+                let value = self.load(*value);
+                self.store_word(&value, &format!("%r{index}"));
+            }
+            Op::Part { to, index } => {
+                let value = self.load_word(&format!("%r{index}"));
+                self.store(*to, &value);
+            }
             Op::Return { value } => {
                 let value = self.load(*value);
-                self.line(&format!("ret i64 {value}"));
+                self.give(value);
                 self.end_block();
             }
             Op::Unreachable => {
@@ -1198,6 +1221,19 @@ impl Writer<'_, '_> {
                 self.end_block();
             }
         }
+    }
+
+    fn give(&mut self, value: String) {
+        if self.results == 1 {
+            return self.line(&format!("ret i64 {value}"));
+        }
+        let ty = words_type(self.results);
+        let mut all = self.value(&format!("insertvalue {ty} poison, i64 {value}, 0"));
+        for index in 1..self.results {
+            let part = self.load_word(&format!("%r{index}"));
+            all = self.value(&format!("insertvalue {ty} {all}, i64 {part}, {index}"));
+        }
+        self.line(&format!("ret {ty} {all}"));
     }
 
     fn continue_if(&mut self, condition: &str, otherwise: u32) {
@@ -1437,7 +1473,17 @@ impl Writer<'_, '_> {
             Callee::Function(id) => {
                 let words: String = words.iter().map(|word| format!(", i64 {word}")).collect();
                 let index = self.module.ids[id];
-                self.call_or_free(&format!("i64 @f{index}(ptr %t{words})"))
+                let results = self.module.functions[index].results;
+                if results == 1 {
+                    return self.call_or_free(&format!("i64 @f{index}(ptr %t{words})"));
+                }
+                let ty = words_type(results);
+                let all = self.call_or_free(&format!("{ty} @f{index}(ptr %t{words})"));
+                for part in 1..results {
+                    let word = self.value(&format!("extractvalue {ty} {all}, {part}"));
+                    self.store_word(&word, &format!("%r{part}"));
+                }
+                self.value(&format!("extractvalue {ty} {all}, 0"))
             }
             Callee::Native(native) => match self.module.direct.get(native) {
                 Some(Direct::Push(items)) => self.push(*items, *native, &words, args),
@@ -1545,7 +1591,9 @@ impl Writer<'_, '_> {
     fn read_float(&mut self, op: &Op) -> bool {
         let (to, number) = match op {
             Op::Constant { to, constant: Constant::Float(bits) } => (to, format!("0x{bits:016X}")),
-            Op::Copy { to, from } => (to, self.float(Operand::kept(*from))),
+            Op::Copy { to, from } | Op::CopyAddress { to, from } => {
+                (to, self.float(Operand::kept(*from)))
+            }
             Op::Field { to, record, index }
             | Op::TakeField { to, record, index }
             | Op::PeekField { to, record, index } => {
@@ -2139,6 +2187,14 @@ fn outgoing(op: &Op) -> usize {
         Op::Err { .. } => 1,
         _ => 0,
     }
+}
+
+fn result_type(function: &Function) -> String {
+    if function.results == 1 { "i64".into() } else { words_type(function.results) }
+}
+
+fn words_type(count: u32) -> String {
+    format!("{{ {} }}", vec!["i64"; count as usize].join(", "))
 }
 
 fn can_recurse(op: &Op) -> bool {

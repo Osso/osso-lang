@@ -22,6 +22,7 @@ pub mod load;
 pub mod lower;
 pub mod machine;
 pub mod parser;
+mod parts;
 pub mod program;
 pub mod project;
 pub mod prove;

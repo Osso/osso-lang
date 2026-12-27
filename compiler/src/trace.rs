@@ -131,6 +131,7 @@ pub fn body_of(id: FunctionId) -> Option<BodyId> {
     match id {
         FunctionId::Body(body)
         | FunctionId::Opened(body)
+        | FunctionId::Version { body, .. }
         | FunctionId::Closure(body, _)
         | FunctionId::Default(body, _) => Some(body),
         FunctionId::Native(_) => None,

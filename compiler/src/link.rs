@@ -12,6 +12,7 @@ use crate::ir::{Callee, Direct, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
 use crate::lower::{Context, add_opened, lower};
 use crate::machine::{Code, Target, emit, native_wrapper};
+use crate::parts;
 use crate::program::{ModuleId, Program, TEST_SUFFIX, map_parallel};
 use crate::resolve::{ItemId, Meaning};
 use crate::reuse::keys;
@@ -555,6 +556,7 @@ impl<'a> Linker<'a> {
         implementations: &[Implementation],
         entries: &[FunctionId],
     ) -> Result<(Image, Vec<usize>), String> {
+        parts::split(&mut functions);
         functions.extend(self.native_wrappers(implementations));
         for op in functions.iter().flat_map(|function| &function.code) {
             if let Op::Call { callee: Callee::Native(native), .. } = op {

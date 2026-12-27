@@ -140,7 +140,9 @@ impl Names<'_> {
 
     fn function_name(&self, id: FunctionId) -> String {
         match id {
-            FunctionId::Body(body) | FunctionId::Opened(body) => self.body(body),
+            FunctionId::Body(body)
+            | FunctionId::Opened(body)
+            | FunctionId::Version { body, .. } => self.body(body),
             FunctionId::Closure(body, index) => format!("{} closure {index}", self.body(body)),
             FunctionId::Default(body, index) => format!("{} default {index}", self.body(body)),
             FunctionId::Native(native) => self.native(native),

@@ -29,6 +29,12 @@ pub enum FunctionId {
     /// A body with the result `Option<T>`, which gives the word of the value, or 0 for `None`. So a
     /// caller that takes the result apart needs no object.
     Opened(BodyId),
+    /// A version of `Body` or `Opened`; see `parts`. Only in release code.
+    Version {
+        body: BodyId,
+        is_opened: bool,
+        in_parts: InParts,
+    },
     /// A closure in a body, by its position there.
     Closure(BodyId, u32),
     /// The default value of a parameter.
@@ -37,12 +43,47 @@ pub enum FunctionId {
     Native(Native),
 }
 
-#[derive(Debug)]
+/// The parameters, by their position, and then the result that have a slot for each field instead of an
+/// object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InParts(u64);
+
+impl InParts {
+    pub const NONE: Self = Self(0);
+    /// The number of parameters and results that it can tell apart.
+    pub const MOST: usize = u64::BITS as usize;
+
+    pub fn from(is_in_parts: impl Iterator<Item = bool>) -> Self {
+        Self(is_in_parts.zip(0..).filter(|(is_in, _)| *is_in).map(|(_, at)| 1 << at).sum())
+    }
+
+    pub fn has(self, position: usize) -> bool {
+        position < Self::MOST && self.0 >> position & 1 == 1
+    }
+}
+
+impl FunctionId {
+    pub fn version(self, in_parts: InParts) -> Self {
+        match self {
+            FunctionId::Body(body) if in_parts != InParts::NONE => {
+                FunctionId::Version { body, is_opened: false, in_parts }
+            }
+            FunctionId::Opened(body) if in_parts != InParts::NONE => {
+                FunctionId::Version { body, is_opened: true, in_parts }
+            }
+            _ => self,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Function {
     pub id: FunctionId,
     /// Parameters are in the first slots. A closure gets itself as its last parameter, and its
     /// captured values are the fields of that parameter.
     pub params: u32,
+    /// The number of words of the result. More than one only in `FunctionId::Version`.
+    pub results: u32,
     /// The `mut` parameters, which hold the address of the caller's variable.
     pub address_params: Vec<Slot>,
     pub slots: u32,
@@ -381,6 +422,16 @@ pub enum Op {
         value: Slot,
         otherwise: Label,
     },
+    /// Gives a word of the result except the first, directly before `Return`.
+    SetPart {
+        index: u32,
+        value: Slot,
+    },
+    /// A word of the result except the first, directly after the call.
+    Part {
+        to: Slot,
+        index: u32,
+    },
     Return {
         value: Slot,
     },
@@ -482,6 +533,7 @@ fn value_slots(function: &Function) -> Slots {
     for op in &function.code {
         match op {
             Op::AddressOf { slot, .. }
+            | Op::CopyAddress { from: slot, .. }
             | Op::IsVariant { value: slot, .. }
             | Op::IsType { value: slot, .. }
             | Op::IsItem { value: slot, .. }
@@ -658,6 +710,7 @@ impl Op {
             | Op::Store { value: slot, .. }
             | Op::Branch { condition: slot, .. }
             | Op::ItemAddress { index: slot, .. }
+            | Op::SetPart { value: slot, .. }
             | Op::Return { value: slot } => (from_ref(slot), &[]),
             Op::Binary { left, right, .. } | Op::Item { collection: left, index: right, .. } => {
                 (left.taken(), right.taken())
@@ -705,6 +758,7 @@ impl Op {
             | Op::Negate { value: slot, .. }
             | Op::Not { value: slot, .. }
             | Op::Branch { condition: slot, .. }
+            | Op::SetPart { value: slot, .. }
             | Op::Return { value: slot }
             | Op::Field { record: slot, .. }
             | Op::TakeField { record: slot, .. }
@@ -726,7 +780,64 @@ impl Op {
             | Op::PeekComputed { .. }
             | Op::Label(_)
             | Op::Jump(_)
+            | Op::Part { .. }
             | Op::Unreachable => {}
+        }
+    }
+
+    /// Changes every slot that this operation names.
+    pub fn change_slots(&mut self, mut change: impl FnMut(&mut Slot)) {
+        match self {
+            Op::Closure { to, captures: slots, .. }
+            | Op::Record { to, fields: slots, .. }
+            | Op::Call { to, args: slots, .. } => {
+                change(to);
+                slots.iter_mut().for_each(change);
+            }
+            Op::Binary { to, left, right, .. }
+            | Op::Item { to, collection: left, index: right, .. } => {
+                [to, &mut left.slot, &mut right.slot].into_iter().for_each(change);
+            }
+            Op::ItemAddress { to, collection: first, index: second, .. }
+            | Op::TakeItem { to, list: first, index: second } => {
+                [to, first, second].into_iter().for_each(change);
+            }
+            Op::Copy { to: first, from: second }
+            | Op::Take { to: first, from: second }
+            | Op::Move { to: first, from: second }
+            | Op::CopyAddress { to: first, from: second }
+            | Op::AddressOf { to: first, slot: second }
+            | Op::Err { to: first, error: second }
+            | Op::Negate { to: first, value: second }
+            | Op::Not { to: first, value: second }
+            | Op::Field { to: first, record: second, .. }
+            | Op::TakeField { to: first, record: second, .. }
+            | Op::FieldAddress { to: first, record: second, .. }
+            | Op::PeekField { to: first, record: second, .. }
+            | Op::Length { to: first, collection: second, .. }
+            | Op::Load { to: first, address: second }
+            | Op::Peek { to: first, address: second }
+            | Op::HasItem { collection: first, index: second, .. }
+            | Op::Store { address: first, value: second } => {
+                [first, second].into_iter().for_each(change);
+            }
+            Op::Word { to: slot, .. }
+            | Op::Tag { to: slot, .. }
+            | Op::Constant { to: slot, .. }
+            | Op::PeekConstant { to: slot, .. }
+            | Op::Shape { to: slot, .. }
+            | Op::Computed { to: slot, .. }
+            | Op::PeekComputed { to: slot, .. }
+            | Op::Part { to: slot, .. }
+            | Op::SetPart { value: slot, .. }
+            | Op::Drop { slot }
+            | Op::Branch { condition: slot, .. }
+            | Op::Return { value: slot }
+            | Op::IsVariant { value: slot, .. }
+            | Op::IsType { value: slot, .. }
+            | Op::IsItem { value: slot, .. }
+            | Op::IsOk { value: slot, .. } => change(slot),
+            Op::Label(_) | Op::Jump(_) | Op::Unreachable => {}
         }
     }
 
@@ -761,6 +872,7 @@ impl Op {
             | Op::CopyAddress { to, .. }
             | Op::FieldAddress { to, .. }
             | Op::ItemAddress { to, .. }
+            | Op::Part { to, .. }
             | Op::Load { to, .. } => Some(*to),
             _ => None,
         }
