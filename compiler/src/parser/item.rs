@@ -10,8 +10,8 @@ impl Parser<'_> {
         // `test` is a name anywhere else.
         self.at_word("test") && self.ahead(1) == Str
             || matches!(
-                self.peek(),
-                Pub | Pure | Fn | Struct | Enum | Trait | Impl | Const | Type | Hash | Use
+                self.after_modifiers(),
+                Pure | Fn | Struct | Enum | Trait | Impl | Const | Type | Use
             )
     }
 
@@ -506,8 +506,12 @@ impl Parser<'_> {
         Ok(members)
     }
 
-    /// Looks past attributes and `pub`.
     pub(super) fn at_method(&self) -> bool {
+        matches!(self.after_modifiers(), Token::Fn | Token::Pure)
+    }
+
+    /// The first token after attributes and `pub`: a field can have both, as an item can.
+    fn after_modifiers(&self) -> Token {
         let mut distance = 0;
         while self.ahead(distance) == Token::Hash {
             let mut depth = 0;
@@ -516,7 +520,7 @@ impl Parser<'_> {
                 match self.ahead(distance) {
                     Token::OpenBracket => depth += 1,
                     Token::CloseBracket => depth -= 1,
-                    Token::End => return false,
+                    Token::End => return Token::End,
                     _ => {}
                 }
                 if depth == 0 {
@@ -528,7 +532,7 @@ impl Parser<'_> {
         if self.ahead(distance) == Token::Pub {
             distance += 1;
         }
-        matches!(self.ahead(distance), Token::Fn | Token::Pure)
+        self.ahead(distance)
     }
 
     /// Methods up to and including `}`. `member` is what comes before them in this type.

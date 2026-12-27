@@ -503,6 +503,18 @@ fn one_mistake_gives_one_error_and_hides_no_other() {
 }
 
 #[test]
+fn a_wrong_field_gives_no_error_for_the_next_one() {
+    for next in ["pub b: int,", "#[json { name: \"c\" }] b: int,", "#[json] pub b: int,"] {
+        let source =
+            format!("struct A {{ a: fn(mut int), {next} }}\n#[json] pub fn f() {{ let y = ; }}");
+        let errors = parse(&source).errors;
+        let last = source.find("= ;").unwrap() + 2;
+        let places: Vec<_> = errors.iter().map(|error| error.span.start as usize).collect();
+        assert_eq!(places, [17, last], "{source}: {errors:?}");
+    }
+}
+
+#[test]
 fn a_missing_comma_between_members_has_a_fix() {
     for source in ["struct Q { a: int\n b: int }", "enum Q { A(int) B }"] {
         let error = &parse(source).errors[0];
