@@ -1,0 +1,95 @@
+// A `match` without variables reads its value where it is. An arm can then change or give away the
+// variable, the field or the item that the `match` read.
+
+enum Kind {
+    Word,
+    Number,
+    Other(str),
+}
+
+struct Token {
+    kind: Kind,
+    text: str,
+
+    fn width(self) -> int {
+        match self.kind {
+            Kind::Word => self.text.byte_len(),
+            Kind::Number => 8,
+            Kind::Other(_) => 0,
+        }
+    }
+
+    fn step(mut self) -> str {
+        match self.text {
+            "a" => {
+                self.text = "b{self.text}";
+                self.kind = Kind::Other(self.text);
+            }
+            "ba" | "ca" => {
+                self = Token { kind: Kind::Number, text: "" };
+            }
+            _ if self.kind == Kind::Number => return "end",
+            _ => return self.text,
+        }
+        self.text
+    }
+}
+
+fn given(mut all: List<List<int>>, item: List<int>) {
+    all.push(item);
+}
+
+fn item(all: List<str>, at: int) -> List<str> {
+    let mut words = all;
+    match words[at] {
+        "x" => {
+            words = [];
+        }
+        "y" => words.push(words[at] + "z"),
+        _ if at == 1 => {
+            words = ["w{at}"];
+        }
+        _ => {}
+    }
+    words
+}
+
+fn main() {
+    let mut token = Token { kind: Kind::Word, text: "a" };
+    for _ in 0..4 {
+        print("{token.width()} {token.step()} {token}");
+    }
+    let mut all = [];
+    let own = [1, 2];
+    match own {
+        own if own.is_empty() => print("empty"),
+        _ => given(mut all, own),
+    }
+    let last = Some([3].map(n => n * 2));
+    match last {
+        Some(_) => given(mut all, last.unwrap_or([])),
+        None => print("none"),
+    }
+    print(all);
+    print("{item(["x"], 0)} {item(["y"], 0)} {item(["a", "b"], 1)} {item(["a"], 0)}");
+    let mut count = 0;
+    let mut seen = "";
+    while count < 5 {
+        match count {
+            0 | 3 => {
+                count += 2;
+            }
+            2 => {
+                count = 3;
+                seen += "two ";
+            }
+            _ => break,
+        }
+        seen += "{count} ";
+    }
+    print(seen);
+    match (0.5, count) {
+        (0.5, 5) => print("both"),
+        _ => print("other"),
+    }
+}

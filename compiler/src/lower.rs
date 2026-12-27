@@ -1855,8 +1855,22 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     /// The caller adds the slots of the target to the live slots.
     fn match_into(&mut self, value: &'a hir::Expr, arms: &'a [hir::Arm], target: Target) {
+        // Without variables, nothing uses the value after the tests, which come before each arm.
+        let only_tests = arms.iter().all(|arm| {
+            !pattern::has_variables(&arm.pattern)
+                && arm.guard.as_ref().is_none_or(|guard| self.changes_nothing(guard))
+        });
+        if only_tests && let Some(value) = self.peek(value) {
+            self.match_arms(value, arms, target);
+            return;
+        }
         let whole = arms.iter().any(|arm| pattern::binds_whole(&arm.pattern));
         let value = self.matched_value(value, whole);
+        self.match_arms(value, arms, target);
+        self.drop_matched(value);
+    }
+
+    fn match_arms(&mut self, value: Slot, arms: &'a [hir::Arm], target: Target) {
         let end = self.label();
         let depth = self.live.len();
         for arm in arms {
@@ -1868,7 +1882,6 @@ impl<'s, 'a> Builder<'s, 'a> {
         // The arms cover every value.
         self.op(Op::Unreachable);
         self.op(Op::Label(end));
-        self.drop_matched(value);
     }
 
     /// Lowers the guard and the body of an arm, whose variables are above `depth`.

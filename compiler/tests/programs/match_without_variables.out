@@ -1,0 +1,8 @@
+1 ba Token { kind: Kind::Other("ba"), text: "ba" }
+0  Token { kind: Kind::Number, text: "" }
+8 end Token { kind: Kind::Number, text: "" }
+8 end Token { kind: Kind::Number, text: "" }
+[[1, 2], [6]]
+[] ["y", "yz"] ["w1"] ["a"]
+2 two 3 5 
+both

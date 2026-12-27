@@ -180,6 +180,25 @@ fn a_length_is_read_without_a_copy_of_the_collection() {
 }
 
 #[test]
+fn a_match_without_variables_reads_its_value_in_place() {
+    let count = |arms: &str| {
+        let functions = lowered(&format!(
+            "enum Kind {{ A, B(int) }} struct S {{ kind: Kind, items: List<int> }}
+            fn f(own: S) -> int {{ match own.kind {{ {arms} }} }}"
+        ));
+        let function = functions
+            .iter()
+            .find(|function| function.names.iter().any(|(_, name)| &**name == "own"))
+            .unwrap();
+        let copies = |op: &&Op| matches!(op, Op::Field { .. } | Op::TakeField { .. });
+        function.code.iter().filter(copies).count()
+    };
+    assert_eq!(count("Kind::A => 1, _ => own.items.len()"), 0);
+    assert_eq!(count("Kind::A if own.items.is_empty() => 1, _ => 2"), 0);
+    assert_eq!(count("Kind::A => 1, Kind::B(n) => n"), 2);
+}
+
+#[test]
 fn a_popped_item_needs_no_option() {
     let functions = lowered(
         "fn take(mut own_stack: List<str>) -> str {

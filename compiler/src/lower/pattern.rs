@@ -247,7 +247,7 @@ pub(super) fn binds_whole(pattern: &Pattern) -> bool {
     }
 }
 
-fn has_variables(pattern: &Pattern) -> bool {
+pub(super) fn has_variables(pattern: &Pattern) -> bool {
     let mut found = Vec::new();
     variables(pattern, &mut found);
     !found.is_empty()
