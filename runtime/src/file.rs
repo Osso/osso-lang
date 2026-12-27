@@ -11,6 +11,7 @@ use crate::value::{Data, Shared, TypeId, Value};
 use std::cmp::Ordering;
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
+use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex};
 
 struct Reader {
@@ -25,6 +26,25 @@ struct Writer {
     /// The system puts each write at the end of the file.
     appends: bool,
     file: Mutex<File>,
+}
+
+/// The lock belongs to the open file, so it ends when the file closes.
+struct FileLock {
+    _file: File,
+}
+
+impl Shared for FileLock {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn name(&self) -> &'static str {
+        "file lock"
+    }
+
+    fn type_id(&self) -> TypeId {
+        type_named("std::fs", "FileLock")
+    }
 }
 
 impl Shared for Reader {
@@ -81,6 +101,49 @@ fn offset(need: &str, value: &Value) -> u64 {
     count_of(value) as u64
 }
 
+/// The first byte and the number of bytes of a lock. For the system, 0 bytes is the whole rest.
+fn part_of_lock(part: &Value) -> (i64, i64) {
+    let Some(range) = part.fields().first() else { return (0, 0) };
+    let need = "a lock needs a `part`";
+    let [start, end] = [0, 1].map(|index| offset(need, &range.fields()[index]));
+    if end <= start {
+        panic(format!("{need} with at least one byte, not {}", show(range)));
+    }
+    let limited = |place: u64| i64::try_from(place).unwrap_or(i64::MAX);
+    (limited(start), limited(end) - limited(start))
+}
+
+/// Gives `None` when another lock is in the way and `waits` is false.
+fn take_lock(path: &str, shared: bool, part: &Value, waits: bool) -> io::Result<Option<File>> {
+    let (start, count) = part_of_lock(part);
+    let file = File::options().read(shared).write(!shared).open(path)?;
+    let kind = if shared { libc::F_RDLCK } else { libc::F_WRLCK };
+    let wanted = libc::flock {
+        l_type: kind as i16,
+        l_whence: libc::SEEK_SET as i16,
+        l_start: start,
+        l_len: count,
+        l_pid: 0,
+    };
+    let command = if waits { libc::F_OFD_SETLKW } else { libc::F_OFD_SETLK };
+    loop {
+        // SAFETY: the file is open, and the system only reads `wanted`.
+        if unsafe { libc::fcntl(file.as_raw_fd(), command, &wanted) } == 0 {
+            return Ok(Some(file));
+        }
+        let error = io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EINTR) => {}
+            Some(libc::EAGAIN | libc::EACCES) if !waits => return Ok(None),
+            _ => return Err(error),
+        }
+    }
+}
+
+fn file_lock(file: File) -> Value {
+    Value::object(Data::Shared(Arc::new(FileLock { _file: file })))
+}
+
 fn writer(path: &str, appends: bool, file: io::Result<File>) -> Value {
     let object = |file| {
         let writer = Writer { path: path.to_string(), appends, file: Mutex::new(file) };
@@ -119,6 +182,16 @@ pub fn find(name: &str) -> Option<Native> {
         "Reader::seek" => native!(|a| {
             let (reader, position) = (a.value(0), offset("`seek` needs a position", &a.value(1)));
             read(&reader, |input| input.seek(position), |()| Value::UNIT)
+        }),
+        "FileLock::take" => native!(Effect::Files, |a| {
+            let (path, shared, part) = (a.value(0), a.value(1), a.value(2));
+            let taken = take_lock(path.as_str(), shared.is_true(), &part, true);
+            result(path.as_str(), taken, |file| file_lock(file.expect("it waited for the lock")))
+        }),
+        "FileLock::try_take" => native!(Effect::Files, |a| {
+            let (path, shared, part) = (a.value(0), a.value(1), a.value(2));
+            let taken = take_lock(path.as_str(), shared.is_true(), &part, false);
+            result(path.as_str(), taken, |file| Value::option(file.map(file_lock)))
         }),
         "Writer::create" => native!(Effect::Files, |a| {
             let path = a.value(0);

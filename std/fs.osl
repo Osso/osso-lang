@@ -96,6 +96,26 @@ pub struct Writer {
     pub fn write_bytes(self, data: bytes) -> () ! IoError;
 }
 
+/// A lock on a file, so that programs do not change the same data at the same time. It ends with the
+/// scope of its variable, also after an error or a panic, and when the program is killed:
+/// `let held = FileLock::take("data.lock")?;`. Each task and program that shares the data must take
+/// it: the lock does not stop one that only reads or writes. The file must exist, and it needs the
+/// permission to write, or to read for a `shared` lock. It is the lock of `fcntl`, which SQLite uses
+/// too; the command `flock` has another one.
+pub struct FileLock {
+    /// Waits until no other lock is in the way, also one of this program: a second `take` in the same
+    /// scope waits forever. `shared` locks can be there together. With `part`, the lock is only for
+    /// these bytes of the file, which need not exist.
+    pub fn take(path: str, shared: bool = false, part: Option<Range> = None) -> FileLock ! IoError;
+
+    /// As `take`, but it does not wait: `None` means that another lock is in the way.
+    pub fn try_take(
+        path: str,
+        shared: bool = false,
+        part: Option<Range> = None,
+    ) -> Option<FileLock> ! IoError;
+}
+
 /// Sets the permission bits, such as `0o600` for a file that only its owner can use. It panics when
 /// `mode` is not from 0 to `0o7777`.
 pub fn set_mode(path: str, mode: int) -> () ! IoError;

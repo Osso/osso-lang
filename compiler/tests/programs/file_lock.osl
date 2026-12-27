@@ -1,0 +1,57 @@
+// A lock on a file ends with its scope, also after an error.
+
+use std::fs;
+use std::fs::{FileLock, IoError};
+use std::task;
+
+fn is_free(path: str) -> bool ! IoError {
+    FileLock::try_take(path)?.is_some()
+}
+
+fn while_held(path: str) -> bool ! IoError {
+    let held = FileLock::take(path)?;
+    is_free(path)
+}
+
+fn fails(path: str) -> () ! IoError {
+    let held = FileLock::take(path)?;
+    let _ = fs::read_text("{path}.missing")?;
+}
+
+/// Without a lock, two tasks would read the same number.
+fn add(path: str) -> () ! IoError {
+    for _ in 0..100 {
+        let held = FileLock::take("{path}.lock")?;
+        let count = int::parse(fs::read_text(path)?).unwrap_or(-1000000);
+        fs::write_text(path, "{count + 1}")?;
+    }
+}
+
+fn main() -> () ! IoError {
+    let dir = fs::create_temp_dir()?;
+    let path = fs::join(dir, "data");
+    print("no file {FileLock::take(path).is_err()}");
+    fs::write_text(path, "0")?;
+    print("held {while_held(path)?}, then {is_free(path)?}");
+    print("error {fails(path).is_err()}, then {is_free(path)?}");
+
+    {
+        let first = FileLock::take(path, shared: true)?;
+        let second = FileLock::try_take(path, shared: true)?;
+        print("shared {second.is_some()}, alone {is_free(path)?}");
+    }
+    {
+        let start = FileLock::take(path, part: Some(0..10))?;
+        let after = FileLock::try_take(path, part: Some(10..20))?;
+        let over = FileLock::try_take(path, part: Some(9..=9))?;
+        print("after {after.is_some()}, over {over.is_some()}, whole {is_free(path)?}");
+    }
+
+    fs::write_text("{path}.lock", "")?;
+    let tasks = [0, 1, 2, 3].map(_ => task::spawn(() => add(path)));
+    for adding in tasks {
+        print(adding.join().is_ok());
+    }
+    print(fs::read_text(path)?);
+    fs::remove_dir_all(dir)?;
+}

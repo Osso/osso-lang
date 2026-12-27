@@ -593,6 +593,25 @@ fn a_file_has_only_possible_positions() {
 }
 
 #[test]
+fn a_panic_ends_a_file_lock() {
+    let source = r#"use std::fs;
+use std::fs::FileLock;
+use std::task;
+fn main() -> () ! fs::IoError {
+    let dir = fs::create_temp_dir()?;
+    let path = fs::join(dir, "data");
+    fs::write_text(path, "")?;
+    let failed = task::spawn(() => { let held = FileLock::take(path); panic("it holds the lock"); });
+    print("{failed.join().is_err()} {FileLock::try_take(path)?.is_some()}");
+    fs::remove_dir_all(dir)?;
+    let _ = FileLock::take("/dev/null", part: Some(3..3))?;
+}"#;
+    let (stdout, stderr, code) = run("file_lock_panic", source);
+    assert_eq!((&*stdout, code), ("true true\n", 101), "{stderr}");
+    assert!(stderr.contains("needs a `part` with at least one byte, not 3..3"), "{stderr}");
+}
+
+#[test]
 fn only_one_list_takes_all_other_arguments() {
     let source = "use std::cli; struct Args { files: List<str>, tag: List<str> }
 fn main() { let _ = cli::parse::<Args>(\"x\", \"\"); }";
