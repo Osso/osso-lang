@@ -1648,3 +1648,35 @@ fn a_condition_in_a_test_needs_assert() {
         ["E0401 expected `()`, found `bool` [a test needs `assert(...)` around its condition]"]
     );
 }
+
+#[test]
+fn an_argument_that_changes_a_variable_before_it() {
+    let errors = |call: &str| {
+        errors(&format!(
+            "struct P {{ at: int = 0, fn next(mut self) -> int {{ self.at += 1; self.at }} \
+             fn show(self, n: int) -> int {{ self.at + n }} }} \
+             fn both(p: P, n: int) -> int {{ p.at + n }} \
+             fn change(p: P, mut q: P, n: int = 0) {{ q.at = p.at + n; }} \
+             fn main() {{ let mut p = P {{}}; let mut q = P {{}}; {call}; q.next(); p.next(); }}"
+        ))
+    };
+    let help = "store this argument in a variable before the call; or, for the old value, write \
+                `let old = p;` before the call";
+    let error = |name: &str| {
+        [format!("E0446 `{name}` gets `p` from before this argument changes it [{help}]")]
+    };
+    assert_eq!(errors("print(p.show(p.next()))"), error("show"));
+    assert_eq!(errors("print(both(p, p.next() + 1))"), error("both"));
+    assert_eq!(errors("print(both(p, { p.at = 3; 1 }))"), error("both"));
+    assert_eq!(errors("change(p, mut q, p.next())"), error("change"));
+    // A part is read before the change, and `mut` arguments are the variable itself.
+    for call in [
+        "print(p.at.max(p.next()))",
+        "print(both(n: p.next(), p: p))",
+        "print(both(p, q.next()))",
+        "change(p, mut p)",
+        "change(q, mut p, p.next())",
+    ] {
+        assert_eq!(errors(call), NONE, "{call}");
+    }
+}

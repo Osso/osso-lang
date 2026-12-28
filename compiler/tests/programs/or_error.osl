@@ -75,13 +75,6 @@ fn main() {
 
     // An argument that does something is always evaluated, after the option.
     print(Some(shown("value")).unwrap_or(shown("other")));
-    let mut option = Some("before");
-    print(option.unwrap_or({
-        option = None;
-        "changed"
-    }));
-    print(option.unwrap_or("now"));
-
     // The variable can still change after a read of it.
     let mut first = store.first.unwrap_or([]);
     first[0] = 9;

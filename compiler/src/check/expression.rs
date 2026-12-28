@@ -1725,6 +1725,7 @@ impl<'a> Checker<'a> {
                 return;
             }
         };
+        self.changes.push((local, place.span));
         let declared = &mut self.locals[local.0 as usize];
         declared.changed = true;
         let (name, declared_at) = (declared.name.clone(), declared.span);

@@ -16,6 +16,7 @@ use crate::span::Span;
 use crate::standard::is_standard;
 use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
+use std::ops::Range;
 
 /// What a path in an expression names.
 enum Target<'a> {
@@ -839,10 +840,49 @@ impl<'a> Checker<'a> {
         let result = self.join_failures(one(&signature.result), signature);
         let params: Vec<_> = signature.params.iter().map(|param| one(&param.ty)).collect();
         self.guide(&result, want);
+        let before = self.changes.len();
         let args = self.arguments(signature, &params, args, span);
         self.settle(&result, want);
+        let unchanged = receiver.as_ref().filter(|_| signature.receiver == Some(false));
+        self.check_old_value(unchanged, &args, before..self.changes.len(), &signature.name);
         let receiver = receiver.map(Box::new);
         hir::Expr { kind: ExprKind::Call { callee, receiver, args }, ty: result, span }
+    }
+
+    /// Reports a whole variable that an argument after it changes: the function would get the value
+    /// from before the change. `changes` are those of the arguments.
+    fn check_old_value(
+        &mut self,
+        receiver: Option<&hir::Expr>,
+        args: &[Arg],
+        changes: Range<usize>,
+        name: &str,
+    ) {
+        let plain = args.iter().filter(|arg| !arg.mutable).map(|arg| &arg.value);
+        for value in receiver.into_iter().chain(plain) {
+            let ExprKind::Local(local) = value.kind else { continue };
+            let is_later = |(changed, place): &&(hir::LocalId, Span)| {
+                *changed == local && place.start >= value.span.end
+            };
+            // The function itself changes a `mut` argument, after it has all its values.
+            let is_argument =
+                |place: Span| args.iter().any(|arg| arg.mutable && arg.value.span == place);
+            let mut changes = self.changes[changes.clone()].iter().filter(is_later);
+            let Some((_, place)) = changes.find(|(_, place)| !is_argument(*place)) else {
+                continue;
+            };
+            let changing = args.iter().find(|arg| arg.value.span.end >= place.end);
+            let changing = changing.map_or(*place, |arg| arg.value.span);
+            let variable = &self.locals[local.0 as usize].name;
+            let message =
+                format!("`{name}` gets `{variable}` from before this argument changes it");
+            let help = format!(
+                "store this argument in a variable before the call; or, for the old value, write \
+                 `let old = {variable};` before the call"
+            );
+            self.report(Diagnostic::new("E0446", changing, message).help(help));
+            return;
+        }
     }
 
     /// `T ! E` when `T` can fail too: one union of all the errors. A success has no wrapper at run

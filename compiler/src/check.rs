@@ -513,6 +513,8 @@ struct Checker<'a> {
     scopes: Vec<Vec<(Box<str>, LocalId)>>,
     /// The variables whose parts the patterns around this point change in place.
     in_place: Vec<InPlace>,
+    /// The variables that the body changes, with the place of each change.
+    changes: Vec<(LocalId, Span)>,
     /// The variables of patterns that take a value apart without a change to it.
     matched: Vec<LocalId>,
     /// The declared result of the function, or the result of the closure around this point.
@@ -577,6 +579,7 @@ impl<'a> Checker<'a> {
             depth: 0,
             scopes: vec![Vec::new()],
             in_place: Vec::new(),
+            changes: Vec::new(),
             matched: Vec::new(),
             result: Type::unit(),
             failure: None,
