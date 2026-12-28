@@ -1,0 +1,61 @@
+// `or` gives the first `Option` that has a value. A pure argument is made only for `None`.
+
+struct Entry {
+    name: str,
+    sizes: List<int>,
+}
+
+fn shown(text: str, value: Option<int>) -> Option<int> {
+    print("make {text}");
+    value
+}
+
+pure fn deep(n: int) -> Option<int> {
+    if n == 0 {
+        panic("this is not needed")
+    }
+    Some(n)
+}
+
+pure fn lookup(first: Map<str, int>, second: Map<str, int>, key: str) -> Option<int> {
+    first.get(key).or(second.get(key)).or(Some(-1))
+}
+
+fn find(entries: List<Entry>, name: str) -> Option<Entry> {
+    entries.find(entry => entry.name == name).or(entries.last())
+}
+
+fn main() {
+    print(Some(1).or(deep(0)));
+    print(None.or(deep(5)));
+    print(shown("a", Some(1)).or(shown("b", Some(2))));
+    print(shown("c", None).or(shown("d", None)).or(shown("e", Some(3))));
+    let a = ["x": 1];
+    let b = ["x": 2, "y": 3];
+    print(["x", "y", "z"].map(key => lookup(a, b, key)));
+
+    let entries = [Entry { name: "one", sizes: [1] }, Entry { name: "two", sizes: [2, 2] }];
+    let mut found = find(entries, "three");
+    match mut found {
+        Some(entry) => entry.sizes.push(9),
+        None => print("none"),
+    }
+    print(found.map(entry => entry.sizes));
+    print(entries.map(entry => entry.sizes));
+
+    let same = entries.first();
+    if let Some(entry) = same.or(None) {
+        print(entry.name);
+    }
+    print(same.map(entry => entry.name));
+    let floats: Option<float> = None;
+    print(floats.or(Some(0.5f)));
+    let nested: Option<Option<int>> = Some(None);
+    print(nested.or(Some(Some(1))));
+    let mut total = 0;
+    for n in 0..1000 {
+        total += int::parse("{n}").or(Some(7)).unwrap_or(0);
+        total += int::parse("x{n}").or(Some(n)).unwrap_or(0);
+    }
+    print(total);
+}

@@ -1,0 +1,17 @@
+Some(1)
+Some(5)
+make a
+make b
+Some(1)
+make c
+make d
+make e
+Some(3)
+[Some(1), Some(3), Some(-1)]
+Some([2, 2, 9])
+[[1], [2, 2]]
+one
+Some("one")
+Some(0.5)
+Some(None)
+999000

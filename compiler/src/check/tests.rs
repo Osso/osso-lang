@@ -687,13 +687,13 @@ fn methods_of_other_languages_name_the_osso_form() {
         ("\"a\".trim_end_matches(\"b\")", "strip_suffix(part).unwrap_or(text)"),
         ("\"a\".removeprefix(\"b\")", "strip_prefix(part).unwrap_or(text)"),
         ("\"a\".parse_float()", "float::parse(text)"),
-        ("Some(1).or(None)", "if first.is_some() { first } else { second }"),
+        ("Some(1).or_else(() => None)", "first.or(second)"),
     ] {
         let found = body_errors(&format!("let _ = {call};"));
         assert!(found.len() == 1 && found[0].contains(form), "{found:?}");
     }
     let forms = "let t = \"ab\"; let a = Some(1); let b: Option<int> = None;
-        print(t.strip_suffix(\"b\").unwrap_or(t)); print(if a.is_some() { a } else { b });";
+        print(t.strip_suffix(\"b\").unwrap_or(t)); print(a.or(b));";
     assert_eq!(body_errors(forms), NONE);
 }
 

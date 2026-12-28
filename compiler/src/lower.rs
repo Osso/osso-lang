@@ -956,7 +956,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     .or_other(expr)
                     .or_else(|| self.whole_map(expr))
                     .or_else(|| self.map_error(expr))
-                    .or_else(|| self.success_or(expr))
+                    .or_else(|| self.same_or(expr))
                     .or_else(|| self.tested(expr))
                     .or_else(|| self.slice(expr))
                     .or_else(|| self.partition_point(expr))

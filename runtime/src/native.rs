@@ -895,6 +895,10 @@ fn option(method: &str) -> Option<Native> {
             let (option, other) = (a.value(0), a.value(1));
             inner(&option).unwrap_or(other)
         }),
+        "or" => native!(|a| {
+            let (option, other) = (a.value(0), a.value(1));
+            if inner(&option).is_some() { option } else { other }
+        }),
         "map" => optional!(|a| {
             let (option, change) = (a.value(0), a.value(1));
             inner(&option).map(|value| call_value(&change, [value]))

@@ -184,8 +184,8 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("str", "skip" | "drop" | "take" | "first" | "last") => {
             "`text.chars()` is a list with these methods, and its `join(\"\")` gives a text"
         }
-        ("Option", "or" | "or_else") => {
-            "write `if first.is_some() { first } else { second }`, or `first.unwrap_or(value)`"
+        ("Option", "or_else") => {
+            "write `first.or(second)`: a pure `second` is calculated only when it is needed"
         }
         ("Option", "map_or") => "write `option.map(x => ...).unwrap_or(value)`",
         ("Option", "is_some_and" | "exists") => {

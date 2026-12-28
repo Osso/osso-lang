@@ -291,18 +291,26 @@ impl<'a> Builder<'_, 'a> {
         Some(result)
     }
 
-    /// `result.unwrap_or(other)` for a fallible value, or `None` for another expression.
-    pub(super) fn success_or(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+    /// `result.unwrap_or(other)` for a fallible value and `option.or(other)`, or `None` for another
+    /// expression. The value stays as it is, or `other` takes its place.
+    pub(super) fn same_or(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         let context = self.shared.context;
-        let (fallible, args) = method_call(expr, |callee| {
-            callee.item == context.fallible && context.is_method(callee, "unwrap_or")
+        let mut is_option = false;
+        let (first, args) = method_call(expr, |callee| {
+            is_option = callee.item == context.option;
+            is_option && context.is_method(callee, "or")
+                || callee.item == context.fallible && context.is_method(callee, "unwrap_or")
         })?;
         let other = &args[0].value;
-        let value = self.value(fallible);
+        let value = self.value(first);
         let early = (!self.has_no_effect(other)).then(|| self.value(other));
         let result = self.slot();
         let (failed, end) = (self.label(), self.label());
-        self.op(Op::IsOk { value, otherwise: failed });
+        self.op(if is_option {
+            Op::IsVariant { value, variant: SOME, otherwise: failed }
+        } else {
+            Op::IsOk { value, otherwise: failed }
+        });
         if let Some(other) = early {
             self.op(Op::Drop { slot: other });
         }
