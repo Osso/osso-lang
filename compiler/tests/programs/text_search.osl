@@ -1,0 +1,28 @@
+// The search in a short text and in a long one gives the first place where the part starts.
+
+fn first_place(text: str, part: str) -> Option<int> {
+    let data = text.to_bytes();
+    let rest = at => data.slice(at..data.len());
+    (0..=data.len()).to_list().find(at => rest(at).starts_with(part.to_bytes()))
+}
+
+fn main() {
+    let texts = ["", "a", "ab", "aab", "abab", "aaaaab", "é1é2é"]
+        + [61, 62, 63, 64, 65].map(n => "x".repeat(n) + "ab");
+    let mut found = 0;
+    for text in texts {
+        for part in ["", "a", "ab", "aab", "é2", "é", "xab", "xx", "abc"] {
+            let place = first_place(text, part);
+            let split = text.split_once(part);
+            if text.contains(part) != place.is_some()
+                || split.map(parts => parts.0.byte_len()) != place
+            {
+                print("wrong: {[text, part]}");
+            }
+            if place.is_some() {
+                found += 1;
+            }
+        }
+    }
+    print(found);
+}

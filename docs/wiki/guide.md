@@ -91,6 +91,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`, `a.gcd(b)`. `a % b` rounds down, so `-1 % 3` is `2`; only for floats it has the sign of `a`: `-1f % 3f` is `-1.0`. `value.fixed(2)` is rounded text of a `num` or a float, and `float::pi()` is π.
 - `for i in 0..n` counts up, and `0..=n` includes `n`. `(0..n).reversed()` goes down, and `(0..n).step_by(4)` takes steps. `items.enumerate()` gives `(index, item)`. A `while` loop is for the other cases.
 - `+` and `+=` also join lists: `all += part;`. `push` adds one item.
+- `type ClassId = int;` gives a type a second name, which tells the reader what a number means: `Map<ClassId, str>`. It is the same type: the compiler accepts each `int` for it.
 - A constant stands outside the functions and needs its type: `const LIMIT: int = 10;`. In a pattern it stands for its value: `match n { FIRST..=LAST => ... }`.
 - A `Map` and a `Set` keep the order in which keys were added. `map.get(key)` gives a copy. `map[key]` is the value in the map, and the key must exist, so this makes groups without a copy: `if !groups.has(key) { groups.insert(key, []); }`, then `groups[key].push(item);`.
 - A method such as `items.sorted_by(key)` or `text.trim()` gives a new value and does not change the old one. A line that loses this value is an error; write `items = items.sorted_by(key);`. To lose a value on purpose, write `let _ = value;`.

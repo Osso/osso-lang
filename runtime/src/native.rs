@@ -757,6 +757,12 @@ fn text(method: &str) -> Option<Native> {
 fn find_part(text: &str, part: &str) -> Option<usize> {
     match part.as_bytes() {
         [byte] => memchr::memchr(*byte, text.as_bytes()),
+        // The preparation of `memmem` costs more than a search of a short text.
+        [first, rest @ ..] if text.len() <= 64 => {
+            let text = text.as_bytes();
+            let starts = text.get(..(text.len() + 1).checked_sub(part.len())?)?;
+            memchr::memchr_iter(*first, starts).find(|at| text[at + 1..].starts_with(rest))
+        }
         part => memchr::memmem::find(text.as_bytes(), part),
     }
 }
