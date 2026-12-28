@@ -152,8 +152,16 @@ fn is_name(text: &str) -> bool {
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// The path for messages: a file below the current folder has its path from there. So a program that
+/// was built in its folder does not contain the place of that folder.
+pub fn shown_path(path: &Path) -> String {
+    let current = std::env::current_dir().unwrap_or_default();
+    let below = path.strip_prefix(current).or_else(|_| path.strip_prefix("."));
+    below.unwrap_or(path).display().to_string()
+}
+
 fn read(path: &Path, name: String) -> Result<Source, String> {
-    let file = path.display().to_string();
+    let file = shown_path(path);
     let text = std::fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))?;
     Ok(Source { name, file, text })
 }

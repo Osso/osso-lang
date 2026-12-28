@@ -251,7 +251,11 @@ fn fmt_check_names_the_files_and_the_command() {
     std::fs::write(file, "fn main() {}\n\n\n").unwrap();
     let result = osso(&["fmt", "--check", file]);
     assert_eq!(result.status.code(), Some(1));
-    assert_eq!(text(&result.stdout), format!("{file}\n"));
+    assert_eq!(text(&result.stdout), "fmt_check.osl\n");
+    let mut outside = Command::new(env!("CARGO_BIN_EXE_osso"));
+    let outside = outside.args(["fmt", "--check", file]).current_dir(env!("CARGO_MANIFEST_DIR"));
+    let elsewhere = outside.output().unwrap();
+    assert_eq!(text(&elsewhere.stdout), format!("{file}\n"));
     assert_eq!(text(&result.stderr), "these files need a new format: run `osso fmt`\n");
 }
 
@@ -363,18 +367,18 @@ fn build_writes_a_program_that_runs_alone() {
     std::fs::rename(program, &moved).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
     let ran = Command::new(&moved).output().unwrap();
+    let place = root.to_str().unwrap().as_bytes();
+    let bytes = std::fs::read(&moved).unwrap();
+    assert!(!bytes.windows(place.len()).any(|part| part == place), "the program has its folder");
     std::fs::remove_file(moved).unwrap();
     assert_eq!((text(&ran.stdout).as_str(), ran.status.code()), ("down 2\na\n", Some(101)));
-    let expected = format!(
-        "\
+    let expected = "\
 panic: the index 7 is outside a list of length 1
-  at {root}/src/db/store.osl:2:5 in item
+  at built/src/db/store.osl:2:5 in item
        items = [\"a\"]
        index = 7
-  at {root}/src/main.osl:6:11 in main
-",
-        root = root.display()
-    );
+  at built/src/main.osl:6:11 in main
+";
     assert_eq!(text(&ran.stderr), expected);
 }
 
@@ -764,20 +768,16 @@ fn main() {
 }
 ";
     let (_, report, code) = run("trace", source);
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("trace.osl");
-    let file = file.display();
-    let expected = format!(
-        "\
+    let expected = "\
 panic: the index 1 is outside a list of length 1
-  at {file}:3:5 in price
+  at trace.osl:3:5 in price
        prices = [3]
        index = 1
        label = \"no 1\"
-  at {file}:8:29 in a closure in main
-  at {file}:8:11 in main
-"
-    );
-    assert_eq!((report, code), (expected, 101));
+  at trace.osl:8:29 in a closure in main
+  at trace.osl:8:11 in main
+";
+    assert_eq!((report.as_str(), code), (expected, 101));
 }
 
 /// LLVM would join the two failures, and a joined call has no line.
@@ -793,11 +793,8 @@ fn main() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("similar_checks.osl");
     std::fs::write(&file, source).unwrap();
     let output = run_release("similar_checks", file.to_str().unwrap(), &[]);
-    let expected = format!(
-        "panic: the assertion is false: assert(all.contains(2))\n  at {}:4:5 in main\n",
-        file.display()
-    );
-    assert_eq!((text(&output.stderr), output.status.code()), (expected, Some(101)));
+    let expected = "panic: the assertion is false: assert(all.contains(2))\n  at similar_checks.osl:4:5 in main\n";
+    assert_eq!((text(&output.stderr).as_str(), output.status.code()), (expected, Some(101)));
 }
 
 #[test]

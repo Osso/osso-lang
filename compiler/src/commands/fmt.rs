@@ -3,7 +3,7 @@ use foldhash::HashMap;
 use osso::format::format;
 use osso::imports::{fix_sources, with_certain_fixes};
 use osso::program::Source;
-use osso::project::{self, Project, collect_files};
+use osso::project::{self, Project, collect_files, shown_path};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -58,7 +58,7 @@ fn collect_sources(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 
 /// Returns whether the file needs a change. Without `check`, it also writes the change.
 fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool, String> {
-    let name = path.display().to_string();
+    let name = shown_path(path);
     let source =
         std::fs::read_to_string(path).map_err(|error| format!("error: {name}: {error}"))?;
     let fixed = projects.fixed(path).unwrap_or_else(|| with_certain_fixes(&source));
@@ -86,8 +86,9 @@ impl Projects {
     /// example because its name cannot be a module name.
     fn fixed(&mut self, path: &Path) -> Option<String> {
         let path = path.canonicalize().ok()?;
+        let shown = shown_path(&path);
         let find = |sources: &[Source]| {
-            sources.iter().find(|source| Path::new(&source.file) == path).map(|s| s.text.clone())
+            sources.iter().find(|source| source.file == shown).map(|s| s.text.clone())
         };
         if let Some(text) = self.known.values().find_map(|sources| find(sources)) {
             return Some(text);
