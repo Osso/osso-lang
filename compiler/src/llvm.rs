@@ -32,6 +32,9 @@ use std::ops::Range;
 /// The number of operations from which a function stays a function. LLVM would put each function with
 /// one caller into that caller, and its time grows faster than the size of a function.
 const LARGE: usize = 100;
+/// `clang` puts a function with at most this number of operations into its callers up to a higher
+/// cost, because the way for large numbers makes such a function look twice as large as it is.
+const SMALL: usize = 40;
 
 /// The addresses of the code that the header names, in its order.
 pub const CODE: &str = "osso_code";
@@ -577,7 +580,11 @@ done:
         let params: String = (0..function.params).map(|param| format!(", i64 %a{param}")).collect();
         let program = origin.map(|origin| self.subprogram(origin));
         let debug = program.map_or(String::new(), |program| format!(" !dbg !{program}"));
-        let inline = if function.code.len() > LARGE { " noinline" } else { "" };
+        let inline = match function.code.len() {
+            0..=SMALL => " inlinehint",
+            size if size > LARGE => " noinline",
+            _ => "",
+        };
         let ty = result_type(function);
         writeln!(self.out, "define {linkage} {ty} @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();

@@ -811,7 +811,17 @@ fn compile_units(units: &[String], directory: &Path) -> Result<Vec<u8>, String> 
 
 /// The usual inline limit is 225. The code for ints over 63 bits, which almost never runs, counts
 /// too, so with that limit a function such as the distance of two ints stays a call.
-const LLVM_INPUT: [&str; 7] = ["-O2", "-fPIC", "-mllvm", "-inline-threshold=325", "-x", "ir", "-"];
+const LLVM_INPUT: [&str; 9] = [
+    "-O2",
+    "-fPIC",
+    "-mllvm",
+    "-inline-threshold=325",
+    "-mllvm",
+    "-inlinehint-threshold=700",
+    "-x",
+    "ir",
+    "-",
+];
 
 fn clang(args: &[impl AsRef<OsStr>], output: &Path, input: &str) -> Result<(), String> {
     let fail = |error: std::io::Error| format!("a release build needs `clang` 23: {error}");
