@@ -336,15 +336,19 @@ impl<'a> Checker<'a> {
             if *ty != Type::Unknown {
                 let message =
                     format!("`{}` matches a fallible value, not `{}`", name.text, self.show(ty));
-                let diagnostic = Diagnostic::new("E0423", name.span, message);
-                self.report(match ty {
-                    Type::Union(members) => diagnostic.help(format!(
+                let help = match ty {
+                    Type::Union(members) => format!(
                         "this is the error itself: write the pattern without `{}(...)`, such as `error: {} => ...`",
                         name.text,
                         self.show(&members[0])
-                    )),
-                    _ => diagnostic,
-                });
+                    ),
+                    _ if self.is(ty, self.builtin().option) => {
+                        let form = if &*name.text == "Ok" { "Some(value)" } else { "None" };
+                        format!("write `{form}`")
+                    }
+                    _ => "this value cannot fail, for example because a `?` gave the error to the caller: use the value itself".into(),
+                };
+                self.report(Diagnostic::new("E0423", name.span, message).help(help));
             }
             self.declare_all(&fields, mutable);
             return PatternKind::Wildcard;

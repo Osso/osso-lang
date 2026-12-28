@@ -334,6 +334,20 @@ fn f(x: F) { match x { Err(e: B) => {} _ => {} } }";
             "E0423 `Err` matches a fallible value, not `A | B` [this is the error itself: write the pattern without `Err(...)`, such as `error: A => ...`]"
         ]
     );
+    let source = "fn f(n: Option<int>) -> int { match n { Ok(a) => a, Err(_) => 0 } }";
+    assert_eq!(
+        errors(source),
+        [
+            "E0423 `Ok` matches a fallible value, not `Option<int>` [write `Some(value)`]",
+            "E0423 `Err` matches a fallible value, not `Option<int>` [write `None`]"
+        ]
+    );
+    let source = "fn f(n: int) -> int { if let Ok(a) = n { a } else { 0 } }";
+    let help = "this value cannot fail, for example because a `?` gave the error to the caller: use the value itself";
+    assert_eq!(
+        errors(source),
+        [format!("E0423 `Ok` matches a fallible value, not `int` [{help}]")]
+    );
     assert_eq!(
         body_errors("let a = null;"),
         [
@@ -1374,7 +1388,7 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("print(bytes::from_list([1]));", "`pack(list, Format::U8, Order::Big)?`"),
         ("let b: bytes = [1];", "`pack(list, Format::U8, Order::Big)?`"),
         ("print(bytes([1]));", "`pack` of `std::binary`"),
-        ("print(Set([1]));", "`Set::from(list)`"),
+        ("print(Set([1]));", "`Set::from(list)`, or `Set::from([])` for an empty set"),
         ("print(Map());", "`[:]`"),
         ("let mut b = b\"a\"; b.extend(b\"b\");", "`a += b;`"),
         ("print(\"abc\".slice_from(1));", "`x.slice(start..)`"),

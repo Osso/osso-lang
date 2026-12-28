@@ -287,7 +287,7 @@ pub fn function(ty: &str, word: &str) -> Option<&'static str> {
         }
         ("bytes", "from_list" | "from_ints") => LIST_TO_BYTES,
         ("List", "filled" | "repeat" | "fill") => "write `[value].repeat(count)`",
-        ("Set", "from") => "write `Set::from(list)`",
+        ("Set", "from") => "write `Set::from(list)`, or `Set::from([])` for an empty set",
         ("Map", "from") => "write `[\"key\": value]`, or `[:]` for an empty map",
         ("List", "with_capacity") => "the empty list is `[]`, and it grows with `push`",
         ("List", "from") => {
