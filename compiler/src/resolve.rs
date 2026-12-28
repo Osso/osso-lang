@@ -119,7 +119,14 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
     if let Some(other) = program.ids().find(declares_publicly) {
         let other = &program.module(other).source.name;
         return error.help(match &**other {
-            PRELUDE => format!("every module has `{}` without an import", name.text),
+            PRELUDE => {
+                let place = format!("every module has `{}` without an import", name.text);
+                if (1..=MOST_NAMES).contains(&public.len()) {
+                    format!("{place}; `{}` has `{}`", source.name, public.join("`, `"))
+                } else {
+                    place
+                }
+            }
             _ => {
                 let place = format!("it is in another module: `use {other}::{};`", name.text);
                 let similar: Vec<_> =
@@ -649,7 +656,7 @@ mod tests {
         assert_eq!(
             helps,
             [
-                "every module has `int` without an import",
+                "every module has `int` without an import; `app::b` has `other`, `oth_er`",
                 "it is in another module: `use app::a::load;`",
                 "the public names in it are `other`, `oth_er`",
                 "it has `oth_er`",

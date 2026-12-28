@@ -9,6 +9,9 @@ pub const BRACE_HELP: &str =
 
 pub const RAW_BYTES_HELP: &str = "bytes have no raw form; write `r\"...\".to_bytes()`";
 
+const LINE_HELP: &str = "a string and its values stay on one line: calculate a long value before the \
+                         string; for a brace, write `{{`";
+
 const QUOTE_HELP: &str = "inside the braces, a string is as outside: write `\"` without `\\`, as in \
                           `\"{list.join(\", \")}\"`";
 
@@ -377,8 +380,11 @@ impl Lexer<'_> {
         match self.rest().find(&close) {
             Some(length) => {
                 self.position += length + close.len();
-                if self.rest().bytes().next().is_some_and(is_word) {
+                if self.rest().bytes().next().is_some_and(is_never_after_string) {
                     let end = self.position - close.len();
+                    // The rest of the text is not code.
+                    let line = self.rest().lines().next().unwrap_or_default();
+                    self.position += line.rfind(&close).map_or(0, |last| last + close.len());
                     self.error("E0003", end, format!("this `{close}` ends the raw string"));
                     let error = self.out.errors.last_mut().expect("the error is new");
                     error.help = Some(format!(
@@ -416,6 +422,7 @@ impl Lexer<'_> {
                 error.help = Some(match (has_escape, is_raw_bytes) {
                     (true, _) => QUOTE_HELP.into(),
                     (_, true) => RAW_BYTES_HELP.into(),
+                    _ if is_interpolation && breaks_in_value(line) => LINE_HELP.into(),
                     _ => help.into(),
                 });
                 if is_interpolation && contents.is_some_and(is_code) {
@@ -447,6 +454,19 @@ pub fn is_code(contents: &str) -> bool {
     !contents.contains('\\')
         && !contents.contains("}}")
         && contents.split('{').skip(1).all(|rest| rest.is_empty() || rest.starts_with([' ', '}']))
+}
+
+/// Whether the line ends in a value of its string, as in `"{list.get(`.
+fn breaks_in_value(line: &str) -> bool {
+    line.rsplit_once('{').is_some_and(|(_, value)| {
+        value.starts_with(|first: char| first.is_alphabetic() || first == '_')
+            && !value.contains(['"', '}'])
+    })
+}
+
+/// Whether no code has this byte directly after a string.
+fn is_never_after_string(byte: u8) -> bool {
+    is_word(byte) || b"$'\"\\@`~".contains(&byte)
 }
 
 /// Whether a call or an index in an interpolation has `\"`, as in `"{map[\"a\"]}"`.
@@ -543,15 +563,25 @@ mod tests {
 
     #[test]
     fn a_raw_string_that_ends_too_early_names_the_next_form() {
-        let lexed = lex(r###"r#"<a fill="#fff">"#"###);
-        assert_eq!(lexed.errors[0].code, "E0003");
-        assert_eq!(
-            lexed.errors[0].help.as_deref(),
-            Some(
-                r###"for a raw string with `"#` in it, write one more `#` on both sides: `r##"..."##`"###
-            )
-        );
+        for source in [r###"r#"<a fill="#fff">"#"###, r###"f(r#"!"#$%&'()*+"#);"###] {
+            let errors = lex(source).errors;
+            assert!(errors.len() == 1 && errors[0].code == "E0003", "{errors:?}");
+            assert_eq!(
+                errors[0].help.as_deref(),
+                Some(
+                    r###"for a raw string with `"#` in it, write one more `#` on both sides: `r##"..."##`"###
+                )
+            );
+        }
         assert!(lex(r##"r#"a"# r"b""##).errors.is_empty());
+    }
+
+    #[test]
+    fn a_value_over_two_lines_names_the_line() {
+        let help = |source: &str| lex(source).errors[0].help.clone().unwrap();
+        assert_eq!(help("\"{a} and {name.slice(\n1, 2)}\""), LINE_HELP);
+        assert_eq!(help("\"int main() {\nreturn 0; }\""), BRACE_HELP);
+        assert_eq!(help("\"{\""), BRACE_HELP);
     }
 
     #[test]
