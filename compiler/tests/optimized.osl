@@ -114,6 +114,31 @@ test "floats round to the same int with and without the runtime" {
     }
 }
 
+/// The ints are small in the first rounds and large in the last ones.
+fn rounded_sums(factor: float, rounds: int) -> (int, int, int) {
+    let mut x = 0.75f;
+    let mut below = 0;
+    let mut above = 0;
+    let mut nearest = 0;
+    for _ in 0..rounds {
+        below += x.floor() + 1;
+        above += x.ceil() - 1;
+        nearest = x.round() * 3 - nearest;
+        x = x * factor;
+    }
+    (below, above, nearest)
+}
+
+test "large rounded floats are ints to calculate with" {
+    assert(1e20f.floor() + 1 == 100000000000000000001);
+    assert((-1e20f).ceil() - 1 == -100000000000000000001);
+    assert(rounded_sums(1024f, 3) == (787203, 787198, 2356995));
+    assert(
+        rounded_sums(1024f, 8)
+            == (886309251916883559176, 886309251916883559161, 2653739604032112822525),
+    );
+}
+
 test "the smaller and the larger float" {
     let nan = 0f / 0f;
     assert((1.5f.min(2f), 1.5f.max(2f), 2f.min(1.5f), 2f.max(1.5f)) == (1.5f, 2f, 1.5f, 2f));

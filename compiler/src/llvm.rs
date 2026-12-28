@@ -1679,7 +1679,7 @@ impl Writer<'_, '_> {
                     Direct::FloatMin => self.first_float("olt", args[0], args[1]),
                     Direct::FloatMax => self.first_float("ogt", args[0], args[1]),
                     Direct::Floor | Direct::Ceil | Direct::Round => {
-                        let int = self.rounded(*operation, *native, args[0]);
+                        let int = self.rounded(*operation, *native, *to, args[0]);
                         self.store(*to, &int);
                         return true;
                     }
@@ -1770,7 +1770,7 @@ impl Writer<'_, '_> {
     }
 
     /// The nearest int of a float in one direction. The runtime makes the big ones.
-    fn rounded(&mut self, operation: Direct, native: Native, slot: Slot) -> String {
+    fn rounded(&mut self, operation: Direct, native: Native, to: Slot, slot: Slot) -> String {
         let number = self.float(slot.into());
         let (slow, done) = (self.block(), self.block());
         let size = self.value(&format!("call double @llvm.fabs.f64(double {number})"));
@@ -1798,10 +1798,7 @@ impl Writer<'_, '_> {
         self.start(&slow);
         let value = self.value(&format!("call i64 @float(ptr %t, double {number})"));
         let result = self.native(native, &[value]);
-        let slow_end = self.current.clone();
-        self.line(&format!("br label %{done}"));
-        self.start(&done);
-        self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"))
+        self.join(to, (&fast, &fast_end), &result, &done)
     }
 
     fn load_float(&mut self, slot: Slot) -> String {
@@ -1994,7 +1991,6 @@ impl Writer<'_, '_> {
         self.join(to, (&fast, &end), &result, &done)
     }
 
-    /// The runtime ends the reference to each argument, so a value that stays needs one more.
     /// Ends the slow path of an operation, whose fast path ended in a block with a word. For a slot with
     /// a small int, the slow path nearly always has a big one, so it continues in the general version.
     /// Then the fast version has no call there, and no second test of the result.
@@ -2013,6 +2009,7 @@ impl Writer<'_, '_> {
         self.value(&format!("phi i64 [ {fast}, %{end} ], [ {slow}, %{last} ]"))
     }
 
+    /// The runtime ends the reference to each argument, so a value that stays needs one more.
     fn retain_kept(&mut self, operands: [(&String, Operand); 2]) {
         for (word, operand) in operands {
             if operand.is_kept && !self.small.contains(operand.slot) {
