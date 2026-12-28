@@ -16,6 +16,7 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "lambda" => "write a closure: `x => x + 1`",
         "self" => "add it to the parameters of the method: `fn name(self)`",
         "assert_eq" | "assertEqual" => "write `assert(a == b);`",
+        "expect" => "write `assert(condition);`",
         "where" => "write the bound at the type parameter: `fn name<T: Trait>(value: T)`",
         "..." => "a function has a fixed number of parameters; take a `List<T>`",
         "throws" => "write the error after the result type: `-> int ! IoError`",
@@ -194,6 +195,9 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             "write `match` or `let Some(x) = option else { ... }`"
         }
         ("float" | "num", "to_fixed" | "format") => return Some(Habit::Name("fixed")),
+        ("int", "to_int" | "to_num") | ("num", "to_num") | ("float", "to_float") => {
+            "the value has this type already: remove the call"
+        }
         ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
         ("float", "asin") => "write `x.atan2((1f - x * x).sqrt())`",
         ("float", "acos") => "write `(1f - x * x).sqrt().atan2(x)`",
@@ -285,7 +289,7 @@ pub fn function(ty: &str, word: &str) -> Option<&'static str> {
         ("bytes", "from") => {
             "a text has `to_bytes()`; for a list of ints, use `pack` of `std::binary`"
         }
-        ("bytes", "from_list" | "from_ints") => LIST_TO_BYTES,
+        ("bytes", "from_list" | "from_ints" | "from_bytes") => LIST_TO_BYTES,
         ("List", "filled" | "repeat" | "fill") => "write `[value].repeat(count)`",
         ("Set", "from") => "write `Set::from(list)`, or `Set::from([])` for an empty set",
         ("Map", "from") => "write `[\"key\": value]`, or `[:]` for an empty map",
