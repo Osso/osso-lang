@@ -145,7 +145,7 @@ impl<V> Ordered<V> {
 }
 
 fn is_at<V>(entries: &[Option<Entry<V>>], position: usize, key: &Value) -> bool {
-    entries[position].as_ref().is_some_and(|entry| entry.key == *key)
+    entries[position].as_ref().is_some_and(|entry| entry.key.is_same_key(key))
 }
 
 /// A hash table of positions. Each word has the hash of a key in its upper half and the position

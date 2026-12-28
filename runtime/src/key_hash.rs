@@ -42,13 +42,31 @@ fn sip(first: u64, second: u64, data: &[u8]) -> u64 {
         add_word(&mut state, u64::from_le_bytes(*word));
     }
     let length = (data.len() as u64) << 56;
-    let last = rest.iter().rev().fold(0, |word, byte| word << 8 | u64::from(*byte));
-    add_word(&mut state, length | last);
+    add_word(&mut state, length | last_word(rest));
     state[2] ^= 0xff;
     for _ in 0..3 {
         turn(&mut state);
     }
     state[0] ^ state[1] ^ state[2] ^ state[3]
+}
+
+/// Fewer than 8 bytes as a number, in at most three reads.
+#[inline(always)]
+fn last_word(mut rest: &[u8]) -> u64 {
+    let mut word = 0;
+    let mut shift = 0;
+    if let Some((four, after)) = rest.split_first_chunk() {
+        word = u64::from(u32::from_le_bytes(*four));
+        (shift, rest) = (32, after);
+    }
+    if let Some((two, after)) = rest.split_first_chunk() {
+        word |= u64::from(u16::from_le_bytes(*two)) << shift;
+        (shift, rest) = (shift + 16, after);
+    }
+    if let [one] = rest {
+        word |= u64::from(*one) << shift;
+    }
+    word
 }
 
 #[inline(always)]

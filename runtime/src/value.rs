@@ -882,6 +882,21 @@ impl PartialEq for Value {
     }
 }
 
+impl Value {
+    /// Equality for the keys of a map, which have no floats: one object is equal to itself.
+    #[inline]
+    pub fn is_same_key(&self, other: &Self) -> bool {
+        if self.0 == other.0 {
+            return true;
+        }
+        match (self.data(), other.data()) {
+            (Some(Data::Str(a)), Some(Data::Str(b))) => a == b,
+            (Some(left), Some(right)) => left.is_equal(right),
+            _ => false,
+        }
+    }
+}
+
 impl Data {
     fn is_equal(&self, other: &Self) -> bool {
         let (left, right) = (self, other);
