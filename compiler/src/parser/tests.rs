@@ -633,3 +633,24 @@ fn a_statement_of_another_language_is_one_error() {
     assert_eq!(codes("@test\nfn f() {}"), ["E0001"]);
     assert_eq!(codes("pub(in a::b) fn f() {}"), ["E0100"]);
 }
+
+#[test]
+fn the_arrow_of_other_languages_in_a_closure() {
+    for (closure, wanted) in [
+        ("(x: int) -> int => { x }", "(x: int)  => { x }"),
+        ("(x: int) -> Map<str, int> => [:]", "(x: int)  => [:]"),
+        ("(x: int) -> int { x }", "(x: int) => { x }"),
+        ("(x: int) -> { x }", "(x: int) => { x }"),
+        ("(x, y) -> x + y", "(x, y) => x + y"),
+        ("x -> x * 2", "x => x * 2"),
+    ] {
+        let source = format!("fn main() {{ f({closure}, x => {{ 1 }}); }}");
+        let errors = parse(&source).errors;
+        assert_eq!(errors.len(), 1, "{closure}: {errors:?}");
+        let fix = errors[0].fix.as_ref().expect("a fix");
+        let mut fixed = source.clone();
+        fixed.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.replacement);
+        assert_eq!(fixed, format!("fn main() {{ f({wanted}, x => {{ 1 }}); }}"));
+        assert!(parse(&fixed).errors.is_empty(), "{fixed}");
+    }
+}

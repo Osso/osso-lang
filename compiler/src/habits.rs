@@ -9,7 +9,10 @@ pub fn replacement(word: &str) -> Option<&'static str> {
         "and" => "write `&&`",
         "or" => "write `||`",
         "not" => "write `!`",
-        "is" => "write `==` for a value, or `if let Some(x) = value` for a pattern",
+        "is" => {
+            "there is no `is`: write `==` for a value; for a pattern, write `if let Some(x) = value`, \
+             or `match value { Some(_) => true, None => false }` where a `bool` is needed"
+        }
         "uses" => "remove it: only a `test` says what it uses",
         "elif" | "elsif" | "elseif" => "write `else if`",
         "def" | "function" | "func" | "fun" => "write `fn name(value: int) -> int { ... }`",
@@ -393,6 +396,7 @@ mod tests {
             ("if true {} elif false {}", "`else if`"),
             ("if Some(1) is Some(_) {}", "`if let Some(x) = value`"),
             ("let f = lambda x: x;", "`x => x + 1`"),
+            ("assert(r is Err(_));", "`match value { Some(_) => true, None => false }`"),
             ("raise \"bad\";", "`return Err(error)`"),
             ("let d = {\"a\": 1};", "`[\"key\": value]`"),
             ("let x = True;", "`true`"),

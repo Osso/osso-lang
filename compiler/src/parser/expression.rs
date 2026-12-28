@@ -89,10 +89,13 @@ impl Parser<'_> {
         Ok(Some(Box::new(self.expr()?)))
     }
 
-    /// `x =>` or `(...) =>`. In a match arm the pattern is already consumed.
+    /// `x =>` or `(...) =>`, or the same with `->` for a clear error. In a match arm the pattern is already
+    /// consumed.
     fn at_closure(&self) -> bool {
         match self.peek() {
-            Token::Ident | Token::Underscore => self.ahead(1) == Token::FatArrow,
+            Token::Ident | Token::Underscore => {
+                matches!(self.ahead(1), Token::FatArrow | Token::Arrow)
+            }
             Token::OpenParen => {
                 let mut depth = 0;
                 let mut distance = 0;
@@ -105,7 +108,7 @@ impl Parser<'_> {
                     }
                     distance += 1;
                     if depth == 0 {
-                        return self.ahead(distance) == Token::FatArrow;
+                        return matches!(self.ahead(distance), Token::FatArrow | Token::Arrow);
                     }
                 }
             }
@@ -123,7 +126,11 @@ impl Parser<'_> {
         } else {
             vec![ClosureParam { pattern: self.closure_pattern()?, ty: None }]
         };
-        self.expect(Token::FatArrow)?;
+        if self.peek() == Token::Arrow {
+            self.closure_result()?;
+        } else {
+            self.expect(Token::FatArrow)?;
+        }
         // A hole belongs to the step itself, not to a function that runs later.
         let holes = self.holes.take();
         let outer_try = std::mem::take(&mut self.has_try);
@@ -131,6 +138,45 @@ impl Parser<'_> {
         self.holes = holes;
         let has_try = std::mem::replace(&mut self.has_try, outer_try);
         Ok(ExprKind::Closure { params, body: Box::new(body?), has_try })
+    }
+
+    /// Reports the `->` of other languages, with or without a type, and continues at the body.
+    fn closure_result(&mut self) -> Parse<()> {
+        let has_type = self.at_result_type();
+        let start = self.advance();
+        if !has_type {
+            let error = Diagnostic::new("E0100", start, "a closure has `=>` before its body");
+            self.report(error.fix(start, "=>"));
+            return Ok(());
+        }
+        self.ty()?;
+        let result = self.since(start);
+        let replacement = if self.eat(Token::FatArrow) { "" } else { "=>" };
+        let message = "a closure does not write the type of its result";
+        self.report(
+            Diagnostic::new("E0100", result, message)
+                .help(
+                    "remove it: `(text: str) => { ... }`; the body or the parameter gives the type",
+                )
+                .fix(result, replacement),
+        );
+        Ok(())
+    }
+
+    /// At `->`: whether `=>` or a block follows a type, as in `-> int => a` and `-> int { a }`.
+    fn at_result_type(&self) -> bool {
+        let mut depth = 0;
+        for distance in 2.. {
+            match self.ahead(distance) {
+                Token::OpenParen | Token::Less => depth += 1,
+                Token::CloseParen | Token::Greater if depth > 0 => depth -= 1,
+                Token::FatArrow | Token::OpenBrace if depth == 0 => return true,
+                Token::Comma if depth > 0 => {}
+                Token::Comma | Token::CloseParen | Token::Semicolon | Token::End => return false,
+                _ => {}
+            }
+        }
+        false
     }
 
     /// A block is the whole body. In `() => { a }.f()`, a reader cannot see what `.f()` belongs to.

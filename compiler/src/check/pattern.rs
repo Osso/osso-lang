@@ -360,6 +360,19 @@ impl<'a> Checker<'a> {
             return PatternKind::Wildcard;
         };
         if &*name.text == "Ok" {
+            if let Some(nested) = nested_result(inner)
+                && !matches!(**value, Type::Fallible { .. } | Type::Unknown)
+            {
+                let message =
+                    format!("`Ok(...)` holds the value itself, so no `{}` is in it", nested.text);
+                let error = self.show(errors.first().expect("a fallible type has an error"));
+                let help = format!(
+                    "all errors are in one union: write `Ok(value) => ...` and `Err(error: {error}) => ...`"
+                );
+                self.report(Diagnostic::new("E0423", nested.span, message).help(help));
+                self.pattern(inner, &Type::Unknown, mutable);
+                return PatternKind::Wildcard;
+            }
             return PatternKind::Ok(Box::new(self.pattern(inner, value, mutable)));
         }
         let error = Type::union(self.members(errors));
@@ -627,6 +640,13 @@ impl<'a> Checker<'a> {
             TypeBody::Trait => Space::Open,
         }
     }
+}
+
+/// The name in a pattern `Ok(...)` or `Err(...)`.
+fn nested_result(pattern: &ast::Pattern) -> Option<&Name> {
+    let ast::PatternKind::Tuple { path, .. } = &pattern.kind else { return None };
+    let [name] = &path.segments[..] else { return None };
+    matches!(&*name.text, "Ok" | "Err").then_some(name)
 }
 
 /// The fields as a pattern writes them.

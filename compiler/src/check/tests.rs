@@ -332,6 +332,13 @@ fn a_variant_name_is_not_a_variable() {
         errors(source),
         ["E0422 a struct pattern needs its fields in braces [write `P { field, .. }`]"]
     );
+    let source = "fn f(r: int ! str) -> int { match r { Ok(Ok(a)) => a, Err(_) => 0 } }";
+    assert_eq!(
+        errors(source),
+        [
+            "E0423 `Ok(...)` holds the value itself, so no `Ok` is in it [all errors are in one union: write `Ok(value) => ...` and `Err(error: str) => ...`]"
+        ]
+    );
     let source = "fn f(r: int ! str) -> int { match r { Ok(a, b) => a + b, Err(_) => 0 } }";
     assert_eq!(errors(source), ["E0422 `Ok` has one value: `Ok(value)`"]);
     let source = "struct A {}\nstruct B {}\ntype F = A | B;
