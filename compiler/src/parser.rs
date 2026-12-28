@@ -6,7 +6,7 @@ mod types;
 use crate::ast::{Module, Name, Path};
 use crate::diagnostic::Diagnostic;
 use crate::habits;
-use crate::lexer::{Lexeme, Token, lex, lex_range};
+use crate::lexer::{BRACE_HELP, Lexeme, RAW_BYTES_HELP, Token, lex, lex_range};
 use crate::span::Span;
 
 pub struct Parsed {
@@ -28,6 +28,8 @@ pub fn parse(source: &str) -> Parsed {
     Parsed { module, comments: lexed.comments, errors: parser.errors }
 }
 
+const FORMAT_HELP: &str = "use a method: `{name.pad_end(8)}`, `{count.show().pad_start(8)}` or \
+     `{price.fixed(2)}`; for a brace, write `{{` or a raw string `r#\"...\"#`";
 /// The code of an assignment in the place of a value.
 const ASSIGNED_VALUE: &str = "E0155";
 /// The code of `self` in the names of an import.
@@ -347,9 +349,7 @@ impl<'a> Parser<'a> {
             ("f", text) if text.starts_with('"') => {
                 Some("remove `f`; every text can contain `{value}`")
             }
-            ("br" | "rb", text) if text.starts_with(['"', '#']) => {
-                Some("bytes have no raw form; write `r\"...\".to_bytes()`")
-            }
+            ("br" | "rb", text) if text.starts_with(['"', '#']) => Some(RAW_BYTES_HELP),
             (_, "[") if self.ahead(1) == Token::CloseBracket => {
                 Some("write a list type: `List<T>`")
             }
@@ -533,10 +533,9 @@ impl<'a> Parser<'a> {
                 Token::Colon => {
                     let error =
                         Diagnostic::new("E0100", parser.span(), "a value in a text has no format");
-                    parser.fail(error.help(
-                        "use a method: `{name.pad_end(8)}`, `{count.show().pad_start(8)}` or \
-                         `{price.fixed(2)}`; for a brace, write `{{` or a raw string `r#\"...\"#`",
-                    ))
+                    // `{name: 2}` is text of another language, `{name:>8}` is a format of Rust or Python.
+                    let is_text = parser.source[parser.span().end as usize..].starts_with(' ');
+                    parser.fail(error.help(if is_text { BRACE_HELP } else { FORMAT_HELP }))
                 }
                 _ => parser.unexpected("`}`"),
             }

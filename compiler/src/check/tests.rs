@@ -358,6 +358,10 @@ fn f(x: F) { match x { Err(e: B) => {} _ => {} } }";
         body_errors("eprint(1);"),
         ["E0400 there is no `eprint` here [write `print_error(value)`]"]
     );
+    assert_eq!(body_errors("let a = none;"), ["E0400 there is no `none` here <None>"]);
+    // `Iterate` is a trait, which is never a value.
+    let unknown = "E0400 there is no `iterate` here [declare it, or import it with `use`]";
+    assert_eq!(body_errors("iterate([1]);"), [unknown]);
 }
 
 #[test]

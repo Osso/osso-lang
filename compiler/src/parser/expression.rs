@@ -588,7 +588,8 @@ impl Parser<'_> {
                 b'}' => {
                     let span = Span::new(at, at + 1);
                     let error = Diagnostic::new("E0148", span, "a single `}` in a string");
-                    self.report(error.fix(span, "}}"));
+                    let help = "a raw string `r#\"...\"#` has all braces as text";
+                    self.report(error.help(help).fix(span, "}}"));
                     at += 1;
                 }
                 b'{' => {

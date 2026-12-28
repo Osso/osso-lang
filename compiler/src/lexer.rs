@@ -7,6 +7,8 @@ use crate::span::Span;
 pub const BRACE_HELP: &str =
     "`{` starts an expression in a string; for a brace, write `{{` or a raw string `r#\"...\"#`";
 
+pub const RAW_BYTES_HELP: &str = "bytes have no raw form; write `r\"...\".to_bytes()`";
+
 const QUOTE_HELP: &str = "inside the braces, a string is as outside: write `\"` without `\\`, as in \
                           `\"{list.join(\", \")}\"`";
 
@@ -410,7 +412,12 @@ impl Lexer<'_> {
                 let line = &self.source[start..self.position];
                 let contents = line.split('"').nth(1);
                 let has_escape = is_interpolation && escapes_quote_in_value(line);
-                error.help = Some(if has_escape { QUOTE_HELP } else { help }.into());
+                let is_raw_bytes = self.source[..start].ends_with("br");
+                error.help = Some(match (has_escape, is_raw_bytes) {
+                    (true, _) => QUOTE_HELP.into(),
+                    (_, true) => RAW_BYTES_HELP.into(),
+                    _ => help.into(),
+                });
                 if is_interpolation && contents.is_some_and(is_code) {
                     error.fix =
                         Some(Fix { span: Span::new(start, start), replacement: "r".into() });

@@ -31,6 +31,8 @@ use osso_runtime::effect::Effect;
 
 /// A loop that `loop` writes better: only `loop` can be the last value of a function.
 const ENDLESS: &str = "while true";
+/// The variants that need no name of their type.
+const VARIANTS: [&str; 4] = ["None", "Some", "Ok", "Err"];
 
 /// Identifies a function body: a function, a method (by position), a constant or a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1338,12 +1340,21 @@ impl<'a> Checker<'a> {
         result
     }
 
+    /// A trait is never a value, so a value cannot be meant to have its name.
+    fn is_trait(&self, name: &str) -> bool {
+        let Some(Meaning::Item(item)) = self.meaning(name) else { return false };
+        let tree = &self.shared.program.module(item.module).tree;
+        matches!(tree.items[item.index as usize].kind, ItemKind::Trait(_))
+    }
+
     fn unknown_name(&mut self, name: &Name) {
         let Shared { program, resolved, .. } = self.shared;
         let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
         let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
         let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
-        let near = closest(&name.text, locals.chain(scopes.into_iter().flat_map(|s| s.names())));
+        let names = scopes.into_iter().flat_map(|s| s.names()).filter(|name| !self.is_trait(name));
+        let of_other_case = VARIANTS.into_iter().find(|v| v.eq_ignore_ascii_case(&name.text));
+        let near = of_other_case.or_else(|| closest(&name.text, locals.chain(names)));
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
         let known = habits::replacement(&name.text).map(String::from);

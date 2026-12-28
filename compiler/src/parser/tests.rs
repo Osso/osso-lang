@@ -415,6 +415,14 @@ fn wrong_escapes_are_reported() {
     {
         assert_eq!(codes(&format!("fn main() {{ {open}\n b\"; }}")), ["E0003"], "{open}");
     }
+    let help = |body: &str| {
+        let error = parse(&format!("fn main() {{ {body} }}")).errors.remove(0);
+        error.help.unwrap_or_default()
+    };
+    assert!(help(r#"print("{name: 2}")"#).ends_with(r##"a raw string `r#"..."#`"##));
+    assert!(help(r#"print("{name:>8}")"#).starts_with("use a method"));
+    assert!(help(r#"print("a }")"#).starts_with("a raw string"));
+    assert!(help("print(br\"a\nb\")").starts_with("bytes have no raw form"));
 }
 
 #[test]
