@@ -125,7 +125,13 @@ fn numbers_convert_only_where_it_is_exact() {
         body_errors("let a = 1; let b = a.to_num();"),
         ["E0404 `int` has no method `to_num` [an `int` is also a `num`, so it needs no call] <>"]
     );
-    assert_eq!(codes("let mut a = 1; a /= 2;"), ["E0401"]);
+    assert_eq!(
+        body_errors("let mut a = 1; a /= 2 + 1; a /= 0.5;"),
+        [
+            "E0401 `/=` gives an exact `num`, but the variable is an `int` <a = a.div(2 + 1);>",
+            "E0401 expected `int`, found `num` [use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division; if the int starts a sum, write its type: `let sum: num = ...`]"
+        ]
+    );
     for (wanted, found, help) in [
         ("List<num>", "[0].repeat(3)", " [convert each item: `value.map(x => x)`]"),
         ("Option<num>", "[1].first()", " [convert each item: `value.map(x => x)`]"),

@@ -1658,12 +1658,21 @@ impl<'a> Checker<'a> {
         // Only the types matter here; the place is evaluated once.
         let left = hir::Expr { kind: ExprKind::Invalid, ty: ty.clone(), span: place.span };
         let value = self.infer(value, Want::Any);
+        let int = self.builtin().int;
+        let divides_ints = op == BinaryOp::Div && self.is(&ty, int) && self.is(&value.ty, int);
         let Some((_, value, result)) = self.operands(op, left, value, span) else {
             let value = self.invalid(span);
             return Statement::Assign { place, operator, value };
         };
         if !self.inference.unify(&result, &ty) {
-            self.mismatch(&result, &ty, span);
+            if divides_ints {
+                let (place, value) = (self.text(place.span), self.text(value.span));
+                let message = "`/=` gives an exact `num`, but the variable is an `int`";
+                let whole = format!("{place} = {place}.div({value});");
+                self.report(Diagnostic::new("E0401", span, message).fix(span, whole));
+            } else {
+                self.mismatch(&result, &ty, span);
+            }
         }
         Statement::Assign { place, operator, value }
     }
