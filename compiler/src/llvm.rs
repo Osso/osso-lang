@@ -1541,7 +1541,15 @@ impl Writer<'_, '_> {
             Direct::Min => self.value(&format!("call i64 @llvm.smin.i64(i64 {left}, i64 {right})")),
             Direct::Max => self.value(&format!("call i64 @llvm.smax.i64(i64 {left}, i64 {right})")),
             Direct::Abs => self.small_abs(left, slow),
-            Direct::ToFloat | Direct::FloatAbs | Direct::Sqrt | Direct::Push(_) => {
+            Direct::ToFloat
+            | Direct::FloatAbs
+            | Direct::Sqrt
+            | Direct::FloatMin
+            | Direct::FloatMax
+            | Direct::Floor
+            | Direct::Ceil
+            | Direct::Round
+            | Direct::Push(_) => {
                 unreachable!("`float_operation` or `push` does it")
             }
         }
@@ -1668,6 +1676,13 @@ impl Writer<'_, '_> {
                         let number = self.float(args[0].into());
                         self.value(&format!("call double @llvm.{name}.f64(double {number})"))
                     }
+                    Direct::FloatMin => self.first_float("olt", args[0], args[1]),
+                    Direct::FloatMax => self.first_float("ogt", args[0], args[1]),
+                    Direct::Floor | Direct::Ceil | Direct::Round => {
+                        let int = self.rounded(*operation, *native, args[0]);
+                        self.store(*to, &int);
+                        return true;
+                    }
                     _ => return false,
                 };
                 self.end_float(*to, &number);
@@ -1743,6 +1758,50 @@ impl Writer<'_, '_> {
         self.line(&format!("br label %{done}"));
         self.start(&done);
         self.value(&format!("phi double [ {fast}, %{fast_end} ], [ {number}, %{slow_end} ]"))
+    }
+
+    /// The second number when it comes before the first one in this order, or is NaN.
+    fn first_float(&mut self, order: &str, left: Slot, right: Slot) -> String {
+        let (left, right) = (self.float(left.into()), self.float(right.into()));
+        let is_before = self.value(&format!("fcmp {order} double {right}, {left}"));
+        let is_nan = self.value(&format!("fcmp uno double {right}, {right}"));
+        let is_right = self.value(&format!("or i1 {is_before}, {is_nan}"));
+        self.value(&format!("select i1 {is_right}, double {right}, double {left}"))
+    }
+
+    /// The nearest int of a float in one direction. The runtime makes the big ones.
+    fn rounded(&mut self, operation: Direct, native: Native, slot: Slot) -> String {
+        let number = self.float(slot.into());
+        let (slow, done) = (self.block(), self.block());
+        let size = self.value(&format!("call double @llvm.fabs.f64(double {number})"));
+        let is_small =
+            self.value(&format!("fcmp olt double {size}, 0x{:016X}", 2f64.powi(61).to_bits()));
+        self.expect(&is_small, &slow);
+        // The part before the point, and the exact rest.
+        let whole = self.value(&format!("fptosi double {number} to i64"));
+        let start = self.value(&format!("sitofp i64 {whole} to double"));
+        let rest = self.value(&format!("fsub double {number}, {start}"));
+        let steps: &[_] = match operation {
+            Direct::Floor => &[("sub", "olt", "0.0")],
+            Direct::Ceil => &[("add", "ogt", "0.0")],
+            _ => &[("add", "oge", "0.5"), ("sub", "ole", "-0.5")],
+        };
+        let mut int = whole;
+        for (step, order, limit) in steps {
+            let has_step = self.value(&format!("fcmp {order} double {rest}, {limit}"));
+            let one = self.value(&format!("zext i1 {has_step} to i64"));
+            int = self.value(&format!("{step} i64 {int}, {one}"));
+        }
+        let fast = self.small_int(&int);
+        let fast_end = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        let value = self.value(&format!("call i64 @float(ptr %t, double {number})"));
+        let result = self.native(native, &[value]);
+        let slow_end = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&done);
+        self.value(&format!("phi i64 [ {fast}, %{fast_end} ], [ {result}, %{slow_end} ]"))
     }
 
     fn load_float(&mut self, slot: Slot) -> String {

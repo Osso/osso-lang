@@ -95,3 +95,32 @@ test "floats stay when an int or a float needs an object" {
     assert(large == 377);
     assert(larger == 295147905179352825849);
 }
+
+/// Release code rounds floats below 2^61 itself.
+fn rounded(x: float) -> (int, int, int) {
+    (x.floor(), x.ceil(), x.round())
+}
+
+test "floats round to the same int with and without the runtime" {
+    assert(rounded(2.5f) == (2, 3, 3));
+    assert(rounded(-2.5f) == (-3, -2, -3));
+    assert(rounded(0.49999999999999994f) == (0, 1, 0));
+    assert(rounded(-0.1f) == (-1, 0, 0));
+    assert(rounded(4503599627370495.5f) == (4503599627370495, 4503599627370496, 4503599627370496));
+    let border = 2305843009213693952;
+    for int in [border - 256, border, border * 2, border * 8] {
+        assert(rounded(int.to_float()) == (int, int, int));
+        assert(rounded(-int.to_float()) == (-int, -int, -int));
+    }
+}
+
+test "the smaller and the larger float" {
+    let nan = 0f / 0f;
+    assert((1.5f.min(2f), 1.5f.max(2f), 2f.min(1.5f), 2f.max(1.5f)) == (1.5f, 2f, 1.5f, 2f));
+    for x in [nan.min(1f), 1f.min(nan), nan.max(1f), 1f.max(nan)] {
+        assert(x != x);
+    }
+    let zero = 0f;
+    assert(1f / zero.min(-zero) > 0f);
+    assert(1f / (-zero).max(zero) < 0f);
+}

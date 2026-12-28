@@ -475,6 +475,11 @@ pub enum Direct {
     ToFloat,
     FloatAbs,
     Sqrt,
+    FloatMin,
+    FloatMax,
+    Floor,
+    Ceil,
+    Round,
     /// To a list or to `bytes` with space for one more item.
     Push(Items),
 }
@@ -495,6 +500,11 @@ impl Direct {
             "int::to_float" => Direct::ToFloat,
             "float::abs" => Direct::FloatAbs,
             "float::sqrt" => Direct::Sqrt,
+            "float::min" => Direct::FloatMin,
+            "float::max" => Direct::FloatMax,
+            "float::floor" => Direct::Floor,
+            "float::ceil" => Direct::Ceil,
+            "float::round" => Direct::Round,
             "List::push" => Direct::Push(Items::List),
             "bytes::push" => Direct::Push(Items::Bytes),
             _ => return None,
@@ -524,10 +534,10 @@ pub fn float_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slo
             }
             Op::Call { to, callee: Callee::Native(native), args } => match direct.get(native) {
                 Some(Direct::ToFloat) => add(&mut floats, *to),
-                Some(Direct::FloatAbs | Direct::Sqrt) => {
-                    add(&mut floats, *to);
-                    add(&mut floats, args[0]);
+                Some(Direct::FloatAbs | Direct::Sqrt | Direct::FloatMin | Direct::FloatMax) => {
+                    args.iter().chain([to]).for_each(|slot| add(&mut floats, *slot))
                 }
+                Some(Direct::Floor | Direct::Ceil | Direct::Round) => add(&mut floats, args[0]),
                 _ => {}
             },
             _ => {}
@@ -664,7 +674,15 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
                 }
             }
             Op::Call { to, callee: Callee::Native(native), args } => match direct.get(native) {
-                None | Some(Direct::FloatAbs | Direct::Sqrt | Direct::Push(Items::List)) => {}
+                None
+                | Some(
+                    Direct::FloatAbs
+                    | Direct::Sqrt
+                    | Direct::FloatMin
+                    | Direct::FloatMax
+                    | Direct::Push(Items::List),
+                ) => {}
+                Some(Direct::Floor | Direct::Ceil | Direct::Round) => ints.insert(*to),
                 Some(Direct::Push(Items::Bytes)) => ints.insert(args[1]),
                 Some(Direct::ToFloat) => ints.insert(args[0]),
                 Some(_) => args.iter().chain([to]).for_each(|slot| ints.insert(*slot)),
