@@ -124,7 +124,24 @@ struct S {
 #[test]
 fn a_comment_inside_an_expression_is_kept() {
     let result = in_main("let a = 1 + // one\n 2; // two\n f();");
-    assert_eq!(result, "// one\nlet a = 1 + 2; // two\nf();");
+    assert_eq!(result, "let a = 1 // one\n    + 2; // two\nf();");
+    let result = in_main("let a =\n // one\n 1 + 2;");
+    assert_eq!(result, "// one\nlet a = 1 + 2;");
+}
+
+#[test]
+fn a_comment_between_the_parts_of_an_expression_stays_there() {
+    for code in [
+        "if let Some(x) = a // one\n    // two\n    && let Some(y) = b\n    // three\n    && x < y\n{\n    f();\n}",
+        "while a // one\n    || b\n{\n    f();\n}",
+        "let a = b\n    // one\n    && c;",
+        "let a = b\n    // one\n    |> f(_);",
+        "let a = b\n    // one\n    .c();",
+        "let a = b // one\n    .c()\n    // two\n    .d(1)?;",
+    ] {
+        assert_eq!(in_main(code), code);
+    }
+    assert_eq!(in_main("if a && // one\n b { f(); }"), "if a // one\n    && b\n{\n    f();\n}");
 }
 
 #[test]

@@ -53,7 +53,7 @@ impl Formatter<'_> {
             ExprKind::Binary { operator, .. } => {
                 let mut rest = Vec::new();
                 let first = self.operands(expr, level(*operator), &mut rest);
-                group(concat([first, indent_if_broken(concat(rest))]))
+                parts(first, rest)
             }
             ExprKind::Range { start, end, inclusive } => {
                 let start = start.as_ref().map_or(text(""), |start| self.expr(start));
@@ -63,7 +63,7 @@ impl Formatter<'_> {
             ExprKind::Pipe { .. } => {
                 let mut steps = Vec::new();
                 let first = self.pipe(expr, &mut steps);
-                group(concat([first, indent_if_broken(concat(steps))]))
+                parts(first, steps)
             }
             ExprKind::Try(_)
             | ExprKind::Field { .. }
@@ -140,12 +140,30 @@ impl Formatter<'_> {
         }
     }
 
+    /// `line`, or the comments between two parts of an expression, which then break its lines.
+    fn between(&mut self, left_end: u32, right_start: u32, line: Doc, docs: &mut Vec<Doc>) {
+        // An earlier comment has no place here, and the comments keep their order.
+        if self.comments.first().is_none_or(|next| next.start < left_end) {
+            docs.push(line);
+            return;
+        }
+        let mut line = line;
+        while let Some(comment) = self.comment_before(right_start) {
+            let gap = &self.source[left_end as usize..comment.start as usize];
+            docs.push(if gap.contains('\n') { Doc::HardLine } else { text(" ") });
+            docs.push(self.comment_text(comment));
+            line = Doc::HardLine;
+        }
+        docs.push(line);
+    }
+
     /// Prints the first operand and collects the operators of the same level after it.
     fn operands(&mut self, expr: &Expr, same: u8, rest: &mut Vec<Doc>) -> Doc {
         match &expr.kind {
             ExprKind::Binary { operator, left, right } if level(*operator) == same => {
                 let first = self.operands(left, same, rest);
-                rest.extend([Doc::Line, text(format!("{} ", operator.text())), self.expr(right)]);
+                self.between(left.span.end, right.span.start, Doc::Line, rest);
+                rest.extend([text(format!("{} ", operator.text())), self.expr(right)]);
                 first
             }
             _ => self.expr(expr),
@@ -155,7 +173,8 @@ impl Formatter<'_> {
     fn pipe(&mut self, expr: &Expr, steps: &mut Vec<Doc>) -> Doc {
         let ExprKind::Pipe { value, step } = &expr.kind else { return self.expr(expr) };
         let first = self.pipe(value, steps);
-        steps.extend([Doc::Line, text("|> "), self.expr(step)]);
+        self.between(value.span.end, step.span.start, Doc::Line, steps);
+        steps.extend([text("|> "), self.expr(step)]);
         first
     }
 
@@ -164,11 +183,11 @@ impl Formatter<'_> {
         let mut links = Vec::new();
         let mut calls = 0;
         let first = self.links(expr, &mut links, &mut calls);
-        if calls < 2 {
+        if calls < 2 && !has_comment(&links) {
             links.retain(|link| !matches!(link, Doc::SoftLine));
             return concat([first, concat(links)]);
         }
-        group(concat([first, indent_if_broken(concat(links))]))
+        parts(first, links)
     }
 
     fn links(&mut self, expr: &Expr, links: &mut Vec<Doc>, calls: &mut usize) -> Doc {
@@ -194,8 +213,8 @@ impl Formatter<'_> {
             ExprKind::Call { args, .. } => links.push(self.arguments(args)),
             ExprKind::Method { name, type_args, args, .. } => {
                 *calls += 1;
+                self.between(value.span.end, name.span.start, Doc::SoftLine, links);
                 links.extend([
-                    Doc::SoftLine,
                     text(format!(".{}", name.text)),
                     self.turbofish(type_args),
                     self.arguments(args),
@@ -258,15 +277,21 @@ impl Formatter<'_> {
             ),
             Condition::Let { .. } => false,
         };
-        let space = if has_parts { Doc::Line } else { text(" ") };
-        group(concat([first, indent_if_broken(concat(rest)), space]))
+        let space = match first {
+            _ if !has_parts => text(" "),
+            Doc::Group { broken: true, .. } => Doc::HardLine,
+            _ => Doc::Line,
+        };
+        rest.push(space);
+        parts(first, rest)
     }
 
     fn conditions(&mut self, condition: &Condition, rest: &mut Vec<Doc>) -> Doc {
         match condition {
             Condition::And(left, right) => {
                 let first = self.conditions(left, rest);
-                rest.extend([Doc::Line, text("&& ")]);
+                self.between(condition_end(left), condition_start(right), Doc::Line, rest);
+                rest.push(text("&& "));
                 let right = self.conditions(right, rest);
                 rest.push(right);
                 first
@@ -475,6 +500,31 @@ impl Formatter<'_> {
                 if choices.len() > 8 { broken_group(doc) } else { group(doc) }
             }
         }
+    }
+}
+
+/// An expression whose parts after the first go on their own lines when it is long or has a comment.
+fn parts(first: Doc, rest: Vec<Doc>) -> Doc {
+    let group = if has_comment(&rest) { broken_group } else { group };
+    group(concat([first, indent_if_broken(concat(rest))]))
+}
+
+fn has_comment(parts: &[Doc]) -> bool {
+    parts.iter().any(|part| matches!(part, Doc::HardLine))
+}
+
+fn condition_start(condition: &Condition) -> u32 {
+    match condition {
+        Condition::Value(value) => value.span.start,
+        Condition::Let { pattern, .. } => pattern.span.start,
+        Condition::And(left, _) => condition_start(left),
+    }
+}
+
+fn condition_end(condition: &Condition) -> u32 {
+    match condition {
+        Condition::Value(value) | Condition::Let { value, .. } => value.span.end,
+        Condition::And(_, right) => condition_end(right),
     }
 }
 
