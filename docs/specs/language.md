@@ -112,7 +112,8 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ### Modules
 
-- [x] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects, no cycles.
+- [x] PROPOSED: explicit module-level imports, absolute paths, no wildcard, no import side effects.
+- [x] CHOSEN: modules can import each other. Before, each cycle was an error (E0204). A module is one file, so the rule was stricter than that of Rust (cycles inside a crate) and of Go (cycles inside a package). Reason: a parser, a type checker or an interpreter calls itself through all its parts. Of 50 projects by fresh writers, five met the error, three of them made a trait or moved functions only to avoid it, and others kept one file of up to 7,000 lines. No part of the compiler needs an order of the modules. Constants of several modules still cannot need each other (E0442).
 - [x] PROPOSED: the formatter adds unambiguous imports and removes unused ones. An unused import does not stop a dev build.
 - [x] CHOSEN: one file is one module; its path gives its name. There is no `mod` declaration. The extension is `.osl` until the user names the language.
 - [x] CHOSEN: `main` and each task have a stack of 256 MiB, so a recursion that works in `main` works in a task. That is about 4 million levels of a small function in a dev build. A program needs 1.5 GiB of address space, but uses memory only for the pages that it touches. A full stack is a panic with exit code 101, also when the runtime compares, hashes, shows, encodes or copies a very deep value.
@@ -145,7 +146,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Tests asserting this spec
 
-- `compiler/src/resolve.rs` (test module): imports, visibility, cycles
+- `compiler/src/resolve.rs` (test module): imports, visibility
 - `compiler/tests/programs.rs`: the behavior of whole programs
 - `compiler/src/check/tests.rs`: bodies, conversions, errors, `match`, purity, mutation
 - `compiler/src/exhaustive.rs` (test module): pattern coverage

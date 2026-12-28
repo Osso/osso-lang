@@ -1152,13 +1152,31 @@ fn an_alias_of_no_struct_and_no_enum_has_no_values() {
 }
 
 #[test]
-fn an_import_that_makes_a_cycle_is_not_the_help() {
+fn modules_that_import_each_other_are_checked_as_one() {
+    let shape = "use app::text;\npub struct Shape { parts: List<Shape>, label: text::Label = text::label(0) }
+        pub fn depth(shape: Shape) -> int { text::deepest(shape.parts) + 1 }";
+    let text = "use app::shape::{Shape, depth};\npub struct Label { of: Option<Shape> }
+        pub pure fn label(n: int) -> Label { Label { of: None } }
+        pub fn deepest(parts: List<Shape>) -> int { parts.map(depth).max_by(n => n).unwrap_or(0) }";
+    assert_eq!(check_all(&[("app::shape", shape), ("app::text", text)]), NONE);
+    let shape = "use app::text;\npub struct Shape { label: text::Label }";
+    let text = "pub struct Label {}\nfn f() { let shapes: List<Shape> = []; }";
+    let help = "[add `use app::shape::Shape;`, or run `osso fmt`]";
+    let errors = check_all(&[("app::shape", shape), ("app::text", text)]);
+    assert_eq!(errors, [format!("E0300 there is no type `Shape` {help}")]);
+}
+
+#[test]
+fn constants_of_several_modules_cannot_need_each_other() {
     let errors = check_all(&[
-        ("app::view", "use app::store;\npub struct View { at: store::Item }"),
-        ("app::store", "pub struct Item { id: int }\nfn f() { let views: List<View> = []; }"),
+        ("app::a", "use app::b;\npub const ONE: int = b::TWO - 1;"),
+        (
+            "app::b",
+            "use app::a;\npub const TWO: int = a::ONE + 1;\npub const THREE: int = TWO + 1;",
+        ),
     ]);
-    let help = "it is in `app::view`, which imports `app::store`; move it into a module that both can import";
-    assert_eq!(errors, [format!("E0300 there is no type `View` [{help}]")]);
+    let help = "[write the value of one of them without the others]";
+    assert_eq!(errors, [format!("E0442 `ONE` needs `TWO`, which needs `ONE` {help}")]);
 }
 
 #[test]

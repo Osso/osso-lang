@@ -222,9 +222,7 @@ fn add_missing(sources: &mut [Source]) -> bool {
                 found.retain(|import| import.is_in(uses));
             }
         }
-        if let [import] = &found[..]
-            && !leads_to(&program, import.module(), name)
-        {
+        if let [import] = &found[..] {
             source.text = with_import(&source.text, &program.module(module).tree, import);
             changed.insert(name.clone());
         }
@@ -295,19 +293,12 @@ pub(crate) fn possible_imports(
     found.extend(declaring_modules(&library, None, word, is_module));
     found.sort();
     found.dedup();
-    let own = &program.module(from).source.name;
-    let (cyclic, possible): (Vec<_>, Vec<_>) =
-        found.iter().partition(|import| leads_to(program, import.module(), own));
-    let lines: Vec<String> = possible.iter().map(|import| format!("`{}`", import.line())).collect();
+    let lines: Vec<String> = found.iter().map(|import| format!("`{}`", import.line())).collect();
     match &lines[..] {
-        [] => {}
-        [line] => return Some(format!("add {line}, or run `osso fmt`")),
-        lines => return Some(format!("add {}", lines.join(" or "))),
+        [] => None,
+        [line] => Some(format!("add {line}, or run `osso fmt`")),
+        lines => Some(format!("add {}", lines.join(" or "))),
     }
-    let module = cyclic.first()?.module();
-    Some(format!(
-        "it is in `{module}`, which imports `{own}`; move it into a module that both can import"
-    ))
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -317,11 +308,6 @@ enum Import {
 }
 
 impl Import {
-    fn module(&self) -> &str {
-        let (Import::Module(module) | Import::Item(module, _)) = self;
-        module
-    }
-
     fn is_item_of(&self, tested: Option<&str>) -> bool {
         matches!(self, Import::Item(module, _) if Some(module.as_str()) == tested)
     }
@@ -360,10 +346,10 @@ fn declaring_modules(
     for id in program.ids() {
         let module = program.module(id);
         let name = &module.source.name;
-        if name == standard::PRELUDE || name.ends_with(TEST_SUFFIX) {
+        if from == Some(id) || name == standard::PRELUDE || name.ends_with(TEST_SUFFIX) {
             continue;
         }
-        let private = from.is_some_and(|from| from != id && program.sees_private(from, id));
+        let private = from.is_some_and(|from| program.sees_private(from, id));
         // Only a type can stand before `::`.
         let is_wanted = |kind: &ItemKind| {
             !is_module || !matches!(kind, ItemKind::Function(_) | ItemKind::Const(_))
@@ -381,30 +367,6 @@ fn declaring_modules(
         }
     }
     found
-}
-
-/// Whether `from` imports `to`, directly or through other modules. An import in the other direction
-/// would then make a cycle.
-fn leads_to(program: &Program, from: &str, to: &str) -> bool {
-    let mut open = vec![from.to_string()];
-    let mut seen = HashSet::default();
-    while let Some(name) = open.pop() {
-        if name == to {
-            return true;
-        }
-        let Some(id) = program.find(&name) else { continue };
-        if seen.insert(name) {
-            for import in &program.module(id).tree.uses {
-                let path = path_text(import);
-                let is_item = program.find(&path).is_none();
-                match path.rsplit_once("::") {
-                    Some((module, _)) if is_item => open.push(module.to_string()),
-                    _ => open.push(path),
-                }
-            }
-        }
-    }
-    false
 }
 
 /// The tree is that of the text.
@@ -547,10 +509,10 @@ fn main() { show(load()); }\n";
         let b = "pub fn load() {}\n";
         let expected = format!("use app::a;\n\n{main}");
         assert_eq!(fixed(&[("app", main), ("app::a", a), ("app::b", b)]), expected);
-        // Here the import would make a cycle.
+        // The modules can also import each other.
         let a = "use app::start;\n\npub fn load() { start() }\n";
         let main = format!("{main}pub fn start() {{}}\n");
-        assert_eq!(fixed(&[("app", &main), ("app::a", a)]), main);
+        assert_eq!(fixed(&[("app", &main), ("app::a", a)]), format!("use app::a;\n\n{main}"));
     }
 
     #[test]
@@ -574,9 +536,12 @@ fn main() { show(load()); }\n";
         let sources =
             [("app::a.test", test), ("app::a", tested), ("app::b", "pub struct Task { n: int }\n")];
         assert_eq!(fixed(&sources), format!("use app::b::Task;\n\n{test}"));
-        // The other module imports this one.
+        // The other module can import this one.
         let other = "use app::size;\npub fn load() -> int { size() }\n";
         let main = "pub fn size() -> int { 1 }\nfn main() { print(load()); }\n";
-        assert_eq!(fixed(&[("app", main), ("app::a", other)]), main);
+        assert_eq!(
+            fixed(&[("app", main), ("app::a", other)]),
+            format!("use app::a::load;\n\n{main}")
+        );
     }
 }

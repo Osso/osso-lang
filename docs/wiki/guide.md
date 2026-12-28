@@ -38,7 +38,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `src/db/store.osl` | `shop::db::store` | `use shop::db::store;` |
 | `src/price.test.osl` | tests of `shop::price` | it sees the private items too |
 
-There is no `mod`, `crate` or `super`, and modules cannot import each other in a cycle. A module and its items need two lines: `use shop::price;` and `use shop::price::{Total, total};`, not `{self, Total}`. A single file is also a program: `osso run words.osl`. `osso fmt` adds missing imports and removes unused ones.
+There is no `mod`, `crate` or `super`. Modules can import each other, so a large type can keep its helpers in several files: functions such as `pub fn block(mut parser: Parser) -> Block`. A module and its items need two lines: `use shop::price;` and `use shop::price::{Total, total};`, not `{self, Total}`. A single file is also a program: `osso run words.osl`. `osso fmt` adds missing imports and removes unused ones.
 
 ## Values, methods and texts
 

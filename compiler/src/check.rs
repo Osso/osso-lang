@@ -70,8 +70,12 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
     let shared = Shared { program, resolved, signatures, builtin, implementations };
     let modules: Vec<_> = program.ids().collect();
     let results = map_parallel(&modules, |module| check_module(&shared, *module));
+    let constants: Vec<_> = results.iter().flat_map(|(_, _, constants)| constants).collect();
+    let cycles = cycles(program, &constants);
     let mut checked = Checked::default();
-    for (module, (bodies, mut errors)) in modules.into_iter().zip(results) {
+    for (module, (bodies, mut errors, _)) in modules.into_iter().zip(results) {
+        errors
+            .extend(cycles.iter().filter(|(of, _)| *of == module).map(|(_, error)| error.clone()));
         checked.bodies.extend(bodies);
         let (attributes, attribute_errors) = check_attributes(&shared, module);
         checked.attributes.extend(attributes);
@@ -168,9 +172,8 @@ fn find_implementations(program: &Program, signatures: &Signatures) -> Vec<ItemI
     found
 }
 
-/// Reports constants that need their own value. Modules do not import each other in a cycle, so all
-/// constants of such a cycle are in one module.
-fn cycles(program: &Program, constants: &[(ItemId, Vec<Use>)]) -> Vec<Diagnostic> {
+/// Reports constants that need their own value, each in the module of the first one.
+fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)> {
     let uses: HashMap<ItemId, &[Use]> =
         constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
     let mut reported = HashSet::default();
@@ -180,7 +183,7 @@ fn cycles(program: &Program, constants: &[(ItemId, Vec<Use>)]) -> Vec<Diagnostic
             && !reported.contains(first)
         {
             reported.extend(path.iter().map(|(item, _)| *item));
-            errors.push(cycle_error(program, &path));
+            errors.push((first.module, cycle_error(program, &path)));
         }
     }
     errors
@@ -216,7 +219,10 @@ fn cycle_error(program: &Program, path: &[Use]) -> Diagnostic {
         .help("write the value of one of them without the others")
 }
 
-fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<Diagnostic>) {
+fn check_module(
+    shared: &Shared,
+    module: ModuleId,
+) -> (Vec<(BodyId, Body)>, Vec<Diagnostic>, Vec<Needs>) {
     let mut bodies = Vec::new();
     let mut errors = Vec::new();
     let mut errors_of_uses = Vec::new();
@@ -303,8 +309,7 @@ fn check_module(shared: &Shared, module: ModuleId) -> (Vec<(BodyId, Body)>, Vec<
         }
     }
     errors.extend(errors_of_uses);
-    errors.extend(cycles(shared.program, &constants));
-    (bodies, errors)
+    (bodies, errors, constants)
 }
 
 fn declared_fields(item: &ItemKind) -> Vec<&ast::Field> {
@@ -480,6 +485,9 @@ struct Obligation {
 
 /// A use of a constant, and its place.
 type Use = (ItemId, Span);
+
+/// A constant and the constants that its value names.
+type Needs = (ItemId, Vec<Use>);
 
 struct LoopContext {
     /// The type of the `break` values; `None` before the first `break`.
