@@ -1,4 +1,10 @@
 fn main() {
+    print(
+        [0, 1, -1, 255, -255, 256, 1.shift_left(62), -1.shift_left(127)].map(n => n.bit_length()),
+    );
+    // Around each border between the forms of an int.
+    print((1..300).all(n => 2.pow(n).bit_length() == n + 1 && (2.pow(n) - 1).bit_length() == n));
+    print((1..300).all(n => (-2.pow(n)).bit_length() == n + 1 && (1 - 2.pow(n)).bit_length() == n));
     let big = 2.pow(100);
     print((12.bit_and(10), 12.bit_or(10), 12.bit_xor(10)));
     // A negative number starts with endless ones.

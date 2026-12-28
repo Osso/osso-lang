@@ -640,6 +640,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("int", "bit_xor") => native!(|a| number::bit_xor(&a.value(0), &a.value(1))),
         ("int", "shift_left") => native!(|a| shift(a, number::shift_left)),
         ("int", "shift_right") => native!(|a| shift(a, number::shift_right)),
+        ("int", "bit_length") => native!(|a| number::bit_length(&a.value(0))),
         ("num", "floor") => native!(|a| number::floor(&a.value(0))),
         ("num", "ceil") => native!(|a| number::ceil(&a.value(0))),
         ("num", "round") => native!(|a| number::round(&a.value(0))),

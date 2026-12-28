@@ -318,6 +318,15 @@ pub fn shift_right(value: &Value, count: &Value) -> Option<Value> {
     })
 }
 
+/// The bits of the absolute value.
+pub fn bit_length(value: &Value) -> Value {
+    let length = match value.as_wide() {
+        Some(wide) => u64::from(wide.unsigned_abs().bit_width()),
+        None => to_big(value).bits(),
+    };
+    Value::int(length as i64)
+}
+
 pub fn floor(value: &Value) -> Value {
     if let Some((numerator, denominator)) = to_small_ratio(value) {
         return Value::wide(numerator.div_euclid(denominator));

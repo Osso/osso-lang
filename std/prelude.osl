@@ -46,6 +46,8 @@ pub struct int: Show & Ord & Hash {
     pub pure fn shift_left(self, count: int) -> int;
     /// The same as `self.div(2.pow(count))`. It panics when `count` is negative.
     pub pure fn shift_right(self, count: int) -> int;
+    /// How many bits the number has without its sign: 8 for 255 and -255, 9 for 256, and 0 for 0.
+    pub pure fn bit_length(self) -> int;
     pub pure fn min(self, other: int) -> int;
     pub pure fn max(self, other: int) -> int;
 
