@@ -372,7 +372,7 @@ impl<'a> Resolver<'a> {
         Err(not_in_module(self.program, module, name))
     }
 
-    /// Orders the modules by their imports and reports each cycle once.
+    /// Orders the modules by their imports, and reports cycles that share a module as one error.
     fn order(&mut self, imports: &[Vec<Import>]) -> Vec<ModuleId> {
         let mut visit = Visit {
             imports,
@@ -384,15 +384,18 @@ impl<'a> Resolver<'a> {
             visit.module(module, &mut Vec::new());
         }
         let Visit { mut order, cycles, .. } = visit;
-        for (cycle, span) in cycles {
-            order.retain(|module| !cycle.contains(module));
+        order.retain(|module| !cycles.iter().any(|cycle| cycle.contains(module)));
+        for group in connected(cycles) {
+            let cycle = shared_import_last(&group);
+            let last = *cycle.last().expect("a cycle has a module");
+            let closing = imports[last.0 as usize].iter().find(|(target, _)| *target == cycle[0]);
+            let (_, span) = *closing.expect("the last module imports the first");
             let names = cycle.iter().chain(&cycle[..1]);
             let names: Vec<_> =
                 names.map(|id| self.program.module(*id).source.name.as_str()).collect();
             let message = format!("modules import each other: {}", names.join(" -> "));
             let help =
                 "move the items that this line names into a new module, which both modules import";
-            let last = *cycle.last().expect("a cycle has a module");
             self.errors.push((last, Diagnostic::new("E0204", span, message).help(help)));
         }
         order
@@ -410,8 +413,8 @@ struct Visit<'a> {
     imports: &'a [Vec<Import>],
     states: Vec<State>,
     order: Vec<ModuleId>,
-    /// The modules of each cycle, and the import that closes it.
-    cycles: Vec<(Vec<ModuleId>, Span)>,
+    /// The modules of each cycle. The last one imports the first.
+    cycles: Vec<Vec<ModuleId>>,
 }
 
 impl Visit<'_> {
@@ -421,13 +424,13 @@ impl Visit<'_> {
         }
         self.states[module.0 as usize] = State::Open;
         path.push(module);
-        for &(target, span) in &self.imports[module.0 as usize] {
+        for &(target, _) in &self.imports[module.0 as usize] {
             if self.states[target.0 as usize] == State::Open {
                 let start = path.iter().position(|open| *open == target).expect("it is open");
                 let cycle = &path[start..];
                 // An import of several names closes the same cycle with each of them.
-                if self.cycles.iter().all(|(known, _)| known != cycle) {
-                    self.cycles.push((cycle.to_vec(), span));
+                if self.cycles.iter().all(|known| known != cycle) {
+                    self.cycles.push(cycle.to_vec());
                 }
             } else {
                 self.module(target, path);
@@ -437,6 +440,36 @@ impl Visit<'_> {
         self.states[module.0 as usize] = State::Done;
         self.order.push(module);
     }
+}
+
+/// Puts cycles that share a module into one group, because one import often closes all of them.
+fn connected(cycles: Vec<Vec<ModuleId>>) -> Vec<Vec<Vec<ModuleId>>> {
+    let mut groups: Vec<Vec<Vec<ModuleId>>> = Vec::new();
+    for cycle in cycles {
+        let (touched, others): (Vec<_>, Vec<_>) = groups
+            .into_iter()
+            .partition(|group| group.iter().flatten().any(|module| cycle.contains(module)));
+        groups = others;
+        groups.push(touched.into_iter().flatten().chain([cycle]).collect());
+    }
+    groups
+}
+
+/// The shortest cycle, turned so that its last import is one that all the cycles have, if any.
+fn shared_import_last(cycles: &[Vec<ModuleId>]) -> Vec<ModuleId> {
+    let has = |cycle: &Vec<ModuleId>, from: ModuleId, to: ModuleId| {
+        (0..cycle.len()).any(|at| cycle[at] == from && cycle[(at + 1) % cycle.len()] == to)
+    };
+    let mut cycle =
+        cycles.iter().min_by_key(|cycle| cycle.len()).expect("a group has a cycle").clone();
+    for _ in 0..cycle.len() {
+        let (first, last) = (cycle[0], cycle[cycle.len() - 1]);
+        if cycles.iter().all(|other| has(other, last, first)) {
+            break;
+        }
+        cycle.rotate_right(1);
+    }
+    cycle
 }
 
 /// A list of names that is longer than this hides the useful ones.
@@ -747,5 +780,22 @@ mod tests {
             ("d", "use a;"),
         ];
         assert_eq!(errors(&modules), ["c E0204 modules import each other: a -> b -> c -> a"]);
+    }
+
+    #[test]
+    fn cycles_with_a_shared_import_are_one_error_at_this_import() {
+        let modules = [
+            ("vm", "use calls;"),
+            ("calls", "use classes; use methods; use texts;"),
+            ("classes", "use vm;"),
+            ("methods", "use vm;"),
+            ("texts", "use methods;"),
+        ];
+        let expected = "vm E0204 modules import each other: calls -> classes -> vm -> calls";
+        assert_eq!(errors(&modules), [expected]);
+        let separate = [("a", "use b;"), ("b", "use a;"), ("c", "use d; use a;"), ("d", "use c;")];
+        assert_eq!(errors(&separate).len(), 2);
+        let no_shared = [("a", "use b; use c;"), ("b", "use a;"), ("c", "use a;")];
+        assert_eq!(errors(&no_shared), ["b E0204 modules import each other: a -> b -> a"]);
     }
 }
