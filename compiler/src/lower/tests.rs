@@ -478,3 +478,31 @@ fn a_record_that_nothing_needs_whole_has_no_object() {
         1
     );
 }
+
+/// A value that shares the storage would make the change copy the whole list.
+#[test]
+fn a_value_that_nothing_needs_any_more_is_dropped_before_a_change() {
+    let drops_before_change = |body: &str| {
+        let functions = lowered(&format!(
+            "struct Row {{ name: str, size: int }}
+            fn app(mut rows: List<Row>, mut names: Map<int, List<int>>) {{ {body} }}"
+        ));
+        let before_change = |f: &Function| {
+            let at = f.code.iter().position(|op| matches!(op, Op::ItemAddress { .. }))?;
+            Some(f.code[..at].to_vec())
+        };
+        let code = functions.iter().find_map(before_change).unwrap();
+        code.windows(2)
+            .any(|pair| matches!(pair, [Op::Take { to, .. }, Op::Drop { slot }] if to == slot))
+    };
+    for body in [
+        "let row = rows[0]; let size = row.size; rows[0].size = size + row.name.byte_len();",
+        "match rows.get(0) { Some(row) if row.size > 1 => { rows[0].size = 1; } _ => {} }",
+        "if let Some(row) = rows.get(0) { if row.name != \"\" { rows[0].size = 1; } }",
+        "let list = names[1]; if list.len() > 2 { names[1][0] = 5; }",
+    ] {
+        assert!(drops_before_change(body), "{body}");
+    }
+    let needed_later = "let list = names[1]; names[1][0] = 5; print(\"{list}\");";
+    assert!(!drops_before_change(needed_later));
+}

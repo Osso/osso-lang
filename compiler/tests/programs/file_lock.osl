@@ -27,12 +27,29 @@ fn add(path: str) -> () ! IoError {
     }
 }
 
+/// The pattern does not name the lock, but the lock stays to the end of the block.
+fn held_by_pattern(path: str) -> bool ! IoError {
+    if let Ok(_) = FileLock::take(path) {
+        return is_free(path);
+    }
+    true
+}
+
+fn held_by_match(path: str) -> bool ! IoError {
+    match FileLock::try_take(path)? {
+        Some(_) => is_free(path)?,
+        None => true,
+    }
+}
+
 fn main() -> () ! IoError {
     let dir = fs::create_temp_dir()?;
     let path = fs::join(dir, "data");
     print("no file {FileLock::take(path).is_err()}");
     fs::write_text(path, "0")?;
     print("held {while_held(path)?}, then {is_free(path)?}");
+    print("if let {held_by_pattern(path)?}, then {is_free(path)?}");
+    print("match {held_by_match(path)?}, then {is_free(path)?}");
     print("error {fails(path).is_err()}, then {is_free(path)?}");
 
     {

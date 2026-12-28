@@ -6,6 +6,7 @@ pub mod check;
 mod closures;
 mod contract_numbers;
 pub mod diagnostic;
+mod early_drop;
 mod effect;
 pub mod exhaustive;
 pub mod foreign;

@@ -20,7 +20,14 @@ pub struct Kept {
 
 impl Kept {
     fn is_condition(&self, index: usize) -> bool {
-        self.conditions.iter().any(|range| range.contains(&index))
+        self.end_of_condition(index).is_some()
+    }
+
+    /// The last operation of the condition that has this operation. When it passes, the code goes on
+    /// after it.
+    pub fn end_of_condition(&self, index: usize) -> Option<usize> {
+        let condition = self.conditions.iter().find(|range| range.contains(&index))?;
+        Some(condition.end - 1)
     }
 }
 
@@ -228,7 +235,7 @@ impl Tracked {
 }
 
 /// Every member that the operation uses.
-fn used_by(op: &Op, members: &[u64]) -> u64 {
+pub fn used_by(op: &Op, members: &[u64]) -> u64 {
     let mut set = 0;
     op.visit_uses(|slot| set |= members[slot.0 as usize]);
     set

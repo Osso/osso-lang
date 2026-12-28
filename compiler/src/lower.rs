@@ -15,6 +15,7 @@ mod tests;
 use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp};
 use crate::check::BodyId;
+use crate::early_drop::drop_after_last_use;
 use crate::effect::Facts;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
@@ -34,6 +35,7 @@ use crate::types::{Named, Type};
 use foldhash::{HashMap, HashSet};
 use osso_runtime::native;
 use osso_runtime::value::{TypeId, Value};
+use std::ops::Range;
 
 /// The types that contain a function value or a value of a trait. With `is_native_included`, also the
 /// types without fields, because Rust code can keep something in them, and all types that contain them.
@@ -195,7 +197,11 @@ impl<'a> Context<'a> {
 
     /// Whether a variable of this type keeps its value to the end of its scope.
     fn keeps(&self, ty: &Type) -> bool {
-        self.is_number(ty) || can_hold(ty, &self.resources)
+        self.is_number(ty) || self.can_hold_resource(ty)
+    }
+
+    fn can_hold_resource(&self, ty: &Type) -> bool {
+        can_hold(ty, &self.resources)
     }
 
     fn methods(&self, item: ItemId) -> &'a [FunctionSignature] {
@@ -610,6 +616,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             names: std::mem::take(&mut self.names),
         };
         take_at_last_use(&mut function, &self.kept);
+        drop_after_last_use(&mut function, &self.kept);
         reuse_addresses(&mut function);
         self.shared.done.push(function);
     }
@@ -618,10 +625,10 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.at(condition.span);
         let start = self.code.len();
         let holds = self.value(condition);
-        self.kept.conditions.push(start..self.code.len());
         let (failed, end) = (self.label(), self.label());
         self.take(holds);
         self.op(Op::Branch { condition: holds, otherwise: failed });
+        self.kept.conditions.push(start..self.code.len());
         self.op(Op::Jump(end));
         self.op(Op::Label(failed));
         let text = format!("{word} {}", condition.span.text(self.shared.source));
@@ -1784,6 +1791,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.bind_in_place(pattern, address);
             }
             Condition::Let { pattern, value, .. } => {
+                let holds_resource = self.shared.context.can_hold_resource(&value.ty);
                 let depth = self.live.len();
                 let value = self.matched_value(value, pattern::binds_whole(pattern));
                 let (no_match, matches) = (self.label(), self.label());
@@ -1794,7 +1802,12 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.op(Op::Jump(failed));
                 self.op(Op::Label(matches));
                 self.bind(pattern, value);
-                self.drop_matched(value);
+                if holds_resource {
+                    // It stays open to the end of the block, also when the pattern does not name it.
+                    self.forget_matched(value);
+                } else {
+                    self.drop_matched(value);
+                }
             }
             Condition::And(left, right) => {
                 let depth = self.live.len();
@@ -1911,35 +1924,47 @@ impl<'s, 'a> Builder<'s, 'a> {
                 && arm.guard.as_ref().is_none_or(|guard| self.changes_nothing(guard))
         });
         if only_tests && let Some(value) = self.peek(value) {
-            self.match_arms(value, arms, target);
+            let depth = self.live.len();
+            self.match_arms(value, arms, target, depth);
             return;
         }
         let whole = arms.iter().any(|arm| pattern::binds_whole(&arm.pattern));
+        let holds_resource = self.shared.context.can_hold_resource(&value.ty);
+        let depth = self.live.len();
         let value = self.matched_value(value, whole);
-        self.match_arms(value, arms, target);
-        self.drop_matched(value);
+        if holds_resource {
+            self.match_arms(value, arms, target, self.live.len());
+            self.drop_matched(value);
+        } else {
+            self.match_arms(value, arms, target, depth);
+            self.live.truncate(depth);
+            self.forget_matched(value);
+        }
     }
 
-    fn match_arms(&mut self, value: Slot, arms: &'a [hir::Arm], target: Target) {
+    /// The live slots from `depth` on belong to the matched value. Each arm drops them.
+    fn match_arms(&mut self, value: Slot, arms: &'a [hir::Arm], target: Target, depth: usize) {
         let end = self.label();
-        let depth = self.live.len();
+        let matched = depth..self.live.len();
         for arm in arms {
             let next = self.label();
             self.test(&arm.pattern, value, next);
             self.bind(&arm.pattern, value);
-            self.finish_arm(arm, target, depth, next, end);
+            self.finish_arm(arm, target, matched.clone(), next, end);
         }
         // The arms cover every value.
         self.op(Op::Unreachable);
         self.op(Op::Label(end));
     }
 
-    /// Lowers the guard and the body of an arm, whose variables are above `depth`.
+    /// Lowers the guard and the body of an arm, whose variables are above the slots of the matched
+    /// value. The body starts without that value, so a change of the place that it came from needs no
+    /// copy.
     fn finish_arm(
         &mut self,
         arm: &'a hir::Arm,
         target: Target,
-        depth: usize,
+        matched: Range<usize>,
         next: Label,
         end: Label,
     ) {
@@ -1950,11 +1975,15 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.op(Op::Branch { condition: holds, otherwise: failed });
             self.op(Op::Jump(passed));
             self.op(Op::Label(failed));
-            self.drop_for_exit(depth);
+            self.drop_for_exit(matched.end);
             self.op(Op::Jump(next));
             self.op(Op::Label(passed));
         }
+        let depth = matched.start;
+        let slots: Vec<_> = self.live.drain(matched).collect();
+        self.code.extend(slots.iter().rev().map(|slot| Op::Drop { slot: *slot }));
         self.branch(target, &arm.body, depth);
+        self.live.extend(slots);
         self.op(Op::Jump(end));
         self.op(Op::Label(next));
     }
@@ -1973,7 +2002,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             let value = self.peek_at(address);
             self.test(&arm.pattern, value, next);
             self.bind_in_place(&arm.pattern, address);
-            self.finish_arm(arm, Target::Whole(result), depth, next, end);
+            self.finish_arm(arm, Target::Whole(result), depth..depth, next, end);
         }
         // The arms cover every value.
         self.op(Op::Unreachable);
@@ -2004,6 +2033,11 @@ impl<'s, 'a> Builder<'s, 'a> {
         let slot = self.slot();
         self.parts.insert(slot, parts);
         slot
+    }
+
+    fn forget_matched(&mut self, value: Slot) {
+        self.parts.remove(&value);
+        self.present.remove(&value);
     }
 
     fn drop_matched(&mut self, value: Slot) {
