@@ -351,6 +351,7 @@ impl Value {
         }
     }
 
+    #[inline(always)]
     pub fn object(data: Data) -> Self {
         // `==` compares words, so a float has only one form.
         debug_assert!(!matches!(data, Data::Float(float) if Value::float_word(float).is_some()));
@@ -366,6 +367,9 @@ impl Value {
         Value::object(Data::Str(text.into()))
     }
 
+    /// Without a call, the words of `items` stay in registers. To write them for a call and read
+    /// them at once in larger parts makes the processor wait.
+    #[inline(always)]
     pub fn list(items: Vec<Value>) -> Self {
         Value::object(Data::List(items))
     }
