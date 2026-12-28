@@ -795,7 +795,16 @@ impl<'a> Checker<'a> {
             self.check_stray(args);
             if ty != Type::Unknown {
                 let message = format!("`{}` cannot be called", self.show(&ty));
-                self.report(Diagnostic::new("E0434", callee.span, message));
+                let mut error = Diagnostic::new("E0434", callee.span, message);
+                let name = self.text(callee.span);
+                if let Some(Meaning::Item(item)) = self.meaning(name)
+                    && let Signature::Function(_) = self.shared.signatures.get(item)
+                {
+                    error = error.help(format!(
+                        "a variable `{name}` hides the function `{name}`: rename the variable"
+                    ));
+                }
+                self.report(error);
             }
             return self.invalid(span);
         };

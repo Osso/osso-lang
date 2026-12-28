@@ -708,6 +708,18 @@ fn an_option_with_a_condition_has_two_forms() {
 }
 
 #[test]
+fn a_variable_can_hide_a_function() {
+    let start = "fn rows(n: int) -> int { n }";
+    assert_eq!(
+        errors(&format!("{start} fn main() {{ let rows = [1]; print(rows(2)); }}")),
+        [
+            "E0434 `List<int>` cannot be called [a variable `rows` hides the function `rows`: rename the variable]"
+        ]
+    );
+    assert_eq!(body_errors("let n = 1; print(n(2));"), ["E0434 `int` cannot be called"]);
+}
+
+#[test]
 fn a_range_of_a_list_is_a_spread() {
     let help = "E0150 a list has no spread [add the lists: `[first] + others`]";
     for list in ["[\"a\", ..words]", "[..words, \"a\"]", "[..words]"] {

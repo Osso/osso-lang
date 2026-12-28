@@ -601,8 +601,12 @@ impl Collector<'_> {
             matches!(ty, Type::Named(_) | Type::Union(_) | Type::Param(_) | Type::Unknown)
         };
         if !errors.iter().all(is_declared) {
-            let message = "every error of a union must be a struct or an enum";
-            let help = "wrap the value: `struct MyError { message: str }`";
+            let message = "an error must be a declared type, such as a struct or an enum";
+            let help = if errors.contains(&Type::unit()) {
+                "a failure without a value is `None`: write `Option<T>` in the place of `T ! ()`"
+            } else {
+                "wrap the value: `struct MyError { message: str }`"
+            };
             self.report(Diagnostic::new("E0310", span, message).help(help));
         }
     }
@@ -1329,9 +1333,10 @@ mod tests {
 
     #[test]
     fn errors_are_declared_types() {
-        let message = "E0310 every error of a union must be a struct or an enum";
+        let message = "E0310 an error must be a declared type, such as a struct or an enum";
         assert_eq!(errors("struct A {} fn f() -> int ! A | (int, int) { 1 }"), [message]);
         assert_eq!(errors("trait T {} fn f() -> int ! T { 1 }"), [message]);
+        assert_eq!(errors("fn f() -> int ! () { 1 }"), [message]);
         assert_eq!(
             errors("struct A {} fn f<E>(e: E) -> int ! E { 1 } fn g() -> int ! A { 1 }"),
             [""; 0]
