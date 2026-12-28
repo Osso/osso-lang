@@ -842,14 +842,24 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0413", span, message).help(help));
             return self.invalid(span);
         }
-        let start = match start {
-            Some(start) => self.expect(start, &int),
-            None => without(ExprKind::Literal(literal::constant(Literal::Int, "0"))),
+        let (start, end) = match (start, end) {
+            (None, Some(end)) => {
+                let end = self.infer(end, Want::Type(&int));
+                if self.is(&end.ty, self.builtin().list) {
+                    let error = Diagnostic::new("E0150", span, "a list has no spread");
+                    self.report(error.help("add the lists: `[first] + others`"));
+                    return self.invalid(span);
+                }
+                (None, Some(self.coerce(end, &int)))
+            }
+            (start, end) => {
+                let start = start.map(|start| self.expect(start, &int));
+                (start, end.map(|end| self.expect(end, &int)))
+            }
         };
-        let end = match end {
-            Some(end) => self.expect(end, &int),
-            None => without(ExprKind::Length),
-        };
+        let zero = || without(ExprKind::Literal(literal::constant(Literal::Int, "0")));
+        let start = start.unwrap_or_else(zero);
+        let end = end.unwrap_or_else(|| without(ExprKind::Length));
         let kind = ExprKind::Range { start: Box::new(start), end: Box::new(end), inclusive };
         hir::Expr { kind, ty: self.plain(self.builtin().range), span }
     }

@@ -708,6 +708,15 @@ fn an_option_with_a_condition_has_two_forms() {
 }
 
 #[test]
+fn a_range_of_a_list_is_a_spread() {
+    let help = "E0150 a list has no spread [add the lists: `[first] + others`]";
+    for list in ["[\"a\", ..words]", "[..words, \"a\"]", "[..words]"] {
+        assert_eq!(errors(&format!("fn f(words: List<str>) {{ print({list}); }}")), [help]);
+    }
+    assert_eq!(body_errors("print([..3, 1..2]);"), NONE);
+}
+
+#[test]
 fn an_option_has_no_index() {
     let found = errors("fn f(items: Option<List<int>>) -> int { items[0] }");
     assert!(found.len() == 1 && found[0].ends_with("`let ... else` or `unwrap_or`]"), "{found:?}");
