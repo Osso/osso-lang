@@ -131,6 +131,8 @@ pub struct float: Show & Ord {
     pub pure fn sin(self) -> float;
     /// The cosine of an angle in radians.
     pub pure fn cos(self) -> float;
+    /// The tangent of an angle in radians.
+    pub pure fn tan(self) -> float;
     /// The angle in radians of the point with `self` as its y and `x`, from -pi to pi.
     pub pure fn atan2(self, x: float) -> float;
     pub pure fn pow(self, exponent: float) -> float;
@@ -138,6 +140,10 @@ pub struct float: Show & Ord {
     pub pure fn exp(self) -> float;
     /// The logarithm to the base e.
     pub pure fn ln(self) -> float;
+    /// The logarithm to the base 2. It is exact for a power of 2, which `x.ln() / 2f.ln()` is not.
+    pub pure fn log2(self) -> float;
+    /// The logarithm to the base 10. It is exact for a power of 10, which `x.ln() / 10f.ln()` is not.
+    pub pure fn log10(self) -> float;
     pub pure fn is_nan(self) -> bool;
     /// Whether it is neither NaN nor an infinity.
     pub pure fn is_finite(self) -> bool;

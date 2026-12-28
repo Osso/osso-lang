@@ -195,17 +195,14 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("float" | "num", "to_fixed" | "format") => return Some(Habit::Name("fixed")),
         ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
-        ("float", "tan") => "write `x.sin() / x.cos()`",
         ("float", "asin") => "write `x.atan2((1f - x * x).sqrt())`",
         ("float", "acos") => "write `(1f - x * x).sqrt().atan2(x)`",
         ("float", "atan") => "write `x.atan2(1f)`",
         ("float", "sinh") => "write `(x.exp() - (-x).exp()) / 2f`",
         ("float", "cosh") => "write `(x.exp() + (-x).exp()) / 2f`",
         ("float", "log") => {
-            "`x.ln()` is the logarithm to the base e; for the base b, write `x.ln() / b.ln()`"
+            "`x.ln()` is the logarithm to the base e; there are also `x.log2()` and `x.log10()`"
         }
-        ("float", "log10") => "write `x.ln() / 10f.ln()`",
-        ("float", "log2") => "write `x.ln() / 2f.ln()`",
         ("float", "exp2") => "write `2f.pow(x)`",
         ("float", "hypot") => "write `(x * x + y * y).sqrt()`",
         ("float", "sqr") => "write `x * x`",

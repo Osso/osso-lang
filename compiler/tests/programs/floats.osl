@@ -21,6 +21,14 @@ fn main() {
     print(1e30f.floor());
     print((0.0f.sin(), 0.0f.cos(), 1.0f.atan2(1.0f) * 4.0f));
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
+    print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));
+    // `1000f.ln() / 10f.ln()` is less than 3.
+    print(
+        (
+            (0..23).all(n => 10.pow(n).to_float().log10() == n.to_float()),
+            (0..1000).all(n => 2.pow(n).to_float().log2() == n.to_float()),
+        ),
+    );
     // A result can use the memory of an operand, but never of one that a variable still has.
     let a = 1.5f;
     let b = a;
