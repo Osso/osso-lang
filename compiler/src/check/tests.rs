@@ -114,9 +114,11 @@ fn numbers_convert_only_where_it_is_exact() {
         ]
     );
     assert_eq!(
-        body_errors("let a = 0.5f + 1;"),
+        body_errors("let a = 0.5f + 1; let b: float = -1.5; let c = 1; let d = c - 2f;"),
         [
-            "E0412 `+` cannot combine `float` and `int` [convert the exact number with `to_float()`, or write a float such as `2f`]"
+            "E0412 `+` cannot combine `float` and `int` <1f>",
+            "E0401 expected `float`, found `num` <-1.5f>",
+            "E0412 `-` cannot combine `int` and `float` [convert the exact number with `to_float()`]"
         ]
     );
     assert_eq!(
@@ -927,6 +929,19 @@ fn a_closure_parameter_without_a_type_gets_the_exact_help() {
     for body in ["e.show()", "e.x", "e.0"] {
         let found = errors(&format!("fn f() {{ let g = e => {body}; }}"));
         assert!(found.len() == 1 && found[0].ends_with(help), "{found:?}");
+    }
+}
+
+#[test]
+fn an_item_of_an_empty_variable_names_the_variable() {
+    for (body, start) in [
+        ("let mut l = []; for e in l { e.x; }", "let mut l: List<Type>"),
+        ("let mut l = []; if let Some(e) = l.first() { e.x; }", "let mut l: List<Type>"),
+        ("let m = [:]; m[1].x;", "let m: Map<int, Type>"),
+        ("let mut o = None; if let Some(e) = o { e.x; }", "let mut o: Option<Type>"),
+    ] {
+        let found = body_errors(body);
+        assert!(found[0].contains(&format!("where it starts: `{start} = ...`")), "{found:?}");
     }
 }
 

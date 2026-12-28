@@ -1169,6 +1169,20 @@ impl<'a> Checker<'a> {
             ExprKind::Local(local) => &*self.locals[local.0 as usize].name,
             _ => "_",
         };
+        // The value often comes from a variable that starts empty, such as `let mut items = [];`.
+        if let Type::Variable(wanted) = *self.inference.shallow(&value.ty)
+            && let Some(source) = self.locals.iter().find(|local| {
+                let ty = self.inference.resolve(&local.ty);
+                !matches!(ty, Type::Variable(_)) && any_variable(&ty, &|index| index == wanted)
+            })
+        {
+            let start = if source.mutable { "let mut" } else { "let" };
+            let ty = self.show(&source.ty).replace('_', "Type");
+            return format!(
+                "write the type of `{0}` where it starts: `{start} {0}: {ty} = ...`",
+                source.name
+            );
+        }
         // A step of a pipe has no name.
         if name == "_" {
             return "write the type where the value is declared".into();

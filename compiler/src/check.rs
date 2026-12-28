@@ -926,6 +926,18 @@ impl<'a> Checker<'a> {
         span.text(self.source)
     }
 
+    /// Completes the error for an exact number in the place of a float.
+    fn with_float(&self, error: Diagnostic, number: Span) -> Diagnostic {
+        let text = self.text(number);
+        let digits = text.strip_prefix('-').unwrap_or(text);
+        if digits.starts_with(|c: char| c.is_ascii_digit())
+            && digits.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'.' | b'_'))
+        {
+            return error.fix(number, format!("{text}f"));
+        }
+        error.help("convert the exact number with `to_float()`")
+    }
+
     // Types
 
     fn builtin(&self) -> &'a Builtin {
@@ -1632,7 +1644,7 @@ impl<'a> Checker<'a> {
                 error.help("use `floor()`, `ceil()`, `round()`, or `a.div(b)` for int division; if the int starts a sum, write its type: `let sum: num = ...`")
             }
             _ if is_exact(found) && self.is(wanted, builtin.float) => {
-                error.help("convert with `to_float()`, or write a float such as `0.5f`")
+                self.with_float(error, span)
             }
             _ if is_exact(found) && self.is(wanted, builtin.bool) => {
                 error.help("compare the number, such as `x != 0`")

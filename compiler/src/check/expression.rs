@@ -664,7 +664,8 @@ impl<'a> Checker<'a> {
         } else if is_fallible(left) || is_fallible(right) {
             error.help(HANDLE_FIRST)
         } else if has_float && self.is_number(left) && self.is_number(right) {
-            error.help("convert the exact number with `to_float()`, or write a float such as `2f`")
+            let exact = if self.is(left, float) { operands[1] } else { operands[0] };
+            self.with_float(error, exact)
         } else if is_equality && (self.is(left, option) || self.is(right, option)) {
             error.help("compare with `Some(value)` or `None`")
         } else if is_equality
