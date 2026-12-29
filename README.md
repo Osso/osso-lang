@@ -19,6 +19,8 @@ fn main() -> () ! HttpError {
 3. Start a project: make a directory with `osso.toml`, which has the line `name = "app"`, and with `src/main.osl`, which has `fn main()`. In that directory, `osso run` runs it. Use `osso run -- one two` to pass two arguments.
 4. Make an executable: `osso build --release`. This needs `clang`.
 
+Run `osso --help` to list commands. Run `osso <command> --help` for usage, options and examples, such as `osso build --help`.
+
 | Command | What it does |
 |---|---|
 | `run`, `build`, `eval` | run a program, make an executable, print the value of an expression |
