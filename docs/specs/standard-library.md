@@ -11,7 +11,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: a struct is an object. Unknown keys are skipped. A `Map` keeps the order of the text. Its keys are texts when they are `str`, `int` or an enum without data; a map with other keys is an array of `[key, value]`, so `decode` reads everything that `encode` writes. A missing field gets its default value, and without one a missing `Option` is `None`; another missing field is an error. `None` is written as `null`. An `Option` directly in an `Option` is an array with one item, so `Some(None)` is `[null]`. Two values do not come back as they were: a fraction such as `1/3`, and `Some(Value::Null)`, which becomes `None`.
 - [x] CHOSEN: a variant without data is its name; a variant with data is `{"Name": data}`.
 - [x] CHOSEN: `#[Json { name: "..." }]` changes the key of a field or variant.
-- [x] CHOSEN: `1/3` has no exact JSON form and is written as the nearest float. A `float` that is infinite or NaN is a panic.
+- [x] CHOSEN: `1/3` has no exact JSON form and is written as the nearest float. `encode` writes finite floats as JSON numbers with the [`float.show()` format](language.md#numbers-and-text). It panics for either infinity or NaN.
 - [x] CHOSEN: text with more than 128 levels is an error, so input cannot fill the stack.
 - [x] CHOSEN: `None` is `null` in the text. `#[OmitNone]` leaves the field out. A field that is left out reads back as its default when it has one, so do not combine `OmitNone`, or TOML, with a default other than `None`.
 - [x] CHOSEN: with `#[NoUnknownKeys]` on a struct (`use std::json::NoUnknownKeys;`), an unknown key is an error that names the known keys. It is not the default, because an API can add keys.
