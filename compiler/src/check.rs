@@ -18,7 +18,7 @@ use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
     FunctionSignature, GenericSignature, Signature, Signatures, TypeBody, TypeSignature,
-    written_type,
+    invalid_error_type, written_type,
 };
 use crate::span::{Span, line_column};
 use crate::standard::{PRELUDE, is_standard};
@@ -833,10 +833,11 @@ impl<'a> Checker<'a> {
             self.errors.push(Diagnostic::new("E0403", span, message).help(help));
         }
         // The same type is at many places.
-        if self.errors.is_empty()
-            && let Some((ty, span)) = limited.into_iter().find(|(ty, _)| !self.is_allowed(ty))
-        {
-            self.wrong_part(&ty, span);
+        for (ty, span) in limited {
+            if !self.errors.is_empty() {
+                break;
+            }
+            self.check_part(&ty, span);
         }
         (body, self.errors)
     }
@@ -851,7 +852,11 @@ impl<'a> Checker<'a> {
                     self.limited_named(named, span, found);
                 }
             }
-            Type::Tuple(items) | Type::Union(items) => items.iter().for_each(visit),
+            Type::Tuple(items) => items.iter().for_each(visit),
+            Type::Union(items) => {
+                found.push((ty.clone(), span));
+                items.iter().for_each(visit);
+            }
             Type::Function { params, result } => params.iter().chain([&**result]).for_each(visit),
             Type::Fallible { value, errors } => {
                 found.push((ty.clone(), span));
@@ -961,8 +966,8 @@ impl<'a> Checker<'a> {
         for (ty, span) in types {
             if let Type::Named(named) = ty {
                 missing.extend(self.wrong_arguments(&named).map(|(arg, bound)| (span, arg, bound)));
-            } else if !self.is_allowed(&ty) {
-                self.wrong_part(&ty, span);
+            } else {
+                self.check_part(&ty, span);
             }
         }
         for (span, arg, bound) in &missing {
@@ -972,17 +977,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn is_allowed(&self, ty: &Type) -> bool {
-        match ty {
-            Type::Fallible { value, errors } => {
-                !matches!(**value, Type::Fallible { .. }) && same_declaration(errors).is_none()
-            }
-            Type::Named(named) => self.wrong_arguments(named).next().is_none(),
-            _ => true,
-        }
-    }
-
-    fn wrong_part(&mut self, ty: &Type, span: Span) {
+    fn check_part(&mut self, ty: &Type, span: Span) {
         if let Type::Named(named) = ty {
             let first = self.wrong_arguments(named).next();
             if let Some((arg, bound)) = first {
@@ -990,20 +985,27 @@ impl<'a> Checker<'a> {
             }
             return;
         }
-        if let Type::Fallible { errors, .. } = ty
-            && let Some([first, second]) = same_declaration(errors)
-        {
+        let errors = match ty {
+            Type::Fallible { value, .. } if matches!(**value, Type::Fallible { .. }) => {
+                let message =
+                    format!("this has the type `{}`, a failure in a failure", self.show(ty));
+                let help = "handle the inner error first, with `?` or `match`";
+                self.report(Diagnostic::new("E0308", span, message).help(help));
+                return;
+            }
+            Type::Union(errors) | Type::Fallible { errors, .. } => errors,
+            _ => return,
+        };
+        if let Some(error) = invalid_error_type(errors, span) {
+            self.report(error);
+        } else if let Some([first, second]) = same_declaration(errors) {
             let [first, second] = [first, second].map(|error| self.show(error));
             let message = format!(
                 "`match` cannot tell the errors `{first}` and `{second}` apart: a value does not know its type arguments"
             );
             let help = "use another struct or enum for one of them, such as with `map_err`";
             self.report(Diagnostic::new("E0310", span, message).help(help));
-            return;
         }
-        let message = format!("this has the type `{}`, a failure in a failure", self.show(ty));
-        let help = "handle the inner error first, with `?` or `match`";
-        self.report(Diagnostic::new("E0308", span, message).help(help));
     }
 
     fn report(&mut self, diagnostic: Diagnostic) {

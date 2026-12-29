@@ -164,7 +164,7 @@ pub fn collect(program: &Program, resolved: &Resolved) -> Signatures {
     let mut errors = Vec::new();
     let mut items = Vec::new();
     for module in program.ids() {
-        let mut collector = Collector { program, resolved, module, errors: Vec::new() };
+        let mut collector = Collector::new(program, resolved, module);
         let tree = &program.module(module).tree;
         items.push(tree.items.iter().map(|item| collector.item(item)).collect());
         errors.extend(collector.errors.into_iter().map(|error| (module, error)));
@@ -200,7 +200,7 @@ pub fn written_type(
     generics: &[&ast::Generic],
     self_type: Option<&Type>,
 ) -> (Type, Vec<Diagnostic>) {
-    let mut collector = Collector { program, resolved, module, errors: Vec::new() };
+    let mut collector = Collector::new(program, resolved, module);
     let ty = collector.ty(ty, Context { generics, self_type });
     (ty, collector.errors)
 }
@@ -215,7 +215,7 @@ pub(crate) fn expanded_trait_spans(
     generics: &[&ast::Generic],
     self_type: Option<&Type>,
 ) -> Vec<Span> {
-    let mut collector = Collector { program, resolved, module, errors: Vec::new() };
+    let mut collector = Collector::new(program, resolved, module);
     let context = Context { generics, self_type };
     let mut spans = Vec::new();
     for path in paths {
@@ -229,6 +229,7 @@ struct Collector<'a> {
     program: &'a Program,
     resolved: &'a Resolved,
     module: ModuleId,
+    alias_args: &'a [Type],
     errors: Vec<Diagnostic>,
 }
 
@@ -242,7 +243,27 @@ struct Context<'a> {
 /// An alias inside an alias, and so on. A deeper chain is a cycle.
 const MAX_ALIAS_DEPTH: usize = 32;
 
-impl Collector<'_> {
+pub(crate) fn invalid_error_type(errors: &[Type], span: Span) -> Option<Diagnostic> {
+    if errors
+        .iter()
+        .all(|ty| matches!(ty, Type::Named(_) | Type::Union(_) | Type::Param(_) | Type::Unknown))
+    {
+        return None;
+    }
+    let message = "an error must be a declared type, such as a struct or an enum";
+    let help = if errors.contains(&Type::unit()) {
+        "a failure without a value is `None`: write `Option<T>` in the place of `T ! ()`"
+    } else {
+        "wrap the value: `struct MyError { message: str }`"
+    };
+    Some(Diagnostic::new("E0310", span, message).help(help))
+}
+
+impl<'a> Collector<'a> {
+    fn new(program: &'a Program, resolved: &'a Resolved, module: ModuleId) -> Self {
+        Self { program, resolved, module, alias_args: &[], errors: Vec::new() }
+    }
+
     fn report(&mut self, diagnostic: Diagnostic) {
         self.errors.push(diagnostic);
     }
@@ -568,7 +589,7 @@ impl Collector<'_> {
             let name = &method.function.name.text;
             return Some(format!("`{name}` needs two values of the same type"));
         }
-        let mut inner = Collector { module: item.module, errors: Vec::new(), ..*self };
+        let mut inner = Collector::new(self.program, self.resolved, item.module);
         let generics: Vec<_> = tree.generics.iter().collect();
         let context = Context { generics: &generics, self_type: Some(&Type::SelfType) };
         let parents = inner.traits(&tree.parents, context);
@@ -625,23 +646,14 @@ impl Collector<'_> {
 
     /// `match` finds the member of a union from the type of the value, so it needs declared types.
     fn check_error_types(&mut self, errors: &[Type], span: Span) {
-        let is_declared = |ty: &Type| {
-            matches!(ty, Type::Named(_) | Type::Union(_) | Type::Param(_) | Type::Unknown)
-        };
-        if !errors.iter().all(is_declared) {
-            let message = "an error must be a declared type, such as a struct or an enum";
-            let help = if errors.contains(&Type::unit()) {
-                "a failure without a value is `None`: write `Option<T>` in the place of `T ! ()`"
-            } else {
-                "wrap the value: `struct MyError { message: str }`"
-            };
-            self.report(Diagnostic::new("E0310", span, message).help(help));
+        if let Some(error) = invalid_error_type(errors, span) {
+            self.report(error);
         }
     }
 
     fn local_type(&mut self, name: &Name, context: Context) -> Option<Type> {
         if let Some(index) = context.generics.iter().position(|g| g.name.text == name.text) {
-            return Some(Type::Param(index as u32));
+            return Some(self.alias_args.get(index).cloned().unwrap_or(Type::Param(index as u32)));
         }
         if &*name.text != "Self" {
             return None;
@@ -704,20 +716,19 @@ impl Collector<'_> {
             self.report(Diagnostic::new("E0305", used_at, message).help(help));
             return Type::Unknown;
         }
-        let mut inner = Collector {
-            program: self.program,
-            resolved: self.resolved,
-            module,
-            errors: Vec::new(),
-        };
+        // Resolve arguments before a union such as `T | T` becomes one type.
+        let mut inner =
+            Collector { alias_args: args, ..Collector::new(self.program, self.resolved, module) };
         let generics: Vec<_> = alias.generics.iter().collect();
         let context = Context { generics: &generics, self_type: None };
         let target = inner.bound_or_type(&alias.ty, context, depth + 1);
-        if let Some(cycle) = inner.errors.into_iter().find(|error| error.code == "E0305") {
-            self.report(Diagnostic { span: used_at, ..cycle });
+        if let Some(error) =
+            inner.errors.into_iter().find(|error| matches!(error.code, "E0305" | "E0308" | "E0310"))
+        {
+            self.report(Diagnostic { span: used_at, ..error });
             return Type::Unknown;
         }
-        target.substitute(args, None)
+        target
     }
 
     fn check_arguments(&mut self, path_type: &PathType, expected: usize) -> bool {
@@ -1406,6 +1417,20 @@ mod tests {
             errors("struct A {} fn f<E>(e: E) -> int ! E { 1 } fn g() -> int ! A { 1 }"),
             [""; 0]
         );
+    }
+
+    #[test]
+    fn aliases_check_error_members_before_combining_them() {
+        let start =
+            "struct A {} type F<T> = A | T; type Pair<X> = X | X; type Result<T> = int ! T;";
+        for ty in ["int ! F<(int, int)>", "Pair<()>", "F<F<fn(int)>>", "Result<()>"] {
+            let source = format!("{start} fn f(y: {ty}) {{}}");
+            assert_eq!(
+                errors(&source),
+                ["E0310 an error must be a declared type, such as a struct or an enum"]
+            );
+        }
+        assert!(errors(&format!("{start} fn f(y: F<Pair<A>>) {{}}")).is_empty());
     }
 
     #[test]
