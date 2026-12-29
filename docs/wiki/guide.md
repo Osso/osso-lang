@@ -2,7 +2,7 @@
 
 For a writer who knows Rust, Python or TypeScript. Each example is a whole program, and a test checks it. The exact rules are in the [language contract](../specs/language.md).
 
-**The standard library declares its methods and functions in [`std/`](../../std/)**. To find a method before you write a helper, run `osso doc bytes`, `osso doc str` or `osso doc List`. For a whole module, use `osso doc std::fs`. These commands show the signatures and comments from your compiler. They work outside a project. `std/prelude.osl` needs no import. The other modules need one, such as `use std::fs;`.
+**The standard library declares its methods and functions in [`std/`](../../std/)**. To find a method before you write a helper, run `osso doc bytes`, `osso doc str` or `osso doc List`. For a whole module, use `osso doc std::fs`. For a single type or function, use `osso doc std::io::Input` or `osso doc std::fs::read_text`. These commands show the signatures and comments from your compiler. They work outside a project. `std/prelude.osl` needs no import. The other modules need one, such as `use std::fs;`.
 
 | Module | What it has |
 |---|---|

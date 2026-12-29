@@ -127,7 +127,21 @@ fn doc_shows_public_signatures_and_their_comments_without_bodies() {
     assert!(!url.contains("fn directory("));
     assert!(!url.contains("up to its last"));
     assert!(lookup("std::fs").contains("pub fn read_text(path: str) -> str ! IoError;"));
-    for args in [vec!["doc"], vec!["doc", "Missing"], vec!["doc", "str", "bytes"]] {
+    assert_eq!(lookup("std::prelude::List"), list);
+    let input = lookup("std::io::Input");
+    assert!(input.contains("pub fn read_record(self, byte: int) -> bytes ! IoError;"));
+    assert!(!input.contains("pub fn write_bytes"));
+    assert!(!input.contains("self.read_until"));
+    let read = lookup("std::fs::read_text");
+    assert!(read.ends_with("pub fn read_text(path: str) -> str ! IoError;\n"));
+    assert!(!read.contains("struct Reader"));
+    for args in [
+        vec!["doc"],
+        vec!["doc", "Missing"],
+        vec!["doc", "std::sqlite::connect"],
+        vec!["doc", "std::io::"],
+        vec!["doc", "str", "bytes"],
+    ] {
         let result = osso(&args);
         assert_eq!(result.status.code(), Some(2));
         assert!(result.stdout.is_empty());

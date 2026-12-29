@@ -159,11 +159,12 @@ Example: osso eval '1 / 3 + 2 / 3'",
         ),
         "doc" => (
             commands::DOC_USAGE,
-            "Show public declarations and comments for a prelude name or a standard module.
+            "Show public declarations and comments for a prelude name, a standard module or a name in it.
 No project is needed.
 
 Examples: osso doc bytes
-          osso doc std::fs",
+          osso doc std::fs
+          osso doc std::io::Input",
         ),
         "check" => (
             commands::check::USAGE,

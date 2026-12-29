@@ -4,18 +4,21 @@ use crate::resolve::declared_name;
 use crate::span::Span;
 use crate::standard;
 
-/// The public interface of an embedded module, or a single name from the prelude.
+/// The public interface of an embedded module, or one of its declarations.
 pub fn standard_declarations(query: &str) -> Option<String> {
-    let whole = query.starts_with("std::");
-    let module = if whole { query } else { standard::PRELUDE };
+    let (module, name) = match query.rsplit_once("::") {
+        None => (standard::PRELUDE, Some(query)),
+        Some(("std", _)) => (query, None),
+        Some((module, name)) => (module, Some(name)),
+    };
     let source = standard::sources().find(|source| source.name == module)?.text;
     let mut parsed = parse(&source);
     assert!(parsed.errors.is_empty(), "invalid standard module {module}");
     let tree = &mut parsed.module;
-    if !whole {
+    if name.is_some() {
         tree.uses.clear();
     }
-    tree.items.retain(|item| visible(item, (!whole).then_some(query)));
+    tree.items.retain(|item| visible(item, name));
     if tree.items.is_empty() {
         return None;
     }
@@ -23,7 +26,7 @@ pub fn standard_declarations(query: &str) -> Option<String> {
         .comments
         .iter()
         .copied()
-        .filter(|span| whole && span.text(&source).starts_with("//!"))
+        .filter(|span| name.is_none() && span.text(&source).starts_with("//!"))
         .collect();
     let mut document = |span: Span| {
         comments.extend_from_slice(leading_docs(&source, &parsed.comments, span.start));

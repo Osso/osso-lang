@@ -60,7 +60,7 @@ pub const DOC_USAGE: &str = "doc <name>";
 
 pub fn doc(args: &[&str]) -> ExitCode {
     let [name] = args else {
-        return wrong_use("expected one prelude name or standard module", DOC_USAGE);
+        return wrong_use("expected one standard module or declaration name", DOC_USAGE);
     };
     let Some(text) = osso::format::standard_declarations(name) else {
         return wrong_use(
