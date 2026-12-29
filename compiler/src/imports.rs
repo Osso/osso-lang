@@ -20,15 +20,18 @@ const FULL_PATH: &str = "E0205";
 /// in a program with any error, because the code that changes the variable can be the wrong part.
 pub fn fix_sources(sources: &mut [Source]) {
     for source in sources.iter_mut() {
-        source.text = without_unused(&with_certain_fixes(&source.text));
+        let parsed = parse_fixed(&mut source.text);
+        if parsed.errors.is_empty() && !parsed.module.uses.is_empty() {
+            source.text = without_unused(&source.text, &parsed);
+        }
     }
     // An error in a declaration hides those in bodies, and an import can reveal more names.
     while add_missing(sources) {}
-    let library = standard::sources().map(|source| source.name);
+    let library = standard::names().map(str::to_owned);
     let modules: HashSet<_> =
         sources.iter().map(|source| source.name.clone()).chain(library).collect();
     for source in sources {
-        source.text = with_sorted(&source.text, &modules);
+        sort_imports(&mut source.text, &modules);
     }
 }
 
@@ -36,27 +39,34 @@ pub fn fix_sources(sources: &mut [Source]) {
 /// goes in a block, and `use a::{self, b};` becomes two lines.
 pub fn with_certain_fixes(source: &str) -> String {
     let mut text = source.to_string();
-    // One at a time, because an assignment can stand inside another one.
-    while let Some(fix) = parse(&text)
-        .errors
-        .into_iter()
-        .find_map(|error| if CERTAIN.contains(&error.code) { error.fix } else { None })
-    {
-        text.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.replacement);
-    }
+    parse_fixed(&mut text);
     text
 }
 
+fn parse_fixed(text: &mut String) -> Parsed {
+    // One at a time, because an assignment can stand inside another one.
+    loop {
+        let parsed = parse(text);
+        let fix = parsed
+            .errors
+            .iter()
+            .filter(|error| CERTAIN.contains(&error.code))
+            .find_map(|error| error.fix.as_ref());
+        let Some(fix) = fix else { return parsed };
+        text.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.replacement);
+    }
+}
+
 /// Writes the imports in order, with one line for each module and one for the items of a module.
-fn with_sorted(text: &str, modules: &HashSet<String>) -> String {
+fn sort_imports(text: &mut String, modules: &HashSet<String>) {
     let parsed = parse(text);
     let uses = &parsed.module.uses;
-    let (Some(first), Some(last)) = (uses.first(), uses.last()) else { return text.to_string() };
+    let (Some(first), Some(last)) = (uses.first(), uses.last()) else { return };
     let block = first.span.start as usize..last.span.end as usize;
     // A comment belongs to its line, so such a block stays.
     let line_end = text[block.end..].find('\n').map_or(text.len(), |length| block.end + length);
     if !parsed.errors.is_empty() || text[block.start..line_end].contains("//") {
-        return text.to_string();
+        return;
     }
     // The items of each module; without items, the module itself.
     let mut imports: BTreeSet<(String, Option<String>)> = BTreeSet::new();
@@ -87,9 +97,7 @@ fn with_sorted(text: &str, modules: &HashSet<String>) -> String {
             names => format!("use {}::{{{}}};", line[0].0, names.join(", ")),
         }
     });
-    let mut result = text.to_string();
-    result.replace_range(block, &lines.collect::<Vec<_>>().join("\n"));
-    result
+    text.replace_range(block, &lines.collect::<Vec<_>>().join("\n"));
 }
 
 fn is_word(c: char) -> bool {
@@ -116,12 +124,8 @@ fn path_text(import: &Use) -> String {
     import.path.segments.iter().map(|segment| &*segment.text).collect::<Vec<_>>().join("::")
 }
 
-fn without_unused(text: &str) -> String {
-    let parsed = parse(text);
-    if !parsed.errors.is_empty() {
-        return text.to_string();
-    }
-    let words = words(text, &parsed);
+fn without_unused(text: &str, parsed: &Parsed) -> String {
+    let words = words(text, parsed);
     let mut result = text.to_string();
     // From the end, so the earlier positions stay valid.
     for import in parsed.module.uses.iter().rev() {
@@ -485,7 +489,7 @@ fn main() { show(load()); }\n";
         let store = "pub fn load() -> int { 1 }\npub fn save() {}\n";
         let body = "fn main() { store::save(); print(load()); }\n";
         let expected = format!("use app::store;\nuse app::store::load;\n{body}");
-        for names in ["self, load", "load, self,"] {
+        for names in ["self, load", "load, self,", "self, load, unused"] {
             let main = format!("use app::store::{{{names}}};\n{body}");
             assert_eq!(fixed(&[("app", &main), ("app::store", store)]), expected);
         }
