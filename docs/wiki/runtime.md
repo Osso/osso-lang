@@ -50,7 +50,7 @@ A function of the program whose declared result is `Option<T>` can have a second
 
 `slice` of a list, `bytes` or `str` makes no range object when the range is written in the call, as in `items.slice(a..b)`: `Helper::Slice` gets both ends (`compiler/src/lower/slice.rs`). The end of `a..` is `()`, and the runtime takes the length.
 
-A list or tuple with only literals, such as `[(6, "a"), (7, "b")]`, is a constant like a text (`Constant::List`, `Constant::Tuple`): all uses share one value, and a change copies it.
+A list or tuple with only literals, such as `[(6, "a"), (7, "b")]`, is a constant like a text (`Constant::List`, `Constant::Tuple`): all uses share one value, and a change copies it. A `const` with a literal value is the literal itself at each use (`Context::literals` in `lower.rs`), so `HALF * x` costs the same as `0.5f * x`.
 
 ## Direct paths
 
