@@ -772,11 +772,14 @@ fn methods_of_other_languages_name_the_osso_form() {
 }
 
 #[test]
-fn option_chains_name_the_matching_method() {
-    for (call, method) in
-        [("exists(x => x > 0)", "is_some_and"), ("flat_map(x => Some(x))", "and_then")]
-    {
-        let found = body_errors(&format!("print(Some(1).{call});"));
+fn predicate_and_chain_errors_name_the_matching_method() {
+    for (call, method) in [
+        ("Some(1).exists(x => x > 0)", "is_some_and"),
+        ("Some(1).flat_map(x => Some(x))", "and_then"),
+        ("b\"123\".every(x => x > 0)", "all"),
+        ("b\"123\".some(x => x > 0)", "any"),
+    ] {
+        let found = body_errors(&format!("print({call});"));
         assert!(found.len() == 1 && found[0].contains(method), "{found:?}");
     }
 }
