@@ -17,7 +17,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::hash` | SHA-1, SHA-2, MD5, HMAC-SHA256, CRC-32 and CRC-32C; `Hasher` for data in pieces |
 | `std::heap` | priority queue: `let mut jobs: MinHeap<(int, str)> = MinHeap {};` after `use std::heap::MinHeap;`. `jobs.push((2, "build"));` adds a job. `jobs.pop()` takes the smallest pair, or gives `None`. |
 | `std::http` | client and server, also for WebSockets (`Exchange.open`); `encode_part` and `decode_part` for `a%20b` |
-| `std::io` | standard input and output, also as `bytes`. `io::read_until(b'\n')?` keeps the newline and accepts any bytes. For NUL-separated data use `io::read_until(0)?`. A record longer than the limit (default 1 MiB) comes in pieces. Empty bytes mean end of input. `fs::Reader` and `socket::Stream` also have `read_until`. If the limit stops the read just before a newline, `read_line` then gives `Some("")`. |
+| `std::io` | standard input and output, also as `bytes`. Use [`io::Input`](#read-from-a-file-or-standard-input) to read from either a file or standard input. `io::read_until(b'\n')?` keeps the newline and accepts any bytes. For NUL-separated data use `io::read_until(0)?`. A record longer than the limit (default 1 MiB) comes in pieces. Empty bytes mean end of input. `fs::Reader` and `socket::Stream` also have `read_until`. If the limit stops the read just before a newline, `read_line` then gives `Some("")`. |
 | `std::process` | run other programs; `exit` |
 | `std::random` | random numbers and bytes |
 | `std::reflect` | the fields and variants of a type |
@@ -171,7 +171,13 @@ fn main() {
 
 `osso run --help` shows the Osso command options. `osso run app.osl -- --help` passes `--help` to the program.
 
-`osso run app.osl -- one two` passes `one` and `two` to the program. `cli::parse` reads them as text with `env::args()`. If the program links `env::args_bytes()`, it can start with non-UTF-8 arguments, but `env::args()` and `cli::parse` panic on them. To open a path given as a non-UTF-8 argument, pass the bytes from `env::args_bytes()` directly to `fs::Reader::open_bytes(path)?`. Converting the path with `to_str_lossy()` can select a different file.
+`osso run app.osl -- one two` passes `one` and `two` to the program. `cli::parse` reads them as text with `env::args()`. If the program links `env::args_bytes()`, it can start with non-UTF-8 arguments, but `env::args()` and `cli::parse` panic on them.
+
+### Read from a file or standard input
+
+Use `io::Input::open(path)?` for a text path or `io::Input::open_bytes(path)?` for raw path bytes from `env::args_bytes()`. Only the exact `-` (or `b"-"` for bytes) selects standard input. Use `fs::Reader::open("-")?` to open a file named `-`, or `fs::Reader::open_bytes(path)?` to open raw path bytes without treating `-` as special. Do not convert raw paths with `to_str_lossy()`: it can select a different file.
+
+Copies of an `Input` share the read position. All `Input::Stdin` values also share that position with the free `io` read functions. Use `input.read(limit)?` for chunks, `input.read_exact(count)?` for fixed sizes (early end is an error), or `input.read_until(b'\n', limit)?` for bounded records. `read_until` keeps the delimiter if it reaches it. At the limit (default 1 MiB), the next read continues from the next byte. An empty result means end of input.
 
 ```osso
 use std::cli;
