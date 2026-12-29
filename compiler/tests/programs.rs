@@ -368,6 +368,46 @@ fn check_gives_errors_as_json() {
 }
 
 #[test]
+fn check_reports_trait_signature_errors_at_distinct_locations() {
+    let source = concat!(
+        "trait Named {} struct Box<T: Named> { item: T } trait Other {} ",
+        "trait Needed<T: Named> {} trait Mark {} type Both = Other & Needed<int>; ",
+        "trait Child: Both & Mark {} ",
+        r#"trait Q { fn f(self, n: int = "wrong") -> Box<int>; fn g(self, x: (Box<int>, Box<int>)); } "#,
+        "fn main() {}",
+    );
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("trait_signature_errors.osl");
+    std::fs::write(&file, source).unwrap();
+    let result = osso(&["check", "--json", file.to_str().unwrap()]);
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    let stdout = text(&result.stdout);
+    let errors: Vec<serde_json::Value> =
+        stdout.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    let mut locations: Vec<_> = errors
+        .iter()
+        .map(|error| {
+            let start = error["start"].as_u64().unwrap() as usize;
+            let end = error["end"].as_u64().unwrap() as usize;
+            let code = error["code"].as_str().unwrap();
+            (start, &source[start..end], code)
+        })
+        .collect();
+    locations.sort_unstable();
+    let default = r#""wrong""#;
+    let tuple = "(Box<int>, Box<int>)";
+    assert_eq!(
+        locations,
+        [
+            (source.find("Both & Mark").unwrap(), "Both", "E0402"),
+            (source.find(default).unwrap(), default, "E0401"),
+            (source.find("Box<int>;").unwrap(), "Box<int>", "E0402"),
+            (source.find(tuple).unwrap(), tuple, "E0402"),
+        ],
+        "{stdout}"
+    );
+}
+
+#[test]
 fn check_and_run_report_a_wrong_main() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("wrong_main.osl");
     for (source, message) in [
