@@ -9,6 +9,13 @@ fn main() {
     print(Map::from([("a", 1), ("b", 2), ("a", 3)]));
     let words = ["pear", "fig", "apple", "kiwi", "plum", "grape"];
     print([words.position(word => word == "apple"), words.position(word => word == "x")]);
+    let wanted = ["fig", "apple"];
+    print(words.find(word => wanted.contains(word)).map(word => word + "!"));
+    print(words.find(word => word.is_empty()).unwrap_or("absent"));
+    let values = [1, 0];
+    print(values.any(n => 1.div(n) == 1));
+    print(values.all(n => 1.div(n) == 0));
+    print(values.find(n => 1.div(n) == 1));
     for (index, word) in words.take(2).enumerate() {
         print("{index} {word}");
     }
