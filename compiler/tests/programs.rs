@@ -1277,6 +1277,30 @@ panic: the index 1 is outside a list of length 1
     assert_eq!((report.as_str(), code), (expected, 101));
 }
 
+#[test]
+fn long_release_code_keeps_shared_bytes_and_reports_both_sides() {
+    let steps = "    copy = copy.trim();\n".repeat(600);
+    let source = format!(
+        r#"fn main() {{
+    let mut copy = b" A ";
+    let original = copy;
+{steps}    copy[0] = 66;
+    print((copy, original));
+    assert(copy == b"A");
+}}
+"#
+    );
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("long_checks.osl");
+    std::fs::write(&file, source).unwrap();
+    let output = run_release("long_checks", file.to_str().unwrap(), &[]);
+    assert_eq!(output.status.code(), Some(101));
+    assert_eq!(text(&output.stdout), "(b\"B\", b\" A \")\n");
+    assert_eq!(
+        text(&output.stderr),
+        "panic: the assertion is false: assert(copy == b\"A\")\n  left:  b\"B\"\n  right: b\"A\"\n  at long_checks.osl:606:5 in main\n"
+    );
+}
+
 /// LLVM would join the two failures, and a joined call has no line.
 #[test]
 fn a_release_panic_after_a_similar_check_has_its_line() {

@@ -583,8 +583,13 @@ done:
         let ty = result_type(function);
         writeln!(self.out, "define {linkage} {ty} @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
+        let loops = outer_loops(function);
+        // Expanding each reference count into several blocks makes LLVM spend much of its
+        // time on control flow in generated code. Keep the fast path inside loops.
+        let compact = function.code.len() >= UNIT_SIZE && loops.is_empty();
         let mut writer = Writer {
             module: self,
+            count_attr: if compact { " noinline" } else { "" },
             next: 0,
             location: String::new(),
             current: String::new(),
@@ -606,7 +611,7 @@ done:
         };
         let place = program.zip(origin.map(|origin| origin.file));
         writer.locate(place, None);
-        writer.body(function, place);
+        writer.body(function, place, &loops);
         self.out.push_str("}\n");
     }
 }
@@ -643,6 +648,7 @@ fn float_instruction(operator: BinaryOp) -> &'static str {
 /// Writes the instructions of one function.
 struct Writer<'a, 'm> {
     module: &'a mut Module<'m>,
+    count_attr: &'static str,
     next: usize,
     /// The end of each instruction, with its source position.
     location: String,
@@ -766,7 +772,7 @@ impl Writer<'_, '_> {
                     break;
                 };
                 let value = self.load(slot);
-                self.line(&format!("call void @release(ptr %t, i64 {value})"));
+                self.release(&value);
             }
         }
     }
@@ -788,7 +794,7 @@ impl Writer<'_, '_> {
         if self.floats.contains(slot) {
             let number = self.number_in(value);
             self.store_float(slot, &number);
-            return self.line(&format!("call void @release(ptr %t, i64 {value})"));
+            return self.release(value);
         }
         self.store_word(value, &format!("%s{}", slot.0));
     }
@@ -838,7 +844,12 @@ impl Writer<'_, '_> {
         "%borrowed".into()
     }
 
-    fn body(&mut self, function: &Function, place: Option<(usize, usize)>) {
+    fn body(
+        &mut self,
+        function: &Function,
+        place: Option<(usize, usize)>,
+        loops: &[(usize, usize)],
+    ) {
         let area = function.code.iter().map(outgoing).max().unwrap_or(0);
         self.start("entry");
         self.borrowed = self.module.borrowed[&function.id].clone();
@@ -883,14 +894,14 @@ impl Writer<'_, '_> {
             for param in (0..function.params).map(Slot) {
                 self.leave_if_big(param, 0);
             }
-            self.version(function, place);
+            self.version(function, place, &[]);
             self.small = Slots::new(function.slots);
             if !self.exits.is_empty() {
                 self.end_block();
             }
         }
         if !self.is_fast || !self.exits.is_empty() {
-            self.version(function, place);
+            self.version(function, place, &large_loops(loops));
         }
         self.write_pads();
     }
@@ -898,12 +909,11 @@ impl Writer<'_, '_> {
     /// Writes the operations. When `small` has slots, this is the fast version, which relies on small
     /// ints in them. For a big int it continues at the same operation of the general version, which
     /// uses the same slots.
-    fn version(&mut self, function: &Function, place: Option<(usize, usize)>) {
+    fn version(&mut self, function: &Function, place: Option<(usize, usize)>, returns: &[usize]) {
         self.is_fast = self.small.iter().next().is_some();
         let mut ownership = Ownership::new(function);
         // As `ownership`, but also with the slots that own no reference.
         let mut filled = Ownership::new(function);
-        let returns = if self.is_fast { Vec::new() } else { large_loops(function) };
         let mut positions = function.positions.iter().peekable();
         // The operations before this one are part of a choice, which is complete.
         let mut next = 0;
@@ -1012,7 +1022,15 @@ impl Writer<'_, '_> {
             return;
         }
         let name = if self.small.contains(to) { "retain_int" } else { "retain" };
-        self.line(&format!("call void @{name}(i64 {word})"));
+        self.retain_word(name, word);
+    }
+
+    fn retain_word(&mut self, name: &str, word: &str) {
+        self.line(&format!("call void @{name}(i64 {word}){}", self.count_attr));
+    }
+
+    fn release(&mut self, word: &str) {
+        self.line(&format!("call void @release(ptr %t, i64 {word}){}", self.count_attr));
     }
 
     fn label(&self, label: u32) -> String {
@@ -1182,7 +1200,7 @@ impl Writer<'_, '_> {
                 for slot in borrowed_args(op, self.module.borrowed) {
                     if !self.lent.contains(slot) && !self.small.contains(slot) {
                         let value = self.load(slot);
-                        self.line(&format!("call void @release(ptr %t, i64 {value})"));
+                        self.release(&value);
                     }
                 }
             }
@@ -1238,7 +1256,7 @@ impl Writer<'_, '_> {
                 let value = self.load(*value);
                 let old = self.load_word(&address);
                 self.store_word(&value, &address);
-                self.line(&format!("call void @release(ptr %t, i64 {old})"));
+                self.release(&old);
             }
             Op::Label(label) => {
                 self.line(&format!("br label %{}", self.label(label.0)));
@@ -1359,7 +1377,7 @@ impl Writer<'_, '_> {
         self.store_word(&UNIT.to_string(), place);
         self.line(&format!("br label %{done}"));
         self.start(&shared);
-        self.line(&format!("call void @retain(i64 {value})"));
+        self.retain_word("retain", &value);
         self.line(&format!("br label %{done}"));
         self.start(&done);
     }
@@ -1428,7 +1446,7 @@ impl Writer<'_, '_> {
     /// A new reference to a constant.
     fn constant(&mut self, target: Target) -> String {
         let value = self.peek_constant(target);
-        self.line(&format!("call void @retain(i64 {value})"));
+        self.retain_word("retain", &value);
         value
     }
 
@@ -1747,7 +1765,7 @@ impl Writer<'_, '_> {
         self.start(&slow);
         let object = self.native(native, &[word]);
         let number = self.number_in(&object);
-        self.line(&format!("call void @release(ptr %t, i64 {object})"));
+        self.release(&object);
         let slow_end = self.current.clone();
         self.line(&format!("br label %{done}"));
         self.start(&done);
@@ -1861,7 +1879,7 @@ impl Writer<'_, '_> {
         let fast = self.bool(&same);
         for (word, operand) in operands {
             if !operand.is_kept {
-                self.line(&format!("call void @release(ptr %t, i64 {word})"));
+                self.release(word);
             }
         }
         self.line(&format!("br label %{done}"));
@@ -1930,7 +1948,7 @@ impl Writer<'_, '_> {
         }
         for (word, operand) in operands {
             if !operand.is_kept {
-                self.line(&format!("call void @release(ptr %t, i64 {word})"));
+                self.release(&word);
             }
         }
         self.bool(&result)
@@ -2007,7 +2025,7 @@ impl Writer<'_, '_> {
     fn retain_kept(&mut self, operands: [(&String, Operand); 2]) {
         for (word, operand) in operands {
             if operand.is_kept && !self.small.contains(operand.slot) {
-                self.line(&format!("call void @retain(i64 {word})"));
+                self.retain_word("retain", word);
             }
         }
     }
@@ -2024,7 +2042,7 @@ impl Writer<'_, '_> {
             self.retain(&fast, to);
         }
         if !collection.is_kept {
-            self.line(&format!("call void @release(ptr %t, i64 {list})"));
+            self.release(&list);
         }
         let found = self.current.clone();
         self.line(&format!("br label %{done}"));
@@ -2099,7 +2117,7 @@ impl Writer<'_, '_> {
         let byte = self.value(&format!("zext i8 {byte} to i64"));
         let value = self.small_int(&byte);
         if !data.is_kept {
-            self.line(&format!("call void @release(ptr %t, i64 {})", words[0]));
+            self.release(&words[0]);
         }
         let done = self.block();
         self.line(&format!("br label %{done}"));
@@ -2359,7 +2377,11 @@ fn outgoing(op: &Op) -> usize {
 /// The jumps back to the start of a large loop that is in no other loop, such as the loop of an
 /// interpreter. LLVM improves a small loop much more when nothing else enters it: with a way back
 /// from the general version, a product of matrices took 20% more instructions.
-fn large_loops(function: &Function) -> Vec<usize> {
+fn large_loops(loops: &[(usize, usize)]) -> Vec<usize> {
+    loops.iter().filter(|(start, end)| end - start >= LARGE_LOOP).map(|(_, end)| *end).collect()
+}
+
+fn outer_loops(function: &Function) -> Vec<(usize, usize)> {
     let mut labels = HashMap::default();
     let mut loops: Vec<(usize, usize)> = Vec::new();
     for (index, op) in function.code.iter().enumerate() {
@@ -2374,7 +2396,7 @@ fn large_loops(function: &Function) -> Vec<usize> {
             _ => {}
         }
     }
-    loops.into_iter().filter(|(start, end)| end - start >= LARGE_LOOP).map(|(_, end)| end).collect()
+    loops
 }
 
 fn result_type(function: &Function) -> String {
