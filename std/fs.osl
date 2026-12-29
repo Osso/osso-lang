@@ -198,8 +198,8 @@ pub fn list(path: str) -> List<str> ! IoError;
 
 pub struct Listing {
     pub names: List<str>,
-    /// The names that are not UTF-8, for messages: each wrong part is `\u{fffd}`. No function can open
-    /// them.
+    /// Names that are not UTF-8, for display only. Invalid UTF-8 is replaced with `\u{fffd}`.
+    /// This list does not give the original bytes that `Reader::open_bytes` needs.
     pub lossy: List<str>,
 }
 

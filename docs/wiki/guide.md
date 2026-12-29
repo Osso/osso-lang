@@ -165,7 +165,7 @@ fn main() {
 
 ## Arguments of a program
 
-`osso run app.osl -- one two` passes `one` and `two` to the program. `cli::parse` reads them as text with `env::args()`. For binary options or file names, read `env::args_bytes()` instead. Pass a file name directly to `fs::Reader::open_bytes(path)?`. Converting it to text with `to_str_lossy()` can select a different file. If the program links that function, it can start with non-UTF-8 arguments, but `env::args()` and `cli::parse` panic on them.
+`osso run app.osl -- one two` passes `one` and `two` to the program. `cli::parse` reads them as text with `env::args()`. If the program links `env::args_bytes()`, it can start with non-UTF-8 arguments, but `env::args()` and `cli::parse` panic on them. To open a path given as a non-UTF-8 argument, pass the bytes from `env::args_bytes()` directly to `fs::Reader::open_bytes(path)?`. Converting the path with `to_str_lossy()` can select a different file.
 
 ```osso
 use std::cli;
