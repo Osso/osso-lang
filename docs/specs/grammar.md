@@ -116,7 +116,7 @@ while    = 'while' cond block ;
 for      = 'for' pattern 'in' head_expr block ;
 ```
 
-`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional. A statement or arm that starts with a `block_expr` ends at its `}` unless `.` or `?` follows. An arm that ends there needs no comma. Thus `if ready {} [a, b]` starts a list after the `if`. Use parentheses to index the result: `(if ready { a } else { b })[i]`.
+`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional. A statement or arm that starts with a `block_expr` ends at its `}` unless `.` or `?` follows. A bare `{ ... }` directly after `=>` always ends the body, even before `.` or `?`. An arm that ends at `}` needs no comma. Thus `if ready {} [a, b]` starts a list after the `if`. Use parentheses to index the result: `(if ready { a } else { b })[i]`.
 
 ### Patterns
 
