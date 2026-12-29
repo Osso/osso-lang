@@ -165,7 +165,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Known gaps (current cycle)
 
-- [ ] The compiler carries `E<T>` through parameter renaming and concrete substitutions in local error unions. It does not yet follow an expansion such as `T = List<U>` that leaves another parameter inside the new type.
+- [ ] On a recursive call, the compiler does not propagate a local error member such as `E<T>` if the call expands `T` to a type such as `List<U>` that still has a parameter. The compiler follows these substitutions outside recursion.
 
 ## Decision log
 

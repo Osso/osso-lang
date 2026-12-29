@@ -124,9 +124,26 @@ fn has_parameter(group: &[Type]) -> bool {
     group.iter().any(|ty| matches!(ty, Type::Param(_)))
 }
 
+type Callers = HashMap<BodyId, Vec<(BodyId, Vec<Type>, Span)>>;
+
+/// An edge is recursive if its callee can call its caller in turn.
+fn recursive(callers: &Callers, caller: BodyId, callee: BodyId) -> bool {
+    let mut pending = vec![caller];
+    let mut seen = HashSet::default();
+    while let Some(body) = pending.pop() {
+        if body == callee {
+            return true;
+        }
+        if seen.insert(body)
+            && let Some(edges) = callers.get(&body)
+        {
+            pending.extend(edges.iter().map(|edge| edge.0));
+        }
+    }
+    false
+}
+
 /// A recursive call can grow E<T> into E<List<T>>, E<List<List<T>>> and so on.
-/// Keep renamings and closed substitutions, but do not expand a nested parameter
-/// into another open type when passing requirements to the next caller.
 fn expands_open_type(member: &Type, args: &[Type]) -> bool {
     matches!(member, Type::Named(_))
         && member.any(&|ty| {
@@ -136,8 +153,8 @@ fn expands_open_type(member: &Type, args: &[Type]) -> bool {
         })
 }
 
-fn forward(group: &[Type], args: &[Type]) -> Vec<Type> {
-    let members = group.iter().filter(|ty| !expands_open_type(ty, args));
+fn forward(group: &[Type], args: &[Type], recursive: impl Fn() -> bool) -> Vec<Type> {
+    let members = group.iter().filter(|ty| !expands_open_type(ty, args) || !recursive());
     union_members(members.map(|ty| ty.substitute(args, None)).collect())
 }
 
@@ -159,7 +176,7 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
             continue;
         }
         for (caller, args, span) in callers.get(&callee).into_iter().flatten() {
-            let members = forward(&group, args);
+            let members = forward(&group, args, || recursive(&callers, *caller, callee));
             let module = caller.item.module;
             let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);
             if reported.contains(&(module, *span)) {

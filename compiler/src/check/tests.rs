@@ -1029,6 +1029,23 @@ fn a_generic_body_union_keeps_constructed_errors_through_parameter_renaming() {
 }
 
 #[test]
+fn a_generic_body_union_substitutes_nested_arguments_outside_recursion() {
+    let start = "struct E<T> { v: T }
+        fn hide<X,Y>(x:X, y:Y) { let r: int ! X | E<Y> = Err(x); print(r); }
+        fn pass<T,U>(x:T,y:U) { hide(x,Some(y)); }";
+    let check = |v| analysis_codes(&format!("{start} fn main() {{ pass(E {{ v: {v} }}, 2); }}"));
+    assert_eq!(check("1"), ["E0310"]);
+    assert_eq!(check("Some(1)"), NONE);
+    let recursive = "struct E<T> { v: T }
+        fn repeat<X,Y>(x:X, y:Y) {
+            let r: int ! X | E<Y> = Err(x);
+            print(r);
+            repeat(x,Some(y));
+        }";
+    assert_eq!(analysis_codes(recursive), NONE);
+}
+
+#[test]
 fn separate_generic_body_unions_can_use_errors_from_the_same_declaration() {
     let source = r#"struct E<T> { v: T }
         fn use_it<X, Y>(x: X, y: Y) {
