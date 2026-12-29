@@ -1,4 +1,48 @@
-use std::fs::IoError;
+use std::fs::{IoError, Reader};
+
+/// A command-line input. Only the exact path `-` means standard input.
+/// Copies read from the same position. Use `Reader::open` to open a file named `-`.
+pub enum Input {
+    Stdin,
+    File(Reader),
+
+    pub fn open(path: str) -> Input ! IoError {
+        Input::open_bytes(path.to_bytes())
+    }
+
+    /// Accepts a raw file name such as an argument from `env::args_bytes()`.
+    pub fn open_bytes(path: bytes) -> Input ! IoError {
+        if path == b"-" {
+            Input::Stdin
+        } else {
+            Input::File(Reader::open_bytes(path)?)
+        }
+    }
+
+    /// At most `limit` bytes. Empty only at the end of input.
+    pub fn read(self, limit: int = 65536) -> bytes ! IoError {
+        match self {
+            Input::Stdin => read(limit),
+            Input::File(file) => file.read(limit),
+        }
+    }
+
+    /// Reads through `byte` (included), to `limit`, or to the end of input.
+    pub fn read_until(self, byte: int, limit: int = 1048576) -> bytes ! IoError {
+        match self {
+            Input::Stdin => read_until(byte, limit),
+            Input::File(file) => file.read_until(byte, limit),
+        }
+    }
+
+    /// Exactly `count` bytes. An earlier end is an error.
+    pub fn read_exact(self, count: int) -> bytes ! IoError {
+        match self {
+            Input::Stdin => read_exact(count),
+            Input::File(file) => file.read_exact(count),
+        }
+    }
+}
 
 /// Writes text to standard output without a new line. When the reader has closed it, as in
 /// `program | head`, the program ends with exit code 0; after another failure, such as a full disk,
