@@ -46,7 +46,7 @@ A function of the program whose declared result is `Option<T>` can have a second
 
 `for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()` go through the lists themselves and build no list of tuples (`compiler/src/lower/pairs.rs`). With one name for the pair, or in another place, both methods build the list. In the same way, `for i in (a..b).reversed()` counts down and `for i in (a..b).step_by(4)` counts in steps (`compiler/src/lower/counted.rs`); a step that is not a literal builds the list.
 
-`bytes.all`, `bytes.any`, `bytes.position` and `items.partition_point(...)` use a loop in the caller (`compiler/src/lower/search.rs`), so release code can put the code of the closure into it.
+`all`, `any` and `position` on bytes and lists, and `find` and `partition_point` on lists, use a loop in the caller (`compiler/src/lower/search.rs`), so release code can put the code of the closure into it.
 
 `slice` of a list, `bytes` or `str` makes no range object when the range is written in the call, as in `items.slice(a..b)`: `Helper::Slice` gets both ends (`compiler/src/lower/slice.rs`). The end of `a..` is `()`, and the runtime takes the length.
 

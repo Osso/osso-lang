@@ -370,16 +370,21 @@ fn a_closure_that_is_only_called_has_no_object() {
         ),
         0
     );
-    // A byte scan calls its predicate in the caller, including an opened position.
+    // Searches call their predicates in the caller, including an opened position or item.
     assert_eq!(
         objects(
             r#"fn main() {
-        let start = 1;
-        let data = b"abc";
-        print(data.all(b => b > start));
-        print(data.any(b => b == start));
-        print(data.position(b => b < start).unwrap_or(-1));
-    }"#
+                let start = 1;
+                let data = b"abc";
+                print(data.all(b => b > start));
+                print(data.any(b => b == start));
+                print(data.position(b => b < start).unwrap_or(-1));
+                let items = data.to_list();
+                print(items.all(b => b > start));
+                print(items.any(b => b == start));
+                print(items.position(b => b < start).unwrap_or(-1));
+                print(items.find(b => b == start).unwrap_or(-1));
+            }"#
         ),
         0
     );

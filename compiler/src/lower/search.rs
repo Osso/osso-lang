@@ -1,51 +1,79 @@
 //! Search loops in the caller let release code replace a call with the code of the predicate.
 
-use super::optional::{MISSING, method_call};
+use super::optional::method_call;
 use super::{Builder, ONE, ZERO};
 use crate::ast::BinaryOp;
 use crate::hir;
-use crate::ir::{Callee, Items, Native, Op, Operand, Operands, Slot};
+use crate::ir::{Callee, Items, Label, Native, Op, Operand, Operands, Slot};
+
+#[derive(Clone, Copy)]
+pub(super) struct Search<'a> {
+    call: &'a hir::Expr,
+    data: &'a hir::Expr,
+    test: &'a hir::Expr,
+    result: ResultOfSearch,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ResultOfSearch {
+    Index,
+    Item,
+    FirstFailure,
+}
 
 impl<'a> Builder<'_, 'a> {
-    /// `bytes.all` stops at the first false result, `bytes.any` at the first true one.
-    pub(super) fn byte_test(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+    pub(super) fn optional_search(&self, call: &'a hir::Expr) -> Option<Search<'a>> {
+        let context = self.shared.context;
+        let mut result = ResultOfSearch::Index;
+        let (data, args) = method_call(call, |callee| {
+            if callee.item == context.list && context.is_method(callee, "find") {
+                result = ResultOfSearch::Item;
+                return true;
+            }
+            [context.bytes, context.list].contains(&callee.item)
+                && context.is_method(callee, "position")
+        })?;
+        Some(Search { call, data, test: &args[0].value, result })
+    }
+
+    /// `all` stops at the first false result, `any` at the first true one.
+    pub(super) fn predicate_test(&mut self, call: &'a hir::Expr) -> Option<Slot> {
         let context = self.shared.context;
         let mut all = false;
-        let (data, args) = method_call(expr, |callee| {
+        let (data, args) = method_call(call, |callee| {
             all = context.is_method(callee, "all");
-            callee.item == context.bytes && (all || context.is_method(callee, "any"))
+            [context.bytes, context.list].contains(&callee.item)
+                && (all || context.is_method(callee, "any"))
         })?;
-        let index = self.search_bytes(data, &args[0].value, all);
+        let result = if all { ResultOfSearch::FirstFailure } else { ResultOfSearch::Index };
         let missing = self.label();
-        self.op(Op::IsItem { value: index, otherwise: missing });
+        let index = self.search(Search { call, data, test: &args[0].value, result }, missing);
         self.drop(index);
         Some(self.test_result(!all, missing))
     }
 
-    /// The index that stops the search, or the opened word for `None`.
-    pub(super) fn search_bytes(
-        &mut self,
-        data: &'a hir::Expr,
-        test: &'a hir::Expr,
-        all: bool,
-    ) -> Slot {
-        let collection = self.value(data);
-        let test = self.value(test);
+    /// Keep the receiver intact while the callback runs. `find` reads the matching item again.
+    pub(super) fn search(&mut self, search: Search<'a>, missing: Label) -> Slot {
+        let outer = std::mem::replace(&mut self.span, search.call.span);
+        let items = self.shared.context.items(&search.data.ty);
+        let collection = self.value(search.data);
+        let test = self.value(search.test);
+        let all = search.result == ResultOfSearch::FirstFailure;
         let index = self.word(ZERO);
         let (next, advance, exhausted, found) =
             (self.label(), self.label(), self.label(), self.label());
-        let items = Items::Bytes;
         self.op(Op::Label(next));
         self.op(Op::HasItem { items, collection, index, otherwise: exhausted });
-        let byte = self.fill(|to| Op::Item {
+        let read = |to| Op::Item {
             to,
             items,
             collection: Operand::kept(collection),
             index: Operand::kept(index),
             is_peek: false,
-        });
+        };
+        let item = self.fill(read);
         let function = self.fill(|to| Op::Copy { to, from: test });
-        let condition = self.call(Callee::Value, vec![function, byte]);
+        let condition = self.call(Callee::Value, vec![function, item]);
         self.take(condition);
         self.op(Op::Branch { condition, otherwise: if all { found } else { advance } });
         if !all {
@@ -56,12 +84,22 @@ impl<'a> Builder<'_, 'a> {
         self.move_by(index, BinaryOp::Add, one);
         self.op(Op::Jump(next));
         self.op(Op::Label(exhausted));
-        self.op(Op::Drop { slot: index });
-        self.op(Op::Word { to: index, word: MISSING });
+        for slot in [index, test, collection] {
+            self.op(Op::Drop { slot });
+        }
+        self.op(Op::Jump(missing));
         self.op(Op::Label(found));
+        let result = if search.result == ResultOfSearch::Item {
+            let value = self.fill(read);
+            self.drop(index);
+            value
+        } else {
+            index
+        };
         self.drop(test);
         self.drop(collection);
-        index
+        self.span = outer;
+        result
     }
 
     /// The value of `items.partition_point(...)`, or `None` for another expression.

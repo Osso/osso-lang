@@ -3,6 +3,7 @@
 //! a call of a function of the program, and for `map` of such an `Option`. `map` and `map_err` call the
 //! closure here, so release code can put the code of the closure in place of the call.
 
+use super::search::Search;
 use super::{Builder, FALSE, NONE, ONE, SOME, TRUE, Target, UNIT, ZERO};
 use crate::ast::BinaryOp;
 use crate::effect;
@@ -11,7 +12,7 @@ use crate::ir::{Callee, Constant, FunctionId, Helper, Items, Label, Op, Operand,
 use crate::types::Type;
 
 /// The word of an opened `None`. No value has it.
-pub(super) const MISSING: u64 = 0;
+const MISSING: u64 = 0;
 
 /// An expression that gives an `Option` without an object.
 pub(super) struct Get<'a> {
@@ -28,6 +29,7 @@ enum GetKind<'a> {
     },
     /// A call, and what gives its result without an object.
     Call(&'a hir::Expr, Callee),
+    Search(Search<'a>),
     Map(Change<'a>),
 }
 
@@ -58,13 +60,18 @@ enum Source<'a> {
     Item(Read),
     Call(&'a hir::Expr, Callee),
     Option(Operand),
+    Search(Search<'a>),
     /// The function has a slot when it must be made before the `Option` is read.
     Map(Change<'a>, Box<Source<'a>>, Option<Slot>),
 }
 
 impl<'a> Builder<'_, 'a> {
     pub(super) fn get_of(&self, expr: &'a hir::Expr) -> Option<Get<'a>> {
-        let kind = self.map_of(expr).map(GetKind::Map).or_else(|| self.item_or_call(expr))?;
+        let kind = self
+            .map_of(expr)
+            .map(GetKind::Map)
+            .or_else(|| self.optional_search(expr).map(GetKind::Search))
+            .or_else(|| self.item_or_call(expr))?;
         let Type::Named(option) = &expr.ty else { unreachable!("all give an `Option`") };
         Some(Get { kind, operands: self.known_operands(&option.args[0]) })
     }
@@ -188,6 +195,7 @@ impl<'a> Builder<'_, 'a> {
                 Source::Item(Read { items: *items, collection, index })
             }
             GetKind::Call(call, callee) => Source::Call(call, callee.clone()),
+            GetKind::Search(search) => Source::Search(*search),
             GetKind::Map(map) => self.map_source(*map),
         }
     }
@@ -198,13 +206,12 @@ impl<'a> Builder<'_, 'a> {
         Source::Map(map, Box::new(option), early)
     }
 
-    /// A map or byte search where the program needs the whole `Option`.
+    /// A map or search where the program needs the whole `Option`.
     pub(super) fn whole_option(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         let source = if let Some(map) = self.map_of(expr) {
             self.map_source(map)
         } else {
-            self.byte_position(expr)?;
-            Source::Call(expr, self.opened_function(expr)?)
+            Source::Search(self.optional_search(expr)?)
         };
         let (item, result) = (self.slot(), self.slot());
         let (missing, end) = (self.label(), self.label());
@@ -443,6 +450,7 @@ impl<'a> Builder<'_, 'a> {
             Some(GetKind::Call(call, callee)) if self.has_no_effect(other) => {
                 Source::Call(call, callee)
             }
+            Some(GetKind::Search(search)) if self.has_no_effect(other) => Source::Search(search),
             Some(GetKind::Map(map)) if self.has_no_effect(other) => self.map_source(map),
             _ => {
                 let kept = if is_unchanged { self.peek(optional) } else { None };
@@ -455,6 +463,10 @@ impl<'a> Builder<'_, 'a> {
     fn read_source(&mut self, source: &Source<'a>, to: Slot, missing: Label) {
         match source {
             Source::Item(read) => self.read_item(read, to, missing),
+            Source::Search(search) => {
+                let found = self.search(*search, missing);
+                self.move_to(to, found);
+            }
             Source::Call(call, opened) => {
                 let found = self.opened_call(call, opened.clone());
                 self.op(Op::IsItem { value: found, otherwise: missing });
@@ -492,25 +504,13 @@ impl<'a> Builder<'_, 'a> {
         self.span = outer;
     }
 
-    fn byte_position(&self, expr: &'a hir::Expr) -> Option<(&'a hir::Expr, &'a hir::Expr)> {
-        let context = self.shared.context;
-        let (data, args) = method_call(expr, |callee| {
-            callee.item == context.bytes && context.is_method(callee, "position")
-        })?;
-        Some((data, &args[0].value))
-    }
-
     fn opened_call(&mut self, call: &'a hir::Expr, opened: Callee) -> Slot {
         let ExprKind::Call { callee, receiver, args } = &call.kind else {
             unreachable!("`get_of` accepts only calls")
         };
         let outer = std::mem::replace(&mut self.span, call.span);
-        let found = if let Some((data, test)) = self.byte_position(call) {
-            self.search_bytes(data, test, false)
-        } else {
-            let args = self.arguments(callee, receiver.as_deref(), args, call.span);
-            self.call(opened, args)
-        };
+        let args = self.arguments(callee, receiver.as_deref(), args, call.span);
+        let found = self.call(opened, args);
         self.span = outer;
         found
     }
@@ -520,7 +520,7 @@ impl<'a> Builder<'_, 'a> {
             Source::Item(read) => self.drop_operands(read),
             Source::Option(option) if !option.is_kept => self.drop(option.slot),
             Source::Map(_, option, _) => self.drop_source(option),
-            Source::Call(..) | Source::Option(_) => {}
+            Source::Call(..) | Source::Search(_) | Source::Option(_) => {}
         }
     }
 
