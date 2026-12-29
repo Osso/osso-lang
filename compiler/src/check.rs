@@ -958,9 +958,15 @@ impl<'a> Checker<'a> {
 
     fn require_bounds(&mut self, types: Vec<(Type, Span)>) {
         let mut reported = HashSet::default();
-        for (ty, span) in &types {
-            if !self.is_allowed(ty) && reported.insert((*span, ty)) {
-                self.wrong_part(ty, *span);
+        for (ty, span) in types {
+            if let Type::Named(named) = ty {
+                if let Some((arg, bound)) = self.wrong_argument(&named)
+                    && reported.insert((span, arg.clone(), bound.clone()))
+                {
+                    self.missing_trait(&arg, &bound, span);
+                }
+            } else if !self.is_allowed(&ty) {
+                self.wrong_part(&ty, span);
             }
         }
     }

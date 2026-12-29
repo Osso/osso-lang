@@ -781,6 +781,7 @@ fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
         ("fn f(value: Other<Box<int>>) {}", int),
         ("fn f(value: Needs<int>) {}", int),
         ("struct Outer { item: Other<Box<int>> }", int),
+        ("struct Outer { item: (Box<int>, Maybe<int>) }", int),
         ("enum Outer { One(Needs<int>) }", int),
         ("fn f<T: Needs<int>>(item: T) {}", int),
         ("struct Outer<T: Other<Box<int>>> { item: T }", int),
