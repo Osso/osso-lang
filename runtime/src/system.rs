@@ -433,6 +433,12 @@ fn read_input(limit: usize) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
+fn read_until(byte: u8, limit: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    io::stdin().lock().take(limit as u64).read_until(byte, &mut bytes)?;
+    Ok(bytes)
+}
+
 const INPUT: &str = "standard input";
 
 pub fn find_io(name: &str) -> Option<Native> {
@@ -461,9 +467,7 @@ pub fn find_io(name: &str) -> Option<Native> {
         "read_until" => native!(Effect::Input, |a| {
             let byte = byte_of(&a.value(0));
             let limit = read_limit("read_until", &a.value(1));
-            let mut bytes = Vec::new();
-            let read = io::stdin().lock().take(limit as u64).read_until(byte, &mut bytes);
-            result(INPUT, read.map(|_| bytes), from_bytes)
+            result(INPUT, read_until(byte, limit), from_bytes)
         }),
         "read_exact" => native!(Effect::Input, |a| {
             let count = count_of(&a.value(0));

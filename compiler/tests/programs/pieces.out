@@ -9,7 +9,7 @@ b"st"
 b""
 None
 a line is not UTF-8 text
-[b"one", b"\r\n"]
+[b"one", b"\x0d\n"]
 Some("two")
 b"\n"
 b"\xff\n"

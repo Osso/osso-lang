@@ -49,6 +49,7 @@ pub struct Reader: Iterate<str ! IoError> {
 
     /// The next line without its end (`\n` or `\r\n`), or `None` at the end of the file. A line of more
     /// than `limit` bytes is an error, and its rest is still to come. The rest can be empty.
+    /// A line that is not UTF-8 text gives an error after the reader has consumed it.
     pub fn read_line(self, limit: int = 1048576) -> Option<str> ! IoError;
 
     pub fn next(mut self) -> Option<str ! IoError> {
@@ -63,6 +64,7 @@ pub struct Reader: Iterate<str ! IoError> {
     pub fn read(self, limit: int = 65536) -> bytes ! IoError;
 
     /// Reads through the first `byte`, including it, or to the limit or end of the file.
+    /// After an I/O error, the next read starts with the bytes already received.
     /// Empty only at the end. Panics if `byte` is outside 0..=255 or `limit` is less than 1.
     pub fn read_until(self, byte: int, limit: int = 1048576) -> bytes ! IoError;
 

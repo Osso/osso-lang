@@ -19,6 +19,7 @@ pub fn read_line() -> Option<str> ! IoError;
 pub fn read(limit: int = 65536) -> bytes ! IoError;
 
 /// Reads standard input through the first `byte`, including it, or to the limit or end of input.
+/// On an I/O error, any bytes consumed by this call are lost.
 /// Empty only at the end. Panics if `byte` is outside 0..=255 or `limit` is less than 1.
 pub fn read_until(byte: int, limit: int = 1048576) -> bytes ! IoError;
 

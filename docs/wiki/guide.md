@@ -16,7 +16,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::fs` | files, directories, links and paths; `Reader` and `Writer` for large files; `FileLock` for files that several programs change; `replace_text` changes a file in one step |
 | `std::hash` | SHA-1, SHA-2, MD5, HMAC-SHA256, CRC-32 and CRC-32C; `Hasher` for data in pieces |
 | `std::http` | client and server, also for WebSockets (`Exchange.open`); `encode_part` and `decode_part` for `a%20b` |
-| `std::io` | standard input and output, also as `bytes`. `io::read_until(b'\n')?` keeps the newline and accepts any bytes. For NUL-separated data use `io::read_until(0)?`. A record longer than the limit (default 1 MiB) comes in pieces. Empty bytes mean end of input. Files and sockets have the same method. |
+| `std::io` | standard input and output, also as `bytes`. `io::read_until(b'\n')?` keeps the newline and accepts any bytes. For NUL-separated data use `io::read_until(0)?`. A record longer than the limit (default 1 MiB) comes in pieces. Empty bytes mean end of input. `fs::Reader` and `socket::Stream` also have `read_until`. If the limit stops the read just before a newline, `read_line` then gives `Some("")`. |
 | `std::process` | run other programs; `exit` |
 | `std::random` | random numbers and bytes |
 | `std::reflect` | the fields and variants of a type |
