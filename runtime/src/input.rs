@@ -73,8 +73,15 @@ impl<R: Read> Input<R> {
         if ready.len() == limit {
             return self.bytes(limit);
         }
-        let missing = limit - self.pending().len();
-        self.make_room();
+        // Continue after the prefix we already searched, also when a later read fails.
+        let missing = limit - ready.len();
+        if self.pending().is_empty() {
+            let prefix = self.source.buffer();
+            self.started.extend_from_slice(prefix);
+            self.source.consume(prefix.len());
+        } else {
+            self.make_room();
+        }
         (&mut self.source).take(missing as u64).read_until(byte, &mut self.started)?;
         Ok(self.finish())
     }
