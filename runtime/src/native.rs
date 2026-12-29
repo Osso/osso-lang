@@ -818,16 +818,16 @@ fn text(method: &str) -> Option<Native> {
 }
 
 /// Where a part starts. This is much faster than `str::find` for the short texts of most programs.
-fn find_part(text: &str, part: &str) -> Option<usize> {
-    match part.as_bytes() {
-        [byte] => memchr::memchr(*byte, text.as_bytes()),
+fn find_part(text: impl AsRef<[u8]>, part: impl AsRef<[u8]>) -> Option<usize> {
+    let (text, part) = (text.as_ref(), part.as_ref());
+    match part {
+        [byte] => memchr::memchr(*byte, text),
         // The preparation of `memmem` costs more than a search of a short text.
         [first, rest @ ..] if text.len() <= 64 => {
-            let text = text.as_bytes();
             let starts = text.get(..(text.len() + 1).checked_sub(part.len())?)?;
             memchr::memchr_iter(*first, starts).find(|at| text[at + 1..].starts_with(rest))
         }
-        part => memchr::memmem::find(text.as_bytes(), part),
+        part => memchr::memmem::find(text, part),
     }
 }
 
@@ -885,8 +885,11 @@ fn byte_functions(method: &str) -> Option<Native> {
                 let length = data.len();
                 panic(format!("the position {} is outside a length of {length}", show(&start)))
             };
-            let found = memchr::memmem::find(&data[start..], bytes(&part));
+            let found = find_part(&data[start..], bytes(&part));
             found.map(|at| len(start + at))
+        }),
+        "contains" => native!(|a| {
+            Value::bool(find_part(bytes(&a.value(0)), bytes(&a.value(1))).is_some())
         }),
         "starts_with" => {
             native!(|a| Value::bool(bytes(&a.value(0)).starts_with(bytes(&a.value(1)))))

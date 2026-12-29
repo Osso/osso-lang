@@ -33,6 +33,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: `std::random` has `data(count)` and `number(range)`. Both use the random source of the system, so they are right for tokens, and there is no second, weaker source to choose by mistake. A test declares `uses random`. There is no seed: a test that needs fixed values passes them as arguments.
 - [x] CHOSEN: `random::data` panics for a negative count, because an empty token is a silent error.
+- [x] CHOSEN: `bytes.contains(part)` tests for a contiguous byte sequence, including non-UTF-8 data. It gives the same boolean as `find(part).is_some()`. An empty part matches even empty input.
 - [x] CHOSEN: `bytes.all`, `any` and `position` test bytes as integers from 0 to 255 in order, without building a list. `all` stops at the first failure. `any` and `position` stop at the first match. `position` returns its zero-based index as `Some(index)`. On empty input the results are `true`, `false` and `None` respectively.
 - [x] CHOSEN: `bytes` has `to_base64`, `to_base64_url` and `to_hex`, and the `from_` functions read them. Reading base64 is strict: each value has one text, so a wrong `=`, a space or needless bits give `None`.
 

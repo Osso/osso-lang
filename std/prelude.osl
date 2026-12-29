@@ -239,6 +239,8 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn join(parts: List<bytes>, separator: bytes = b"") -> bytes;
     /// The position of the first `part` at `start` or after it. It panics when `start` is outside.
     pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;
+    /// Whether `part` occurs as consecutive bytes. An empty part always matches.
+    pub pure fn contains(self, part: bytes) -> bool;
 
     /// The index of the first byte that matches.
     pub pure fn position(self, matches: fn(int) -> bool) -> Option<int> {

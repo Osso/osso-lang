@@ -1400,8 +1400,8 @@ fn a_function_of_another_language_names_the_osso_form() {
         ]
     );
     assert_eq!(
-        body_errors("let a = b\"a\".contains(b\"b\");"),
-        ["E0404 `bytes` has no method `contains` [write `data.find(part).is_some()`]"]
+        body_errors("let a = b\"a\".includes(b\"b\");"),
+        ["E0404 `bytes` has no method `includes` <contains>"]
     );
 }
 

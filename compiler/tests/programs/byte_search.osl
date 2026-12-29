@@ -8,6 +8,8 @@ fn main() {
     print(data.find(b"abc"));
     print(data.find(b"", 7));
     print(b"".find(b""));
+    print([data.contains(b"\xffa"), data.contains(b"b\0a"), data.contains(b"aa")]);
+    print([b"".contains(b""), data.contains(b""), b"a".contains(b"ab")]);
     print("{data.starts_with(b"\xffa")} {data.starts_with(b"")} {b"a".starts_with(b"ab")}");
     print("{data.ends_with(b"b\n")} {data.ends_with(b"")} {b"b".ends_with(b"ab")}");
     print("{data.slice(5..)} {data.slice(7..)}");
