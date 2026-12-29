@@ -1,0 +1,16 @@
+use std::ascii;
+
+fn main() {
+    print(b"123".all(ascii::is_digit));
+    print(b"a9".any(ascii::is_digit));
+    let limit = 127;
+    print(b"\0\xff\x80".position(byte => byte > limit));
+    print(b"ab".position(ascii::is_digit));
+    print(b"".all(byte => panic("empty")));
+    print(b"".any(byte => panic("empty")));
+    print(b"".position(byte => panic("empty")));
+    let data = b"\x01\0";
+    print(data.all(byte => 1.div(byte) == 0));
+    print(data.any(byte => 1.div(byte) == 1));
+    print(data.position(byte => 1.div(byte) == 1));
+}
