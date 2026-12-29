@@ -259,6 +259,10 @@ pure fn different(xs: List<int>) -> List<int>
 pure fn wrong(xs: List<int>) -> List<int>
     ensures result == xs
 { xs.map(n => n + 1) }
+pure fn equal_inputs(xs: List<int>, ys: List<int>) -> bool
+    requires xs == ys
+    ensures result
+{ xs.contains(3) == ys.contains(3) && Some(xs) == Some(ys) }
 fn main() {}
 ";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("list_eq.osl");
@@ -270,6 +274,7 @@ fn main() {}
         "proved: list_eq \"add\" at list_eq.osl:6",
         "proved: list_eq \"different\" at list_eq.osl:9",
         "disproved: list_eq \"wrong\" at list_eq.osl:13",
+        "proved: list_eq \"equal_inputs\" at list_eq.osl:16",
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);

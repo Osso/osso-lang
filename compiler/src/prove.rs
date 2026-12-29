@@ -1071,10 +1071,15 @@ impl<'a> Prover<'a> {
                     format!("(fp.eq {a} {b})")
                 } else if self.has_float(ty, &mut Vec::new())? {
                     return unknown("it compares values that contain a float");
-                } else if let Kind::List(_) = kind {
-                    self.lists_equal(a, b)
                 } else {
-                    format!("(= {a} {b})")
+                    let equal = format!("(= {a} {b})");
+                    if let Kind::List(_) = kind
+                        && !self.in_closure
+                    {
+                        let same_items = self.lists_equal(a, b);
+                        state.path.push(format!("(=> {same_items} {equal})"));
+                    }
+                    equal
                 };
                 return Ok(if operator == BinaryOp::Eq { equal } else { format!("(not {equal})") });
             }

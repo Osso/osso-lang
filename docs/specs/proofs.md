@@ -30,8 +30,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 |---|---|---|
 | Types | `bool`, `int`, `num`, `float`, `str`, `List`, `Option`, tuples, structs, enums, errors and unions | maps, sets, bytes, ranges, functions and traits as values, type parameters of the proved function |
 | Control | `if`, `match` with all patterns and guards, `let`-`else`, `?`, `return`, assignment to fields and items, recursion with a contract | `for`, `while`, `loop`, `match mut`, `= mut` |
-| Operators | all on `int` and `num`; `+ - * /` and comparison on `float`; `+` and `==` on text and lists | `%` on `float`, order of text, `==` on data that contains a float, values inside a text |
-| Runtime functions | `div abs min max floor ceil is_nan is_finite`, `is_empty char_count byte_len contains starts_with ends_with`, `len get first last take skip push` of lists, `is_some is_none unwrap_or or or_error`, `is_ok is_err` | all others, such as `fold`, so `prove` cannot show a sum of a list, and `show` of a number |
+| Operators | all on `int` and `num`; `+ - * /` and comparison on `float`; `+`, `==` and `!=` on text and lists | `%` on `float`, order of text, `==` and `!=` on data that contains a float, values inside a text |
+| Functions | `div abs min max floor ceil is_nan is_finite`, `is_empty char_count byte_len contains starts_with ends_with` of text, `len is_empty get first last take skip push` of lists, `contains` of lists without floats, `is_some is_none unwrap_or or or_error`, `is_ok is_err`, the callback methods above | `fold`, `show` of a number, the general order and multiplicity of `filter` results, whether `find` returns the first match |
 
 ## How it works
 
