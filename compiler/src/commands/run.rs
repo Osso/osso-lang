@@ -1,13 +1,13 @@
 use super::{execute, fail, one_path, wrong_use};
 use osso::project::load_program;
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "run [file or project] [-- <argument>...]";
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let end = args.iter().position(|arg| *arg == "--").unwrap_or(args.len());
-    let (own, args) = (&args[..end], args.get(end + 1..).unwrap_or_default());
+pub fn run(own: &[&str], args: Vec<OsString>) -> ExitCode {
+    let own = own.strip_suffix(&["--"]).unwrap_or(own);
     if own.contains(&"--release") {
         let problem =
             "`osso run` makes only dev builds; `osso build --release` writes a fast program";

@@ -9,7 +9,7 @@ use osso_binding::Library;
 use osso_runtime::code::{self, Constant, Frame, Panic, Tables};
 use osso_runtime::operations::{set_hooks, set_types};
 use osso_runtime::{foreign, native, system};
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, OsString};
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{FromRawFd, IntoRawFd};
@@ -23,22 +23,34 @@ pub enum Outcome {
     Panicked(Panic),
 }
 
+/// Programs opt into non-text arguments by linking `env::args_bytes`. For existing programs,
+/// reject such arguments before `main` can have any side effects.
+fn set_args(header: &Header, args: Vec<OsString>) -> Result<(), String> {
+    if let Some(arg) = args.iter().find(|arg| arg.to_str().is_none())
+        && !header.natives.iter().any(|(module, name)| module == "std::env" && name == "args_bytes")
+    {
+        return Err(format!("the argument {} is not UTF-8", arg.display()));
+    }
+    system::set_args(args);
+    Ok(())
+}
+
 /// Runs a program. A process can do this once, because the runtime tables are global.
 ///
 /// `args` are the arguments of the program.
 pub fn run(
     image: Image,
     libraries: &[&'static Library],
-    args: Vec<String>,
+    args: Vec<OsString>,
 ) -> Result<Outcome, String> {
-    system::set_args(args);
+    set_args(&image.header, args)?;
     let trace = image.trace;
     start(image.header, &image.code, libraries, move || trace)
 }
 
 /// Runs a program that `osso build` wrote.
-pub fn run_stored(image: Stored, args: Vec<String>) -> Result<Outcome, String> {
-    system::set_args(args);
+pub fn run_stored(image: Stored, args: Vec<OsString>) -> Result<Outcome, String> {
+    set_args(&image.header, args)?;
     let trace = image.trace;
     let mut libraries = osso_std::libraries();
     if !image.object.is_empty() {

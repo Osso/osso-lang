@@ -367,18 +367,27 @@ pub fn find_fs(name: &str) -> Option<Native> {
     })
 }
 
-static ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+static ARGS: std::sync::OnceLock<Vec<OsString>> = std::sync::OnceLock::new();
 
 /// Sets the arguments that the program sees. Call it once, before the program starts.
-pub fn set_args(args: Vec<String>) {
+pub fn set_args(args: Vec<OsString>) {
     assert!(ARGS.set(args).is_ok(), "the arguments are already set");
 }
 
 pub fn find_env(name: &str) -> Option<Native> {
     Some(match name {
         "args" => native!(Effect::Environment, |_| {
-            let args = ARGS.get().into_iter().flatten();
-            Value::list(args.map(|arg| Value::str(arg.clone())).collect())
+            let text = |arg: &OsString| {
+                let Some(word) = arg.to_str() else {
+                    panic("a program argument is not UTF-8; use `env::args_bytes()`");
+                };
+                Value::str(word)
+            };
+            Value::list(ARGS.get().into_iter().flatten().map(text).collect())
+        }),
+        "args_bytes" => native!(Effect::Environment, |_| {
+            let bytes = |arg: &OsString| from_bytes(arg.as_encoded_bytes().to_vec());
+            Value::list(ARGS.get().into_iter().flatten().map(bytes).collect())
         }),
         "var" => native!(Effect::Environment, |a| {
             let name = a.value(0);

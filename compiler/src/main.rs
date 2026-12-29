@@ -2,6 +2,7 @@ mod commands;
 
 use osso::image::THIS_PROGRAM;
 use osso_runtime::task::STACK;
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -31,16 +32,9 @@ const FAILURE: u8 = 2;
 
 fn main() -> ExitCode {
     // A program that `osso build` wrote is this command with an image at its end.
-    let args: Vec<String> = match std::env::args_os().skip(1).map(|arg| arg.into_string()).collect()
-    {
-        Ok(args) => args,
-        Err(arg) => {
-            eprintln!("error: the argument {} is not UTF-8", arg.display());
-            return ExitCode::from(FAILURE);
-        }
-    };
+    let args = std::env::args_os().skip(1).collect();
     match osso::image::attached(Path::new(THIS_PROGRAM)) {
-        Ok(None) => command(&args),
+        Ok(None) => command(args),
         Ok(Some(image)) => with_stack(|| commands::exit_code(osso::load::run_stored(image, args))),
         Err(error) => {
             eprintln!("error: the program cannot read itself: {error}");
@@ -66,10 +60,25 @@ fn with_stack(run: impl FnOnce() -> ExitCode + Send) -> ExitCode {
     })
 }
 
-fn command(args: &[String]) -> ExitCode {
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let run: fn(&[&str]) -> ExitCode = match args[..] {
-        ["run", ..] => commands::run::run,
+fn command(mut args: Vec<OsString>) -> ExitCode {
+    let mut program_args = Vec::new();
+    if args.first().is_some_and(|name| name == "run")
+        && let Some(end) = args.iter().position(|arg| arg == "--")
+    {
+        program_args = args.split_off(end + 1);
+    }
+    let mut words = Vec::with_capacity(args.len());
+    for arg in &args {
+        let Some(word) = arg.to_str() else {
+            eprintln!("error: the argument {} is not UTF-8", arg.display());
+            return ExitCode::from(FAILURE);
+        };
+        words.push(word);
+    }
+    let args = words.as_slice();
+    let run: fn(&[&str]) -> ExitCode = match args {
+        ["run", "--help" | "-h"] => return help(),
+        ["run", rest @ ..] => return with_stack(|| commands::run::run(rest, program_args)),
         ["build", ..] => commands::build::run,
         ["test", ..] => commands::test::run,
         ["prove", ..] => commands::prove::run,

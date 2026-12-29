@@ -90,7 +90,7 @@ A slot that only one operation fills, with a word from the code, is read as that
 
 ## Tasks
 
-The launcher handles compiler help, version and unknown command names before it reserves the 256 MiB main stack. For a built program, `--help` is an argument to the program. The launcher rejects arguments that are not UTF-8. A test process inherits this stack. The runtime reads the lower bound from the thread attributes so it accounts for stack space already used by the command.
+The launcher handles compiler help, version and unknown command names before it reserves the 256 MiB main stack. For a built program, `--help` is an argument to the program. Compiler arguments must be UTF-8. A built program and `osso run` after `--` accept non-UTF-8 arguments only if the program links `std::env::args_bytes`. The loader checks the image's native functions before starting `main`. A test process inherits this stack. The runtime reads the lower bound from the thread attributes so it accounts for stack space already used by the command.
 
 A task is a thread. Reference counts are not atomic, so no counted object is shared: a message, the closure of `spawn` and the result of a task are deep copies. Channels and tasks are the exception; they are atomic references to one object. When `main` returns, the process ends and stops all tasks.
 

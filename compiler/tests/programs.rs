@@ -502,6 +502,38 @@ fn a_program_gets_its_arguments_and_its_input() {
 }
 
 #[test]
+fn only_a_program_using_byte_arguments_accepts_non_utf8_input() {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = std::ffi::OsStr::from_bytes(b"a\xff");
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let file = directory.join("byte_args.osl");
+    let program = directory.join("byte_args");
+    let compiler = || Command::new(env!("CARGO_BIN_EXE_osso"));
+    let rejected = |output: Output| {
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert!(text(&output.stderr).contains("is not UTF-8"));
+    };
+    rejected(compiler().arg("run").arg(raw).output().unwrap());
+    std::fs::write(&file, "fn main() { print(42); }").unwrap();
+    rejected(compiler().arg("run").arg(&file).arg("--").arg(raw).output().unwrap());
+    std::fs::write(
+        &file,
+        "use std::env; fn main() { print(env::args_bytes().map(arg => arg.to_hex())); }",
+    )
+    .unwrap();
+    let check = |command: &mut Command| {
+        let result = command.args(["", "--", "é"]).arg(raw).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(text(&result.stdout), "[\"\", \"2d2d\", \"c3a9\", \"61ff\"]\n");
+    };
+    check(compiler().arg("run").arg(&file).arg("--"));
+    assert!(compiler().arg("build").arg(file).arg("-o").arg(&program).status().unwrap().success());
+    check(&mut Command::new(&program));
+    std::fs::remove_file(program).unwrap();
+}
+
+#[test]
 fn a_program_reads_input_that_is_not_text() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_bytes.osl");
     let source = "use std::fs::IoError; use std::io;

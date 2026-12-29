@@ -154,8 +154,7 @@ fn fail(message: impl std::fmt::Display) -> ExitCode {
 }
 
 /// Compiles and runs a program, and gives its exit code.
-fn execute(project: Project, args: &[&str]) -> ExitCode {
-    let args = args.iter().map(|arg| arg.to_string()).collect();
+fn execute(project: Project, args: Vec<std::ffi::OsString>) -> ExitCode {
     match compile(project, Mode::Dev) {
         Ok(compiled) => exit_code(load::run(compiled.image, &compiled.bindings.libraries, args)),
         Err(code) => code,
