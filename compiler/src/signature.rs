@@ -722,13 +722,21 @@ impl<'a> Collector<'a> {
         let generics: Vec<_> = alias.generics.iter().collect();
         let context = Context { generics: &generics, self_type: None };
         let target = inner.bound_or_type(&alias.ty, context, depth + 1);
-        if let Some(error) =
-            inner.errors.into_iter().find(|error| matches!(error.code, "E0305" | "E0308" | "E0310"))
-        {
-            self.report(Diagnostic { span: used_at, ..error });
+        let relevant = |error: &Diagnostic| matches!(error.code, "E0305" | "E0308" | "E0310");
+        let Some(error) = inner.errors.drain(..).find(relevant) else { return target };
+        if error.code != "E0305" && args.is_empty() {
             return Type::Unknown;
         }
-        target
+        // Only the outer use needs to distinguish a bad argument from a bad declaration.
+        if error.code != "E0305" && depth == 0 {
+            inner.alias_args = &[];
+            inner.bound_or_type(&alias.ty, context, depth + 1);
+            if inner.errors.iter().any(relevant) {
+                return Type::Unknown;
+            }
+        }
+        self.report(Diagnostic { span: used_at, ..error });
+        Type::Unknown
     }
 
     fn check_arguments(&mut self, path_type: &PathType, expected: usize) -> bool {
@@ -1431,6 +1439,19 @@ mod tests {
             );
         }
         assert!(errors(&format!("{start} fn f(y: F<Pair<A>>) {{}}")).is_empty());
+    }
+
+    #[test]
+    fn an_invalid_alias_reports_only_the_declaration() {
+        for source in [
+            "type Bad = int ! (); fn f(x: Bad, y: Bad) {}",
+            "type Bad<T> = T ! (); fn f(x: Bad<int>, y: Bad<str>) {}",
+            "type Bad = (int ! str) ! str; fn f(x: Bad) {}",
+        ] {
+            let found = diagnostics(&[("app", source)]);
+            assert_eq!(found.len(), 1);
+            assert!(found[0].span.start < source.find(';').unwrap() as u32);
+        }
     }
 
     #[test]
