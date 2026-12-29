@@ -1055,6 +1055,21 @@ impl<'a> Prover<'a> {
         })
     }
 
+    fn equality(&self, a: &str, b: &str, ty: &Type, kind: &Kind, state: &mut State) -> Step<Term> {
+        if let Kind::Float = kind {
+            return Ok(format!("(fp.eq {a} {b})"));
+        }
+        if self.has_float(ty, &mut Vec::new())? {
+            return unknown("it compares values that contain a float");
+        }
+        let equal = format!("(= {a} {b})");
+        if matches!(kind, Kind::List(_)) && !self.in_closure {
+            let same_items = self.lists_equal(a, b);
+            state.path.push(format!("(=> {same_items} {equal})"));
+        }
+        Ok(equal)
+    }
+
     fn binary(
         &mut self,
         operator: BinaryOp,
@@ -1067,20 +1082,7 @@ impl<'a> Prover<'a> {
         let kind = self.kind(ty)?;
         let name = match (operator, &kind) {
             (BinaryOp::Eq | BinaryOp::NotEq, _) => {
-                let equal = if let Kind::Float = kind {
-                    format!("(fp.eq {a} {b})")
-                } else if self.has_float(ty, &mut Vec::new())? {
-                    return unknown("it compares values that contain a float");
-                } else {
-                    let equal = format!("(= {a} {b})");
-                    if let Kind::List(_) = kind
-                        && !self.in_closure
-                    {
-                        let same_items = self.lists_equal(a, b);
-                        state.path.push(format!("(=> {same_items} {equal})"));
-                    }
-                    equal
-                };
+                let equal = self.equality(a, b, ty, &kind, state)?;
                 return Ok(if operator == BinaryOp::Eq { equal } else { format!("(not {equal})") });
             }
             (BinaryOp::Add, Kind::Str) => {
