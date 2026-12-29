@@ -5,9 +5,10 @@ use super::{
     invalid_error_type,
 };
 use crate::hir::Callee;
+use std::collections::BTreeSet;
 
 #[derive(Default)]
-pub(super) struct Fields(HashMap<ItemId, Vec<usize>>);
+pub(super) struct Fields(HashMap<ItemId, BTreeSet<usize>>);
 
 impl Fields {
     /// A field can pass a parameter to a field of another type, including a recursive one.
@@ -47,29 +48,31 @@ impl FieldUses {
     fn add(&mut self, item: ItemId, fields: Vec<&Type>) {
         for field in fields {
             field.visit_until(&mut |ty| {
-                match ty {
-                    Type::Union(errors) | Type::Fallible { errors, .. } => {
-                        self.pending.extend(params(errors).map(|(_, param)| (item, param)));
-                    }
-                    Type::Named(named) => {
-                        for (index, param) in params(&named.args) {
-                            let parents = self.parents.entry((named.item, index)).or_default();
-                            parents.push((item, param));
-                        }
-                    }
-                    _ => {}
-                }
+                self.record(item, ty);
                 false
             });
+        }
+    }
+
+    fn record(&mut self, item: ItemId, ty: &Type) {
+        match ty {
+            Type::Union(errors) | Type::Fallible { errors, .. } => {
+                self.pending.extend(params(errors).map(|(_, param)| (item, param)));
+            }
+            Type::Named(named) => {
+                for (index, param) in params(&named.args) {
+                    let parents = self.parents.entry((named.item, index)).or_default();
+                    parents.push((item, param));
+                }
+            }
+            _ => {}
         }
     }
 
     fn requirements(mut self) -> Fields {
         let mut found = Fields::default();
         while let Some((item, index)) = self.pending.pop() {
-            let params = found.0.entry(item).or_default();
-            if !params.contains(&index) {
-                params.push(index);
+            if found.0.entry(item).or_default().insert(index) {
                 self.pending.extend(self.parents.remove(&(item, index)).unwrap_or_default());
             }
         }
@@ -86,22 +89,20 @@ fn params(args: &[Type]) -> impl Iterator<Item = (usize, usize)> {
 
 #[derive(Default)]
 pub(super) struct Uses {
-    params: Vec<u32>,
+    params: BTreeSet<u32>,
     arguments: Vec<(BodyId, u32, Type, Span)>,
 }
 
 impl Uses {
     pub fn require(&mut self, ty: &Type, fields: &Fields) {
-        let mut add = |error: &Type| {
-            if let Type::Param(index) = error
-                && !self.params.contains(index)
-            {
-                self.params.push(*index);
+        let add = |error: &Type| {
+            if let Type::Param(index) = error {
+                self.params.insert(*index);
             }
         };
         match ty {
             Type::Union(errors) | Type::Fallible { errors, .. } => errors.iter().for_each(add),
-            Type::Named(named) => fields.arguments(named).for_each(&mut add),
+            Type::Named(named) => fields.arguments(named).for_each(add),
             _ => {}
         }
     }
