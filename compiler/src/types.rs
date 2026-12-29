@@ -4,13 +4,13 @@ use crate::resolve::ItemId;
 use std::sync::Arc;
 
 /// A struct, enum or trait with its type arguments.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Named {
     pub item: ItemId,
     pub args: Arc<[Type]>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Type {
     /// A struct or an enum.
     Named(Named),
@@ -55,7 +55,7 @@ impl Type {
     }
 
     pub fn traits(mut traits: Vec<Named>) -> Self {
-        traits.sort_by_cached_key(|named| format!("{named:?}"));
+        traits.sort_unstable();
         traits.dedup();
         Type::Traits(traits.into())
     }
@@ -105,7 +105,7 @@ fn union_members(errors: Vec<Type>) -> Vec<Type> {
             _ => members.push(error),
         }
     }
-    members.sort_by_cached_key(|member| format!("{member:?}"));
+    members.sort_unstable();
     members.dedup();
     members
 }

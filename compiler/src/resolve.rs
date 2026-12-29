@@ -8,7 +8,7 @@ use crate::standard::{self, PRELUDE};
 use foldhash::HashMap;
 
 /// A top-level item: its module and its index in `Module::items`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId {
     pub module: ModuleId,
     pub index: u32,

@@ -485,6 +485,18 @@ fn mixed_error_union_callback_infers_the_remaining_errors() {
 }
 
 #[test]
+fn union_diagnostics_order_declarations_by_index_not_its_digits() {
+    let declarations = (0..=10).map(|i| format!("struct E{i} {{}} ")).collect::<String>();
+    let source = format!(
+        "{declarations} fn read() -> int ! E10 | E2 {{ 0 }}
+        fn f() -> int ! E0 {{ read()? }}"
+    );
+    let found = errors(&source);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("`int ! E0 | E2 | E10`"), "{found:?}");
+}
+
+#[test]
 fn callback_error_parameters_come_from_arguments_not_union_order() {
     let start = "struct A {} struct B {} fn read() -> int ! A | B { 1 }
         fn take<X,Y>(read: fn() -> int ! X | Y, x: X, y: Y) {}
