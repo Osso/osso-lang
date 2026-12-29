@@ -326,6 +326,19 @@ impl Lexer<'_> {
             self.push(Token::Int, start);
             return;
         }
+        let token = self.decimal(start);
+        let suffix = self.position;
+        self.skip_while(is_word);
+        if self.position > suffix {
+            let text = self.source[suffix..self.position].to_string();
+            self.error("E0002", suffix, format!("unknown number suffix `{text}`"));
+            let last = self.out.errors.last_mut().unwrap();
+            last.help = Some("numbers are `1` (int), `1.5` (num) or `1.5f` (float)".into());
+        }
+        self.push(token, start);
+    }
+
+    fn decimal(&mut self, start: usize) -> Token {
         let is_digit = |byte: u8| byte.is_ascii_digit() || byte == b'_';
         let mut token = Token::Int;
         self.skip_while(is_digit);
@@ -338,11 +351,10 @@ impl Lexer<'_> {
         }
         if !index && token == Token::Int && self.has_unfinished_decimal() {
             self.position += 1;
-            self.push(Token::Num, start);
             let span = Span::new(start, self.position);
             let error = Diagnostic::new("E0002", span, "a number needs a digit after the point");
             self.out.errors.push(error.fix(span, format!("{}0", span.text(self.source))));
-            return;
+            return Token::Num;
         }
         let sign = usize::from(matches!(self.byte(1), b'+' | b'-'));
         if matches!(self.byte(0), b'e' | b'E') && self.byte(1 + sign).is_ascii_digit() {
@@ -354,15 +366,7 @@ impl Lexer<'_> {
             token = Token::Float;
             self.position += 1;
         }
-        let suffix = self.position;
-        self.skip_while(is_word);
-        if self.position > suffix {
-            let text = self.source[suffix..self.position].to_string();
-            self.error("E0002", suffix, format!("unknown number suffix `{text}`"));
-            let last = self.out.errors.last_mut().unwrap();
-            last.help = Some("numbers are `1` (int), `1.5` (num) or `1.5f` (float)".into());
-        }
-        self.push(token, start);
+        token
     }
 
     /// A trailing point in `3.` needs a digit, but in `3. abs()` it starts a call.
