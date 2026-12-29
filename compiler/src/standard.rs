@@ -28,6 +28,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("std::time", include_str!("../../std/time.osl")),
     ("std::toml", include_str!("../../std/toml.osl")),
     ("std::url", include_str!("../../std/url.osl")),
+    ("std::utf8", include_str!("../../std/utf8.osl")),
     ("std::zone", include_str!("../../std/zone.osl")),
 ];
 

@@ -1,0 +1,51 @@
+//! Read one Unicode scalar from a byte stream.
+
+pub enum Decoded {
+    /// The Unicode scalar value and its size in bytes.
+    Scalar(int, int),
+    /// Skip this many bytes to resume at the next possible character.
+    Invalid(int),
+    /// Keep the remaining bytes and try again with more input.
+    Incomplete,
+}
+
+/// Decode at `start`, ignoring bytes after the first character. At the end of the buffer the
+/// result is `Incomplete`. An offset outside `0..=data.len()` is a panic.
+pub pure fn decode(data: bytes, start: int = 0) -> Decoded {
+    if start == data.len() {
+        return Decoded::Incomplete;
+    }
+    let lead = data[start];
+    if lead < 0x80 {
+        return Decoded::Scalar(lead, 1);
+    }
+    let (size, initial) = match lead {
+        0xc2..=0xdf => (2, lead - 0xc0),
+        0xe0..=0xef => (3, lead - 0xe0),
+        0xf0..=0xf4 => (4, lead - 0xf0),
+        _ => return Decoded::Invalid(1),
+    };
+    let mut point = initial;
+    for index in 1..size {
+        if start + index == data.len() {
+            return Decoded::Incomplete;
+        }
+        let byte = data[start + index];
+        if byte < 0x80 || byte > 0xbf || index == 1 && !valid_second(lead, byte) {
+            return Decoded::Invalid(index);
+        }
+        point = point * 64 + (byte - 0x80);
+    }
+    Decoded::Scalar(point, size)
+}
+
+/// Reject overlong sequences, surrogates and values above U+10FFFF as soon as possible.
+pure fn valid_second(lead: int, byte: int) -> bool {
+    match lead {
+        0xe0 => byte >= 0xa0,
+        0xed => byte < 0xa0,
+        0xf0 => byte >= 0x90,
+        0xf4 => byte < 0x90,
+        _ => true,
+    }
+}

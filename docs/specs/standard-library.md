@@ -119,6 +119,10 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 
 - [x] CHOSEN: the predicates test one `int` without truncation. They return false for negative numbers and numbers above 127. `is_space` includes vertical tab. `is_letter` excludes `_`. Parsers can add their own rules for identifiers and whitespace.
 
+### UTF-8 (`std::utf8`)
+
+- [x] CHOSEN: `decode(data, start = 0)` reads one scalar. `Decoded::Scalar(point, size)` gives its Unicode number and byte count. `Invalid(size)` consumes an invalid lead byte or the longest valid prefix of the malformed sequence, not the byte that broke it. `Incomplete` means the remaining bytes, including an empty tail, could begin a valid sequence. Overlong sequences, surrogates and values above U+10FFFF are invalid. A start outside `0..=data.len()` panics.
+
 ### Binary data (`std::binary`)
 
 - [x] CHOSEN: an int outside the range of its format is a `RangeError`. A read outside the data is `None`.

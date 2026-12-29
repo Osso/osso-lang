@@ -28,6 +28,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::time` | the clock, dates and times; `Date::parse` reads `2026-01-31` |
 | `std::zone` | `use std::zone::Zone;` then `let ny = Zone::load("America/New_York")?;` reads the system files. `ny.at(0).clock()` gives `19:00:00`. For `date` equal to `2024-11-03`, `ny.instants(date, 1, 30, 0)` gives `[1730611800, 1730615400]` because the clock repeats that hour. |
 | `std::url` | addresses and relative links |
+| `std::utf8` | `utf8::decode(data, at)` reads one character. `Decoded::Scalar(point, size)` gives its Unicode number and byte count. For `Invalid(size)`, report the error or skip `size` bytes. For `Incomplete`, keep the tail for the next read. A nonempty tail at end of input is a truncated character. |
 
 ## A project
 
