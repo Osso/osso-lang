@@ -18,6 +18,24 @@ fn main() {
         (1.5f.is_finite(), nan.is_finite(), (1.0f / 0.0f).is_finite(), (-1.0f / 0.0f).is_finite()),
     );
     print(((-2.5f).floor(), (-2.5f).ceil(), (-2.5f).round(), 2.5f.round(), 0.4f.round()));
+    for (value, expected) in [
+        (-3.5, -4),
+        (-2.5, -2),
+        (-0.5, 0),
+        (0.5, 0),
+        (2.5, 2),
+        (3.5, 4),
+        (2.6, 3),
+    ] {
+        assert(value.round_even() == expected);
+        assert(value.to_float().round_even() == expected);
+    }
+    let big = 10.pow(80);
+    assert((big + 0.5).round_even() == big);
+    assert((-big - 1.5).round_even() == -big - 2);
+    assert((2.5 + 1 / big).round_even() == 3);
+    assert((2.5 + 1 / big).to_float().round_even() == 2);
+    assert(2.5.round() == 3);
     print(1e30f.floor());
     print((0.0f.sin(), 0.0f.cos(), 1.0f.atan2(1.0f) * 4.0f));
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));

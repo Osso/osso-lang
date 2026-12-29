@@ -632,6 +632,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("float", "floor") => native!(|a| integer(float(&a.value(0)), f64::floor)),
         ("float", "ceil") => native!(|a| integer(float(&a.value(0)), f64::ceil)),
         ("float", "round") => native!(|a| integer(float(&a.value(0)), f64::round)),
+        ("float", "round_even") => native!(|a| integer(float(&a.value(0)), f64::round_ties_even)),
         ("float", "sin") => native!(|a| Value::float(float(&a.value(0)).sin())),
         ("float", "cos") => native!(|a| Value::float(float(&a.value(0)).cos())),
         ("float", "tan") => native!(|a| Value::float(float(&a.value(0)).tan())),

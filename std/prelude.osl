@@ -97,6 +97,17 @@ pub struct num: Show & Ord & Hash {
     pub pure fn ceil(self) -> int;
     /// The nearest integer; a half rounds away from zero.
     pub pure fn round(self) -> int;
+
+    /// The nearest integer; a half rounds to the even neighbor. `2.5.round_even()` gives 2.
+    pub pure fn round_even(self) -> int {
+        // Only halves have denominator 2 in lowest terms.
+        if self.denominator() != 2 {
+            return self.round();
+        }
+        let low = self.floor();
+        low + low % 2
+    }
+
     /// Rounded decimal text with exactly `digits` digits after the point.
     /// `1234.5.fixed(2, thousands: ",")` is `1,234.50`.
     pub pure fn fixed(self, digits: int, thousands: str = "") -> str;
@@ -145,6 +156,8 @@ pub struct float: Show & Ord {
     pub pure fn ceil(self) -> int;
     /// The nearest integer; a half rounds away from zero.
     pub pure fn round(self) -> int;
+    /// The nearest integer; a half rounds to the even neighbor. Panics for NaN and the infinities.
+    pub pure fn round_even(self) -> int;
     /// The sine of an angle in radians.
     pub pure fn sin(self) -> float;
     /// The cosine of an angle in radians.
