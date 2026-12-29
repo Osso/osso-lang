@@ -240,6 +240,14 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
             callers.entry(callee).or_insert_with(Vec::new).push((caller, (args, span)));
         }
     }
+    propagate(shared, pending, &callers)
+}
+
+fn propagate(
+    shared: &Shared,
+    mut pending: Vec<(BodyId, Group, bool)>,
+    callers: &Parents<BodyId, (Vec<Type>, Span)>,
+) -> Vec<(ModuleId, Diagnostic)> {
     let mut errors = Vec::new();
     let mut reported = HashSet::default();
     let mut seen = HashSet::default();
@@ -248,13 +256,13 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
             continue;
         }
         for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
-            let (members, expanded) =
-                forward(&group, args, expanded, || recursive(&callers, *caller, callee));
             let module = caller.item.module;
-            let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);
             if reported.contains(&(module, *span)) {
                 continue;
             }
+            let (members, expanded) =
+                forward(&group, args, expanded, || recursive(callers, *caller, callee));
+            let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);
             if let Some(error) = substituted_error(&members, *span, show) {
                 reported.insert((module, *span));
                 errors.push((module, error));
