@@ -611,25 +611,31 @@ impl Collector<'_> {
         }
     }
 
+    fn local_type(&mut self, name: &Name, context: Context) -> Option<Type> {
+        if let Some(index) = context.generics.iter().position(|g| g.name.text == name.text) {
+            return Some(Type::Param(index as u32));
+        }
+        if &*name.text != "Self" {
+            return None;
+        }
+        Some(context.self_type.cloned().unwrap_or_else(|| {
+            let message = "`Self` has a meaning only inside a type or trait";
+            self.report(Diagnostic::new("E0300", name.span, message));
+            Type::Unknown
+        }))
+    }
+
     fn path_type(&mut self, path_type: &PathType, context: Context, depth: usize) -> Type {
         let args: Vec<_> =
             path_type.args.iter().map(|arg| self.ty_at(arg, context, depth)).collect();
         let segments = &path_type.path.segments;
-        if let [name] = &segments[..] {
-            let position = context.generics.iter().position(|g| g.name.text == name.text);
-            if let Some(index) = position {
+        if let [name] = &segments[..]
+            && let Some(ty) = self.local_type(name, context)
+        {
+            if ty != Type::Unknown {
                 self.check_arguments(path_type, 0);
-                return Type::Param(index as u32);
             }
-            if &*name.text == "Self" {
-                let Some(owner) = context.self_type else {
-                    let message = "`Self` has a meaning only inside a type or trait";
-                    self.report(Diagnostic::new("E0300", name.span, message));
-                    return Type::Unknown;
-                };
-                self.check_arguments(path_type, 0);
-                return owner.clone();
-            }
+            return ty;
         }
         let Some(item) = self.item_at(segments) else { return Type::Unknown };
         let declaration = &self.program.module(item.module).tree.items[item.index as usize];
