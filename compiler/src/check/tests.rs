@@ -786,6 +786,8 @@ fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
         ("struct Outer<T: Other<Box<int>>> { item: T }", int),
         ("trait Child: Other<Box<int>> {}", int),
         ("trait Marker<T> {} impl Marker<Box<int>> for int {}", int),
+        ("trait Mark {} impl Mark for List<Box<int>> {}", int),
+        ("type Both = Other<int> & Needs<int>; trait Child: Both {}", int),
         ("trait UsesBox { pure fn take(self, box: Box<int>); }", int),
         ("trait UsesBox { pure fn give(self) -> Box<int>; }", int),
         ("struct Outer { box: Option<Box<int>> }", int),
