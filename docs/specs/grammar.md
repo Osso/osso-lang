@@ -27,6 +27,8 @@ comment  = '//' to end of line ;                             (* '///' documents 
 
 A `.` belongs to a number only when a digit follows it, so `1.max(2)` and `0..10` need no spaces.
 
+In a `STR`, each run of text between interpolations must decode to valid UTF-8. For example, `"\xc3\xa9"` gives `"é"`, but `"\xff"` gives E0004. `BYTES` has no such restriction.
+
 Inside an interpolation, only brace tokens count toward the nesting depth. For example, `"{b'{'}"` gives `"123"`. A brace inside a byte literal, byte string or raw string belongs to that literal.
 
 Keywords: `break const continue else enum false fn for if impl in let loop match mut pub pure return self Self struct trait true type use while`. The words `test`, `requires`, `ensures` and `uses` are keywords only in their positions below.
@@ -38,7 +40,7 @@ module   = { use } { item } ;
 use      = 'use' path [ '::' '{' list(IDENT) '}' ] ';' ;     (* absolute; no wildcard, no rename *)
 path     = IDENT { '::' IDENT } ;
 
-item     = { attr } [ 'pub' ] ( fn | struct | enum | trait | const | alias ) | impl | test ;
+item     = { attr } ( [ 'pub' ] ( fn | struct | enum | trait | const | alias ) | impl | test ) ;
 attr     = '#[' path [ '{' list(field_init) '}' ] ']' ;
 
 fn       = [ 'pure' ] 'fn' IDENT [ generics ] '(' list(param) ')' [ '->' type ]
@@ -69,10 +71,10 @@ The parser accepts `;` in place of a function body. Only trait methods and nativ
 ```ebnf
 type      = plain [ '!' plain { '|' plain } ] ;               (* User ! HttpError | DecodeError *)
 plain     = bounds | '(' list(type) ')' | 'fn' '(' list(type) ')' [ '->' type ] ;
-path_type = path [ '<' list(type) '>' ] | 'Self' ;
+path_type = ( path | 'Self' ) [ '<' list(type) '>' ] ;
 ```
 
-`(T)` is grouping, `(T, U)` is a tuple, and `()` is the unit type. `A & B` is a value that implements both traits.
+The parser reads type arguments on `Self`, but `check` rejects them with E0301. `(T)` is grouping, `(T, U)` is a tuple, and `()` is the unit type. `A & B` is a value that implements both traits.
 
 ### Statements and expressions
 
@@ -95,7 +97,7 @@ cmp      = sum [ ( '==' | '!=' | '<' | '<=' | '>' | '>=' ) sum ] ;
 sum      = product { ( '+' | '-' ) product } ;
 product  = unary { ( '*' | '/' | '%' ) unary } ;
 unary    = { '-' | '!' } postfix ;
-postfix  = primary { '?' | '.' IDENT [ turbofish ] [ args ] | '.' INT | args | '[' expr ']' } ;
+postfix  = primary { '?' | '.' IDENT [ [ turbofish ] args ] | '.' INT | args | '[' expr ']' } ;
 args     = '(' list( [ IDENT ':' ] [ 'mut' ] expr ) ')' ;
 turbofish = '::' '<' list(type) '>' ;
 
@@ -103,7 +105,7 @@ primary  = literal | '_' | path_expr | record | block_expr
          | '(' list(expr) ')' | '[' list(expr) ']'
          | '[' ':' ']' | '[' expr ':' expr { ',' expr ':' expr } [ ',' ] ']' ;
 path_expr = ( path | 'self' | 'Self' { '::' IDENT } ) [ turbofish ] ;
-record   = ( path | 'Self' ) '{' [ '...' expr [ ',' ] ] list(field_init) '}' ;
+record   = ( path | 'Self' { '::' IDENT } ) '{' [ '...' expr [ ',' ] ] list(field_init) '}' ;
 field_init = IDENT [ ':' expr ] ;                            (* 'name' means 'name: name' *)
 
 block_expr = block | if | match | loop | while | for ;
@@ -116,7 +118,9 @@ while    = 'while' cond block ;
 for      = 'for' pattern 'in' head_expr block ;
 ```
 
-`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional. A statement or arm that starts with a `block_expr` ends at its `}` unless `.` or `?` follows. A bare `{ ... }` directly after `=>` always ends the body, even before `.` or `?`. An arm that ends at `}` needs no comma. Thus `if ready {} [a, b]` starts a list after the `if`. Use parentheses to index the result: `(if ready { a } else { b })[i]`.
+In `pair.0.1`, the lexer reads `0.1` as one `NUM`. The parser splits it at the dot into two tuple indices. Both parts must contain only decimal digits.
+
+`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional. A statement or arm that starts with a `block_expr` ends at its `}` unless `.` or `?` follows. A bare `{ ... }` directly after `=>` always ends the body, even before `.` or `?`. An arm that ends with such a block expression needs no comma. Thus `if ready {} [a, b]` starts a list after the `if`. Use parentheses to index the result: `(if ready { a } else { b })[i]`.
 
 ### Patterns
 
