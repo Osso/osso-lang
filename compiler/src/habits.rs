@@ -162,7 +162,10 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("str", "to_int" | "to_num" | "to_float" | "parse" | "parse_int" | "parse_float") => {
             "use `int::parse(text)`, `num::parse(text)` or `float::parse(text)`"
         }
-        ("str", "char_at" | "at") => "write `text.chars()[index]`",
+        ("str", "char_at" | "at") => return Some(Habit::Name("char_at")),
+        ("str", "get") => {
+            "use `text.char_at(index)` for a character or `text.to_bytes().get(index)` for a byte"
+        }
         ("str", "substring" | "substr") => {
             "write `text.slice(start..end)`; the positions count bytes"
         }

@@ -523,12 +523,25 @@ fn help_for_an_option_in_a_test_makes_the_test_fail() {
 }
 
 #[test]
+fn text_access_distinguishes_characters_from_bytes() {
+    assert_eq!(
+        body_errors("let _ = \"é\"[0];"),
+        [
+            "E0417 `str` has no `[index]` [`text.char_at(index)` gives an `Option<str>`; use `text.to_bytes()[index]` for a byte]"
+        ]
+    );
+    assert_eq!(
+        body_errors("for c in \"é\" { print(c); }"),
+        [
+            "E0419 `for` cannot read the values of `str` [use `text.chars()` for characters, `text.lines()` for lines or `text.to_bytes()` for bytes]"
+        ]
+    );
+}
+
+#[test]
 fn methods_of_other_languages_have_a_replacement() {
     let check = |value: &str| body_errors(&format!("let x = {value};"));
-    assert_eq!(
-        check("\"a\".charAt(0)"),
-        ["E0404 `str` has no method `charAt` [write `text.chars()[index]`]"]
-    );
+    assert_eq!(check("\"a\".charAt(0)"), ["E0404 `str` has no method `charAt` <char_at>"]);
     assert_eq!(check("\"a\".toUpperCase()"), ["E0404 `str` has no method `toUpperCase` <upper>"]);
     assert_eq!(check("\"a\".to_lower()"), ["E0404 `str` has no method `to_lower` <lower>"]);
     assert_eq!(

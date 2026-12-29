@@ -701,6 +701,9 @@ fn text(method: &str) -> Option<Native> {
         }),
         "rfind" => optional!(|a| a.value(0).as_str().rfind(a.value(1).as_str()).map(len)),
         "slice" => slice_method(),
+        "char_at" => optional!(|a| {
+            index_of(&a.value(1)).and_then(|i| a.value(0).as_str().chars().nth(i)).map(character)
+        }),
         "chars" => native!(|a| {
             let text = a.value(0);
             Value::list(text.as_str().chars().map(character).collect())

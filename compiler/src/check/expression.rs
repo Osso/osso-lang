@@ -936,7 +936,7 @@ impl<'a> Checker<'a> {
                     self.report(if let Some(help) = unhandled {
                         error.help(help)
                     } else if self.is(&ty, builtin.str) {
-                        error.help("use `chars()`, `split()` or `lines()`")
+                        error.help("`text.char_at(index)` gives an `Option<str>`; use `text.to_bytes()[index]` for a byte")
                     } else if self.is(&ty, builtin.option) {
                         error
                             .help("handle `None` first with `match`, `let ... else` or `unwrap_or`")
@@ -1524,9 +1524,13 @@ impl<'a> Checker<'a> {
                 iterate = self.declared_traits(&ty).into_iter().find(|t| t.item == builtin.iterate);
                 iterate.as_ref().map(|found| found.args[0].clone()).unwrap_or_else(|| {
                     let message = format!("`for` cannot read the values of `{}`", self.show(&ty));
-                    let help = self.unhandled_help(&values).unwrap_or_else(|| {
-                        "use a `List`, `Map`, `Set`, `bytes`, range, or a type that implements `Iterate`".into()
-                    });
+                    let help = if self.is(&ty, builtin.str) {
+                        "use `text.chars()` for characters, `text.lines()` for lines or `text.to_bytes()` for bytes".into()
+                    } else {
+                        self.unhandled_help(&values).unwrap_or_else(|| {
+                            "use a `List`, `Map`, `Set`, `bytes`, range, or a type that implements `Iterate`".into()
+                        })
+                    };
                     self.report(Diagnostic::new("E0419", values.span, message).help(help));
                     Type::Unknown
                 })
