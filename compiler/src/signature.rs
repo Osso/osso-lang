@@ -292,21 +292,21 @@ impl Collector<'_> {
             }
             ItemKind::Impl(item) => self.implementation(item),
             ItemKind::Const(item) => Signature::Const(self.ty(&item.ty, top)),
-            ItemKind::Alias(item) => {
-                let generics: Vec<_> = item.generics.iter().collect();
-                self.unique("type parameter", generics.iter().map(|generic| &generic.name));
-                for param in &generics {
-                    if let Some(bound) = param.bounds.first() {
-                        let message = "an alias cannot add a trait bound";
-                        let help = "put the bound on the type or function that needs it";
-                        self.report(Diagnostic::new("E0318", bound.span, message).help(help));
-                    }
-                }
-                let context = Context { generics: &generics, self_type: None };
-                Signature::Alias(self.bound_or_type(&item.ty, context, 0), generics.len())
-            }
+            ItemKind::Alias(item) => self.alias(item),
             ItemKind::Test(_) => Signature::Test,
         }
+    }
+
+    fn alias(&mut self, item: &ast::Alias) -> Signature {
+        let generics: Vec<_> = item.generics.iter().collect();
+        self.unique("type parameter", generics.iter().map(|generic| &generic.name));
+        for bound in generics.iter().filter_map(|param| param.bounds.first()) {
+            let message = "an alias cannot add a trait bound";
+            let help = "put the bound on the type or function that needs it";
+            self.report(Diagnostic::new("E0318", bound.span, message).help(help));
+        }
+        let context = Context { generics: &generics, self_type: None };
+        Signature::Alias(self.bound_or_type(&item.ty, context, 0), generics.len())
     }
 
     fn self_type(&self, name: &Name, generics: usize) -> Type {
