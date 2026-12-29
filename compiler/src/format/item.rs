@@ -47,10 +47,14 @@ impl Formatter<'_> {
     }
 
     fn import(&mut self, import: &Use) -> Doc {
+        // Keep path comments inside the import, outside any list of names. Otherwise the
+        // next pass can move the import or treat a path comment as a comment on one name.
+        let has_comments = self.comments.first().is_some_and(|c| c.start < import.span.end);
+        let mut comments = Vec::new();
+        self.comment_lines(import.path.span.end, &mut comments, false);
         let mut docs = vec![self.path(&import.path)];
         if let Some(names) = &import.names {
             // Comments keep their positions only when the order does not change.
-            let has_comments = self.comments.first().is_some_and(|c| c.start < import.span.end);
             let mut names: Vec<_> = names.iter().collect();
             if !has_comments {
                 names.sort_by(|a, b| a.text.cmp(&b.text));
@@ -59,14 +63,11 @@ impl Formatter<'_> {
             docs.push(self.list(("{", "}"), false, &names, |name| name.span, |f, n| f.name(n)));
         }
         docs.push(text(";"));
-        // A comment above the first import would no longer keep that import from moving.
-        let mut comments = Vec::new();
-        while let Some(comment) = self.comment_before(import.span.end) {
-            comments.extend([self.comment_text(comment), Doc::HardLine]);
-        }
+        self.comment_lines(import.span.end, &mut comments, false);
         if comments.is_empty() {
             return concat([text("use "), concat(docs)]);
         }
+        comments.push(Doc::HardLine);
         comments.extend(docs);
         concat([text("use "), indent(concat(comments))])
     }

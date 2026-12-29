@@ -368,8 +368,8 @@ fn check_and_run_report_a_wrong_main() {
 #[test]
 fn imports_allow_spaces_and_line_comments_around_the_separator() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("spaced.osl");
-    let source = "use std // module\n :: // name\n env; use std:: ascii::is_digit;
-        fn main() { print(env::args()); print(is_digit(48)); }";
+    let source = "use std // module\n :: // name\n env; use std:: ascii::{is_digit, is_hex_digit} // digits\n;
+        fn main() { print(env::args()); print(is_digit(48) && is_hex_digit(48)); }";
     std::fs::write(&file, source).unwrap();
     let result = osso(&["run", file.to_str().unwrap(), "--", "ok"]);
     assert!(result.status.success(), "{result:?}");
@@ -379,7 +379,7 @@ fn imports_allow_spaces_and_line_comments_around_the_separator() {
     let formatted = std::fs::read_to_string(&file).unwrap();
     assert!(
         formatted
-            .starts_with("use // module\n    // name\n    std::env;\nuse std::ascii::is_digit;"),
+            .starts_with("use // module\n    // name\n    std::env;\nuse // digits\n    std::ascii::{is_digit, is_hex_digit};"),
         "{formatted}"
     );
     assert!(osso(&["fmt", "--check", path]).status.success());
