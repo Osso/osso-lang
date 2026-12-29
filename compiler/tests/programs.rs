@@ -619,7 +619,7 @@ fn reader_metadata_follows_the_open_file_without_moving_the_cursor() {
     std::fs::remove_dir(raw).unwrap();
     std::fs::remove_file(file).unwrap();
     assert_eq!(code, 0, "{err}");
-    assert_eq!(out, "Dir\na\nFile\n3\nbc\n");
+    assert_eq!(out, "FileKind::Dir\na\nFileKind::File\n3\nbc\n");
 }
 
 #[test]
