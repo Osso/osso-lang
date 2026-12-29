@@ -290,8 +290,11 @@ impl Parser<'_> {
             _ => return first.ok_or(Failed),
         };
         self.advance();
-        let end =
-            if self.starts_expression() { Some(Box::new(self.binary(minimum)?)) } else { None };
+        let end = if self.peek() != Token::Pipe && self.starts_expression() {
+            Some(Box::new(self.binary(minimum)?))
+        } else {
+            None
+        };
         if inclusive && end.is_none() {
             return self.unexpected("the end of the range");
         }

@@ -1490,6 +1490,13 @@ fn a_pattern_can_have_a_type_without_a_name() {
 }
 
 #[test]
+fn a_pipe_input_is_not_a_direct_slice_argument() {
+    assert_eq!(codes(r#"print(1.. |> "abc".slice(_));"#), ["E0413"]);
+    assert_eq!(codes(r#"print(.. |> "abc".slice(_));"#), ["E0413"]);
+    assert_eq!(codes(r#"print(1..3 |> "abc".slice(_)); print("abc".slice(1..));"#), NONE);
+}
+
+#[test]
 fn only_a_known_slice_refuses_a_range_without_an_end() {
     assert_eq!(body_errors("print(absent.slice(7..));").len(), 1);
     let errors = body_errors("print([1].take(7..));");
