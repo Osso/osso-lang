@@ -1,5 +1,13 @@
 fn main() {
     let text = "aé🎯界";
+    assert(text.byte_offset_from_char(-1) == None);
+    assert(text.byte_offset_from_char(18446744073709551616) == None);
+    assert("".byte_offset_from_char(0) == Some(0));
+    assert("e\u{301}".byte_offset_from_char(1) == Some(1));
+    assert(
+        (0..6).map(n => text.byte_offset_from_char(n))
+            == [Some(0), Some(1), Some(3), Some(7), Some(10), None],
+    );
     print(text.utf16_len());
     for units in -1..7 {
         print(text.byte_offset_from_utf16(units));
