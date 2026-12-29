@@ -1411,6 +1411,17 @@ impl<'a> Prover<'a> {
 
     // Calls
 
+    fn closure_path(&self, code: &Callee) -> Option<String> {
+        let (item, method) = match code {
+            Callee::Native(native) => (native.item, native.method),
+            Callee::Function(FunctionId::Body(id)) if id.item == self.context.option => {
+                (id.item, id.method)
+            }
+            _ => return None,
+        };
+        Some(path_in_module(&self.analysis.signatures, item, method))
+    }
+
     fn call(
         &mut self,
         frame: Frame<'a>,
@@ -1449,11 +1460,10 @@ impl<'a> Prover<'a> {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
         }
         if let (Some(receiver), [arg]) = (receiver, args)
-            && (matches!(code, Callee::Native(_)) || callee.item == self.context.option)
             && let ExprKind::Closure { params, body } = &arg.value.kind
             && let [param] = params[..]
+            && let Some(path) = self.closure_path(&code)
         {
-            let path = path_in_module(&self.analysis.signatures, callee.item, callee.method);
             let closure = Closure { frame, param, body };
             return self.call_with_closure(&path, receiver, closure, &ty, state);
         }

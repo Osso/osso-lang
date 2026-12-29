@@ -168,7 +168,7 @@ impl Report<'_> {
         trusts.sort_unstable();
         trusts.dedup();
         if !trusts.is_empty() {
-            println!("  trusts the runtime functions: {}", trusts.join(", "));
+            println!("  trusts the models of: {}", trusts.join(", "));
         }
         true
     }

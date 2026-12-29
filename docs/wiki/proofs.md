@@ -15,4 +15,4 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 - Z3 often cannot decide what a list has at an index after a change. So the prover remembers each change and resolves the index itself.
 - `mod` and `div` of SMT-LIB round in another way than `%` and `div` for a negative divisor; the terms correct this.
 
-A wrong model of a runtime function could make a false proof. `compiler/tests/contracts/laws.osl` uses every model, and its contracts are also checked on generated inputs.
+A wrong model of a function could make a false proof. A `proved` report names the models it trusts. `compiler/tests/contracts/laws.osl` uses every model, and its contracts are also checked on generated inputs.

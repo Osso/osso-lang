@@ -21,16 +21,18 @@ fn check(name: &str, source: &str, expected: &str) {
     assert_eq!(osso(&["prove", "--all", &format!("{name}.osl")]), (expected.to_string(), code));
 }
 
-/// If a model of a runtime function is wrong, one of the two finds it.
+/// Compare the proof models with the same contracts on generated inputs.
 #[test]
 fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/contracts/laws.osl");
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 25, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 26, "{report}");
+    assert!(report.contains("trusts the models of: Option::and_then"), "{report}");
+    assert!(report.contains("Option::is_some_and"), "{report}");
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("25 passed, 0 failed") && code == 0, "{report}");
+    assert!(report.starts_with("26 passed, 0 failed") && code == 0, "{report}");
 }
 
 #[test]
@@ -68,9 +70,9 @@ fn main() {}
 proved: proved "half_sum" at proved.osl:6
   with the contracts of: sum_to
   assumes: every call ends, and the stack is large enough
-  trusts the runtime functions: int::div
+  trusts the models of: int::div
 proved: proved "swap" at proved.osl:10
-  trusts the runtime functions: List::len
+  trusts the models of: List::len
 proved: proved "weak" at proved.osl:19
 unknown: proved "uses_weak" at proved.osl:22
   the solver found the input `n = 0`, but the function works with it; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
@@ -108,7 +110,7 @@ fn main() {}
     at disproved.osl:2:13 in far
          n = 699999
 proved: disproved "half" at disproved.osl:5
-  trusts the runtime functions: int::div
+  trusts the models of: int::div
 disproved: disproved "caller" at disproved.osl:8
   the contract does not hold: requires n % 2 == 0
     with the input:

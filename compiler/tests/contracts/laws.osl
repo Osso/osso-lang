@@ -221,6 +221,13 @@ pure fn found(items: List<int>, least: int) -> Option<int>
     items.find(n => n > least)
 }
 
+pure fn above_limit(value: Option<int>, limit: int) -> Option<int>
+    ensures result.is_some() == value.is_some_and(n => n > limit)
+    ensures result.is_none() || result == value
+{
+    value.and_then(n => if n > limit { Some(n) } else { None })
+}
+
 pure fn mapped(value: Option<int>) -> Option<int>
     ensures value.is_none() == result.is_none() && result != Some(1)
 {
