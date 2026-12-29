@@ -203,6 +203,10 @@ impl<'a> Prover<'a> {
             self.for_items(result, |_, item| {
                 format!("(and {} (seq.contains {list} {}))", each.at(item), one_item(item))
             }),
+            // A lookup by index does not give Z3 a `seq.contains` fact for that item.
+            self.for_items(list, |_, item| {
+                format!("(=> {} (seq.contains {result} {}))", each.at(item), one_item(item))
+            }),
             format!("(forall (({} {sort})) (= {member} {kept}))", each.item),
             format!("(=> {} (= {result} {list}))", self.for_items(list, |_, item| each.at(item))),
             self.first_match(list, each, &present, |_, item| {
