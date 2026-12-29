@@ -22,8 +22,9 @@ fn main() -> () ! IoError {
         Err(e: IoError) => print("{e.kind} {e.path == file}"),
     }
     for path in [file, directory, link, "/dev/null"] {
-        print(fs::metadata(path)?.kind);
+        print("{fs::metadata(path)?.kind} {fs::is_file(path)} {fs::is_dir(path)}");
     }
+    print("{fs::is_file("{file}.none")} {fs::is_dir("{file}.none")}");
     let known = fs::metadata(file)?;
     assert(known.mode == 0o600);
     print("{known.size} {(time::now() - known.modified).abs() < 60}");

@@ -663,9 +663,14 @@ impl Parser<'_> {
                         text_start = at;
                         continue;
                     }
-                    let value = self
-                        .embedded(Span::new(at + 1, close), Self::expr)
-                        .inspect_err(|_| self.explain_brace(before, literal, at))?;
+                    let value = self.embedded(Span::new(at + 1, close), Self::expr);
+                    let is_other_language = self.errors.len() > before
+                        && self.source[..at].ends_with('$')
+                        && self.source[at..close].contains("${");
+                    if value.is_err() || is_other_language {
+                        self.explain_brace(before, literal, at, is_other_language);
+                    }
+                    let value = value?;
                     if matches!(
                         value.kind,
                         ExprKind::String(_) | ExprKind::Literal(Literal::RawStr)
@@ -699,15 +704,22 @@ impl Parser<'_> {
     /// The writer of a wrong value in a string perhaps wanted a brace.
     ///
     /// A space or an escape after the brace shows code in a text, such as `"body { margin: 0 }"`. The
-    /// errors since `before` are about that code, so one error replaces them.
-    fn explain_brace(&mut self, before: usize, literal: Span, brace: usize) {
-        if matches!(self.source.as_bytes()[brace + 1], b' ' | b'\\') {
+    /// errors since `before` are about that code, so one error replaces them. `${a_${b}}` is text for
+    /// another language too.
+    fn explain_brace(
+        &mut self,
+        before: usize,
+        literal: Span,
+        brace: usize,
+        is_other_language: bool,
+    ) {
+        if is_other_language || matches!(self.source.as_bytes()[brace + 1], b' ' | b'\\') {
             self.errors.truncate(before);
             let message = "`{` starts a value in this text, but no value follows";
             let error = Diagnostic::new("E0100", literal, message).help(BRACE_HELP);
             let contents = literal.text(self.source).trim_matches('"');
             let start = Span::new(literal.start as usize, literal.start as usize);
-            self.report(if !contents.contains('"') && is_code(contents) {
+            self.report(if !contents.contains('"') && (is_other_language || is_code(contents)) {
                 error.fix(start, "r")
             } else {
                 error

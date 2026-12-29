@@ -3,10 +3,11 @@
 Some("a") Some("b.c") None /b
 a/note.txt
 IoErrorKind::Other true
-FileKind::File
-FileKind::Dir
-FileKind::Link
-FileKind::Other
+FileKind::File true false
+FileKind::Dir false true
+FileKind::Link true false
+FileKind::Other false false
+false false
 8 true
 1600000000.123456789
 -1.25

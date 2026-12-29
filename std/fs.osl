@@ -133,6 +133,10 @@ pub fn set_modified(path: str, modified: num) -> () ! IoError;
 /// Whether there is something at the path. A link to nothing gives `false`.
 pub fn exists(path: str) -> bool;
 
+/// Whether there is a file with contents: not a directory, a device or a pipe. A link counts as what
+/// it leads to, also for `is_dir`.
+pub fn is_file(path: str) -> bool;
+
 pub fn is_dir(path: str) -> bool;
 
 pub enum FileKind {

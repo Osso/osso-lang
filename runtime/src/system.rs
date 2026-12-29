@@ -279,6 +279,9 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "exists" => {
             native!(Effect::Files, |a| Value::bool(Path::new(a.value(0).as_str()).exists()))
         }
+        "is_file" => {
+            native!(Effect::Files, |a| Value::bool(Path::new(a.value(0).as_str()).is_file()))
+        }
         "is_dir" => {
             native!(Effect::Files, |a| Value::bool(Path::new(a.value(0).as_str()).is_dir()))
         }

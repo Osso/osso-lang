@@ -94,8 +94,12 @@ impl Parser<'_> {
 
     fn string_pattern(&mut self) -> Parse<PatternKind> {
         let span = self.advance();
+        let before = self.errors.len();
         let parts = self.string_parts(span)?;
-        if parts.iter().any(|part| matches!(part, StringPart::Value(_))) {
+        // An error about the text says already what the writer wanted, as in `"{" | "}"`.
+        if self.errors.len() == before
+            && parts.iter().any(|part| matches!(part, StringPart::Value(_)))
+        {
             self.report(
                 Diagnostic::new("E0120", span, "a string pattern cannot have an interpolation")
                     .help("bind the value and compare it in a guard: `text if text == \"...\" =>`"),

@@ -207,7 +207,9 @@ fn a_wrong_value_in_a_string_names_the_way_to_write_a_brace() {
 
 #[test]
 fn code_in_a_string_gets_a_raw_string() {
-    for text in ["int f() { return 1; }", ".x { color: red }", "a {} b { c; d } { e: 1 }"] {
+    for text in
+        ["int f() { return 1; }", ".x { color: red }", "a {} b { c; d } { e: 1 }", "a${x_${y}}b"]
+    {
         let source = format!("fn f() {{ let a = \"{text}\"; }}");
         let parsed = parse(&source);
         assert_eq!(parsed.errors.len(), 1, "{text}");
@@ -527,6 +529,7 @@ fn two_braces_in_quotes_are_not_one_string() {
     let fixes: Vec<_> =
         errors.iter().map(|e| (e.code, &*e.fix.as_ref().unwrap().replacement)).collect();
     assert_eq!(fixes, [("E0169", r#"{{", "}}"#), ("E0169", r#"{{" || a == "}}"#)]);
+    assert_eq!(body_codes(r#"match a { "(" | "{" | "}" => 1, _ => 2 }"#), ["E0169"]);
     let right = r#"g(["{{", "}}"], "{a.join(", ")}", "{if a { "b" } else { "c" }}", r"{", r"}");"#;
     assert_eq!(body_codes(right), [""; 0]);
 }
