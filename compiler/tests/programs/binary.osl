@@ -47,9 +47,19 @@ fn main() -> () ! RangeError {
         for invalid in [-1, 2.pow(width), 2.pow(200)] {
             assert(binary::float_from_bits(invalid, format) == None);
         }
-        for bits in [0, 1, 2.pow(width - 1), 2.pow(width - 1) + 1] {
-            let value = binary::float_from_bits(bits, format);
-            assert(value.map(n => binary::float_bits(n, format)) == Some(bits));
+        let unit = 2.pow(if width == 32 { 23 } else { 52 });
+        let sign = 2.pow(width - 1);
+        let infinity = sign - unit;
+        for high in [0, sign] {
+            for low in [0, 1, unit - 1, unit, infinity - 1, infinity, infinity + 1, sign - 1] {
+                let bits = high + low;
+                let value = binary::float_from_bits(bits, format);
+                if low > infinity && format == single {
+                    assert(value.is_some_and(n => n.is_nan()));
+                } else {
+                    assert(value.map(n => binary::float_bits(n, format)) == Some(bits));
+                }
+            }
         }
     }
     let doubles = binary::pack_floats([0.1f], FloatFormat::F64, Order::Little);
