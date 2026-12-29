@@ -207,6 +207,30 @@ fn main() {}
 }
 
 #[test]
+fn named_callbacks_use_their_own_parameters() {
+    let source = "pure fn positive(n: int) -> bool { n > 0 }
+pure fn keep(n: int) -> Option<int> { if n > 0 { Some(n) } else { None } }
+pure fn choose(x: Option<int>) -> Option<int>
+    ensures result.is_some() == x.is_some_and(positive)
+{ x.and_then(keep) }
+pure fn any(xs: List<int>) -> bool
+    ensures result == xs.any(n => n > 0)
+{ xs.any(positive) }
+pure fn wrong(x: Option<int>) -> Option<int>
+    ensures result == x
+{ x.and_then(keep) }
+fn main() {}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("named.osl");
+    std::fs::write(file, source).unwrap();
+    let (report, code) = osso(&["prove", "--all", "named.osl"]);
+    assert!(report.contains("proved: named \"choose\""), "{report}");
+    assert!(report.contains("proved: named \"any\""), "{report}");
+    assert!(report.contains("disproved: named \"wrong\""), "{report}");
+    assert_eq!(code, 1);
+}
+
+#[test]
 fn a_contract_cannot_prove_itself() {
     let source = "\
 pure fn own(n: int) -> int

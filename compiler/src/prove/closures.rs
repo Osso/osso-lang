@@ -1,16 +1,27 @@
-//! Runtime functions that call a closure for each item. The closure is executed once, for an item that
+//! Methods that call a function for each item. The function is executed once, for an item that
 //! can be any of them, and the facts about the result hold for every item.
 
 use super::{Exit, Flows, Frame, Kind, Prover, State, Step, Term, item_at, one_item, unknown};
-use crate::hir::{Expr, LocalId};
+use crate::hir::{Expr, ExprKind};
+use crate::ir::{Callee, FunctionId};
 use crate::types::Type;
+use foldhash::HashMap;
 use osso_runtime::value::{NONE, SOME};
 
 #[derive(Clone, Copy)]
 pub(super) struct Closure<'a> {
-    pub frame: Frame<'a>,
-    pub param: LocalId,
-    pub body: &'a Expr,
+    frame: Frame<'a>,
+    expr: &'a Expr,
+}
+
+impl<'a> Closure<'a> {
+    pub(super) fn new(frame: Frame<'a>, expr: &'a Expr) -> Option<Self> {
+        match &expr.kind {
+            ExprKind::Closure { params, .. } if params.len() == 1 => Some(Self { frame, expr }),
+            ExprKind::Function(_) => Some(Self { frame, expr }),
+            _ => None,
+        }
+    }
 }
 
 /// The value of a closure, as a term that contains the name of its item.
@@ -76,11 +87,39 @@ impl<'a> Prover<'a> {
         let item = self.declare(item_type)?;
         let mut state = state.clone();
         state.path.extend(facts(&item, self));
-        state.locals.insert(closure.param, item.clone());
         let outer = std::mem::replace(&mut self.in_closure, true);
-        let (_, value) = self.condition(closure.frame, closure.body, state)?;
+        let value = self.apply(closure, item.clone(), state);
         self.in_closure = outer;
-        Ok(ItemValue { item, value })
+        Ok(ItemValue { item, value: value? })
+    }
+
+    fn apply(&mut self, closure: Closure<'a>, item: Term, mut state: State) -> Step<Term> {
+        let Closure { frame, expr } = closure;
+        let function = match &expr.kind {
+            ExprKind::Closure { params, body } => {
+                state.locals.insert(params[0], item);
+                return self.condition(frame, body, state).map(|(_, value)| value);
+            }
+            ExprKind::Function(function) => self.specialize(frame, function),
+            _ => unreachable!("a closure or a named function"),
+        };
+        let Callee::Function(FunctionId::Body(id)) = self.context.callee(&function) else {
+            return unknown("the function passed as an argument has no Osso body");
+        };
+        let inner = self.frame(id, Vec::leak(self.method_types(&function, id)))?;
+        let [param] = inner.body.params[..] else {
+            return unknown("the function passed as an argument needs more than one parameter");
+        };
+        let mut locals = HashMap::default();
+        locals.insert(param, item);
+        let site = super::Site { frame, span: expr.span };
+        let pure = self.context.signature(&function).pure;
+        let ty = self.result_type(inner);
+        let mut flows = self.run_body(inner, locals, state, &ty, pure, site)?;
+        match flows.pop() {
+            Some((_, Exit::Value(value))) => Ok(value),
+            _ => unknown("the function passed as an argument always panics"),
+        }
     }
 
     fn option_result(

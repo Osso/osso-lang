@@ -1411,6 +1411,16 @@ impl<'a> Prover<'a> {
 
     // Calls
 
+    fn specialize(&self, frame: Frame, callee: &hir::Callee) -> hir::Callee {
+        let change = |ty: &Type| self.ty(frame, ty);
+        hir::Callee {
+            item: callee.item,
+            method: callee.method,
+            type_args: callee.type_args.iter().map(change).collect(),
+            implementer: callee.implementer.as_ref().map(change),
+        }
+    }
+
     fn closure_path(&self, code: &Callee) -> Option<String> {
         let (item, method) = match code {
             Callee::Native(native) => (native.item, native.method),
@@ -1440,14 +1450,7 @@ impl<'a> Prover<'a> {
                 Ok(vec![(state, Exit::Value(unit.clone()))])
             });
         }
-        // The callee with the types of this call.
-        let change = |ty: &Type| ty.substitute(frame.types, None);
-        let callee = hir::Callee {
-            item: callee.item,
-            method: callee.method,
-            type_args: callee.type_args.iter().map(change).collect(),
-            implementer: callee.implementer.as_ref().map(change),
-        };
+        let callee = self.specialize(frame, callee);
         let signature = self.context.signature(&callee);
         let ty = self.ty(frame, &expr.ty);
         let code = self.context.callee(&callee);
@@ -1460,11 +1463,9 @@ impl<'a> Prover<'a> {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
         }
         if let (Some(receiver), [arg]) = (receiver, args)
-            && let ExprKind::Closure { params, body } = &arg.value.kind
-            && let [param] = params[..]
+            && let Some(closure) = Closure::new(frame, &arg.value)
             && let Some(path) = self.closure_path(&code)
         {
-            let closure = Closure { frame, param, body };
             return self.call_with_closure(&path, receiver, closure, &ty, state);
         }
         if let (Callee::Native(native), Some(receiver), [other]) = (&code, receiver, args)
@@ -1538,12 +1539,24 @@ impl<'a> Prover<'a> {
                 let ty = this.ty(inner, &inner.body.locals[local.0 as usize].ty);
                 *value = this.short(std::mem::take(value), &ty)?;
             }
-            if inner.body.requires.is_empty() && inner.body.ensures.is_empty() {
-                this.inline(inner, locals, state, &ty)
-            } else {
-                this.use_contract(inner, locals, state, &ty, signature.pure, site)
-            }
+            this.run_body(inner, locals, state, &ty, signature.pure, site)
         })
+    }
+
+    fn run_body(
+        &mut self,
+        inner: Frame<'a>,
+        locals: HashMap<LocalId, Term>,
+        state: State,
+        ty: &Type,
+        pure: bool,
+        site: Site,
+    ) -> Step<Flows<Term>> {
+        if inner.body.requires.is_empty() && inner.body.ensures.is_empty() {
+            self.inline(inner, locals, state, ty)
+        } else {
+            self.use_contract(inner, locals, state, ty, pure, site)
+        }
     }
 
     /// `optional.unwrap_or(other)`, where only a missing value needs `other`. With a fallible
