@@ -81,7 +81,7 @@ fn main() {
 It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 
 - `: Show` after the name of the type is a trait. Its method `show` makes the text for `print` and for `"{item}"`. A type without it shows its source form: `Item { name: "tea", count: 1 }`, or `Color::Red` for an enum. The float `2f` shows as `2.0`.
-- An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`. The copy costs nothing until one of the two changes; that first change copies the list, the map or the record once. So give a large list to a function without a thought, but do not change it in a loop while a second name that you use later still has it. A field is such a name: `let mut rows = self.rows; rows.push(row); self.rows = rows;` copies the list. Change `self.rows` itself, or write `self.rows = [];` after the first line.
+- An assignment gives a copy: `first` stays the same. There are no references, no `&`, and no `clone`. A copy can update a reference count. It does not copy the items of a list or map until one of the two values changes. So give a large list to a function without a thought, but do not change it in a loop while a second name that you use later still has it. A field is such a name: `let mut rows = self.rows; rows.push(row); self.rows = rows;` copies the list. Change `self.rows` itself, or write `self.rows = [];` after the first line.
 - `Item { ...first, count: 5 }` is a copy of `first` with another count. The `...first` comes first.
 - A `mut` parameter changes the variable of the caller, also a list or a number. The call says it: `rename(mut second, ...)`. For a copy that only the function changes, write no `mut` in the parameter, and start with `let mut items = items;`. A method that changes `self`, or calls a method that does, has `mut self`.
 - Values are read from left to right, the receiver first. `heap.at(heap.add())` would give `at` the old `heap`, so it is an error (E0446). Write `let index = heap.add();` before it. A part, as in `both(parser.at, parser.next())`, is read before the change and is allowed.
@@ -217,6 +217,8 @@ Instructions of the processor for one operation in a release build, measured on 
 | `/` or a sum with a fraction (`num`) | 320 to 410 |
 | A new text, `"a{i}"` | 460 |
 | The first change after a copy of a list | 17 for each item |
+
+The low cost for a record assumes that the compiler can remove most of the work. A release build can pass [up to eight words](../specs/compiler.md) as separate values. A recursive call can pass all those fields again at each level. In a loop of 300,000 iterations with ten recursive calls per iteration, passing a six-field record took 198.6 million instructions for the whole loop, compared with 126.3 million for two fields. The loop read the same two fields in both cases.
 
 So in the inner loop of a program: give a function that changes one buffer the buffer itself (`mut data: bytes`) and not the record that has it; make one int from two small ones for the key of a map (`y * width + x`); write `list.push(x)` and not `list += [x]`, which makes a list first (360); and use `div` or floats, not `/` on ints. Elsewhere, write the code that is easiest to read.
 
