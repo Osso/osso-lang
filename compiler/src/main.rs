@@ -20,7 +20,9 @@ usage: osso <command>
   doc <name>                show standard declarations, e.g. `doc bytes` or `doc std::fs`
   check [--json] [path]     report the errors of a file or project; --json prints one per line
   fmt [--check] [path...]   format files; the default path is the current directory
-  --version                 print the version";
+  --version                 print the version
+
+Use `osso <command> --help` for options and examples.";
 
 /// The compiler makes many small objects in many threads, where the allocator of the system waits for
 /// the kernel.
@@ -79,8 +81,13 @@ fn command(mut args: Vec<OsString>) -> ExitCode {
 }
 
 fn dispatch(args: &[&str], program_args: Vec<OsString>) -> ExitCode {
+    if let [command, "--help" | "-h"] = args
+        && let Some((usage, details)) = command_help(command)
+    {
+        println!("usage: osso {usage}\n\n{details}");
+        return ExitCode::SUCCESS;
+    }
     let run: fn(&[&str]) -> ExitCode = match args {
-        ["run", "--help" | "-h"] => return help(),
         ["run", rest @ ..] => return with_stack(|| commands::run::run(rest, program_args)),
         ["build", ..] => commands::build::run,
         ["test", ..] => commands::test::run,
@@ -106,10 +113,74 @@ fn dispatch(args: &[&str], program_args: Vec<OsString>) -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
-    match &args[1..] {
-        ["--help" | "-h"] => help(),
-        rest => with_stack(|| run(rest)),
-    }
+    with_stack(|| run(&args[1..]))
+}
+
+fn command_help(command: &str) -> Option<(&'static str, &'static str)> {
+    Some(match command {
+        "run" => (
+            commands::run::USAGE,
+            "Compile in memory and run a dev build. Use `osso build --release` for optimized code.
+  --    Pass all following arguments to the program, including options.
+
+Example: osso run main.osl -- --help",
+        ),
+        "build" => (
+            commands::build::USAGE,
+            "Write a program and print its path. Project builds go in .osso/dev or .osso/release.
+  -o <file>    Write to this path instead.
+  --library    Write a shared library with a C interface instead of an executable.
+  --release    Optimize with LLVM. Skip contracts unless you also give --contracts.
+
+Example: osso build --release -o app",
+        ),
+        "test" => (
+            commands::test::USAGE,
+            "Run tests and generated contract checks. Reuse unchanged passes when possible.
+  --only <text>      Select tests whose module or name contains this text.
+  --limit <seconds>  Set a positive time limit for each test. The default is 60 seconds.
+  --release          Optimize with LLVM. Add --contracts to include contract checks.
+
+Example: osso test --only 'empty list' --limit 5",
+        ),
+        "prove" => (
+            commands::prove::USAGE,
+            "Check one function's contracts by name or module::name.
+  --all    Check every contract instead of naming one function.
+
+Exit 1 means disproved. Exit 3 means unknown, not proved.
+Example: osso prove --all main.osl",
+        ),
+        "eval" => (
+            commands::eval::USAGE,
+            "Evaluate one expression and print its value. Quote it as one shell argument.
+
+Example: osso eval '1 / 3 + 2 / 3'",
+        ),
+        "doc" => (
+            commands::DOC_USAGE,
+            "Show public declarations and comments for a prelude name or a standard module.
+No project is needed.
+
+Examples: osso doc bytes
+          osso doc std::fs",
+        ),
+        "check" => (
+            commands::check::USAGE,
+            "Check the program and its tests without writing an executable.
+  --json    Print one JSON object per diagnostic with byte offsets and available fixes.
+
+Example: osso check --json main.osl",
+        ),
+        "fmt" => (
+            "fmt [--check] [path...]",
+            "Format files and update imports in place. Without a path, use the current directory.
+  --check    List files that need formatting without writing them. Exit 1 if any need changes.
+
+Example: osso fmt --check src",
+        ),
+        _ => return None,
+    })
 }
 
 fn help() -> ExitCode {

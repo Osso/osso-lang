@@ -48,14 +48,16 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
     eprintln!("{shown} error{}", if shown == 1 { "" } else { "s" });
 }
 
+pub const DOC_USAGE: &str = "doc <name>";
+
 pub fn doc(args: &[&str]) -> ExitCode {
     let [name] = args else {
-        return wrong_use("expected one prelude name or standard module", "doc <name>");
+        return wrong_use("expected one prelude name or standard module", DOC_USAGE);
     };
     let Some(text) = osso::format::standard_declarations(name) else {
         return wrong_use(
             &format!("no declaration for `{name}`; try `bytes` or `std::fs`"),
-            "doc <name>",
+            DOC_USAGE,
         );
     };
     print!("{text}");

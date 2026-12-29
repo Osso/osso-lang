@@ -11,10 +11,12 @@ use serde_json::json;
 use std::path::Path;
 use std::process::ExitCode;
 
+pub const USAGE: &str = "check [--json] [file or project]";
+
 pub fn run(args: &[&str]) -> ExitCode {
     let as_json = args.contains(&"--json");
     let paths: Vec<&str> = args.iter().copied().filter(|arg| *arg != "--json").collect();
-    let path = match one_path(&paths, "check [--json] [file or project]") {
+    let path = match one_path(&paths, USAGE) {
         Ok(path) => path,
         Err(code) => return code,
     };

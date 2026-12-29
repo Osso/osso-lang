@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "test [file or project] [--only <text in module or name>] [--limit <seconds>] \
+pub const USAGE: &str = "test [file or project] [--only <text in module or name>] [--limit <seconds>] \
     [--release [--contracts]]";
 
 pub fn run(args: &[&str]) -> ExitCode {

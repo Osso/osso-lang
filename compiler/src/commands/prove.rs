@@ -21,7 +21,7 @@ struct Outcome {
     unknown: usize,
 }
 
-const USAGE: &str = "prove <function or --all> [file or project]";
+pub const USAGE: &str = "prove <function or --all> [file or project]";
 
 pub fn run(args: &[&str]) -> ExitCode {
     let (function, path) = match args {

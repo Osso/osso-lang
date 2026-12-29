@@ -5,7 +5,7 @@ use osso::project::{ARTIFACTS, Project, load_program};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "build [file or project] [-o <file>] [--library] [--release [--contracts]]";
+pub const USAGE: &str = "build [file or project] [-o <file>] [--library] [--release [--contracts]]";
 
 pub fn run(args: &[&str]) -> ExitCode {
     let (mode, mut args) = take_mode(args);

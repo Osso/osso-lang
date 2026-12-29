@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "run [file or project] [-- <argument>...]";
+pub const USAGE: &str = "run [file or project] [-- <argument>...]";
 
 pub fn run(own: &[&str], args: Vec<OsString>) -> ExitCode {
     let own = own.strip_suffix(&["--"]).unwrap_or(own);

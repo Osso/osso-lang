@@ -7,10 +7,11 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const MODULE: &str = "eval";
+pub const USAGE: &str = "eval '<expression>'";
 
 pub fn run(args: &[&str]) -> ExitCode {
     let [expression] = args else {
-        eprintln!("usage: osso eval '<expression>'");
+        eprintln!("usage: osso {USAGE}");
         return ExitCode::from(FAILURE);
     };
     let (root, mut sources) = match load_around(Path::new(".")) {
