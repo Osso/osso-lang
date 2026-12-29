@@ -70,6 +70,21 @@ fn operators_group_by_precedence() {
 }
 
 #[test]
+fn alias_errors_follow_the_result_type() {
+    for ty in ["A | int ! B", "int ! A | B ! C"] {
+        let source = format!("type U = {ty}; type V = int;");
+        let parsed = parse(&source);
+        assert_eq!(parsed.errors.len(), 1);
+        let error = &parsed.errors[0];
+        assert_eq!(error.code, "E0100");
+        assert_eq!(error.span.text(&source), "!");
+        assert!(error.help.as_deref().unwrap().contains("T ! A | B"));
+        assert_eq!(parsed.module.items.len(), 1);
+    }
+    assert!(codes("type Errors = A | B; type Result = int ! A | B;").is_empty());
+}
+
+#[test]
 fn a_method_after_an_integer_can_follow_a_comment() {
     let calls = "a.0. // text\n f(); 12. // first\n // second\n bit_or(1); 3. abs();";
     assert_eq!(body_codes(calls), [""; 0]);

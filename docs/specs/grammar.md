@@ -58,7 +58,7 @@ method   = { attr } [ 'pub' ] fn ;
 impl     = 'impl' [ generics ] path_type 'for' type '{' { method } '}' ;     (* only for a type of `std` *)
 
 const    = 'const' IDENT ':' type '=' expr ';' ;
-alias    = 'type' IDENT [ generics ] '=' type { '|' type } ';' ;
+alias    = 'type' IDENT [ generics ] '=' plain [ '!' plain ] { '|' plain } ';' ;
 test     = 'test' TEST_NAME [ 'uses' IDENT { ',' IDENT } ] block ;
 ```
 

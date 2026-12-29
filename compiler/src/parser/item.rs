@@ -650,6 +650,11 @@ impl Parser<'_> {
         }
         self.expect(Token::Eq)?;
         let ty = self.alias_type()?;
+        if self.peek() == Token::Not {
+            let error = Diagnostic::new("E0100", self.span(), "unexpected `!` in a type alias");
+            return self
+                .fail(error.help("write `A | B` for the errors or `T ! A | B` for the result"));
+        }
         self.expect_semicolon();
         Ok(Alias { name, generics, ty })
     }
