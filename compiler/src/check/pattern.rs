@@ -153,9 +153,7 @@ impl<'a> Checker<'a> {
     }
 
     fn literal_pattern(&mut self, span: Span, literal: &Type, ty: &Type) {
-        // An int literal can match a num.
-        let is_number = self.is(literal, self.builtin().int) && self.is(ty, self.builtin().num);
-        if !is_number {
+        if !self.widens_int(literal, ty) {
             self.same_type(literal, ty, span);
         }
     }

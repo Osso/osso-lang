@@ -992,6 +992,10 @@ impl<'a> Checker<'a> {
         matches!(self.inference.shallow(ty), Type::Named(named) if named.item == item)
     }
 
+    fn widens_int(&self, found: &Type, target: &Type) -> bool {
+        self.is(found, self.builtin().int) && self.is(target, self.builtin().num)
+    }
+
     fn is_never(&self, ty: &Type) -> bool {
         self.is(ty, self.builtin().never)
     }
@@ -1433,9 +1437,7 @@ impl<'a> Checker<'a> {
             return value;
         }
         match (&found, &target) {
-            (_, Type::Named(_))
-                if self.is(&found, self.builtin().int) && self.is(&target, self.builtin().num) =>
-            {
+            (_, Type::Named(_)) if self.widens_int(&found, &target) => {
                 return self.convert(Conversion::IntToNum, value, target);
             }
             // The value of `?` has no error any more, so it is the value of a fallible result.

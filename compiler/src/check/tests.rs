@@ -637,6 +637,16 @@ fn a_method_rename_must_fit_the_arguments() {
             "E0404 `int ! str` has no method `to_string` [handle the error first, for example with `?`]"
         ]
     );
+    for (call, example) in [
+        (r#"b"a".includes((97))"#, "value.contains(part)"),
+        (r#"b"a".has("a")"#, "value.contains(part)"),
+        (r#""abc".index_of(b"a")"#, "value.find(part)"),
+        (r#""abc".index_of(start: true, part: "b")"#, "value.find(part)"),
+        ("[1].every(3)", "value.all(matches)"),
+    ] {
+        let found = body_errors(&format!("let _ = {call};"));
+        assert!(found.len() == 1 && found[0].ends_with(&format!("`{example}`]")), "{found:?}");
+    }
     for call in ["index_of(\"b\")", "index_of(start: 0, part: \"b\")"] {
         let found = body_errors(&format!("let _ = \"abc\".{call};"));
         assert_eq!(found, ["E0404 `str` has no method `index_of` <find>"]);
@@ -651,6 +661,11 @@ fn a_call_of_a_method_as_a_function_shows_the_method_call() {
     assert_eq!(check("map([1], x => x + 1)"), is_method("map", "[1].map(x => x + 1)"));
     assert_eq!(check("min(1 + 2, 4)"), is_method("min", "(1 + 2).min(4)"));
     assert_eq!(check("len([1])"), is_method("len", "[1].len()"));
+    assert_eq!(check("min(1.5, 4)"), is_method("min", "1.5.min(4)"));
+    assert_eq!(
+        check(r#"contains(b"a", 97)"#),
+        ["E0400 `contains` is a method, not a function [call it as `value.contains(part)`]"]
+    );
     assert_eq!(
         check(r#"find("abc", start: 1, part: "c")"#),
         is_method("find", r#""abc".find(start: 1, part: "c")"#)

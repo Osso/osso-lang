@@ -46,18 +46,6 @@ fn argument_position(
     }
 }
 
-fn accepts_arguments(signature: &FunctionSignature, args: &[ast::Argument]) -> bool {
-    let mut given = vec![false; signature.params.len()];
-    for (index, arg) in args.iter().enumerate() {
-        let Some(position) = argument_position(signature, index, arg) else { return false };
-        if given[position] || signature.params[position].mutable != arg.mutable {
-            return false;
-        }
-        given[position] = true;
-    }
-    signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
-}
-
 /// A call with parameter names in place of the arguments. Omit trailing defaults.
 fn example_call(method: &FunctionSignature) -> String {
     let count = method.params.iter().rposition(|param| !param.has_default).map_or(0, |i| i + 1);
@@ -1379,7 +1367,34 @@ impl<'a> Checker<'a> {
                 return false;
             }
         }
-        accepts_arguments(signature, args)
+        let mut given = vec![false; signature.params.len()];
+        for (index, arg) in args.iter().enumerate() {
+            let Some(position) = argument_position(signature, index, arg) else { return false };
+            let param = &signature.params[position];
+            if given[position]
+                || param.mutable != arg.mutable
+                || !self.literal_fits(&arg.value, &param.ty)
+            {
+                return false;
+            }
+            given[position] = true;
+        }
+        signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
+    }
+
+    /// Reject definite mismatches without inferring an argument again for a diagnostic.
+    fn literal_fits(&self, arg: &ast::Expr, target: &Type) -> bool {
+        let found = match &arg.kind {
+            ast::ExprKind::Paren(inner) => return self.literal_fits(inner, target),
+            ast::ExprKind::Literal(literal) => self.literal_type(*literal),
+            ast::ExprKind::String(_) => self.str(),
+            _ => return true,
+        };
+        match target {
+            Type::Named(_) => found == *target || self.widens_int(&found, target),
+            Type::Function { .. } | Type::Tuple(_) => false,
+            _ => true,
+        }
     }
 
     /// A rename needs an available method that accepts these arguments.
