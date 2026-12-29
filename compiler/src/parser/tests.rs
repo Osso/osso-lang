@@ -43,6 +43,19 @@ fn body_codes(body: &str) -> Vec<&'static str> {
 }
 
 #[test]
+fn generic_close_before_equals_ends_the_type_span() {
+    for ty in ["Option<int>", "Option<Option<int>>", "Option<int,>"] {
+        let source = format!("const X: {ty}=None;");
+        let parsed = parse(&source);
+        assert_eq!(parsed.errors, [], "{source}");
+        let ItemKind::Const(item) = &parsed.module.items[0].kind else { panic!() };
+        assert_eq!(item.ty.span.text(&source), ty);
+        assert_eq!(item.value.span.text(&source), "None");
+    }
+    assert_eq!(expression_shape("a>=b"), "(a >= b)");
+}
+
+#[test]
 fn examples_parse() {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
     let mut count = 0;

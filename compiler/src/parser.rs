@@ -50,6 +50,8 @@ struct Parser<'a> {
     source: &'a str,
     lexemes: Vec<Lexeme>,
     position: usize,
+    /// Byte position of the `=` left after a generic list consumed the `>` of `>=`.
+    split_equals: Option<u32>,
     errors: Vec<Diagnostic>,
     /// False at the top level of an `if`, `while`, `match` or `for` head, where `{` opens the body.
     records_allowed: bool,
@@ -71,6 +73,7 @@ impl<'a> Parser<'a> {
             source,
             lexemes,
             position: 0,
+            split_equals: None,
             errors,
             records_allowed: true,
             holes: None,
@@ -94,6 +97,11 @@ impl<'a> Parser<'a> {
     }
 
     fn previous(&self) -> Span {
+        if let Some(end) = self.split_equals
+            && end == self.span().start
+        {
+            return Span { start: end - 1, end };
+        }
         self.lexemes[self.position.saturating_sub(1)].span
     }
 
@@ -476,17 +484,28 @@ impl<'a> Parser<'a> {
         mut item: impl FnMut(&mut Self) -> Parse<T>,
     ) -> Parse<Vec<T>> {
         let mut items = Vec::new();
-        while self.peek() != close {
+        while !self.eat_close(close) {
             items.push(item(self)?);
             if !self.eat(Token::Comma) {
+                if !self.eat_close(close) {
+                    return self.unexpected(&format!("`,` or {}", close.describe()));
+                }
                 break;
             }
         }
-        if self.peek() != close {
-            return self.unexpected(&format!("`,` or {}", close.describe()));
-        }
-        self.advance();
         Ok(items)
+    }
+
+    fn eat_close(&mut self, close: Token) -> bool {
+        if close != Token::Greater || self.peek() != Token::GreaterEq {
+            return self.eat(close);
+        }
+        // Leave `=` for the initializer without shifting the rest of the token vector.
+        let current = &mut self.lexemes[self.position];
+        current.token = Token::Eq;
+        current.span.start += 1;
+        self.split_equals = Some(current.span.start);
+        true
     }
 
     /// Runs `parse` inside brackets, where records are allowed again.
