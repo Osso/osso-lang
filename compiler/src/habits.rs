@@ -134,14 +134,11 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             "keep one item in a variable: `let old = list[a]; list[a] = list[b]; list[b] = old;`"
         }
         ("List", "tail") => "write `list.skip(1)`",
-        ("List", "sort" | "sorted" | "sort_by" | "sort_by_key") => {
-            "`sorted_by(x => x)` gives a sorted list; the function gives the key of an item"
+        ("List", "sort" | "sort_by" | "sort_by_key") => {
+            "`sorted()` gives a new list for items with `Ord`; use `sorted_by(item => key)` for a key"
         }
-        ("List", "max") => {
-            "`max_by(x => x)` gives an `Option`; the function gives the key of an item"
-        }
-        ("List", "min") => {
-            "`min_by(x => x)` gives an `Option`; the function gives the key of an item"
+        ("List", "sorted" | "min" | "max") => {
+            "the items need `Ord`; use `sorted_by`, `min_by` or `max_by` with a key that has `Ord`"
         }
         ("List" | "Map" | "Set", "for_each" | "each") => "write a loop: `for x in list { ... }`",
         ("Map", "set" | "put") => "write `map[key] = value;`",

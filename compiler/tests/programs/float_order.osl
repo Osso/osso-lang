@@ -20,11 +20,11 @@ fn main() {
     let nan = 0f / 0f;
     let infinity = 1f / 0f;
     let values = [2.5f, nan, -1f, infinity, 0f, 1e300f, -infinity, -0f, -1e-300f, 3f, nan, -2.5f];
-    print(values.sorted_by(x => x));
+    print(values.sorted());
     print(values.sorted_by(x => -x));
     print(values.sorted_by(x => (x, 1)));
     print(values.sorted_by(x => Price { value: x }));
-    print("{values.min_by(x => x)} {values.max_by(x => x)}");
+    print("{values.min()} {values.max()}");
     let empty: List<float> = [];
     print(empty.min_by(x => x));
 

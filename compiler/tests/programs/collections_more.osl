@@ -23,7 +23,10 @@ fn main() {
     // The first one of several with the same key.
     print([words.min_by(word => word.byte_len()), words.max_by(word => word.byte_len())]);
     let none: List<int> = [];
-    print([none.max_by(n => n), none.min_by(n => n), [3, 9, 4].max_by(n => -n)]);
+    print([none.max(), none.min(), [3, 9, 4].max_by(n => -n)]);
+    assert(none.sorted() == none);
+    assert(words.map(word => word.byte_len()).max() == Some(5));
+    assert([(2, "a"), (1, "z")].min() == Some((1, "z")));
     print(["b": 1, "a": 2].entries());
     print(["b": 1, "a": 2].entries().map(((name, count)) => "{name}{count}"));
     let pairs = [(1, (2, 3)), (4, (5, 6))];

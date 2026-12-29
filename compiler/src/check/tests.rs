@@ -1071,9 +1071,9 @@ fn generic_calls_infer_their_types() {
         ]
     );
     assert_eq!(
-        body_errors("[1].max();"),
+        body_errors("print([Some(1)].max());"),
         [
-            "E0404 `List<int>` has no method `max` [`max_by(x => x)` gives an `Option`; the function gives the key of an item]"
+            "E0404 `List<Option<int>>` has no method `max` [the items need `Ord`; use `sorted_by`, `min_by` or `max_by` with a key that has `Ord`]"
         ]
     );
     assert_eq!(
@@ -1658,7 +1658,7 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("print([1].fold(0, print(1)));", "`(a, b) => value`"),
         ("print(\"abc\".take(2));", "`text.chars()`"),
         ("print([1].reduce(0, (a, b) => a + b));", "<fold>"),
-        ("print([1].sort());", "`sorted_by(x => x)`"),
+        ("print([1].sort());", "`sorted()`"),
         ("[1].for_each(x => print(x));", "for x in list"),
         ("print(\"1\".to_int());", "int::parse(text)"),
         ("for (i, x) in [1] { print(x + i); }", "list.enumerate()"),

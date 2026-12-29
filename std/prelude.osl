@@ -399,6 +399,30 @@ pub struct List<T> {
     pub pure fn join(self, separator: str) -> str;
 }
 
+/// Lists whose items have an order. Equal items keep their original order.
+pub trait OrderedList<T> {
+    /// The first smallest item, or `None` for an empty list.
+    pure fn min(self) -> Option<T>;
+    /// The first largest item, or `None` for an empty list.
+    pure fn max(self) -> Option<T>;
+    /// A new list in ascending order.
+    pure fn sorted(self) -> List<T>;
+}
+
+impl<T: Ord> OrderedList<T> for List<T> {
+    pure fn min(self) -> Option<T> {
+        self.min_by(x => x)
+    }
+
+    pure fn max(self) -> Option<T> {
+        self.max_by(x => x)
+    }
+
+    pure fn sorted(self) -> List<T> {
+        self.sorted_by(x => x)
+    }
+}
+
 /// Keeps the order in which keys were added.
 pub struct Map<K: Hash, V> {
     /// A later pair replaces an earlier one with the same key.
