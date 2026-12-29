@@ -844,6 +844,9 @@ impl<'a> Checker<'a> {
 
     /// Finds the types in `ty` that have a rule for their parts.
     fn limited_types(&self, ty: &Type, span: Span, found: &mut Vec<(Type, Span)>) {
+        if matches!(ty, Type::Fallible { .. } | Type::Union(_)) {
+            found.push((ty.clone(), span));
+        }
         let visit = |part: &Type| self.limited_types(part, span, found);
         match ty {
             Type::Named(named) => self.limited_named(named, span, found),
@@ -852,18 +855,10 @@ impl<'a> Checker<'a> {
                     self.limited_named(named, span, found);
                 }
             }
-            Type::Tuple(items) => items.iter().for_each(visit),
-            Type::Union(items) => {
-                found.push((ty.clone(), span));
-                items.iter().for_each(visit);
-            }
+            Type::Tuple(items) | Type::Union(items) => items.iter().for_each(visit),
             Type::Function { params, result } => params.iter().chain([&**result]).for_each(visit),
             Type::Fallible { value, errors } => {
-                found.push((ty.clone(), span));
-                self.limited_types(value, span, found);
-                for error in errors.iter() {
-                    self.limited_types(error, span, found);
-                }
+                std::iter::once(&**value).chain(errors.iter()).for_each(visit);
             }
             _ => {}
         }
