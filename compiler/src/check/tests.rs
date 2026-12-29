@@ -668,6 +668,9 @@ fn method_edits_check_nested_types_without_losing_contextual_conversions() {
         ("let mut xs = [Some(1)];", r#"Some("a")"#),
         ("let mut xs = [(1, 2)];", r#"("x", 2)"#),
         ("let mut xs = [[1.5]]; let v = [2];", "(v)"),
+        ("let mut xs = [[1.5]]; let v = [2];", "{v}"),
+        ("let mut xs = [[[1.5]]]; let v = [2];", "[v]"),
+        ("let mut xs = [Some([1.5])]; let v = [2];", "Some(v)"),
     ] {
         for call in [format!("xs.append({item})"), format!("push(xs, {item})")] {
             let errors = body_errors(&format!("{setup} {call};"));

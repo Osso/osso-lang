@@ -1376,7 +1376,7 @@ impl<'a> Checker<'a> {
             let target = param.ty.substitute(&callee.type_args, callee.implementer.as_ref());
             if given[position]
                 || param.mutable != arg.mutable
-                || !self.argument_fits(&arg.value, found, &target)
+                || !self.argument_fits(Some(&arg.value), found, &target)
             {
                 return false;
             }
@@ -1385,34 +1385,52 @@ impl<'a> Checker<'a> {
         signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
     }
 
-    fn argument_fits(&self, arg: &ast::Expr, found: &Type, target: &Type) -> bool {
-        use ast::ExprKind::{Field, Index, Paren, Path, TupleField};
-        let mut arg = arg;
-        while let Paren(inner) = &arg.kind {
-            arg = inner;
-        }
-        // A list literal can widen each int to num. An existing List<int> cannot.
-        let stored =
-            matches!(arg.kind, Path { .. } | Field { .. } | Index { .. } | TupleField { .. });
-        self.widens_int(found, target) || self.types_fit(found, target, !stored)
-    }
-
-    /// Only reject known conflicts. A corrected call can still infer open types.
-    fn types_fit(&self, found: &Type, target: &Type, contextual: bool) -> bool {
+    /// Widening needs an expression to convert. A list literal has one per item, but
+    /// an existing list has none, even when that list occurs inside another literal.
+    fn argument_fits(&self, arg: Option<&ast::Expr>, found: &Type, target: &Type) -> bool {
         use Type::{Function, Named, Tuple};
+        use ast::ExprKind as E;
         let found = self.inference.shallow(found);
         let target = self.inference.shallow(target);
-        if self.is_never(found) || contextual && self.widens_int(found, target) {
+        if self.is_never(found) || arg.is_some() && self.widens_int(found, target) {
             return true;
         }
-        let all_fit = |a: &[Type], b: &[Type], contextual| {
-            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.types_fit(x, y, contextual))
+        let kind = arg.map(|arg| &arg.kind);
+        let items = match kind {
+            Some(E::Paren(inner)) => return self.argument_fits(Some(inner), found, target),
+            Some(E::Block(block)) => {
+                return self.argument_fits(block.value.as_deref(), found, target);
+            }
+            Some(E::Tuple(items)) => items.as_slice(),
+            _ => &[],
+        };
+        let all_fit = |a: &[Type], b: &[Type]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .enumerate()
+                    .all(|(i, (x, y))| self.argument_fits(items.get(i), x, y))
         };
         match (found, target) {
-            (Named(a), Named(b)) => a.item == b.item && all_fit(&a.args, &b.args, contextual),
-            (Tuple(a), Tuple(b)) => all_fit(a, b, contextual),
+            (Named(a), Named(b)) if a.item != b.item => false,
+            (Named(a), Named(b)) => match kind {
+                Some(E::List(values)) if a.item == self.builtin().list => {
+                    values.iter().all(|v| self.argument_fits(Some(v), &a.args[0], &b.args[0]))
+                }
+                Some(E::Call { args, .. })
+                    if a.item == self.builtin().option && args.len() == 1 =>
+                {
+                    self.argument_fits(Some(&args[0].value), &a.args[0], &b.args[0])
+                }
+                _ => all_fit(&a.args, &b.args),
+            },
+            (Tuple(a), Tuple(b)) => all_fit(a, b),
             (Function { params: a, result: x }, Function { params: b, result: y }) => {
-                all_fit(a, b, false) && self.types_fit(x, y, contextual)
+                let body = match kind {
+                    Some(E::Closure { body, .. }) => Some(body.as_ref()),
+                    _ => None,
+                };
+                all_fit(a, b) && self.argument_fits(body, x, y)
             }
             (Named(_) | Tuple(_) | Function { .. }, Named(_) | Tuple(_) | Function { .. }) => false,
             _ => true,
