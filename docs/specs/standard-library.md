@@ -118,6 +118,7 @@ Equal items have no insertion-order guarantee.
 ### Compression (`std::deflate`)
 
 - [x] CHOSEN: `compress` and `decompress` for raw deflate data, zlib and gzip. ZIP archives, PNG images, Git objects and `.gz` files need them. `decompress` has a size limit, because a small input can become very large. `decompress` rejects cut or damaged data and trailing bytes. It joins consecutive gzip members. `hash::crc32` gives the checksum of ZIP and PNG.
+- [x] CHOSEN: `decompress_one` decodes one raw deflate or zlib stream or one gzip member from a byte offset (default 0). It returns the decoded bytes and the absolute offset of the next byte without checking the remaining input. The output limit applies to this stream. A cut stream, including an empty input, is an error. An offset outside `0..=data.len()` panics.
 
 ### Hashes (`std::hash`)
 
@@ -125,8 +126,6 @@ Equal items have no insertion-order guarantee.
 - [x] CHOSEN: `sha256`, `sha384`, `sha512`, `sha1` and `crc32`, because several programs need each of them. `sha1` and `md5` are only for old formats and protocols; `md5` came when a second program needed it (FLAC, then the `ETag` of S3).
 - [x] CHOSEN: `Hasher` hashes data that comes in pieces, such as a file that is larger than the memory. It is a value: a copy keeps its own state, and `finish` can stand between two updates.
 - [x] CHOSEN: `hmac_sha256(key, data)`, because four programs wrote it themselves. `pbkdf2_sha256(password, salt, rounds)` gives the 32 bytes for a stored password, because both servers with logins wrote it themselves; in the runtime it has the speed of OpenSSL or near it.
-
-- [x] CHOSEN: `decompress_one` decodes one raw deflate or zlib stream or one gzip member from a byte offset (default 0). It returns the decoded bytes and the absolute offset of the next byte without checking the remaining input. The output limit applies to this stream. A cut stream, including an empty input, is an error. An offset outside `0..=data.len()` panics.
 
 ### ASCII (`std::ascii`)
 
