@@ -435,7 +435,10 @@ fn hex_escapes_require_ascii_digits() {
         assert_eq!(body_codes(&format!("print({literal});")), ["E0004"], "{literal}");
     }
     assert_eq!(body_codes(r"print(b'\x+4');"), ["E0002"]);
-    assert_eq!(body_codes(r#"print("\x4a\u{E9}"); print(b"\xFf\u{E9}"); print(b'\xFf');"#), []);
+    assert_eq!(
+        body_codes(r#"print("\x4a\u{E9}"); print(b"\xFf\u{E9}"); print(b'\xFf');"#),
+        [""; 0]
+    );
 }
 
 #[test]
