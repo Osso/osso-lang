@@ -257,8 +257,8 @@ pub enum Option<T> {
     pub pure fn or_error<E>(self, error: E) -> T ! E;
 }
 
-/// The methods of each value that can be an error: `str ! IoError` has those of
-/// `Fallible<str, IoError>`.
+/// This declaration supplies the methods of `T ! E`. Write `str ! IoError` for the type
+/// of a value, not `Fallible<str, IoError>`. Inside an `Option`, write `Option<str ! IoError>`.
 pub struct Fallible<T, E> {
     pub pure fn is_ok(self) -> bool;
     pub pure fn is_err(self) -> bool;

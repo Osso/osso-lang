@@ -333,6 +333,7 @@ impl<'a> Checker<'a> {
                         name.text,
                         self.show(&members[0])
                     ),
+                    _ if self.is(ty, self.builtin().fallible) => super::FALLIBLE_HELP.into(),
                     _ if self.is(ty, self.builtin().option) => {
                         let form = if &*name.text == "Ok" { "Some(value)" } else { "None" };
                         format!("write `{form}`")

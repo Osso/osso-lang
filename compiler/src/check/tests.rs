@@ -330,6 +330,21 @@ fn a_constant_in_a_pattern_stands_for_its_value() {
 }
 
 #[test]
+fn a_fallible_type_inside_an_option_uses_the_error_operator() {
+    let source = "struct Bad {}
+        fn f(x: Option<Fallible<List<int>, Bad>>) {
+            match x { Some(Ok(a)) => print(a), Some(Err(_)) => {}, None => {} }
+        }
+        fn g(x: Option<List<int> ! Bad>) { f(x); }";
+    let found = errors(source);
+    assert_eq!(found.len(), 3, "{found:?}");
+    for error in found {
+        assert!(error.contains("write `T ! E`"), "{error}");
+    }
+    assert_eq!(errors(&source.replace("Fallible<List<int>, Bad>", "List<int> ! Bad")), NONE);
+}
+
+#[test]
 fn an_unqualified_variant_keeps_the_type_of_its_nested_patterns() {
     let types = "enum Qual { Left, Right } enum Node<T> { Wrap(T), Field { value: T } }";
     for (outer, pattern) in [("Wrap", "Wrap(Left)"), ("Field", "Field { value: Left }")] {

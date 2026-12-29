@@ -31,6 +31,8 @@ use osso_runtime::effect::Effect;
 
 /// A loop that `loop` writes better: only `loop` can be the last value of a function.
 const ENDLESS: &str = "while true";
+const FALLIBLE_HELP: &str =
+    "write `T ! E` for a fallible value; `Fallible<T, E>` only declares its methods in the prelude";
 /// The variants that need no name of their type.
 const VARIANTS: [&str; 4] = ["None", "Some", "Ok", "Err"];
 
@@ -1608,6 +1610,11 @@ impl<'a> Checker<'a> {
         let error = Diagnostic::new("E0401", span, message);
         let is_exact = |ty| self.is(ty, builtin.int) || self.is(ty, builtin.num);
         let error = match (found, wanted) {
+            _ if wanted.any(&|ty| self.is(ty, builtin.fallible))
+                && found.any(&|ty| matches!(ty, Type::Fallible { .. })) =>
+            {
+                error.help(FALLIBLE_HELP)
+            }
             _ if self.is_own_error(found) => {
                 error.help("the function can fail with this error: write `return Err(value);`")
             }
