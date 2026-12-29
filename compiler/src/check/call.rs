@@ -956,7 +956,7 @@ impl<'a> Checker<'a> {
             }
             positions.push(position);
         }
-        if !self.check_argument_count(signature, args, &positions, span) {
+        if !self.check_argument_count(signature, params, args, &positions, span) {
             // It is not clear which parameter each value belongs to.
             self.check_stray(args);
             return Vec::new();
@@ -995,18 +995,19 @@ impl<'a> Checker<'a> {
     fn check_argument_count(
         &mut self,
         signature: &FunctionSignature,
+        params: &[Type],
         args: &[ast::Argument],
         positions: &[Option<usize>],
         span: Span,
     ) -> bool {
+        let parameter = |index: usize| {
+            format!("{}: {}", signature.params[index].name, self.show(&params[index]))
+        };
         let positional = args.iter().filter(|arg| arg.name.is_none()).count();
         if positional > signature.params.len() {
             let count = signature.params.len();
             let message =
                 format!("`{}` takes {}, found {positional}", signature.name, arguments(count));
-            let params = signature.params.iter();
-            let names: Vec<_> =
-                params.map(|p| format!("{}: {}", p.name, self.show(&p.ty))).collect();
             let help = if &*signature.name == "assert" {
                 "remove the text: a failure shows the condition; for your own text, write \
                  `if !condition { panic(\"text\"); }`"
@@ -1014,6 +1015,7 @@ impl<'a> Checker<'a> {
             } else if matches!(&*signature.name, "print" | "print_error") {
                 format!("write one text: `{}(\"{{a}} {{b}}\")`", signature.name)
             } else {
+                let names: Vec<_> = (0..count).map(parameter).collect();
                 format!("the parameters are ({})", names.join(", "))
             };
             self.report(Diagnostic::new("E0406", span, message).help(help));
@@ -1024,7 +1026,7 @@ impl<'a> Checker<'a> {
             .iter()
             .enumerate()
             .filter(|(index, param)| !param.has_default && !positions.contains(&Some(*index)))
-            .map(|(_, param)| format!("`{}: {}`", param.name, self.show(&param.ty)))
+            .map(|(index, _)| format!("`{}`", parameter(index)))
             .collect();
         if !missing.is_empty() {
             let message = format!("`{}` also needs {}", signature.name, missing.join(", "));

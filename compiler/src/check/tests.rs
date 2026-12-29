@@ -1483,6 +1483,29 @@ fn private_parts_stay_in_their_module() {
 }
 
 #[test]
+fn argument_count_errors_use_the_types_at_the_call() {
+    assert_eq!(
+        errors(
+            r#"fn fill<V>(n: V) {}
+            fn example<Other>(arg: Other) {
+                [1, 2].count();
+                ["abc"].map();
+                ["x": 3].get(1, 2);
+                fill::<str>();
+                [arg].find();
+            }"#
+        ),
+        [
+            "E0406 `count` also needs `matches: fn(int) -> bool`",
+            "E0406 `map` also needs `change: fn(str) -> _`",
+            "E0406 `get` takes 1 argument, found 2 [the parameters are (key: str)]",
+            "E0406 `fill` also needs `n: str`",
+            "E0406 `find` also needs `matches: fn(Other) -> bool`",
+        ]
+    );
+}
+
+#[test]
 fn named_and_default_arguments() {
     let start = "fn f(a: int, b: int = 2, c: str = \"x\") {}";
     let calling = |call: &str| errors(&format!("{start} fn g() {{ {call}; }}"));
