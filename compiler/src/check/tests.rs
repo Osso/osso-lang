@@ -992,6 +992,45 @@ fn calls_check_generic_errors_used_only_in_the_body() {
 }
 
 #[test]
+fn calls_require_distinct_error_declarations_in_a_generic_body_union() {
+    let start = "struct E<T> { v: T }
+        fn use_it<X, Y>(x: X, _y: Y) { let result: int ! X | Y = Err(x); print(result); }";
+    let check = |source| analysis_codes(&format!("{start} {source}"));
+    for source in [
+        r#"fn main() { use_it(E { v: 1 }, E { v: "x" }); }"#,
+        r#"struct Other {}
+           fn forward<Y, Z, X>(y: Y, _other: Z, x: X) { use_it(x, y); }
+           fn main() { forward(E { v: "x" }, Other {}, E { v: 1 }); }"#,
+        r#"fn main() { let call = use_it::<E<int>, E<str>>; call(E { v: 1 }, E { v: "x" }); }"#,
+    ] {
+        assert_eq!(check(source), ["E0310"], "{source}");
+    }
+    assert_eq!(check("fn main() { use_it(E { v: 1 }, E { v: 2 }); }"), NONE);
+}
+
+#[test]
+fn a_generic_body_union_checks_a_type_argument_against_a_fixed_error() {
+    let start = "struct E<T> { v: T }
+        fn use_it<X>(x: X) { let result: int ! X | E<str> = Err(x); print(result); }";
+    let check = |source| analysis_codes(&format!("{start} {source}"));
+    assert_eq!(check("fn main() { use_it(E { v: 1 }); }"), ["E0310"]);
+    assert_eq!(check(r#"fn main() { use_it(E { v: "x" }); }"#), NONE);
+}
+
+#[test]
+fn separate_generic_body_unions_can_use_errors_from_the_same_declaration() {
+    let source = r#"struct E<T> { v: T }
+        fn use_it<X, Y>(x: X, y: Y) {
+            let first: int ! X = Err(x);
+            let second: int ! Y = Err(y);
+            print(first);
+            print(second);
+        }
+        fn main() { use_it(E { v: 1 }, E { v: "x" }); }"#;
+    assert_eq!(analysis_codes(source), NONE);
+}
+
+#[test]
 fn generic_fields_require_declared_errors() {
     let start = "struct Failure {} struct C<T> { v: int ! T }";
     let check = |source| analysis_codes(&format!("{start} {source}"));
