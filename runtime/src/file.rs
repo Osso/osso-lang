@@ -9,9 +9,11 @@ use crate::system::{from_bytes, result};
 use crate::task::{lock, shared};
 use crate::value::{Data, Shared, TypeId, Value};
 use std::cmp::Ordering;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::sync::{Arc, Mutex};
 
 struct Reader {
@@ -144,6 +146,17 @@ fn file_lock(file: File) -> Value {
     Value::object(Data::Shared(Arc::new(FileLock { _file: file })))
 }
 
+fn open_reader(path: &OsStr) -> Value {
+    let name =
+        path.to_str().map_or_else(|| path.as_bytes().escape_ascii().to_string(), str::to_owned);
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) => return crate::system::io_error(&name, &error),
+    };
+    let reader = Reader { path: name, input: Mutex::new(Input::new(file)) };
+    Value::object(Data::Shared(Arc::new(reader)))
+}
+
 fn writer(path: &str, appends: bool, file: io::Result<File>) -> Value {
     let object = |file| {
         let writer = Writer { path: path.to_string(), appends, file: Mutex::new(file) };
@@ -154,15 +167,10 @@ fn writer(path: &str, appends: bool, file: io::Result<File>) -> Value {
 
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
-        "Reader::open" => native!(Effect::Files, |a| {
-            let path = a.value(0);
-            let object = |file| {
-                let input = Mutex::new(Input::new(file));
-                let reader = Reader { path: path.as_str().to_string(), input };
-                Value::object(Data::Shared(Arc::new(reader)))
-            };
-            result(path.as_str(), File::open(path.as_str()), object)
-        }),
+        "Reader::open" => native!(Effect::Files, |a| open_reader(OsStr::new(a.value(0).as_str()))),
+        "Reader::open_bytes" => {
+            native!(Effect::Files, |a| open_reader(OsStr::from_bytes(bytes(&a.value(0)))))
+        }
         "Reader::read_line" => native!(|a| {
             let (reader, limit) = (a.value(0), count_of(&a.value(1)));
             let line = |line: Option<String>| Value::option(line.map(Value::str));

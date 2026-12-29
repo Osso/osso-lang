@@ -568,6 +568,32 @@ fn only_a_program_using_byte_arguments_accepts_non_utf8_input() {
 }
 
 #[test]
+fn reader_opens_the_exact_bytes_of_a_file_name() {
+    use std::os::unix::ffi::OsStrExt;
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let raw = directory.join(std::ffi::OsStr::from_bytes(b"reader-\xff"));
+    let text_name = directory.join("reader-�");
+    std::fs::write(&raw, b"raw").unwrap();
+    std::fs::write(&text_name, b"text").unwrap();
+    let source = r#"use std::fs::{IoError, Reader};
+        fn main() -> () ! IoError {
+            print(Reader::open_bytes(b"reader-\xff")?.read()?.to_str_lossy());
+            print(Reader::open_bytes("reader-�".to_bytes())?.read()?.to_str_lossy());
+            for path in [b"missing-\xfe", "missing-é".to_bytes(), b"reader-\xff\x00more"] {
+                match Reader::open_bytes(path) {
+                    Err(e) => print(e.path),
+                    Ok(_) => print("unexpected file"),
+                }
+            }
+        }"#;
+    let (out, err, code) = run("raw_reader", source);
+    std::fs::remove_file(raw).unwrap();
+    std::fs::remove_file(text_name).unwrap();
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "raw\ntext\nmissing-\\xfe\nmissing-é\nreader-\\xff\\x00more\n");
+}
+
+#[test]
 fn a_program_reads_input_that_is_not_text() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_bytes.osl");
     let source = "use std::fs::IoError; use std::io;
