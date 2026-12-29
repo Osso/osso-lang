@@ -51,7 +51,9 @@ fn main() -> ExitCode {
         Ok(main) => main.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(error) => {
             eprintln!(
-                "error: the system cannot start the main thread: {error}\nhelp: check the address space limit `ulimit -v`; the main stack reserves 256 MiB"
+                "error: the system cannot start the main thread: {error}\nhelp: check the address \
+                 space limit `ulimit -v`; the main stack reserves {} MiB",
+                STACK >> 20
             );
             ExitCode::from(101)
         }
