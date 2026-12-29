@@ -1,0 +1,50 @@
+/// A priority queue that gives the smallest value first. Start with `MinHeap {}`.
+/// Use a pair such as `(distance, node)` to decide ties by the second value.
+pub struct MinHeap<T: Ord> {
+    items: List<T> = [],
+
+    pub pure fn is_empty(self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Adds one value. Equal values are kept.
+    pub pure fn push(mut self, value: T) {
+        let mut at = self.items.len();
+        self.items.push(value);
+        while at > 0 {
+            let parent = (at - 1).div(2);
+            if self.items[parent].compare(value) <= 0 {
+                break;
+            }
+            self.items[at] = self.items[parent];
+            at = parent;
+        }
+        self.items[at] = value;
+    }
+
+    /// Removes one minimum by `compare`, or gives `None` for an empty heap.
+    pub pure fn pop(mut self) -> Option<T> {
+        let last = self.items.pop()?;
+        let Some(first) = self.items.first() else {
+            return Some(last);
+        };
+        let size = self.items.len();
+        let mut at = 0;
+        while 2 * at + 1 < size {
+            let left = 2 * at + 1;
+            let right = left + 1;
+            let child = if right < size && self.items[right].compare(self.items[left]) < 0 {
+                right
+            } else {
+                left
+            };
+            if last.compare(self.items[child]) <= 0 {
+                break;
+            }
+            self.items[at] = self.items[child];
+            at = child;
+        }
+        self.items[at] = last;
+        Some(first)
+    }
+}

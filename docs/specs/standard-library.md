@@ -29,6 +29,10 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `http::escape_html(text)` is for content and for values between quotes. Five programs that give pages had this function.
 - [x] CHOSEN: `http::format_date(unix)` and `http::parse_date(text)` are the dates of headers such as `last-modified`. Three servers had their own table of months for it. `parse_date` also reads the two old forms, as RFC 9110 asks.
 
+### Priority queue (`std::heap`)
+
+- [x] CHOSEN: For `T: Ord`, a `MinHeap<T>` starts empty with `MinHeap {}`. `push` keeps duplicates. `pop` removes one smallest item according to `compare` and gives `None` when `is_empty()` is true. Both operations need at most logarithmically many comparisons. Equal items have no insertion-order guarantee. Use a tuple to break ties.
+
 ### Random values and base64
 
 - [x] CHOSEN: `std::random` has `data(count)` and `number(range)`. Both use the random source of the system, so they are right for tokens, and there is no second, weaker source to choose by mistake. A test declares `uses random`. There is no seed: a test that needs fixed values passes them as arguments.

@@ -1,0 +1,28 @@
+use std::heap::MinHeap;
+
+pure fn drain<T: Ord>(mut heap: MinHeap<T>) -> List<T> {
+    let mut values = [];
+    while let Some(item) = heap.pop() {
+        values.push(item);
+    }
+    values
+}
+
+fn main() {
+    let mut jobs: MinHeap<(int, str)> = MinHeap {};
+    print(jobs.pop());
+    for job in [(5, "e"), (2, "b"), (2, "a"), (2, "b"), (3, "c")] {
+        jobs.push(job);
+    }
+    let mut saved = jobs;
+    print(jobs.pop());
+    jobs.push((1, "x"));
+    print(drain(mut jobs));
+    print(drain(mut saved));
+    assert(jobs.is_empty() && saved.is_empty());
+    let mut numbers: MinHeap<float> = MinHeap {};
+    for x in [0f / 0f, 1f, -2f, 0f] {
+        numbers.push(x);
+    }
+    print(drain(mut numbers));
+}
