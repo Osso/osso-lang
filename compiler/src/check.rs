@@ -1581,24 +1581,17 @@ impl<'a> Checker<'a> {
         let Some(alias) = self.failure else {
             return format!("declare the result as `{}`", self.show(all));
         };
-        let mut missing = self.members(found);
+        let mut missing = self.inference.members(found);
         missing.retain(|error| !self.has_error(declared, error));
         format!("add `{}` to the type `{alias}`", self.show(&Type::Union(missing.into())))
     }
 
     fn widens(&mut self, from: &[Type], to: &[Type]) -> bool {
-        self.members(from).iter().all(|error| self.has_error(to, error))
-    }
-
-    fn members(&self, errors: &[Type]) -> Vec<Type> {
-        match self.inference.resolve(&Type::Union(errors.into())) {
-            Type::Union(members) => members.to_vec(),
-            single => vec![single],
-        }
+        self.inference.members(from).iter().all(|error| self.has_error(to, error))
     }
 
     fn has_error(&mut self, errors: &[Type], error: &Type) -> bool {
-        let members = self.members(errors);
+        let members = self.inference.members(errors);
         let is_open = |ty: &&Type| matches!(ty, Type::Variable(_));
         if members.iter().filter(|ty| !is_open(ty)).any(|ty| self.inference.unify(error, ty)) {
             return true;
@@ -1618,7 +1611,7 @@ impl<'a> Checker<'a> {
     /// Whether the function around this point has `ty` as an error.
     fn is_own_error(&self, ty: &Type) -> bool {
         match self.inference.resolve(&self.result) {
-            Type::Fallible { errors, .. } => self.members(&errors).contains(ty),
+            Type::Fallible { errors, .. } => self.inference.members(&errors).contains(ty),
             _ => false,
         }
     }

@@ -365,7 +365,7 @@ impl<'a> Checker<'a> {
             }
             return PatternKind::Ok(Box::new(self.pattern(inner, value, mutable)));
         }
-        let error = Type::union(self.members(errors));
+        let error = Type::union(self.inference.members(errors));
         PatternKind::Err(Box::new(self.pattern(inner, &error, mutable)))
     }
 

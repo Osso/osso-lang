@@ -333,7 +333,7 @@ impl<'a> Checker<'a> {
     /// How many errors a fallible type has.
     fn errors_of(&self, ty: &Type) -> Option<usize> {
         match self.inference.shallow(ty) {
-            Type::Fallible { errors, .. } => Some(self.members(errors).len()),
+            Type::Fallible { errors, .. } => Some(self.inference.members(errors).len()),
             _ => None,
         }
     }

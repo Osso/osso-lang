@@ -127,8 +127,10 @@ impl Inference {
                         .zip(b.iter())
                         .all(|(a, b)| a.item == b.item && self.unify_all(&a.args, &b.args))
             }
-            (Type::Tuple(a), Type::Tuple(b)) | (Type::Union(a), Type::Union(b)) => {
-                self.unify_all(&a, &b)
+            (Type::Tuple(a), Type::Tuple(b)) => self.unify_all(&a, &b),
+            (Type::Union(a), Type::Union(b)) => self.unify_errors(&a, &b),
+            (Type::Union(members), single) | (single, Type::Union(members)) => {
+                self.unify_errors(&members, &[single])
             }
             (
                 Type::Function { params: a, result: a_result },
@@ -137,13 +139,47 @@ impl Inference {
             (
                 Type::Fallible { value: a, errors: a_errors },
                 Type::Fallible { value: b, errors: b_errors },
-            ) => {
-                // A type parameter can stand for all errors of the other side.
-                let union = |errors: &[Type]| Type::union(errors.to_vec());
-                self.unify_inner(&a, &b) && self.unify_inner(&union(&a_errors), &union(&b_errors))
-            }
+            ) => self.unify_inner(&a, &b) && self.unify_errors(&a_errors, &b_errors),
             (a, b) => a == b,
         }
+    }
+
+    pub fn members(&self, errors: &[Type]) -> Vec<Type> {
+        match self.resolve(&Type::Union(errors.into())) {
+            Type::Union(members) => members.to_vec(),
+            single => vec![single],
+        }
+    }
+
+    /// In `A | E`, match `A` by type first. `E` stands for the remaining errors,
+    /// not the member at the same position in the other union.
+    fn unify_errors(&mut self, left: &[Type], right: &[Type]) -> bool {
+        let (left, right) = (self.members(left), self.members(right));
+        if let [one] = left.as_slice()
+            && self.is_open(one)
+        {
+            return self.unify_inner(one, &Type::union(right));
+        }
+        if let [one] = right.as_slice()
+            && self.is_open(one)
+        {
+            return self.unify_inner(&Type::union(left), one);
+        }
+        let open = |types: &[Type]| types.iter().filter(|ty| self.is_open(ty)).count();
+        let (mut fixed, mut rest) = match (open(&left), open(&right)) {
+            (1, 0) => (left, right),
+            (0, 1) => (right, left),
+            _ => return self.unify_all(&left, &right),
+        };
+        let at = fixed.iter().position(|ty| self.is_open(ty)).unwrap();
+        let variable = fixed.swap_remove(at);
+        for error in fixed {
+            let Some(index) = rest.iter().position(|ty| self.unify(&error, ty)) else {
+                return false;
+            };
+            rest.swap_remove(index);
+        }
+        self.unify_inner(&variable, &Type::union(rest))
     }
 
     fn unify_all(&mut self, left: &[Type], right: &[Type]) -> bool {
