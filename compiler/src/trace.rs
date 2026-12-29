@@ -6,7 +6,6 @@ use crate::lower::UNIT;
 use crate::machine::{Code, Owned, Place};
 use crate::program::Program;
 use crate::signature::{Signature, Signatures};
-use crate::span::line_column;
 use osso_runtime::code::Frame;
 use osso_runtime::operations::describe;
 use osso_runtime::value::Value;
@@ -31,19 +30,57 @@ struct Region {
     owned: Owned,
 }
 
+/// Byte offsets needed for panic reports, without a copy of the source text.
+#[derive(Serialize, Deserialize)]
+pub struct SourceMap {
+    pub file: String,
+    starts: Vec<u32>,
+    continuations: Vec<u32>,
+}
+
+impl SourceMap {
+    /// One-based line and Unicode scalar column at a character boundary.
+    pub fn line_column(&self, offset: u32) -> (usize, u32) {
+        let line = self.starts.partition_point(|&start| start <= offset);
+        let start = self.starts[line - 1];
+        let extra = |at| self.continuations.partition_point(|&byte| byte < at);
+        let column = offset - start - (extra(offset) - extra(start)) as u32 + 1;
+        (line, column)
+    }
+}
+
+pub fn source_maps(program: &Program) -> Vec<SourceMap> {
+    program
+        .ids()
+        .map(|id| {
+            let source = &program.module(id).source;
+            let text = &source.text;
+            let starts = std::iter::once(0)
+                .chain(text.match_indices('\n').map(|(at, _)| at as u32 + 1))
+                .collect();
+            let mut continuations = Vec::new();
+            if !text.is_ascii() {
+                for at in 0..text.len() {
+                    if !text.is_char_boundary(at) {
+                        continuations.push(at as u32);
+                    }
+                }
+            }
+            SourceMap { file: source.file.clone(), starts, continuations }
+        })
+        .collect()
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Trace {
     /// In the order of the code.
     regions: Vec<Region>,
-    /// Name and text of each source file.
-    files: Vec<(String, String)>,
+    files: Vec<SourceMap>,
 }
 
 impl Trace {
     pub fn new(program: &Program) -> Self {
-        let source = |id| &program.module(id).source;
-        let files = program.ids().map(|id| (source(id).file.clone(), source(id).text.clone()));
-        Self { regions: Vec::new(), files: files.collect() }
+        Self { regions: Vec::new(), files: source_maps(program) }
     }
 
     /// Adds the code of a function, which comes after the code of the others.
@@ -70,9 +107,9 @@ impl Trace {
                 out.push_str("  ...\n");
                 break;
             }
-            let (file, text) = &self.files[region.file];
-            let (line, column) = line_column(text, place.span.start);
-            writeln!(out, "  at {file}:{line}:{column} in {}", region.name).unwrap();
+            let source = &self.files[region.file];
+            let (line, column) = source.line_column(place.span.start);
+            writeln!(out, "  at {}:{line}:{column} in {}", source.file, region.name).unwrap();
             if index == 0 {
                 show_variables(frame, place, &mut out);
             }

@@ -19,7 +19,7 @@ use crate::reuse::keys;
 use crate::signature::{FunctionSignature, Signature, TypeBody, TypeSignature, VariantFields};
 use crate::span::line_column;
 use crate::standard::{PRELUDE, is_standard};
-use crate::trace::{Trace, body_of, function_name};
+use crate::trace::{Trace, body_of, function_name, source_maps};
 use crate::types::Type;
 use foldhash::HashMap;
 use osso_runtime::code::Constant;
@@ -582,7 +582,6 @@ impl<'a> Linker<'a> {
             }
         }
         self.offsets = table.iter().copied().zip(0..).collect();
-        let source = |id| &self.program.module(id).source;
         let origin = |function: &Function| {
             let body = body_of(function.id)?;
             let name = function_name(function.id, body, &self.analysis.signatures);
@@ -597,11 +596,7 @@ impl<'a> Linker<'a> {
         let program = llvm::Program {
             direct: direct.collect(),
             origins: functions.iter().map(origin).collect(),
-            files: self
-                .program
-                .ids()
-                .map(|id| (source(id).file.clone(), source(id).text.clone()))
-                .collect(),
+            files: source_maps(self.program),
             functions: &functions,
             entries: table,
             natives: self.natives.known.len(),

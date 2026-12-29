@@ -17,6 +17,7 @@ use crate::ir::{
 use crate::lower::{TRUTH, UNIT};
 use crate::machine::{Target, helper_entry, operation};
 use crate::span::Span;
+use crate::trace::SourceMap;
 use foldhash::{HashMap, HashSet};
 use osso_runtime::code::{Constant, Thread};
 use osso_runtime::entry::Entry;
@@ -52,8 +53,7 @@ pub struct Program<'a> {
     pub functions: &'a [Function],
     /// For each function. A wrapper of a runtime function has none.
     pub origins: Vec<Option<Origin>>,
-    /// Name and text of each source file.
-    pub files: Vec<(String, String)>,
+    pub files: Vec<SourceMap>,
     /// The functions that the header names.
     pub entries: Vec<FunctionId>,
     pub natives: usize,
@@ -78,7 +78,6 @@ const COPIED: usize = 40;
 pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec<String> {
     let ids: HashMap<FunctionId, usize> =
         program.functions.iter().map(|function| function.id).zip(0..).collect();
-    let files: Vec<_> = program.files.iter().map(|(_, text)| line_starts(text)).collect();
     let entries: Vec<usize> = program.entries.iter().map(|id| ids[id]).collect();
     let mut addressed: BTreeSet<usize> = entries.iter().copied().collect();
     let mut calls = Vec::new();
@@ -110,7 +109,7 @@ pub fn generate(program: &Program, number: &mut dyn FnMut(Target) -> u64) -> Vec
         let mut module = Module {
             out: String::new(),
             debug: Debug::new(program),
-            files: &files,
+            files: &program.files,
             functions: program.functions,
             ids: &ids,
             direct: &program.direct,
@@ -200,17 +199,13 @@ struct Module<'a> {
     out: String,
     debug: Debug,
     /// The offsets at which the lines of each file start.
-    files: &'a [Vec<u32>],
+    files: &'a [SourceMap],
     functions: &'a [Function],
     ids: &'a HashMap<FunctionId, usize>,
     direct: &'a HashMap<Native, Direct>,
     /// The parameters of each function that its caller frees.
     borrowed: &'a HashMap<FunctionId, Slots>,
     number: &'a mut dyn FnMut(Target) -> u64,
-}
-
-fn line_starts(text: &str) -> Vec<u32> {
-    std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at as u32 + 1)).collect()
 }
 
 /// Memory that the code reads and writes. Two kinds have no address in common, so a store to one does
@@ -239,8 +234,8 @@ struct Debug {
 impl Debug {
     fn new(program: &Program) -> Self {
         let mut debug = Self { out: String::new(), next: 0, memory: 0 };
-        for (name, _) in &program.files {
-            debug.add(&format!("!DIFile(filename: {}, directory: \"\")", quoted(name)));
+        for source in &program.files {
+            debug.add(&format!("!DIFile(filename: {}, directory: \"\")", quoted(&source.file)));
         }
         let unit = debug.next + 1;
         let signature = debug.add("!DISubroutineType(types: !{})");
@@ -687,10 +682,9 @@ impl Writer<'_, '_> {
     fn locate(&mut self, place: Option<(usize, usize)>, span: Option<Span>) {
         let Some((program, file)) = place else { return };
         let (line, column) = span.map_or((0, 0), |span| {
-            let starts = &self.module.files[file];
-            let line = starts.partition_point(|start| *start <= span.start);
+            let (line, column) = self.module.files[file].line_column(span.start);
             // LLVM has 16 bits for a column.
-            (line, (span.start - starts[line - 1] + 1).min(u16::MAX.into()))
+            (line, column.min(u16::MAX.into()))
         });
         let text = format!("!DILocation(line: {line}, column: {column}, scope: !{program})");
         self.location = format!(", !dbg !{}", self.module.debug.add(&text));
