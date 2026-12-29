@@ -167,6 +167,10 @@ pub struct str: Show & Ord & Hash {
     pub pure fn is_empty(self) -> bool;
     pub pure fn byte_len(self) -> int;
     pub pure fn char_count(self) -> int;
+    /// The length in UTF-16 code units.
+    pub pure fn utf16_len(self) -> int;
+    /// The byte offset after `units` UTF-16 code units, or `None` outside the text or inside a surrogate pair.
+    pub pure fn byte_offset_from_utf16(self, units: int) -> Option<int>;
     pub pure fn chars(self) -> List<str>;
     /// The lines without their ends, which are `\n` or `\r\n`. `"a\n\nb\n"` has the lines `a`, an empty one, and `b`.
     pub pure fn lines(self) -> List<str>;

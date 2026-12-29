@@ -230,6 +230,16 @@ fn char_of(number: &Value) -> Option<char> {
     number.as_small().and_then(|number| u32::try_from(number).ok()).and_then(char::from_u32)
 }
 
+fn byte_offset_from_utf16(text: &str, mut units: usize) -> Option<usize> {
+    for (offset, scalar) in text.char_indices() {
+        if units == 0 {
+            return Some(offset);
+        }
+        units = units.checked_sub(scalar.len_utf16())?;
+    }
+    (units == 0).then_some(text.len())
+}
+
 fn strings<'a>(parts: impl std::iter::Iterator<Item = &'a str>) -> Value {
     Value::list(parts.map(Value::str).collect())
 }
@@ -674,6 +684,12 @@ fn text(method: &str) -> Option<Native> {
         "is_empty" => native!(|a| Value::bool(a.value(0).as_str().is_empty())),
         "byte_len" => native!(|a| len(a.value(0).as_str().len())),
         "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
+        "utf16_len" => native!(|a| len(a.value(0).as_str().encode_utf16().count())),
+        "byte_offset_from_utf16" => optional!(|a| {
+            index_of(&a.value(1))
+                .and_then(|units| byte_offset_from_utf16(a.value(0).as_str(), units))
+                .map(len)
+        }),
         "find" => optional!(|a| {
             let (text, part, start) = (a.value(0), a.value(1), a.value(2));
             let rest = rest(text.as_str(), &start);

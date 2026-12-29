@@ -1,0 +1,10 @@
+fn main() {
+    let text = "aé🎯界";
+    print(text.utf16_len());
+    for units in -1..7 {
+        print(text.byte_offset_from_utf16(units));
+    }
+    print(text.byte_offset_from_utf16(18446744073709551616));
+    print("".byte_offset_from_utf16(0));
+    print("e\u{301}\r\n".utf16_len());
+}
