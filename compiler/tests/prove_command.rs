@@ -331,6 +331,15 @@ pure fn always(n: int) -> Option<int>
     requires n * 3 == 370368
     ensures true
 { [n].find(i => panic(\"bad\")) }
+pure fn stop(n: int) -> bool { panic(\"bad\") }
+pure fn empty(xs: List<int>) -> bool
+    requires xs.len() == 0
+    ensures result
+{ xs.all(i => panic(\"bad\")) && !xs.any(stop) && xs.filter(stop) == xs }
+pure fn absent(x: Option<int>) -> bool
+    requires x == None
+    ensures !result
+{ x.is_some_and(stop) }
 fn main() {}
 ";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("visits.osl");
@@ -344,6 +353,8 @@ fn main() {}
         "disproved: visits \"hit\" at visits.osl:11",
         "disproved: visits \"eager\" at visits.osl:14",
         "disproved: visits \"always\" at visits.osl:17",
+        "proved: visits \"empty\" at visits.osl:22",
+        "proved: visits \"absent\" at visits.osl:26",
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);

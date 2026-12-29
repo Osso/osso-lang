@@ -30,6 +30,12 @@ pub(super) struct ItemValue {
     value: Term,
 }
 
+fn callback_result(mut flows: Flows<Term>) -> Option<Term> {
+    flows.pop().map(|(_, exit)| match exit {
+        Exit::Value(value) | Exit::Return(value) => value,
+    })
+}
+
 impl ItemValue {
     fn at(&self, item: &str) -> Term {
         format!("(let (({} {item})) {})", self.item, self.value)
@@ -75,7 +81,7 @@ impl<'a> Prover<'a> {
         closure: Closure<'a>,
         item: &Type,
         state: &State,
-    ) -> Step<ItemValue> {
+    ) -> Step<Option<ItemValue>> {
         let index = self.unused_name();
         self.tell(&format!("(declare-const {index} Int)"))?;
         let facts = |value: &str, this: &Self| {
@@ -90,8 +96,8 @@ impl<'a> Prover<'a> {
         for (mut facts, site) in checks {
             // With no predicate result, only the first item is certain to be visited.
             facts.push(match &each {
-                Ok(value) => self.visited(list, &index, value, path == "List::all"),
-                Err(_) => format!("(= {index} 0)"),
+                Ok(Some(value)) => self.visited(list, &index, value, path == "List::all"),
+                Ok(None) | Err(_) => format!("(= {index} 0)"),
             });
             self.check_panic(facts, site)?;
         }
@@ -105,22 +111,23 @@ impl<'a> Prover<'a> {
         item_type: &Type,
         facts: impl FnOnce(&str, &Self) -> Vec<Term>,
         state: &State,
-    ) -> Step<ItemValue> {
+    ) -> Step<Option<ItemValue>> {
         let item = self.declare(item_type)?;
         let mut state = state.clone();
         state.path.extend(facts(&item, self));
         let outer = std::mem::replace(&mut self.in_closure, true);
         let value = self.apply(closure, item.clone(), state);
         self.in_closure = outer;
-        Ok(ItemValue { item, value: value? })
+        Ok(value?.map(|value| ItemValue { item, value }))
     }
 
-    fn apply(&mut self, closure: Closure<'a>, item: Term, mut state: State) -> Step<Term> {
+    fn apply(&mut self, closure: Closure<'a>, item: Term, mut state: State) -> Step<Option<Term>> {
         let Closure { frame, expr } = closure;
         let function = match &expr.kind {
             ExprKind::Closure { params, body } => {
                 state.locals.insert(params[0], item);
-                return self.condition(frame, body, state).map(|(_, value)| value);
+                let flows = self.eval(frame, body, state.clone())?;
+                return Ok(callback_result(self.join(&state, flows, &body.ty)?));
             }
             ExprKind::Function(function) => self.specialize(frame, function),
             _ => unreachable!("a closure or a named function"),
@@ -137,11 +144,7 @@ impl<'a> Prover<'a> {
         let site = super::Site { frame, span: expr.span };
         let pure = self.context.signature(&function).pure;
         let ty = self.result_type(inner);
-        let mut flows = self.run_body(inner, locals, state, &ty, pure, site)?;
-        match flows.pop() {
-            Some((_, Exit::Value(value))) => Ok(value),
-            _ => unknown("the function passed as an argument always panics"),
-        }
+        Ok(callback_result(self.run_body(inner, locals, state, &ty, pure, site)?))
     }
 
     fn option_result(
@@ -156,7 +159,10 @@ impl<'a> Prover<'a> {
         let is_some = self.is_variant(of, SOME as usize, option)?;
         let old = self.field(of, SOME as usize, 0, option)?;
         let facts = |item: &str, _: &Self| vec![is_some.clone(), format!("(= {item} {old})")];
-        let new = self.item_value(closure, inner, facts, state)?.at(&old);
+        let Some(each) = self.item_value(closure, inner, facts, state)? else {
+            return self.empty_result(path, ty);
+        };
+        let new = each.at(&old);
         if path == "Option::is_some_and" {
             return Ok(format!("(and {is_some} {new})"));
         }
@@ -165,7 +171,28 @@ impl<'a> Prover<'a> {
         Ok(format!("(ite {is_some} {some} {none})"))
     }
 
-    fn list_result(&mut self, path: &str, list: &str, each: ItemValue, ty: &Type) -> Step<Term> {
+    // A callback with no normal exit has already raised a panic check for every reachable
+    // call. Only an empty receiver can give a result.
+    fn empty_result(&mut self, path: &str, ty: &Type) -> Step<Term> {
+        match path {
+            "List::all" => Ok("true".into()),
+            "List::any" | "Option::is_some_and" => Ok("false".into()),
+            "List::map" | "List::filter" => Ok(format!("(as seq.empty {})", self.sort(ty)?)),
+            "List::find" | "List::position" | "Option::map" | "Option::and_then" => {
+                self.data(ty, NONE as usize, &[])
+            }
+            _ => unknown(format!("`prove` does not know `{path}`")),
+        }
+    }
+
+    fn list_result(
+        &mut self,
+        path: &str,
+        list: &str,
+        each: Option<ItemValue>,
+        ty: &Type,
+    ) -> Step<Term> {
+        let Some(each) = each else { return self.empty_result(path, ty) };
         let holds = |item: &str| each.at(item);
         let fails = |item: &str| format!("(not {})", each.at(item));
         match path {
