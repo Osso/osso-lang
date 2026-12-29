@@ -5,6 +5,10 @@ members = ["binding", "compiler", "host", "library", "runtime", "std-bindings"]
 [profile.dev.package."*"]
 debug = false
 
+[profile.test]
+# Each executable built by the integration tests copies the compiler, including its Rust debug data.
+debug = false
+
 [profile.release]
-# Every dev executable is a copy of `osso`, so its size counts for each project.
+# Every executable is a copy of `osso`, so its size counts for each project.
 strip = "symbols"
