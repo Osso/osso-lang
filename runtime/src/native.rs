@@ -613,6 +613,14 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("float", "pow") => {
             native!(|a| { Value::float(float(&a.value(0)).powf(float(&a.value(1)))) })
         }
+        ("float", "significant") => native!(|a| {
+            let (value, digits) = (a.value(0), a.value(1));
+            let count = count_of(&digits);
+            if count == 0 {
+                panic(format!("{} is not a positive number of significant digits", show(&digits)));
+            }
+            Value::str(crate::operations::significant(float(&value), count))
+        }),
         ("float", "is_finite") => native!(|a| Value::bool(float(&a.value(0)).is_finite())),
         ("float", "is_nan") => native!(|a| Value::bool(float(&a.value(0)).is_nan())),
         ("float", "to_num") => optional!(|a| number::from_float(float(&a.value(0)))),

@@ -615,6 +615,8 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 ",
     );
     assert_eq!(unfit, "`reflect::build` cannot make `int` from Data::Bool(true)");
+    let bad_precision = failing("bad_precision", "print(1f.significant(0));").1;
+    assert_eq!(bad_precision, "0 is not a positive number of significant digits");
     let no_integer = failing("p12", "print((1.0f / 0.0f).round());").1;
     assert_eq!(no_integer, "inf has no nearest integer");
     let inside = failing("p8", r#"print("é".find("é", 1));"#).1;

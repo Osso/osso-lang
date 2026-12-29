@@ -233,6 +233,28 @@ pub(crate) fn show_float(value: f64) -> String {
     }
 }
 
+/// General decimal notation. Choose the form after rounding, since a carry can change the exponent.
+pub(crate) fn significant(value: f64, digits: usize) -> String {
+    if !value.is_finite() {
+        return show_float(value);
+    }
+    // No binary64 needs more significant digits than (2^53 - 1) * 5^1074.
+    let digits = digits.min(767);
+    let places = digits - 1;
+    let rounded = format!("{value:.places$e}");
+    let (mantissa, power) = rounded.split_once('e').expect("finite scientific notation");
+    let exponent: i32 = power.parse().expect("binary64 exponent");
+    if exponent < -4 || exponent >= digits as i32 {
+        return format!("{}e{exponent:+03}", trim_decimal(mantissa));
+    }
+    let decimals = (places as i32 - exponent) as usize;
+    trim_decimal(&format!("{value:.decimals$}")).to_owned()
+}
+
+fn trim_decimal(text: &str) -> &str {
+    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { text }
+}
+
 fn show_quoted(text: &str, out: &mut Output) {
     out.push('"');
     for character in text.chars() {

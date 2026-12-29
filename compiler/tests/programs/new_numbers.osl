@@ -7,7 +7,17 @@ fn main() {
     print(
         "{half_turn} {half_turn.cos()} {half_turn.fixed(4)} {(half_turn * 1000.0f).fixed(1, thousands: ",")}",
     );
+    assert(1.25f.significant(2) == "1.2");
+    assert((-1.75f).significant(2) == "-1.8");
+    assert(99.9f.significant(2) == "1e+02");
+    assert(0.00009999f.significant(2) == "0.0001");
+    assert(5e-324f.significant(6) == "4.94066e-324");
+    assert(1200f.significant(4) == "1200");
+    assert((-0f).significant(3) == "-0");
+    assert(0.5f.significant(2.pow(100)) == "0.5");
     let zero = 0.0f;
+    assert((1f / zero).significant(1) == "inf");
+    assert((zero / zero).significant(1) == "NaN");
     let values = [
         0.5f,
         -0.5f,
