@@ -162,9 +162,7 @@ impl<'a> Prover<'a> {
                 }),
             ],
             "List::filter" => {
-                // Z3 does not find by itself where the first item comes from.
-                let first = self.unused_name();
-                self.tell(&format!("(declare-const {first} Int)"))?;
+                let present = format!("(> (seq.len {result}) 0)");
                 vec![
                     format!("(<= (seq.len {result}) {})", self.length(list)),
                     self.for_items(&result, |_, item| {
@@ -174,24 +172,18 @@ impl<'a> Prover<'a> {
                         "(=> {} (= {result} {list}))",
                         self.for_items(list, |_, item| holds(item))
                     ),
-                    format!(
-                        "(ite (= (seq.len {result}) 0) {} (and {} (= {} {})))",
-                        self.for_items(list, |_, item| fails(item)),
-                        self.has_index(list, &first),
-                        item_at(&result, "0"),
-                        self.item(list, &first)
-                    ),
+                    self.first_match(list, each, &present, |_, item| {
+                        format!("(= {} {item})", item_at(&result, "0"))
+                    })?,
                 ]
             }
-            "List::find" => {
+            "List::find" | "List::position" => {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
                 let found = self.field(ty, SOME as usize, 0, &result)?;
-                vec![format!(
-                    "(ite {is_some} (and {} (seq.contains {list} {})) {})",
-                    holds(&found),
-                    one_item(&found),
-                    self.for_items(list, |_, item| fails(item))
-                )]
+                vec![self.first_match(list, each, &is_some, |index, item| {
+                    let value = if path == "List::find" { item } else { index };
+                    format!("(= {found} {value})")
+                })?]
             }
             _ => return unknown(format!("`prove` does not know `{path}`")),
         };
@@ -200,6 +192,27 @@ impl<'a> Prover<'a> {
             self.tell(&format!("(assert {fact})"))?;
         }
         Ok(result)
+    }
+
+    /// A match has an index where the predicate holds. All earlier items fail it.
+    fn first_match(
+        &mut self,
+        list: &str,
+        each: &ItemValue,
+        present: &str,
+        found: impl FnOnce(&str, &str) -> Term,
+    ) -> Step<Term> {
+        let first = self.unused_name();
+        self.tell(&format!("(declare-const {first} Int)"))?;
+        let item = self.item(list, &first);
+        let before = self.for_items(list, |index, value| {
+            format!("(=> (< {index} {first}) (not {}))", each.at(value))
+        });
+        let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
+        let valid = self.has_index(list, &first);
+        let matches = each.at(&item);
+        let value = found(&first, &item);
+        Ok(format!("(ite {present} (and {valid} {matches} {before} {value}) {absent})"))
     }
 
     /// Z3 needs an index to use the facts about a mapped list.

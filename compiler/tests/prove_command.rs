@@ -281,6 +281,32 @@ fn main() {}
 }
 
 #[test]
+fn a_search_returns_the_first_match() {
+    let source = "pure fn first(xs: List<int>) -> Option<int>
+    ensures result == xs.first()
+{ xs.find(n => true) }
+pure fn locate(xs: List<int>) -> Option<int>
+    ensures result == if xs.is_empty() { None } else { Some(0) }
+{ xs.position(n => true) }
+pure fn wrong(n: int) -> Option<int>
+    ensures result == Some(2)
+{ [0, n, n].position(x => x == n) }
+fn main() {}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("search.osl");
+    std::fs::write(file, source).unwrap();
+    let (report, code) = osso(&["prove", "--all", "search.osl"]);
+    let verdicts: Vec<_> = report.lines().filter(|line| !line.starts_with(' ')).collect();
+    let expected = [
+        "proved: search \"first\" at search.osl:2",
+        "proved: search \"locate\" at search.osl:5",
+        "disproved: search \"wrong\" at search.osl:8",
+    ];
+    assert_eq!(verdicts, expected, "{report}");
+    assert_eq!(code, 1);
+}
+
+#[test]
 fn a_contract_cannot_prove_itself() {
     let source = "\
 pure fn own(n: int) -> int

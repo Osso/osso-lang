@@ -213,6 +213,8 @@ pure fn changed(items: List<(int, str)>, by: int) -> List<int>
 }
 
 pure fn found(items: List<int>, least: int) -> Option<int>
+    ensures result == items.filter(n => n > least).first()
+    ensures result == items.position(n => n > least).map(i => items[i])
     ensures match result {
         Some(n) => n > least && items.contains(n),
         None => items.all(n => n <= least),
