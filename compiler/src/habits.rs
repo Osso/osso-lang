@@ -112,7 +112,6 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("List", "filter_map") => "write `filter` and `map`, or a loop with `push`",
         ("List", "partition") => "write `filter` twice, or a loop with `push`",
-        ("List", "count") => "write `list.filter(x => ...).len()`, or `list.len()` for all items",
         ("List", "unique" | "dedup" | "distinct" | "to_set") => {
             "`Set::from(list)` has each value once; its `values()` is a list"
         }

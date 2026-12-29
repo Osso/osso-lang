@@ -381,6 +381,18 @@ pub struct List<T> {
     pub pure fn remove(mut self, index: int) -> T;
     pub pure fn map<U>(self, change: fn(T) -> U) -> List<U>;
     pub pure fn filter(self, keep: fn(T) -> bool) -> List<T>;
+
+    /// Counts matching items in order without making a filtered list. Use `len()` for all items.
+    pub pure fn count(self, matches: fn(T) -> bool) -> int {
+        let mut total = 0;
+        for item in self {
+            if matches(item) {
+                total += 1;
+            }
+        }
+        total
+    }
+
     pub pure fn find(self, matches: fn(T) -> bool) -> Option<T>;
     /// The index of the first item that matches.
     pub pure fn position(self, matches: fn(T) -> bool) -> Option<int>;
