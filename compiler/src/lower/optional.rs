@@ -11,7 +11,7 @@ use crate::ir::{Callee, Constant, FunctionId, Helper, Items, Label, Op, Operand,
 use crate::types::Type;
 
 /// The word of an opened `None`. No value has it.
-const MISSING: u64 = 0;
+pub(super) const MISSING: u64 = 0;
 
 /// An expression that gives an `Option` without an object.
 pub(super) struct Get<'a> {
@@ -198,10 +198,14 @@ impl<'a> Builder<'_, 'a> {
         Source::Map(map, Box::new(option), early)
     }
 
-    /// `option.map(change)` where the program needs the whole `Option`, or `None` for another expression.
-    pub(super) fn whole_map(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
-        let map = self.map_of(expr)?;
-        let source = self.map_source(map);
+    /// A map or byte search where the program needs the whole `Option`.
+    pub(super) fn whole_option(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let source = if let Some(map) = self.map_of(expr) {
+            self.map_source(map)
+        } else {
+            self.byte_position(expr)?;
+            Source::Call(expr, self.opened_function(expr)?)
+        };
         let (item, result) = (self.slot(), self.slot());
         let (missing, end) = (self.label(), self.label());
         self.read_source(&source, item, missing);
@@ -230,7 +234,7 @@ impl<'a> Builder<'_, 'a> {
             is_wanted = context.is_method(callee, names[0]);
             is_wanted || context.is_method(callee, names[1])
         })?;
-        let (other, end) = (self.label(), self.label());
+        let other = self.label();
         let source = match self.get_of(tested) {
             Some(get) => self.source(&get),
             None => {
@@ -251,15 +255,21 @@ impl<'a> Builder<'_, 'a> {
                 self.op(Op::Drop { slot: item });
             }
         }
+        let result = self.test_result(is_wanted, other);
+        self.drop_source(&source);
+        Some(result)
+    }
+
+    pub(super) fn test_result(&mut self, is_wanted: bool, other: Label) -> Slot {
+        let end = self.label();
         let result = self.slot();
         self.op(Op::Word { to: result, word: if is_wanted { TRUE } else { FALSE } });
         self.op(Op::Jump(end));
         self.op(Op::Label(other));
         self.op(Op::Word { to: result, word: if is_wanted { FALSE } else { TRUE } });
         self.op(Op::Label(end));
-        self.drop_source(&source);
         self.live.push(result);
-        Some(result)
+        result
     }
 
     /// `result.map_err(change)`, or `None` for another expression.
@@ -482,13 +492,25 @@ impl<'a> Builder<'_, 'a> {
         self.span = outer;
     }
 
+    fn byte_position(&self, expr: &'a hir::Expr) -> Option<(&'a hir::Expr, &'a hir::Expr)> {
+        let context = self.shared.context;
+        let (data, args) = method_call(expr, |callee| {
+            callee.item == context.bytes && context.is_method(callee, "position")
+        })?;
+        Some((data, &args[0].value))
+    }
+
     fn opened_call(&mut self, call: &'a hir::Expr, opened: Callee) -> Slot {
         let ExprKind::Call { callee, receiver, args } = &call.kind else {
             unreachable!("`get_of` accepts only calls")
         };
         let outer = std::mem::replace(&mut self.span, call.span);
-        let args = self.arguments(callee, receiver.as_deref(), args, call.span);
-        let found = self.call(opened, args);
+        let found = if let Some((data, test)) = self.byte_position(call) {
+            self.search_bytes(data, test, false)
+        } else {
+            let args = self.arguments(callee, receiver.as_deref(), args, call.span);
+            self.call(opened, args)
+        };
         self.span = outer;
         found
     }

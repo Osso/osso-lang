@@ -950,7 +950,8 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::Call { callee, receiver, args } => {
                 let inline = self
                     .or_other(expr)
-                    .or_else(|| self.whole_map(expr))
+                    .or_else(|| self.whole_option(expr))
+                    .or_else(|| self.byte_test(expr))
                     .or_else(|| self.map_error(expr))
                     .or_else(|| self.same_or(expr))
                     .or_else(|| self.tested(expr))

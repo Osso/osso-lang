@@ -370,6 +370,19 @@ fn a_closure_that_is_only_called_has_no_object() {
         ),
         0
     );
+    // A byte scan calls its predicate in the caller, including an opened position.
+    assert_eq!(
+        objects(
+            r#"fn main() {
+        let start = 1;
+        let data = b"abc";
+        print(data.all(b => b > start));
+        print(data.any(b => b == start));
+        print(data.position(b => b < start).unwrap_or(-1));
+    }"#
+        ),
+        0
+    );
     // Another function calls it, or it is not known which one it is.
     assert_eq!(
         objects(
