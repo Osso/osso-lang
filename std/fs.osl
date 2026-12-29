@@ -120,7 +120,8 @@ pub struct Writer {
 pub struct FileLock {
     /// Waits until no other lock is in the way, also one of this program: a second `take` in the same
     /// scope waits forever. `shared` locks can be there together. With `part`, the lock is only for
-    /// these bytes of the file, which need not exist.
+    /// these bytes of the file, which need not exist. The range must be nonempty and
+    /// inside `0..2.pow(63)` or the call panics.
     pub fn take(path: str, shared: bool = false, part: Option<Range> = None) -> FileLock ! IoError;
 
     /// As `take`, but it does not wait: `None` means that another lock is in the way.

@@ -108,11 +108,15 @@ fn part_of_lock(part: &Value) -> (i64, i64) {
     let Some(range) = part.fields().first() else { return (0, 0) };
     let need = "a lock needs a `part`";
     let [start, end] = [0, 1].map(|index| offset(need, &range.fields()[index]));
+    if end > 1 << 63 {
+        panic(format!("{need} ending at or before 9223372036854775808, not {}", show(range)));
+    }
     if end <= start {
         panic(format!("{need} with at least one byte, not {}", show(range)));
     }
-    let limited = |place: u64| i64::try_from(place).unwrap_or(i64::MAX);
-    (limited(start), limited(end) - limited(start))
+    // Only the entire addressable range needs a length wider than off_t.
+    let length = i64::try_from(end - start).unwrap_or(0);
+    (start as i64, length)
 }
 
 /// Gives `None` when another lock is in the way and `waits` is false.

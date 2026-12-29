@@ -1061,6 +1061,29 @@ fn a_file_has_only_possible_positions() {
 }
 
 #[test]
+fn file_locks_distinguish_adjacent_bytes_above_the_small_int_range() {
+    let source = r#"use std::fs;
+use std::fs::FileLock;
+fn main() -> () ! fs::IoError {
+    let dir = fs::create_temp_dir()?;
+    let path = fs::join(dir, "data");
+    fs::write_text(path, "")?;
+    for n in [2.pow(62), 2.pow(63) - 2] {
+        let held = FileLock::try_take(path, part: Some(n..n + 1))?;
+        assert(held.is_some());
+        assert(FileLock::try_take(path, part: Some(n..n + 1))?.is_none());
+        assert(FileLock::try_take(path, part: Some(n + 1..n + 2))?.is_some());
+        assert(FileLock::try_take(path, part: Some(0..2.pow(63)))?.is_none());
+    }
+    fs::remove_dir_all(dir)?;
+    let _ = FileLock::try_take(path, part: Some(0..2.pow(128)))?;
+}"#;
+    let (_, stderr, code) = run("wide_locks", source);
+    assert_eq!(code, 101, "{stderr}");
+    assert!(stderr.contains("ending at or before 9223372036854775808"), "{stderr}");
+}
+
+#[test]
 fn a_panic_ends_a_file_lock() {
     let source = r#"use std::fs;
 use std::fs::FileLock;
