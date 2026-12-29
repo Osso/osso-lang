@@ -398,15 +398,17 @@ fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Value {
 }
 
 fn split_bytes(data: Value, separator: &[u8]) -> Value {
-    if separator.is_empty() {
-        panic("`split` needs a separator that is not empty");
-    }
     let all = bytes(&data);
     let mut parts = Vec::new();
     let mut start = 0;
-    for at in memchr::memmem::find_iter(all, separator) {
+    let take_part = |at: usize| {
         parts.push(from_bytes(all[start..at].to_vec()));
         start = at + separator.len();
+    };
+    match separator {
+        [] => panic("`split` needs a separator that is not empty"),
+        [byte] => memchr::memchr_iter(*byte, all).for_each(take_part),
+        _ => memchr::memmem::find_iter(all, separator).for_each(take_part),
     }
     if parts.is_empty() {
         return Value::list(vec![data]);
