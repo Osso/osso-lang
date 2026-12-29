@@ -156,10 +156,14 @@ fn index_of(value: &Value) -> Option<usize> {
 
 /// A count from the program: a negative one is 0, and a huge one is the maximum.
 pub(crate) fn count_of(value: &Value) -> usize {
-    match value.as_wide() {
-        Some(count) => count.clamp(0, usize::MAX as i128) as usize,
-        None if compare(value, &Value::int(0)) == Some(Ordering::Less) => 0,
-        None => usize::MAX,
+    if let Some(count) = value.as_small() {
+        return count.max(0) as usize;
+    }
+    match value.data() {
+        Some(Data::Wide(count)) => count.get().clamp(0, usize::MAX as i128) as usize,
+        Some(Data::Big(count)) if count.sign() == num_bigint::Sign::Minus => 0,
+        Some(Data::Big(_)) => usize::MAX,
+        _ => unreachable!("a count is an int"),
     }
 }
 
