@@ -180,10 +180,19 @@ pub struct str: Show & Ord & Hash {
     pub pure fn words(self) -> List<str>;
     /// The position of the first `part` at `start` or after it, in bytes.
     pub pure fn find(self, part: str, start: int = 0) -> Option<int>;
+    /// The last byte position where `part` starts. An empty part starts last at the end.
+    pub pure fn rfind(self, part: str) -> Option<int>;
     /// The text between two positions in bytes. It panics when a position is inside a character.
     pub pure fn slice(self, range: Range) -> str;
     /// The parts before and after the first `separator`.
     pub pure fn split_once(self, separator: str) -> Option<(str, str)>;
+
+    /// The parts before and after the last `separator`.
+    pub pure fn rsplit_once(self, separator: str) -> Option<(str, str)> {
+        let at = self.rfind(separator)?;
+        Some((self.slice(..at), self.slice(at + separator.byte_len()..)))
+    }
+
     pub pure fn trim(self) -> str;
     pub pure fn trim_start(self) -> str;
     pub pure fn trim_end(self) -> str;

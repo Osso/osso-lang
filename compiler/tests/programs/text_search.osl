@@ -1,9 +1,9 @@
-// The search in a short text and in a long one gives the first place where the part starts.
+// Compare both directions of text search with a scan of the bytes.
 
-fn first_place(text: str, part: str) -> Option<int> {
+fn places(text: str, part: str) -> List<int> {
     let data = text.to_bytes();
     let rest = at => data.slice(at..data.len());
-    (0..=data.len()).to_list().find(at => rest(at).starts_with(part.to_bytes()))
+    (0..=data.len()).to_list().filter(at => rest(at).starts_with(part.to_bytes()))
 }
 
 fn main() {
@@ -12,7 +12,14 @@ fn main() {
     let mut found = 0;
     for text in texts {
         for part in ["", "a", "ab", "aab", "é2", "é", "xab", "xx", "abc"] {
-            let place = first_place(text, part);
+            let positions = places(text, part);
+            let place = positions.first();
+            let last = positions.last();
+            assert(text.rfind(part) == last);
+            assert(
+                text.rsplit_once(part)
+                    == last.map(at => (text.slice(..at), text.slice(at + part.byte_len()..))),
+            );
             let split = text.split_once(part);
             if text.contains(part) != place.is_some()
                 || split.map(parts => parts.0.byte_len()) != place
@@ -24,5 +31,7 @@ fn main() {
             }
         }
     }
+    assert("aaa".rsplit_once("aa") == Some(("a", "")));
+    assert("é🎯🎯🎯".rfind("🎯🎯") == Some(6));
     print(found);
 }

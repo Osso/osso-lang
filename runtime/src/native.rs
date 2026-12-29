@@ -696,6 +696,7 @@ fn text(method: &str) -> Option<Native> {
             let skipped = text.as_str().len() - rest.len();
             find_part(rest, part.as_str()).map(|at| len(skipped + at))
         }),
+        "rfind" => optional!(|a| a.value(0).as_str().rfind(a.value(1).as_str()).map(len)),
         "slice" => slice_method(),
         "chars" => native!(|a| {
             let text = a.value(0);
