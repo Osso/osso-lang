@@ -1522,18 +1522,13 @@ impl<'a> Checker<'a> {
             Type::Unknown => Type::Unknown,
             _ => {
                 iterate = self.declared_traits(&ty).into_iter().find(|t| t.item == builtin.iterate);
-                iterate.as_ref().map(|found| found.args[0].clone()).unwrap_or_else(|| {
-                    let message = format!("`for` cannot read the values of `{}`", self.show(&ty));
-                    let help = if self.is(&ty, builtin.str) {
-                        "use `text.chars()` for characters, `text.lines()` for lines or `text.to_bytes()` for bytes".into()
-                    } else {
-                        self.unhandled_help(&values).unwrap_or_else(|| {
-                            "use a `List`, `Map`, `Set`, `bytes`, range, or a type that implements `Iterate`".into()
-                        })
-                    };
-                    self.report(Diagnostic::new("E0419", values.span, message).help(help));
-                    Type::Unknown
-                })
+                match &iterate {
+                    Some(found) => found.args[0].clone(),
+                    None => {
+                        self.report_not_iterable(&values, &ty);
+                        Type::Unknown
+                    }
+                }
             }
         };
         let item = self.item_of_loop(pattern, &ty, item);
@@ -1543,6 +1538,18 @@ impl<'a> Checker<'a> {
             let body = Box::new(checker.loop_body(body));
             (ExprKind::For { pattern, values: Box::new(values), iterate, body }, Type::unit())
         })
+    }
+
+    fn report_not_iterable(&mut self, values: &hir::Expr, ty: &Type) {
+        let message = format!("`for` cannot read the values of `{}`", self.show(ty));
+        let help = if self.is(ty, self.builtin().str) {
+            "use `text.chars()` for characters, `text.lines()` for lines or `text.to_bytes()` for bytes".into()
+        } else if let Some(help) = self.unhandled_help(values) {
+            help
+        } else {
+            "use a `List`, `Map`, `Set`, `bytes`, range, or a type that implements `Iterate`".into()
+        };
+        self.report(Diagnostic::new("E0419", values.span, message).help(help));
     }
 
     /// The type of the items for the pattern of a loop. Other languages give pairs with an index here.
