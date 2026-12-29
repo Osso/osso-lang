@@ -95,9 +95,13 @@ pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync
         let start = |_| {
             // Deep code needs deep recursion: a sum of 1000 terms is 1000 levels.
             let thread = std::thread::Builder::new().stack_size(STACK);
-            thread.spawn_scoped(scope, run).expect("the system starts a thread")
+            thread.spawn_scoped(scope, run).ok()
         };
-        let running: Vec<_> = (0..threads).map(start).collect();
+        // Under a memory limit, the system refuses some threads. The others do their work.
+        let running: Vec<_> = (0..threads).map_while(start).collect();
+        if running.is_empty() {
+            results.extend(run());
+        }
         // The end of the scope waits only for the closures, `join` for the threads.
         for thread in running {
             let local = thread.join();

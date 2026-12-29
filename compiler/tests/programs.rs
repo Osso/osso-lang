@@ -259,6 +259,17 @@ fn fmt_check_names_the_files_and_the_command() {
     assert_eq!(text(&result.stderr), "these files need a new format: run `osso fmt`\n");
 }
 
+/// Each thread of the compiler reserves a large stack, so the system refuses some of them here.
+#[test]
+fn the_compiler_works_under_a_memory_limit() {
+    let output = Command::new("prlimit")
+        .args(["--as=1073741824", env!("CARGO_BIN_EXE_osso"), "check"])
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/programs/system.osl"))
+        .output()
+        .unwrap();
+    assert_eq!((text(&output.stderr).as_str(), output.status.code()), ("", Some(0)));
+}
+
 #[test]
 fn check_gives_errors_as_json() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors_as_json.osl");
