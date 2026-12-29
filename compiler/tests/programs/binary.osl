@@ -54,6 +54,13 @@ fn main() -> () ! RangeError {
             for low in [0, 1, unit - 1, unit, infinity - 1, infinity, infinity + 1, sign - 1] {
                 let bits = high + low;
                 let value = binary::float_from_bits(bits, format);
+                if format == double {
+                    let number = value.unwrap_or(0f);
+                    assert(number.is_sign_negative() == (high == sign));
+                    assert(binary::float_bits(number.copysign(0f), double) == low);
+                    assert(binary::float_bits(number.copysign(-0f), double) == sign + low);
+                    assert(1f.copysign(number) == if high == sign { -1f } else { 1f });
+                }
                 if low > infinity && format == single {
                     assert(value.is_some_and(n => n.is_nan()));
                 } else {

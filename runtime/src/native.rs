@@ -621,6 +621,12 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
     }
     Some(match (ty, method) {
         ("float", "abs") => native!(|a| Value::float(float(&a.value(0)).abs())),
+        ("float", "is_sign_negative") => {
+            native!(|a| Value::bool(float(&a.value(0)).is_sign_negative()))
+        }
+        ("float", "copysign") => {
+            native!(|a| Value::float(float(&a.value(0)).copysign(float(&a.value(1)))))
+        }
         ("float", "round_f32") => native!(|a| Value::float(f64::from(float(&a.value(0)) as f32))),
         ("float", "sqrt") => native!(|a| Value::float(float(&a.value(0)).sqrt())),
         ("float", "min") => {

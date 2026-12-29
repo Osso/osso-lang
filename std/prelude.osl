@@ -146,6 +146,10 @@ pub struct float: Show & Ord {
     pub pure fn round_f32(self) -> float;
     pub pure fn compare(self, other: float) -> int;
     pub pure fn abs(self) -> float;
+    /// Tests the sign bit, including for negative zero and NaN.
+    pub pure fn is_sign_negative(self) -> bool;
+    /// Replaces only the sign bit with that of `sign`. `0f.copysign(-1f)` gives `-0.0`.
+    pub pure fn copysign(self, sign: float) -> float;
     pub pure fn sqrt(self) -> float;
     /// NaN when one of the numbers is NaN.
     pub pure fn min(self, other: float) -> float;
