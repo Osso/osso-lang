@@ -53,6 +53,28 @@ pub enum Input {
     }
 }
 
+/// Groups small writes to standard output. Start with `let mut out = BufferedStdout {};`.
+/// Call `out.flush()` before returning, also on error. Dropping the buffer writes nothing.
+pub struct BufferedStdout {
+    pending: bytes = b"",
+
+    /// Writes the buffered bytes when the total reaches 65536 bytes or more.
+    pub fn write_bytes(mut self, data: bytes) {
+        self.pending += data;
+        if self.pending.len() >= 65536 {
+            self.flush();
+        }
+    }
+
+    /// Writes any remaining bytes now, without adding a newline.
+    pub fn flush(mut self) {
+        if !self.pending.is_empty() {
+            write_bytes(self.pending);
+            self.pending = b"";
+        }
+    }
+}
+
 /// Writes text to standard output without a new line. When the reader has closed it, as in
 /// `program | head`, the program ends with exit code 0; after another failure, such as a full disk,
 /// it ends with a message and exit code 1.

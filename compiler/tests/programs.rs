@@ -1458,6 +1458,31 @@ fn a_missing_name_is_one_error_in_each_module() {
 }
 
 #[test]
+fn stdout_buffers_flush_at_the_threshold_or_on_request() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("buffered_stdout.osl");
+    let source = r#"use std::io;
+        fn main() {
+            let mut out = io::BufferedStdout {};
+            out.write_bytes(b"x".repeat(65535));
+            io::write("first");
+            out.write_bytes(b"\xff");
+            io::write("second");
+            out.write_bytes(b"a\0");
+            let mut copy = out;
+            out.write_bytes(b"b");
+            out.flush();
+            out.flush();
+            copy.flush();
+            out.write_bytes(b"not flushed");
+        }"#;
+    std::fs::write(&file, source).unwrap();
+    let output = osso(&["run", file.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let expected = [b"first".as_slice(), &vec![b'x'; 65535], b"\xffseconda\0ba\0"].concat();
+    assert_eq!(output.stdout, expected);
+}
+
+#[test]
 fn bytes_can_go_to_both_outputs() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("write_bytes.osl");
     let source =
