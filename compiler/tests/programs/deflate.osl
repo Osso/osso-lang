@@ -1,4 +1,4 @@
-use std::deflate::{Format, compress, decompress};
+use std::deflate::{Format, compress, decompress, decompress_one};
 use std::hash::{crc32, crc32c};
 
 fn show(data: bytes, format: Format, limit: int) {
@@ -18,6 +18,15 @@ fn main() {
         show(packed + b"ab", format, text.len());
         show(compress(b"", format), format, 0);
         show(b"", format, 10);
+        let empty = compress(b"", format);
+        let both = empty + packed + b"tail";
+        assert(decompress_one(both, format, 0).ok() == Some((b"", empty.len())));
+        let start = empty.len();
+        let end = start + packed.len();
+        assert(decompress_one(both, format, text.len(), start).ok() == Some((text, end)));
+        assert(decompress_one(both, format, text.len() - 1, start).is_err());
+        assert(decompress_one(both, format, 10, both.len()).is_err());
+        assert(decompress_one(both.slice(..end - 1), format, text.len(), start).is_err());
     }
     // From the `zlib` and `gzip` modules of Python.
     let word = b"abcabcabcabc";

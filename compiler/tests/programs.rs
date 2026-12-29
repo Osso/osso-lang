@@ -787,6 +787,18 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 }
 
 #[test]
+fn a_compressed_stream_needs_a_position_inside_the_input() {
+    for start in ["-1", "4", "1000000000000000000000000"] {
+        let source = format!(
+            r#"use std::deflate::{{decompress_one, Format}};
+            fn main() {{ let _ = decompress_one(b"abc", Format::Raw, 10, {start}); }}"#
+        );
+        let (_, message) = panic_message("stream_offset", &source);
+        assert_eq!(message, format!("the position {start} is outside a length of 3"));
+    }
+}
+
+#[test]
 fn random_values_need_a_possible_count_and_range() {
     let failing = |name: &str, call: &str| {
         panic_message(name, &format!("use std::random;\n\nfn main() {{ print({call}); }}")).1

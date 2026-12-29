@@ -24,3 +24,14 @@ pub pure fn compress(data: bytes, format: Format) -> bytes;
 /// The original data. A small input can become very large, so more than `limit` bytes are an error.
 /// Other data after the end is an error too, but a `Gzip` file can have several parts.
 pub pure fn decompress(data: bytes, format: Format, limit: int) -> bytes ! DeflateError;
+
+/// Decode one stream or gzip member at `start`. Return its bytes and the absolute position
+/// just after it. Leave later bytes unchecked. More than `limit` decoded bytes is an error.
+/// At the end of the input there is no stream, so this returns an error. A position outside
+/// `0..=data.len()` is a panic.
+pub pure fn decompress_one(
+    data: bytes,
+    format: Format,
+    limit: int,
+    start: int = 0,
+) -> (bytes, int) ! DeflateError;

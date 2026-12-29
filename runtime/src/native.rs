@@ -310,14 +310,16 @@ fn range_end(end: Value, inclusive: &Value) -> Value {
     if inclusive.is_true() { number::add(&end, &Value::int(1)) } else { end }
 }
 
+pub(crate) fn byte_position(start: &Value, length: usize) -> usize {
+    index_of(start).filter(|at| *at <= length).unwrap_or_else(|| {
+        panic(format!("the position {} is outside a length of {length}", show(start)))
+    })
+}
+
 /// The text from a position in bytes to the end.
 pub fn rest<'a>(text: &'a str, start: &Value) -> &'a str {
-    match index_of(start) {
-        Some(at) if at <= text.len() => text
-            .get(at..)
-            .unwrap_or_else(|| panic(format!("the position {at} is inside a character"))),
-        _ => panic(format!("the position {} is outside a length of {}", show(start), text.len())),
-    }
+    let at = byte_position(start, text.len());
+    text.get(at..).unwrap_or_else(|| panic(format!("the position {at} is inside a character")))
 }
 
 fn is_true(function: &Value, item: &Value) -> bool {
@@ -881,10 +883,7 @@ fn byte_functions(method: &str) -> Option<Native> {
         "find" => optional!(|a| {
             let (data, part, start) = (a.value(0), a.value(1), a.value(2));
             let data = bytes(&data);
-            let Some(start) = index_of(&start).filter(|start| *start <= data.len()) else {
-                let length = data.len();
-                panic(format!("the position {} is outside a length of {length}", show(&start)))
-            };
+            let start = byte_position(&start, data.len());
             let found = find_part(&data[start..], bytes(&part));
             found.map(|at| len(start + at))
         }),

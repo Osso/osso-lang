@@ -11,7 +11,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::binary` | binary files and protocols: ints and floats of 1 to 8 bytes from and to `bytes`; `pack` makes `bytes` from a `List<int>`; `Packed` is a list that needs less memory |
 | `std::cli` | the arguments of a program as a struct, with `--help` |
 | `std::csv`, `std::json`, `std::toml` | read and write these formats |
-| `std::deflate` | compression for gzip, ZIP and PNG |
+| `std::deflate` | compression for gzip, ZIP and PNG. `decompress` reads the whole input. `let (data, next) = deflate::decompress_one(input, format, limit, at)?;` reads one stream. Pass `next` as the next offset in `input`. |
 | `std::env` | arguments, environment variables, the current directory. Use `env::args()` for text or `env::args_bytes()` for raw arguments such as a non-UTF-8 field separator. Neither list includes the program name. |
 | `std::fs` | files, directories, links and paths; `Reader` and `Writer` for large files; `FileLock` for files that several programs change; `replace_text` changes a file in one step |
 | `std::hash` | SHA-1, SHA-2, MD5, HMAC-SHA256, CRC-32 and CRC-32C; `Hasher` for data in pieces |
