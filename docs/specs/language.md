@@ -165,7 +165,8 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Known gaps (current cycle)
 
-- [ ] On a recursive call, the compiler does not propagate a local error member such as `E<T>` if the call expands `T` to a type such as `List<U>` that still has a parameter. The compiler follows these substitutions outside recursion.
+- [ ] On a recursive call, the compiler drops a local error member such as `E<T>` before checking the union if the call expands `T` to a type such as `List<U>` that still has a parameter. This can hide E0310 when the dropped member would conflict with another member. The compiler follows these substitutions outside recursion.
+- [ ] When forwarding a local error union through a generic body, the compiler can report E0310 before all type arguments are known. For example, it treats `E<Option<int>>` and `E<Option<T>>` as different even if a later call supplies `T = int`, which would make them identical.
 
 ## Decision log
 
