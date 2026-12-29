@@ -67,33 +67,38 @@ fn with_stack(run: impl FnOnce() -> ExitCode + Send) -> ExitCode {
 
 fn command(args: &[String]) -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match args[..] {
-        ["help" | "--help" | "-h"]
-        | ["run" | "build" | "test" | "prove" | "eval" | "check" | "fmt", "--help" | "-h"] => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
-        }
-        ["run", ref rest @ ..] => with_stack(|| commands::run::run(rest)),
-        ["build", ref rest @ ..] => with_stack(|| commands::build::run(rest)),
-        ["test", ref rest @ ..] => with_stack(|| commands::test::run(rest)),
-        ["prove", ref rest @ ..] => with_stack(|| commands::prove::run(rest)),
-        ["eval", ref rest @ ..] => with_stack(|| commands::eval::run(rest)),
-        ["check", ref rest @ ..] => with_stack(|| commands::check::run(rest)),
-        ["fmt", ref rest @ ..] => with_stack(|| commands::fmt::run(rest)),
+    let run: fn(&[&str]) -> ExitCode = match args[..] {
+        ["run", ..] => commands::run::run,
+        ["build", ..] => commands::build::run,
+        ["test", ..] => commands::test::run,
+        ["prove", ..] => commands::prove::run,
+        ["eval", ..] => commands::eval::run,
+        ["check", ..] => commands::check::run,
+        ["fmt", ..] => commands::fmt::run,
+        ["help" | "--help" | "-h"] => return help(),
         ["version" | "--version" | "-V"] => {
             println!("osso {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
+            return ExitCode::SUCCESS;
         }
         [] => {
             eprintln!("{USAGE}");
-            ExitCode::from(FAILURE)
+            return ExitCode::from(FAILURE);
         }
         [word, ..] => {
             let is_program = word.ends_with(".osl");
             let form =
                 if is_program { format!("; write `osso run {word}`") } else { String::new() };
             eprintln!("error: there is no command `{word}`{form}\n\n{USAGE}");
-            ExitCode::from(FAILURE)
+            return ExitCode::from(FAILURE);
         }
+    };
+    match &args[1..] {
+        ["--help" | "-h"] => help(),
+        rest => with_stack(|| run(rest)),
     }
+}
+
+fn help() -> ExitCode {
+    println!("{USAGE}");
+    ExitCode::SUCCESS
 }
