@@ -318,6 +318,25 @@ pub struct bytes: Show & Ord & Hash {
 
     pub pure fn starts_with(self, part: bytes) -> bool;
     pub pure fn ends_with(self, part: bytes) -> bool;
+
+    /// Removes one matching prefix. An empty prefix matches without removing bytes.
+    pub pure fn strip_prefix(self, part: bytes) -> Option<bytes> {
+        if self.starts_with(part) {
+            Some(self.slice(part.len()..))
+        } else {
+            None
+        }
+    }
+
+    /// Removes one matching suffix. An empty suffix matches without removing bytes.
+    pub pure fn strip_suffix(self, part: bytes) -> Option<bytes> {
+        if self.ends_with(part) {
+            Some(self.slice(..self.len() - part.len()))
+        } else {
+            None
+        }
+    }
+
     /// It panics when `byte` is not from 0 to 255.
     pub pure fn push(mut self, byte: int);
     /// Puts `part` in the place of the bytes from `at` on; the length stays the same. It panics when

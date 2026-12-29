@@ -2,6 +2,16 @@
 
 fn main() {
     let data = b"\xffab\0ab\n";
+    assert(data.strip_prefix(b"\xffa") == Some(b"b\0ab\n"));
+    assert(data.strip_suffix(part: b"ab\n") == Some(b"\xffab\0"));
+    assert(data.strip_prefix(b"ab") == None);
+    assert(data.strip_suffix(b"ab") == None);
+    assert(b"a".strip_suffix(b"aa") == None);
+    assert(b"aaa".strip_prefix(b"aa") == Some(b"a"));
+    assert(b"aaa".strip_suffix(b"aa") == Some(b"a"));
+    assert(data.strip_prefix(b"") == Some(data));
+    assert(b"".strip_suffix(b"") == Some(b""));
+    assert(data.strip_suffix(data) == Some(b""));
     assert(data.count(b"ab") == 2);
     assert(data.count(part: b"\xff") == 1);
     assert(b"aaaaa".count(b"aa") == 2);
