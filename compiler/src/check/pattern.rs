@@ -70,9 +70,8 @@ impl<'a> Checker<'a> {
                 if let Some(written) = written {
                     let written = self.written(written);
                     self.same_type(&written, ty, pattern.span);
-                } else {
-                    self.reject_variant_name(name, ty);
-                    self.reject_capital(name, ty);
+                } else if self.reject_variant_name(name, ty).is_none() {
+                    self.reject_capital(name);
                 }
                 if &*name.text == "_" {
                     return PatternKind::Wildcard;
@@ -145,8 +144,8 @@ impl<'a> Checker<'a> {
     }
 
     /// `WRTIE` with a wrong letter would be a new variable that matches everything.
-    fn reject_capital(&mut self, name: &Name, ty: &Type) {
-        if name.text.starts_with(char::is_uppercase) && self.enum_with(name, ty).is_none() {
+    fn reject_capital(&mut self, name: &Name) {
+        if name.text.starts_with(char::is_uppercase) {
             let message = format!("there is no constant or variant `{}`", name.text);
             let help = "the name of a new variable starts with a small letter";
             self.report(Diagnostic::new("E0436", name.span, message).help(help));
@@ -188,27 +187,17 @@ impl<'a> Checker<'a> {
         });
     }
 
-    /// The enum that has a variant with this name, if the value has an enum type.
-    fn enum_with(&self, name: &Name, ty: &Type) -> Option<&'a str> {
+    /// Report the missing prefix but keep the variant so nested patterns get their field types.
+    fn reject_variant_name(&mut self, name: &Name, ty: &Type) -> Option<(ItemId, usize)> {
         let Type::Named(named) = ty else { return None };
         let signature = self.type_signature(named.item)?;
         let TypeBody::Enum(variants) = &signature.body else { return None };
-        variants.iter().any(|(variant, _)| *variant == name.text).then_some(&*signature.name)
-    }
-
-    /// `Some` and `None` need no `Option::`.
-    fn is_unqualified_variant(&self, path: &ast::Path, ty: &Type) -> bool {
-        let [name] = &path.segments[..] else { return false };
-        !self.is(ty, self.builtin().option) && self.enum_with(name, ty).is_some()
-    }
-
-    /// `Leaf` alone would be a new variable that matches everything.
-    fn reject_variant_name(&mut self, name: &Name, ty: &Type) {
-        if let Some(declared) = self.enum_with(name, ty) {
-            let message = format!("`{0}` is a variant of `{declared}`, not a name here", name.text);
-            let full = format!("{declared}::{}", name.text);
-            self.report(Diagnostic::new("E0420", name.span, message).fix(name.span, full));
-        }
+        let index = variants.iter().position(|(variant, _)| *variant == name.text)?;
+        let declared = &signature.name;
+        let message = format!("`{0}` is a variant of `{declared}`, not a name here", name.text);
+        let full = format!("{declared}::{}", name.text);
+        self.report(Diagnostic::new("E0420", name.span, message).fix(name.span, full));
+        Some((named.item, index))
     }
 
     fn member_pattern(
@@ -266,17 +255,19 @@ impl<'a> Checker<'a> {
         span: Span,
         mutable: bool,
     ) -> PatternKind {
-        if self.is_unqualified_variant(path, ty) {
-            self.reject_variant_name(&path.segments[0], ty);
-            self.declare_all(&fields, mutable);
-            return PatternKind::Wildcard;
-        }
-        if let [name] = &path.segments[..]
-            && let "Ok" | "Err" = &*name.text
-        {
-            return self.result_pattern(name, ty, fields, mutable);
-        }
-        let Some((item, variant)) = self.variant_or_struct(path) else {
+        let target = match &path.segments[..] {
+            [name]
+                if !self.is(ty, self.builtin().option)
+                    && let Some((item, index)) = self.reject_variant_name(name, ty) =>
+            {
+                Some((item, Some(index)))
+            }
+            [name] if matches!(&*name.text, "Ok" | "Err") => {
+                return self.result_pattern(name, ty, fields, mutable);
+            }
+            _ => self.variant_or_struct(path),
+        };
+        let Some((item, variant)) = target else {
             self.declare_all(&fields, mutable);
             return PatternKind::Wildcard;
         };

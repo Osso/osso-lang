@@ -330,6 +330,22 @@ fn a_constant_in_a_pattern_stands_for_its_value() {
 }
 
 #[test]
+fn an_unqualified_variant_keeps_the_type_of_its_nested_patterns() {
+    let types = "enum Qual { Left, Right } enum Node<T> { Wrap(T), Field { value: T } }";
+    for (outer, pattern) in [("Wrap", "Wrap(Left)"), ("Field", "Field { value: Left }")] {
+        let source =
+            format!("{types} fn f(x: Node<Qual>) {{ match x {{ {pattern} => {{}}, _ => {{}} }} }}");
+        assert_eq!(
+            errors(&source),
+            [
+                format!("E0420 `{outer}` is a variant of `Node`, not a name here <Node::{outer}>"),
+                "E0420 `Left` is a variant of `Qual`, not a name here <Qual::Left>".into(),
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_variant_name_is_not_a_variable() {
     let source = "enum E { X, Y } fn f(e: E) { match e { X => {} } }";
     assert_eq!(errors(source), ["E0420 `X` is a variant of `E`, not a name here <E::X>"]);
