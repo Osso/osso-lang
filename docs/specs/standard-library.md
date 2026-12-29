@@ -162,6 +162,7 @@ Equal items have no insertion-order guarantee.
 - [x] CHOSEN: an enum whose variants are only names is a value such as `most-voted`, also in an `Option`; the help has the names. `#[Named {}]` makes a field an option that must be there, and a `List` an option that can come several times: `--tag a --tag b`. Only one `List` without it is possible, because it takes all other values; a second one is a panic. `#[Positional {}]` makes an `Option`, or a field with a default value, a value in order that can be missing: `[url]`.
 - [x] CHOSEN: a field whose type is a struct is not one argument: the fields of the struct are arguments of the same command. So commands share options, as in `Show { file: str, output: Output }` with `struct Output { json: bool, csv: bool }`. A second argument with the same name or letter is a panic. Reason: six of the ported programs repeat options in each command, one of them the same three nine times.
 - [x] CHOSEN: `cli::parse` prints help with exit code 0 and wrong arguments with exit code 2. `cli::read` is the pure form for tests.
+- [x] CHOSEN: `cli::parse_bytes` takes the program arguments from `env::args_bytes()`. `cli::read_bytes` takes a `List<bytes>` without reading the environment. `bytes`, `Option<bytes>` and `List<bytes>` fields preserve the exact bytes, including values attached to an option. Other fields require UTF-8. Invalid text is `CliError::Wrong`. `parse` and `read` still take text and give its UTF-8 encoding to byte fields. Using `parse` alone does not enable non-UTF-8 arguments at launch.
 
 ## Sources
 

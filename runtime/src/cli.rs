@@ -5,6 +5,7 @@ use crate::native::{Native, native};
 use crate::number;
 use crate::operations::{VariantInfo, field_default, show, type_info, type_named};
 use crate::reflect::{Attribute, Shape, find_attribute};
+use crate::system::from_bytes;
 use crate::value::{TypeId, Value};
 use std::cmp::Ordering;
 use std::collections::{HashSet, VecDeque};
@@ -255,6 +256,8 @@ impl Types {
             Some(word) if is_help(&word) => return Err(Problem::Help(usage())),
             Some(word) => word,
         };
+        let word = str::from_utf8(&word)
+            .map_err(|_| Problem::Wrong(format!("the command is not UTF-8\n\n{}", usage())))?;
         let position = info.variants.iter().position(|variant| kebab(&variant.name) == word);
         let Some(position) = position else {
             return Err(Problem::Wrong(format!("there is no command `{word}`\n\n{}", usage())));
@@ -287,7 +290,7 @@ impl Types {
         let mut values: Vec<Option<Value>> = fields.iter().map(|_| None).collect();
         let mut lists: Vec<Vec<Value>> = fields.iter().map(|_| Vec::new()).collect();
         while let Some(word) = args.words.pop_front() {
-            if !args.only_values && word == "--" {
+            if !args.only_values && word == b"--" {
                 args.only_values = true;
                 continue;
             }
@@ -296,8 +299,9 @@ impl Types {
             }
             let option = find_option(fields, &word);
             if !args.only_values && (option.is_some() || is_option(&word)) {
-                let (index, attached) =
-                    option.ok_or_else(|| wrong(format!("there is no option `{word}`")))?;
+                let (index, attached) = option.ok_or_else(|| {
+                    wrong(format!("there is no option `{}`", String::from_utf8_lossy(&word)))
+                })?;
                 let field = &fields[index];
                 if values[index].is_some() {
                     return Err(wrong(format!("the option `--{}` is there twice", field.name)));
@@ -315,7 +319,7 @@ impl Types {
                 let text = attached.or_else(|| args.words.pop_front());
                 let text = text
                     .ok_or_else(|| wrong(format!("the option `--{}` needs a value", field.name)))?;
-                let value = read_value(field, &text).map_err(wrong)?;
+                let value = read_value(field, text).map_err(wrong)?;
                 if field.is_list() {
                     lists[index].push(value);
                 } else {
@@ -334,12 +338,15 @@ impl Types {
                     values[index] =
                         Some(self.read(&field.shape, &command.path, &command.about, args)?);
                 } else {
-                    values[index] = Some(read_value(field, &word).map_err(wrong)?);
+                    values[index] = Some(read_value(field, word).map_err(wrong)?);
                 }
             } else if let Some(index) = fields.iter().position(|field| field.form == Form::Rest) {
-                lists[index].push(read_value(&fields[index], &word).map_err(wrong)?);
+                lists[index].push(read_value(&fields[index], word).map_err(wrong)?);
             } else {
-                return Err(wrong(format!("the argument `{word}` is one too many")));
+                return Err(wrong(format!(
+                    "the argument `{}` is one too many",
+                    String::from_utf8_lossy(&word)
+                )));
             }
         }
         let finish = |((field, value), list): ((&Field, Option<Value>), Vec<Value>)| {
@@ -447,46 +454,43 @@ impl Types {
 }
 
 struct Args {
-    words: VecDeque<String>,
+    words: VecDeque<Vec<u8>>,
     /// After `--`, a word that starts with `-` is a value.
     only_values: bool,
 }
 
-fn is_help(word: &str) -> bool {
-    word == "--help" || word == "-h"
+fn is_help(word: &[u8]) -> bool {
+    word == b"--help" || word == b"-h"
 }
 
 /// A negative number is a value, except `-3` in a program with the letter `3`.
-fn is_option(word: &str) -> bool {
-    word.strip_prefix('-').is_some_and(|rest| {
-        !rest.is_empty() && !rest.starts_with(|first: char| first.is_ascii_digit() || first == '.')
-    })
+fn is_option(word: &[u8]) -> bool {
+    matches!(word, [b'-', first, ..] if !first.is_ascii_digit() && *first != b'.')
 }
 
 /// The option that a word names, and the value in the same word: `--limit=5` or `-l5`.
-fn find_option(fields: &[Field], word: &str) -> Option<(usize, Option<String>)> {
+fn find_option(fields: &[Field], word: &[u8]) -> Option<(usize, Option<Vec<u8>>)> {
     let is_named = |field: &Field| matches!(field.form, Form::Flag | Form::Option);
-    if let Some(long) = word.strip_prefix("--") {
-        let (name, value) = match long.split_once('=') {
-            Some((name, value)) => (name, Some(value.to_string())),
-            None => (long, None),
-        };
-        let index = fields.iter().position(|field| is_named(field) && field.name == name)?;
-        return Some((index, value));
+    if let Some(long) = word.strip_prefix(b"--") {
+        let mut parts = long.splitn(2, |byte| *byte == b'=');
+        let name = parts.next()?;
+        let index =
+            fields.iter().position(|field| is_named(field) && field.name.as_bytes() == name)?;
+        return Some((index, parts.next().map(<[u8]>::to_vec)));
     }
-    let short = word.strip_prefix('-')?;
+    let short = word.strip_prefix(b"-")?;
     let matching = |field: &Field| {
-        let rest = short.strip_prefix(field.short?)?;
-        is_named(field).then(|| (!rest.is_empty()).then(|| rest.to_string()))
+        let rest = short.strip_prefix(field.short?.as_bytes())?;
+        is_named(field).then(|| (!rest.is_empty()).then(|| rest.to_vec()))
     };
     fields.iter().enumerate().find_map(|(index, field)| Some((index, matching(field)?)))
 }
 
 /// The next option in a word of joined letters: `-n5` after the `v` of `-vn5`.
-fn joined_option(fields: &[Field], word: &str, rest: &str) -> Option<String> {
-    let next = format!("-{rest}");
+fn joined_option(fields: &[Field], word: &[u8], rest: &[u8]) -> Option<Vec<u8>> {
+    let next = [b"-", rest].concat();
     let is_known = is_help(&next) || find_option(fields, &next).is_some();
-    (!word.starts_with("--") && !rest.starts_with('-') && is_known).then_some(next)
+    (!word.starts_with(b"--") && !rest.starts_with(b"-") && is_known).then_some(next)
 }
 
 /// The type of one value: `T` for `Option<T>` and `List<T>`.
@@ -505,8 +509,18 @@ fn compare_with_limit(value: &Value, limit: &Value) -> Option<Ordering> {
     }
 }
 
-fn read_value(field: &Field, text: &str) -> Result<Value, String> {
+fn read_value(field: &Field, word: Vec<u8>) -> Result<Value, String> {
     let shape = shape_of_values(&field.shape);
+    let value = if *shape == Shape::Bytes {
+        from_bytes(word)
+    } else {
+        let text = str::from_utf8(&word).map_err(|_| format!("`{}` is not UTF-8", field.name))?;
+        read_text(field, shape, text)?
+    };
+    if matches!(field.shape, Shape::Option(_)) { Ok(Value::some(value)) } else { Ok(value) }
+}
+
+fn read_text(field: &Field, shape: &Shape, text: &str) -> Result<Value, String> {
     let value = match shape {
         Shape::Str => Some(Value::str(text)),
         Shape::Int => number::parse_int(text),
@@ -519,7 +533,6 @@ fn read_value(field: &Field, text: &str) -> Result<Value, String> {
         }
         _ => panic(format!("an argument of a program cannot be {}", shape.show())),
     };
-    let is_option = matches!(field.shape, Shape::Option(_));
     let limits =
         [(&field.least, Ordering::Less, "at least"), (&field.most, Ordering::Greater, "at most")];
     for (limit, wrong, words) in limits {
@@ -530,7 +543,6 @@ fn read_value(field: &Field, text: &str) -> Result<Value, String> {
         }
     }
     match value {
-        Some(value) if is_option => Ok(Value::some(value)),
         Some(value) => Ok(value),
         None => Err(format!("`{}` must be {}, not `{text}`", field.name, expected(shape))),
     }
@@ -615,9 +627,9 @@ fn page(about: &str, usage: &str, sections: &[(&str, Vec<(String, String)>)]) ->
 
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
-        "read" => native!(|a| {
+        "read_bytes" => native!(|a| {
             let (program, about, words, shape) = (a.value(0), a.value(1), a.value(2), a.value(3));
-            let words = words.as_list().iter().map(|word| word.as_str().to_string()).collect();
+            let words = words.as_list().iter().map(|word| word.as_bytes().to_vec()).collect();
             let mut args = Args { words, only_values: false };
             let shape = Shape::from_value(&shape);
             Types::find().read(shape, program.as_str(), about.as_str(), &mut args).unwrap_or_else(
