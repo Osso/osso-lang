@@ -373,9 +373,39 @@ impl Parser<'_> {
         let mutable = self.eat(Token::Mut);
         let name = self.name()?;
         self.expect(Token::Colon)?;
+        let mutable = self.parameter_mutability(&name, mutable);
         let ty = self.ty()?;
         let default = if self.eat(Token::Eq) { Some(self.expr()?) } else { None };
         Ok(Param { mutable, name, ty, default })
+    }
+
+    /// Recover `name: mut T` and `name: &mut T` without losing comments or later parameters.
+    fn parameter_mutability(&mut self, name: &Name, mutable: bool) -> bool {
+        let start = self.span();
+        let reference = self.peek() == Token::And && self.ahead(1) == Token::Mut;
+        if reference {
+            self.advance();
+        }
+        if !self.eat(Token::Mut) {
+            return mutable;
+        }
+        let marker = self.previous();
+        let (code, message) = if reference {
+            ("E0111", "there are no reference types")
+        } else {
+            ("E0100", "`mut` belongs before the parameter name")
+        };
+        let before = Span { start: name.span.start, end: start.start }.text(self.source);
+        let gap = if reference {
+            Span { start: start.end, end: marker.start }.text(self.source)
+        } else {
+            ""
+        };
+        let prefix = if mutable { "" } else { "mut " };
+        let replacement = format!("{prefix}{before}{gap}").trim_end_matches([' ', '\t']).to_owned();
+        let diagnostic = Diagnostic::new(code, start.to(marker), message);
+        self.report(diagnostic.fix(name.span.to(marker), replacement));
+        true
     }
 
     fn generics(&mut self) -> Parse<Vec<Generic>> {

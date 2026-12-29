@@ -38,6 +38,7 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 ### check
 
 - [x] CHOSEN: When E0406 lists parameters for missing or extra arguments, show the parameter types known before checking the argument values against the parameters. These types can come from the receiver, explicit type arguments, or the expected result type. Do not infer parameter types from the unchecked argument values. Show `_` for an unresolved type. A type parameter of the enclosing function appears only if it is part of a parameter type at the call.
+- [x] CHOSEN: In a parameter declaration, `name: mut T` (E0100) and `name: &mut T` (E0111) suggest `mut name: T`. Keep existing comments, avoid a second `mut`, and continue to later parameters. This edit does not apply to a function type such as `fn(mut int)`.
 - [x] CHOSEN: When a call omits `mut`, E0407 shows how to change the caller's variable or use a local copy. Name the actual parameter in the copy, including when the call uses named arguments in a different order. Do not apply either choice automatically.
 - [x] CHOSEN: a missing or needless `}` gives one error, not one for each later method. The columns show where a function without its `}` ends.
 - [x] CHOSEN: a missing name is one error in each module, with the number of other places. `--json` has each place.

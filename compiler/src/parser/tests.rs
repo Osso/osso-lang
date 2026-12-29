@@ -367,9 +367,27 @@ fn a_keyword_is_not_a_name() {
         codes("fn f() { let (mut a, mut b) = c; for mut d in e {} let y = ; }"),
         ["E0100"; 4]
     );
-    let about_types = help("fn f(items: mut List<int>) {}");
-    assert!(about_types.contains("write `mut` before the name"), "{about_types}");
-    assert_eq!(help("fn f(g: fn(mut int)) {}"), about_types);
+    assert!(help("fn f(g: fn(mut int)) {}").contains("function value cannot have `mut`"));
+}
+
+#[test]
+fn misplaced_parameter_mut_edits_keep_comments_and_other_parameters() {
+    let source =
+        "fn f(items: mut List<int>, mut n: mut int, s: &mut str, k: & // keep\nmut int) {}";
+    let errors = parse(source).errors;
+    let codes: Vec<_> = errors.iter().map(|error| error.code).collect();
+    assert_eq!(codes, ["E0100", "E0100", "E0111", "E0111"]);
+    let mut fixed = source.to_string();
+    for error in errors.into_iter().rev() {
+        let fix = error.fix.unwrap();
+        fixed.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.replacement);
+    }
+    assert_eq!(
+        fixed,
+        "fn f(mut items: List<int>, mut n: int, mut s: str, mut k:  // keep\n int) {}"
+    );
+    assert!(parse(&fixed).errors.is_empty());
+    assert!(parse("fn f(g: fn(mut int)) {}").errors[0].fix.is_none());
 }
 
 #[test]
