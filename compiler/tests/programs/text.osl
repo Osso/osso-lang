@@ -6,6 +6,10 @@ fn main() {
     }
     let name = ["Zoë", "Ünï"].join(" ");
     print("[{name.pad_start(9)}] [{name.pad_end(9)}] {name}");
+    let face = "😀".repeat(4);
+    assert(face.pad_start(5, "π") == "π" + face);
+    assert(face.pad_end(4, "π") == face);
+    assert(name.pad_start(7) == name);
     print(" a  b\n\tc ".words());
     print("".words());
     print([7.show().pad_start(3, "0"), "a".pad_end(4, "é"), "long".pad_start(2, "0")]);

@@ -795,6 +795,8 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 ",
     );
     assert_eq!(unfit, "`reflect::build` cannot make `int` from Data::Bool(true)");
+    let invalid_fill = failing("invalid_fill", r#"print("long".pad_end(1, "ab"));"#).1;
+    assert_eq!(invalid_fill, r#"the text that fills must be one character, not "ab""#);
     let bad_radix = failing("bad_radix", "print(42.to_radix(37));").1;
     assert_eq!(bad_radix, "37 is not a base from 2 to 36");
     let bad_precision = failing("bad_precision", "print(1f.significant(0));").1;

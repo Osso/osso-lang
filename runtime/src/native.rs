@@ -814,14 +814,8 @@ fn text(method: &str) -> Option<Native> {
         "repeat" => {
             native!(|a| Value::str(repeat_text(a.value(0).as_str(), count_of(&a.value(1)))))
         }
-        "pad_start" => native!(|a| {
-            let text = a.value(0);
-            Value::str(padding(&text, &a.value(1), &a.value(2)) + text.as_str())
-        }),
-        "pad_end" => native!(|a| {
-            let text = a.value(0);
-            Value::str(text.as_str().to_string() + &padding(&text, &a.value(1), &a.value(2)))
-        }),
+        "pad_start" => native!(|a| pad(a, true)),
+        "pad_end" => native!(|a| pad(a, false)),
         "to_bytes" => {
             native!(|a| Value::object(Data::Bytes(a.value(0).as_str().as_bytes().into())))
         }
@@ -867,13 +861,23 @@ fn repeat_text(text: &str, count: usize) -> String {
     String::from_utf8(bytes).expect("each part is UTF-8")
 }
 
-/// The spaces that a text needs for a width in characters.
-fn padding(text: &Value, width: &Value, fill: &Value) -> String {
+fn pad(args: Args, at_start: bool) -> Value {
+    let (text, width, fill) = (args.value(0), count_of(&args.value(1)), args.value(2));
     let fill = fill.as_str();
     if fill.chars().count() != 1 {
         panic(format!("the text that fills must be one character, not {fill:?}"));
     }
-    repeat_text(fill, count_of(width).saturating_sub(text.as_str().chars().count()))
+    let content = text.as_str();
+    // A UTF-8 character needs at most four bytes. A long text need not be scanned.
+    if width <= content.len() / 4 {
+        return text;
+    }
+    let count = width.saturating_sub(content.chars().count());
+    if count == 0 {
+        return text;
+    }
+    let padding = repeat_text(fill, count);
+    Value::str(if at_start { padding + content } else { content.to_owned() + &padding })
 }
 
 fn encode_hex(data: &[u8]) -> String {
