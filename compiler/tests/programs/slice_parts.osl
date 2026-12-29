@@ -33,6 +33,20 @@ fn main() {
     part.push("z");
     print(part);
     print(items);
+    let entire = 0..items.len();
+    let mut copy = items.slice(entire);
+    copy[0] = "z";
+    let mut taken = items.take(100);
+    taken.push("e");
+    let mut skipped = items.skip(0);
+    skipped[1] = "y";
+    print((items, copy, taken, skipped));
+    let mut buffer = data.slice(0..);
+    buffer[0] = b'!';
+    print((data, buffer));
+    let mut message = text.slice(0..=text.byte_len() - 1);
+    message += "!";
+    print((text, message));
     let empty: List<str> = [];
     print(empty.slice(0..0).len());
 }

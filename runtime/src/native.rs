@@ -250,25 +250,33 @@ pub(crate) fn pair(first: Value, second: Value) -> Value {
 
 /// The items from `start` to before `end` of a list, `bytes` or text, or a panic.
 /// Without an end, the part has all from `start`.
-fn part(whole: &Value, start: &Value, end: Option<&Value>) -> Value {
-    let limits = |length| match (index_of(start), end.map_or(Some(length), index_of)) {
+fn part(whole: Value, start: &Value, end: Option<&Value>) -> Value {
+    let length = match whole.data() {
+        Some(Data::List(items)) => items.len(),
+        Some(Data::Bytes(bytes)) => bytes.len(),
+        _ => whole.as_str().len(),
+    };
+    let range = match (index_of(start), end.map_or(Some(length), index_of)) {
         (Some(start), Some(end)) if start <= end && end <= length => start..end,
         _ => {
             let (start, end) = (show(start), end.map_or(String::new(), show));
             panic(format!("the range {start}..{end} is outside a length of {length}"))
         }
     };
+    slice(whole, range, length)
+}
+
+fn slice(whole: Value, range: std::ops::Range<usize>, length: usize) -> Value {
+    if range == (0..length) {
+        return whole;
+    }
     match whole.data() {
-        Some(Data::List(items)) => Value::list(items[limits(items.len())].to_vec()),
-        Some(Data::Bytes(bytes)) => Value::object(Data::Bytes(bytes[limits(bytes.len())].into())),
-        _ => {
-            let text = whole.as_str();
-            let range = limits(text.len());
-            match text.get(range.clone()) {
-                Some(part) => Value::str(part),
-                None => panic(format!("{}..{} splits a character", range.start, range.end)),
-            }
-        }
+        Some(Data::List(items)) => Value::list(items[range].to_vec()),
+        Some(Data::Bytes(bytes)) => Value::object(Data::Bytes(bytes[range].into())),
+        _ => match whole.as_str().get(range.clone()) {
+            Some(part) => Value::str(part),
+            None => panic(format!("{}..{} splits a character", range.start, range.end)),
+        },
     }
 }
 
@@ -277,7 +285,7 @@ fn slice_method() -> Native {
     native!(|a| {
         let (whole, range) = (a.value(0), a.value(1));
         let [start, end] = range.fields() else { unreachable!("a range has two fields") };
-        part(&whole, start, Some(end))
+        part(whole, start, Some(end))
     })
 }
 
@@ -293,10 +301,6 @@ pub fn rest<'a>(text: &'a str, start: &Value) -> &'a str {
             .unwrap_or_else(|| panic(format!("the position {at} is inside a character"))),
         _ => panic(format!("the position {} is outside a length of {}", show(start), text.len())),
     }
-}
-
-fn slice(list: Value, range: std::ops::Range<usize>) -> Value {
-    Value::list(list.as_list()[range].to_vec())
 }
 
 fn is_true(function: &Value, item: &Value) -> bool {
@@ -983,13 +987,13 @@ fn list(method: &str) -> Option<Native> {
         "slice" => slice_method(),
         "take" => native!(|a| {
             let (list, count) = (a.value(0), a.value(1));
-            let end = count_of(&count).min(list.as_list().len());
-            slice(list, 0..end)
+            let length = list.as_list().len();
+            slice(list, 0..count_of(&count).min(length), length)
         }),
         "skip" => native!(|a| {
             let (list, count) = (a.value(0), a.value(1));
             let length = list.as_list().len();
-            slice(list, count_of(&count).min(length)..length)
+            slice(list, count_of(&count).min(length)..length, length)
         }),
         "reversed" => {
             native!(|a| Value::list(a.value(0).as_list().iter().rev().cloned().collect()))
@@ -1240,7 +1244,7 @@ pub mod helper {
             let (whole, start) = (a.value(0), a.value(1));
             let end = a.value(2);
             let end = (end != Value::UNIT).then(|| range_end(end, &a.value(3)));
-            part(&whole, &start, end.as_ref())
+            part(whole, &start, end.as_ref())
         })
         .code
     }
