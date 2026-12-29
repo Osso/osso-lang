@@ -48,7 +48,7 @@ A function of the program whose declared result is `Option<T>` can have a second
 
 `all`, `any` and `position` on bytes and lists, and `count`, `find` and `partition_point` on lists, use a loop in the caller (`compiler/src/lower/search.rs`), so release code can put the code of the closure into it.
 
-`pad_start` and `pad_end` validate the fill character even when the text is already wide enough. In that case they return the original text. If the byte length is at least four times the requested width, they need not count characters.
+`pad_start` and `pad_end` reuse the original text when they add no padding. If the byte length is at least four times the requested width, they need not count characters. See the [padding contract](../specs/standard-library.md#files-programs-environment-time).
 
 `slice` of a list, `bytes` or `str` makes no range object when the range is written in the call, as in `items.slice(a..b)`: `Helper::Slice` gets both ends (`compiler/src/lower/slice.rs`). The end of `a..` is `()`, and the runtime takes the length. If the range covers the whole value, `slice` reuses its storage. So do `take` and `skip` when they keep every list item. For a shorter prefix, `slice` and `take` can truncate an unshared buffer in place if the result uses at least half its capacity. A smaller prefix gets a copy so that it does not keep a large buffer alive. In `x.slice(..x.len() - 1)`, the length comes from the receiver that already holds `x`, so the call can take `x` if nothing else needs it.
 

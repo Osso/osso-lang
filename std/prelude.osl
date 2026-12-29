@@ -223,10 +223,10 @@ pub struct str: Show & Ord & Hash {
     pub pure fn strip_suffix(self, part: str) -> Option<str>;
     pub pure fn replace(self, old: str, new: str) -> str;
     pub pure fn repeat(self, count: int) -> str;
-    /// `fill`, which is one character, before the text, up to `width` characters. A character
-    /// can take two columns of a terminal: see `width` in `std::terminal`.
+    /// Adds `fill` before the text until it has at least `width` Unicode scalar values.
+    /// Panics if `fill` is not exactly one Unicode scalar value, even if no padding is needed.
     pub pure fn pad_start(self, width: int, fill: str = " ") -> str;
-    /// `fill`, which is one character, after the text, up to `width` characters.
+    /// Like `pad_start`, but adds `fill` after the text.
     pub pure fn pad_end(self, width: int, fill: str = " ") -> str;
     pub pure fn to_bytes(self) -> bytes;
 }
