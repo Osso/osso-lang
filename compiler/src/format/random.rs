@@ -183,6 +183,18 @@ impl Random {
         items.join(", ") + comma
     }
 
+    fn interpolation(value: String) -> String {
+        let is_text = value.starts_with(['"', 'r']) && value.ends_with(['"', '#']);
+        let expression = if is_text || value.contains('\n') {
+            "value".into()
+        } else if value.bytes().all(|b| b.is_ascii_digit()) {
+            format!("({value})")
+        } else {
+            value
+        };
+        format!("\"a {{ {expression} }} b\"")
+    }
+
     fn primary(&mut self, depth: usize, is_head: bool) -> String {
         if depth == 0 {
             return if self.one_in(2) { self.name() } else { self.literal() };
@@ -194,17 +206,7 @@ impl Random {
             2 => format!("[{}]", self.list(4, inner)),
             3 => format!("[{}: {}]", self.level(depth - 1, 0, false), inner(self)),
             4 => self.pick(&["[:]", "()", "Color::Red", "User::load"]),
-            5 => {
-                let value = inner(self);
-                // A text alone between the braces is an error.
-                let is_text = value.starts_with(['"', 'r']) && value.ends_with(['"', '#']);
-                let is_plain = !value.contains('\n') && !is_text;
-                let value = if is_plain { value } else { "value".into() };
-                if value.bytes().all(|b| b.is_ascii_digit()) {
-                    return format!("\"a {{ ({value}) }} b\"");
-                }
-                format!("\"a {{ {value} }} b\"")
-            }
+            5 => Self::interpolation(inner(self)),
             6 => self.block_like(depth - 1),
             12 | 13 => {
                 let spread = if self.one_in(3) { "...old, " } else { "" };
