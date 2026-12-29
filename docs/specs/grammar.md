@@ -26,6 +26,8 @@ comment  = '//' to end of line ;                             (* '///' documents 
 
 A `.` belongs to a number only when a digit follows it, so `1.max(2)` and `0..10` need no spaces.
 
+Inside an interpolation, only brace tokens count toward the nesting depth. For example, `"{b'{'}"` gives `"123"`. A brace inside a byte literal, byte string or raw string belongs to that literal.
+
 Keywords: `break const continue else enum false fn for if impl in let loop match mut pub pure return self Self struct trait true type use while`. The words `test`, `requires`, `ensures` and `uses` are keywords only in their positions below.
 
 ### Items
@@ -54,8 +56,10 @@ impl     = 'impl' [ generics ] path_type 'for' type '{' { method } '}' ;     (* 
 
 const    = 'const' IDENT ':' type '=' expr ';' ;
 alias    = 'type' IDENT [ generics ] '=' type { '|' type } ';' ;
-test     = 'test' STR [ 'uses' IDENT { ',' IDENT } ] block ;
+test     = 'test' TEST_NAME [ 'uses' IDENT { ',' IDENT } ] block ;
 ```
+
+`TEST_NAME` has the same opening and closing quotes as a `STR` token. The test runner uses the source text between them as written. It does not check or decode escapes or evaluate expressions. For example, `test "a\nb"` has a backslash and an `n` in its name.
 
 ### Types
 

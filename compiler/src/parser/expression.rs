@@ -640,11 +640,11 @@ impl Parser<'_> {
                 }
                 b'{' => {
                     parts.push(StringPart::Text(Span::new(text_start, at)));
-                    let close = self.interpolation_end(at, end);
-                    if close == end {
+                    let Some(close) = crate::lexer::interpolation_end(&self.source[..end], at)
+                    else {
                         // The lexer reported E0003: the string has no end.
                         return Ok(Vec::new());
-                    }
+                    };
                     let inside = &self.source[at + 1..close];
                     if !inside.is_empty() && inside.bytes().all(|byte| byte.is_ascii_digit()) {
                         let span = Span::new(at, close + 1);
@@ -750,23 +750,6 @@ impl Parser<'_> {
             Ok(_) => return,
         };
         self.report(Diagnostic::new("E0004", text, problem));
-    }
-
-    /// The offset of the `}` that closes the interpolation opened at `open`.
-    fn interpolation_end(&self, open: usize, limit: usize) -> usize {
-        let lexed = crate::lexer::lex_range(self.source, Span::new(open, limit));
-        let mut depth = 0;
-        for lexeme in &lexed.lexemes {
-            match lexeme.token {
-                Token::OpenBrace => depth += 1,
-                Token::CloseBrace => depth -= 1,
-                _ => {}
-            }
-            if depth == 0 {
-                return lexeme.span.start as usize;
-            }
-        }
-        limit
     }
 
     fn path_or_record(&mut self) -> Parse<ExprKind> {

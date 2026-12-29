@@ -486,25 +486,41 @@ fn escapes_quote_in_value(line: &str) -> bool {
 /// whether the line ends inside an interpolation.
 fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, bool> {
     let bytes = source.as_bytes();
-    let mut depth = 0;
     let mut at = open + 1;
+    let mut line_end = None;
     while at < bytes.len() {
         match bytes[at] {
             b'\n' => break,
-            b'\\' if depth == 0 && bytes.get(at + 1) != Some(&b'\n') => at += 1,
-            b'"' if depth == 0 => return Ok(at + 1),
-            b'"' => {
-                at = string_end(source, at, true).map_err(|_| true)?;
-                continue;
+            b'\\' if bytes.get(at + 1) != Some(&b'\n') => at += 1,
+            b'"' => return Ok(at + 1),
+            b'{' if interpolates && bytes.get(at + 1) == Some(&b'{') => at += 1,
+            b'{' if interpolates => {
+                let end = line_end.get_or_insert_with(|| {
+                    source[at..].find('\n').map_or(source.len(), |n| at + n)
+                });
+                at = interpolation_end(&source[..*end], at).ok_or(true)?;
             }
-            b'{' if interpolates && depth == 0 && bytes.get(at + 1) == Some(&b'{') => at += 1,
-            b'{' if interpolates => depth += 1,
-            b'}' if depth > 0 => depth -= 1,
             _ => {}
         }
         at += 1;
     }
-    Err(depth > 0)
+    Err(false)
+}
+
+/// Count brace tokens, not the braces inside byte literals, raw strings or nested strings.
+pub(crate) fn interpolation_end(source: &str, open: usize) -> Option<usize> {
+    let mut lexer = Lexer { source, position: open + 1, out: Lexed::default() };
+    let mut depth = 0;
+    while lexer.next() {
+        let Some(lexeme) = lexer.out.lexemes.pop() else { continue };
+        match lexeme.token {
+            Token::OpenBrace => depth += 1,
+            Token::CloseBrace if depth == 0 => return Some(lexeme.span.start as usize),
+            Token::CloseBrace => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 #[cfg(test)]

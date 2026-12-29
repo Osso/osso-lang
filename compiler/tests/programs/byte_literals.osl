@@ -28,4 +28,5 @@ fn main() {
     print(Mark {}.byte);
     print(b'{' == data[9] && data.get(10) == Some(b'}'));
     print(b'a'.show());
+    print("{b'{'} {b'"'} {b'}'} {b"{"[0]} {r"{".byte_len()} {r#"a"b"#.byte_len()}");
 }
