@@ -152,6 +152,7 @@ fn main() {
 
 - `T ! E` is a result that can fail, and `T ! A | B` has two kinds of error. A success needs no `Ok(...)`: the last value is the result. There is no `(T ! A) ! B`. `type Failure = A | B;` names a union, for `T ! Failure` and for a parameter such as `failure: Failure`. A `match` on a fallible value has arms such as `Err(e: A) => ...`; on the error itself, `e: A => ...`.
 - `?` gives an error to the caller. In a function that gives an `Option`, `items.first()?` gives `None` to the caller. In a function that can fail, give `None` an error first: `items.first().or_error(MyError { ... })?`. The error is built only when it is needed, also when a `pure` function builds it. In another function, write `let Some(x) = value else { ... };`. For a second try, write `options.get("name").or(defaults.get("name"))`.
+- For a list of strings, `items.first().and_then(int::parse)` gives an `Option<int>`, not an `Option<Option<int>>`. Add `.is_some_and(n => n > 0)` to test for a positive number. An empty list or invalid number gives `false`.
 - There is no `unwrap`. A test can use `?` on every error, also in `assert(load(path)? == "x")`, and then it fails with this error. A helper function of a test needs the error in its result type. For a fault of the program, write `let Some(x) = value else { panic("...") };`.
 - An assignment has no value, so an arm of a `match` needs braces: `"a" => { out += "x"; }`.
 

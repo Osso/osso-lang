@@ -1,0 +1,12 @@
+parse 42
+test 42
+(Some(42), true)
+parse bad
+(None, false)
+(None, false)
+parse -3
+test -3
+(Some(-3), false)
+Some(10)
+None
+Some(Some(1))

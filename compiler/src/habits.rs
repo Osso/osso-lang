@@ -191,12 +191,8 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             "write `first.or(second)`: a pure `second` is calculated only when it is needed"
         }
         ("Option", "map_or") => "write `option.map(x => ...).unwrap_or(value)`",
-        ("Option", "is_some_and" | "exists") => {
-            "write `if let Some(x) = option && x > 0 { ... }`, or `option.map(x => x > 0).unwrap_or(false)`"
-        }
-        ("Option", "and_then" | "flat_map") => {
-            "write `match` or `let Some(x) = option else { ... }`"
-        }
+        ("Option", "exists") => return Some(Habit::Name("is_some_and")),
+        ("Option", "flat_map") => return Some(Habit::Name("and_then")),
         ("float" | "num", "to_fixed" | "format") => return Some(Habit::Name("fixed")),
         ("int", "to_int" | "to_num") | ("num", "to_num") | ("float", "to_float") => {
             "the value has this type already: remove the call"

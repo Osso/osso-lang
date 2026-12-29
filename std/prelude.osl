@@ -253,6 +253,23 @@ pub enum Option<T> {
     /// The same `Option`, or `other` for `None`.
     pub pure fn or(self, other: Option<T>) -> Option<T>;
     pub pure fn map<U>(self, change: fn(T) -> U) -> Option<U>;
+
+    /// Calls `change` only for `Some`. The result is already an `Option`.
+    pub pure fn and_then<U>(self, change: fn(T) -> Option<U>) -> Option<U> {
+        match self {
+            Some(value) => change(value),
+            None => None,
+        }
+    }
+
+    /// False for `None`. Otherwise, tests the value once.
+    pub pure fn is_some_and(self, test_value: fn(T) -> bool) -> bool {
+        match self {
+            Some(value) => test_value(value),
+            None => false,
+        }
+    }
+
     /// The value, or `error` as the error of a fallible result.
     pub pure fn or_error<E>(self, error: E) -> T ! E;
 }

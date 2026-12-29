@@ -1,0 +1,19 @@
+fn parse(text: str) -> Option<int> {
+    print("parse {text}");
+    int::parse(text)
+}
+
+fn main() {
+    for words in [["42"], ["bad"], [], ["-3"]] {
+        let number = words.first().and_then(parse);
+        let positive = number.is_some_and(n => {
+            print("test {n}");
+            n > 0
+        });
+        print((number, positive));
+    }
+    let pairs = [Some("9"), None];
+    print(pairs.first().and_then(item => Some(int::parse(item?)? + 1)));
+    print(pairs.last().and_then(item => item));
+    print(Some(1).and_then(x => Some(Some(x))));
+}

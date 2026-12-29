@@ -772,13 +772,13 @@ fn methods_of_other_languages_name_the_osso_form() {
 }
 
 #[test]
-fn an_option_with_a_condition_has_two_forms() {
-    let start = "let o: Option<int> = Some(1);";
-    let found = body_errors(&format!("{start} print(o.is_some_and(x => x > 0));"));
-    assert!(found.len() == 1 && found[0].contains("if let Some(x) = option && x > 0"), "{found:?}");
-    let forms =
-        "if let Some(x) = o && x > 0 { print(x); } print(o.map(x => x > 0).unwrap_or(false));";
-    assert_eq!(body_errors(&format!("{start} {forms}")), NONE);
+fn option_chains_name_the_matching_method() {
+    for (call, method) in
+        [("exists(x => x > 0)", "is_some_and"), ("flat_map(x => Some(x))", "and_then")]
+    {
+        let found = body_errors(&format!("print(Some(1).{call});"));
+        assert!(found.len() == 1 && found[0].contains(method), "{found:?}");
+    }
 }
 
 #[test]
