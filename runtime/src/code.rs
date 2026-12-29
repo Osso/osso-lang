@@ -346,11 +346,9 @@ pub(crate) fn check_stack() {
     }
 }
 
-/// Runs `work` with this thread prepared for compiled code. `stack` is the usable size of this
-/// thread's stack below this call.
-pub fn run<T>(stack: usize, work: impl FnOnce() -> T) -> T {
-    let here = std::ptr::from_ref(&stack).addr();
-    let _state = ThreadState::enter(here - stack);
+/// Runs compiled code with the actual lower bound of the current thread's stack.
+pub fn run<T>(work: impl FnOnce() -> T) -> T {
+    let _state = ThreadState::enter(stack_end());
     work()
 }
 

@@ -119,7 +119,7 @@ fn spawn(work: &Value) -> Value {
     let work = work.deep_copy();
     let run = move || {
         let work = || {
-            code::run(STACK - (64 << 10), || {
+            code::run(|| {
                 let work = work.into_value();
                 call_value(&work, []).deep_copy()
             })

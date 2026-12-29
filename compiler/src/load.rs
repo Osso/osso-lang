@@ -8,7 +8,6 @@ use object::{Object as _, ObjectSection, ObjectSymbol};
 use osso_binding::Library;
 use osso_runtime::code::{self, Constant, Frame, Panic, Tables};
 use osso_runtime::operations::{set_hooks, set_types};
-use osso_runtime::task::STACK;
 use osso_runtime::{foreign, native, system};
 use std::ffi::{CStr, CString};
 use std::fs::File;
@@ -373,24 +372,13 @@ pub fn run_function(entry: usize) -> Outcome {
     }
 }
 
-/// Runs work that calls compiled code, in a thread with a large stack.
-pub fn in_main_thread<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Panic> {
-    std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
-        let thread = thread.spawn_scoped(scope, || code::run(STACK - (64 << 10), work));
-        let thread = thread.unwrap_or_else(|error| {
-            eprintln!(
-                "error: the system cannot start the main thread: {error}\nhelp: a program \
-                 needs 1.5 GiB of address space, of which it uses only a small part; raise the limit \
-                 `ulimit -v`"
-            );
-            std::process::exit(101)
-        });
-        thread.join()
-    })
-    .map_err(|payload| match payload.downcast::<Panic>() {
-        Ok(panic) => *panic,
-        Err(other) => std::panic::resume_unwind(other),
+/// The command and each forked test already have the large main stack.
+pub fn in_main_thread<T>(work: impl FnOnce() -> T) -> Result<T, Panic> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| code::run(work))).map_err(|payload| {
+        match payload.downcast::<Panic>() {
+            Ok(panic) => *panic,
+            Err(other) => std::panic::resume_unwind(other),
+        }
     })
 }
 

@@ -90,6 +90,8 @@ A slot that only one operation fills, with a word from the code, is read as that
 
 ## Tasks
 
+The launcher starts one main thread with a 256 MiB stack for both commands and built programs. A test process inherits this stack. The runtime reads the lower bound from the thread attributes so it accounts for stack space already used by the command.
+
 A task is a thread. Reference counts are not atomic, so no counted object is shared: a message, the closure of `spawn` and the result of a task are deep copies. Channels and tasks are the exception; they are atomic references to one object. When `main` returns, the process ends and stops all tasks.
 
 ## Limits

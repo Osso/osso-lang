@@ -38,17 +38,22 @@ fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
-    match osso::image::attached(Path::new(THIS_PROGRAM)) {
-        Ok(None) => std::thread::scope(|scope| {
-            let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
-            let command = thread.spawn_scoped(scope, || command(&args));
-            let result = command.expect("the system starts a thread").join();
-            result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-        }),
+    let run = move || match osso::image::attached(Path::new(THIS_PROGRAM)) {
+        Ok(None) => command(&args),
         Ok(Some(image)) => commands::exit_code(osso::load::run_stored(image, args)),
         Err(error) => {
             eprintln!("error: the program cannot read itself: {error}");
             ExitCode::from(FAILURE)
+        }
+    };
+    let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
+    match thread.spawn(run) {
+        Ok(main) => main.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(error) => {
+            eprintln!(
+                "error: the system cannot start the main thread: {error}\nhelp: check the address space limit `ulimit -v`; the main stack reserves 256 MiB"
+            );
+            ExitCode::from(101)
         }
     }
 }

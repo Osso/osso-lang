@@ -271,6 +271,32 @@ fn the_compiler_works_under_a_memory_limit() {
 }
 
 #[test]
+fn commands_share_one_stack_with_the_program_and_tests() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("one_stack.osl");
+    std::fs::write(
+        &file,
+        "pure fn double(n: int) -> int ensures result == n + n { n * 2 }
+        test \"small\" { assert(double(7) == 14); }
+        fn main() { print(double(21)); }",
+    )
+    .unwrap();
+    let path = file.to_str().unwrap();
+    for (args, expected) in [
+        (["eval", "40 + 2"], "42\n"),
+        (["run", path], "42\n"),
+        (["test", path], "2 passed, 0 failed"),
+    ] {
+        let output = Command::new("prlimit")
+            .args(["--as=524288000", env!("CARGO_BIN_EXE_osso")])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(text(&output.stdout).starts_with(expected), "{args:?}: {output:?}");
+    }
+}
+
+#[test]
 fn check_gives_errors_as_json() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("errors_as_json.osl");
     std::fs::write(&file, "fn main() {\n    let a: i32 = 5;\n}\n").unwrap();
