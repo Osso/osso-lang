@@ -11,7 +11,9 @@ use crate::imports::{full_path_error, import_help, possible_imports};
 use crate::literal;
 use crate::program::ModuleId;
 use crate::resolve::{ItemId, Meaning, not_in_module, suggest};
-use crate::signature::{FunctionSignature, Signature, TypeBody, VariantFields, look_up};
+use crate::signature::{
+    FunctionSignature, ParamSignature, Signature, TypeBody, VariantFields, look_up,
+};
 use crate::span::Span;
 use crate::standard::is_standard;
 use crate::types::{Named, Type};
@@ -970,9 +972,9 @@ impl<'a> Checker<'a> {
                 }
                 values[index] = match positions[index] {
                     Some(position) => {
-                        let mutable = signature.params[position].mutable;
-                        let value = self.argument(arg, &params[position], mutable);
-                        Some(Arg { param: position as u32, mutable, value })
+                        let param = &signature.params[position];
+                        let value = self.argument(arg, &params[position], param);
+                        Some(Arg { param: position as u32, mutable: param.mutable, value })
                     }
                     None => {
                         self.check_stray(std::slice::from_ref(arg));
@@ -1035,8 +1037,8 @@ impl<'a> Checker<'a> {
         missing.is_empty()
     }
 
-    fn argument(&mut self, arg: &'a ast::Argument, ty: &Type, mutable: bool) -> hir::Expr {
-        if !mutable {
+    fn argument(&mut self, arg: &'a ast::Argument, ty: &Type, param: &ParamSignature) -> hir::Expr {
+        if !param.mutable {
             if arg.mutable {
                 let message = "the function does not change this argument; remove `mut`";
                 self.report(Diagnostic::new("E0407", arg.value.span, message));
@@ -1048,24 +1050,30 @@ impl<'a> Checker<'a> {
         if !self.inference.unify(&value.ty, ty) {
             self.mismatch(&value.ty.clone(), ty, value.span);
         }
-        if !arg.mutable && self.is_fixed(&value) {
-            // Perhaps the writer of the function wanted a variable of its own.
-            let message = "the function changes the variable of the caller, and this is not a `let mut` variable";
-            let help = "store it in a `let mut` variable and write `mut` before it; or, if the function \
-                        needs only a copy, remove `mut` from its parameter and start it with \
-                        `let mut name = name;`";
-            self.report(Diagnostic::new("E0407", arg.value.span, message).help(help));
-            return value;
-        }
-        if !arg.mutable && matches!(value.root().kind, ExprKind::Local(_) | ExprKind::Invalid) {
-            // No fix: `mut` here would hide the error of a function that wants a variable of its own.
-            let message = "the function changes this argument, so the call must say `mut`";
+        if !arg.mutable {
+            // Do not choose between changing the caller's variable and using a local copy.
+            let fixed = self.is_fixed(&value);
+            let (message, caller) = if fixed {
+                (
+                    "the function changes the variable of the caller, and this is not a `let mut` variable",
+                    "store it in a `let mut` variable and write `mut` before it".to_string(),
+                )
+            } else {
+                let name = self.text(arg.value.span);
+                (
+                    "the function changes this argument, so the call must say `mut`",
+                    format!("write `mut {name}` when `{name}` must change here too"),
+                )
+            };
             let help = format!(
-                "write `mut {name}` when `{name}` must change here too; if the function needs only a \
-                 copy, remove `mut` from its parameter and start it with `let mut name = name;`",
-                name = self.text(arg.value.span)
+                "{caller}; for a local copy, remove `mut` from parameter `{name}` and start the \
+                 function with `let mut {name} = {name};`",
+                name = param.name
             );
             self.report(Diagnostic::new("E0407", arg.value.span, message).help(help));
+            if fixed {
+                return value;
+            }
         }
         self.check_mutable(&value);
         value

@@ -1034,6 +1034,21 @@ fn the_type_of_an_unknown_value_is_no_second_error() {
 }
 
 #[test]
+fn a_local_copy_uses_the_parameter_not_the_argument_name() {
+    let source = "fn fill(tag: int, mut entries: List<int>) { entries.push(tag); }
+                  fn f() { let mut data = [1]; fill(entries: data, tag: 2); }";
+    let messages = errors(source);
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].contains("write `mut data`"));
+    assert!(messages[0].contains("`let mut entries = entries;`"));
+    assert_eq!(errors(&source.replace("entries: data", "entries: mut data")), NONE);
+    let copy = source
+        .replace("mut entries:", "entries:")
+        .replace("entries.push", "let mut entries = entries; entries.push");
+    assert_eq!(errors(&copy), NONE);
+}
+
+#[test]
 fn only_mutable_variables_change() {
     assert_eq!(body_errors("let mut a = [1]; a.push(2); a[0] = 3;"), NONE);
     assert_eq!(body_errors("let a = [1]; a.push(2);"), ["E0408 `a` is not mutable <mut >"]);
@@ -1052,7 +1067,7 @@ fn only_mutable_variables_change() {
     assert_eq!(
         errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
         [
-            "E0407 the function changes this argument, so the call must say `mut` [write `mut a` when `a` must change here too; if the function needs only a copy, remove `mut` from its parameter and start it with `let mut name = name;`]"
+            "E0407 the function changes this argument, so the call must say `mut` [write `mut a` when `a` must change here too; for a local copy, remove `mut` from parameter `xs` and start the function with `let mut xs = xs;`]"
         ]
     );
     assert_eq!(
@@ -1065,7 +1080,7 @@ fn only_mutable_variables_change() {
         assert_eq!(
             errors(&format!("{start} fn f() {{ {call}; }}")),
             [
-                "E0407 the function changes the variable of the caller, and this is not a `let mut` variable [store it in a `let mut` variable and write `mut` before it; or, if the function needs only a copy, remove `mut` from its parameter and start it with `let mut name = name;`]"
+                "E0407 the function changes the variable of the caller, and this is not a `let mut` variable [store it in a `let mut` variable and write `mut` before it; for a local copy, remove `mut` from parameter `xs` and start the function with `let mut xs = xs;`]"
             ]
         );
     }
