@@ -1086,6 +1086,39 @@ fn generic_fields_require_declared_errors() {
     );
 }
 
+const GENERIC_FIELD_UNION: &str = "struct E<T> { v: T }
+    struct Together<X, Y> { result: int ! X | Y }";
+
+#[test]
+fn generic_field_unions_require_distinct_error_declarations() {
+    let check = |source| analysis_codes(&format!("{GENERIC_FIELD_UNION} {source}"));
+    for source in [
+        "fn take(x: Together<E<int>, E<str>>) {}",
+        "enum Wrap<X, Y> { Empty, Value(Together<X, Y>) }
+         fn empty() -> Wrap<E<int>, E<str>> { Wrap::Empty }",
+    ] {
+        let found = check(source);
+        assert!(found.contains(&"E0310"), "{source}: {found:?}");
+    }
+    assert_eq!(check("fn take(x: Together<E<int>, E<int>>) {}"), NONE);
+    assert_eq!(
+        check(
+            "struct Apart<X, Y> { first: int ! X, second: int ! Y }
+             fn take(x: Apart<E<int>, E<str>>) {}"
+        ),
+        NONE
+    );
+}
+
+#[test]
+fn a_forwarded_local_type_checks_generic_field_error_unions() {
+    let source = r#"
+        fn hide<X, Y>(_x: X, _y: Y) { let _: Option<Together<X, Y>> = None; }
+        fn forward<X, Y>(x: X, y: Y) { hide(x, y); }
+        fn main() { forward(E { v: 1 }, E { v: "s" }); }"#;
+    assert_eq!(analysis_codes(&format!("{GENERIC_FIELD_UNION} {source}")), ["E0310"]);
+}
+
 #[test]
 fn a_method_checks_its_receivers_type_argument_used_only_as_a_body_error() {
     let source = "struct Holder<T> {
