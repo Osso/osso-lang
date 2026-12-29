@@ -62,6 +62,10 @@ pub struct Reader: Iterate<str ! IoError> {
     /// The next bytes, at most `limit`. It can give fewer, but it is empty only at the end.
     pub fn read(self, limit: int = 65536) -> bytes ! IoError;
 
+    /// Reads through the first `byte`, including it, or to the limit or end of the file.
+    /// Empty only at the end. Panics if `byte` is outside 0..=255 or `limit` is less than 1.
+    pub fn read_until(self, byte: int, limit: int = 1048576) -> bytes ! IoError;
+
     /// Exactly `count` bytes. An earlier end is an error.
     pub fn read_exact(self, count: int) -> bytes ! IoError;
 

@@ -2,7 +2,7 @@
 
 use crate::code::panic;
 use crate::effect::Effect;
-use crate::native::{Native, count_of, native};
+use crate::native::{Native, byte_of, count_of, native, read_limit};
 use crate::number;
 use crate::operations::{show, type_named};
 use crate::value::{Data, Value};
@@ -455,11 +455,15 @@ pub fn find_io(name: &str) -> Option<Native> {
             })
         }
         "read" => native!(Effect::Input, |a| {
-            let limit = count_of(&a.value(0));
-            if limit == 0 {
-                panic("`read` needs a limit of at least 1");
-            }
+            let limit = read_limit("read", &a.value(0));
             result(INPUT, read_input(limit), from_bytes)
+        }),
+        "read_until" => native!(Effect::Input, |a| {
+            let byte = byte_of(&a.value(0));
+            let limit = read_limit("read_until", &a.value(1));
+            let mut bytes = Vec::new();
+            let read = io::stdin().lock().take(limit as u64).read_until(byte, &mut bytes);
+            result(INPUT, read.map(|_| bytes), from_bytes)
         }),
         "read_exact" => native!(Effect::Input, |a| {
             let count = count_of(&a.value(0));

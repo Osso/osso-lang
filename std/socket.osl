@@ -39,6 +39,10 @@ pub struct Stream {
     /// Waits for data and gives what is there, at most `limit` bytes. It is empty only at the end.
     pub fn read(self, limit: int = 65536) -> bytes ! IoError;
 
+    /// Reads through the first `byte`, including it, or to the limit or end of the stream.
+    /// Empty only at the end. Panics if `byte` is outside 0..=255 or `limit` is less than 1.
+    pub fn read_until(self, byte: int, limit: int = 1048576) -> bytes ! IoError;
+
     /// Waits for exactly `count` bytes. An earlier end is an error. `read` gives what is there, which
     /// can be less.
     pub fn read_exact(self, count: int) -> bytes ! IoError;

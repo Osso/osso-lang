@@ -3,7 +3,7 @@
 use crate::code::panic;
 use crate::effect::Effect;
 use crate::input::Input;
-use crate::native::{Native, bytes, count_of, native};
+use crate::native::{Native, byte_of, bytes, count_of, native, read_limit};
 use crate::operations::{compare, show, type_named};
 use crate::system::{from_bytes, result};
 use crate::task::{lock, shared};
@@ -169,11 +169,13 @@ pub fn find(name: &str) -> Option<Native> {
             read(&reader, |input| input.line(limit), line)
         }),
         "Reader::read" => native!(|a| {
-            let (reader, limit) = (a.value(0), count_of(&a.value(1)));
-            if limit == 0 {
-                panic("`read` needs a limit of at least 1");
-            }
+            let (reader, limit) = (a.value(0), read_limit("read", &a.value(1)));
             read(&reader, |input| input.bytes(limit), from_bytes)
+        }),
+        "Reader::read_until" => native!(|a| {
+            let (reader, byte) = (a.value(0), byte_of(&a.value(1)));
+            let limit = read_limit("read_until", &a.value(2));
+            read(&reader, |input| input.until(byte, limit), from_bytes)
         }),
         "Reader::read_exact" => native!(|a| {
             let (reader, count) = (a.value(0), count_of(&a.value(1)));

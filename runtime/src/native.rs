@@ -435,7 +435,15 @@ fn item_at(collection: &Value, index: &Value) -> Value {
     found.unwrap_or_else(|| missing_item(collection, index))
 }
 
-fn byte_of(value: &Value) -> u8 {
+pub(crate) fn read_limit(method: &str, value: &Value) -> usize {
+    let limit = count_of(value);
+    if limit == 0 {
+        panic(format!("`{method}` needs a limit of at least 1"));
+    }
+    limit
+}
+
+pub(crate) fn byte_of(value: &Value) -> u8 {
     let byte = value.as_small().and_then(|byte| u8::try_from(byte).ok());
     byte.unwrap_or_else(|| panic(format!("{} is not a byte; a byte is from 0 to 255", show(value))))
 }

@@ -543,6 +543,31 @@ fn a_program_reads_the_input_that_is_there() {
 }
 
 #[test]
+fn a_program_reads_binary_records_without_consuming_the_next_one() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_records.osl");
+    let source = r#"use std::fs::IoError; use std::io;
+        fn main() -> () ! IoError {
+            print(io::read_until(0, 2)?.to_hex());
+            print(io::read_until(0)?.to_hex());
+            print(io::read_line()?);
+            print(io::read_until(255)?.to_hex());
+            print(io::read_until(0)?.len());
+        }"#;
+    std::fs::write(&file, source).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_osso"))
+        .arg("run")
+        .arg(file)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"\xffa\r\0hello\r\ntail").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"ff61\n0d00\nSome(\"hello\")\n7461696c\n0\n");
+}
+
+#[test]
 fn a_program_reads_messages_with_a_length() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_exact.osl");
     let source = "use std::fs::IoError; use std::io;

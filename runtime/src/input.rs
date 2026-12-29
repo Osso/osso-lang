@@ -21,18 +21,26 @@ impl<R: Read> Input<R> {
         Self { source: BufReader::with_capacity(BLOCK, source), started }
     }
 
+    /// Include the delimiter. A previous failed read can have left more than one record.
+    pub fn until(&mut self, byte: u8, limit: usize) -> io::Result<Vec<u8>> {
+        let ready = &self.started[..limit.min(self.started.len())];
+        if let Some(end) = ready.iter().position(|&b| b == byte) {
+            return Ok(self.started.drain(..=end).collect());
+        }
+        if ready.len() == limit {
+            return Ok(self.started.drain(..limit).collect());
+        }
+        let missing = limit - ready.len();
+        (&mut self.source).take(missing as u64).read_until(byte, &mut self.started)?;
+        Ok(std::mem::take(&mut self.started))
+    }
+
     pub fn line(&mut self, limit: usize) -> io::Result<Option<String>> {
         // The end of the line does not count, and it can be `\r\n`.
-        let missing = limit.saturating_add(2).saturating_sub(self.started.len());
-        if !self.started.contains(&b'\n') {
-            (&mut self.source).take(missing as u64).read_until(b'\n', &mut self.started)?;
-        }
-        if self.started.is_empty() {
+        let mut line = self.until(b'\n', limit.saturating_add(2))?;
+        if line.is_empty() {
             return Ok(None);
         }
-        let end = self.started.iter().position(|byte| *byte == b'\n');
-        let end = end.map_or(self.started.len(), |end| end + 1).min(limit.saturating_add(2));
-        let mut line: Vec<u8> = self.started.drain(..end).collect();
         let has_end = line.ends_with(b"\n");
         if has_end {
             line.pop();
