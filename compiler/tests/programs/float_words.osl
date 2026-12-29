@@ -41,6 +41,15 @@ fn main() {
     let huge = 1e300f;
     let infinite = huge * huge;
     let unknown = infinite - infinite;
+    assert(16777217f.round_f32() == 16777216f);
+    assert(16777219f.round_f32() == 16777220f);
+    let least = 1f / 2.pow(149).to_float();
+    assert((least / 2f).round_f32() == zero);
+    assert((least * 1.5f).round_f32() == least * 2f);
+    assert(1f / (-1e-300f).round_f32() == -infinite);
+    assert(huge.round_f32() == infinite);
+    assert((-infinite).round_f32() == -infinite);
+    assert(unknown.round_f32().is_nan());
     let values = [
         zero,
         -zero,

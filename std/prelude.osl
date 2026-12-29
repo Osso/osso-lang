@@ -129,6 +129,9 @@ pub struct float: Show & Ord {
     /// At most `digits` significant digits, with ties rounded to even. Uses an exponent below -4
     /// or at least `digits`. Keeps negative zero. Panics if `digits` is not positive.
     pub pure fn significant(self, digits: int) -> str;
+    /// Rounds to the nearest IEEE binary32 value, ties to even. The result is still a `float`.
+    /// Keeps the sign of zero. Overflow gives an infinity with the same sign.
+    pub pure fn round_f32(self) -> float;
     pub pure fn compare(self, other: float) -> int;
     pub pure fn abs(self) -> float;
     pub pure fn sqrt(self) -> float;

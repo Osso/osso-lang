@@ -621,6 +621,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
     }
     Some(match (ty, method) {
         ("float", "abs") => native!(|a| Value::float(float(&a.value(0)).abs())),
+        ("float", "round_f32") => native!(|a| Value::float(f64::from(float(&a.value(0)) as f32))),
         ("float", "sqrt") => native!(|a| Value::float(float(&a.value(0)).sqrt())),
         ("float", "min") => {
             native!(|a| first_of(float(&a.value(0)), float(&a.value(1)), Ordering::Less))
