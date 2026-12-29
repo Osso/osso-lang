@@ -153,7 +153,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("int" | "num", "sign" | "signum") => {
             "write `if x < 0 { -1 } else if x > 0 { 1 } else { 0 }`"
         }
-        ("str", "len" | "length" | "size" | "count") => "use `char_count()` or `byte_len()`",
+        ("str", "len" | "length" | "size") => "use `char_count()` or `byte_len()`",
         ("str", "push" | "push_str" | "append" | "concat") => "add text with `text += \"more\"`",
         ("str", "to_int" | "to_num" | "to_float" | "parse" | "parse_int" | "parse_float") => {
             "use `int::parse(text)`, `num::parse(text)` or `float::parse(text)`"
@@ -217,7 +217,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("int" | "num", "sqrt") => "write `x.to_float().sqrt()`",
         ("int", "rem" | "mod" | "modulo") => "write `a % b`",
-        ("List" | "Map" | "Set" | "bytes", "length" | "size" | "count") => {
+        ("List" | "Map" | "Set" | "bytes", "length" | "size") | ("Map" | "Set", "count") => {
             return Some(Habit::Name("len"));
         }
         ("List", "append" | "add") => return Some(Habit::Name("push")),

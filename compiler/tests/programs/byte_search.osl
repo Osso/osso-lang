@@ -2,6 +2,11 @@
 
 fn main() {
     let data = b"\xffab\0ab\n";
+    assert(data.count(b"ab") == 2);
+    assert(data.count(part: b"\xff") == 1);
+    assert(b"aaaaa".count(b"aa") == 2);
+    assert(b"".count(b"") == 1);
+    assert(data.count(b"") == 8);
     print(data.find(b"ab"));
     print(data.find(b"ab", 2));
     print(data.find(b"\n", 3));

@@ -40,6 +40,7 @@ Equal items have no insertion-order guarantee.
 
 - [x] CHOSEN: `std::random` has `data(count)` and `number(range)`. Both use the random source of the system, so they are right for tokens, and there is no second, weaker source to choose by mistake. A test declares `uses random`. There is no seed: a test that needs fixed values passes them as arguments.
 - [x] CHOSEN: `random::data` panics for a negative count, because an empty token is a silent error.
+- [x] CHOSEN: `str.count(part)` and `bytes.count(part)` count non-overlapping matches from left to right without building a list. An empty part matches at each boundary, including both ends: `char_count() + 1` for text and `len() + 1` for bytes.
 - [x] CHOSEN: `bytes.split(separator)` splits at non-overlapping matches from left to right, keeping empty parts. No match gives a list containing the original bytes. An empty separator causes a panic.
 - [x] CHOSEN: `bytes.contains(part)` tests for a contiguous byte sequence, including non-UTF-8 data. It gives the same boolean as `find(part).is_some()`. An empty part matches even empty input.
 - [x] CHOSEN: `bytes.all`, `any` and `position` test bytes as integers from 0 to 255 in order, without building a list. `all` stops at the first failure. `any` and `position` stop at the first match. `position` returns its zero-based index as `Some(index)`. On empty input the results are `true`, `false` and `None` respectively.

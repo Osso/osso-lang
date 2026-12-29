@@ -224,6 +224,9 @@ pub struct str: Show & Ord & Hash {
     pub pure fn words(self) -> List<str>;
     /// The position of the first `part` at `start` or after it, in bytes.
     pub pure fn find(self, part: str, start: int = 0) -> Option<int>;
+    /// Count non-overlapping matches from left to right. An empty part matches at
+    /// each Unicode scalar boundary, including the end: `char_count() + 1`.
+    pub pure fn count(self, part: str) -> int;
     /// The last byte position where `part` starts. An empty part starts last at the end.
     pub pure fn rfind(self, part: str) -> Option<int>;
     /// The text between two positions in bytes. It panics when a position is inside a character.
@@ -278,6 +281,9 @@ pub struct bytes: Show & Ord & Hash {
     /// The first match at or after `start`, as a zero-based byte offset from the beginning.
     /// An empty part gives `Some(start)`. Panics if `start` is outside `0..=self.len()`.
     pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;
+    /// Count non-overlapping matches from left to right. An empty part matches at
+    /// each byte boundary, including the end: `len() + 1`.
+    pub pure fn count(self, part: bytes) -> int;
     /// Whether `part` occurs as consecutive bytes. An empty part always matches.
     pub pure fn contains(self, part: bytes) -> bool;
 
