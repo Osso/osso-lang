@@ -234,7 +234,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("bytes", "splice" | "set" | "write" | "copy_from" | "copy_from_slice" | "blit") => {
             return Some(Habit::Name("overwrite"));
         }
-        ("bytes", "index_of" | "index") => return Some(Habit::Name("find")),
+        ("str" | "bytes", "index_of" | "index") => return Some(Habit::Name("find")),
         ("str", "byte_at") => "write `text.to_bytes()[index]`",
         ("List" | "str" | "bytes", "has" | "includes") => return Some(Habit::Name("contains")),
         ("Map" | "Set", "contains" | "contains_key" | "includes" | "has_key") => {
@@ -244,22 +244,21 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("Map" | "Set", "delete" | "pop" | "discard") => return Some(Habit::Name("remove")),
         ("Set", "to_list" | "items") => return Some(Habit::Name("values")),
         ("Set", "add") => return Some(Habit::Name("insert")),
-        ("str", "to_upper" | "to_uppercase" | "to_upper_case") => {
+        ("str" | "bytes", "to_upper" | "to_uppercase" | "to_upper_case") => {
             return Some(Habit::Name("upper"));
         }
-        ("str", "to_lower" | "to_lowercase" | "to_lower_case") => {
+        ("str" | "bytes", "to_lower" | "to_lowercase" | "to_lower_case") => {
             return Some(Habit::Name("lower"));
         }
-        ("str", "strip") => return Some(Habit::Name("trim")),
+        ("str" | "bytes", "strip") => return Some(Habit::Name("trim")),
         ("str", "trim_prefix" | "remove_prefix" | "removeprefix" | "trim_start_matches") => {
             "`text.strip_prefix(part).unwrap_or(text)` removes the part once"
         }
         ("str", "trim_suffix" | "remove_suffix" | "removesuffix" | "trim_end_matches") => {
             "`text.strip_suffix(part).unwrap_or(text)` removes the part once"
         }
-        ("str", "lstrip" | "trim_left") => return Some(Habit::Name("trim_start")),
-        ("str", "rstrip" | "trim_right") => return Some(Habit::Name("trim_end")),
-        ("str", "index_of" | "index") => return Some(Habit::Name("find")),
+        ("str" | "bytes", "lstrip" | "trim_left") => return Some(Habit::Name("trim_start")),
+        ("str" | "bytes", "rstrip" | "trim_right") => return Some(Habit::Name("trim_end")),
         ("str", "bytes" | "as_bytes" | "encode") => return Some(Habit::Name("to_bytes")),
         ("str", "splitlines") => return Some(Habit::Name("lines")),
         ("str", "rjust") => return Some(Habit::Name("pad_start")),
