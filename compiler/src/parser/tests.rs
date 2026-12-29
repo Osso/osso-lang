@@ -537,6 +537,17 @@ fn one_mistake_gives_one_error_and_hides_no_other() {
 }
 
 #[test]
+fn spaces_do_not_turn_a_decimal_count_into_an_interpolation() {
+    for count in [" 4", "4 ", "\t40 "] {
+        let source = format!(r#"fn f() {{ print("x{{{count}}}"); }}"#);
+        let errors = parse(&source).errors;
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, "E0169");
+        assert_eq!(errors[0].fix.as_ref().unwrap().replacement, format!("{{{{{count}}}}}"));
+    }
+}
+
+#[test]
 fn a_nested_text_is_not_a_pair_of_brace_strings() {
     for text in [r#""text""#, r##"r#"text"#"##, r#""""#] {
         let source = format!(r#"fn f() {{ print("before {{{text}}} after"); }}"#);
@@ -550,11 +561,20 @@ fn a_nested_text_is_not_a_pair_of_brace_strings() {
 
 #[test]
 fn two_braces_in_quotes_are_not_one_string() {
-    let source = r#"fn f() { g(["{", "}"], a == "{" || a == "}"); }"#;
+    let source =
+        r#"fn f() { g(["{", "}"], a == "{" || a == "}", a != "{" && a != "}", "{" + "}"); }"#;
     let errors = parse(source).errors;
     let fixes: Vec<_> =
         errors.iter().map(|e| (e.code, &*e.fix.as_ref().unwrap().replacement)).collect();
-    assert_eq!(fixes, [("E0169", r#"{{", "}}"#), ("E0169", r#"{{" || a == "}}"#)]);
+    assert_eq!(
+        fixes,
+        [
+            ("E0169", r#"{{", "}}"#),
+            ("E0169", r#"{{" || a == "}}"#),
+            ("E0169", r#"{{" && a != "}}"#),
+            ("E0169", r#"{{" + "}}"#),
+        ]
+    );
     assert_eq!(body_codes(r#"match a { "(" | "{" | "}" => 1, _ => 2 }"#), ["E0169"]);
     let right = r#"g(["{{", "}}"], "{a.join(", ")}", "{if a { "b" } else { "c" }}", r"{", r"}");"#;
     assert_eq!(body_codes(right), [""; 0]);

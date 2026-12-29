@@ -646,10 +646,11 @@ impl Parser<'_> {
                         return Ok(Vec::new());
                     };
                     let inside = &self.source[at + 1..close];
-                    if !inside.is_empty() && inside.bytes().all(|byte| byte.is_ascii_digit()) {
+                    let digits = inside.trim_ascii();
+                    if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
                         let span = Span::new(at, close + 1);
                         let message = format!(
-                            "`{{{inside}}}` is a value in this text, so the text has only `{inside}`"
+                            "`{{{inside}}}` is a value in this text, so the text has only `{digits}`"
                         );
                         let error = Diagnostic::new("E0169", span, message);
                         self.report(error.fix(span, format!("{{{{{inside}}}}}")));
@@ -702,9 +703,11 @@ impl Parser<'_> {
         // Doubling the braces leaves the inner quotes in the source. Only suggest it
         // when they separate two strings, as in a list, a pattern or a comparison.
         let separator = text.strip_prefix("{\"").and_then(|s| s.strip_suffix("\"}"));
-        let separates = separator
-            .map(str::trim)
-            .is_some_and(|s| matches!(s, "," | "|") || s.starts_with("||") && s.ends_with("=="));
+        let separates = separator.map(str::trim).is_some_and(|s| {
+            matches!(s, "," | "|" | "+")
+                || s.starts_with("||") && s.ends_with("==")
+                || s.starts_with("&&") && s.ends_with("!=")
+        });
         self.report(if separates {
             error.fix(braces, format!("{{{text}}}"))
         } else {
