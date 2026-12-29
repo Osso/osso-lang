@@ -763,8 +763,7 @@ impl<'a> Checker<'a> {
         self.finish(Body { defaults, ..Body::plain(unit) })
     }
 
-    /// A function without a body gives only its defaults. It has no locals or result
-    /// expression for `finish` to check, so check the written types here.
+    /// Check each written type at its own span before the body repeats it on inferred values.
     fn function_or_defaults(
         mut self,
         function: &'a ast::Function,
@@ -774,9 +773,6 @@ impl<'a> Checker<'a> {
         self.generics.extend(&function.generics);
         self.bounds.extend(signature.generics.iter().cloned());
         self.generic_bounds(&function.generics, &signature.generics);
-        if function.body.is_some() {
-            return Some(self.function(function, signature));
-        }
         let mut limited = Vec::new();
         for (param, known) in function.params.iter().zip(&signature.params) {
             self.limited_types(&known.ty, param.ty.span, &mut limited);
@@ -785,6 +781,9 @@ impl<'a> Checker<'a> {
             self.limited_types(&signature.result, result.span, &mut limited);
         }
         self.require_bounds(limited);
+        if function.body.is_some() {
+            return Some(self.function(function, signature));
+        }
         if !signature.params.iter().any(|param| param.has_default) {
             errors.extend(self.errors);
             return None;
@@ -912,14 +911,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The first type argument without a trait that the declaration asks for.
-    fn wrong_argument(&self, named: &Named) -> Option<(Type, Named)> {
-        let generics = &self.type_signature(named.item)?.generics;
+    fn wrong_arguments(&self, named: &Named) -> impl Iterator<Item = (Type, Named)> {
+        let generics = &self.type_signature(named.item).expect("declared type").generics;
         let bounds = named.args.iter().zip(generics).flat_map(|(arg, generic)| {
             generic.bounds.iter().map(move |bound| (arg, bound.substitute(&named.args, None)))
         });
-        let mut wrong = bounds.filter(|(arg, bound)| !self.implements(arg, bound));
-        wrong.next().map(|(arg, bound)| (arg.clone(), bound))
+        bounds
+            .filter(|(arg, bound)| !self.implements(arg, bound))
+            .map(|(arg, bound)| (arg.clone(), bound))
     }
 
     /// Checks the type arguments in the fields and in the header of a declaration.
@@ -958,15 +957,17 @@ impl<'a> Checker<'a> {
 
     fn require_bounds(&mut self, types: Vec<(Type, Span)>) {
         let mut reported = HashSet::default();
+        let mut missing = Vec::new();
         for (ty, span) in types {
             if let Type::Named(named) = ty {
-                if let Some((arg, bound)) = self.wrong_argument(&named)
-                    && reported.insert((span, arg.clone(), bound.clone()))
-                {
-                    self.missing_trait(&arg, &bound, span);
-                }
+                missing.extend(self.wrong_arguments(&named).map(|(arg, bound)| (span, arg, bound)));
             } else if !self.is_allowed(&ty) {
                 self.wrong_part(&ty, span);
+            }
+        }
+        for (span, arg, bound) in &missing {
+            if reported.insert((span, arg, bound)) {
+                self.missing_trait(arg, bound, *span);
             }
         }
     }
@@ -976,14 +977,15 @@ impl<'a> Checker<'a> {
             Type::Fallible { value, errors } => {
                 !matches!(**value, Type::Fallible { .. }) && same_declaration(errors).is_none()
             }
-            Type::Named(named) => self.wrong_argument(named).is_none(),
+            Type::Named(named) => self.wrong_arguments(named).next().is_none(),
             _ => true,
         }
     }
 
     fn wrong_part(&mut self, ty: &Type, span: Span) {
         if let Type::Named(named) = ty {
-            if let Some((arg, bound)) = self.wrong_argument(named) {
+            let first = self.wrong_arguments(named).next();
+            if let Some((arg, bound)) = first {
                 self.missing_trait(&arg, &bound, span);
             }
             return;

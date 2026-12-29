@@ -799,6 +799,15 @@ fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
     ] {
         assert_eq!(errors(&format!("{start} {code}")), [error], "{code}");
     }
+    let pair = "struct Pair<A: Named, B: Named> { a: A, b: B }";
+    let string = int.replace("`int`", "`str`").replace("for int", "for str");
+    for f in [
+        "fn f(x: Pair<int, str>) {}",
+        "fn f(x: Box<int>, y: Maybe<str>) {}",
+        "trait Q { fn f(self, x: Pair<int, str>); }",
+    ] {
+        assert_eq!(errors(&format!("{start} {pair} {f}")), [int, &string]);
+    }
     let right = "struct Outer<T: Named> { box: Box<T> }
         fn f<T: Named>(item: T) -> Outer<T> { Outer { box: Box { item } } }
         fn use_traits<T: Named>(other: Other<Box<T>>, needs: Needs<T>) {}
