@@ -118,7 +118,7 @@ Equal items have no insertion-order guarantee.
 ### Compression (`std::deflate`)
 
 - [x] CHOSEN: `compress` and `decompress` for raw deflate data, zlib and gzip. ZIP archives, PNG images, Git objects and `.gz` files need them. `decompress` has a size limit, because a small input can become very large. `decompress` rejects cut or damaged data and trailing bytes. It joins consecutive gzip members. `hash::crc32` gives the checksum of ZIP and PNG.
-- [x] CHOSEN: For gzip, both decoders limit each optional file name and comment to 65,535 bytes, excluding the terminating zero. A longer field gives `DeflateError`.
+- [x] CHOSEN: For each gzip member they decode, `decompress` and `decompress_one` apply a separate 65,535-byte limit to the optional file name and the optional comment. The terminating zero does not count toward either limit. A longer field gives `DeflateError`.
 - [x] CHOSEN: `decompress_one` decodes one raw deflate or zlib stream or one gzip member from a byte offset (default 0). It returns the decoded bytes and the absolute offset of the next byte without checking the remaining input. The output limit applies to this stream. A cut stream, including an empty input, is an error. An offset outside `0..=data.len()` panics.
 
 ### Hashes (`std::hash`)
