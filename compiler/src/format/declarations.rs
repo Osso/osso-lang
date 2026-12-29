@@ -26,25 +26,28 @@ pub fn standard_declarations(query: &str) -> Option<String> {
         .filter(|span| whole && span.text(&source).starts_with("//!"))
         .collect();
     let mut document = |span: Span| {
-        let end = parsed.comments.partition_point(|c| c.end <= span.start);
-        let mut start = end;
-        let mut next = span.start;
-        while start > 0 {
-            let comment = parsed.comments[start - 1];
-            let gap = Span { start: comment.end, end: next };
-            if !comment.text(&source).starts_with("///") || !gap.text(&source).trim().is_empty() {
-                break;
-            }
-            start -= 1;
-            next = comment.start;
-        }
-        comments.extend_from_slice(&parsed.comments[start..end]);
+        comments.extend_from_slice(leading_docs(&source, &parsed.comments, span.start));
     };
     for item in &mut tree.items {
         document(item.span);
         expose(&mut item.kind, &mut document);
     }
     Some(super::render(&source, tree, &comments))
+}
+
+/// A private member or a function body can have its own comments between public declarations.
+fn leading_docs<'a>(source: &str, comments: &'a [Span], mut next: u32) -> &'a [Span] {
+    let end = comments.partition_point(|c| c.end <= next);
+    let mut start = end;
+    for comment in comments[..end].iter().rev() {
+        let gap = Span { start: comment.end, end: next };
+        if !comment.text(source).starts_with("///") || !gap.text(source).trim().is_empty() {
+            break;
+        }
+        start -= 1;
+        next = comment.start;
+    }
+    &comments[start..end]
 }
 
 fn visible(item: &Item, query: Option<&str>) -> bool {
