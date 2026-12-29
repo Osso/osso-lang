@@ -74,6 +74,8 @@ plain     = bounds | '(' list(type) ')' | 'fn' '(' list(type) ')' [ '->' type ] 
 path_type = ( path | 'Self' ) [ '<' list(type) '>' ] ;
 ```
 
+A function type takes the full result after `->`. In `type F = fn() -> int ! A | B;`, `F` is a function that returns `int ! A | B`. To put the errors on the function value instead, write `(fn() -> int) ! A | B`.
+
 The parser reads type arguments on `Self`, but `check` rejects them with E0301. `(T)` is grouping, `(T, U)` is a tuple, and `()` is the unit type. `A & B` is a value that implements both traits.
 
 ### Statements and expressions
