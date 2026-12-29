@@ -38,9 +38,15 @@ pub(super) struct Method<'a> {
 }
 
 fn has_open_error_union(ty: &Type) -> bool {
-    let Type::Function { result, .. } = ty else { return false };
-    let Type::Fallible { errors, .. } = &**result else { return false };
+    let Type::Fallible { errors, .. } = ty else { return false };
     errors.len() > 1 && errors.iter().any(|ty| matches!(ty, Type::Variable(_)))
+}
+
+fn needs_argument_types(arg: &ast::Argument, param: Option<&Type>) -> bool {
+    if matches!(arg.value.kind, ast::ExprKind::Closure { .. }) {
+        return true;
+    }
+    matches!(param, Some(Type::Function { result, .. }) if has_open_error_union(result))
 }
 
 fn argument_position(
@@ -398,6 +404,13 @@ impl<'a> Checker<'a> {
             (Type::Fallible { value, .. }, Type::Variable(_)) => {
                 self.inference.hint(ty, Type::clone(&value));
             }
+            // `A | E` can equal `A` both when E is empty and when E is A.
+            // Let the arguments decide which errors occur in E.
+            (Type::Fallible { value, .. }, Type::Fallible { value: found, .. })
+                if has_open_error_union(ty) =>
+            {
+                self.inference.unify(found, &value);
+            }
             (Type::Fallible { value, .. }, _) if !matches!(ty, Type::Fallible { .. }) => {
                 self.guide(ty, Want::Type(&value));
             }
@@ -411,13 +424,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Takes the plain value for a result that no argument decided.
+    /// Apply the expected result after the arguments have resolved any shared errors.
     fn settle(&mut self, result: &Type, want: Want) {
-        if let Want::Type(wanted) = want
-            && let Type::Fallible { value, .. } = self.inference.shallow(wanted).clone()
-            && self.inference.is_open(result)
-        {
+        let Want::Type(wanted) = want else { return };
+        let Type::Fallible { value, .. } = self.inference.shallow(wanted).clone() else { return };
+        if self.inference.is_open(result) {
             self.guide(result, Want::Type(&value));
+        } else if has_open_error_union(result) {
+            self.inference.unify(result, wanted);
         }
     }
 
@@ -973,9 +987,8 @@ impl<'a> Checker<'a> {
         // Other arguments can determine both closure inputs and the errors of a callback.
         for callbacks in [false, true] {
             for (index, arg) in args.iter().enumerate() {
-                let callback = matches!(arg.value.kind, ast::ExprKind::Closure { .. })
-                    || positions[index].is_some_and(|i| has_open_error_union(&params[i]));
-                if callback != callbacks {
+                let param = positions[index].map(|i| &params[i]);
+                if needs_argument_types(arg, param) != callbacks {
                     continue;
                 }
                 values[index] = match positions[index] {

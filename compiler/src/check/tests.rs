@@ -507,6 +507,19 @@ fn callback_error_parameters_come_from_arguments_not_union_order() {
 }
 
 #[test]
+fn an_error_from_the_callback_can_also_come_from_its_caller() {
+    let source = "struct A {} fn read() -> int ! A { 1 }
+        fn handle(value: int ! A) {}
+        fn wrap<E>(work: fn() -> int ! E) -> int ! A | E { work()? }
+        fn main() {
+            handle(wrap(() => { read()?; read() }));
+            handle(wrap(read));
+            handle(wrap(() => 1));
+        }";
+    assert_eq!(errors(source), NONE);
+}
+
+#[test]
 fn mixed_error_union_callback_rejects_a_missing_fixed_error() {
     let source = "struct A {} struct B {}
         fn take<T>(read: fn() -> int ! A | T) {}
