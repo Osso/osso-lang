@@ -769,15 +769,7 @@ fn text(method: &str) -> Option<Native> {
             let skipped = text.as_str().len() - rest.len();
             find_part(rest, part.as_str()).map(|at| len(skipped + at))
         }),
-        "count" => native!(|a| {
-            let (text, part) = (a.value(0), a.value(1));
-            let (text, part) = (text.as_str(), part.as_str());
-            if part.is_empty() {
-                len(text.chars().count() + 1)
-            } else {
-                count_parts(text.as_bytes(), part.as_bytes())
-            }
-        }),
+        "count" => native!(|a| count_text(a.value(0).as_str(), a.value(1).as_str())),
         "rfind" => optional!(|a| a.value(0).as_str().rfind(a.value(1).as_str()).map(len)),
         "slice" => slice_method(),
         "char_at" => optional!(|a| {
@@ -847,6 +839,13 @@ fn text(method: &str) -> Option<Native> {
         }
         _ => return None,
     })
+}
+
+fn count_text(text: &str, part: &str) -> Value {
+    if part.is_empty() {
+        return len(text.chars().count() + 1);
+    }
+    count_parts(text.as_bytes(), part.as_bytes())
 }
 
 fn count_parts(data: &[u8], part: &[u8]) -> Value {
