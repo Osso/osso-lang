@@ -1,4 +1,4 @@
-use crate::span::{Span, line_column};
+use crate::span::{Lines, Span};
 use std::fmt::Write;
 
 /// A replacement that fixes the reported error.
@@ -35,8 +35,13 @@ impl Diagnostic {
     }
 
     pub fn render(&self, path: &str, source: &str) -> String {
-        let (line, column) = line_column(source, self.span.start);
-        let text = source.lines().nth(line - 1).unwrap_or("");
+        self.render_lines(path, &Lines::new(source))
+    }
+
+    pub fn render_lines(&self, path: &str, lines: &Lines<'_>) -> String {
+        let source = lines.text;
+        let (line, column) = lines.line_column(self.span.start);
+        let text = lines.line(line);
         let available = text.chars().count().saturating_sub(column - 1).max(1);
         let width = self.span.text(source).chars().count().clamp(1, available);
         let gutter = line.to_string().len();
@@ -58,7 +63,7 @@ impl Diagnostic {
             let place = if (self.span.start..=self.span.end).contains(&fix.span.start) {
                 String::new()
             } else {
-                let (line, column) = line_column(source, fix.span.start);
+                let (line, column) = lines.line_column(fix.span.start);
                 format!(" at {line}:{column}")
             };
             match (old.is_empty(), fix.replacement.is_empty()) {

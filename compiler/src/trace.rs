@@ -83,9 +83,7 @@ pub fn source_maps(program: &Program) -> Vec<SourceMap> {
         .map(|id| {
             let source = &program.module(id).source;
             let text = &source.text;
-            let starts = std::iter::once(0)
-                .chain(text.match_indices('\n').map(|(at, _)| at as u32 + 1))
-                .collect();
+            let starts = crate::span::line_starts(text).collect();
             let mut continuations = Vec::new();
             if !text.is_ascii() {
                 for at in 0..text.len() {

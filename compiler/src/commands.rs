@@ -15,6 +15,7 @@ use osso::link::{self, LibraryError, Mode};
 use osso::load::{self, Outcome};
 use osso::program::{ModuleId, Program, Source};
 use osso::project::Project;
+use osso::span::Lines;
 use osso::standard;
 use std::mem::ManuallyDrop;
 use std::process::ExitCode;
@@ -40,10 +41,12 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
         }
         groups.push((*module, error, 0));
     }
+    let mut files = HashMap::default();
     let shown = groups.len();
     for (module, error, more) in groups {
         let source = &program.module(module).source;
-        let text = error.render(&source.file, &source.text);
+        let lines = files.entry(module).or_insert_with(|| Lines::new(&source.text));
+        let text = error.render_lines(&source.file, lines);
         match more {
             0 => eprintln!("{text}"),
             1 => eprintln!("{text}note: 1 more place in this file has the same error\n"),

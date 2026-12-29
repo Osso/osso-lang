@@ -1,12 +1,12 @@
 use super::{fail, one_path, parse, report};
 use crate::FAILURE;
+use foldhash::HashMap;
 use osso::analysis::analyze;
 use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
 use osso::link::wrong_main;
-use osso::program::Source;
 use osso::project::load;
-use osso::span::line_column;
+use osso::span::Lines;
 use serde_json::json;
 use std::path::Path;
 use std::process::ExitCode;
@@ -38,8 +38,11 @@ pub fn run(args: &[&str]) -> ExitCode {
         Err(errors) => errors,
     };
     if as_json {
+        let mut files = HashMap::default();
         for (module, error) in &errors {
-            println!("{}", to_json(&program.module(*module).source, error));
+            let source = &program.module(*module).source;
+            let lines = files.entry(*module).or_insert_with(|| Lines::new(&source.text));
+            println!("{}", to_json(&source.file, lines, error));
         }
     } else {
         report(&program, &errors);
@@ -48,14 +51,14 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 /// One object per line, with byte offsets for edits.
-fn to_json(source: &Source, error: &Diagnostic) -> serde_json::Value {
-    let (line, column) = line_column(&source.text, error.span.start);
+fn to_json(file: &str, lines: &Lines<'_>, error: &Diagnostic) -> serde_json::Value {
+    let (line, column) = lines.line_column(error.span.start);
     let fix = error.fix.as_ref().map(|fix| {
         json!({ "start": fix.span.start, "end": fix.span.end, "replacement": fix.replacement })
     });
     json!({
         "code": error.code,
-        "file": source.file,
+        "file": file,
         "line": line,
         "column": column,
         "start": error.span.start,

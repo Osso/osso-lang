@@ -4,6 +4,7 @@ use osso::format::format;
 use osso::imports::{fix_sources, with_certain_fixes};
 use osso::program::Source;
 use osso::project::{self, Project, collect_files, shown_path};
+use osso::span::Lines;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -63,7 +64,8 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
         std::fs::read_to_string(path).map_err(|error| format!("error: {name}: {error}"))?;
     let fixed = projects.fixed(path).unwrap_or_else(|| with_certain_fixes(&source));
     let formatted = format(&fixed).map_err(|errors| {
-        errors.iter().map(|error| error.render(&name, &fixed)).collect::<Vec<_>>().join("\n")
+        let lines = Lines::new(&fixed);
+        errors.iter().map(|error| error.render_lines(&name, &lines)).collect::<Vec<_>>().join("\n")
     })?;
     if formatted == source {
         return Ok(false);
