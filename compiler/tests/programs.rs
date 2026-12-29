@@ -1266,11 +1266,35 @@ fn tasks_have_their_own_values() {
 
 #[test]
 fn a_missing_name_is_one_error_in_each_module() {
-    let (_, messages, code) = run("missing_name", "fn main() { put(1); put(2); put(3); get(); }");
-    assert_eq!(code, 2);
-    assert_eq!(messages.matches("there is no `put` here").count(), 1, "{messages}");
-    assert!(messages.contains("note: 2 more places in this file have the same error"));
-    assert!(messages.ends_with("2 errors\n"), "{messages}");
+    let source = "fn main() {
+        put(1);
+        print(1 + true);
+        get();
+        put(2);
+        get();
+        put(3);
+        print(1 + true);
+    }";
+    let (_, messages, code) = run("missing_name", source);
+    assert_eq!(code, 2, "{messages}");
+    let reports: Vec<_> = messages
+        .lines()
+        .filter(|line| line.starts_with("error[") || line.starts_with("note:"))
+        .collect();
+    let mismatch = "error[E0412]: `+` cannot combine `int` and `bool`";
+    assert_eq!(
+        reports,
+        [
+            "error[E0400]: there is no `put` here",
+            "note: 2 more places in this file have the same error",
+            mismatch,
+            "error[E0400]: there is no `get` here",
+            "note: 1 more place in this file has the same error",
+            mismatch,
+        ],
+        "{messages}"
+    );
+    assert!(messages.ends_with("4 errors\n"), "{messages}");
 }
 
 #[test]
