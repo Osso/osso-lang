@@ -1,0 +1,28 @@
+const A: int = -5;
+const B: int = -(-5);
+const C: num = 3;
+const D: num = -0.25;
+const E: float = -0.5f;
+const F: str = "a\n\"b";
+const G: bool = true;
+const H: bytes = b"xy";
+const I: int = 123456789012345678901234567890;
+const J: str = r"\d{2}";
+const K: float = 0.7f;
+const L: int = 0x7f;
+const M: (int, str) = (A, F);
+const N: List<int> = [A, B, L];
+const P: num = -0.0;
+const Q: num = 5.50;
+const S: int = -0;
+
+fn main() {
+    print("{A} {B} {C} {D} {E} {F} {G} {H} {I} {J} {K} {L} {M} {N} {P} {Q} {S}");
+    print("{[A, B]} {(F, C)} {A < B} {B == 5} {C / 2} {E * K} {F == J} {G && !G} {H.len()}");
+    print(if G { "yes" } else { "no" });
+    print(match 127 {
+        L => 1,
+        _ => 0,
+    });
+    print("{A.abs()} {F.upper()}");
+}

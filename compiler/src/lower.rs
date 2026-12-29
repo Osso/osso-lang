@@ -14,7 +14,7 @@ mod tests;
 
 use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp};
-use crate::check::BodyId;
+use crate::check::{BodyId, literal_value};
 use crate::early_drop::drop_after_last_use;
 use crate::effect::Facts;
 use crate::foreign::{is_foreign, path_in_module};
@@ -93,6 +93,8 @@ pub struct Context<'a> {
     program: &'a Program,
     signatures: &'a Signatures,
     implementations: Vec<ItemId>,
+    /// The constants whose value is a literal: each use is the literal itself.
+    literals: HashMap<ItemId, Constant>,
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
     pub assert: ItemId,
     reflect: ItemId,
@@ -134,11 +136,24 @@ impl<'a> Context<'a> {
             })
             .filter(|item| matches!(analysis.signatures.get(*item), Signature::Impl { .. }))
             .collect();
+        let is_constant = |id: &BodyId| {
+            id.method.is_none() && matches!(analysis.signatures.get(id.item), Signature::Const(_))
+        };
+        let literals = analysis
+            .bodies
+            .iter()
+            .filter(|(id, _)| is_constant(id))
+            .filter_map(|(id, body)| {
+                let source = &program.module(id.item.module).source.text;
+                Some((id.item, literal_value(&body.value, source)?))
+            })
+            .collect();
         Self {
             contracts: true,
             program,
             signatures: &analysis.signatures,
             implementations,
+            literals,
             assert,
             reflect,
             int: item("int"),
@@ -333,22 +348,6 @@ impl<'a> Context<'a> {
         position(foreign.copied().unwrap_or(named.item))
             // The default method of the trait.
             .unwrap_or_else(|| self.code(callee.item, callee.method))
-    }
-
-    /// Whether the item is a constant that is more than a literal. Its value is kept.
-    fn is_computed(&self, item: ItemId) -> bool {
-        let item = &self.program.module(item.module).tree.items[item.index as usize];
-        match &item.kind {
-            ast::ItemKind::Const(constant) => {
-                let is_text = |part: &ast::StringPart| matches!(part, ast::StringPart::Text(_));
-                match &constant.value.kind {
-                    ast::ExprKind::Literal(_) => false,
-                    ast::ExprKind::String(parts) => !parts.iter().all(is_text),
-                    _ => true,
-                }
-            }
-            _ => false,
-        }
     }
 
     pub fn signature(&self, callee: &hir::Callee) -> &'a FunctionSignature {
@@ -835,17 +834,14 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     fn value_at(&mut self, expr: &'a hir::Expr) -> Slot {
         match &expr.kind {
-            ExprKind::Literal(Constant::Bool(value)) => {
-                self.word(if *value { TRUE } else { FALSE })
-            }
             ExprKind::Literal(value) => self.literal(value.clone()),
             ExprKind::String(parts) => self.string(parts),
             ExprKind::Local(local) => self.read(*local),
             ExprKind::Const(item) => {
-                let function = FunctionId::Body(BodyId { item: *item, method: None });
-                if !self.shared.context.is_computed(*item) {
-                    return self.call(Callee::Function(function), Vec::new());
+                if let Some(value) = self.shared.context.literals.get(item) {
+                    return self.literal(value.clone());
                 }
+                let function = FunctionId::Body(BodyId { item: *item, method: None });
                 // The function can panic.
                 self.at(self.span);
                 self.fill(|to| Op::Computed { to, function })
@@ -1062,6 +1058,9 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     fn literal(&mut self, constant: Constant) -> Slot {
+        if let Constant::Bool(value) = constant {
+            return self.word(if value { TRUE } else { FALSE });
+        }
         if let Constant::Number(text) = &constant
             && let Ok(number) = text.parse::<i64>()
             && (i64::MIN >> 1..=i64::MAX >> 1).contains(&number)
@@ -1071,13 +1070,14 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.constant(constant)
     }
 
-    /// A literal, or a list or tuple of literals: all uses share one value, which a change copies.
+    /// A literal or a constant that is one, or a list or tuple of them: all uses share one value, which a change copies.
     fn constant_of(&self, expr: &hir::Expr) -> Option<Constant> {
         let all = |items: &[hir::Expr]| -> Option<Box<[Constant]>> {
             items.iter().map(|item| self.constant_of(item)).collect()
         };
         match &expr.kind {
             ExprKind::Literal(constant) => Some(constant.clone()),
+            ExprKind::Const(item) => self.shared.context.literals.get(item).cloned(),
             ExprKind::String(parts) => match &parts[..] {
                 [] => Some(Constant::Str("".into())),
                 [Part::Text(span)] => Some(literal::string(span.text(self.shared.source))),
@@ -1225,10 +1225,7 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// literal, without a reference of its own.
     fn peek(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         match &expr.kind {
-            ExprKind::Literal(_) | ExprKind::String(_) => match self.constant_of(expr)? {
-                text @ Constant::Str(_) => Some(self.peek_constant(text)),
-                _ => None,
-            },
+            ExprKind::Literal(_) | ExprKind::String(_) => self.peek_text(expr),
             ExprKind::Local(local) => {
                 let slot = *self.variables.get(local)?;
                 if !self.by_address.contains(local) {
@@ -1236,9 +1233,10 @@ impl<'s, 'a> Builder<'s, 'a> {
                 }
                 Some(self.peek_at(slot))
             }
-            ExprKind::Const(item)
-                if self.shared.context.is_computed(*item) && !self.is_float(&expr.ty) =>
-            {
+            ExprKind::Const(item) if self.shared.context.literals.contains_key(item) => {
+                self.peek_text(expr)
+            }
+            ExprKind::Const(item) if !self.is_float(&expr.ty) => {
                 // The function can panic.
                 self.at(expr.span);
                 let function = FunctionId::Body(BodyId { item: *item, method: None });
@@ -1266,6 +1264,13 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.op(Op::Item { to, items: Items::List, collection, index, is_peek: true });
                 Some(to)
             }
+            _ => None,
+        }
+    }
+
+    fn peek_text(&mut self, expr: &hir::Expr) -> Option<Slot> {
+        match self.constant_of(expr)? {
+            text @ Constant::Str(_) => Some(self.peek_constant(text)),
             _ => None,
         }
     }

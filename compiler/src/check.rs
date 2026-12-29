@@ -448,7 +448,7 @@ impl Shared<'_> {
 }
 
 /// The value of a literal, also with a minus or as a num.
-fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
+pub fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
     match &expr.kind {
         ExprKind::Literal(value) => Some(value.clone()),
         ExprKind::String(parts) => match &parts[..] {
@@ -457,7 +457,10 @@ fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
             _ => None,
         },
         ExprKind::Negate(value) => match literal_value(value, source)? {
-            Constant::Number(text) => Some(Constant::Number(format!("-{text}").into())),
+            Constant::Number(text) => Some(Constant::Number(match text.strip_prefix('-') {
+                Some(positive) => positive.into(),
+                None => format!("-{text}").into(),
+            })),
             Constant::Float(bits) => Some(Constant::Float((-f64::from_bits(bits)).to_bits())),
             _ => None,
         },
