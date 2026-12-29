@@ -1071,6 +1071,8 @@ impl<'a> Prover<'a> {
                     format!("(fp.eq {a} {b})")
                 } else if self.has_float(ty, &mut Vec::new())? {
                     return unknown("it compares values that contain a float");
+                } else if let Kind::List(_) = kind {
+                    self.lists_equal(a, b)
                 } else {
                     format!("(= {a} {b})")
                 };

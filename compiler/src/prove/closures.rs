@@ -202,6 +202,13 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
+    /// Z3 needs an index to use the facts about a mapped list.
+    pub(super) fn lists_equal(&self, left: &str, right: &str) -> Term {
+        let same =
+            self.for_items(left, |index, item| format!("(= {item} {})", self.item(right, index)));
+        format!("(and (= {} {}) {same})", self.length(left), self.length(right))
+    }
+
     /// That `condition`, which gets an index and its item, holds for the whole list.
     fn for_items(&self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
         // Z3 knows that two equal conditions are equal only when their names are too. An inner

@@ -244,6 +244,38 @@ fn main() {}
 }
 
 #[test]
+fn a_list_comparison_checks_length_and_each_item() {
+    let source = "pure fn identity(n: int) -> int { n }
+pure fn same(xs: List<int>) -> List<int>
+    ensures result == xs
+{ xs.map(identity) }
+pure fn add(xs: List<int>, k: int) -> List<int>
+    ensures result == xs.map(n => k + n)
+{ xs.map(n => n + k) }
+pure fn different(xs: List<int>) -> List<int>
+    requires !xs.is_empty()
+    ensures result != xs && result != []
+{ xs.map(n => n + 1) }
+pure fn wrong(xs: List<int>) -> List<int>
+    ensures result == xs
+{ xs.map(n => n + 1) }
+fn main() {}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("list_eq.osl");
+    std::fs::write(file, source).unwrap();
+    let (report, code) = osso(&["prove", "--all", "list_eq.osl"]);
+    let verdicts: Vec<_> = report.lines().filter(|line| !line.starts_with(' ')).collect();
+    let expected = [
+        "proved: list_eq \"same\" at list_eq.osl:3",
+        "proved: list_eq \"add\" at list_eq.osl:6",
+        "proved: list_eq \"different\" at list_eq.osl:9",
+        "disproved: list_eq \"wrong\" at list_eq.osl:13",
+    ];
+    assert_eq!(verdicts, expected, "{report}");
+    assert_eq!(code, 1);
+}
+
+#[test]
 fn a_contract_cannot_prove_itself() {
     let source = "\
 pure fn own(n: int) -> int
