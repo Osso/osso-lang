@@ -44,7 +44,7 @@ macro_rules! tokens {
             }
         }
 
-        /// Longest symbols first, so `..=` wins over `..`.
+        /// Group by first byte, longest first, so `..=` wins over `..`.
         const SYMBOLS: &[(&str, Token)] = &[$(($text, Token::$symbol),)*];
     };
 }
@@ -58,14 +58,17 @@ tokens! {
         True = "true", Type = "type", Use = "use", While = "while", Underscore = "_",
     }
     symbols {
-        Spread = "...", RangeInclusive = "..=",
-        Range = "..", PathSep = "::", Arrow = "->", FatArrow = "=>", Pipe = "|>",
-        EqEq = "==", NotEq = "!=", LessEq = "<=", GreaterEq = ">=", AndAnd = "&&", OrOr = "||",
-        PlusEq = "+=", MinusEq = "-=", StarEq = "*=", SlashEq = "/=", PercentEq = "%=",
+        Spread = "...", RangeInclusive = "..=", Range = "..", Dot = ".",
+        PathSep = "::", Colon = ":",
+        Arrow = "->", MinusEq = "-=", Minus = "-",
+        FatArrow = "=>", EqEq = "==", Eq = "=",
+        Pipe = "|>", OrOr = "||", Or = "|",
+        NotEq = "!=", Not = "!", LessEq = "<=", Less = "<", GreaterEq = ">=", Greater = ">",
+        AndAnd = "&&", And = "&", PlusEq = "+=", Plus = "+", StarEq = "*=", Star = "*",
+        SlashEq = "/=", Slash = "/", PercentEq = "%=", Percent = "%",
         OpenParen = "(", CloseParen = ")", OpenBrace = "{", CloseBrace = "}",
-        OpenBracket = "[", CloseBracket = "]", Comma = ",", Semicolon = ";", Colon = ":",
-        Dot = ".", Question = "?", Hash = "#", Eq = "=", Less = "<", Greater = ">", Plus = "+",
-        Minus = "-", Star = "*", Slash = "/", Percent = "%", Not = "!", And = "&", Or = "|",
+        OpenBracket = "[", CloseBracket = "]", Comma = ",", Semicolon = ";",
+        Question = "?", Hash = "#",
     }
 }
 
@@ -189,9 +192,8 @@ impl Lexer<'_> {
 
     fn symbol(&mut self, start: usize) {
         let first = self.byte(0);
-        let is_here = |text: &str| text.as_bytes()[0] == first && self.rest().starts_with(text);
         let candidates = &SYMBOLS[FIRST_SYMBOL[first as usize] as usize..];
-        let found = candidates.iter().find(|(text, _)| is_here(text));
+        let found = candidates.iter().find(|(text, _)| self.rest().starts_with(text));
         if let Some(&(text, token)) = found {
             self.position += text.len();
             self.push(token, start);
@@ -557,6 +559,27 @@ mod tests {
         let lexed = lex(source);
         assert_eq!(lexed.errors, []);
         lexed.lexemes.iter().map(|l| (l.token, l.span.text(source))).collect()
+    }
+
+    #[test]
+    fn punctuation_uses_the_longest_matching_symbol() {
+        for &(symbol, token) in SYMBOLS {
+            assert_eq!(texts(symbol), [(token, symbol), (Token::End, "")]);
+        }
+        use Token::*;
+        assert_eq!(
+            texts("....=|>=:="),
+            [
+                (Spread, "..."),
+                (Dot, "."),
+                (Eq, "="),
+                (Pipe, "|>"),
+                (Eq, "="),
+                (Colon, ":"),
+                (Eq, "="),
+                (End, "")
+            ]
+        );
     }
 
     #[test]
