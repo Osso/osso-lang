@@ -1,6 +1,11 @@
 // `find`, `starts_with`, `ends_with`, `slice` and `join` of `bytes`, also with bytes that are not text.
 
 fn main() {
+    let mixed = b"\xff@AZ[\0`az{\xc3\x89";
+    assert(mixed.lower() == b"\xff@az[\0`az{\xc3\x89");
+    assert(mixed.upper() == b"\xff@AZ[\0`AZ{\xc3\x89");
+    assert(mixed == b"\xff@AZ[\0`az{\xc3\x89");
+    assert(b"".lower().upper() == b"");
     let data = b"\xffab\0ab\n";
     assert(data.strip_prefix(b"\xffa") == Some(b"b\0ab\n"));
     assert(data.strip_suffix(part: b"ab\n") == Some(b"\xffab\0"));

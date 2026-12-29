@@ -278,6 +278,10 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn to_str(self) -> Option<str>;
     /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
     pub pure fn to_str_lossy(self) -> str;
+    /// Converts ASCII A-Z to a-z. All other bytes stay the same.
+    pub pure fn lower(self) -> bytes;
+    /// Converts ASCII a-z to A-Z. All other bytes stay the same.
+    pub pure fn upper(self) -> bytes;
     /// Splits at non-overlapping matches of `separator` from left to right. Keeps empty parts.
     /// If there is no match, returns `[self]`, even if `self` is empty.
     /// Panics if `separator` is empty.

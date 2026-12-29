@@ -957,6 +957,16 @@ fn byte_functions(method: &str) -> Option<Native> {
         "ends_with" => {
             native!(|a| Value::bool(bytes(&a.value(0)).ends_with(bytes(&a.value(1)))))
         }
+        "lower" => native!(|a| {
+            let mut data = a.value(0);
+            bytes_mut(&mut data).make_ascii_lowercase();
+            data
+        }),
+        "upper" => native!(|a| {
+            let mut data = a.value(0);
+            bytes_mut(&mut data).make_ascii_uppercase();
+            data
+        }),
         "to_str_lossy" => {
             native!(|a| {
                 let data = a.value(0);
