@@ -244,6 +244,9 @@ fn only_the_last_use_of_a_variable_takes_its_value() {
     let count = |body: &str| all(body) - in_std;
     assert_eq!(count("size(items)"), 1);
     assert_eq!(count("size(items) + size(items)"), 1);
+    assert_eq!(count("items.take(items.len() - 1).len()"), 1);
+    assert_eq!(count("items.slice(..items.len() - 1).len()"), 1);
+    assert_eq!(count("items.slice(..items.len() - 1).len() + items.len()"), 0);
     assert_eq!(count("if flag { size(items) } else { size(items) + 1 }"), 2);
     assert_eq!(count("let mut sum = 0; for _ in 0..3 { sum += size(items); } sum"), 0);
     assert_eq!(count("assert(size(items) == 1); 2"), 0);

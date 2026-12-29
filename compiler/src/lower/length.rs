@@ -28,7 +28,14 @@ impl<'a> Builder<'_, 'a> {
             is_test || context.is_method(callee, name)
         })?;
         let collection = self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
-        let length = self.fill(|to| Op::Length { to, items, collection: collection.slot });
+        // In `x.slice(..x.len() - 1)` the receiver already holds x. Read its length there,
+        // so the receiver can take x at its last use. The range start is a literal word.
+        let previous = self.code.iter().rev().find(|op| !matches!(op, Op::Word { .. }));
+        let source = match previous {
+            Some(Op::Copy { from, to }) if *from == collection.slot => *to,
+            _ => collection.slot,
+        };
+        let length = self.fill(|to| Op::Length { to, items, collection: source });
         if !collection.is_kept {
             self.drop(collection.slot);
         }
