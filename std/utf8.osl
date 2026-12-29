@@ -3,7 +3,7 @@
 pub enum Decoded {
     /// The Unicode scalar value and its size in bytes.
     Scalar(int, int),
-    /// Skip this many bytes to resume at the next possible character.
+    /// Skip this many bytes before trying again. The next byte can also be invalid.
     Invalid(int),
     /// Keep the remaining bytes and try again with more input.
     Incomplete,
