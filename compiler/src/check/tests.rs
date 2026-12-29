@@ -649,6 +649,8 @@ fn a_method_rename_must_fit_the_arguments() {
         (r#""abc".index_of((1, 2))"#, "value.find(part)"),
         (r#"b"a".includes(-1)"#, "value.contains(part)"),
         ("[1].every((a, b) => true)", "value.all(matches)"),
+        ("[1].every((x: str) => true)", "value.all(matches)"),
+        ("[1].every(x => 1)", "value.all(matches)"),
     ] {
         let found = body_errors(&format!("let _ = {call};"));
         assert!(found.len() == 1 && found[0].ends_with(&format!("`{example}`]")), "{found:?}");
@@ -656,6 +658,32 @@ fn a_method_rename_must_fit_the_arguments() {
     for call in ["index_of(\"b\")", "index_of(start: 0, part: \"b\")"] {
         let found = body_errors(&format!("let _ = \"abc\".{call};"));
         assert_eq!(found, ["E0404 `str` has no method `index_of` <find>"]);
+    }
+}
+
+#[test]
+fn method_edits_check_nested_types_without_losing_contextual_conversions() {
+    for (setup, item) in [
+        ("let mut xs = [[1]];", r#"["a"]"#),
+        ("let mut xs = [Some(1)];", r#"Some("a")"#),
+        ("let mut xs = [(1, 2)];", r#"("x", 2)"#),
+        ("let mut xs = [[1.5]]; let v = [2];", "(v)"),
+    ] {
+        for call in [format!("xs.append({item})"), format!("push(xs, {item})")] {
+            let errors = body_errors(&format!("{setup} {call};"));
+            assert!(
+                errors.len() == 1 && errors[0].ends_with("`target.push(value)`]"),
+                "{errors:?}"
+            );
+        }
+    }
+    for (values, item) in
+        [("[[1.5]]", "[2]"), ("[[1]]", "[]"), ("[Some(1)]", "None"), ("[Some(1.5)]", "Some(2)")]
+    {
+        let source = format!("let mut xs = {values}; xs.append({item});");
+        let errors = body_errors(&source);
+        assert!(errors.len() == 1 && errors[0].ends_with("<push>"), "{errors:?}");
+        assert!(body_errors(&source.replace("append", "push")).is_empty());
     }
 }
 

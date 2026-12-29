@@ -1376,7 +1376,7 @@ impl<'a> Checker<'a> {
             let target = param.ty.substitute(&callee.type_args, callee.implementer.as_ref());
             if given[position]
                 || param.mutable != arg.mutable
-                || !self.argument_fits(found, &target)
+                || !self.argument_fits(&arg.value, found, &target)
             {
                 return false;
             }
@@ -1385,17 +1385,35 @@ impl<'a> Checker<'a> {
         signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
     }
 
-    /// Check the outer types only. A corrected call can still infer different type arguments.
-    fn argument_fits(&self, found: &Type, target: &Type) -> bool {
+    fn argument_fits(&self, arg: &ast::Expr, found: &Type, target: &Type) -> bool {
+        use ast::ExprKind::{Field, Index, Paren, Path, TupleField};
+        let mut arg = arg;
+        while let Paren(inner) = &arg.kind {
+            arg = inner;
+        }
+        // A list literal can widen each int to num. An existing List<int> cannot.
+        let stored =
+            matches!(arg.kind, Path { .. } | Field { .. } | Index { .. } | TupleField { .. });
+        self.widens_int(found, target) || self.types_fit(found, target, !stored)
+    }
+
+    /// Only reject known conflicts. A corrected call can still infer open types.
+    fn types_fit(&self, found: &Type, target: &Type, contextual: bool) -> bool {
         use Type::{Function, Named, Tuple};
         let found = self.inference.shallow(found);
-        if self.is_never(found) || self.widens_int(found, target) {
+        let target = self.inference.shallow(target);
+        if self.is_never(found) || contextual && self.widens_int(found, target) {
             return true;
         }
+        let all_fit = |a: &[Type], b: &[Type], contextual| {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.types_fit(x, y, contextual))
+        };
         match (found, target) {
-            (Named(a), Named(b)) => a.item == b.item,
-            (Tuple(a), Tuple(b)) => a.len() == b.len(),
-            (Function { params: a, .. }, Function { params: b, .. }) => a.len() == b.len(),
+            (Named(a), Named(b)) => a.item == b.item && all_fit(&a.args, &b.args, contextual),
+            (Tuple(a), Tuple(b)) => all_fit(a, b, contextual),
+            (Function { params: a, result: x }, Function { params: b, result: y }) => {
+                all_fit(a, b, false) && self.types_fit(x, y, contextual)
+            }
             (Named(_) | Tuple(_) | Function { .. }, Named(_) | Tuple(_) | Function { .. }) => false,
             _ => true,
         }
