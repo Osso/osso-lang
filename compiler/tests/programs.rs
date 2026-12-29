@@ -778,6 +778,47 @@ fn a_program_reads_messages_with_a_length() {
 }
 
 #[test]
+fn input_shares_stdin_and_file_positions_across_copies() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("input_positions_{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("-"), b"fi\0z").unwrap();
+    let source = r#"use std::fs::IoError; use std::io::Input;
+        fn main() -> () ! IoError {
+            let stdin = Input::open("-")?;
+            let stdin_copy = stdin;
+            let stdin_bytes = Input::open_bytes(b"-")?;
+            let file = Input::open_bytes(b"./-")?;
+            let file_copy = file;
+            print(stdin_copy.read_until(255)?.to_hex());
+            print(file.read_exact(1)?.to_hex());
+            print(stdin.read_exact(1)?.to_hex());
+            print(file_copy.read_until(0)?.to_hex());
+            print(stdin_bytes.read(1)?.to_hex());
+            print(file.read_exact(1)?.to_hex());
+            print(stdin.read()?.len());
+            print(file_copy.read()?.len());
+            print(Input::open("./-")?.read_exact(2)?.to_hex());
+        }"#;
+    let program = directory.join("input_positions.osl");
+    std::fs::write(&program, source).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_osso"))
+        .arg("run")
+        .arg(program)
+        .current_dir(&directory)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"s\xffab").unwrap();
+    let output = child.wait_with_output().unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(output.stdout, b"73ff\n66\n61\n6900\n62\n7a\n0\n0\n6669\n");
+}
+
+#[test]
 fn output_that_cannot_be_written() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("output.osl");
     std::fs::write(&file, "fn main() { print_error(\"a\"); print(\"b\"); }").unwrap();
