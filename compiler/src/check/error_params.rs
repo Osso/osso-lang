@@ -2,19 +2,20 @@
 
 use super::{
     BodyId, Checker, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Shared,
-    Signatures, Span, Type, invalid_error_type, union_error,
+    Signatures, Span, Type, union_error,
 };
 use crate::hir::Callee;
 use crate::types::union_members;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+type Group = Arc<[Type]>;
+
 #[derive(Default)]
-pub(super) struct Fields(HashMap<ItemId, BTreeSet<usize>>);
+pub(super) struct Fields(HashMap<ItemId, BTreeSet<Group>>);
 
 impl Fields {
     /// A field can pass a parameter to a field of another type, including a recursive one.
-    /// Follow parameter positions without expanding recursive types.
     pub fn collect(program: &Program, signatures: &Signatures) -> Self {
         let mut graph = FieldUses::default();
         for module in program.ids() {
@@ -29,21 +30,28 @@ impl Fields {
         graph.requirements()
     }
 
-    pub fn arguments<'a>(&'a self, named: &'a Named) -> impl Iterator<Item = &'a Type> {
-        self.0.get(&named.item).into_iter().flatten().filter_map(|&i| named.args.get(i))
+    pub fn contains(&self, item: ItemId) -> bool {
+        self.0.contains_key(&item)
     }
 
-    pub fn check(&self, named: &Named, span: Span) -> Option<Diagnostic> {
-        self.arguments(named).find_map(|arg| invalid_error_type(std::slice::from_ref(arg), span))
+    fn groups<'a>(&'a self, named: &'a Named) -> impl Iterator<Item = Vec<Type>> + 'a {
+        self.0.get(&named.item).into_iter().flatten().map(|group| substitute(group, &named.args))
+    }
+
+    pub fn check(
+        &self,
+        named: &Named,
+        span: Span,
+        show: impl Fn(&Type) -> String,
+    ) -> Option<Diagnostic> {
+        self.groups(named).find_map(|group| union_error(&group, span, &show))
     }
 }
 
-type FieldParam = (ItemId, usize);
-
 #[derive(Default)]
 struct FieldUses {
-    pending: Vec<FieldParam>,
-    parents: HashMap<FieldParam, Vec<FieldParam>>,
+    pending: Vec<(ItemId, Group)>,
+    parents: Parents<ItemId, Arc<[Type]>>,
 }
 
 impl FieldUses {
@@ -58,14 +66,11 @@ impl FieldUses {
 
     fn record(&mut self, item: ItemId, ty: &Type) {
         match ty {
-            Type::Union(errors) | Type::Fallible { errors, .. } => {
-                self.pending.extend(params(errors).map(|(_, param)| (item, param)));
+            Type::Union(errors) | Type::Fallible { errors, .. } if has_parameter(errors) => {
+                self.pending.push((item, errors.clone()));
             }
-            Type::Named(named) => {
-                for (index, param) in params(&named.args) {
-                    let parents = self.parents.entry((named.item, index)).or_default();
-                    parents.push((item, param));
-                }
+            Type::Named(named) if has_parameter(&named.args) => {
+                self.parents.entry(named.item).or_default().push((item, named.args.clone()));
             }
             _ => {}
         }
@@ -73,25 +78,24 @@ impl FieldUses {
 
     fn requirements(mut self) -> Fields {
         let mut found = Fields::default();
-        while let Some((item, index)) = self.pending.pop() {
-            if found.0.entry(item).or_default().insert(index) {
-                self.pending.extend(self.parents.remove(&(item, index)).unwrap_or_default());
+        while let Some((item, group)) = self.pending.pop() {
+            if !found.0.entry(item).or_default().insert(group.clone()) {
+                continue;
+            }
+            for (parent, args) in self.parents.get(&item).into_iter().flatten() {
+                let members = forward(&group, args, || recursive(&self.parents, *parent, item));
+                if has_parameter(&members) {
+                    self.pending.push((*parent, members.into()));
+                }
             }
         }
         found
     }
 }
 
-fn params(args: &[Type]) -> impl Iterator<Item = (usize, usize)> {
-    args.iter().enumerate().filter_map(|(index, ty)| match ty {
-        Type::Param(param) => Some((index, *param as usize)),
-        _ => None,
-    })
-}
-
 #[derive(Default)]
 pub(super) struct Uses {
-    groups: BTreeSet<Arc<[Type]>>,
+    groups: BTreeSet<Group>,
     calls: Vec<(BodyId, Vec<Type>, Span)>,
 }
 
@@ -102,10 +106,8 @@ impl Uses {
                 self.groups.insert(errors.clone());
             }
             Type::Named(named) => {
-                for arg in fields.arguments(named) {
-                    if let Type::Param(_) = arg {
-                        self.groups.insert([arg.clone()].into());
-                    }
+                for group in fields.groups(named).filter(|group| has_parameter(group)) {
+                    self.groups.insert(group.into());
                 }
             }
             _ => {}
@@ -124,10 +126,14 @@ fn has_parameter(group: &[Type]) -> bool {
     group.iter().any(|ty| matches!(ty, Type::Param(_)))
 }
 
-type Callers = HashMap<BodyId, Vec<(BodyId, Vec<Type>, Span)>>;
+type Parents<K, A> = HashMap<K, Vec<(K, A)>>;
 
-/// An edge is recursive if its callee can call its caller in turn.
-fn recursive(callers: &Callers, caller: BodyId, callee: BodyId) -> bool {
+/// An edge is recursive if its destination can reach its source.
+fn recursive<K: Copy + Eq + std::hash::Hash, A>(
+    callers: &Parents<K, A>,
+    caller: K,
+    callee: K,
+) -> bool {
     let mut pending = vec![caller];
     let mut seen = HashSet::default();
     while let Some(body) = pending.pop() {
@@ -153,9 +159,17 @@ fn expands_open_type(member: &Type, args: &[Type]) -> bool {
         })
 }
 
+fn substitute(group: &[Type], args: &[Type]) -> Vec<Type> {
+    union_members(group.iter().map(|ty| ty.substitute(args, None)).collect())
+}
+
 fn forward(group: &[Type], args: &[Type], recursive: impl Fn() -> bool) -> Vec<Type> {
-    let members = group.iter().filter(|ty| !expands_open_type(ty, args) || !recursive());
-    union_members(members.map(|ty| ty.substitute(args, None)).collect())
+    if group.iter().any(|ty| expands_open_type(ty, args)) && recursive() {
+        let kept =
+            group.iter().filter(|ty| !expands_open_type(ty, args)).cloned().collect::<Vec<_>>();
+        return substitute(&kept, args);
+    }
+    substitute(group, args)
 }
 
 /// Keep parameters of one union together. Errors in separate results need not be distinguishable.
@@ -165,7 +179,7 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
     for (caller, uses) in uses {
         pending.extend(uses.groups.into_iter().map(|group| (caller, group)));
         for (callee, args, span) in uses.calls {
-            callers.entry(callee).or_insert_with(Vec::new).push((caller, args, span));
+            callers.entry(callee).or_insert_with(Vec::new).push((caller, (args, span)));
         }
     }
     let mut errors = Vec::new();
@@ -175,7 +189,7 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
         if !seen.insert((callee, group.clone())) {
             continue;
         }
-        for (caller, args, span) in callers.get(&callee).into_iter().flatten() {
+        for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
             let members = forward(&group, args, || recursive(&callers, *caller, callee));
             let module = caller.item.module;
             let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);

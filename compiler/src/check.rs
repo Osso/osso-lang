@@ -889,7 +889,7 @@ impl<'a> Checker<'a> {
         if named.args.is_empty() {
             return;
         }
-        if self.shared.field_errors.arguments(named).next().is_some()
+        if self.shared.field_errors.contains(named.item)
             || self.type_signature(named.item).is_some_and(|signature| {
                 signature.generics.iter().any(|generic| !generic.bounds.is_empty())
             })
@@ -983,7 +983,7 @@ impl<'a> Checker<'a> {
         let mut missing = Vec::new();
         for (ty, span) in types {
             if let Type::Named(named) = ty {
-                self.errors.extend(self.shared.field_errors.check(&named, span));
+                self.check_field_errors(&named, span);
                 missing.extend(self.wrong_arguments(&named).map(|(arg, bound)| (span, arg, bound)));
             } else {
                 self.check_part(&ty, span);
@@ -996,9 +996,15 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_field_errors(&mut self, named: &Named, span: Span) {
+        if let Some(error) = self.shared.field_errors.check(named, span, |ty| self.show(ty)) {
+            self.report(error);
+        }
+    }
+
     fn check_part(&mut self, ty: &Type, span: Span) {
         if let Type::Named(named) = ty {
-            self.errors.extend(self.shared.field_errors.check(named, span));
+            self.check_field_errors(named, span);
             let first = self.wrong_arguments(named).next();
             if let Some((arg, bound)) = first {
                 self.missing_trait(&arg, &bound, span);
