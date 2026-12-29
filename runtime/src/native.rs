@@ -397,16 +397,21 @@ fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Value {
     Value::option(best.map(|(_, item)| item.clone()))
 }
 
-fn split_bytes(all: &[u8], separator: &[u8]) -> Value {
+fn split_bytes(data: Value, separator: &[u8]) -> Value {
     if separator.is_empty() {
         panic("`split` needs a separator that is not empty");
     }
-    let (mut parts, mut rest) = (Vec::new(), all);
-    while let Some(at) = rest.windows(separator.len()).position(|part| part == separator) {
-        parts.push(from_bytes(rest[..at].to_vec()));
-        rest = &rest[at + separator.len()..];
+    let all = bytes(&data);
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for at in memchr::memmem::find_iter(all, separator) {
+        parts.push(from_bytes(all[start..at].to_vec()));
+        start = at + separator.len();
     }
-    parts.push(from_bytes(rest.to_vec()));
+    if parts.is_empty() {
+        return Value::list(vec![data]);
+    }
+    parts.push(from_bytes(all[start..].to_vec()));
     Value::list(parts)
 }
 
@@ -946,7 +951,7 @@ fn byte_functions(method: &str) -> Option<Native> {
             })))
         }),
         "is_empty" => native!(|a| Value::bool(bytes(&a.value(0)).is_empty())),
-        "split" => native!(|a| split_bytes(bytes(&a.value(0)), bytes(&a.value(1)))),
+        "split" => native!(|a| split_bytes(a.value(0), bytes(&a.value(1)))),
         "join" => native!(|a| {
             let (parts, separator) = (a.value(0), a.value(1));
             let parts: Vec<_> = parts.as_list().iter().map(bytes).collect();

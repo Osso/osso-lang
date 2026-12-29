@@ -269,6 +269,8 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn to_str(self) -> Option<str>;
     /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
     pub pure fn to_str_lossy(self) -> str;
+    /// Split at non-overlapping matches from left to right. Keep empty parts.
+    /// An empty separator is a panic.
     pub pure fn split(self, separator: bytes) -> List<bytes>;
     /// The parts one after the other, with `separator` between them.
     pub pure fn join(parts: List<bytes>, separator: bytes = b"") -> bytes;

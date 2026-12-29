@@ -26,4 +26,8 @@ fn main() {
     print("{bytes::join(parts)} {bytes::join(parts, b", ")}");
     print("{bytes::join([])} {bytes::join([], b"x")} {bytes::join([b"one"], b"x")}");
     print(bytes::join(data.split(b"a"), b"a") == data);
+    print(b"ababa".split(b"aba"));
+    let mut whole = data.split(b"missing");
+    whole[0][0] = 65;
+    print((whole[0][0], data[0]));
 }

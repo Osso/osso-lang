@@ -819,6 +819,10 @@ fn a_panic_ends_the_program_with_a_report() {
         let message = failing("p11", &format!("let mut data = b\"\"; data.push({byte});")).1;
         assert!(message.ends_with("is not a byte; a byte is from 0 to 255"), "{message}");
     }
+    assert_eq!(
+        failing("empty_separator", r#"print(b"abc".split(b""));"#).1,
+        "`split` needs a separator that is not empty"
+    );
     let outside = failing("p13", r#"let mut data = b"ab"; data[2] = 1;"#).1;
     assert_eq!(outside, "the index 2 is outside bytes of length 2");
     for at in ["-1", "2", "2.pow(70)"] {

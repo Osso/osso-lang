@@ -13,3 +13,5 @@ b"b\n" b""
 b"a\xff\x00" b"a, , \xff\x00"
 b"" b"" b"one"
 true
+[b"", b"ba"]
+(65, 255)
