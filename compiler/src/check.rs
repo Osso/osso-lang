@@ -242,7 +242,9 @@ fn check_module(
             ItemKind::Function(function) => {
                 let Signature::Function(signature) = signature else { continue };
                 let checker = Checker::new(shared, module, &[], None);
-                if let Some(checked) = checker.function_or_defaults(function, signature) {
+                if let Some(checked) =
+                    checker.function_or_defaults(function, signature, &mut errors_of_uses)
+                {
                     add(whole, checked);
                 }
                 continue;
@@ -290,22 +292,26 @@ fn check_module(
             }
             let outer = Outer { generics, bounds, item: id, self_type: &self_type };
             let checker = Checker::new(shared, module, &[], Some(&outer));
-            errors_of_uses.extend(checker.declared_parts(&item.kind, ty));
+            errors_of_uses.extend(checker.declared_parts(&item.kind, generics, ty));
         }
         if let (ItemKind::Impl(tree), Signature::Impl { implemented, .. }) = (&item.kind, signature)
         {
-            let spans = [tree.implemented.path.span, tree.target.span];
             let outer = Outer { generics, bounds, item: id, self_type: &self_type };
             let mut checker = Checker::new(shared, module, &[], Some(&outer));
             checker.require_parents(implemented, &self_type, tree.implemented.span);
-            let types = [Type::Named(implemented.clone()), self_type.clone()];
-            checker.require_bounds(types.into_iter().zip(spans).collect());
+            checker.generic_bounds(generics, bounds);
+            let mut limited = Vec::new();
+            checker.limited_named(implemented, tree.implemented.span, &mut limited);
+            checker.limited_types(&self_type, tree.target.span, &mut limited);
+            checker.require_bounds(limited);
             errors_of_uses.extend(checker.errors);
         }
         for (index, (method, signature)) in methods.iter().zip(signatures).enumerate() {
             let outer = Outer { generics, bounds, item: id, self_type: &self_type };
             let checker = Checker::new(shared, module, &[], Some(&outer));
-            if let Some(checked) = checker.function_or_defaults(&method.function, signature) {
+            if let Some(checked) =
+                checker.function_or_defaults(&method.function, signature, &mut errors_of_uses)
+            {
                 add(BodyId { item: id, method: Some(index as u32) }, checked);
             }
         }
@@ -607,8 +613,6 @@ impl<'a> Checker<'a> {
         function: &'a ast::Function,
         signature: &FunctionSignature,
     ) -> (Body, Vec<Diagnostic>) {
-        self.generics.extend(&function.generics);
-        self.bounds.extend(signature.generics.iter().cloned());
         self.pure = signature.pure;
         self.result = signature.result.clone();
         self.failure = function.result.as_ref().and_then(|ty| self.alias_of_errors(ty));
@@ -759,14 +763,31 @@ impl<'a> Checker<'a> {
         self.finish(Body { defaults, ..Body::plain(unit) })
     }
 
-    /// A function without a body gives only its defaults.
+    /// A function without a body gives only its defaults. It has no locals or result
+    /// expression for `finish` to check, so check the written types here.
     fn function_or_defaults(
-        self,
+        mut self,
         function: &'a ast::Function,
         signature: &'a FunctionSignature,
+        errors: &mut Vec<Diagnostic>,
     ) -> Option<(Body, Vec<Diagnostic>)> {
+        self.generics.extend(&function.generics);
+        self.bounds.extend(signature.generics.iter().cloned());
+        self.generic_bounds(&function.generics, &signature.generics);
         if function.body.is_some() {
             return Some(self.function(function, signature));
+        }
+        let mut limited = Vec::new();
+        for (param, known) in function.params.iter().zip(&signature.params) {
+            self.limited_types(&known.ty, param.ty.span, &mut limited);
+        }
+        if let Some(result) = &function.result {
+            self.limited_types(&signature.result, result.span, &mut limited);
+        }
+        self.require_bounds(limited);
+        if !self.errors.is_empty() {
+            errors.extend(self.errors);
+            return None;
         }
         let params = function.params.iter().zip(&signature.params);
         let mut values = params.map(|(param, known)| (param.default.as_ref(), &known.ty));
@@ -825,28 +846,64 @@ impl<'a> Checker<'a> {
 
     /// Finds the types in `ty` that have a rule for their parts.
     fn limited_types(&self, ty: &Type, span: Span, found: &mut Vec<(Type, Span)>) {
-        if matches!(ty, Type::Fallible { .. })
-            || matches!(ty, Type::Named(named) if self.has_bounds(named))
-        {
-            found.push((ty.clone(), span));
-        }
         let visit = |part: &Type| self.limited_types(part, span, found);
         match ty {
-            Type::Named(named) => named.args.iter().for_each(visit),
+            Type::Named(named) => self.limited_named(named, span, found),
+            Type::Traits(traits) => {
+                for named in traits.iter() {
+                    self.limited_named(named, span, found);
+                }
+            }
             Type::Tuple(items) | Type::Union(items) => items.iter().for_each(visit),
             Type::Function { params, result } => params.iter().chain([&**result]).for_each(visit),
             Type::Fallible { value, errors } => {
-                std::iter::once(&**value).chain(errors.iter()).for_each(visit);
+                found.push((ty.clone(), span));
+                self.limited_types(value, span, found);
+                for error in errors.iter() {
+                    self.limited_types(error, span, found);
+                }
             }
             _ => {}
         }
     }
 
-    fn has_bounds(&self, named: &Named) -> bool {
-        !named.args.is_empty()
-            && self.type_signature(named.item).is_some_and(|signature| {
-                signature.generics.iter().any(|generic| !generic.bounds.is_empty())
-            })
+    fn limited_named(&self, named: &Named, span: Span, found: &mut Vec<(Type, Span)>) {
+        if named.args.is_empty() {
+            return;
+        }
+        if self.type_signature(named.item).is_some_and(|signature| {
+            signature.generics.iter().any(|generic| !generic.bounds.is_empty())
+        }) {
+            found.push((Type::Named(named.clone()), span));
+        }
+        for arg in named.args.iter() {
+            self.limited_types(arg, span, found);
+        }
+    }
+
+    fn generic_bounds(&mut self, params: &[ast::Generic], generics: &[GenericSignature]) {
+        let mut limited = Vec::new();
+        for (param, generic) in params.iter().zip(generics) {
+            self.limited_traits(&param.bounds, &generic.bounds, &mut limited);
+        }
+        self.require_bounds(limited);
+    }
+
+    fn limited_traits(
+        &self,
+        paths: &[ast::PathType],
+        traits: &[Named],
+        found: &mut Vec<(Type, Span)>,
+    ) {
+        for (index, named) in traits.iter().enumerate() {
+            // An alias can expand one written path into several traits.
+            let span = if traits.len() == paths.len() {
+                paths[index].span
+            } else {
+                paths[0].span.to(paths[paths.len() - 1].span)
+            };
+            self.limited_named(named, span, found);
+        }
     }
 
     /// The first type argument without a trait that the declaration asks for.
@@ -860,13 +917,18 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks the type arguments in the fields and in the header of a declaration.
-    fn declared_parts(mut self, item: &ItemKind, signature: &TypeSignature) -> Vec<Diagnostic> {
+    fn declared_parts(
+        mut self,
+        item: &ItemKind,
+        generics: &[ast::Generic],
+        signature: &TypeSignature,
+    ) -> Vec<Diagnostic> {
         let mut limited = Vec::new();
         for (ty, span) in signature.body.types().into_iter().zip(field_type_spans(item)) {
             self.limited_types(ty, span, &mut limited);
         }
-        let traits = signature.traits.iter().zip(header_traits(item));
-        limited.extend(traits.map(|(named, tree)| (Type::Named(named.clone()), tree.path.span)));
+        self.generic_bounds(generics, &signature.generics);
+        self.limited_traits(header_traits(item), &signature.traits, &mut limited);
         self.require_bounds(limited);
         self.require_structural_traits(signature, header_traits(item));
         self.errors
