@@ -32,6 +32,8 @@ Consequences:
 
 A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle. `+=` on text, bytes or a list takes the old value out of its place first, so its count is 1 and it grows without a copy. `text = text + part` copies each time. In the same way, `map[key].push(item)` changes the list in the map, but a list from `map.get(key)` has a count above 1, so its first `push` copies it. The compiler drops a variable after its last use when a later operation could change something in place (`early_drop.rs`), so a value that nothing needs any more does not cause a copy.
 
+The backward last-use scan (`last_use.rs`) reads the operations directly in one pass if the function has no labels. It does not allocate a list of scan steps. It clears the set of later uses at an operation that does not fall through. For a function with labels, the scan builds a step list and tracks uses at each label. Only a backward jump can require more passes.
+
 A tuple that the patterns of a `let` or a `match` take apart at once is not allocated: each item has its own slot. This is also so when a block or the branches of an `if` or a `match` write the tuple (`Builder::matched_value`). A pattern that gives the whole tuple a name, and a tuple from a call, need the object.
 
 `value == Some(x)`, and each `==` or `!=` with a variant, struct or tuple whose fields are written on the right side, compares the variant and then each field, without an object for the right side (`compiler/src/lower/equality.rs`). All parts of the right side are calculated first, because one of them can panic or change something.
@@ -73,6 +75,8 @@ An operator or an index reads a variable in its slot and does not change the cou
 - A panic is a Rust panic. One unwind rule covers all compiled code, because each frame keeps `rbp`.
 - An object frees its parts at once, while they are in the cache of the processor, to a depth of 32 (`MAX_DEPTH` in `value.rs`). Deeper parts wait in a queue, so a long chain of objects does not fill the stack.
 - A panic frees the values of each frame that it leaves. `Ownership` in `ir.rs` knows which slots own a value during each call. In dev code this is a table in the trace, and the unwinder calls `code::free_frame`, which reads it. In release code, LLVM has a cleanup block for each such set of slots.
+
+The dev panic trace stores variable names and their offsets from `rbp` once per function, in declaration order. For each panic position, lowering builds a bit set of slots that hold values and uses it to select entries from the variable table. The trace stores consecutive selected indices as ranges with an inclusive start and exclusive end. The report reads those entries only for the newest frame.
 
 ## Release code
 
