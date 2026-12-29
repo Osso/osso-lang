@@ -35,10 +35,12 @@ Keywords: `break const continue else enum false fn for if impl in let loop match
 
 ### Items
 
+Spaces and line comments can surround `::`, including before a group of imports. The two colons must stay together.
+
 ```ebnf
 module   = { use } { item } ;
 use      = 'use' path [ '::' '{' list(IDENT) '}' ] ';' ;     (* absolute; no wildcard, no rename *)
-path     = IDENT { '::' IDENT } ;    (* spaces and line comments may surround '::', not split it *)
+path     = IDENT { '::' IDENT } ;
 
 item     = { attr } ( [ 'pub' ] ( fn | struct | enum | trait | const | alias ) | impl | test ) ;
 attr     = '#[' path [ '{' list(field_init) '}' ] ']' ;
