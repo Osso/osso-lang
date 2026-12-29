@@ -167,7 +167,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Known gaps (current cycle)
 
-- [ ] The compiler follows one expanding recursive step per error union through fields or calls, such as `E<T>` becoming `E<List<T>>`. It keeps checking through parameter renaming and nonrecursive wrappers. A second recursive expansion can still hide E0310 because the compiler drops members that would grow again.
+- [ ] On each path through recursive fields or calls, the compiler checks the first substitution that replaces a parameter inside a named error with a compound type that still contains a parameter, such as `E<T>` becoming `E<List<T>>`. Parameter renaming and nonrecursive steps do not count toward this limit. At later recursive steps, the compiler drops only members that meet the same condition. This can hide E0310.
 
 ## Decision log
 
