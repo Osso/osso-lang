@@ -136,10 +136,17 @@ fn main() -> () ! IoError {
     let now = time::now();
     let here = time::local(now);
     print(here.to_unix() == now.floor());
-    print(
-        time::from_local(here.year, here.month, here.day, here.hour, here.minute, here.second)
-            == now.floor(),
+    // When clocks go back, two instants have the same local date and time.
+    let local = time::from_local(
+        here.year,
+        here.month,
+        here.day,
+        here.hour,
+        here.minute,
+        here.second,
     );
+    let again = time::local(local);
+    print(again.date() == here.date() && again.clock() == here.clock());
     let start = time::monotonic();
     time::sleep(0.02);
     let passed = time::monotonic() - start;

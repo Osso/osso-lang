@@ -81,7 +81,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `timeout_seconds` includes the time to read the output. After it, the program and all programs that it started are stopped, and the result is an `IoError` of the kind `TimedOut`. A program that detached itself from its parent continues, but nothing waits for it.
 - [x] CHOSEN: a started program stays in the process group of its parent, so Ctrl-C stops both. When the parent ends in another way, the program continues.
 - [x] CHOSEN: when the directory of a `Command` is the cause of the error, `IoError` has the path of the directory, not of the program.
-- [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text.
+- [x] CHOSEN: a time is an exact `num` of seconds since 1970. `DateTime` is only for calendars and text. `DateTime.to_unix()` uses the stored offset. `from_local` uses the system time zone. When a clock time occurs twice, the system selects one occurrence. Both conversions panic if the system cannot represent the normalized date.
 - [x] CHOSEN: `Date` is a day of the calendar without a time zone, with pure functions: read, compare, add days, weekday. Reason: three programs filled a `DateTime` with false parts only to check a day. The days between two dates are the difference of their `day_number()`. `Date::parse` reads the exact text that `show` writes. The year has at least four digits, with a minus sign before the digits for negative years. The day before `0000-01-01` is `-0001-12-31`. There are no named time zones, because only one program needed them.
 
 ### TOML (`std::toml`)

@@ -325,6 +325,22 @@ fn panic_message(name: &str, source: &str) -> (String, String) {
     (out, message.strip_prefix("panic: ").unwrap().to_string())
 }
 
+#[test]
+fn calendar_overflow_is_not_the_second_before_1970() {
+    let source = "use std::time; fn main() { print(time::utc(-1).to_unix());";
+    for (name, call) in [
+        ("local_overflow", "time::from_local(2147485547, 13, 1, 0, 0, 0)"),
+        (
+            "utc_overflow",
+            "time::DateTime { year: 2147485547, month: 13, day: 1, hour: 0, minute: 0, second: 0, weekday: 0, offset: 0 }.to_unix()",
+        ),
+    ] {
+        let (out, error) = panic_message(name, &format!("{source} print({call}); }}"));
+        assert_eq!(out, "-1\n");
+        assert_eq!(error, "the date is outside the system calendar");
+    }
+}
+
 /// Makes a project with two modules and returns its directory.
 fn project(name: &str) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);

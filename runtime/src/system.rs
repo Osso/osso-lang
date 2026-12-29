@@ -551,6 +551,21 @@ fn parts_to_tm(parts: &[Value]) -> libc::tm {
     time
 }
 
+fn calendar_seconds(
+    parts: &[Value],
+    convert: unsafe extern "C" fn(*mut libc::tm) -> libc::time_t,
+) -> Value {
+    let mut time = parts_to_tm(parts);
+    // -1 is also a valid timestamp. Only successful conversions set the weekday.
+    time.tm_wday = -1;
+    // SAFETY: the pointer refers to an initialized, writable calendar.
+    let seconds = unsafe { convert(&raw mut time) };
+    if time.tm_wday == -1 {
+        panic("the date is outside the system calendar");
+    }
+    Value::int(seconds)
+}
+
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 pub fn find_time(name: &str) -> Option<Native> {
@@ -568,15 +583,11 @@ pub fn find_time(name: &str) -> Option<Native> {
         "local" => native!(Effect::Clock, |a| date_time(&a.value(0), libc::localtime_r)),
         "from_local" => native!(Effect::Clock, |a| {
             let parts: Vec<_> = (0..6).map(|index| a.value(index)).collect();
-            let mut time = parts_to_tm(&parts);
-            // SAFETY: the pointer is valid.
-            Value::int(unsafe { libc::mktime(&raw mut time) })
+            calendar_seconds(&parts, libc::mktime)
         }),
         "unix_seconds" => native!(|a| {
             let value = a.value(0);
-            let mut time = parts_to_tm(value.fields());
-            // SAFETY: the pointer is valid.
-            let utc = Value::int(unsafe { libc::timegm(&raw mut time) });
+            let utc = calendar_seconds(value.fields(), libc::timegm);
             number::subtract(&utc, &value.fields()[7])
         }),
         _ => return None,
