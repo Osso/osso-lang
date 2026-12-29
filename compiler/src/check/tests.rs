@@ -1274,7 +1274,7 @@ fn rust_methods_name_the_replacement() {
         ["E0404 `int` has no method `to_string` <show>"]
     );
     assert_eq!(
-        body_errors("let a = [1].pusch(2);"),
+        body_errors("let mut a = [1]; a.pusch(2);"),
         ["E0404 `List<int>` has no method `pusch` <push>"]
     );
     let own =
