@@ -768,7 +768,9 @@ fn a_variant_with_values_is_not_a_function() {
 fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
     let start = "trait Named { pure fn name(self) -> str; }
         struct Box<T: Named> { item: T } enum Maybe<T: Named> { Full(T), Empty }
-        trait Sorted<K: Ord> { pure fn key(self) -> K; }";
+        trait Sorted<K: Ord> { pure fn key(self) -> K; }
+        trait Other<T> { pure fn get(self) -> T; }
+        trait Needs<N: Named> { pure fn name(self) -> str; }";
     let int = "E0402 `int` does not implement `Named` [write `impl Named for int { ... }` in the module of the trait]";
     let bound = "E0402 `T` does not implement `Named` [add the bound: `T: Named`]";
     let order = "E0402 `K` does not implement `Ord` [add the bound: `K: Ord`]";
@@ -776,6 +778,10 @@ fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
         ("fn f() { let _ = Box { item: 3 }; }", int),
         ("fn f() { let _ = Maybe::Full(3); }", int),
         ("fn f(box: Box<int>) {}", int),
+        ("fn f(value: Other<Box<int>>) {}", int),
+        ("fn f(value: Needs<int>) {}", int),
+        ("trait UsesBox { pure fn take(self, box: Box<int>); }", int),
+        ("trait UsesBox { pure fn give(self) -> Box<int>; }", int),
         ("struct Outer { box: Option<Box<int>> }", int),
         ("enum Outer { One, Two(str, Box<int>) }", int),
         ("fn f<T>(item: T) -> Box<T> { Box { item } }", bound),
@@ -785,7 +791,9 @@ fn the_arguments_of_a_type_have_the_traits_that_it_asks_for() {
         assert_eq!(errors(&format!("{start} {code}")), [error], "{code}");
     }
     let right = "struct Outer<T: Named> { box: Box<T> }
-        fn f<T: Named>(item: T) -> Outer<T> { Outer { box: Box { item } } }";
+        fn f<T: Named>(item: T) -> Outer<T> { Outer { box: Box { item } } }
+        fn use_traits<T: Named>(other: Other<Box<T>>, needs: Needs<T>) {}
+        trait UsesBox<T: Named> { pure fn swap(self, box: Box<T>) -> Box<T>; }";
     assert_eq!(errors(&format!("{start} {right}")), NONE);
 }
 
