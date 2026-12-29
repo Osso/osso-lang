@@ -83,7 +83,26 @@ fn help_and_version_do_not_need_the_compiler_stack() {
     assert_eq!(small(&["--version"]), concat!("osso ", env!("CARGO_PKG_VERSION"), "\n"));
     let help = small(&["--help"]);
     assert!(help.starts_with("usage: osso <command>"));
-    assert_eq!(small(&["run", "--help"]), help);
+    let commands: [(&str, &[&str]); 8] = [
+        ("run", &["[-- "]),
+        ("build", &["-o", "--library", "--release", "--contracts"]),
+        ("test", &["--only", "--limit", "--release", "--contracts"]),
+        ("prove", &["--all"]),
+        ("eval", &["<expression>"]),
+        ("doc", &["<name>"]),
+        ("check", &["--json"]),
+        ("fmt", &["--check"]),
+    ];
+    for (command, details) in commands {
+        let usage = format!("usage: osso {command} ");
+        for flag in ["--help", "-h"] {
+            let help = small(&[command, flag]);
+            assert!(help.starts_with(&usage), "{command} {flag}: {help}");
+            for &detail in details {
+                assert!(help.contains(detail), "{command} {flag} lacks {detail}: {help}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -558,10 +577,16 @@ fn a_program_gets_its_arguments_and_its_input() {
         let output = child.wait_with_output().unwrap();
         (text(&output.stdout), output.status.code())
     };
-    let expected = ("[\"-x\", \"a b\"]\nname? Some(\"Ada\")\nb\nc\nNone\n".to_string(), Some(7));
-    let loaded = &mut Command::new(env!("CARGO_BIN_EXE_osso"));
-    assert_eq!(with_input(loaded.args(["run", file, "--", "-x", "a b"])), expected);
+    let expected_result =
+        |arguments: &str| (format!("{arguments}\nname? Some(\"Ada\")\nb\nc\nNone\n"), Some(7));
+    let expected = expected_result(r#"["-x", "a b"]"#);
+    let compiler = || Command::new(env!("CARGO_BIN_EXE_osso"));
+    assert_eq!(with_input(compiler().args(["run", file, "--", "-x", "a b"])), expected);
     assert_eq!(with_input(Command::new(program).args(["-x", "a b"])), expected);
+    assert_eq!(
+        with_input(compiler().args(["run", file, "--", "--help"])),
+        expected_result(r#"["--help"]"#)
+    );
     std::fs::remove_file(program).unwrap();
 }
 
