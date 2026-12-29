@@ -498,6 +498,10 @@ fn decimal_places(denominator: u64) -> Option<u32> {
 fn power_of_five(odd: &BigInt) -> Option<u64> {
     let estimate = (odd.bits() as f64 - 0.5) / 5f64.log2();
     let n = estimate.round() as u64;
+    // Reject other fractions by the low word before building a large power.
+    if odd.iter_u32_digits().next()? != 5u32.wrapping_pow(n as u32) {
+        return None;
+    }
     (BigInt::from(5).pow(n) == *odd).then_some(n)
 }
 
@@ -778,8 +782,10 @@ mod tests {
         let fives = BigInt::from(5).pow(100u32);
         assert_eq!(show(&num(&format!("-1/{twos}"))), format!("-0.{fives:0>100}"));
         assert_eq!(show(&num(&format!("1/{fives}"))), format!("0.{twos:0>100}"));
-        let fraction = format!("1/{}", fives + 2);
-        assert_eq!(show(&num(&fraction)), fraction);
+        for offset in [2, 1u64 << 32] {
+            let fraction = format!("1/{}", &fives + offset);
+            assert_eq!(show(&num(&fraction)), fraction);
+        }
     }
 
     #[test]
