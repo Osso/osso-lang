@@ -75,7 +75,10 @@ fn command(mut args: Vec<OsString>) -> ExitCode {
         };
         words.push(word);
     }
-    let args = words.as_slice();
+    dispatch(&words, program_args)
+}
+
+fn dispatch(args: &[&str], program_args: Vec<OsString>) -> ExitCode {
     let run: fn(&[&str]) -> ExitCode = match args {
         ["run", "--help" | "-h"] => return help(),
         ["run", rest @ ..] => return with_stack(|| commands::run::run(rest, program_args)),
