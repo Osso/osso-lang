@@ -50,7 +50,7 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     let started = Instant::now();
     let mut project = load_project(Path::new(path)).map_err(fail)?;
     let root = project.root.clone();
-    project.sources.append(&mut project.tests);
+    project.include_tests();
     let (program, analysis, bindings) = analyze_project(project)?;
     let (image, tests) = build_tests(&program, &analysis, mode).map_err(fail)?;
     drop((program, analysis));

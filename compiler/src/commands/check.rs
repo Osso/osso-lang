@@ -18,7 +18,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let project = match load(Path::new(path)) {
+    let mut project = match load(Path::new(path)) {
         Ok(project) => project,
         Err(message) => return fail(message),
     };
@@ -26,7 +26,8 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(bindings) => bindings,
         Err(message) => return fail(message),
     };
-    let program = parse([project.sources, project.tests].concat());
+    project.include_tests();
+    let program = parse(project.sources);
     let errors = match analyze(&program, &bindings.interfaces()) {
         Ok(analysis) => match wrong_main(&program, &analysis, &project.name) {
             Some(error) => vec![error],

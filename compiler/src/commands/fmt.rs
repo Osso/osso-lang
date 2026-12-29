@@ -111,7 +111,7 @@ impl Projects {
 }
 
 fn with_fixes(mut project: Project) -> Vec<Source> {
-    project.sources.append(&mut project.tests);
+    project.include_tests();
     fix_sources(&mut project.sources);
     project.sources
 }

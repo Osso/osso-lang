@@ -19,8 +19,15 @@ pub struct Project {
     pub root: Option<PathBuf>,
     /// The files of the project, without the standard library.
     pub sources: Vec<Source>,
-    /// The files `*.test.osl`. Only `check` and `test` use them.
+    /// The files `*.test.osl`.
     pub tests: Vec<Source>,
+}
+
+impl Project {
+    /// Move the test files into the sources for `check`, `test` and `fmt`.
+    pub fn include_tests(&mut self) {
+        self.sources.append(&mut self.tests);
+    }
 }
 
 /// Loads the project of a directory or of a file in its `src`, or one other file as a program.
