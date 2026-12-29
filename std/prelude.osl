@@ -237,7 +237,8 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn split(self, separator: bytes) -> List<bytes>;
     /// The parts one after the other, with `separator` between them.
     pub pure fn join(parts: List<bytes>, separator: bytes = b"") -> bytes;
-    /// The position of the first `part` at `start` or after it. It panics when `start` is outside.
+    /// The first match at or after `start`, as a zero-based byte offset from the beginning.
+    /// An empty part gives `Some(start)`. Panics if `start` is outside `0..=self.len()`.
     pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;
     /// Whether `part` occurs as consecutive bytes. An empty part always matches.
     pub pure fn contains(self, part: bytes) -> bool;
