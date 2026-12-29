@@ -39,10 +39,15 @@ impl Program {
     /// Parses all sources in parallel. Module names must be unique.
     pub fn parse(mut sources: Vec<Source>) -> Self {
         sources.sort_by(|a, b| a.name.cmp(&b.name));
-        let modules = map_parallel(&sources, |source| {
+        let parsed = map_parallel(&sources, |source| {
             let parsed = parse(&source.text);
-            ParsedModule { source: source.clone(), tree: parsed.module, errors: parsed.errors }
+            (parsed.module, parsed.errors)
         });
+        let modules: Vec<_> = sources
+            .into_iter()
+            .zip(parsed)
+            .map(|(source, (tree, errors))| ParsedModule { source, tree, errors })
+            .collect();
         let ids = (0..).map(ModuleId);
         let by_name = modules.iter().map(|module| module.source.name.clone()).zip(ids).collect();
         Self { modules, by_name }
