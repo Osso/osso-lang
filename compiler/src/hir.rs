@@ -255,11 +255,16 @@ pub enum PatternKind {
     Or(Vec<Pattern>),
 }
 
+pub struct TypeChanges<'a> {
+    pub resolve: &'a mut dyn FnMut(&mut Type, Span),
+    /// Called after resolving all type arguments, including those of a function value.
+    pub callee: &'a mut dyn FnMut(&Callee, Span),
+}
+
 impl Body {
-    /// Applies `change` to every type in the body.
-    pub fn change_types(&mut self, change: &mut impl FnMut(&mut Type, Span)) {
+    pub fn change_types(&mut self, change: &mut TypeChanges) {
         for local in &mut self.locals {
-            change(&mut local.ty, local.span);
+            (change.resolve)(&mut local.ty, local.span);
         }
         let contracts = self.requires.iter_mut().chain(&mut self.ensures);
         for expr in contracts.chain(self.defaults.iter_mut().flatten()) {
@@ -270,8 +275,8 @@ impl Body {
 }
 
 impl Pattern {
-    fn change_types(&mut self, change: &mut impl FnMut(&mut Type, Span)) {
-        change(&mut self.ty, self.span);
+    fn change_types(&mut self, change: &mut TypeChanges) {
+        (change.resolve)(&mut self.ty, self.span);
         match &mut self.kind {
             PatternKind::Variant { fields: inner, .. }
             | PatternKind::Product(inner)
@@ -288,7 +293,7 @@ impl Pattern {
 }
 
 impl Condition {
-    fn change_types(&mut self, change: &mut impl FnMut(&mut Type, Span)) {
+    fn change_types(&mut self, change: &mut TypeChanges) {
         match self {
             Condition::Value(value) => value.change_types(change),
             Condition::Let { pattern, value, .. } => {
@@ -304,13 +309,14 @@ impl Condition {
 }
 
 impl Expr {
-    fn change_types(&mut self, change: &mut impl FnMut(&mut Type, Span)) {
-        change(&mut self.ty, self.span);
+    fn change_types(&mut self, change: &mut TypeChanges) {
+        (change.resolve)(&mut self.ty, self.span);
         let span = self.span;
-        let callee = |callee: &mut Callee, change: &mut dyn FnMut(&mut Type, Span)| {
+        let callee = |callee: &mut Callee, change: &mut TypeChanges| {
             for ty in callee.type_args.iter_mut().chain(&mut callee.implementer) {
-                change(ty, span);
+                (change.resolve)(ty, span);
             }
+            (change.callee)(callee, span);
         };
         match &mut self.kind {
             ExprKind::Literal(_)
@@ -396,7 +402,7 @@ impl Expr {
                 values.change_types(change);
                 if let Some(named) = iterate {
                     let mut args = named.args.to_vec();
-                    args.iter_mut().for_each(|arg| change(arg, span));
+                    args.iter_mut().for_each(|arg| (change.resolve)(arg, span));
                     named.args = args.into();
                 }
                 body.change_types(change);
@@ -409,7 +415,7 @@ impl Expr {
 }
 
 impl Statement {
-    fn change_types(&mut self, change: &mut impl FnMut(&mut Type, Span)) {
+    fn change_types(&mut self, change: &mut TypeChanges) {
         match self {
             Statement::Let { pattern, value, otherwise } => {
                 pattern.change_types(change);

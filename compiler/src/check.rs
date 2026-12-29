@@ -1,6 +1,7 @@
 //! Checks function bodies and builds their typed trees.
 
 mod call;
+mod error_params;
 mod expression;
 mod infer;
 mod lost_value;
@@ -75,15 +76,22 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
     let constants: Vec<_> = results.iter().flat_map(|(_, _, constants)| constants).collect();
     let cycles = cycles(program, &constants);
     let mut checked = Checked::default();
+    let mut uses = Vec::new();
     for (module, (bodies, mut errors, _)) in modules.into_iter().zip(results) {
         errors
             .extend(cycles.iter().filter(|(of, _)| *of == module).map(|(_, error)| error.clone()));
-        checked.bodies.extend(bodies);
+        for (id, body, params) in bodies {
+            checked.bodies.push((id, body));
+            uses.push((id, params));
+        }
         let (attributes, attribute_errors) = check_attributes(&shared, module);
         checked.attributes.extend(attributes);
         errors.extend(attribute_errors);
         errors.sort_by_key(|error| error.span.start);
         checked.errors.extend(errors.into_iter().map(|error| (module, error)));
+    }
+    if checked.errors.is_empty() {
+        checked.errors = error_params::check(uses);
     }
     checked
 }
@@ -221,18 +229,21 @@ fn cycle_error(program: &Program, path: &[Use]) -> Diagnostic {
         .help("write the value of one of them without the others")
 }
 
+type BodyCheck = (Body, Vec<Diagnostic>, error_params::Uses);
+type CheckedBody = (BodyId, Body, error_params::Uses);
+
 fn check_module(
     shared: &Shared,
     module: ModuleId,
-) -> (Vec<(BodyId, Body)>, Vec<Diagnostic>, Vec<Needs>) {
+) -> (Vec<CheckedBody>, Vec<Diagnostic>, Vec<Needs>) {
     let mut bodies = Vec::new();
     let mut errors = Vec::new();
     let mut errors_of_uses = Vec::new();
     let mut constants = Vec::new();
     let tree = &shared.program.module(module).tree;
-    let mut add = |id: BodyId, (body, new_errors): (Body, Vec<Diagnostic>)| {
+    let mut add = |id: BodyId, (body, new_errors, params): BodyCheck| {
         errors.extend(new_errors);
-        bodies.push((id, body));
+        bodies.push((id, body, params));
     };
     for (index, item) in tree.items.iter().enumerate() {
         let id = ItemId { module, index: index as u32 };
@@ -450,7 +461,7 @@ impl Shared<'_> {
         let default = fields[index as usize].default.as_ref()?;
         let mut checker = Checker::new(self, item.module, &[], None);
         let value = checker.expect(default, ty);
-        let (body, _) = checker.finish(Body::plain(value));
+        let (body, _, _) = checker.finish(Body::plain(value));
         literal_value(&body.value, &module.source.text)
     }
 }
@@ -608,11 +619,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn function(
-        mut self,
-        function: &'a ast::Function,
-        signature: &FunctionSignature,
-    ) -> (Body, Vec<Diagnostic>) {
+    fn function(mut self, function: &'a ast::Function, signature: &FunctionSignature) -> BodyCheck {
         self.pure = signature.pure;
         self.result = signature.result.clone();
         self.failure = function.result.as_ref().and_then(|ty| self.alias_of_errors(ty));
@@ -673,7 +680,7 @@ impl<'a> Checker<'a> {
         let value =
             self.record(&attribute.path, None, &attribute.fields, attribute.span, Want::Any);
         let (source, shared) = (self.source, self.shared);
-        let (body, mut errors) = self.finish(Body::plain(value));
+        let (body, mut errors, _) = self.finish(Body::plain(value));
         if !errors.is_empty() {
             return (None, errors);
         }
@@ -737,12 +744,7 @@ impl<'a> Checker<'a> {
         (requires, result, ensures)
     }
 
-    fn constant(
-        mut self,
-        value: &'a ast::Expr,
-        ty: &Type,
-        uses: &mut Vec<Use>,
-    ) -> (Body, Vec<Diagnostic>) {
+    fn constant(mut self, value: &'a ast::Expr, ty: &Type, uses: &mut Vec<Use>) -> BodyCheck {
         self.no_body = Some("a constant");
         let value = self.expect(value, ty);
         uses.append(&mut self.constants);
@@ -753,7 +755,7 @@ impl<'a> Checker<'a> {
     fn only_defaults(
         mut self,
         values: impl Iterator<Item = (Option<&'a ast::Expr>, &'a Type)>,
-    ) -> (Body, Vec<Diagnostic>) {
+    ) -> BodyCheck {
         self.pure = true;
         self.no_body = Some("a default value");
         let defaults = values.map(|(value, ty)| value.map(|value| self.expect(value, ty)));
@@ -769,7 +771,7 @@ impl<'a> Checker<'a> {
         function: &'a ast::Function,
         signature: &'a FunctionSignature,
         errors: &mut Vec<Diagnostic>,
-    ) -> Option<(Body, Vec<Diagnostic>)> {
+    ) -> Option<BodyCheck> {
         self.generics.extend(&function.generics);
         self.bounds.extend(signature.generics.iter().cloned());
         self.generic_bounds(&function.generics, &signature.generics);
@@ -792,14 +794,14 @@ impl<'a> Checker<'a> {
         Some(self.only_defaults(params.map(|(param, known)| (param.default.as_ref(), &known.ty))))
     }
 
-    fn test(mut self, body: &'a ast::Block) -> (Body, Vec<Diagnostic>) {
+    fn test(mut self, body: &'a ast::Block) -> BodyCheck {
         self.is_test = true;
         let value = self.block_as(body, &Type::unit());
         self.finish(Body::plain(value))
     }
 
     /// Checks the postponed trait requirements and removes all type variables.
-    fn finish(mut self, mut body: Body) -> (Body, Vec<Diagnostic>) {
+    fn finish(mut self, mut body: Body) -> BodyCheck {
         self.solve_bounds();
         for obligation in std::mem::take(&mut self.obligations) {
             let ty = self.inference.resolve(&obligation.ty);
@@ -813,16 +815,20 @@ impl<'a> Checker<'a> {
         body.locals = std::mem::take(&mut self.locals);
         let mut unsolved: Option<Span> = None;
         let mut limited = Vec::new();
-        body.change_types(&mut |ty, span| {
-            // Most types are complete, and a copy of them costs more than this test.
-            let has_variable = any_variable(ty, &|_| true);
-            if has_variable {
-                *ty = self.inference.resolve(ty);
-            }
-            self.limited_types(ty, span, &mut limited);
-            if has_variable && any_variable(ty, &|_| true) && unsolved.is_none() {
-                unsolved = Some(span);
-            }
+        let mut uses = error_params::Uses::default();
+        body.change_types(&mut hir::TypeChanges {
+            callee: &mut |callee, span| uses.call(callee, span),
+            resolve: &mut |ty, span| {
+                // Most types are complete, and a copy of them costs more than this test.
+                let has_variable = any_variable(ty, &|_| true);
+                if has_variable {
+                    *ty = self.inference.resolve(ty);
+                }
+                self.limited_types(ty, span, &mut limited);
+                if has_variable && any_variable(ty, &|_| true) && unsolved.is_none() {
+                    unsolved = Some(span);
+                }
+            },
         });
         // An unsolved type is often a result of another error.
         if let Some(span) = unsolved
@@ -838,8 +844,9 @@ impl<'a> Checker<'a> {
                 break;
             }
             self.check_part(&ty, span);
+            uses.require(&ty);
         }
-        (body, self.errors)
+        (body, self.errors, uses)
     }
 
     /// Finds the types in `ty` that have a rule for their parts.
