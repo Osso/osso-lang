@@ -50,7 +50,7 @@ fn accepts_arguments(signature: &FunctionSignature, args: &[ast::Argument]) -> b
     let mut given = vec![false; signature.params.len()];
     for (index, arg) in args.iter().enumerate() {
         let Some(position) = argument_position(signature, index, arg) else { return false };
-        if given[position] {
+        if given[position] || signature.params[position].mutable != arg.mutable {
             return false;
         }
         given[position] = true;
@@ -69,6 +69,15 @@ fn example_call(method: &FunctionSignature) -> String {
         })
         .collect::<Vec<_>>();
     format!("{}({})", method.name, arguments.join(", "))
+}
+
+fn method_help(method: &FunctionSignature) -> String {
+    let call = example_call(method);
+    if method.receiver == Some(true) {
+        format!("call `{}` on a mutable variable: `target.{call}`", method.name)
+    } else {
+        format!("call it as `value.{call}`")
+    }
 }
 
 impl<'a> Checker<'a> {
@@ -259,8 +268,12 @@ impl<'a> Checker<'a> {
             let method = &signature.methods[index];
             if method.receiver.is_some() {
                 let message = format!("`{}` is a method; call it on a value", name.text);
-                let call = example_call(method);
-                let help = format!("write `value.{call}`, or a closure `v => v.{call}`");
+                let help = if method.receiver == Some(true) {
+                    method_help(method)
+                } else {
+                    let call = example_call(method);
+                    format!("write `value.{call}`, or a closure `v => v.{call}`")
+                };
                 self.report(Diagnostic::new("E0432", name.span, message).help(help));
                 return None;
             }
@@ -1085,12 +1098,38 @@ impl<'a> Checker<'a> {
         others: &[ast::Argument],
         span: Span,
     ) {
-        if !self.method_names(&self.inference.resolve(ty)).contains(&&*name.text) {
+        let ty = self.inference.resolve(ty);
+        if !self.method_names(&ty).contains(&&*name.text) {
             return;
         }
-        let others = match others {
-            [] => "",
-            [first, ..] => self.text(Span { start: first.value.span.start, end: span.end - 1 }),
+        let Some(method) = self.find_method(&ty, &name.text) else { return };
+        let message = format!("`{}` is a method, not a function", name.text);
+        let diagnostic = Diagnostic::new("E0400", name.span, message);
+        let diagnostic = if accepts_arguments(method.signature, others) {
+            diagnostic.fix(span, self.method_rewrite(receiver, name, others, span))
+        } else {
+            diagnostic.help(method_help(method.signature))
+        };
+        if let Some(error) = self.errors.get_mut(error) {
+            *error = diagnostic;
+        }
+    }
+
+    fn method_rewrite(
+        &self,
+        receiver: &ast::Expr,
+        name: &Name,
+        others: &[ast::Argument],
+        span: Span,
+    ) -> String {
+        let (prefix, others) = match others {
+            [] => ("", ""),
+            [first, ..] => {
+                let start =
+                    first.name.as_ref().map_or(first.value.span.start, |name| name.span.start);
+                let prefix = if first.name.is_none() && first.mutable { "mut " } else { "" };
+                (prefix, self.text(Span { start, end: span.end - 1 }))
+            }
         };
         let text = self.text(receiver.span);
         let needs_parentheses = matches!(
@@ -1102,11 +1141,7 @@ impl<'a> Checker<'a> {
                 | ast::ExprKind::Match { .. }
         );
         let receiver = if needs_parentheses { format!("({text})") } else { text.to_string() };
-        let message = format!("`{}` is a method, not a function", name.text);
-        let call = format!("{receiver}.{}({others})", name.text);
-        if let Some(error) = self.errors.get_mut(error) {
-            *error = Diagnostic::new("E0400", name.span, message).fix(span, call);
-        }
+        format!("{receiver}.{}({prefix}{others})", name.text)
     }
 
     // Methods
@@ -1335,7 +1370,7 @@ impl<'a> Checker<'a> {
             && !accepts_arguments(method.signature, args)
         {
             error.fix = None;
-            return error.help(format!("call it as `value.{}`", example_call(method.signature)));
+            return error.help(method_help(method.signature));
         }
         error
     }
@@ -1355,19 +1390,18 @@ impl<'a> Checker<'a> {
         method: Method,
     ) -> Diagnostic {
         let signature = method.signature;
-        let call = example_call(signature);
         if signature.receiver.is_none() {
             let owner = self.type_signature(method.callee.item).expect("a method has a type");
-            return error.help(format!("call it as `{}::{call}`", owner.name));
+            return error.help(format!("call it as `{}::{}`", owner.name, example_call(signature)));
         }
-        if signature.params.iter().any(|param| !param.has_default) {
-            return error.help(format!("call it as `value.{call}`"));
+        if !accepts_arguments(signature, &[]) {
+            return error.help(method_help(signature));
         }
         if signature.name == name.text {
             let end = name.span.end as usize;
             error.fix(Span::new(end, end), "()")
         } else {
-            error.fix(name.span, call)
+            error.fix(name.span, example_call(signature))
         }
     }
 

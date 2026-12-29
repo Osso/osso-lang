@@ -577,17 +577,14 @@ fn a_method_without_parentheses_only_gets_a_fix_if_no_arguments_are_required() {
 #[test]
 fn a_method_rename_must_fit_the_arguments() {
     for (call, example) in [
-        ("append()", "push(value)"),
-        ("pusch()", "push(value)"),
-        ("every()", "all(matches)"),
-        ("length(1)", "len()"),
-        ("append(item: 2)", "push(value)"),
+        ("append()", "target.push(value)"),
+        ("pusch()", "target.push(value)"),
+        ("every()", "value.all(matches)"),
+        ("length(1)", "value.len()"),
+        ("append(item: 2)", "target.push(value)"),
     ] {
         let found = body_errors(&format!("let mut xs = [1]; xs.{call};"));
-        assert!(
-            found.len() == 1 && found[0].ends_with(&format!("[call it as `value.{example}`]")),
-            "{found:?}"
-        );
+        assert!(found.len() == 1 && found[0].ends_with(&format!("`{example}`]")), "{found:?}");
     }
     for call in ["index_of(\"b\")", "index_of(start: 0, part: \"b\")"] {
         let found = body_errors(&format!("let _ = \"abc\".{call};"));
@@ -603,6 +600,20 @@ fn a_call_of_a_method_as_a_function_shows_the_method_call() {
     assert_eq!(check("map([1], x => x + 1)"), is_method("map", "[1].map(x => x + 1)"));
     assert_eq!(check("min(1 + 2, 4)"), is_method("min", "(1 + 2).min(4)"));
     assert_eq!(check("len([1])"), is_method("len", "[1].len()"));
+    assert_eq!(
+        check(r#"find("abc", start: 1, part: "c")"#),
+        is_method("find", r#""abc".find(start: 1, part: "c")"#)
+    );
+    assert_eq!(
+        check("all([1])"),
+        ["E0400 `all` is a method, not a function [call it as `value.all(matches)`]"]
+    );
+    assert_eq!(
+        check("List::push"),
+        [
+            "E0432 `push` is a method; call it on a value [call `push` on a mutable variable: `target.push(value)`]"
+        ]
+    );
     assert_eq!(check("Vec::new()"), ["E0400 there is no type or module `Vec` here <List>"]);
     assert_eq!(
         check("fs::Writer::append(\"a\")"),
