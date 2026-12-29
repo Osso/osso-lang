@@ -450,7 +450,7 @@ pub fn show(value: &Value) -> String {
         return int.to_string();
     }
     if let Some((numerator, denominator)) = to_small_ratio(value) {
-        let Some(places) = decimal_places(denominator as i64) else {
+        let Some(places) = decimal_places(denominator as u64) else {
             return format!("{numerator}/{denominator}");
         };
         if let Some(scaled) = scaled(numerator, places) {
@@ -461,13 +461,18 @@ pub fn show(value: &Value) -> String {
     if denominator.is_one() {
         return numerator.to_string();
     }
-    match decimal_places(denominator.clone()) {
-        Some(places) => {
-            let digits = numerator * BigInt::from(10).pow(places) / denominator;
-            decimal_text(&digits, places as usize)
-        }
-        None => format!("{numerator}/{denominator}"),
-    }
+    let twos = denominator.trailing_zeros().expect("a positive denominator");
+    let odd = &denominator >> twos;
+    let Some(fives) = power_of_five(&odd) else {
+        return format!("{numerator}/{denominator}");
+    };
+    // Supply the missing factors to make the denominator a power of ten.
+    let digits = if twos > fives {
+        numerator * BigInt::from(5).pow(twos - fives)
+    } else {
+        numerator << (fives - twos)
+    };
+    decimal_text(&digits, twos.max(fives) as usize)
 }
 
 /// `value * 10^places`, when twice of it and a small denominator still fit.
@@ -477,21 +482,23 @@ fn scaled(value: i128, places: u32) -> Option<i128> {
 }
 
 /// The number of digits after the point, when the denominator has only the factors 2 and 5.
-fn decimal_places<T: Integer + From<u8>>(mut denominator: T) -> Option<u32> {
-    let mut count = |factor: u8| {
-        let factor = T::from(factor);
-        let mut count = 0u32;
-        loop {
-            let (quotient, rest) = denominator.div_rem(&factor);
-            if !rest.is_zero() {
-                return count;
-            }
-            denominator = quotient;
-            count += 1;
-        }
-    };
-    let places = count(2).max(count(5));
-    denominator.is_one().then_some(places)
+fn decimal_places(denominator: u64) -> Option<u32> {
+    let twos = denominator.trailing_zeros();
+    let mut odd = denominator >> twos;
+    let mut fives = 0;
+    while odd.is_multiple_of(5) {
+        odd /= 5;
+        fives += 1;
+    }
+    (odd == 1).then_some(twos.max(fives))
+}
+
+/// Return n only for 5^n. Its bit length puts n within 0.5 / log2(5) of the
+/// estimate. Check the only candidate exactly instead of dividing n times.
+fn power_of_five(odd: &BigInt) -> Option<u64> {
+    let estimate = (odd.bits() as f64 - 0.5) / 5f64.log2();
+    let n = estimate.round() as u64;
+    (BigInt::from(5).pow(n) == *odd).then_some(n)
 }
 
 /// `digits` as a decimal with `places` digits after the point.
@@ -762,6 +769,17 @@ mod tests {
             (show(&floor(&num("-0.5"))), show(&ceil(&num("-0.5")))),
             ("-1".into(), "0".into())
         );
+    }
+
+    #[test]
+    fn long_decimal_text() {
+        assert_eq!(show(&num("1e-10000")), format!("0.{}1", "0".repeat(9999)));
+        let twos = BigInt::one() << 100usize;
+        let fives = BigInt::from(5).pow(100u32);
+        assert_eq!(show(&num(&format!("-1/{twos}"))), format!("-0.{fives:0>100}"));
+        assert_eq!(show(&num(&format!("1/{fives}"))), format!("0.{twos:0>100}"));
+        let fraction = format!("1/{}", fives + 2);
+        assert_eq!(show(&num(&fraction)), fraction);
     }
 
     #[test]
