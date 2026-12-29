@@ -327,7 +327,7 @@ impl<'a> Prover<'a> {
 
     fn symbol_allowed(&self) -> Step<()> {
         if self.in_closure {
-            return unknown("a closure in it makes a call whose result `prove` knows only in part");
+            return unknown("`prove` knows only part of a result needed to evaluate the callback");
         }
         Ok(())
     }

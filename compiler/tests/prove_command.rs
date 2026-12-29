@@ -219,14 +219,27 @@ pure fn any(xs: List<int>) -> bool
 pure fn wrong(x: Option<int>) -> Option<int>
     ensures result == x
 { x.and_then(keep) }
+pure fn checked(n: int) -> bool
+    ensures result == (n > 0)
+{ positive(n) }
+pure fn partial(x: Option<int>) -> bool
+    ensures result == x.is_some_and(positive)
+{ x.is_some_and(checked) }
 fn main() {}
 ";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("named.osl");
     std::fs::write(file, source).unwrap();
     let (report, code) = osso(&["prove", "--all", "named.osl"]);
-    assert!(report.contains("proved: named \"choose\""), "{report}");
-    assert!(report.contains("proved: named \"any\""), "{report}");
-    assert!(report.contains("disproved: named \"wrong\""), "{report}");
+    let verdicts: Vec<_> = report.lines().filter(|line| !line.starts_with(' ')).collect();
+    let expected = [
+        "proved: named \"choose\" at named.osl:4",
+        "proved: named \"any\" at named.osl:7",
+        "disproved: named \"wrong\" at named.osl:10",
+        "proved: named \"checked\" at named.osl:13",
+        "unknown: named \"partial\" at named.osl:16",
+    ];
+    assert_eq!(verdicts, expected, "{report}");
+    assert!(report.contains("needed to evaluate the callback"), "{report}");
     assert_eq!(code, 1);
 }
 
