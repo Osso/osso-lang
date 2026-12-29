@@ -68,6 +68,18 @@ fn main() -> () ! IoError {
     print(reader.read_until(10)?);
     print(reader.read_until(10)?);
 
+    reader.seek(0)?;
+    print(message(reader.read_exact(20)));
+    print(reader.read(2)?);
+    print(reader.read_until(10)?);
+    print(message(reader.read_line(2)));
+    print(reader.read_exact(2)?);
+    print(reader.read_until(10, 1)?);
+    print(message(reader.read_exact(8)));
+    print(reader.read_until(10)?);
+    reader.seek(0)?;
+    print(reader.read_line()?);
+
     Writer::create(path)?.write("a\nbc")?;
     Writer::append(path)?.write("d\n")?;
     print(count(path)?);

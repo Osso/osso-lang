@@ -9,6 +9,8 @@ pub struct Input<R> {
     source: BufReader<R>,
     /// What a read got before an error, such as a timeout. The next read starts with it.
     started: Vec<u8>,
+    /// Move this index, not the unread suffix, when a retry asks for a shorter record.
+    first: usize,
 }
 
 impl<R: Read> Input<R> {
@@ -18,19 +20,45 @@ impl<R: Read> Input<R> {
 
     /// Gives these bytes first.
     pub fn after(started: Vec<u8>, source: R) -> Self {
-        Self { source: BufReader::with_capacity(BLOCK, source), started }
+        Self { source: BufReader::with_capacity(BLOCK, source), started, first: 0 }
+    }
+
+    fn pending(&self) -> &[u8] {
+        &self.started[self.first..]
+    }
+
+    fn consume(&mut self, count: usize) -> Vec<u8> {
+        if self.first == 0 && count == self.started.len() {
+            return std::mem::take(&mut self.started);
+        }
+        let data = self.pending()[..count].to_vec();
+        self.first += count;
+        if self.first == self.started.len() {
+            self.started = Vec::new();
+            self.first = 0;
+        }
+        data
+    }
+
+    /// Only compact when more bytes must come from the source.
+    fn compact(&mut self) {
+        if self.first != 0 {
+            self.started.drain(..self.first);
+            self.first = 0;
+        }
     }
 
     /// Include the delimiter. A previous failed read can have left more than one record.
     pub fn until(&mut self, byte: u8, limit: usize) -> io::Result<Vec<u8>> {
-        let ready = &self.started[..limit.min(self.started.len())];
+        let ready = &self.pending()[..limit.min(self.pending().len())];
         if let Some(end) = ready.iter().position(|&b| b == byte) {
-            return Ok(self.started.drain(..=end).collect());
+            return Ok(self.consume(end + 1));
         }
         if ready.len() == limit {
-            return Ok(self.started.drain(..limit).collect());
+            return Ok(self.consume(limit));
         }
         let missing = limit - ready.len();
+        self.compact();
         (&mut self.source).take(missing as u64).read_until(byte, &mut self.started)?;
         Ok(std::mem::take(&mut self.started))
     }
@@ -50,7 +78,11 @@ impl<R: Read> Input<R> {
         }
         if line.len() > limit {
             if has_end {
-                self.started.insert(0, b'\n');
+                if self.first > 0 {
+                    self.first -= 1;
+                } else {
+                    self.started.push(b'\n');
+                }
             }
             return Err(io::Error::other(format!("a line has more than {limit} bytes")));
         }
@@ -60,17 +92,19 @@ impl<R: Read> Input<R> {
 
     /// Exactly `count` bytes. After an error, all that came is still there for the next read.
     pub fn exact(&mut self, count: usize) -> io::Result<Vec<u8>> {
-        let missing = count.saturating_sub(self.started.len());
+        if count <= self.pending().len() {
+            return Ok(self.consume(count));
+        }
+        self.compact();
+        let missing = count - self.started.len();
         (&mut self.source).take(missing as u64).read_to_end(&mut self.started)?;
         require_count(self.started.len(), count)?;
-        let rest = self.started.split_off(count);
-        Ok(std::mem::replace(&mut self.started, rest))
+        Ok(std::mem::take(&mut self.started))
     }
 
     pub fn bytes(&mut self, limit: usize) -> io::Result<Vec<u8>> {
-        if !self.started.is_empty() {
-            let count = limit.min(self.started.len());
-            return Ok(self.started.drain(..count).collect());
+        if !self.pending().is_empty() {
+            return Ok(self.consume(limit.min(self.pending().len())));
         }
         let ready = self.source.fill_buf()?;
         let data = ready[..limit.min(ready.len())].to_vec();
@@ -84,6 +118,7 @@ impl<R: Seek> Input<R> {
     /// after the buffer got its bytes.
     pub fn seek(&mut self, position: u64) -> io::Result<()> {
         self.started.clear();
+        self.first = 0;
         self.source.seek(SeekFrom::Start(position)).map(|_| ())
     }
 }
