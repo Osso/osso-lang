@@ -913,7 +913,7 @@ impl<'a> Checker<'a> {
 
     fn wrong_arguments(&self, named: &Named) -> impl Iterator<Item = (Type, Named)> {
         let generics = &self.type_signature(named.item).expect("declared type").generics;
-        let bounds = named.args.iter().zip(generics).flat_map(|(arg, generic)| {
+        let bounds = named.args.iter().zip(generics).flat_map(move |(arg, generic)| {
             generic.bounds.iter().map(move |bound| (arg, bound.substitute(&named.args, None)))
         });
         bounds
