@@ -74,20 +74,21 @@ fn float_size(format: &Value) -> usize {
     [4, 8][variant(format)]
 }
 
+fn float_bits(value: &Value, size: usize) -> u64 {
+    let value = value.as_float().expect("the type checker allows only a float here");
+    if size == 4 { u64::from((value as f32).to_bits()) } else { value.to_bits() }
+}
+
 fn pack_floats(values: &[Value], size: usize, big: bool) -> Value {
     let mut out = Vec::with_capacity(size * values.len());
     for value in values {
-        let value = value.as_float().expect("the type checker allows only a float here");
-        let word = if size == 4 { u64::from((value as f32).to_bits()) } else { value.to_bits() };
-        put(&mut out, word, size, big);
+        put(&mut out, float_bits(value, size), size, big);
     }
     Value::object(Data::Bytes(out))
 }
 
-fn float_of(bytes: &[u8], big: bool) -> Value {
-    let word = take(bytes, big);
-    let value =
-        if bytes.len() == 4 { f32::from_bits(word as u32).into() } else { f64::from_bits(word) };
+fn float_from_bits(word: u64, size: usize) -> Value {
+    let value = if size == 4 { f32::from_bits(word as u32).into() } else { f64::from_bits(word) };
     Value::float(value)
 }
 
@@ -110,7 +111,14 @@ pub fn find(name: &str) -> Option<Native> {
         }),
         "read_float" => optional!(|a| {
             let (data, size, big) = (a.value(0), float_size(&a.value(2)), is_big(&a.value(3)));
-            part(data.as_bytes(), &a.value(1), size).map(|b| float_of(b, big))
+            part(data.as_bytes(), &a.value(1), size).map(|b| float_from_bits(take(b, big), size))
+        }),
+        "float_bits" => {
+            native!(|a| { Value::wide(float_bits(&a.value(0), float_size(&a.value(1))).into()) })
+        }
+        "float_from_bits" => optional!(|a| {
+            let size = float_size(&a.value(1));
+            word_of(&a.value(0), size, false).map(|word| float_from_bits(word, size))
         }),
         _ => return None,
     })

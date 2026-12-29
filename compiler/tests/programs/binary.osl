@@ -37,6 +37,21 @@ fn main() -> () ! RangeError {
     print(floats);
     print(binary::read_float(floats, 0, FloatFormat::F32, Order::Big));
     print(binary::read_float(floats, 4, FloatFormat::F32, Order::Big) == Some(0.1f));
+    let single = FloatFormat::F32;
+    let double = FloatFormat::F64;
+    assert(binary::float_bits(0.1f, single) == 0x3dcccccd);
+    assert(binary::float_bits(-0f, double) == 2.pow(63));
+    assert(binary::float_from_bits(0xff800000, single) == Some(-1f / 0f));
+    assert(binary::float_from_bits(2.pow(64) - 1, double).is_some_and(n => n.is_nan()));
+    for (format, width) in [(single, 32), (double, 64)] {
+        for invalid in [-1, 2.pow(width), 2.pow(200)] {
+            assert(binary::float_from_bits(invalid, format) == None);
+        }
+        for bits in [0, 1, 2.pow(width - 1), 2.pow(width - 1) + 1] {
+            let value = binary::float_from_bits(bits, format);
+            assert(value.map(n => binary::float_bits(n, format)) == Some(bits));
+        }
+    }
     let doubles = binary::pack_floats([0.1f], FloatFormat::F64, Order::Little);
     print(binary::read_float(doubles, 0, FloatFormat::F64, Order::Little));
     print(binary::read_float(doubles, 1, FloatFormat::F64, Order::Little));

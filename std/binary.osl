@@ -43,6 +43,13 @@ pub pure fn pack_floats(values: List<float>, format: FloatFormat, order: Order) 
 
 pub pure fn read_float(data: bytes, at: int, format: FloatFormat, order: Order) -> Option<float>;
 
+/// The unsigned IEEE bit pattern. `F32` rounds the value first, as `pack_floats` does.
+pub pure fn float_bits(value: float, format: FloatFormat) -> int;
+
+/// Reads an unsigned IEEE bit pattern. Returns `None` if `bits` is negative or too wide.
+/// Conversion between formats can change the bits of a NaN.
+pub pure fn float_from_bits(bits: int, format: FloatFormat) -> Option<float>;
+
 /// Many ints in little memory: 1 to 8 bytes each. A `List` uses 8 bytes for a small int, and more for
 /// one over 62 bits.
 pub struct Packed {
