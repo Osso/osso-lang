@@ -176,6 +176,35 @@ fn main() {}
 }
 
 #[test]
+fn option_closures_only_run_for_present_values() {
+    let source = "pure fn positive(x: Option<int>) -> bool
+    ensures result == x.map(n => n > 0).unwrap_or(false)
+{ x.is_some_and(n => n > 0) }
+pure fn next(x: Option<int>) -> Option<int>
+    ensures result == x.map(n => n + 1)
+{ x.and_then(n => Some(n + 1)) }
+pure fn absent(x: Option<int>) -> bool
+    requires x.is_none()
+    ensures !result
+{ x.is_some_and(n => n.div(0) > 0) }
+pure fn drops(x: Option<int>) -> Option<int>
+    ensures result == x
+{ x.and_then(n => if n == 123456 { None } else { Some(n) }) }
+fn main() {}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("option_closures.osl");
+    std::fs::write(file, source).unwrap();
+    let (report, code) = osso(&["prove", "--all", "option_closures.osl"]);
+    let verdicts: Vec<_> = report
+        .lines()
+        .filter_map(|line| line.split_once(": option_closures ").map(|(v, _)| v))
+        .collect();
+    assert_eq!(verdicts, ["proved", "proved", "proved", "disproved"], "{report}");
+    assert!(report.contains("x = Some(123456)"), "{report}");
+    assert_eq!(code, 1);
+}
+
+#[test]
 fn a_contract_cannot_prove_itself() {
     let source = "\
 pure fn own(n: int) -> int

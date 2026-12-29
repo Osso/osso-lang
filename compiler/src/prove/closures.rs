@@ -39,9 +39,12 @@ impl<'a> Prover<'a> {
         self.then(flows, |this, state, value| {
             let value = this.short(value, &of)?;
             let result = match (path, this.kind(&of)?) {
-                ("Option::map", Kind::Data(variants)) => {
+                (
+                    "Option::map" | "Option::and_then" | "Option::is_some_and",
+                    Kind::Data(variants),
+                ) => {
                     let inner = &variants[SOME as usize][0];
-                    this.option_map(&value, (&of, inner), closure, ty, &state)?
+                    this.option_result(path, &value, (&of, inner), closure, ty, &state)?
                 }
                 (_, Kind::List(item)) => {
                     let index = this.unused_name();
@@ -80,8 +83,9 @@ impl<'a> Prover<'a> {
         Ok(ItemValue { item, value })
     }
 
-    fn option_map(
+    fn option_result(
         &mut self,
+        path: &str,
         option: &str,
         (of, inner): (&Type, &Type),
         closure: Closure<'a>,
@@ -91,8 +95,11 @@ impl<'a> Prover<'a> {
         let is_some = self.is_variant(of, SOME as usize, option)?;
         let old = self.field(of, SOME as usize, 0, option)?;
         let facts = |item: &str, _: &Self| vec![is_some.clone(), format!("(= {item} {old})")];
-        let new = self.item_value(closure, inner, facts, state)?;
-        let some = self.data(ty, SOME as usize, &[new.at(&old)])?;
+        let new = self.item_value(closure, inner, facts, state)?.at(&old);
+        if path == "Option::is_some_and" {
+            return Ok(format!("(and {is_some} {new})"));
+        }
+        let some = if path == "Option::map" { self.data(ty, SOME as usize, &[new])? } else { new };
         let none = self.data(ty, NONE as usize, &[])?;
         Ok(format!("(ite {is_some} {some} {none})"))
     }

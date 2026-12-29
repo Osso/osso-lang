@@ -1448,11 +1448,12 @@ impl<'a> Prover<'a> {
         if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
         }
-        if let (Callee::Native(native), Some(receiver), [arg]) = (&code, receiver, args)
+        if let (Some(receiver), [arg]) = (receiver, args)
+            && (matches!(code, Callee::Native(_)) || callee.item == self.context.option)
             && let ExprKind::Closure { params, body } = &arg.value.kind
             && let [param] = params[..]
         {
-            let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+            let path = path_in_module(&self.analysis.signatures, callee.item, callee.method);
             let closure = Closure { frame, param, body };
             return self.call_with_closure(&path, receiver, closure, &ty, state);
         }
