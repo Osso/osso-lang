@@ -373,6 +373,7 @@ fn check_reports_trait_signature_errors_at_distinct_locations() {
         "trait Named {} struct Box<T: Named> { item: T } trait Other {} ",
         "trait Needed<T: Named> {} trait Mark {} type Both = Other & Needed<int>; ",
         "trait Child: Both & Mark {} ",
+        "fn make(x: Box<int>) -> (Box<int>, Box<str>) { panic(\"unused\") } ",
         r#"trait Q { fn f(self, n: int = "wrong") -> Box<int>; fn g(self, x: (Box<int>, Box<int>)); } "#,
         "fn main() {}",
     );
@@ -395,10 +396,22 @@ fn check_reports_trait_signature_errors_at_distinct_locations() {
     locations.sort_unstable();
     let default = r#""wrong""#;
     let tuple = "(Box<int>, Box<int>)";
+    let result = "(Box<int>, Box<str>)";
+    let result_start = source.find(result).unwrap();
+    let mut messages: Vec<_> = errors
+        .iter()
+        .filter(|e| e["start"] == result_start)
+        .map(|e| e["message"].as_str().unwrap())
+        .collect();
+    messages.sort_unstable();
+    assert_eq!(messages, ["`int` does not implement `Named`", "`str` does not implement `Named`"]);
     assert_eq!(
         locations,
         [
             (source.find("Both & Mark").unwrap(), "Both", "E0402"),
+            (source.find("Box<int>) ->").unwrap(), "Box<int>", "E0402"),
+            (result_start, result, "E0402"),
+            (result_start, result, "E0402"),
             (source.find(default).unwrap(), default, "E0401"),
             (source.find("Box<int>;").unwrap(), "Box<int>", "E0402"),
             (source.find(tuple).unwrap(), tuple, "E0402"),
