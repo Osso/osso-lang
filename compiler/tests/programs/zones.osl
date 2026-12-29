@@ -1,0 +1,25 @@
+use std::zone;
+use std::time::Date;
+use std::zone::ZoneError;
+
+fn main() -> () ! ZoneError {
+    let ny = zone::load("America/New_York")?;
+    let spring = Date { year: 2024, month: 3, day: 10 };
+    let fall = Date { year: 2024, month: 11, day: 3 };
+    print(ny.instants(spring, 2, 30, 0));
+    print(ny.instants(spring, 24, 0, 0));
+    for unix in ny.instants(fall, 1, 30, 0) {
+        let dt = ny.at(unix);
+        print("{unix} {dt.date()} {dt.clock()} {ny.abbreviation(unix)} {dt.offset} {dt.to_unix()}");
+    }
+    let sydney = zone::load("Australia/Sydney")?;
+    for unix in [4102444800, 4118083200] {
+        print((ny.at(unix).offset, sydney.at(unix).offset));
+    }
+    let utc = zone::load("UTC")?;
+    print(utc.instants(fall, 1, 30, 0));
+    print(utc.at(-1).to_unix());
+    for name in ["No/Such_Zone", "../UTC", "/UTC"] {
+        print(zone::load(name).ok().is_none());
+    }
+}

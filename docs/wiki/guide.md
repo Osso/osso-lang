@@ -26,6 +26,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::task` | threads and channels |
 | `std::terminal` | the columns that a text takes (`width`, `fit`), also for `語` and `😀`; keys and full screen |
 | `std::time` | the clock, dates and times; `Date::parse` reads `2026-01-31` |
+| `std::zone` | `let ny = zone::load("America/New_York")?;` reads the system files. `ny.at(0).clock()` gives `19:00:00` on the previous day. `ny.instants(date, 1, 30, 0)` gives both Unix seconds when the clock repeats that time. |
 | `std::url` | addresses and relative links |
 
 ## A project
