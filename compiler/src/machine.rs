@@ -55,6 +55,8 @@ pub struct Code {
     pub bytes: Vec<u8>,
     pub fixups: Vec<Fixup>,
     pub places: Vec<Place>,
+    /// In declaration order, with offsets from `rbp`.
+    pub variables: Vec<(Box<str>, i32)>,
     pub owned: Owned,
 }
 
@@ -83,8 +85,8 @@ impl Owned {
 pub struct Place {
     pub at: u32,
     pub source_offset: u32,
-    /// The variables that have a value, with their offsets from `rbp`.
-    pub variables: Vec<(Box<str>, i32)>,
+    /// Runs of live entries in the function's variable table.
+    pub live: Vec<std::ops::Range<u32>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -151,11 +153,14 @@ pub fn emit(function: &Function) -> Code {
         literals: compared_literals(function),
     };
     emitter.function();
+    let variables =
+        function.names.iter().map(|(slot, name)| (name.clone(), emitter.offset(*slot))).collect();
     Code {
         id: function.id,
         bytes: emitter.bytes,
         fixups: emitter.fixups,
         places: emitter.places,
+        variables,
         owned: emitter.owned,
     }
 }
@@ -399,16 +404,15 @@ impl Emitter<'_> {
     }
 
     fn place(&mut self, position: &Position) {
-        let function = self.function;
-        let variable = |index: &u32| {
-            let (slot, name) = &function.names[*index as usize];
-            (name.clone(), self.offset(*slot))
-        };
-        let variables = position.variables.iter().map(variable).collect();
+        let live = position
+            .variables
+            .chunk_by(|a, b| *a + 1 == *b)
+            .map(|run| run[0]..run[0] + run.len() as u32)
+            .collect();
         let at = self.bytes.len() as u32;
         // Only the last position before an operation counts.
         self.places.pop_if(|place| place.at == at);
-        self.places.push(Place { at, source_offset: position.span.start, variables });
+        self.places.push(Place { at, source_offset: position.span.start, live });
     }
 
     // Reference counts

@@ -27,6 +27,7 @@ struct Region {
     /// Index into `files`.
     file: usize,
     places: Vec<Place>,
+    variables: Vec<(Box<str>, i32)>,
     owned: Owned,
 }
 
@@ -118,6 +119,7 @@ impl Trace {
             name: function_name(code.id, body, signatures),
             file: body.item.module.0 as usize,
             places: std::mem::take(&mut code.places),
+            variables: std::mem::take(&mut code.variables),
             owned: std::mem::take(&mut code.owned),
         });
     }
@@ -137,7 +139,7 @@ impl Trace {
             let (line, column) = source.line_column(place.source_offset);
             writeln!(out, "  at {}:{line}:{column} in {}", source.file, region.name).unwrap();
             if index == 0 {
-                show_variables(frame, place, &mut out);
+                show_variables(frame, region, place, &mut out);
             }
         }
         out
@@ -169,8 +171,9 @@ impl Trace {
     }
 }
 
-fn show_variables(frame: &Frame, place: &Place, out: &mut String) {
-    for (name, offset) in &place.variables {
+fn show_variables(frame: &Frame, region: &Region, place: &Place, out: &mut String) {
+    for index in place.live.iter().cloned().flatten() {
+        let (name, offset) = &region.variables[index as usize];
         let address = frame.base.wrapping_add_signed(*offset as isize) as *const u64;
         // SAFETY: the compiler lists only variables that have a value at this position, and the
         // frame still exists. The frame keeps the ownership of the value.
