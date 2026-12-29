@@ -28,11 +28,11 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 26, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 27, "{report}");
     assert!(report.contains("trusts the models of: Option::and_then"), "{report}");
     assert!(report.contains("Option::is_some_and"), "{report}");
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("26 passed, 0 failed") && code == 0, "{report}");
+    assert!(report.starts_with("27 passed, 0 failed") && code == 0, "{report}");
 }
 
 #[test]

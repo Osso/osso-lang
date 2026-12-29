@@ -214,14 +214,19 @@ pure fn changed(items: List<(int, str)>, by: int) -> List<int>
 }
 
 pure fn found(items: List<int>, least: int) -> Option<int>
-    ensures result == items.filter(n => n > least).first()
-    ensures result == items.position(n => n > least).map(i => items[i])
     ensures match result {
         Some(n) => n > least && items.contains(n),
         None => items.all(n => n <= least),
     }
 {
     items.find(n => n > least)
+}
+
+pure fn locate(items: List<int>, least: int) -> Option<int>
+    ensures result.map(i => items[i]) == items.find(n => n > least)
+    ensures result.map(i => items[i]) == items.filter(n => n > least).first()
+{
+    items.position(n => n > least)
 }
 
 pure fn above_limit(value: Option<int>, limit: int) -> Option<int>

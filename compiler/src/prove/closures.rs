@@ -212,9 +212,11 @@ impl<'a> Prover<'a> {
         });
         let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
         let valid = self.has_index(list, &first);
+        // Z3 does not infer membership from an indexed read alone.
+        let member = format!("(seq.contains {list} {})", one_item(&item));
         let matches = each.at(&item);
         let value = found(&first, &item);
-        Ok(format!("(ite {present} (and {valid} {matches} {before} {value}) {absent})"))
+        Ok(format!("(ite {present} (and {valid} {member} {matches} {before} {value}) {absent})"))
     }
 
     /// Z3 needs an index to use the facts about a mapped list.
