@@ -66,7 +66,26 @@ impl<'a> Prover<'a> {
                             format!("(= {item} {})", this.item(&value, &index)),
                         ]
                     };
-                    let each = this.item_value(closure, &item, facts, &state)?;
+                    let each = if matches!(
+                        path,
+                        "List::any" | "List::all" | "List::find" | "List::position"
+                    ) {
+                        let outer = this.search_checks.replace(Vec::new());
+                        let each = this.item_value(closure, &item, facts, &state)?;
+                        let checks = std::mem::replace(&mut this.search_checks, outer).unwrap();
+                        for (mut path_to_panic, site) in checks {
+                            path_to_panic.push(this.visited(
+                                &value,
+                                &index,
+                                &each,
+                                path == "List::all",
+                            ));
+                            this.check_panic(path_to_panic, site)?;
+                        }
+                        each
+                    } else {
+                        this.item_value(closure, &item, facts, &state)?
+                    };
                     this.list_result(path, &value, each, ty)?
                 }
                 _ => return unknown(format!("`prove` does not know `{path}`")),
@@ -211,6 +230,15 @@ impl<'a> Prover<'a> {
         ])
     }
 
+    /// The first panic is reachable only if no earlier item stopped the search.
+    fn visited(&self, list: &str, at: &str, each: &ItemValue, all: bool) -> Term {
+        self.for_items(list, |index, value| {
+            let holds = each.at(value);
+            let continues = if all { holds } else { format!("(not {holds})") };
+            format!("(=> (< {index} {at}) {continues})")
+        })
+    }
+
     /// A match has an index where the predicate holds. All earlier items fail it.
     fn first_match(
         &mut self,
@@ -222,9 +250,7 @@ impl<'a> Prover<'a> {
         let first = self.unused_name();
         self.tell(&format!("(declare-const {first} Int)"))?;
         let item = self.item(list, &first);
-        let before = self.for_items(list, |index, value| {
-            format!("(=> (< {index} {first}) (not {}))", each.at(value))
-        });
+        let before = self.visited(list, &first, each, false);
         let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
         let valid = self.has_index(list, &first);
         // Z3 does not infer membership from an indexed read alone.

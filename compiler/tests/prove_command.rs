@@ -311,6 +311,40 @@ fn main() {}
 }
 
 #[test]
+fn a_search_only_checks_reachable_items() {
+    let source = "pure fn skip(n: int) -> Option<int>
+    ensures result == Some(0)
+{ [1, 0].position(i => i == 1 || n.div(i) > 0) }
+pure fn every(n: int) -> bool
+    ensures !result
+{ [1, 0].all(i => i != 1 && n.div(i) > 0) }
+pure fn nested(n: int) -> bool
+    ensures result
+{ [1, 0].any(i => [1, 0].any(j => i * j == 1 || n.div(i * j) > 0)) }
+pure fn hit(n: int) -> Option<int>
+    ensures true
+{ [0, 1].find(i => i == 1 || n.div(i) > 0) }
+pure fn eager(n: int) -> List<int>
+    ensures true
+{ [1, 0].filter(i => i == 1 || n.div(i) > 0) }
+fn main() {}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("visits.osl");
+    std::fs::write(file, source).unwrap();
+    let (report, code) = osso(&["prove", "--all", "visits.osl"]);
+    let verdicts: Vec<_> = report.lines().filter(|line| !line.starts_with(' ')).collect();
+    let expected = [
+        "proved: visits \"skip\" at visits.osl:2",
+        "proved: visits \"every\" at visits.osl:5",
+        "proved: visits \"nested\" at visits.osl:8",
+        "disproved: visits \"hit\" at visits.osl:11",
+        "disproved: visits \"eager\" at visits.osl:14",
+    ];
+    assert_eq!(verdicts, expected, "{report}");
+    assert_eq!(code, 1);
+}
+
+#[test]
 fn a_contract_cannot_prove_itself() {
     let source = "\
 pure fn own(n: int) -> int

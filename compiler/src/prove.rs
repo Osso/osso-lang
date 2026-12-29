@@ -69,6 +69,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         stack: vec![id],
         assumes: false,
         in_closure: false,
+        search_checks: None,
         in_contract: false,
         required: Vec::new(),
         functions: Vec::new(),
@@ -165,6 +166,8 @@ struct Prover<'a> {
     /// In a closure, whose terms contain the name of its item. A new name for a part of such a term
     /// would mean one item, not each of them.
     in_closure: bool,
+    /// Panic paths in a search predicate, until we know which items it visits.
+    search_checks: Option<Vec<(Vec<Term>, Site<'a>)>>,
     /// In a contract. A call there gives no facts, because the contract could then prove itself.
     in_contract: bool,
     /// The functions whose `requires` is being checked.
@@ -280,29 +283,36 @@ impl<'a> Prover<'a> {
     }
 
     /// A panic follows when `goal` is false. After this, `goal` is a fact.
-    fn require(&mut self, state: &mut State, goal: Term, site: Site) -> Step<()> {
+    fn require(&mut self, state: &mut State, goal: Term, site: Site<'a>) -> Step<()> {
         if goal == "true" {
             return Ok(());
         }
         if !self.assumes {
             let mut facts = state.path.clone();
             facts.push(format!("(not {goal})"));
-            match self.ask(&facts)? {
-                Answer::Impossible => {}
-                Answer::Possible => {
-                    let params = self.params.clone();
-                    let values = params.iter().map(|param| self.solver.value(param));
-                    let values = values.collect::<Result<_, _>>().map_err(Verdict::Unknown)?;
-                    return Err(Verdict::Example(values));
-                }
-                Answer::Unknown => {
-                    let place = self.place_text(site);
-                    return unknown(format!("the solver cannot decide {place}"));
-                }
-            }
+            self.check_panic(facts, site)?;
         }
         state.path.push(goal);
         Ok(())
+    }
+
+    fn check_panic(&mut self, facts: Vec<Term>, site: Site<'a>) -> Step<()> {
+        if let Some(checks) = &mut self.search_checks {
+            checks.push((facts, site));
+            return Ok(());
+        }
+        match self.ask(&facts)? {
+            Answer::Impossible => Ok(()),
+            Answer::Possible => {
+                let params = self.params.clone();
+                let values = params.iter().map(|param| self.solver.value(param));
+                let values = values.collect::<Result<_, _>>().map_err(Verdict::Unknown)?;
+                Err(Verdict::Example(values))
+            }
+            Answer::Unknown => {
+                unknown(format!("the solver cannot decide {}", self.place_text(site)))
+            }
+        }
     }
 
     fn place_text(&self, Site { frame, span }: Site) -> String {
@@ -1080,7 +1090,7 @@ impl<'a> Prover<'a> {
         b: &str,
         ty: &Type,
         state: &mut State,
-        site: Site,
+        site: Site<'a>,
     ) -> Step<Term> {
         let kind = self.kind(ty)?;
         let name = match (operator, &kind) {
@@ -1562,7 +1572,7 @@ impl<'a> Prover<'a> {
         state: State,
         ty: &Type,
         pure: bool,
-        site: Site,
+        site: Site<'a>,
     ) -> Step<Flows<Term>> {
         if inner.body.requires.is_empty() && inner.body.ensures.is_empty() {
             self.inline(inner, locals, state, ty)
@@ -1684,7 +1694,7 @@ impl<'a> Prover<'a> {
         state: State,
         ty: &Type,
         is_pure: bool,
-        site: Site,
+        site: Site<'a>,
     ) -> Step<Flows<Term>> {
         if !self.uses.contains(&inner.id) {
             self.uses.push(inner.id);
@@ -1781,7 +1791,7 @@ impl<'a> Prover<'a> {
         receiver: Option<&Type>,
         ty: &Type,
         state: &mut State,
-        site: Site,
+        site: Site<'a>,
     ) -> Step<Term> {
         let a = values.first().map_or("", |value| value);
         let b = values.get(1).map_or("", |value| value);
