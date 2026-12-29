@@ -115,7 +115,7 @@ for      = 'for' pattern 'in' head_expr block ;
 
 ```ebnf
 pattern  = single { '|' single } ;
-single   = '_' | [ '-' ] literal | end '..=' end
+single   = '_' | literal | '-' ( INT | NUM | FLOAT ) | end '..=' end
          | IDENT [ ':' type ]                                (* Err(e: HttpError), or a constant *)
          | '_' ':' type                                      (* Err(_: HttpError) *)
          | path [ '(' list(pattern) ')' | '{' list( IDENT [ ':' pattern ] ) [ '..' ] '}' ]
@@ -123,7 +123,7 @@ single   = '_' | [ '-' ] literal | end '..=' end
 end      = [ '-' ] INT | path ;                              (* the path of an int constant *)
 ```
 
-An `IDENT` that names a variant without fields in scope is a compile error with the qualified form as its fix; it never becomes a new binding. The name of a constant stands for its value, which must be a literal (E0436); so the compiler still knows which values an arm covers. A range takes such constants too, as in `FIRST..=LAST`, and one that starts after its end is E0121. Any other name that starts with a capital letter is E0436 too: a typing error would otherwise match everything. `None`, `Some`, `Ok` and `Err` are always in scope.
+An `IDENT` that names a variant without fields in scope is a compile error with the qualified form as its fix; it never becomes a new binding. The name of a constant stands for its value, which must be a literal or a number literal after `-` (E0436); so the compiler still knows which values an arm covers. A range takes such constants too, as in `FIRST..=LAST`, and one that starts after its end is E0121. Any other name that starts with a capital letter is E0436 too: a typing error would otherwise match everything. `None`, `Some`, `Ok` and `Err` are always in scope.
 
 ## Restrictions
 
