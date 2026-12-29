@@ -1,15 +1,21 @@
+Some(9)
 text of a
 16
+Some(9)
 text of b
 failure: lost number
+None
 default
 failure: empty
+None
 default
 failure: no none
+None
 default
 failure: 8 letters
 8
 (true, false)
 (false, true)
 0.5
+Some(None)
 6 letters

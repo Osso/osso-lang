@@ -262,6 +262,8 @@ pub enum Option<T> {
 pub struct Fallible<T, E> {
     pub pure fn is_ok(self) -> bool;
     pub pure fn is_err(self) -> bool;
+    /// `Some(value)` on success. Discard any error and return `None`.
+    pub pure fn ok(self) -> Option<T>;
     /// The value, or `other` after any error.
     pub pure fn unwrap_or(self, other: T) -> T;
     /// The same value, or the error that `change` makes from the error.

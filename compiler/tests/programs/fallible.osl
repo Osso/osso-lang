@@ -45,8 +45,13 @@ fn one(name: str) -> int ! Failure {
     text.char_count() + number(name == "a").map_err(e => Failure { text: "lost {e.name}" })?
 }
 
+fn length(name: str) -> Option<int> {
+    Some(load(name).ok()?.char_count())
+}
+
 fn main() {
     for name in ["a", "b", "", "none", "too long"] {
+        print(length(name));
         print(load(name).unwrap_or("default"));
         match one(name) {
             Ok(count) => print(count),
@@ -58,6 +63,8 @@ fn main() {
     print((number(false).is_ok(), number(false).is_err()));
     let half: num = number(false).unwrap_or(1) / 2;
     print(half);
+    let absent: Option<int> ! Bad = None;
+    print(absent.ok());
     let kept: int ! Missing | Bad = number(false).map_err(e => Bad::Long(e.name.char_count()));
     match kept {
         Ok(value) => print(value),

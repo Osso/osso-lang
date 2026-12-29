@@ -915,6 +915,10 @@ fn fallible(method: &str) -> Option<Native> {
     Some(match method {
         "is_ok" => native!(|a| Value::bool(!a.value(0).is_err())),
         "is_err" => native!(|a| Value::bool(a.value(0).is_err())),
+        "ok" => optional!(|a| {
+            let value = a.value(0);
+            (!value.is_err()).then_some(value)
+        }),
         "unwrap_or" => native!(|a| {
             let (value, other) = (a.value(0), a.value(1));
             if value.is_err() { other } else { value }
