@@ -970,6 +970,55 @@ fn a_union_used_as_a_value_parameter_has_distinct_declarations() {
     assert_eq!(analysis_codes(source), ["E0310"]);
 }
 
+fn collapsed_alias_codes(source: &str) -> Vec<&'static str> {
+    analysis_codes(&format!("type G<T> = T | T; {source}"))
+}
+
+#[test]
+fn collapsed_alias_requires_a_named_error_in_an_inferred_parameter() {
+    let source = "fn take<T>(e: G<T>) {} fn main() { take(()); }";
+    assert_eq!(collapsed_alias_codes(source), ["E0310"]);
+}
+
+#[test]
+fn collapsed_alias_requires_a_named_error_in_an_inferred_result() {
+    let source = "fn echo<T>(e: T) -> G<T> { e } fn main() { print(echo(())); }";
+    assert_eq!(collapsed_alias_codes(source), ["E0310"]);
+}
+
+#[test]
+fn collapsed_alias_requires_a_named_error_in_a_local_annotation() {
+    let source = "fn show<T>(e: T) { let value: G<T> = e; print(value); }
+        fn main() { show(()); }";
+    assert_eq!(collapsed_alias_codes(source), ["E0310"]);
+}
+
+#[test]
+fn collapsed_alias_requires_a_named_error_in_an_unused_generic_field() {
+    let source = "struct Holder<T> { value: G<T> } fn take(item: Holder<()>) {}";
+    assert_eq!(collapsed_alias_codes(source), ["E0310"]);
+}
+
+#[test]
+fn collapsed_alias_requires_a_named_error_in_a_named_function_value() {
+    let source = "fn take<T>(e: G<T>) {} fn main() { let _ = take::<()>; }";
+    assert_eq!(collapsed_alias_codes(source), ["E0310"]);
+}
+
+#[test]
+fn collapsed_alias_requires_a_named_error_through_another_alias() {
+    let source = "type H<T> = G<T>; fn take<T>(e: H<T>) {} fn main() { take(()); }";
+    assert_eq!(collapsed_alias_codes(source), ["E0310"]);
+}
+
+#[test]
+fn collapsed_alias_accepts_a_named_error_and_an_unrelated_plain_type() {
+    let source = "struct Failure {}
+        fn take<T, U>(plain: T, e: G<U>) {}
+        fn main() { take((), Failure {}); }";
+    assert_eq!(collapsed_alias_codes(source), NONE);
+}
+
 #[test]
 fn a_generic_failure_call_requires_a_named_error_even_when_matched() {
     let call = |argument| {
