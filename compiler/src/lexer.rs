@@ -197,8 +197,12 @@ impl Lexer<'_> {
         if let Some(&(text, token)) = found {
             self.position += text.len();
             self.push(token, start);
-            return;
+        } else {
+            self.unexpected_character(start);
         }
+    }
+
+    fn unexpected_character(&mut self, start: usize) {
         let character = self.rest().chars().next().unwrap();
         self.position += character.len_utf8();
         if character == '\'' {
