@@ -1,7 +1,7 @@
 //! Patterns: their types, their variables, and whether a `match` covers every value.
 
 use super::Checker;
-use crate::ast::{self, Name};
+use crate::ast::{self, Literal, Name};
 use crate::diagnostic::Diagnostic;
 use crate::exhaustive::{Case, Constructor, Shape, Space, is_useful, missing};
 use crate::hir::{Pattern, PatternKind};
@@ -693,7 +693,9 @@ fn constant_literal(value: &ast::Expr, source: &str) -> Option<Constant> {
         ast::ExprKind::Literal(ast::Literal::Bytes) => None,
         ast::ExprKind::Literal(kind) => Some(literal::constant(*kind, text)),
         ast::ExprKind::Unary { operator: ast::UnaryOp::Negate, operand } => match operand.kind {
-            ast::ExprKind::Literal(kind) => Some(literal::constant(kind, text)),
+            ast::ExprKind::Literal(kind @ (Literal::Int | Literal::Num | Literal::Float)) => {
+                Some(literal::constant(kind, text))
+            }
             _ => None,
         },
         ast::ExprKind::String(parts)

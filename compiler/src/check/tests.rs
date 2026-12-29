@@ -286,6 +286,13 @@ fn a_match_covers_every_value() {
 }
 
 #[test]
+fn a_pattern_does_not_decode_a_negated_string_as_a_number() {
+    let source = "const X: int = - // invalid\n r#\"xyz\"#;
+        fn main() { match 0 { X => {} _ => {} } }";
+    assert!(errors(source).iter().any(|error| error.starts_with("E0412 `-` needs a number")));
+}
+
+#[test]
 fn a_constant_in_a_pattern_stands_for_its_value() {
     let matching = |arms: &str| {
         errors(&format!(
