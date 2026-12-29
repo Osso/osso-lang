@@ -443,9 +443,7 @@ fn read_input(limit: usize) -> io::Result<Vec<u8>> {
 }
 
 fn read_until(byte: u8, limit: usize) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    io::stdin().lock().take(limit as u64).read_until(byte, &mut bytes)?;
-    Ok(bytes)
+    crate::input::read_record(&mut io::stdin().lock(), byte, limit, &mut Vec::new())
 }
 
 const INPUT: &str = "standard input";

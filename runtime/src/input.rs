@@ -1,9 +1,37 @@
-//! Lines and blocks from a source that gives its data in pieces: a socket or a file.
+//! Lines and blocks from standard input, a socket or a file.
 
 use crate::system::require_count;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 
 const BLOCK: usize = 65536;
+
+/// Copy a complete record directly. Keep an unfinished prefix in `started` on error.
+pub(crate) fn read_record(
+    source: &mut impl BufRead,
+    byte: u8,
+    limit: usize,
+    started: &mut Vec<u8>,
+) -> io::Result<Vec<u8>> {
+    let ready = loop {
+        match source.fill_buf() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => break result?,
+        }
+    };
+    let ready = &ready[..limit.min(ready.len())];
+    let end = memchr::memchr(byte, ready);
+    if end.is_some() || ready.len() == limit || ready.is_empty() {
+        let count = end.map_or(ready.len(), |index| index + 1);
+        let data = ready[..count].to_vec();
+        source.consume(count);
+        return Ok(data);
+    }
+    let prefix = ready.len();
+    started.extend_from_slice(ready);
+    source.consume(prefix);
+    source.take((limit - prefix) as u64).read_until(byte, started)?;
+    Ok(std::mem::take(started))
+}
 
 pub struct Input<R> {
     source: BufReader<R>,
@@ -64,24 +92,18 @@ impl<R: Read> Input<R> {
 
     /// Include the delimiter. A previous failed read can have left more than one record.
     pub fn until(&mut self, byte: u8, limit: usize) -> io::Result<Vec<u8>> {
-        // A complete buffered record needs only the copy into the result.
-        let ready = if self.pending().is_empty() { self.source.buffer() } else { self.pending() };
-        let ready = &ready[..limit.min(ready.len())];
+        if self.pending().is_empty() {
+            return read_record(&mut self.source, byte, limit, &mut self.started);
+        }
+        let ready = &self.pending()[..limit.min(self.pending().len())];
         if let Some(end) = memchr::memchr(byte, ready) {
-            return self.bytes(end + 1);
+            return Ok(self.consume(end + 1));
         }
         if ready.len() == limit {
-            return self.bytes(limit);
+            return Ok(self.consume(limit));
         }
-        // Continue after the prefix we already searched, also when a later read fails.
         let missing = limit - ready.len();
-        if self.pending().is_empty() {
-            let prefix = self.source.buffer();
-            self.started.extend_from_slice(prefix);
-            self.source.consume(prefix.len());
-        } else {
-            self.make_room();
-        }
+        self.make_room();
         (&mut self.source).take(missing as u64).read_until(byte, &mut self.started)?;
         Ok(self.finish())
     }
@@ -151,6 +173,23 @@ impl<R: Seek> Input<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_retries_an_interrupted_refill() {
+        struct InterruptedOnce(bool);
+        impl Read for InterruptedOnce {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if !self.0 {
+                    self.0 = true;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                b"a\nb".as_slice().read(buf)
+            }
+        }
+        let mut input = Input::new(InterruptedOnce(false));
+        assert_eq!(input.until(b'\n', 3).unwrap(), b"a\n");
+        assert_eq!(input.bytes(1).unwrap(), b"b");
+    }
 
     #[test]
     fn buffered_records_obey_the_limit_and_continue_across_blocks() {
