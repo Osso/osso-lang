@@ -137,7 +137,7 @@ struct Emitter<'a> {
     owned: Owned,
     last_owned: Slots,
     /// The slots of literals whose bytes are in the code. They have no value.
-    literals: HashMap<Slot, Box<str>>,
+    literals: HashMap<Slot, Box<[u8]>>,
 }
 
 pub fn emit(function: &Function) -> Code {
@@ -562,7 +562,7 @@ impl Emitter<'_> {
             }
             Op::Binary { operator, to, left, right, operands } => {
                 let literal = |slot| self.literals.get(slot).cloned();
-                if *operands != Operands::Texts {
+                if *operands != Operands::ByteSequences {
                     self.binary(*operator, *to, *left, *right);
                 } else if let Some(text) = literal(&right.slot) {
                     self.compare_literal(*operator, *to, *left, &text);
@@ -837,11 +837,9 @@ impl Emitter<'_> {
         self.store_slot(to, Rax);
     }
 
-    /// `==` or `!=` for a text and a literal of at most 16 bytes: the length, then the bytes as one or
-    /// two integers, which can have bytes in common.
-    fn compare_literal(&mut self, operator: BinaryOp, to: Slot, text: Operand, literal: &str) {
+    /// Compare at most 16 bytes: the length, then one or two possibly overlapping integers.
+    fn compare_literal(&mut self, operator: BinaryOp, to: Slot, text: Operand, bytes: &[u8]) {
         let VecLayout { items, length, .. } = bytes_layout();
-        let bytes = literal.as_bytes();
         self.load_slot(Rdi, text.slot);
         // cmp qword [rdi + length], imm32
         self.memory(&[0x81], 7, Rdi, length as i32);

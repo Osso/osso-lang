@@ -71,7 +71,9 @@ impl<'a> Builder<'_, 'a> {
 
     fn compare(&mut self, value: Slot, operator: BinaryOp, constant: Constant, failed: Label) {
         let (operands, right) = match constant {
-            Constant::Str(_) => (Operands::Texts, Operand::kept(self.peek_constant(constant))),
+            Constant::Str(_) | Constant::Bytes(_) => {
+                (Operands::ByteSequences, Operand::kept(self.peek_constant(constant)))
+            }
             _ => (Operands::Unknown, self.literal(constant).into()),
         };
         let equal = self.typed_operation(operator, operands, Operand::kept(value), right);

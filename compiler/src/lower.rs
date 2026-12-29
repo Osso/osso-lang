@@ -1228,11 +1228,10 @@ impl<'s, 'a> Builder<'s, 'a> {
         (first, second)
     }
 
-    /// A slot with the value of a variable or a constant, of its field or list item, or of a text
-    /// literal, without a reference of its own.
+    /// A variable, constant, field, list item, text or byte literal without its own reference.
     fn peek(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         match &expr.kind {
-            ExprKind::Literal(_) | ExprKind::String(_) => self.peek_text(expr),
+            ExprKind::Literal(_) | ExprKind::String(_) => self.peek_literal(expr),
             ExprKind::Local(local) => {
                 let slot = *self.variables.get(local)?;
                 if !self.by_address.contains(local) {
@@ -1241,7 +1240,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 Some(self.peek_at(slot))
             }
             ExprKind::Const(item) if self.shared.context.literals.contains_key(item) => {
-                self.peek_text(expr)
+                self.peek_literal(expr)
             }
             ExprKind::Const(item) if !self.is_float(&expr.ty) => {
                 // The function can panic.
@@ -1275,9 +1274,9 @@ impl<'s, 'a> Builder<'s, 'a> {
         }
     }
 
-    fn peek_text(&mut self, expr: &hir::Expr) -> Option<Slot> {
+    fn peek_literal(&mut self, expr: &hir::Expr) -> Option<Slot> {
         match self.constant_of(expr)? {
-            text @ Constant::Str(_) => Some(self.peek_constant(text)),
+            data @ (Constant::Str(_) | Constant::Bytes(_)) => Some(self.peek_constant(data)),
             _ => None,
         }
     }
@@ -1336,7 +1335,11 @@ impl<'s, 'a> Builder<'s, 'a> {
         match ty {
             Type::Named(named) if named.item == self.shared.context.int => Operands::Ints,
             Type::Named(named) if named.item == self.shared.context.float => Operands::Floats,
-            Type::Named(named) if named.item == self.shared.context.str => Operands::Texts,
+            Type::Named(named)
+                if [self.shared.context.str, self.shared.context.bytes].contains(&named.item) =>
+            {
+                Operands::ByteSequences
+            }
             _ => Operands::Unknown,
         }
     }

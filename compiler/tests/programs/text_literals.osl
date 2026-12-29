@@ -34,7 +34,27 @@ fn differs(text: str) -> bool {
     text != "abcdefgh" && "" != text
 }
 
+fn matches_bytes(data: bytes) -> bool {
+    match data {
+        b"\xff\0abcdefghijklm\x80" => true,
+        _ => false,
+    }
+}
+
 fn main() {
+    let raw = b"\xff\0abcdefghijklm\x80";
+    assert(matches_bytes(raw));
+    for index in 0..raw.len() {
+        let mut changed = raw;
+        changed[index] = 42;
+        assert(!matches_bytes(changed));
+        assert(changed != raw);
+        assert(b"\xff\0abcdefghijklm\x80" != changed);
+    }
+    assert(matches_bytes(raw));
+    assert(b"\xff" + b"\0" == b"\xff\0");
+    assert(b"" == b"");
+    assert(b"abc" < b"abd");
     let alphabet = "abcdefghijklmnopqrst";
     for length in 0..20 {
         let text = alphabet.slice(..length);

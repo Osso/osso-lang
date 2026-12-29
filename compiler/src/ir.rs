@@ -218,7 +218,8 @@ pub enum Callee {
 pub enum Operands {
     Ints,
     Floats,
-    Texts,
+    /// Two `str` values or two `bytes` values. Equality compares their bytes.
+    ByteSequences,
     Unknown,
 }
 
@@ -629,20 +630,28 @@ pub fn masked_slots(
     masked
 }
 
-/// The slots of short literals that are only compared with texts. The code can contain their bytes, so
-/// they need no object.
-pub fn compared_literals(function: &Function) -> HashMap<Slot, Box<str>> {
+/// Short text and byte literals used only for equality need no object in the generated code.
+pub fn compared_literals(function: &Function) -> HashMap<Slot, Box<[u8]>> {
     let mut literals = HashMap::default();
     let mut others = Slots::new(function.slots);
     for op in &function.code {
-        match op {
-            Op::PeekConstant { to, constant: Constant::Str(text) }
-                if text.len() <= 16 && literals.insert(*to, text.clone()).is_none() => {}
-            _ => op.fills().into_iter().for_each(|slot| others.insert(slot)),
+        let literal = match op {
+            Op::PeekConstant { to, constant: Constant::Str(text) } => Some((*to, text.as_bytes())),
+            Op::PeekConstant { to, constant: Constant::Bytes(data) } => Some((*to, data.as_ref())),
+            _ => None,
+        };
+        if let Some((slot, data)) = literal
+            && data.len() <= 16
+            && literals.insert(slot, data.into()).is_none()
+        {
+            continue;
+        }
+        if let Some(slot) = op.fills() {
+            others.insert(slot);
         }
         match op {
             Op::Binary {
-                operands: Operands::Texts,
+                operands: Operands::ByteSequences,
                 operator: BinaryOp::Eq | BinaryOp::NotEq,
                 left,
                 right,

@@ -670,7 +670,7 @@ struct Writer<'a, 'm> {
     /// The ints of which only the lowest bits have an effect; see `masked_slots`.
     masked: Slots,
     /// The literals that need no object; see `compared_literals`.
-    literals: HashMap<Slot, Box<str>>,
+    literals: HashMap<Slot, Box<[u8]>>,
     /// The parameters that the caller frees, and the arguments without a reference; see `borrow.rs`.
     borrowed: Slots,
     lent: Slots,
@@ -1144,8 +1144,8 @@ impl Writer<'_, '_> {
             }
             Op::Binary { operator, operands, to, left, right } => {
                 let value = match (operands, operator) {
-                    (Operands::Texts, BinaryOp::Eq | BinaryOp::NotEq) => {
-                        self.text_equality(*operator, *left, *right)
+                    (Operands::ByteSequences, BinaryOp::Eq | BinaryOp::NotEq) => {
+                        self.byte_equality(*operator, *left, *right)
                     }
                     _ => self.binary((*operator, *operands), *to, *left, *right),
                 };
@@ -1892,10 +1892,9 @@ impl Writer<'_, '_> {
         self.value(&format!("phi i64 [ {fast}, %{words} ], [ {slow}, %{objects} ]"))
     }
 
-    /// Compares a text with a literal of at most 16 bytes: the length, then all bytes as integers.
-    fn is_literal(&mut self, word: &str, literal: &str) -> String {
+    /// Compares with a literal of at most 16 bytes: first the length, then all bytes as integers.
+    fn is_literal(&mut self, word: &str, bytes: &[u8]) -> String {
         let layout = bytes_layout();
-        let bytes = literal.as_bytes();
         let length = self.part_of_object(Memory::Header, word, "i64", layout.length);
         let same_length = self.value(&format!("icmp eq i64 {length}, {}", bytes.len()));
         if bytes.is_empty() {
@@ -1929,8 +1928,8 @@ impl Writer<'_, '_> {
         self.value(&format!("icmp eq i{bits} {found}, {expected}"))
     }
 
-    /// `==` and `!=` for two texts.
-    fn text_equality(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
+    /// `==` and `!=` for two texts or two byte sequences.
+    fn byte_equality(&mut self, operator: BinaryOp, first: Operand, second: Operand) -> String {
         let literal = |slot| self.literals.get(slot).cloned();
         let (mut result, operands) = if let Some(text) = literal(&second.slot) {
             let left = self.load(first.slot);
