@@ -825,26 +825,21 @@ impl<'a> Checker<'a> {
 
     /// Finds the types in `ty` that have a rule for their parts.
     fn limited_types(&self, ty: &Type, span: Span, found: &mut Vec<(Type, Span)>) {
-        let mut parts: Vec<&Type> = Vec::new();
+        if matches!(ty, Type::Fallible { .. })
+            || matches!(ty, Type::Named(named) if self.has_bounds(named))
+        {
+            found.push((ty.clone(), span));
+        }
+        let visit = |part: &Type| self.limited_types(part, span, found);
         match ty {
-            Type::Named(named) => {
-                if self.has_bounds(named) {
-                    found.push((ty.clone(), span));
-                }
-                parts.extend(named.args.iter());
-            }
-            Type::Tuple(items) | Type::Union(items) => parts.extend(items.iter()),
-            Type::Function { params, result } => {
-                parts.extend(params.iter().chain([&**result]));
-            }
+            Type::Named(named) => named.args.iter().for_each(visit),
+            Type::Tuple(items) | Type::Union(items) => items.iter().for_each(visit),
+            Type::Function { params, result } => params.iter().chain([&**result]).for_each(visit),
             Type::Fallible { value, errors } => {
-                found.push((ty.clone(), span));
-                parts.push(value);
-                parts.extend(errors.iter());
+                std::iter::once(&**value).chain(errors.iter()).for_each(visit);
             }
             _ => {}
         }
-        parts.into_iter().for_each(|part| self.limited_types(part, span, found));
     }
 
     fn has_bounds(&self, named: &Named) -> bool {
