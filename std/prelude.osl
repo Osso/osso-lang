@@ -379,8 +379,8 @@ pub struct List<T> {
     /// The index of the first item that matches.
     pub pure fn position(self, matches: fn(T) -> bool) -> Option<int>;
     /// How many items at the start match, when all items that match come first. In a sorted list,
-    /// `items.partition_point(item => item < x)` is the place of the first `x`, or the place where it
-    /// belongs. It halves the list, so a million items need 20 calls of `matches`.
+    /// `items.partition_point(item => item.compare(x) < 0)` finds the first item that compares equal
+    /// to `x` or the place to insert it. A million items need at most 20 calls of `matches`.
     pub pure fn partition_point(self, matches: fn(T) -> bool) -> int;
     /// Each item with its index.
     pub pure fn enumerate(self) -> List<(int, T)>;
@@ -399,13 +399,13 @@ pub struct List<T> {
     pub pure fn join(self, separator: str) -> str;
 }
 
-/// Lists whose items have an order. Equal items keep their original order.
+/// Lists whose items have an order.
 pub trait OrderedList<T> {
     /// The first smallest item, or `None` for an empty list.
     pure fn min(self) -> Option<T>;
     /// The first largest item, or `None` for an empty list.
     pure fn max(self) -> Option<T>;
-    /// A new list in ascending order.
+    /// A new list in ascending order. Items that compare equal keep their original order.
     pure fn sorted(self) -> List<T>;
 }
 
