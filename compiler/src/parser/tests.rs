@@ -70,8 +70,14 @@ fn operators_group_by_precedence() {
 }
 
 #[test]
+fn a_method_after_an_integer_can_follow_a_comment() {
+    let calls = "a.0. // text\n f(); 12. // first\n // second\n bit_or(1); 3. abs();";
+    assert_eq!(body_codes(calls), [""; 0]);
+    assert_eq!(body_codes("b(1.); b(2. // note\n + 3);"), ["E0002"; 2]);
+}
+
+#[test]
 fn pipes_take_whole_steps() {
-    assert_eq!(body_codes("a.0. // text\n f(); b(1.);"), ["E0002"]);
     assert_eq!(expression_shape("a + b |> f(_)? |> g(db, _)"), "(((a + b) |> f[_]?) |> g[db _])");
     assert_eq!(expression_shape("x => x |> f(_)"), "fn((x |> f[_]))");
 }

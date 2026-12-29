@@ -25,7 +25,7 @@ byte_escape = '\n' | '\r' | '\t' | '\0' | '\\' | '\"' | '\x' hex hex ;
 comment  = '//' to end of line ;                             (* '///' documents the next item *)
 ```
 
-A `.` belongs to a number only when a digit follows it, so `1.max(2)` and `0..10` need no spaces.
+A `.` belongs to a number only when a digit immediately follows it, so `1.max(2)` and `0..10` need no spaces. Spaces or line comments can separate the dot from a method name. A trailing point without a member, as in `3.`, gives E0002.
 
 In a `STR`, each run of text between interpolations must decode to valid UTF-8. For example, `"\xc3\xa9"` gives `"é"`, but `"\xff"` gives E0004. `BYTES` has no such restriction.
 

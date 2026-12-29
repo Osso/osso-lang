@@ -334,14 +334,7 @@ impl Lexer<'_> {
             self.position += 1;
             self.skip_while(is_digit);
         }
-        // In `pair.0. // text`, the second point belongs to the next name.
-        let is_index = self.out.lexemes.last().is_some_and(|last| last.token == Token::Dot);
-        if token == Token::Int
-            && !is_index
-            && self.byte(0) == b'.'
-            && self.byte(1) != b'.'
-            && !is_word(self.byte(1))
-        {
+        if token == Token::Int && self.has_unfinished_decimal() {
             self.position += 1;
             self.push(Token::Num, start);
             let span = Span::new(start, self.position);
@@ -368,6 +361,21 @@ impl Lexer<'_> {
             last.help = Some("numbers are `1` (int), `1.5` (num) or `1.5f` (float)".into());
         }
         self.push(token, start);
+    }
+
+    /// A trailing point in `3.` needs a digit, but in `3. abs()` it starts a call.
+    fn has_unfinished_decimal(&self) -> bool {
+        let Some(after) = self.rest().strip_prefix('.') else { return false };
+        if after.starts_with('.') || self.out.lexemes.last().is_some_and(|t| t.token == Token::Dot)
+        {
+            return false;
+        }
+        let mut next = after.trim_ascii_start();
+        while next.starts_with("//") {
+            let Some((_, rest)) = next.split_once('\n') else { return true };
+            next = rest.trim_ascii_start();
+        }
+        !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
     }
 
     /// `r"..."`, or with the same number of `#` on both sides.

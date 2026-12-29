@@ -363,20 +363,12 @@ fn with_comments(source: &str, random: &mut Random) -> String {
     for (number, place) in starts.iter().enumerate().rev() {
         let start = lexed.lexemes[*place].span.start as usize;
         let before = if random.one_in(2) { "\n" } else { " " };
-        if !space_is_an_error(source, start) {
+        // A space before `??` or `?:` makes it an operator of another language.
+        if !source[start..].starts_with("??") && !source[start..].starts_with("?:") {
             text.insert_str(start, &format!("{before}// comment {number}\n"));
         }
     }
     text
-}
-
-/// `1. name` has a wrong number, and `a ?? b` and `a ?: b` are operators of other languages.
-fn space_is_an_error(source: &str, position: usize) -> bool {
-    let (before, after) = source.split_at(position);
-    let after_number = before
-        .strip_suffix('.')
-        .is_some_and(|rest| rest.ends_with(|last: char| last.is_ascii_digit()));
-    after_number || after.starts_with("??") || after.starts_with("?:")
 }
 
 #[test]
