@@ -21,7 +21,7 @@ use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
 use crate::ir::{
     Callee, Constant, Function, FunctionId, Helper, Items, Label, Native, Op, Operand, Operands,
-    Position, Slot,
+    Position, Slot, Slots,
 };
 use crate::last_use::{Kept, take_at_last_use};
 use crate::literal;
@@ -657,9 +657,15 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// Marks the source position of the next operation, which can panic.
     fn at(&mut self, span: Span) {
         self.span = span;
+        let mut live = Slots::new(self.slots);
+        for &slot in &self.live {
+            live.insert(slot);
+        }
         let names = self.names.iter().enumerate();
-        let live = names.filter(|(_, (slot, _))| self.live.contains(slot));
-        let variables = live.map(|(index, _)| index as u32).collect();
+        let variables = names
+            .filter(|(_, (slot, _))| live.contains(*slot))
+            .map(|(index, _)| index as u32)
+            .collect();
         let operation = self.code.len() as u32;
         self.positions.push(Position { operation, span, variables });
     }
