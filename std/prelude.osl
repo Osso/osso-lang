@@ -66,11 +66,14 @@ pub struct int: Show & Ord & Hash {
     pub pure fn to_float(self) -> float;
     /// Reads decimal digits with an optional `-`.
     pub pure fn parse(text: str) -> Option<int>;
-    /// Reads ASCII digits and letters of either case with an optional `-`. Returns `None` for
-    /// invalid text or a base outside 2 to 36. `int::parse_radix("-FF", 16)` gives `Some(-255)`.
+    /// Reads an optional `-` followed by one or more ASCII digits valid in base `radix`.
+    /// Letters `a` to `z` or `A` to `Z` represent 10 to 35. It does not strip prefixes,
+    /// whitespace, or separators. Invalid text or a base outside 2 through 36 returns `None`.
+    /// `int::parse_radix("-FF", 16)` gives `Some(-255)`.
     pub pure fn parse_radix(text: str, radix: int) -> Option<int>;
     /// Writes the number in base `radix`, with lowercase letters and a leading `-` if negative.
-    /// `35.to_radix(36)` gives `z`. A base outside 2 to 36 causes a panic.
+    /// Zero gives `0`. Other values have no leading zeros. `(-35).to_radix(36)` gives `-z`.
+    /// A base outside 2 through 36 causes a panic.
     pub pure fn to_radix(self, radix: int) -> str;
     /// Reads hexadecimal digits, such as `ff`, without a sign or `0x`.
     pub pure fn parse_hex(text: str) -> Option<int>;
