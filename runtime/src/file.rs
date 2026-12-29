@@ -171,6 +171,9 @@ pub fn find(name: &str) -> Option<Native> {
         "Reader::open_bytes" => {
             native!(Effect::Files, |a| open_reader(OsStr::from_bytes(bytes(&a.value(0)))))
         }
+        "Reader::metadata" => {
+            native!(|a| { read(&a.value(0), |input| input.metadata(), crate::system::metadata) })
+        }
         "Reader::read_line" => native!(|a| {
             let (reader, limit) = (a.value(0), count_of(&a.value(1)));
             let line = |line: Option<String>| Value::option(line.map(Value::str));

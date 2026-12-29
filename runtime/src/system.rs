@@ -117,7 +117,7 @@ enum FileKind {
     Other,
 }
 
-fn metadata(found: &fs::Metadata) -> Value {
+pub(crate) fn metadata(found: fs::Metadata) -> Value {
     let kind = match found.file_type() {
         kind if kind.is_file() => FileKind::File,
         kind if kind.is_dir() => FileKind::Dir,
@@ -287,7 +287,7 @@ pub fn find_fs(name: &str) -> Option<Native> {
         }
         "metadata" => native!(Effect::Files, |a| {
             let path = a.value(0);
-            result(path.as_str(), fs::symlink_metadata(path.as_str()), |found| metadata(&found))
+            result(path.as_str(), fs::symlink_metadata(path.as_str()), metadata)
         }),
         "canonical" => native!(Effect::Files, |a| {
             let path = a.value(0);

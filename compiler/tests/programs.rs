@@ -594,6 +594,35 @@ fn reader_opens_the_exact_bytes_of_a_file_name() {
 }
 
 #[test]
+fn reader_metadata_follows_the_open_file_without_moving_the_cursor() {
+    use std::os::unix::ffi::OsStrExt;
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let raw = directory.join(std::ffi::OsStr::from_bytes(b"dir-\xff"));
+    let file = directory.join("metadata-file");
+    let link = directory.join("metadata-link");
+    std::fs::create_dir(&raw).unwrap();
+    std::fs::write(&file, b"abc").unwrap();
+    std::os::unix::fs::symlink("metadata-file", &link).unwrap();
+    let source = r#"use std::fs;
+        use std::fs::{IoError, Reader};
+        fn main() -> () ! IoError {
+            print(Reader::open_bytes(b"dir-\xff")?.metadata()?.kind);
+            let reader = Reader::open("metadata-link")?;
+            print(reader.read_exact(1)?.to_str_lossy());
+            fs::remove_file("metadata-link")?;
+            let info = reader.metadata()?;
+            print(info.kind);
+            print(info.size);
+            print(reader.read_exact(2)?.to_str_lossy());
+        }"#;
+    let (out, err, code) = run("reader_metadata", source);
+    std::fs::remove_dir(raw).unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "Dir\na\nFile\n3\nbc\n");
+}
+
+#[test]
 fn a_program_reads_input_that_is_not_text() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_bytes.osl");
     let source = "use std::fs::IoError; use std::io;

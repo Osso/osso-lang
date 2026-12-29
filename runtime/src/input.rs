@@ -123,6 +123,12 @@ impl<R: Read> Input<R> {
     }
 }
 
+impl Input<std::fs::File> {
+    pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
+        self.source.get_ref().metadata()
+    }
+}
+
 impl<R: Seek> Input<R> {
     /// The next read starts at this byte. It asks the system again, because the file can have changed
     /// after the buffer got its bytes.

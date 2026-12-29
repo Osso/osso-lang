@@ -49,6 +49,8 @@ pub struct Reader: Iterate<str ! IoError> {
     /// Opens the exact path bytes, for example from `env::args_bytes()`. If the path is not
     /// UTF-8, `IoError.path` shows non-ASCII bytes as hexadecimal escapes such as `\xff`.
     pub fn open_bytes(path: bytes) -> Reader ! IoError;
+    /// Describes the open file, even after a rename. Does not change the read position.
+    pub fn metadata(self) -> Metadata ! IoError;
 
     /// The next line without its end (`\n` or `\r\n`), or `None` at the end of the file. A line of more
     /// than `limit` bytes is an error, and its rest is still to come. The rest can be empty.
