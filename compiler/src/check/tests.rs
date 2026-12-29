@@ -621,6 +621,12 @@ fn a_mutating_method_fix_needs_a_mutable_receiver() {
 
 #[test]
 fn similar_float_names_are_not_interchangeable() {
+    for (alias, name) in [("ln_1p", "log1p"), ("exp_m1", "expm1")] {
+        assert_eq!(
+            body_errors(&format!("print(0.5f.{alias}());")),
+            [format!("E0404 `float` has no method `{alias}` <{name}>")]
+        );
+    }
     for name in ["tanh", "logb", "log10p1", "logf"] {
         let found = body_errors(&format!("print(0.5f.{name}());"));
         assert_eq!(found.len(), 1);

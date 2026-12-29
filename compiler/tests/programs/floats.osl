@@ -40,6 +40,16 @@ fn main() {
     print((0.0f.sin(), 0.0f.cos(), 1.0f.atan2(1.0f) * 4.0f));
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
     print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));
+    for tiny in [1e-20f, -1e-20f, 5e-324f, -5e-324f] {
+        assert(tiny.log1p() == tiny);
+        assert(tiny.expm1() == tiny);
+    }
+    assert((-0f).log1p().show() == "-0.0");
+    assert((-0f).expm1().show() == "-0.0");
+    assert((-1f).log1p() == -1f / 0f);
+    assert((-2f).log1p().is_nan());
+    assert((-1f / 0f).expm1() == -1f);
+    assert(nan.expm1().is_nan() && nan.log1p().is_nan());
     // `1000f.ln() / 10f.ln()` is less than 3.
     print(
         (

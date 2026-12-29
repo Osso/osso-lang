@@ -637,7 +637,9 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("float", "cos") => native!(|a| Value::float(float(&a.value(0)).cos())),
         ("float", "tan") => native!(|a| Value::float(float(&a.value(0)).tan())),
         ("float", "exp") => native!(|a| Value::float(float(&a.value(0)).exp())),
+        ("float", "expm1") => native!(|a| Value::float(float(&a.value(0)).exp_m1())),
         ("float", "ln") => native!(|a| Value::float(float(&a.value(0)).ln())),
+        ("float", "log1p") => native!(|a| Value::float(float(&a.value(0)).ln_1p())),
         ("float", "log2") => native!(|a| Value::float(float(&a.value(0)).log2())),
         ("float", "log10") => native!(|a| Value::float(float(&a.value(0)).log10())),
         ("float", "atan2") => {
