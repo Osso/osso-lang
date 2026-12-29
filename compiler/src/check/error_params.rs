@@ -1,7 +1,63 @@
 //! A generic body can use a parameter as an error without exposing it in its signature.
 
-use super::{BodyId, Diagnostic, HashMap, HashSet, ModuleId, Span, Type, invalid_error_type};
+use super::{
+    BodyId, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Signatures, Span, Type,
+    invalid_error_type,
+};
 use crate::hir::Callee;
+
+#[derive(Default)]
+pub(super) struct Fields(HashMap<ItemId, Vec<usize>>);
+
+impl Fields {
+    /// A field can pass a parameter to a field of another type, including a recursive one.
+    /// Follow parameter positions without expanding recursive types.
+    pub fn collect(program: &Program, signatures: &Signatures) -> Self {
+        let mut open = Vec::new();
+        for module in program.ids() {
+            for index in 0..program.module(module).tree.items.len() as u32 {
+                let item = ItemId { module, index };
+                let Some(sig) = signatures.of_type(item) else { continue };
+                if !sig.generics.is_empty() {
+                    let fields = sig.body.types();
+                    for param in 0..sig.generics.len() {
+                        open.push((item, param, fields.clone()));
+                    }
+                }
+            }
+        }
+        let mut found = Self::default();
+        loop {
+            let before = open.len();
+            open.retain(|(item, param, fields)| {
+                let parameter = Type::Param(*param as u32);
+                let required = |ty: &Type| match ty {
+                    Type::Union(errors) | Type::Fallible { errors, .. } => {
+                        errors.contains(&parameter)
+                    }
+                    Type::Named(named) => found.arguments(named).any(|arg| *arg == parameter),
+                    _ => false,
+                };
+                let needs_error = fields.iter().any(|field| field.any(&required));
+                if needs_error {
+                    found.0.entry(*item).or_default().push(*param);
+                }
+                !needs_error
+            });
+            if before == open.len() {
+                return found;
+            }
+        }
+    }
+
+    pub fn arguments<'a>(&'a self, named: &'a Named) -> impl Iterator<Item = &'a Type> {
+        self.0.get(&named.item).into_iter().flatten().filter_map(|&i| named.args.get(i))
+    }
+
+    pub fn check(&self, named: &Named, span: Span) -> Option<Diagnostic> {
+        self.arguments(named).find_map(|arg| invalid_error_type(std::slice::from_ref(arg), span))
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Uses {
@@ -10,14 +66,18 @@ pub(super) struct Uses {
 }
 
 impl Uses {
-    pub fn require(&mut self, ty: &Type) {
-        let (Type::Union(errors) | Type::Fallible { errors, .. }) = ty else { return };
-        for error in errors.iter() {
+    pub fn require(&mut self, ty: &Type, fields: &Fields) {
+        let mut add = |error: &Type| {
             if let Type::Param(index) = error
                 && !self.params.contains(index)
             {
                 self.params.push(*index);
             }
+        };
+        match ty {
+            Type::Union(errors) | Type::Fallible { errors, .. } => errors.iter().for_each(add),
+            Type::Named(named) => fields.arguments(named).for_each(&mut add),
+            _ => {}
         }
     }
 

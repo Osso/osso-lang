@@ -70,7 +70,8 @@ pub struct Checked {
 pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) -> Checked {
     let builtin = Builtin::find(program, resolved);
     let implementations = find_implementations(program, signatures);
-    let shared = Shared { program, resolved, signatures, builtin, implementations };
+    let field_errors = error_params::Fields::collect(program, signatures);
+    let shared = Shared { program, resolved, signatures, builtin, implementations, field_errors };
     let modules: Vec<_> = program.ids().collect();
     let results = map_parallel(&modules, |module| check_module(&shared, *module));
     let constants: Vec<_> = results.iter().flat_map(|(_, _, constants)| constants).collect();
@@ -167,6 +168,7 @@ struct Shared<'a> {
     builtin: Builtin,
     /// All `impl Trait for Type` items.
     implementations: Vec<ItemId>,
+    field_errors: error_params::Fields,
 }
 
 fn find_implementations(program: &Program, signatures: &Signatures) -> Vec<ItemId> {
@@ -844,7 +846,7 @@ impl<'a> Checker<'a> {
                 break;
             }
             self.check_part(&ty, span);
-            uses.require(&ty);
+            uses.require(&ty, &self.shared.field_errors);
         }
         (body, self.errors, uses)
     }
@@ -875,9 +877,11 @@ impl<'a> Checker<'a> {
         if named.args.is_empty() {
             return;
         }
-        if self.type_signature(named.item).is_some_and(|signature| {
-            signature.generics.iter().any(|generic| !generic.bounds.is_empty())
-        }) {
+        if self.shared.field_errors.arguments(named).next().is_some()
+            || self.type_signature(named.item).is_some_and(|signature| {
+                signature.generics.iter().any(|generic| !generic.bounds.is_empty())
+            })
+        {
             found.push((Type::Named(named.clone()), span));
         }
         for arg in named.args.iter() {
@@ -967,6 +971,7 @@ impl<'a> Checker<'a> {
         let mut missing = Vec::new();
         for (ty, span) in types {
             if let Type::Named(named) = ty {
+                self.errors.extend(self.shared.field_errors.check(&named, span));
                 missing.extend(self.wrong_arguments(&named).map(|(arg, bound)| (span, arg, bound)));
             } else {
                 self.check_part(&ty, span);
@@ -981,6 +986,7 @@ impl<'a> Checker<'a> {
 
     fn check_part(&mut self, ty: &Type, span: Span) {
         if let Type::Named(named) = ty {
+            self.errors.extend(self.shared.field_errors.check(named, span));
             let first = self.wrong_arguments(named).next();
             if let Some((arg, bound)) = first {
                 self.missing_trait(&arg, &bound, span);
