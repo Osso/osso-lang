@@ -1,0 +1,14 @@
+use std::ascii;
+
+fn main() {
+    let inputs = -1..257;
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let lower = "abcdefghijklmnopqrstuvwxyz";
+    assert(inputs.filter(ascii::is_digit) == "0123456789".code_points());
+    assert(inputs.filter(ascii::is_hex_digit) == "0123456789ABCDEFabcdef".code_points());
+    assert(inputs.filter(ascii::is_upper) == upper.code_points());
+    assert(inputs.filter(ascii::is_lower) == lower.code_points());
+    assert(inputs.filter(ascii::is_letter) == (upper + lower).code_points());
+    assert(inputs.filter(ascii::is_space) == [9, 10, 11, 12, 13, 32]);
+    print(ascii::is_digit(b"a9"[1]));
+}

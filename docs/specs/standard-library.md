@@ -113,6 +113,10 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Hasher` hashes data that comes in pieces, such as a file that is larger than the memory. It is a value: a copy keeps its own state, and `finish` can stand between two updates.
 - [x] CHOSEN: `hmac_sha256(key, data)`, because four programs wrote it themselves. `pbkdf2_sha256(password, salt, rounds)` gives the 32 bytes for a stored password, because both servers with logins wrote it themselves; in the runtime it has the speed of OpenSSL or near it.
 
+### ASCII (`std::ascii`)
+
+- [x] CHOSEN: the predicates test one `int` without truncation. They return false for negative numbers and numbers above 127. `is_space` includes vertical tab. `is_letter` excludes `_`. Parsers can add their own rules for identifiers and whitespace.
+
 ### Binary data (`std::binary`)
 
 - [x] CHOSEN: an int outside the range of its format is a `RangeError`. A read outside the data is `None`.

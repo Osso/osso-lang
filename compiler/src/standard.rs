@@ -6,6 +6,7 @@ pub const PRELUDE: &str = "std::prelude";
 
 const SOURCES: &[(&str, &str)] = &[
     (PRELUDE, include_str!("../../std/prelude.osl")),
+    ("std::ascii", include_str!("../../std/ascii.osl")),
     ("std::binary", include_str!("../../std/binary.osl")),
     ("std::cli", include_str!("../../std/cli.osl")),
     ("std::csv", include_str!("../../std/csv.osl")),

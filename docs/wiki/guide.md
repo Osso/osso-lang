@@ -7,6 +7,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | Module | What it has |
 |---|---|
 | `prelude` | `str`, `bytes`, `List`, `Map`, `Set`, `Option`, numbers; hexadecimal, octal and base64 texts; `print_error` |
+| `std::ascii` | test one byte or code point: `ascii::is_digit(data[i])`, `is_hex_digit`, `is_letter`, `is_upper`, `is_lower`, `is_space` |
 | `std::binary` | binary files and protocols: ints and floats of 1 to 8 bytes from and to `bytes`; `pack` makes `bytes` from a `List<int>`; `Packed` is a list that needs less memory |
 | `std::cli` | the arguments of a program as a struct, with `--help` |
 | `std::csv`, `std::json`, `std::toml` | read and write these formats |

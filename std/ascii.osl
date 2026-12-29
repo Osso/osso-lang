@@ -1,0 +1,26 @@
+//! Tests for one ASCII byte or code point. All return false outside 0..128.
+
+pub pure fn is_digit(byte: int) -> bool {
+    byte >= b'0' && byte <= b'9'
+}
+
+pub pure fn is_hex_digit(byte: int) -> bool {
+    is_digit(byte) || byte >= b'A' && byte <= b'F' || byte >= b'a' && byte <= b'f'
+}
+
+pub pure fn is_upper(byte: int) -> bool {
+    byte >= b'A' && byte <= b'Z'
+}
+
+pub pure fn is_lower(byte: int) -> bool {
+    byte >= b'a' && byte <= b'z'
+}
+
+pub pure fn is_letter(byte: int) -> bool {
+    is_upper(byte) || is_lower(byte)
+}
+
+/// Space, tab, line feed, vertical tab, form feed or carriage return.
+pub pure fn is_space(byte: int) -> bool {
+    byte == b' ' || byte >= b'\t' && byte <= b'\r'
+}
