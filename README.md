@@ -24,7 +24,7 @@ Run `osso --help` to list commands. Run `osso <command> --help` for usage, optio
 | Command | What it does |
 |---|---|
 | `run`, `build`, `eval` | run a program, make an executable, print the value of an expression |
-| `doc <name>` | show declarations and comments for a prelude name or standard module, e.g. `osso doc List` or `osso doc std::fs` |
+| `doc <name>` | show public declarations and comments for a prelude name (`osso doc List`), a standard module (`osso doc std::fs`), or a qualified declaration (`osso doc std::io::Input`) |
 | `check [--json]` | report all errors without a build |
 | `test` | run tests, and check contracts on generated inputs |
 | `fmt` | format, and correct the imports |
