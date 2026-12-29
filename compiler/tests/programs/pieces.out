@@ -9,6 +9,12 @@ b"st"
 b""
 None
 a line is not UTF-8 text
+[b"one", b"\r\n"]
+Some("two")
+b"\n"
+b"\xff\n"
+b"last"
+b""
 4
 No such file or directory
 Is a directory

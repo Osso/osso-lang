@@ -108,8 +108,8 @@ fn exact_reads() -> () ! IoError {
         Ok(data) => print(data),
         Err(e) => print(e.kind),
     }
-    // Nothing is lost, and the lines are still lines.
-    print([server.read_line()?, server.read_line()?]);
+    print(server.read_until(10)?);
+    print(server.read_line()?);
     client.write("gh")?;
     print(server.read_exact(3)?);
     client.end()?;
