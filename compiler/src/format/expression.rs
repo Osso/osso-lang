@@ -432,8 +432,10 @@ impl Formatter<'_> {
     /// A number of a pattern. Spaces and comments can stand after its sign.
     fn number(&self, span: Span) -> Doc {
         let source = span.text(self.source);
-        let Some(rest) = source.strip_prefix('-') else { return text(source) };
-        text(format!("-{}", rest.rsplit(char::is_whitespace).next().unwrap_or_default()))
+        match crate::literal::after_minus(source) {
+            Some(number) => text(format!("-{number}")),
+            None => text(source),
+        }
     }
 
     fn pattern(&mut self, pattern: &Pattern) -> Doc {

@@ -72,18 +72,27 @@ pub fn string(text: &str) -> Constant {
     Constant::Str(String::from_utf8(bytes).expect("the parser checked it").into())
 }
 
+/// A signed pattern spans two tokens. Line comments end before the line of the
+/// number, which can itself contain a space, as in `-b' '`.
+pub fn after_minus(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix('-')?;
+    let number = rest.rsplit_once('\n').map_or(rest, |(_, last)| last);
+    Some(number.trim_start())
+}
+
 /// The value of a literal. `text` is its source.
 pub fn constant(literal: Literal, text: &str) -> Constant {
     match literal {
-        // A pattern can have a `-`, also with a space after it.
-        Literal::Int | Literal::Num => Constant::Number(match text.strip_prefix('-') {
-            Some(text) => format!("-{}", plain_number(text.trim_start())).into(),
+        Literal::Int | Literal::Num => Constant::Number(match after_minus(text) {
+            Some(text) => format!("-{}", plain_number(text)).into(),
             None => plain_number(text).into(),
         }),
         Literal::Float => {
-            let text = text.replace([' ', '_'], "");
-            let value: f64 = text.trim_end_matches('f').parse().expect("the lexer checked it");
-            Constant::Float(value.to_bits())
+            let negative = after_minus(text);
+            let digits = negative.unwrap_or(text).replace('_', "");
+            let value: f64 = digits.trim_end_matches('f').parse().expect("the lexer checked it");
+            let signed = if negative.is_some() { -value } else { value };
+            Constant::Float(signed.to_bits())
         }
         Literal::RawStr => {
             let text = text.trim_start_matches('r');

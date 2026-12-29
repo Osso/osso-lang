@@ -249,6 +249,11 @@ fn a_long_union_has_one_error_on_each_line() {
 }
 
 #[test]
+fn negative_patterns_keep_the_space_inside_a_byte() {
+    formatted("fn main() { match n { - // space\n b' ' => 1, _ => 0 } }");
+}
+
+#[test]
 fn a_match_in_place_keeps_its_mut() {
     for source in ["match mut a.b {\n    _ => {}\n}", "if let Some(x) = mut a {\n    f(x);\n}"] {
         assert_eq!(in_main(source), source);

@@ -856,6 +856,18 @@ fn own_show_and_order_are_used_everywhere() {
 }
 
 #[test]
+fn negative_patterns_ignore_comments_and_line_breaks_after_the_sign() {
+    let source = "const HALF: float = - // half\n 0.5f;
+        fn main() {
+            print(match -0.5f { HALF => true, _ => false });
+            print(match -1.5f { -\n 1.5f => true, _ => false });
+            print(match -32 { - // space\n b' ' => true, _ => false });
+            print(match -3 { - // low\n 0x5..=- // high\n 2 => true, _ => false });
+        }";
+    assert_eq!(output("negative_patterns", source), "true\ntrue\ntrue\ntrue\n");
+}
+
+#[test]
 fn control_flow_and_patterns() {
     let source = "enum E { A(str), B(str), C { x: int, y: List<int> } }
         fn text(e: E) -> str {
