@@ -1149,6 +1149,21 @@ fn main() {
 }
 
 #[test]
+fn a_panic_lists_live_variables_in_declaration_order_across_slot_words() {
+    let mut source = String::from("fn main() {\n");
+    let mut expected = Vec::new();
+    for i in 0..85 {
+        source.push_str(&format!("let live{i} = {i};\n"));
+        expected.push(format!("       live{i} = {i}"));
+    }
+    source.push_str("{ let gone = 22; print(gone); };\nlet end = 123;\npanic(\"stop\");\n}");
+    expected.push("       end = 123".into());
+    let (_, report, code) = run("many_live", &source);
+    assert_eq!(code, 101, "{report}");
+    assert_eq!(report.lines().skip(2).collect::<Vec<_>>(), expected);
+}
+
+#[test]
 fn a_full_stack_shows_only_variables_that_have_a_value() {
     let source = "\
 fn down(n: int) -> int {
