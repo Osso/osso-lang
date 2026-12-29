@@ -1129,6 +1129,14 @@ fn generic_field_unions_require_distinct_error_declarations() {
 }
 
 #[test]
+fn an_open_member_does_not_hide_a_known_field_union_conflict() {
+    let source = "struct E<T> { v: T }
+        struct Trio<A, B, C> { result: int ! A | B | C }
+        struct Outer<T> { value: Trio<E<T>, E<int>, E<str>> }";
+    assert_eq!(analysis_codes(source), ["E0310"]);
+}
+
+#[test]
 fn a_nested_field_union_checks_constructed_errors_after_substitution() {
     let start =
         format!("{GENERIC_FIELD_UNION} struct Outer<A, B> {{ value: Together<E<A>, E<B>> }}");
