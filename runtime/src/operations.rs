@@ -226,11 +226,16 @@ fn show_part(value: &Value, out: &mut Output) {
 
 /// The shortest text that reads back as the same float. A whole float keeps `.0`.
 pub(crate) fn show_float(value: f64) -> String {
-    match value {
-        _ if value.is_nan() => "NaN".into(),
-        _ if value.is_infinite() => if value > 0.0 { "inf" } else { "-inf" }.into(),
-        _ => format!("{value:?}"),
+    let mut buffer = zmij::Buffer::new();
+    let text = buffer.format(value);
+    // Osso uses an exponent at 1e-5; zmij still writes that decade as a fraction.
+    if let Some(digits) = text.trim_start_matches('-').strip_prefix("0.0000") {
+        let (first, rest) = digits.split_at(1);
+        let sign = if value.is_sign_negative() { "-" } else { "" };
+        let point = if rest.is_empty() { "" } else { "." };
+        return format!("{sign}{first}{point}{rest}e-5");
     }
+    text.replace("e+", "e")
 }
 
 /// General decimal notation. Choose the form after rounding, since a carry can change the exponent.

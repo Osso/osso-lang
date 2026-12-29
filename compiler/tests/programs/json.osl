@@ -51,6 +51,7 @@ struct Partial {
 }
 
 fn main() -> () ! DecodeError {
+    assert(json::encode(1013.66314697265625f) == "1013.6631469726562");
     let shapes = [
         Shape::Empty,
         Shape::Circle(2.5),

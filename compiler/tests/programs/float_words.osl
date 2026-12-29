@@ -37,6 +37,13 @@ pure fn radius(shape: Shape) -> float {
 }
 
 fn main() {
+    assert(1013.66314697265625f.show() == "1013.6631469726562");
+    assert((-823.84674072265625f).show() == "-823.8467407226562");
+    assert(
+        [1e-6f, -1e-5f, 9.25e-5f, 1e-4f].map(n => n.show())
+            == ["1e-6", "-1e-5", "9.25e-5", "0.0001"],
+    );
+    assert(1e15f.show() == "1000000000000000.0" && 1e16f.show() == "1e16");
     let zero = 0f;
     let huge = 1e300f;
     let infinite = huge * huge;

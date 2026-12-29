@@ -7,6 +7,8 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 # The text of small ints; `serde_json` uses it too.
 itoa = "1"
+# Shortest float text with even ties. Already used by serde_json.
+zmij = "1.0.23"
 osso-binding = { path = "../binding" }
 # Exact arithmetic beyond 63 bits.
 num-bigint = "0.4"
