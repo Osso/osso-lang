@@ -1,6 +1,6 @@
 //! Type variables and their solutions.
 
-use crate::types::{Named, Type};
+use crate::types::{Named, Type, union_members};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -149,10 +149,7 @@ impl Inference {
     }
 
     pub fn members(&self, errors: &[Type]) -> Vec<Type> {
-        match self.resolve(&Type::Union(errors.into())) {
-            Type::Union(members) => members.to_vec(),
-            single => vec![single],
-        }
+        union_members(errors.iter().map(|ty| self.resolve(ty)).collect())
     }
 
     /// In `A | E`, match `A` by type first. `E` stands for the remaining errors,

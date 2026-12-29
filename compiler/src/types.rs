@@ -97,12 +97,15 @@ impl Type {
 }
 
 /// Flattens and orders the members and removes duplicates, so equal unions are equal types.
-fn union_members(errors: Vec<Type>) -> Vec<Type> {
-    let mut members = Vec::new();
-    for error in errors {
-        match error {
-            Type::Union(inner) => members.extend(inner.iter().cloned()),
-            _ => members.push(error),
+pub(crate) fn union_members(mut members: Vec<Type>) -> Vec<Type> {
+    let mut index = 0;
+    while index < members.len() {
+        if let Type::Union(inner) = &members[index] {
+            let inner = inner.clone();
+            members.swap_remove(index);
+            members.extend(inner.iter().cloned());
+        } else {
+            index += 1;
         }
     }
     members.sort_unstable();
