@@ -587,6 +587,26 @@ fn removing_a_redundant_call_must_not_discard_arguments() {
 }
 
 #[test]
+fn a_mutating_method_fix_needs_a_mutable_receiver() {
+    for (call, edit) in
+        [("xs.append(2)", "<push>"), ("push(xs, 2)", "<xs.push(2)>"), ("let _ = xs.pop", "<()>")]
+    {
+        let check = |binding: &str| body_errors(&format!("let {binding} = [1]; {call};"));
+        let fixed = check("xs");
+        assert!(
+            fixed.len() == 1
+                && fixed[0].contains("on a mutable variable")
+                && fixed[0].ends_with(']'),
+            "{fixed:?}"
+        );
+        let mutable = check("mut xs");
+        assert!(mutable.len() == 1 && mutable[0].ends_with(edit), "{mutable:?}");
+    }
+    let temporary = body_errors("[1].append(2);");
+    assert!(temporary[0].ends_with("`target.push(value)`]"));
+}
+
+#[test]
 fn a_method_rename_must_fit_the_arguments() {
     for (call, example) in [
         ("append()", "target.push(value)"),

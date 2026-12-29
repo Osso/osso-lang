@@ -679,9 +679,9 @@ impl<'a> Checker<'a> {
             if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
                 && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
             {
-                let ty = self.infer(&receiver.value, Want::Any).ty;
+                let value = self.infer(&receiver.value, Want::Any);
                 self.check_stray(others);
-                self.suggest_method_call(error, name, (&receiver.value, &ty), others, span);
+                self.suggest_method_call(error, name, (&receiver.value, &value), others, span);
             } else {
                 self.check_stray(args);
             }
@@ -1094,18 +1094,18 @@ impl<'a> Checker<'a> {
         &mut self,
         error: usize,
         name: &Name,
-        (receiver, ty): (&ast::Expr, &Type),
+        (receiver, value): (&ast::Expr, &hir::Expr),
         others: &[ast::Argument],
         span: Span,
     ) {
-        let ty = self.inference.resolve(ty);
+        let ty = self.inference.resolve(&value.ty);
         if !self.method_names(&ty).contains(&&*name.text) {
             return;
         }
         let Some(method) = self.find_method(&ty, &name.text) else { return };
         let message = format!("`{}` is a method, not a function", name.text);
         let diagnostic = Diagnostic::new("E0400", name.span, message);
-        let diagnostic = if accepts_arguments(method.signature, others) {
+        let diagnostic = if self.can_suggest_call(value, method.signature, others) {
             diagnostic.fix(span, self.method_rewrite(receiver, name, others, span))
         } else {
             diagnostic.help(method_help(method.signature))
@@ -1364,6 +1364,22 @@ impl<'a> Checker<'a> {
         self.report(error);
     }
 
+    fn can_suggest_call(
+        &self,
+        receiver: &hir::Expr,
+        signature: &FunctionSignature,
+        args: &[ast::Argument],
+    ) -> bool {
+        if signature.receiver == Some(true) {
+            let ExprKind::Local(local) = receiver.root().kind else { return false };
+            let index = local.0 as usize;
+            if !self.locals[index].mutable || self.depths[index] != self.depth {
+                return false;
+            }
+        }
+        accepts_arguments(signature, args)
+    }
+
     /// A rename needs an available method that accepts these arguments.
     fn check_method_fix(
         &mut self,
@@ -1378,7 +1394,9 @@ impl<'a> Checker<'a> {
         }
         let method = self.find_method(ty, &fix.replacement);
         error.help = match method {
-            Some(method) if accepts_arguments(method.signature, args) => return error,
+            Some(method) if self.can_suggest_call(receiver, method.signature, args) => {
+                return error;
+            }
             Some(method) => Some(method_help(method.signature)),
             None => self.unhandled_help(receiver),
         };
@@ -1397,6 +1415,7 @@ impl<'a> Checker<'a> {
     pub(super) fn method_as_field(
         &self,
         error: Diagnostic,
+        receiver: &hir::Expr,
         name: &Name,
         method: Method,
     ) -> Diagnostic {
@@ -1405,7 +1424,7 @@ impl<'a> Checker<'a> {
             let owner = self.type_signature(method.callee.item).expect("a method has a type");
             return error.help(format!("call it as `{}::{}`", owner.name, example_call(signature)));
         }
-        if !accepts_arguments(signature, &[]) {
+        if !self.can_suggest_call(receiver, signature, &[]) {
             return error.help(method_help(signature));
         }
         if signature.name == name.text {

@@ -787,7 +787,7 @@ impl<'a> Checker<'a> {
                 let message = "there is no async code, so nothing to await";
                 Diagnostic::new("E0145", name.span, message).help("remove `.await`")
             }
-            (_, Some(method)) => self.method_as_field(error, name, method),
+            (_, Some(method)) => self.method_as_field(error, &value, name, method),
             (Type::Fallible { .. }, _) => match self.unhandled_help(&value) {
                 Some(help) => error.help(help),
                 None => error,
@@ -795,7 +795,7 @@ impl<'a> Checker<'a> {
             (Type::Tuple(_), _) => error.help(TUPLE_ITEMS),
             _ if let Some(habit) = self.method_habit(&ty, name) => match habit {
                 Habit::Name(replacement) => match self.find_method(&ty, replacement) {
-                    Some(method) => self.method_as_field(error, name, method),
+                    Some(method) => self.method_as_field(error, &value, name, method),
                     None => error,
                 },
                 Habit::Help(help) => error.help(help),
