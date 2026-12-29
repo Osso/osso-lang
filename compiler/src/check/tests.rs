@@ -643,6 +643,11 @@ fn a_method_rename_must_fit_the_arguments() {
         (r#""abc".index_of(b"a")"#, "value.find(part)"),
         (r#""abc".index_of(start: true, part: "b")"#, "value.find(part)"),
         ("[1].every(3)", "value.all(matches)"),
+        (r#""abc".index_of([1])"#, "value.find(part)"),
+        (r#""abc".index_of([1: 1])"#, "value.find(part)"),
+        (r#""abc".index_of((1, 2))"#, "value.find(part)"),
+        (r#"b"a".includes(-1)"#, "value.contains(part)"),
+        ("[1].every((a, b) => true)", "value.all(matches)"),
     ] {
         let found = body_errors(&format!("let _ = {call};"));
         assert!(found.len() == 1 && found[0].ends_with(&format!("`{example}`]")), "{found:?}");

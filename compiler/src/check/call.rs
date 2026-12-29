@@ -668,8 +668,8 @@ impl<'a> Checker<'a> {
                 && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
             {
                 let value = self.infer(&receiver.value, Want::Any);
-                self.check_stray(others);
-                self.suggest_method_call(error, name, (&receiver.value, &value), others, span);
+                let checked = self.check_stray(others);
+                self.suggest_method_call(error, name, (&receiver.value, &value), &checked, span);
             } else {
                 self.check_stray(args);
             }
@@ -1071,10 +1071,10 @@ impl<'a> Checker<'a> {
 
     /// Finds the errors in arguments that have no parameter. A type that only the parameter gives,
     /// such as the one of a closure parameter, is not another error.
-    fn check_stray(&mut self, args: &'a [ast::Argument]) {
-        for arg in args {
-            self.infer(&arg.value, Want::Type(&Type::Unknown));
-        }
+    fn check_stray(&mut self, args: &'a [ast::Argument]) -> Vec<(&'a ast::Argument, Type)> {
+        args.iter()
+            .map(|arg| (arg, self.infer(&arg.value, Want::Type(&Type::Unknown)).ty))
+            .collect()
     }
 
     /// The habit `f(a, b)` for a method `a.f(b)`: changes the error about the unknown function.
@@ -1083,7 +1083,7 @@ impl<'a> Checker<'a> {
         error: usize,
         name: &Name,
         (receiver, value): (&ast::Expr, &hir::Expr),
-        others: &[ast::Argument],
+        others: &[(&ast::Argument, Type)],
         span: Span,
     ) {
         let ty = self.inference.resolve(&value.ty);
@@ -1107,12 +1107,12 @@ impl<'a> Checker<'a> {
         &self,
         receiver: &ast::Expr,
         name: &Name,
-        others: &[ast::Argument],
+        others: &[(&ast::Argument, Type)],
         span: Span,
     ) -> String {
         let (prefix, others) = match others {
             [] => ("", ""),
-            [first, ..] => {
+            [(first, _), ..] => {
                 let start =
                     first.name.as_ref().map_or(first.value.span.start, |name| name.span.start);
                 let prefix = if first.name.is_none() && first.mutable { "mut " } else { "" };
@@ -1167,9 +1167,9 @@ impl<'a> Checker<'a> {
             self.sliced = args.first().map(|range| range.value.span);
         }
         let Some(Method { mut callee, signature }) = found else {
-            self.check_stray(args);
+            let checked = self.check_stray(args);
             if ty != Type::Unknown {
-                self.unknown_method(&receiver, &ty, name, args, span);
+                self.unknown_method(&receiver, &ty, name, &checked, span);
             }
             return self.invalid(span);
         };
@@ -1303,7 +1303,7 @@ impl<'a> Checker<'a> {
         receiver: &hir::Expr,
         ty: &Type,
         name: &Name,
-        args: &[ast::Argument],
+        args: &[(&ast::Argument, Type)],
         span: Span,
     ) {
         let ty_text = self.show(ty);
@@ -1358,7 +1358,7 @@ impl<'a> Checker<'a> {
         &self,
         receiver: &hir::Expr,
         signature: &FunctionSignature,
-        args: &[ast::Argument],
+        args: &[(&ast::Argument, Type)],
     ) -> bool {
         if signature.receiver == Some(true) {
             let ExprKind::Local(local) = receiver.root().kind else { return false };
@@ -1368,12 +1368,12 @@ impl<'a> Checker<'a> {
             }
         }
         let mut given = vec![false; signature.params.len()];
-        for (index, arg) in args.iter().enumerate() {
+        for (index, (arg, found)) in args.iter().enumerate() {
             let Some(position) = argument_position(signature, index, arg) else { return false };
             let param = &signature.params[position];
             if given[position]
                 || param.mutable != arg.mutable
-                || !self.literal_fits(&arg.value, &param.ty)
+                || !self.argument_fits(found, &param.ty)
             {
                 return false;
             }
@@ -1382,17 +1382,18 @@ impl<'a> Checker<'a> {
         signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
     }
 
-    /// Reject definite mismatches without inferring an argument again for a diagnostic.
-    fn literal_fits(&self, arg: &ast::Expr, target: &Type) -> bool {
-        let found = match &arg.kind {
-            ast::ExprKind::Paren(inner) => return self.literal_fits(inner, target),
-            ast::ExprKind::Literal(literal) => self.literal_type(*literal),
-            ast::ExprKind::String(_) => self.str(),
-            _ => return true,
-        };
-        match target {
-            Type::Named(_) => found == *target || self.widens_int(&found, target),
-            Type::Function { .. } | Type::Tuple(_) => false,
+    /// Check the outer types only. A corrected call can still infer different type arguments.
+    fn argument_fits(&self, found: &Type, target: &Type) -> bool {
+        use Type::{Function, Named, Tuple};
+        let found = self.inference.shallow(found);
+        if self.is_never(found) || self.widens_int(found, target) {
+            return true;
+        }
+        match (found, target) {
+            (Named(a), Named(b)) => a.item == b.item,
+            (Tuple(a), Tuple(b)) => a.len() == b.len(),
+            (Function { params: a, .. }, Function { params: b, .. }) => a.len() == b.len(),
+            (Named(_) | Tuple(_) | Function { .. }, Named(_) | Tuple(_) | Function { .. }) => false,
             _ => true,
         }
     }
@@ -1403,7 +1404,7 @@ impl<'a> Checker<'a> {
         mut error: Diagnostic,
         receiver: &hir::Expr,
         ty: &Type,
-        args: &[ast::Argument],
+        args: &[(&ast::Argument, Type)],
     ) -> Diagnostic {
         let Some(fix) = &error.fix else { return error };
         if fix.span != error.span {
