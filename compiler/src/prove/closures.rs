@@ -185,10 +185,11 @@ impl<'a> Prover<'a> {
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.
     pub(super) fn list_contains(&self, list: &str, item: &str) -> Term {
         match self.filters.get(list) {
-            Some((source, each)) => {
+            // Inside a callback, use the quantified facts for the callback's index.
+            Some((source, each)) if !self.in_closure => {
                 format!("(and {} {})", self.list_contains(source, item), each.at(item))
             }
-            None => format!("(seq.contains {list} {})", one_item(item)),
+            _ => format!("(seq.contains {list} {})", one_item(item)),
         }
     }
 
