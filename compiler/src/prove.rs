@@ -64,6 +64,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         pending: Vec::new(),
         names: 0,
         updates: HashMap::default(),
+        filters: HashMap::default(),
         params: Vec::new(),
         stack: vec![id],
         assumes: false,
@@ -154,6 +155,8 @@ struct Prover<'a> {
     names: usize,
     /// For a list that is a copy with one new item: the old list, the index and the item.
     updates: HashMap<Term, (Term, Term, Term)>,
+    /// A filtered list has a value if its source has it and the predicate accepts it.
+    filters: HashMap<Term, (Term, closures::ItemValue)>,
     params: Vec<Term>,
     /// The functions that are being executed.
     stack: Vec<BodyId>,
@@ -1809,7 +1812,7 @@ impl<'a> Prover<'a> {
             "List::contains"
                 if !self.has_float(receiver.expect("a method"), &mut Vec::new())? =>
             {
-                format!("(seq.contains {a} {})", one_item(b))
+                self.list_contains(a, b)
             }
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
