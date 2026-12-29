@@ -92,7 +92,7 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
         checked.errors.extend(errors.into_iter().map(|error| (module, error)));
     }
     if checked.errors.is_empty() {
-        checked.errors = error_params::check(uses);
+        checked.errors = error_params::check(&shared, uses);
     }
     checked
 }
@@ -339,6 +339,18 @@ fn declared_fields(item: &ItemKind) -> Vec<&ast::Field> {
         ItemKind::Enum(item) => item.variants.iter().flat_map(ast::Variant::fields).collect(),
         _ => Vec::new(),
     }
+}
+
+fn union_error(errors: &[Type], span: Span, show: impl Fn(&Type) -> String) -> Option<Diagnostic> {
+    if let Some(error) = invalid_error_type(errors, span) {
+        return Some(error);
+    }
+    let [first, second] = same_declaration(errors)?.map(show);
+    let message = format!(
+        "`match` cannot tell the errors `{first}` and `{second}` apart: a value does not know its type arguments"
+    );
+    let help = "use another struct or enum for one of them, such as with `map_err`";
+    Some(Diagnostic::new("E0310", span, message).help(help))
 }
 
 /// Two errors of a union that come from one struct or enum with different arguments.
@@ -1004,15 +1016,8 @@ impl<'a> Checker<'a> {
             Type::Union(errors) | Type::Fallible { errors, .. } => errors,
             _ => return,
         };
-        if let Some(error) = invalid_error_type(errors, span) {
+        if let Some(error) = union_error(errors, span, |ty| self.show(ty)) {
             self.report(error);
-        } else if let Some([first, second]) = same_declaration(errors) {
-            let [first, second] = [first, second].map(|error| self.show(error));
-            let message = format!(
-                "`match` cannot tell the errors `{first}` and `{second}` apart: a value does not know its type arguments"
-            );
-            let help = "use another struct or enum for one of them, such as with `map_err`";
-            self.report(Diagnostic::new("E0310", span, message).help(help));
         }
     }
 

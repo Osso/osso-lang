@@ -1,11 +1,13 @@
 //! A generic body can use a parameter as an error without exposing it in its signature.
 
 use super::{
-    BodyId, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Signatures, Span, Type,
-    invalid_error_type,
+    BodyId, Checker, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Shared,
+    Signatures, Span, Type, invalid_error_type, union_error,
 };
 use crate::hir::Callee;
+use crate::types::union_members;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 #[derive(Default)]
 pub(super) struct Fields(HashMap<ItemId, BTreeSet<usize>>);
@@ -89,61 +91,72 @@ fn params(args: &[Type]) -> impl Iterator<Item = (usize, usize)> {
 
 #[derive(Default)]
 pub(super) struct Uses {
-    params: BTreeSet<u32>,
-    arguments: Vec<(BodyId, u32, Type, Span)>,
+    groups: BTreeSet<Arc<[Type]>>,
+    calls: Vec<(BodyId, Vec<Type>, Span)>,
 }
 
 impl Uses {
     pub fn require(&mut self, ty: &Type, fields: &Fields) {
-        let add = |error: &Type| {
-            if let Type::Param(index) = error {
-                self.params.insert(*index);
-            }
-        };
         match ty {
-            Type::Union(errors) | Type::Fallible { errors, .. } => errors.iter().for_each(add),
-            Type::Named(named) => fields.arguments(named).for_each(add),
+            Type::Union(errors) | Type::Fallible { errors, .. } if has_parameter(errors) => {
+                self.groups.insert(errors.clone());
+            }
+            Type::Named(named) => {
+                for arg in fields.arguments(named) {
+                    if let Type::Param(_) = arg {
+                        self.groups.insert([arg.clone()].into());
+                    }
+                }
+            }
             _ => {}
         }
     }
 
     pub fn call(&mut self, callee: &Callee, span: Span) {
-        let id = BodyId { item: callee.item, method: callee.method };
-        for (index, arg) in callee.type_args.iter().enumerate() {
-            let args = match arg {
-                Type::Union(members) => members.as_ref(),
-                _ => std::slice::from_ref(arg),
-            };
-            for ty in args {
-                if !matches!(ty, Type::Named(_)) {
-                    self.arguments.push((id, index as u32, ty.clone(), span));
-                }
-            }
+        if !callee.type_args.is_empty() {
+            let id = BodyId { item: callee.item, method: callee.method };
+            self.calls.push((id, callee.type_args.clone(), span));
         }
     }
 }
 
-/// Walk from each error parameter to the arguments supplied for it. Following parameter
-/// positions instead of expanding whole bodies terminates even for recursive generic calls.
-pub(super) fn check(uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId, Diagnostic)> {
+fn has_parameter(group: &[Type]) -> bool {
+    group.iter().any(|ty| matches!(ty, Type::Param(_)))
+}
+
+/// Keep parameters of one union together. Errors in separate results need not be distinguishable.
+pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId, Diagnostic)> {
     let mut pending = Vec::new();
     let mut callers = HashMap::default();
     for (caller, uses) in uses {
-        pending.extend(uses.params.into_iter().map(|index| (caller, index)));
-        for (callee, index, ty, span) in uses.arguments {
-            callers.entry((callee, index)).or_insert_with(Vec::new).push((caller, ty, span));
+        pending.extend(uses.groups.into_iter().map(|group| (caller, group)));
+        for (callee, args, span) in uses.calls {
+            callers.entry(callee).or_insert_with(Vec::new).push((caller, args, span));
         }
     }
     let mut errors = Vec::new();
     let mut reported = HashSet::default();
-    while let Some(param) = pending.pop() {
-        for (caller, arg, span) in callers.remove(&param).unwrap_or_default() {
-            if let Type::Param(index) = arg {
-                pending.push((caller, index));
-            } else if let Some(error) = invalid_error_type(&[arg], span)
-                && reported.insert((caller.item.module, span))
-            {
-                errors.push((caller.item.module, error));
+    let mut seen = HashSet::default();
+    while let Some((callee, group)) = pending.pop() {
+        if !seen.insert((callee, group.clone())) {
+            continue;
+        }
+        for (caller, args, span) in callers.get(&callee).into_iter().flatten() {
+            let members = union_members(group.iter().map(|ty| ty.substitute(args, None)).collect());
+            let module = caller.item.module;
+            let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);
+            if let Some(error) = union_error(&members, *span, show) {
+                if reported.insert((module, *span)) {
+                    errors.push((module, error));
+                }
+            } else if has_parameter(&members) {
+                // A recursive call can grow a type like E<List<T>> without a bound. Forward
+                // parameter positions and concrete errors, not open constructed types.
+                let mut forwarded = members;
+                forwarded.retain(|ty| {
+                    matches!(ty, Type::Param(_)) || !ty.any(&|part| matches!(part, Type::Param(_)))
+                });
+                pending.push((*caller, forwarded.into()));
             }
         }
     }
