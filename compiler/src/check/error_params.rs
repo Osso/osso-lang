@@ -124,6 +124,23 @@ fn has_parameter(group: &[Type]) -> bool {
     group.iter().any(|ty| matches!(ty, Type::Param(_)))
 }
 
+/// A recursive call can grow E<T> into E<List<T>>, E<List<List<T>>> and so on.
+/// Keep renamings and closed substitutions, but do not expand a nested parameter
+/// into another open type when passing requirements to the next caller.
+fn expands_open_type(member: &Type, args: &[Type]) -> bool {
+    matches!(member, Type::Named(_))
+        && member.any(&|ty| {
+            let Type::Param(i) = ty else { return false };
+            let arg = &args[*i as usize];
+            !matches!(arg, Type::Param(_)) && arg.any(&|part| matches!(part, Type::Param(_)))
+        })
+}
+
+fn forward(group: &[Type], args: &[Type]) -> Vec<Type> {
+    let members = group.iter().filter(|ty| !expands_open_type(ty, args));
+    union_members(members.map(|ty| ty.substitute(args, None)).collect())
+}
+
 /// Keep parameters of one union together. Errors in separate results need not be distinguishable.
 pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId, Diagnostic)> {
     let mut pending = Vec::new();
@@ -142,21 +159,17 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
             continue;
         }
         for (caller, args, span) in callers.get(&callee).into_iter().flatten() {
-            let members = union_members(group.iter().map(|ty| ty.substitute(args, None)).collect());
+            let members = forward(&group, args);
             let module = caller.item.module;
             let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);
+            if reported.contains(&(module, *span)) {
+                continue;
+            }
             if let Some(error) = union_error(&members, *span, show) {
-                if reported.insert((module, *span)) {
-                    errors.push((module, error));
-                }
+                reported.insert((module, *span));
+                errors.push((module, error));
             } else if has_parameter(&members) {
-                // A recursive call can grow a type like E<List<T>> without a bound. Forward
-                // parameter positions and concrete errors, not open constructed types.
-                let mut forwarded = members;
-                forwarded.retain(|ty| {
-                    matches!(ty, Type::Param(_)) || !ty.any(&|part| matches!(part, Type::Param(_)))
-                });
-                pending.push((*caller, forwarded.into()));
+                pending.push((*caller, members.into()));
             }
         }
     }

@@ -165,7 +165,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Known gaps (current cycle)
 
-- [ ] The compiler does not yet carry constructed error types that still contain type parameters, such as `E<T>`, to callers further up the chain when it checks unions local to generic bodies.
+- [ ] The compiler carries `E<T>` through parameter renaming and concrete substitutions in local error unions. It does not yet follow an expansion such as `T = List<U>` that leaves another parameter inside the new type.
 
 ## Decision log
 

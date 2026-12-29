@@ -1018,6 +1018,17 @@ fn a_generic_body_union_checks_a_type_argument_against_a_fixed_error() {
 }
 
 #[test]
+fn a_generic_body_union_keeps_constructed_errors_through_parameter_renaming() {
+    let start = "struct E<T> { v: T }
+        fn hide<X,Y>(x:X, y:Y) { let r: int ! X | E<Y> = Err(x); print(r); }
+        fn pass<A,B>(a:A, b:B) { hide(b,a); }
+        fn send<T,U>(x:T,y:U) { pass(y,x); }";
+    let check = |args| analysis_codes(&format!("{start} fn main() {{ send({args}); }}"));
+    assert_eq!(check(r#"E { v: 1 }, "s""#), ["E0310"]);
+    assert_eq!(check("E { v: 1 }, 2"), NONE);
+}
+
+#[test]
 fn separate_generic_body_unions_can_use_errors_from_the_same_declaration() {
     let source = r#"struct E<T> { v: T }
         fn use_it<X, Y>(x: X, y: Y) {
