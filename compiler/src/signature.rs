@@ -37,6 +37,8 @@ pub struct FunctionSignature {
     pub generics: Vec<GenericSignature>,
     pub params: Vec<ParamSignature>,
     pub result: Type,
+    /// Parameters that remain after a value union such as `T | T` becomes `T`.
+    pub collapsed_errors: Vec<u32>,
     pub has_body: bool,
 }
 
@@ -106,6 +108,8 @@ pub struct TypeSignature {
     /// The traits in the header. For a trait, its parents.
     pub traits: Vec<Named>,
     pub body: TypeBody,
+    /// Error parameters of field unions that became a single parameter.
+    pub collapsed_errors: Vec<u32>,
     /// In the order of the source.
     pub methods: Vec<FunctionSignature>,
 }
@@ -191,7 +195,7 @@ pub fn look_up(
     scope(module).get(name).or_else(|| scope(program.find(PRELUDE)?).get(name))
 }
 
-/// Resolves a type that is written in a body.
+/// Resolves a type written in a body, with its collapsed error parameters and diagnostics.
 pub fn written_type(
     program: &Program,
     resolved: &Resolved,
@@ -199,10 +203,10 @@ pub fn written_type(
     ty: &ast::Type,
     generics: &[&ast::Generic],
     self_type: Option<&Type>,
-) -> (Type, Vec<Diagnostic>) {
+) -> (Type, Vec<u32>, Vec<Diagnostic>) {
     let mut collector = Collector::new(program, resolved, module);
     let ty = collector.ty(ty, Context { generics, self_type });
-    (ty, collector.errors)
+    (ty, collector.collapsed_errors, collector.errors)
 }
 
 /// Recover the written path of each trait when an alias expanded into several.
@@ -230,6 +234,7 @@ struct Collector<'a> {
     resolved: &'a Resolved,
     module: ModuleId,
     alias_args: &'a [Type],
+    collapsed_errors: Vec<u32>,
     errors: Vec<Diagnostic>,
 }
 
@@ -261,7 +266,14 @@ pub(crate) fn invalid_error_type(errors: &[Type], span: Span) -> Option<Diagnost
 
 impl<'a> Collector<'a> {
     fn new(program: &'a Program, resolved: &'a Resolved, module: ModuleId) -> Self {
-        Self { program, resolved, module, alias_args: &[], errors: Vec::new() }
+        Self {
+            program,
+            resolved,
+            module,
+            alias_args: &[],
+            collapsed_errors: Vec::new(),
+            errors: Vec::new(),
+        }
     }
 
     fn report(&mut self, diagnostic: Diagnostic) {
@@ -269,6 +281,7 @@ impl<'a> Collector<'a> {
     }
 
     fn item(&mut self, item: &ast::Item) -> Signature {
+        self.collapsed_errors.clear();
         let top = Context { generics: &[], self_type: None };
         match &item.kind {
             ItemKind::Function(function) => {
@@ -284,6 +297,7 @@ impl<'a> Collector<'a> {
                     generics: self.generics(&item.generics, context),
                     traits: self.traits(&item.traits, context),
                     body: TypeBody::Struct(fields),
+                    collapsed_errors: std::mem::take(&mut self.collapsed_errors),
                     methods: self.methods(&item.methods, context, false),
                 })
             }
@@ -297,6 +311,7 @@ impl<'a> Collector<'a> {
                     generics: self.generics(&item.generics, context),
                     traits: self.traits(&item.traits, context),
                     body: TypeBody::Enum(variants),
+                    collapsed_errors: std::mem::take(&mut self.collapsed_errors),
                     methods: self.methods(&item.methods, context, false),
                 })
             }
@@ -308,6 +323,7 @@ impl<'a> Collector<'a> {
                     generics: self.generics(&item.generics, context),
                     traits: self.traits(&item.parents, context),
                     body: TypeBody::Trait,
+                    collapsed_errors: Vec::new(),
                     methods: self.methods(&item.methods, context, false),
                 })
             }
@@ -516,6 +532,7 @@ impl<'a> Collector<'a> {
         public: bool,
         outer: Context,
     ) -> FunctionSignature {
+        self.collapsed_errors.clear();
         let mut generics = outer.generics.to_vec();
         generics.extend(&function.generics);
         let context = Context { generics: &generics, ..outer };
@@ -539,6 +556,7 @@ impl<'a> Collector<'a> {
             generics: self.generics(&function.generics, context),
             params,
             result: function.result.as_ref().map_or(Type::unit(), |ty| self.ty(ty, context)),
+            collapsed_errors: std::mem::take(&mut self.collapsed_errors),
             has_body: function.body.is_some(),
         }
     }
@@ -639,7 +657,11 @@ impl<'a> Collector<'a> {
             TypeKind::Union(errors) => {
                 let errors = all(errors);
                 self.check_error_types(&errors, ty.span);
-                Type::union(errors)
+                let union = Type::union(errors);
+                if let Type::Param(index) = union {
+                    self.collapsed_errors.push(index);
+                }
+                union
             }
         }
     }
@@ -723,7 +745,10 @@ impl<'a> Collector<'a> {
         let context = Context { generics: &generics, self_type: None };
         let target = inner.bound_or_type(&alias.ty, context, depth + 1);
         let relevant = |error: &Diagnostic| matches!(error.code, "E0305" | "E0308" | "E0310");
-        let Some(error) = inner.errors.drain(..).find(relevant) else { return target };
+        let Some(error) = inner.errors.drain(..).find(relevant) else {
+            self.collapsed_errors.extend(inner.collapsed_errors);
+            return target;
+        };
         if error.code != "E0305" && args.is_empty() {
             return Type::Unknown;
         }

@@ -566,6 +566,7 @@ struct Checker<'a> {
     pure: bool,
     /// The variables that stand for all errors of the closures that are checked now.
     open_errors: Vec<u32>,
+    error_uses: error_params::Uses,
     /// `?` in a test accepts every error, which fails the test.
     is_test: bool,
     /// The argument of a `slice`, where a range can have no end.
@@ -624,6 +625,7 @@ impl<'a> Checker<'a> {
             holes: Vec::new(),
             pure: false,
             open_errors: Vec::new(),
+            error_uses: error_params::Uses::default(),
             is_test: false,
             sliced: None,
             constants: Vec::new(),
@@ -634,6 +636,7 @@ impl<'a> Checker<'a> {
     }
 
     fn function(mut self, function: &'a ast::Function, signature: &FunctionSignature) -> BodyCheck {
+        self.error_uses.collapsed(&signature.collapsed_errors);
         self.pure = signature.pure;
         self.result = signature.result.clone();
         self.failure = function.result.as_ref().and_then(|ty| self.alias_of_errors(ty));
@@ -829,7 +832,7 @@ impl<'a> Checker<'a> {
         body.locals = std::mem::take(&mut self.locals);
         let mut unsolved: Option<Span> = None;
         let mut limited = Vec::new();
-        let mut uses = error_params::Uses::default();
+        let mut uses = std::mem::take(&mut self.error_uses);
         body.change_types(&mut hir::TypeChanges {
             callee: &mut |callee, span| uses.call(callee, span),
             resolve: &mut |ty, span| {
@@ -1095,8 +1098,9 @@ impl<'a> Checker<'a> {
 
     fn written(&mut self, ty: &ast::Type) -> Type {
         let Shared { program, resolved, .. } = self.shared;
-        let (ty, errors) =
+        let (ty, collapsed, errors) =
             written_type(program, resolved, self.module, ty, &self.generics, self.self_type);
+        self.error_uses.collapsed(&collapsed);
         self.errors.extend(errors);
         ty
     }

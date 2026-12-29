@@ -23,6 +23,9 @@ impl Fields {
                 let item = ItemId { module, index };
                 let Some(sig) = signatures.of_type(item) else { continue };
                 if !sig.generics.is_empty() {
+                    graph
+                        .pending
+                        .extend(collapsed_groups(&sig.collapsed_errors).map(|group| (item, group)));
                     graph.add(item, sig.body.types());
                 }
             }
@@ -99,7 +102,15 @@ pub(super) struct Uses {
     calls: Vec<(BodyId, Vec<Type>, Span)>,
 }
 
+fn collapsed_groups(indices: &[u32]) -> impl Iterator<Item = Group> {
+    indices.iter().map(|&index| Group::from([Type::Param(index)]))
+}
+
 impl Uses {
+    pub fn collapsed(&mut self, indices: &[u32]) {
+        self.groups.extend(collapsed_groups(indices));
+    }
+
     pub fn require(&mut self, ty: &Type, fields: &Fields) {
         match ty {
             Type::Union(errors) | Type::Fallible { errors, .. } if has_parameter(errors) => {
