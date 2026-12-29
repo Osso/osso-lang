@@ -684,6 +684,10 @@ fn text(method: &str) -> Option<Native> {
         "is_empty" => native!(|a| Value::bool(a.value(0).as_str().is_empty())),
         "byte_len" => native!(|a| len(a.value(0).as_str().len())),
         "char_count" => native!(|a| len(a.value(0).as_str().chars().count())),
+        "is_char_boundary" => native!(|a| {
+            let text = a.value(0);
+            Value::bool(index_of(&a.value(1)).is_some_and(|at| text.as_str().is_char_boundary(at)))
+        }),
         "utf16_len" => native!(|a| len(a.value(0).as_str().encode_utf16().count())),
         "byte_offset_from_char" => optional!(|a| {
             index_of(&a.value(1)).and_then(|n| byte_offset(a.value(0).as_str(), n, |_| 1)).map(len)
