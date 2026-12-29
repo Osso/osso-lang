@@ -296,19 +296,21 @@ fn steps(function: &Function, effect: impl Fn(&Op) -> Effect) -> (Vec<Step>, boo
     (steps, has_loop)
 }
 
+/// Without jump targets we need neither a step list nor another pass.
+fn straight_line(code: &[Op], effect: impl Fn(&Op) -> Effect) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut used = 0;
+    for (index, op) in code.iter().enumerate().rev() {
+        let after = if op.falls_through() { used } else { 0 };
+        used = effect(op).step(index, after, &mut found);
+    }
+    found
+}
+
 /// The wanted operations that are the last use of a member.
 fn find_backwards(function: &Function, effect: impl Fn(&Op) -> Effect) -> Vec<usize> {
-    // Without jump targets we need neither a step list nor another pass.
     if function.labels == 0 {
-        let mut found = Vec::new();
-        let mut used = 0;
-        for (index, op) in function.code.iter().enumerate().rev() {
-            if !op.falls_through() {
-                used = 0;
-            }
-            used = effect(op).step(index, used, &mut found);
-        }
-        return found;
+        return straight_line(&function.code, effect);
     }
     let (steps, has_loop) = steps(function, effect);
     let mut at_label = vec![0; function.labels as usize];
