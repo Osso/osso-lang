@@ -279,6 +279,11 @@ pub fn function(ty: &str, word: &str) -> Option<&'static str> {
     Some(match (ty, word) {
         ("float", "from") => "convert an `int` or `num` with `x.to_float()`",
         ("float", "infinity" | "INFINITY" | "inf" | "INF") => "write `1f / 0f`",
+        ("float", "MAX" | "max_value") => "write `1f / 0f`, which is larger than all numbers",
+        ("float", "MIN" | "min_value") => "write `-1f / 0f`, which is smaller than all numbers",
+        ("int", "MAX" | "MIN" | "max_value" | "min_value") => {
+            "an `int` has no limit; start with `None` in an `Option<int>`, or write a number that is large enough"
+        }
         ("float", "nan" | "NAN" | "NaN") => "write `0f / 0f`",
         ("float", "PI") => "write `float::pi()`",
         ("float", "e" | "E") => "write `1f.exp()`",
@@ -289,6 +294,9 @@ pub fn function(ty: &str, word: &str) -> Option<&'static str> {
             "an `int` is also a `num`; a `float` has `to_num()`, and a text needs `num::parse(text)`"
         }
         ("str", "from") => "write the value in a text: `\"{value}\"`",
+        ("str", "from_utf8" | "from_bytes" | "decode") => {
+            "write `data.to_str()`, which gives an `Option`, or `data.to_str_lossy()`"
+        }
         ("bytes", "from") => {
             "a text has `to_bytes()`; for a list of ints, use `pack` of `std::binary`"
         }

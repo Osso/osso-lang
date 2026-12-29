@@ -591,6 +591,8 @@ fn small_habits_of_other_languages_have_a_fix() {
     for (source, wanted) in [
         ("fn f(x: impl Show) {}", ""),
         ("fn f() int { 1 }", "-> "),
+        ("fn f(a: List<str?>) {}", "Option<str>"),
+        ("fn f() -> int? ! E { 1 }", "Option<int>"),
         ("fn f() List<int> { [1] }", "-> "),
         ("const fn f() {}", "pure"),
         ("pub(crate) fn f() {}", ""),
@@ -631,6 +633,8 @@ fn a_statement_of_another_language_is_one_error() {
         let found = errors[0].help.as_deref().unwrap_or_default();
         assert!(found.contains(help), "{source}: {found}");
     }
+    let errors = parse("fn f((a, b): (int, int)) {}").errors;
+    assert!(errors[0].help.as_deref().unwrap().contains("let (a, b) = pair;"), "{errors:?}");
     let valid = "fn f() { switch(1); try(2); do(3); let try = 1; for (a, b) in c {} }";
     assert_eq!(codes(valid), [""; 0]);
     assert_eq!(codes("@test\nfn f() {}"), ["E0001"]);

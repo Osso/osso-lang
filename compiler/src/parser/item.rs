@@ -362,6 +362,13 @@ impl Parser<'_> {
     }
 
     fn param(&mut self) -> Parse<Param> {
+        if self.peek() == Token::OpenParen {
+            let error =
+                Diagnostic::new("E0100", self.span(), "a parameter of a function is a name");
+            return self.fail(error.help(
+                "write `fn name(pair: (A, B)) { let (a, b) = pair; ... }`; only a closure takes a tuple apart",
+            ));
+        }
         let mutable = self.eat(Token::Mut);
         let name = self.name()?;
         self.expect(Token::Colon)?;

@@ -1,12 +1,15 @@
 use super::{Parse, Parser};
-use crate::ast::{PathType, Type, TypeKind};
+use crate::ast::{Name, Path, PathType, Type, TypeKind};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Token;
 use crate::span::Span;
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parse<Type> {
-        let value = self.plain_type()?;
+        let mut value = self.plain_type()?;
+        while self.peek() == Token::Question {
+            value = self.optional_type(value);
+        }
         if !self.eat(Token::Not) {
             return Ok(value);
         }
@@ -14,6 +17,19 @@ impl Parser<'_> {
         let first = self.plain_type()?;
         let kind = TypeKind::Fallible { value: Box::new(value), errors: self.union(first)? };
         Ok(Type { kind, span: self.since(start) })
+    }
+
+    /// Habit of other languages: `T?`. Reports it and continues with `Option<T>`.
+    fn optional_type(&mut self, value: Type) -> Type {
+        self.advance();
+        let span = self.since(value.span);
+        let fix = format!("Option<{}>", value.span.text(self.source));
+        let message = "a type has no `?`";
+        self.report(Diagnostic::new("E0100", span, message).fix(span, fix));
+        let name = Name { text: "Option".into(), span };
+        let path = Path { segments: vec![name], span };
+        let kind = TypeKind::Named(vec![PathType { path, args: vec![value], span }]);
+        Type { kind, span }
     }
 
     /// The type of an alias, which can also name several errors: `A | B`.
