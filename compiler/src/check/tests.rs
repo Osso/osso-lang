@@ -553,6 +553,28 @@ fn methods_of_other_languages_have_a_replacement() {
 }
 
 #[test]
+fn a_method_without_parentheses_only_gets_a_fix_if_no_arguments_are_required() {
+    let check = |value: &str| body_errors(&format!("let x = {value};"));
+    for name in ["all", "every"] {
+        assert_eq!(
+            check(&format!("[1].{name}")),
+            [format!("E0405 `List<int>` has no field `{name}` [call it as `value.all(matches)`]")]
+        );
+    }
+    assert_eq!(check("[1].len"), ["E0405 `List<int>` has no field `len` <()>"]);
+    assert_eq!(
+        check("b\"a\".join"),
+        ["E0405 `bytes` has no field `join` [call it as `bytes::join(parts)`]"]
+    );
+    assert_eq!(
+        check("List::all"),
+        [
+            "E0432 `all` is a method; call it on a value [write `value.all(matches)`, or a closure `v => v.all(matches)`]"
+        ]
+    );
+}
+
+#[test]
 fn a_call_of_a_method_as_a_function_shows_the_method_call() {
     let check = |call: &str| body_errors(&format!("let x = {call};"));
     let is_method =

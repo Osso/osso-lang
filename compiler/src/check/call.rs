@@ -35,6 +35,19 @@ pub(super) struct Method<'a> {
     signature: &'a FunctionSignature,
 }
 
+/// A call with parameter names in place of the arguments. Omit trailing defaults.
+fn example_call(method: &FunctionSignature) -> String {
+    let count = method.params.iter().rposition(|param| !param.has_default).map_or(0, |i| i + 1);
+    let arguments = method.params[..count]
+        .iter()
+        .map(|param| {
+            let prefix = if param.mutable { "mut " } else { "" };
+            format!("{prefix}{}", param.name)
+        })
+        .collect::<Vec<_>>();
+    format!("{}({})", method.name, arguments.join(", "))
+}
+
 impl<'a> Checker<'a> {
     // Paths
 
@@ -223,10 +236,8 @@ impl<'a> Checker<'a> {
             let method = &signature.methods[index];
             if method.receiver.is_some() {
                 let message = format!("`{}` is a method; call it on a value", name.text);
-                let help = format!(
-                    "write `value.{}(...)`, or a closure `v => v.{}()`",
-                    name.text, name.text
-                );
+                let call = example_call(method);
+                let help = format!("write `value.{call}`, or a closure `v => v.{call}`");
                 self.report(Diagnostic::new("E0432", name.span, message).help(help));
                 return None;
             }
@@ -1291,6 +1302,29 @@ impl<'a> Checker<'a> {
         let variable = &self.locals[local.0 as usize].name;
         let Some(Meaning::Module(module)) = self.meaning(variable) else { return None };
         self.visible_item(module, &name.text).map(|_| (**variable).into())
+    }
+
+    pub(super) fn method_as_field(
+        &self,
+        error: Diagnostic,
+        name: &Name,
+        method: Method,
+    ) -> Diagnostic {
+        let signature = method.signature;
+        let call = example_call(signature);
+        if signature.receiver.is_none() {
+            let owner = self.type_signature(method.callee.item).expect("a method has a type");
+            return error.help(format!("call it as `{}::{call}`", owner.name));
+        }
+        if signature.params.iter().any(|param| !param.has_default) {
+            return error.help(format!("call it as `value.{call}`"));
+        }
+        if signature.name == name.text {
+            let end = name.span.end as usize;
+            error.fix(Span::new(end, end), "()")
+        } else {
+            error.fix(name.span, call)
+        }
     }
 
     pub(super) fn method_habit(&self, ty: &Type, name: &Name) -> Option<Habit> {
