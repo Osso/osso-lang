@@ -494,6 +494,49 @@ panic: the index 7 is outside a list of length 1
 }
 
 #[test]
+fn built_programs_report_character_columns_without_source_text() {
+    const MARKER: &str = "source-map-comment-2a8746e91f3b";
+    let source =
+        format!("// ~{MARKER} é🙂\nfn main() {{\n    print(\"é🙂\"); panic(\"source map\");\n}}\n");
+    let name = format!("source_map_{}.osl", std::process::id());
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
+    std::fs::write(&file, source).unwrap();
+
+    let profiles = [("dev", &[][..]), ("release", &["--release"][..])];
+    for (profile, options) in profiles {
+        let program = file.with_extension(profile);
+        let args = ["build", &name, "-o", program.to_str().unwrap()];
+        let built = osso(&[&args, options].concat());
+        assert!(built.status.success(), "{profile}: {}", text(&built.stderr));
+    }
+    std::fs::remove_file(&file).unwrap();
+
+    let results = profiles.map(|(profile, _)| {
+        let program = file.with_extension(profile);
+        let output = Command::new(&program).output().unwrap();
+        let bytes = std::fs::read(&program).unwrap();
+        let embeds_source = bytes
+            .split(|&byte| byte == b'~')
+            .skip(1)
+            .any(|part| part.starts_with(MARKER.as_bytes()));
+        std::fs::remove_file(program).unwrap();
+        (profile, output, embeds_source)
+    });
+    let frame = format!("  at {name}:3:18 in main");
+    for (profile, output, embeds_source) in results {
+        let report = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(101), "{profile}: {report}");
+        assert_eq!(text(&output.stdout), "é🙂\n", "{profile}");
+        assert_eq!(
+            report.lines().take(2).collect::<Vec<_>>(),
+            ["panic: source map", frame.as_str()],
+            "{profile}: {report}"
+        );
+        assert!(!embeds_source, "{profile} embeds the source comment");
+    }
+}
+
+#[test]
 fn a_program_gets_its_arguments_and_its_input() {
     let source = "use std::env; use std::fs::IoError; use std::io; use std::process;
         fn main() -> () ! IoError {
