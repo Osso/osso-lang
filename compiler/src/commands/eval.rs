@@ -33,10 +33,13 @@ pub fn run(args: &[&str]) -> ExitCode {
 fn imports(sources: &[Source], expression: &str) -> String {
     let names: Vec<&str> =
         sources.iter().map(|source| &*source.name).chain(standard::names()).collect();
-    let last = |name: &'_ str| name.rsplit("::").next().unwrap_or_default().to_string();
-    let is_unique =
-        |name: &&&str| names.iter().filter(|other| last(other) == last(name)).count() == 1;
-    let is_used = |name: &&&str| expression.contains(&format!("{}::", last(name)));
-    let imported = names.iter().filter(is_unique).filter(is_used);
+    fn last(name: &str) -> &str {
+        name.rsplit("::").next().unwrap()
+    }
+    let imported = names.iter().filter(|name| {
+        let short = last(name);
+        osso::lexer::path_tails(expression, short).next().is_some()
+            && names.iter().filter(|other| last(other) == short).nth(1).is_none()
+    });
     imported.map(|name| format!("use {name}; ")).collect()
 }

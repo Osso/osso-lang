@@ -94,6 +94,24 @@ pub struct Lexed {
     pub errors: Vec<Diagnostic>,
 }
 
+/// Find possible references before parsing, including those in interpolated strings.
+/// The parser decides which are real paths.
+pub fn path_tails<'a>(source: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
+    source.match_indices(name).filter_map(move |(at, _)| {
+        let after = skip_trivia(&source[at + name.len()..]);
+        after.strip_prefix("::").map(skip_trivia)
+    })
+}
+
+fn skip_trivia(mut text: &str) -> &str {
+    text = text.trim_ascii_start();
+    while text.starts_with("//") {
+        let Some((_, rest)) = text.split_once('\n') else { return "" };
+        text = rest.trim_ascii_start();
+    }
+    text
+}
+
 pub fn lex(source: &str) -> Lexed {
     lex_range(source, Span::new(0, source.len()))
 }
@@ -375,12 +393,7 @@ impl Lexer<'_> {
         if after.starts_with('.') {
             return false;
         }
-        let mut next = after.trim_ascii_start();
-        while next.starts_with("//") {
-            let Some((_, rest)) = next.split_once('\n') else { return true };
-            next = rest.trim_ascii_start();
-        }
-        !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        !skip_trivia(after).starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
     }
 
     /// `r"..."`, or with the same number of `#` on both sides.

@@ -33,25 +33,27 @@ const SOURCES: &[(&str, &str)] = &[
 ];
 
 pub fn sources() -> impl Iterator<Item = Source> {
-    SOURCES.iter().map(|(name, text)| Source {
-        name: name.to_string(),
-        file: format!("<{name}>"),
-        text: text.to_string(),
-    })
+    SOURCES.iter().copied().map(source)
+}
+
+fn source((name, text): (&str, &str)) -> Source {
+    Source { name: name.into(), file: format!("<{name}>"), text: text.into() }
 }
 
 /// Adds the prelude and the modules that the sources name, directly or through other modules.
 pub fn add_needed(sources: &mut Vec<Source>) {
-    let mut waiting: Vec<Source> = self::sources().collect();
+    let mut waiting = SOURCES.to_vec();
     let mut next = 0;
-    sources.extend(waiting.extract_if(.., |module| module.name == PRELUDE));
-    while let Some(source) = sources.get(next) {
-        // Most files name none, so one search is enough for them.
-        let names_any = source.text.contains("std::");
-        let named: Vec<_> = waiting
-            .extract_if(.., |module| names_any && source.text.contains(&module.name))
-            .collect();
-        sources.extend(named);
+    sources.extend(waiting.extract_if(.., |(name, _)| *name == PRELUDE).map(source));
+    while let Some(module) = sources.get(next) {
+        let mut named = Vec::new();
+        for tail in crate::lexer::path_tails(&module.text, "std") {
+            named
+                .extend(waiting.extract_if(.., |(name, _)| {
+                    tail.starts_with(name.trim_start_matches("std::"))
+                }));
+        }
+        sources.extend(named.into_iter().map(source));
         next += 1;
     }
 }

@@ -366,6 +366,17 @@ fn check_and_run_report_a_wrong_main() {
 }
 
 #[test]
+fn imports_allow_spaces_and_line_comments_around_the_separator() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("spaced.osl");
+    let source = "use std // module\n :: // name\n env; use std:: ascii::is_digit;
+        fn main() { print(env::args()); print(is_digit(48)); }";
+    std::fs::write(&file, source).unwrap();
+    let result = osso(&["run", file.to_str().unwrap(), "--", "ok"]);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(text(&result.stdout), "[\"ok\"]\ntrue\n");
+}
+
+#[test]
 fn eval_prints_the_value() {
     let eval = |expression: &str| {
         let result = osso(&["eval", expression]);
@@ -667,6 +678,10 @@ fn eval_can_use_the_modules_of_the_project() {
         (text(&osso.stdout), text(&osso.stderr))
     };
     assert_eq!(eval(r#"store::item(["x", "y"], 1)"#), ("y\n".into(), String::new()));
+    assert_eq!(
+        eval("store // comment\n ::item([\"ok\"], env ::args().len())"),
+        ("ok\n".into(), String::new())
+    );
     let (_, message) = eval("store::missing()");
     assert!(message.contains("there is no `missing`"), "{message}");
     std::fs::remove_dir_all(root).unwrap();
