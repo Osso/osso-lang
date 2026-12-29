@@ -119,9 +119,11 @@ pub struct Writer {
 /// then take the other. Another program can change the file between the two, so read it again.
 pub struct FileLock {
     /// Waits until no other lock is in the way, also one of this program: a second `take` in the same
-    /// scope waits forever. `shared` locks can be there together. With `part`, the lock is only for
-    /// these bytes of the file, which need not exist. The range must be nonempty and
-    /// inside `0..2.pow(63)` or the call panics.
+    /// scope waits forever. `shared` locks can be there together. If `part` is `None`, the lock
+    /// covers the whole file, including bytes added later. Otherwise `start..end` locks byte
+    /// offsets from `start` up to but not including `end`, even past the end of the file.
+    /// `start..=last` is the same as `start..(last + 1)`. The call panics unless
+    /// `0 <= start < end <= 2.pow(63)`.
     pub fn take(path: str, shared: bool = false, part: Option<Range> = None) -> FileLock ! IoError;
 
     /// As `take`, but it does not wait: `None` means that another lock is in the way.
