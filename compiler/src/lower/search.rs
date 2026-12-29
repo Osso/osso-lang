@@ -39,17 +39,17 @@ impl<'a> Builder<'_, 'a> {
     /// `count` visits every item. `all` stops at the first false result, `any` at the first true one.
     pub(super) fn predicate_test(&mut self, call: &'a hir::Expr) -> Option<Slot> {
         let context = self.shared.context;
-        let mut count = false;
-        let mut all = false;
-        let (data, args) = method_call(call, |callee| {
-            count = callee.item == context.list && context.is_method(callee, "count");
-            all = context.is_method(callee, "all");
-            [context.bytes, context.list].contains(&callee.item)
-                && (count || all || context.is_method(callee, "any"))
-        })?;
-        if count {
+        if let Some((data, args)) = method_call(call, |callee| {
+            callee.item == context.list && context.is_method(callee, "count")
+        }) {
             return Some(self.count_matches(data, &args[0].value));
         }
+        let mut all = false;
+        let (data, args) = method_call(call, |callee| {
+            all = context.is_method(callee, "all");
+            [context.bytes, context.list].contains(&callee.item)
+                && (all || context.is_method(callee, "any"))
+        })?;
         let result = if all { ResultOfSearch::FirstFailure } else { ResultOfSearch::Index };
         let missing = self.label();
         let index = self.search(Search { call, data, test: &args[0].value, result }, missing);
@@ -65,10 +65,7 @@ impl<'a> Builder<'_, 'a> {
         let (next, end) = (self.label(), self.label());
         self.op(Op::Label(next));
         let item = self.next_item(&cursor, end);
-        let function = self.fill(|to| Op::Copy { to, from: test });
-        let condition = self.call(Callee::Value, vec![function, item]);
-        self.take(condition);
-        self.op(Op::Branch { condition, otherwise: next });
+        self.branch_unless_match(test, item, next);
         let one = self.word(ONE);
         self.move_by(total, BinaryOp::Add, one);
         self.op(Op::Jump(next));
@@ -76,6 +73,13 @@ impl<'a> Builder<'_, 'a> {
         self.drop_cursor(&cursor);
         self.drop(test);
         total
+    }
+
+    fn branch_unless_match(&mut self, test: Slot, item: Slot, otherwise: Label) {
+        let function = self.fill(|to| Op::Copy { to, from: test });
+        let condition = self.call(Callee::Value, vec![function, item]);
+        self.take(condition);
+        self.op(Op::Branch { condition, otherwise });
     }
 
     /// Keep the receiver intact while the callback runs. `find` reads the matching item again.
@@ -98,10 +102,7 @@ impl<'a> Builder<'_, 'a> {
             is_peek: false,
         };
         let item = self.fill(read);
-        let function = self.fill(|to| Op::Copy { to, from: test });
-        let condition = self.call(Callee::Value, vec![function, item]);
-        self.take(condition);
-        self.op(Op::Branch { condition, otherwise: if all { found } else { advance } });
+        self.branch_unless_match(test, item, if all { found } else { advance });
         if !all {
             self.op(Op::Jump(found));
         }
@@ -158,10 +159,7 @@ impl<'a> Builder<'_, 'a> {
         let items = Items::List;
         let (collection, index) = (Operand::kept(list.slot), Operand::kept(middle));
         let item = self.fill(|to| Op::Item { to, items, collection, index, is_peek: false });
-        let function = self.fill(|to| Op::Copy { to, from: matches });
-        let is_match = self.call(Callee::Value, vec![function, item]);
-        self.take(is_match);
-        self.op(Op::Branch { condition: is_match, otherwise: no_match });
+        self.branch_unless_match(matches, item, no_match);
         self.op(Op::Drop { slot: low });
         self.op(Op::Copy { to: low, from: middle });
         let one = self.word(ONE);

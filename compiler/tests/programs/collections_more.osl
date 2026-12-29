@@ -28,6 +28,8 @@ fn main() {
     assert(none.count(n => 1.div(n) == 0) == 0);
     assert(words.repeat(2).count(word => wanted.contains(word)) == 4);
     assert(words.count(word => word.is_empty()) == 0);
+    let jobs = ["build", "test", "test", "check"];
+    assert(jobs.count(job => jobs.count(other => other == job) > 1) == 2);
     assert([(1, 2), (3, 2)].count(((a, b)) => a < b) == 1);
     assert(words.map(word => word.byte_len()).max() == Some(5));
     assert([(2, "a"), (1, "z")].min() == Some((1, "z")));
