@@ -4,14 +4,18 @@ use crate::resolve::resolve;
 use crate::signature::collect;
 use crate::standard;
 
-fn check_all(modules: &[(&str, &str)]) -> Vec<String> {
+fn parse_modules(modules: &[(&str, &str)]) -> Program {
     let mut sources: Vec<_> = standard::sources().collect();
     sources.extend(modules.iter().map(|(name, text)| Source {
         name: name.to_string(),
         file: format!("{name}.osl"),
         text: text.to_string(),
     }));
-    let program = Program::parse(sources);
+    Program::parse(sources)
+}
+
+fn check_all(modules: &[(&str, &str)]) -> Vec<String> {
+    let program = parse_modules(modules);
     for id in program.ids() {
         assert_eq!(program.module(id).errors, [], "{}", program.module(id).source.name);
     }
@@ -39,6 +43,12 @@ fn body_errors(body: &str) -> Vec<String> {
 
 fn codes(body: &str) -> Vec<String> {
     body_errors(body).iter().map(|error| error[..5].to_string()).collect()
+}
+
+fn analysis_codes(source: &str) -> Vec<&'static str> {
+    let program = parse_modules(&[("app", source)]);
+    let errors = crate::analysis::analyze_without_libraries(&program).err().unwrap_or_default();
+    errors.into_iter().map(|(_, error)| error.code).collect()
 }
 
 const NONE: [&str; 0] = [];
@@ -872,6 +882,27 @@ fn errors_of_one_union_have_different_declarations() {
     let closure = "fn g() { let _ = () => f(1)? + f(\"x\")?; }";
     assert_eq!(errors(&format!("{start} {closure}")), [error]);
     assert_eq!(errors(&format!("{start} fn g() -> int ! E<int> {{ f(1)? + f(2)? }}")), NONE);
+}
+
+#[test]
+fn a_union_used_as_a_value_parameter_has_distinct_declarations() {
+    let source = "struct E<T> { v: T }
+        type F = E<int> | E<str>;
+        fn take(value: F) {}";
+    assert_eq!(analysis_codes(source), ["E0310"]);
+}
+
+#[test]
+fn a_generic_failure_call_requires_a_named_error_even_when_matched() {
+    let call = |argument| {
+        analysis_codes(&format!(
+            "struct Failure {{}}
+            fn fail<T>(t: T) -> int ! T {{ Err(t) }}
+            fn recover() -> int {{ match fail({argument}) {{ Ok(value) => value, Err(_) => 0 }} }}"
+        ))
+    };
+    assert_eq!(call("()"), ["E0310"]);
+    assert_eq!(call("Failure {}"), NONE);
 }
 
 #[test]
