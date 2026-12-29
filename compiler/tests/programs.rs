@@ -514,12 +514,22 @@ fn only_a_program_using_byte_arguments_accepts_non_utf8_input() {
         assert!(output.stdout.is_empty());
         assert!(text(&output.stderr).contains("is not UTF-8"));
     };
+    let build = || {
+        let result = compiler().arg("build").arg(&file).arg("-o").arg(&program).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
     rejected(compiler().arg("run").arg(raw).output().unwrap());
     std::fs::write(&file, "fn main() { print(42); }").unwrap();
     rejected(compiler().arg("run").arg(&file).arg("--").arg(raw).output().unwrap());
+    build();
+    rejected(Command::new(&program).arg(raw).output().unwrap());
     std::fs::write(
         &file,
-        "use std::env; fn main() { print(env::args_bytes().map(arg => arg.to_hex())); }",
+        "use std::env; fn main() {
+            let args = env::args_bytes();
+            if args.len() == 1 { print(env::args()); }
+            print(args.map(arg => arg.to_hex()));
+        }",
     )
     .unwrap();
     let check = |command: &mut Command| {
@@ -528,8 +538,11 @@ fn only_a_program_using_byte_arguments_accepts_non_utf8_input() {
         assert_eq!(text(&result.stdout), "[\"\", \"2d2d\", \"c3a9\", \"61ff\"]\n");
     };
     check(compiler().arg("run").arg(&file).arg("--"));
-    assert!(compiler().arg("build").arg(file).arg("-o").arg(&program).status().unwrap().success());
+    build();
     check(&mut Command::new(&program));
+    let panic = Command::new(&program).arg(raw).output().unwrap();
+    assert_eq!(panic.status.code(), Some(101));
+    assert!(text(&panic.stderr).contains("use `env::args_bytes()`"));
     std::fs::remove_file(program).unwrap();
 }
 

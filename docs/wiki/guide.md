@@ -164,6 +164,8 @@ fn main() {
 
 ## Arguments of a program
 
+`osso run app.osl -- one two` passes `one` and `two` to the program. `cli::parse` reads them as text with `env::args()`. For binary options, read `env::args_bytes()` instead. If the program links that function, it can start with non-UTF-8 arguments, but `env::args()` and `cli::parse` panic on them.
+
 ```osso
 use std::cli;
 use std::cli::{Help, Short};
