@@ -253,8 +253,11 @@ struct Effect {
 }
 
 impl Effect {
-    /// The set of what the code from this operation on uses.
-    fn before(&self, after: u64) -> u64 {
+    /// Record a last use, then step back over this operation.
+    fn step(&self, index: usize, after: u64, found: &mut Vec<usize>) -> u64 {
+        if self.is_wanted && self.uses & !after != 0 {
+            found.push(index);
+        }
         let moved = self
             .moves
             .map_or(0, |(old, new)| (after & new) >> new.trailing_zeros() << old.trailing_zeros());
@@ -295,6 +298,18 @@ fn steps(function: &Function, effect: impl Fn(&Op) -> Effect) -> (Vec<Step>, boo
 
 /// The wanted operations that are the last use of a member.
 fn find_backwards(function: &Function, effect: impl Fn(&Op) -> Effect) -> Vec<usize> {
+    // Without jump targets we need neither a step list nor another pass.
+    if function.labels == 0 {
+        let mut found = Vec::new();
+        let mut used = 0;
+        for (index, op) in function.code.iter().enumerate().rev() {
+            if !op.falls_through() {
+                used = 0;
+            }
+            used = effect(op).step(index, used, &mut found);
+        }
+        return found;
+    }
     let (steps, has_loop) = steps(function, effect);
     let mut at_label = vec![0; function.labels as usize];
     loop {
@@ -304,10 +319,7 @@ fn find_backwards(function: &Function, effect: impl Fn(&Op) -> Effect) -> Vec<us
         for step in steps.iter().rev() {
             match step {
                 Step::Effect(index, effect) => {
-                    if effect.is_wanted && effect.uses & !used != 0 {
-                        found.push(*index);
-                    }
-                    used = effect.before(used);
+                    used = effect.step(*index, used, &mut found);
                 }
                 Step::Label(label) => {
                     is_stable &= at_label[label.0 as usize] == used;
