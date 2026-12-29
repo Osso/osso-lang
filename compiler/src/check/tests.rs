@@ -956,6 +956,13 @@ fn errors_of_one_union_have_different_declarations() {
 }
 
 #[test]
+fn a_written_generic_error_union_requires_distinct_declarations() {
+    let source = "struct E<T> { v: T }
+        struct Direct<X, Y> { result: int ! E<X> | E<Y> }";
+    assert_eq!(analysis_codes(source), ["E0310"]);
+}
+
+#[test]
 fn a_union_used_as_a_value_parameter_has_distinct_declarations() {
     let source = "struct E<T> { v: T }
         type F = E<int> | E<str>;
@@ -1006,6 +1013,17 @@ fn calls_require_distinct_error_declarations_in_a_generic_body_union() {
         assert_eq!(check(source), ["E0310"], "{source}");
     }
     assert_eq!(check("fn main() { use_it(E { v: 1 }, E { v: 2 }); }"), NONE);
+}
+
+#[test]
+fn a_generic_body_union_checks_constructed_errors_after_forwarding() {
+    let start = "struct E<T> { v: T }
+        fn hide<X, Y>(x: X, _y: Y) { let r: int ! X | Y = Err(x); print(r); }
+        fn pass<A, B>(a: A, b: B) { hide(E { v: a }, E { v: b }); }";
+    let check = |second| analysis_codes(&format!("{start} fn main() {{ pass(1, {second}); }}"));
+    assert_eq!(analysis_codes(start), NONE);
+    assert_eq!(check("2"), NONE);
+    assert_eq!(check(r#""s""#), ["E0310"]);
 }
 
 #[test]
@@ -1108,6 +1126,28 @@ fn generic_field_unions_require_distinct_error_declarations() {
         ),
         NONE
     );
+}
+
+#[test]
+fn a_nested_field_union_checks_constructed_errors_after_substitution() {
+    let start =
+        format!("{GENERIC_FIELD_UNION} struct Outer<A, B> {{ value: Together<E<A>, E<B>> }}");
+    let check = |second| analysis_codes(&format!("{start} fn take(p: Outer<int, {second}>) {{}}"));
+    assert_eq!(analysis_codes(&start), NONE);
+    assert_eq!(check("int"), NONE);
+    assert_eq!(check("str"), ["E0310"]);
+}
+
+#[test]
+fn a_local_type_checks_constructed_field_errors_after_substitution() {
+    let start = format!(
+        "{GENERIC_FIELD_UNION}
+        fn pass<A, B>(_a: A, _b: B) {{ let _: Option<Together<E<A>, E<B>>> = None; }}"
+    );
+    let check = |second| analysis_codes(&format!("{start} fn main() {{ pass(1, {second}); }}"));
+    assert_eq!(analysis_codes(&start), NONE);
+    assert_eq!(check("2"), NONE);
+    assert_eq!(check(r#""s""#), ["E0310"]);
 }
 
 #[test]
