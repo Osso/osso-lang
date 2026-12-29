@@ -26,6 +26,14 @@ pub(super) enum Want<'t> {
 /// The help for an operator on a fallible value.
 const HANDLE_FIRST: &str = "handle the error first, for example with `?`";
 
+/// The help for operands of different types that no better help fits.
+const CONVERT: &str = "convert one side to the type of the other";
+
+/// Whether both types come from one declaration, so only their arguments differ.
+fn same_item(left: &Type, right: &Type) -> bool {
+    matches!((left, right), (Type::Named(a), Type::Named(b)) if a.item == b.item)
+}
+
 impl Want<'_> {
     /// The wanted type of a plain value, also when the place needs a fallible one.
     fn plain(self, checker: &Checker) -> Option<Type> {
@@ -666,6 +674,10 @@ impl<'a> Checker<'a> {
         } else if has_float && self.is_number(left) && self.is_number(right) {
             let exact = if self.is(left, float) { operands[1] } else { operands[0] };
             self.with_float(error, exact)
+        } else if self.differ_in_float(left, right) {
+            error.help("write a literal as `1.0f`, or convert the exact number with `to_float()`")
+        } else if is_equality && same_item(left, right) {
+            error.help(CONVERT)
         } else if is_equality && (self.is(left, option) || self.is(right, option)) {
             error.help("compare with `Some(value)` or `None`")
         } else if is_equality
@@ -688,9 +700,24 @@ impl<'a> Checker<'a> {
         {
             error.help("build text with an interpolation: `\"{first}{second}\"`")
         } else {
-            error.help("convert one side to the type of the other")
+            error.help(CONVERT)
         };
         self.report(error);
+    }
+
+    /// Whether one type has a `float` where the other one has an exact number.
+    fn differ_in_float(&self, left: &Type, right: &Type) -> bool {
+        let float = self.builtin().float;
+        let (left, right) = (self.inference.shallow(left), self.inference.shallow(right));
+        let parts = match (left, right) {
+            (Type::Named(a), Type::Named(b)) if a.item == b.item => (&a.args, &b.args),
+            (Type::Tuple(a), Type::Tuple(b)) => (a, b),
+            _ => {
+                let is_float = [left, right].map(|ty| self.is(ty, float));
+                return is_float[0] != is_float[1] && self.is_number(left) && self.is_number(right);
+            }
+        };
+        parts.0.iter().zip(parts.1.iter()).any(|(a, b)| self.differ_in_float(a, b))
     }
 
     /// The first variant without fields of an enum, as the source writes it.

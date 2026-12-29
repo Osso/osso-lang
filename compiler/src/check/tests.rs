@@ -121,6 +121,18 @@ fn numbers_convert_only_where_it_is_exact() {
             "E0412 `-` cannot combine `int` and `float` [convert the exact number with `to_float()`]"
         ]
     );
+    let help = "write a literal as `1.0f`, or convert the exact number with `to_float()`";
+    assert_eq!(
+        body_errors(
+            "let a = Some(1f) == Some(0.0); let b = [1f] == [1]; let c = (1f, 2) == (1.5, 2); let d = Some(1) == Some(0.5);"
+        ),
+        [
+            format!("E0412 `==` cannot combine `Option<float>` and `Option<num>` [{help}]"),
+            format!("E0412 `==` cannot combine `List<float>` and `List<int>` [{help}]"),
+            format!("E0412 `==` cannot combine `(float, int)` and `(num, int)` [{help}]"),
+            "E0412 `==` cannot combine `Option<int>` and `Option<num>` [convert one side to the type of the other]".into(),
+        ]
+    );
     assert_eq!(
         body_errors("let a = 1; let b = a.to_num();"),
         ["E0404 `int` has no method `to_num` [an `int` is also a `num`, so it needs no call] <>"]
