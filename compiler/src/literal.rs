@@ -34,20 +34,20 @@ fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
         '\\' => b'\\',
         '"' => b'"',
         'x' => {
-            let digits = rest.get(..2).ok_or("`\\x` needs two hex digits")?;
-            let byte = u8::from_str_radix(digits, 16).map_err(|_| "`\\x` needs two hex digits")?;
-            out.push(byte);
+            let byte = rest.get(..2).and_then(hex_value).ok_or("`\\x` needs two hex digits")?;
+            out.push(byte as u8);
             return Ok(&rest[2..]);
         }
         'u' => {
             let inner = rest.strip_prefix('{').and_then(|rest| rest.split_once('}'));
             let (digits, rest) = inner.ok_or_else(|| {
                 // JSON and most languages write exactly four digits.
-                let four = rest.get(..4).and_then(|digits| u32::from_str_radix(digits, 16).ok());
+                let four = rest.get(..4).and_then(hex_value);
                 format!("write a character as `\\u{{{:x}}}`", four.unwrap_or(0x1f600))
             })?;
-            let code = u32::from_str_radix(digits, 16).ok().and_then(char::from_u32);
-            let character = code.ok_or_else(|| format!("`{digits}` is not a character"))?;
+            let character = hex_value(digits)
+                .and_then(char::from_u32)
+                .ok_or_else(|| format!("`{digits}` is not a character"))?;
             out.extend(character.encode_utf8(&mut [0; 4]).as_bytes());
             return Ok(rest);
         }
@@ -64,6 +64,13 @@ fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
     };
     out.push(simple);
     Ok(rest)
+}
+
+fn hex_value(digits: &str) -> Option<u32> {
+    if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(digits, 16).ok()
 }
 
 /// The value of a string without interpolation. `text` is the source between the quotes.

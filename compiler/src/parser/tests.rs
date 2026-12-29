@@ -428,6 +428,17 @@ fn wrong_escapes_are_reported() {
 }
 
 #[test]
+fn hex_escapes_require_ascii_digits() {
+    for literal in
+        [r#""\x+4""#, r#""\u{+41}""#, r#"b"\x+4""#, r#"b"\u{+41}""#, r#""\u{}""#, r#""\u{４}""#]
+    {
+        assert_eq!(body_codes(&format!("print({literal});")), ["E0004"], "{literal}");
+    }
+    assert_eq!(body_codes(r"print(b'\x+4');"), ["E0002"]);
+    assert_eq!(body_codes(r#"print("\x4a\u{E9}"); print(b"\xFf\u{E9}"); print(b'\xFf');"#), []);
+}
+
+#[test]
 fn a_fix_renders_with_its_position() {
     let source = "fn main() {\n    let a = 1\n    print(a);\n}\n";
     let parsed = parse(source);
