@@ -1025,12 +1025,14 @@ impl<'a> Checker<'a> {
             return value;
         }
         if !arg.mutable && matches!(value.root().kind, ExprKind::Local(_) | ExprKind::Invalid) {
-            let start = arg.value.span.start as usize;
+            // No fix: `mut` here would hide the error of a function that wants a variable of its own.
             let message = "the function changes this argument, so the call must say `mut`";
-            let error = Diagnostic::new("E0407", arg.value.span, message);
-            let help = "with `mut`, the variable changes too; if the function needs only a copy, remove \
-                        `mut` from its parameter and start it with `let mut name = name;`";
-            self.report(error.help(help).fix(Span::new(start, start), "mut "));
+            let help = format!(
+                "write `mut {name}` when `{name}` must change here too; if the function needs only a \
+                 copy, remove `mut` from its parameter and start it with `let mut name = name;`",
+                name = self.text(arg.value.span)
+            );
+            self.report(Diagnostic::new("E0407", arg.value.span, message).help(help));
         }
         self.check_mutable(&value);
         value

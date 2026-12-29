@@ -817,7 +817,7 @@ fn only_mutable_variables_change() {
     assert_eq!(
         errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
         [
-            "E0407 the function changes this argument, so the call must say `mut` [with `mut`, the variable changes too; if the function needs only a copy, remove `mut` from its parameter and start it with `let mut name = name;`] <mut >"
+            "E0407 the function changes this argument, so the call must say `mut` [write `mut a` when `a` must change here too; if the function needs only a copy, remove `mut` from its parameter and start it with `let mut name = name;`]"
         ]
     );
     assert_eq!(
