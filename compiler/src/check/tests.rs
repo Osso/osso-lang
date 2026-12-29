@@ -671,6 +671,7 @@ fn method_edits_check_nested_types_without_losing_contextual_conversions() {
         ("let mut xs = [[1.5]]; let v = [2];", "{v}"),
         ("let mut xs = [[[1.5]]]; let v = [2];", "[v]"),
         ("let mut xs = [Some([1.5])]; let v = [2];", "Some(v)"),
+        ("let mut xs = [(x: int) => [1.5]]; let v = [2];", "(x: int) => v"),
     ] {
         for call in [format!("xs.append({item})"), format!("push(xs, {item})")] {
             let errors = body_errors(&format!("{setup} {call};"));
@@ -680,9 +681,13 @@ fn method_edits_check_nested_types_without_losing_contextual_conversions() {
             );
         }
     }
-    for (values, item) in
-        [("[[1.5]]", "[2]"), ("[[1]]", "[]"), ("[Some(1)]", "None"), ("[Some(1.5)]", "Some(2)")]
-    {
+    for (values, item) in [
+        ("[[1.5]]", "[2]"),
+        ("[[1]]", "[]"),
+        ("[Some(1)]", "None"),
+        ("[Some(1.5)]", "Some(2)"),
+        ("[[1: 1.5]]", "[2: 2]"),
+    ] {
         let source = format!("let mut xs = {values}; xs.append({item});");
         let errors = body_errors(&source);
         assert!(errors.len() == 1 && errors[0].ends_with("<push>"), "{errors:?}");

@@ -1404,36 +1404,45 @@ impl<'a> Checker<'a> {
             Some(E::Tuple(items)) => items.as_slice(),
             _ => &[],
         };
-        let all_fit = |a: &[Type], b: &[Type]| {
-            a.len() == b.len()
-                && a.iter()
-                    .zip(b)
-                    .enumerate()
-                    .all(|(i, (x, y))| self.argument_fits(items.get(i), x, y))
-        };
         match (found, target) {
-            (Named(a), Named(b)) if a.item != b.item => false,
-            (Named(a), Named(b)) => match kind {
-                Some(E::List(values)) if a.item == self.builtin().list => {
-                    values.iter().all(|v| self.argument_fits(Some(v), &a.args[0], &b.args[0]))
-                }
-                Some(E::Call { args, .. })
-                    if a.item == self.builtin().option && args.len() == 1 =>
-                {
-                    self.argument_fits(Some(&args[0].value), &a.args[0], &b.args[0])
-                }
-                _ => all_fit(&a.args, &b.args),
-            },
-            (Tuple(a), Tuple(b)) => all_fit(a, b),
+            (Named(a), Named(b)) => a.item == b.item && self.type_arguments_fit(kind, a, b),
+            (Tuple(a), Tuple(b)) => self.items_fit(items, a, b),
             (Function { params: a, result: x }, Function { params: b, result: y }) => {
                 let body = match kind {
                     Some(E::Closure { body, .. }) => Some(body.as_ref()),
                     _ => None,
                 };
-                all_fit(a, b) && self.argument_fits(body, x, y)
+                self.items_fit(&[], a, b) && self.argument_fits(body, x, y)
             }
             (Named(_) | Tuple(_) | Function { .. }, Named(_) | Tuple(_) | Function { .. }) => false,
             _ => true,
+        }
+    }
+
+    fn items_fit(&self, items: &[ast::Expr], found: &[Type], target: &[Type]) -> bool {
+        found.len() == target.len()
+            && found
+                .iter()
+                .zip(target)
+                .enumerate()
+                .all(|(i, (x, y))| self.argument_fits(items.get(i), x, y))
+    }
+
+    fn type_arguments_fit(&self, kind: Option<&ast::ExprKind>, a: &Named, b: &Named) -> bool {
+        use ast::ExprKind as E;
+        let fits =
+            |i: usize, arg: &ast::Expr| self.argument_fits(Some(arg), &a.args[i], &b.args[i]);
+        match kind {
+            Some(E::List(values)) if a.item == self.builtin().list => {
+                values.iter().all(|v| fits(0, v))
+            }
+            Some(E::Map(entries)) if a.item == self.builtin().map => {
+                entries.iter().all(|(k, v)| fits(0, k) && fits(1, v))
+            }
+            Some(E::Call { args, .. }) if a.item == self.builtin().option && args.len() == 1 => {
+                fits(0, &args[0].value)
+            }
+            _ => self.items_fit(&[], &a.args, &b.args),
         }
     }
 
