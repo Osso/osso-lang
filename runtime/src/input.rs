@@ -64,14 +64,16 @@ impl<R: Read> Input<R> {
 
     /// Include the delimiter. A previous failed read can have left more than one record.
     pub fn until(&mut self, byte: u8, limit: usize) -> io::Result<Vec<u8>> {
-        let ready = &self.pending()[..limit.min(self.pending().len())];
-        if let Some(end) = ready.iter().position(|&b| b == byte) {
-            return Ok(self.consume(end + 1));
+        // A complete buffered record needs only the copy into the result.
+        let ready = if self.pending().is_empty() { self.source.buffer() } else { self.pending() };
+        let ready = &ready[..limit.min(ready.len())];
+        if let Some(end) = memchr::memchr(byte, ready) {
+            return self.bytes(end + 1);
         }
         if ready.len() == limit {
-            return Ok(self.consume(limit));
+            return self.bytes(limit);
         }
-        let missing = limit - ready.len();
+        let missing = limit - self.pending().len();
         self.make_room();
         (&mut self.source).take(missing as u64).read_until(byte, &mut self.started)?;
         Ok(self.finish())
@@ -136,5 +138,24 @@ impl<R: Seek> Input<R> {
         self.started.clear();
         self.first = 0;
         self.source.seek(SeekFrom::Start(position)).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffered_records_obey_the_limit_and_continue_across_blocks() {
+        let mut data = b"a\nabc\0".to_vec();
+        data.resize(BLOCK + 1, b'x');
+        data.extend_from_slice(b"\0tail");
+        let mut input = Input::new(data.as_slice());
+        assert_eq!(input.until(b'\n', 8).unwrap(), b"a\n");
+        assert_eq!(input.until(0, 2).unwrap(), b"ab");
+        assert_eq!(input.until(0, 2).unwrap(), b"c\0");
+        assert_eq!(input.until(0, BLOCK).unwrap(), &data[6..BLOCK + 2]);
+        assert_eq!(input.until(0, BLOCK).unwrap(), b"tail");
+        assert!(input.until(0, BLOCK).unwrap().is_empty());
     }
 }
