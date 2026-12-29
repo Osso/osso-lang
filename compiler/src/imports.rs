@@ -12,6 +12,7 @@ use crate::span::Span;
 use crate::standard;
 use foldhash::HashSet;
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 /// The code of `full_path_error`.
 const FULL_PATH: &str = "E0205";
@@ -186,7 +187,6 @@ fn add_missing(sources: &mut [Source]) -> bool {
         }
         Err(errors) => errors,
     };
-    let library = Program::parse(standard::sources().collect());
     let mut changed = HashSet::default();
     for (module, error) in errors {
         let name = &program.module(module).source.name;
@@ -210,10 +210,7 @@ fn add_missing(sources: &mut [Source]) -> bool {
         if word.is_empty() || !word.chars().all(is_word) {
             continue;
         }
-        let mut found = declaring_modules(&program, Some(module), word, is_module);
-        found.extend(declaring_modules(&library, None, word, is_module));
-        found.sort();
-        found.dedup();
+        let mut found = candidates(&program, module, word, is_module);
         // In a test file, a name first means the item of the module that it tests.
         let tested = name.strip_suffix(TEST_SUFFIX);
         if found.iter().any(|import| import.is_item_of(tested)) {
@@ -292,11 +289,7 @@ pub(crate) fn possible_imports(
     word: &str,
     is_module: bool,
 ) -> Option<String> {
-    let library = Program::parse(standard::sources().collect());
-    let mut found = declaring_modules(program, Some(from), word, is_module);
-    found.extend(declaring_modules(&library, None, word, is_module));
-    found.sort();
-    found.dedup();
+    let found = candidates(program, from, word, is_module);
     let lines: Vec<String> = found.iter().map(|import| format!("`{}`", import.line())).collect();
     match &lines[..] {
         [] => None,
@@ -336,6 +329,17 @@ impl Import {
             Import::Item(module, item) => format!("use {module}::{item};"),
         }
     }
+}
+
+fn candidates(program: &Program, from: ModuleId, word: &str, is_module: bool) -> Vec<Import> {
+    // Only the embedded library is the same across diagnostics and formatter passes.
+    static LIBRARY: LazyLock<Program> =
+        LazyLock::new(|| Program::parse(standard::sources().collect()));
+    let mut found = declaring_modules(program, Some(from), word, is_module);
+    found.extend(declaring_modules(&LIBRARY, None, word, is_module));
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// The items with this name that the module `from` can import, and also the modules if the program
