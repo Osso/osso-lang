@@ -16,6 +16,7 @@ usage: osso <command>
                             `--release` makes `build` and `test` use LLVM
   prove <function> [path]   prove the contract of a function; `--all` takes every contract
   eval '<expression>'       print the value of an expression
+  doc <name>                show standard declarations, e.g. `doc bytes` or `doc std::fs`
   check [--json] [path]     report the errors of a file or project; --json prints one per line
   fmt [--check] [path...]   format files; the default path is the current directory
   --version                 print the version";
@@ -73,6 +74,7 @@ fn command(args: &[String]) -> ExitCode {
         ["test", ..] => commands::test::run,
         ["prove", ..] => commands::prove::run,
         ["eval", ..] => commands::eval::run,
+        ["doc", ..] => commands::doc,
         ["check", ..] => commands::check::run,
         ["fmt", ..] => commands::fmt::run,
         ["help" | "--help" | "-h"] => return help(),

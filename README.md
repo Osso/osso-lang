@@ -22,6 +22,7 @@ fn main() -> () ! HttpError {
 | Command | What it does |
 |---|---|
 | `run`, `build`, `eval` | run a program, make an executable, print the value of an expression |
+| `doc <name>` | show declarations and comments for a prelude name or standard module, e.g. `osso doc List` or `osso doc std::fs` |
 | `check [--json]` | report all errors without a build |
 | `test` | run tests, and check contracts on generated inputs |
 | `fmt` | format, and correct the imports |

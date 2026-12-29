@@ -87,6 +87,36 @@ fn help_and_version_do_not_need_the_compiler_stack() {
 }
 
 #[test]
+fn doc_shows_public_signatures_and_their_comments_without_bodies() {
+    let lookup = |name: &str| {
+        let result = osso(&["doc", name]);
+        assert!(result.status.success(), "{result:?}");
+        assert!(result.stderr.is_empty());
+        text(&result.stdout)
+    };
+    let bytes = lookup("bytes");
+    assert!(bytes.starts_with("pub struct bytes:"));
+    assert!(bytes.contains("pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;"));
+    assert!(bytes.contains("pub pure fn any(self, matches: fn(int) -> bool) -> bool;"));
+    assert!(!bytes.contains("self.position"));
+    assert!(!bytes.contains("pub struct str"));
+    let list = lookup("List");
+    assert!(list.contains("impl<T: Ord> OrderedList<T> for List<T>"));
+    assert!(list.contains("pure fn sorted(self) -> List<T>;"));
+    let url = lookup("std::url");
+    assert!(url.contains("/// The text after `?`."));
+    assert!(!url.contains("fn directory("));
+    assert!(!url.contains("up to its last"));
+    assert!(lookup("std::fs").contains("pub fn read_text(path: str) -> str ! IoError;"));
+    for args in [vec!["doc"], vec!["doc", "Missing"], vec!["doc", "str", "bytes"]] {
+        let result = osso(&args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(text(&result.stderr).contains("usage: osso doc"));
+    }
+}
+
+#[test]
 fn examples_give_their_expected_output() {
     check_programs("../examples", 10);
 }

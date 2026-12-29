@@ -1,8 +1,12 @@
 # Tooling
 
-The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for build artifacts. `prove` is in [proofs.md](proofs.md). Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md). USER: the command is `osso`.
+The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, and for build artifacts. `prove` is in [proofs.md](proofs.md). Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md). USER: the command is `osso`.
 
 ## What it must do
+
+### doc
+
+- [x] CHOSEN: `osso doc <name>` shows the public declarations and documentation comments of one prelude name (`bytes`, `List`, `assert`) or one standard module (`std::fs`, `std::prelude`). Use the library in the compiler, not a project or a separate installation. Include conditional implementations for the named type. Omit private members and function bodies. A missing, extra or unknown argument gives exit code 2.
 
 ### build, run, eval
 

@@ -1,6 +1,6 @@
 # Standard library
 
-The contract for the modules of `std`. The declarations in `std/*.osl` are the reference for names and types; this spec has only the behavior that they do not show. Marks have the meaning in [language.md](language.md).
+The contract for the modules of `std`. The declarations in `std/*.osl` are the reference for names and types; [osso doc](tooling.md#doc) shows them without the function bodies. This spec has only the behavior that they do not show. Marks have the meaning in [language.md](language.md).
 
 ## Requirements
 

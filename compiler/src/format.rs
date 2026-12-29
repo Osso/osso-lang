@@ -1,6 +1,8 @@
 //! The formatter. It has one style and no options.
 
+mod declarations;
 mod doc;
+pub use declarations::standard_declarations;
 mod expression;
 mod item;
 #[cfg(test)]
@@ -20,14 +22,18 @@ pub fn format(source: &str) -> Result<String, Vec<Diagnostic>> {
     if !parsed.errors.is_empty() {
         return Err(parsed.errors);
     }
-    let mut formatter = Formatter { source, comments: &parsed.comments };
-    let doc = formatter.module(&parsed.module);
+    Ok(render(source, &parsed.module, &parsed.comments))
+}
+
+fn render(source: &str, module: &crate::ast::Module, comments: &[Span]) -> String {
+    let mut formatter = Formatter { source, comments };
+    let doc = formatter.module(module);
     let mut out = doc::print(&doc);
     out.truncate(out.trim_end().len());
     if !out.is_empty() {
         out.push('\n');
     }
-    Ok(out)
+    out
 }
 
 struct Formatter<'a> {

@@ -48,6 +48,20 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
     eprintln!("{shown} error{}", if shown == 1 { "" } else { "s" });
 }
 
+pub fn doc(args: &[&str]) -> ExitCode {
+    let [name] = args else {
+        return wrong_use("expected one prelude name or standard module", "doc <name>");
+    };
+    let Some(text) = osso::format::standard_declarations(name) else {
+        return wrong_use(
+            &format!("no declaration for `{name}`; try `bytes` or `std::fs`"),
+            "doc <name>",
+        );
+    };
+    print!("{text}");
+    ExitCode::SUCCESS
+}
+
 /// Reports wrong arguments with the form of the command.
 fn wrong_use(problem: &str, usage: &str) -> ExitCode {
     eprintln!("error: {problem}\nusage: osso {usage}");
