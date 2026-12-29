@@ -575,6 +575,18 @@ fn a_method_without_parentheses_only_gets_a_fix_if_no_arguments_are_required() {
 }
 
 #[test]
+fn removing_a_redundant_call_must_not_discard_arguments() {
+    for call in ["[1].clone", "[1].iter", "1.to_num"] {
+        let source =
+            format!("fn item() -> int {{ print(42); 1 }} fn f() {{ print({call}(item())); }}");
+        let found = errors(&source);
+        let empty = body_errors(&format!("print({call}());"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(empty, [format!("{} <>", found[0])]);
+    }
+}
+
+#[test]
 fn a_method_rename_must_fit_the_arguments() {
     for (call, example) in [
         ("append()", "target.push(value)"),

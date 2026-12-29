@@ -1336,15 +1336,21 @@ impl<'a> Checker<'a> {
             self.report(error.help(help));
             return;
         }
-        let call = Span { start: receiver.span.end, end: span.end };
+        let redundant = |diagnostic: Diagnostic| {
+            if args.is_empty() {
+                diagnostic.fix(Span { start: receiver.span.end, end: span.end }, "")
+            } else {
+                diagnostic
+            }
+        };
         let error = match (&*name.text, self.method_habit(ty, name)) {
             (
                 "clone" | "to_owned" | "iter" | "into_iter" | "collect" | "into" | "as_str"
                 | "as_ref",
                 _,
-            ) => error.help("values need no copy, borrow or iterator call").fix(call, ""),
+            ) => redundant(error.help("values need no copy, borrow or iterator call")),
             ("to_num", _) if self.is(ty, self.builtin().int) => {
-                error.help("an `int` is also a `num`, so it needs no call").fix(call, "")
+                redundant(error.help("an `int` is also a `num`, so it needs no call"))
             }
             (_, Some(Habit::Name(replacement))) => error.fix(name.span, replacement),
             (_, Some(Habit::Help(help))) => error.help(help),
