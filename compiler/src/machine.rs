@@ -11,7 +11,6 @@ use crate::ir::{
 };
 use crate::lower::{FALSE, TRUTH, UNIT};
 use crate::resolve::ItemId;
-use crate::span::Span;
 use crate::types::Type;
 use foldhash::HashMap;
 use osso_runtime::code::{Constant, Thread};
@@ -83,7 +82,7 @@ impl Owned {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Place {
     pub at: u32,
-    pub span: Span,
+    pub source_offset: u32,
     /// The variables that have a value, with their offsets from `rbp`.
     pub variables: Vec<(Box<str>, i32)>,
 }
@@ -409,7 +408,7 @@ impl Emitter<'_> {
         let at = self.bytes.len() as u32;
         // Only the last position before an operation counts.
         self.places.pop_if(|place| place.at == at);
-        self.places.push(Place { at, span: position.span, variables });
+        self.places.push(Place { at, source_offset: position.span.start, variables });
     }
 
     // Reference counts

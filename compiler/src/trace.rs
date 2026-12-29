@@ -34,8 +34,36 @@ struct Region {
 #[derive(Serialize, Deserialize)]
 pub struct SourceMap {
     pub file: String,
+    #[serde(with = "distances")]
     starts: Vec<u32>,
+    #[serde(with = "distances")]
     continuations: Vec<u32>,
+}
+
+/// Postcard needs only one byte for a gap below 128, even far into a file.
+mod distances {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(offsets: &[u32], out: S) -> Result<S::Ok, S::Error> {
+        let mut previous = 0;
+        out.collect_seq(offsets.iter().map(|&offset| {
+            let gap = offset - previous;
+            previous = offset;
+            gap
+        }))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<u32>, D::Error> {
+        let mut offsets = Vec::<u32>::deserialize(input)?;
+        let mut previous = 0u32;
+        for offset in &mut offsets {
+            previous = previous
+                .checked_add(*offset)
+                .ok_or_else(|| serde::de::Error::custom("source offset overflow"))?;
+            *offset = previous;
+        }
+        Ok(offsets)
+    }
 }
 
 impl SourceMap {
@@ -108,7 +136,7 @@ impl Trace {
                 break;
             }
             let source = &self.files[region.file];
-            let (line, column) = source.line_column(place.span.start);
+            let (line, column) = source.line_column(place.source_offset);
             writeln!(out, "  at {}:{line}:{column} in {}", source.file, region.name).unwrap();
             if index == 0 {
                 show_variables(frame, place, &mut out);
@@ -194,5 +222,21 @@ pub fn function_name(id: FunctionId, body: BodyId, signatures: &Signatures) -> S
             format!("a closure in {name}")
         }
         _ => name,
+    }
+}
+
+#[test]
+fn stored_positions_count_characters_even_in_dense_unicode() {
+    use crate::program::Source;
+    let prefix = format!("//{}", "🙂".repeat(6000));
+    let text = format!("{prefix}\r\n//aé\t界e\u{301}\n//{}\n", "x".repeat(256));
+    let source = Source { name: "app".into(), file: "app.osl".into(), text: text.clone() };
+    let maps = source_maps(&Program::parse(vec![source]));
+    let bytes = postcard::to_stdvec(&maps[0]).unwrap();
+    assert!(bytes.len() < text.len());
+    let stored: SourceMap = postcard::from_bytes(&bytes).unwrap();
+    for offset in (prefix.len()..=text.len()).filter(|&at| text.is_char_boundary(at)) {
+        let (line, column) = stored.line_column(offset as u32);
+        assert_eq!((line, column as usize), crate::span::line_column(&text, offset as u32));
     }
 }
