@@ -189,46 +189,51 @@ fn add_missing(sources: &mut [Source]) -> bool {
     };
     let mut changed = HashSet::default();
     for (module, error) in errors {
+        if changed.contains(&module) {
+            continue;
+        }
         let name = &program.module(module).source.name;
         let Some(source) = sources.iter_mut().find(|source| source.name == *name) else { continue };
-        if changed.contains(name) {
-            continue;
-        }
-        if error.code == FULL_PATH {
-            let short = with_short_path(&source.text, &program.module(module).tree, error.span);
-            if let Some(short) = short {
-                source.text = short;
-                changed.insert(name.clone());
-            }
-            continue;
-        }
-        if !matches!(error.code, "E0300" | "E0400") {
-            continue;
-        }
-        let word = error.span.text(&source.text);
-        let is_module = source.text[error.span.end as usize..].starts_with("::");
-        if word.is_empty() || !word.chars().all(is_word) {
-            continue;
-        }
-        let mut found = candidates(&program, module, word, is_module);
-        // In a test file, a name first means the item of the module that it tests.
-        let tested = name.strip_suffix(TEST_SUFFIX);
-        if found.iter().any(|import| import.is_item_of(tested)) {
-            found.retain(|import| import.is_item_of(tested));
-        }
-        // Then the item that the tested module imports.
-        if let Some(tested) = tested.and_then(|tested| program.find(tested)) {
-            let uses = &program.module(tested).tree.uses;
-            if found.iter().any(|import| import.is_in(uses)) {
-                found.retain(|import| import.is_in(uses));
-            }
-        }
-        if let [import] = &found[..] {
-            source.text = with_import(&source.text, &program.module(module).tree, import);
-            changed.insert(name.clone());
+        if let Some(text) = repair_import(&program, module, &error) {
+            source.text = text;
+            changed.insert(module);
         }
     }
     !changed.is_empty()
+}
+
+fn repair_import(program: &Program, module: ModuleId, error: &Diagnostic) -> Option<String> {
+    let parsed = program.module(module);
+    let text = &parsed.source.text;
+    match error.code {
+        FULL_PATH => return with_short_path(text, &parsed.tree, error.span),
+        "E0300" | "E0400" => {}
+        _ => return None,
+    }
+    let word = error.span.text(text);
+    if word.is_empty() || !word.chars().all(is_word) {
+        return None;
+    }
+    let is_module = text[error.span.end as usize..].starts_with("::");
+    let mut found = candidates(program, module, word, is_module);
+    if let Some(tested) = parsed.source.name.strip_suffix(TEST_SUFFIX) {
+        prefer_tested_items(program, tested, &mut found);
+    }
+    let [import] = &found[..] else { return None };
+    Some(with_import(text, &parsed.tree, import))
+}
+
+/// Prefer the tested module's own items, then the items it imports.
+fn prefer_tested_items(program: &Program, tested: &str, found: &mut Vec<Import>) {
+    if found.iter().any(|import| import.is_item_of(tested)) {
+        found.retain(|import| import.is_item_of(tested));
+        return;
+    }
+    let Some(module) = program.find(tested) else { return };
+    let uses = &program.module(module).tree.uses;
+    if found.iter().any(|import| import.is_in(uses)) {
+        found.retain(|import| import.is_in(uses));
+    }
 }
 
 /// The error for the full name of a module outside `use`, such as `std::time::now()`.
@@ -305,8 +310,8 @@ enum Import {
 }
 
 impl Import {
-    fn is_item_of(&self, tested: Option<&str>) -> bool {
-        matches!(self, Import::Item(module, _) if Some(module.as_str()) == tested)
+    fn is_item_of(&self, tested: &str) -> bool {
+        matches!(self, Import::Item(module, _) if module == tested)
     }
 
     fn is_in(&self, uses: &[Use]) -> bool {
