@@ -173,12 +173,6 @@ fn main() {
 
 `osso run app.osl -- one two` passes `one` and `two` to the program. `cli::parse` reads them as text with `env::args()`. If the program links `env::args_bytes()`, it can start with non-UTF-8 arguments, but `env::args()` and `cli::parse` panic on them.
 
-### Read from a file or standard input
-
-Use `io::Input::open(path)?` for a text path or `io::Input::open_bytes(path)?` for raw path bytes from `env::args_bytes()`. Only the exact `-` (or `b"-"` for bytes) selects standard input. Use `fs::Reader::open("-")?` to open a file named `-`, or `fs::Reader::open_bytes(path)?` to open raw path bytes without treating `-` as special. Do not convert raw paths with `to_str_lossy()`: it can select a different file.
-
-Copies of an `Input` share the read position. All `Input::Stdin` values also share that position with the free `io` read functions. Use `input.read(limit)?` for chunks, `input.read_exact(count)?` for fixed sizes (early end is an error), or `input.read_until(b'\n', limit)?` for bounded records. `read_until` keeps the delimiter if it reaches it. At the limit (default 1 MiB), the next read continues from the next byte. An empty result means end of input.
-
 ```osso
 use std::cli;
 use std::cli::{Help, Short};
@@ -200,6 +194,31 @@ fn main() {
 ```
 
 `greet Ann Bo -g Hi --loud` prints `Hi 2 people!`. `greet --help` shows each argument with its help, and a wrong argument ends the program with exit code 2. With `osso run`, the arguments come after `--`. For commands such as `shop add tea`, use an enum: the variant `Add { name: str }` is the command `add` with its arguments, and `#[Help { ... }]` stands before the variant.
+
+### Read from a file or standard input
+
+Use `Input::open(path)?` for a text path or `Input::open_bytes(path)?` for raw path bytes. Only `-` selects standard input. To open a file named `-`, use `./-` or `Reader::open("-")?`.
+
+```osso
+use std::env;
+use std::fs::IoError;
+use std::io;
+use std::io::Input;
+
+fn main() -> () ! IoError {
+    let path = env::args_bytes().first().unwrap_or(b"-");
+    let input = Input::open_bytes(path)?;
+    loop {
+        let part = input.read_until(b'\n')?;
+        if part.is_empty() {
+            break;
+        }
+        io::write_bytes(part);
+    }
+}
+```
+
+This copies the first file or standard input without decoding the bytes. `read_until` keeps the delimiter. At the limit (default 1 MiB), the next read continues from the next byte. Copies share a position. `Input::Stdin` also shares it with `io::read`. Use `input.read(limit)?` for chunks or `input.read_exact(count)?` for fixed sizes. An early end is an error for `read_exact`.
 
 ## Tests
 
