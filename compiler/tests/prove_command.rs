@@ -327,6 +327,10 @@ pure fn hit(n: int) -> Option<int>
 pure fn eager(n: int) -> List<int>
     ensures true
 { [1, 0].filter(i => i == 1 || n.div(i) > 0) }
+pure fn always(n: int) -> Option<int>
+    requires n * 3 == 370368
+    ensures true
+{ [n].find(i => panic(\"bad\")) }
 fn main() {}
 ";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("visits.osl");
@@ -339,6 +343,7 @@ fn main() {}
         "proved: visits \"nested\" at visits.osl:8",
         "disproved: visits \"hit\" at visits.osl:11",
         "disproved: visits \"eager\" at visits.osl:14",
+        "disproved: visits \"always\" at visits.osl:17",
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);

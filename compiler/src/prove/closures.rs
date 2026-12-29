@@ -58,34 +58,7 @@ impl<'a> Prover<'a> {
                     this.option_result(path, &value, (&of, inner), closure, ty, &state)?
                 }
                 (_, Kind::List(item)) => {
-                    let index = this.unused_name();
-                    this.tell(&format!("(declare-const {index} Int)"))?;
-                    let facts = |item: &str, this: &Self| {
-                        vec![
-                            this.has_index(&value, &index),
-                            format!("(= {item} {})", this.item(&value, &index)),
-                        ]
-                    };
-                    let each = if matches!(
-                        path,
-                        "List::any" | "List::all" | "List::find" | "List::position"
-                    ) {
-                        let outer = this.search_checks.replace(Vec::new());
-                        let each = this.item_value(closure, &item, facts, &state)?;
-                        let checks = std::mem::replace(&mut this.search_checks, outer).unwrap();
-                        for (mut path_to_panic, site) in checks {
-                            path_to_panic.push(this.visited(
-                                &value,
-                                &index,
-                                &each,
-                                path == "List::all",
-                            ));
-                            this.check_panic(path_to_panic, site)?;
-                        }
-                        each
-                    } else {
-                        this.item_value(closure, &item, facts, &state)?
-                    };
+                    let each = this.list_item(path, &value, closure, &item, &state)?;
                     this.list_result(path, &value, each, ty)?
                 }
                 _ => return unknown(format!("`prove` does not know `{path}`")),
@@ -93,6 +66,36 @@ impl<'a> Prover<'a> {
             this.trust(path);
             Ok(vec![(state, Exit::Value(this.short(result, ty)?))])
         })
+    }
+
+    fn list_item(
+        &mut self,
+        path: &str,
+        list: &str,
+        closure: Closure<'a>,
+        item: &Type,
+        state: &State,
+    ) -> Step<ItemValue> {
+        let index = self.unused_name();
+        self.tell(&format!("(declare-const {index} Int)"))?;
+        let facts = |value: &str, this: &Self| {
+            vec![this.has_index(list, &index), format!("(= {value} {})", this.item(list, &index))]
+        };
+        if !matches!(path, "List::any" | "List::all" | "List::find" | "List::position") {
+            return self.item_value(closure, item, facts, state);
+        }
+        let outer = self.search_checks.replace(Vec::new());
+        let each = self.item_value(closure, item, facts, state);
+        let checks = std::mem::replace(&mut self.search_checks, outer).expect("a search");
+        for (mut facts, site) in checks {
+            // With no predicate result, only the first item is certain to be visited.
+            facts.push(match &each {
+                Ok(value) => self.visited(list, &index, value, path == "List::all"),
+                Err(_) => format!("(= {index} 0)"),
+            });
+            self.check_panic(facts, site)?;
+        }
+        each
     }
 
     /// `facts` says what is known about the item. A panic in the closure is a panic for some item.
