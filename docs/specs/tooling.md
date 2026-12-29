@@ -45,7 +45,7 @@ The contract for the commands `build`, `run`, `eval`, `test` and `fmt`, and for 
 - [x] CHOSEN: a list of numbers that does not fit on one line has as many numbers on each line as fit. A list with other items, or with a comment, has one item on each line.
 - [x] CHOSEN: when the condition of an `if` or a `while` breaks at `&&` or `||`, the `{` is on its own line, so that the block does not look like a part of the condition.
 - [x] CHOSEN: `fmt` changes `let mut` to `let` when nothing changes the variable and the program has no errors. The compiler has no warnings: what a tool can correct needs no message.
-- [x] CHOSEN: `fmt` writes a string with `{{` or `}}` and without an interpolation or an escape as a raw string: `"a {{ b"` becomes `r"a { b"`. So the code shows the text that the program sees.
+- [x] CHOSEN: `fmt` writes a string expression with `{{` or `}}` and without an interpolation or an escape as a raw string: `"a {{ b"` becomes `r"a { b"`. It keeps the original spelling in patterns and test names.
 - [x] CHOSEN: `fmt` formats all `.osl` files below the directory, also files that are not in the `src` of a project, such as examples. `check` reads only the program.
 - [x] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change.
 
