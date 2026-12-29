@@ -380,6 +380,23 @@ fn f(x: F) { match x { Err(e: B) => {} _ => {} } }";
 }
 
 #[test]
+fn a_variable_of_an_ended_block_is_named() {
+    let help = "ended with its block: declare it before that block, or give the value of the \
+                block to a variable";
+    let source = "fn f(o: Option<int>) -> int {
+    match o {
+        Some(part) => { let total = part + 1; total }
+        None => total,
+    }
+}";
+    let error = format!("E0400 there is no `total` here [the `total` of line 3 {help}]");
+    assert_eq!(errors(source), [error]);
+    // A name that is only similar is a worse guess than the same name.
+    let error = format!("E0400 there is no `item` here [the `item` of line 1 {help}]");
+    assert_eq!(errors("fn f(items: List<int>) -> int { for item in items {} item }"), [error]);
+}
+
+#[test]
 fn a_fallible_closure_can_run_for_ever() {
     let start = "fn both<T, E>(work: fn() -> T ! E) -> T ! E { work() }";
     let check = |body: &str| errors(&format!("{start} fn f() {{ {body} }}"));

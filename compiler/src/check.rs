@@ -20,7 +20,7 @@ use crate::signature::{
     FunctionSignature, GenericSignature, Signature, Signatures, TypeBody, TypeSignature,
     written_type,
 };
-use crate::span::Span;
+use crate::span::{Span, line_column};
 use crate::standard::{PRELUDE, is_standard};
 use crate::types::{Named, Type};
 use expression::Want;
@@ -1370,6 +1370,17 @@ impl<'a> Checker<'a> {
         matches!(tree.items[item.index as usize].kind, ItemKind::Trait(_))
     }
 
+    /// The help for a name that no open scope has, but an earlier block of this function.
+    fn ended_variable(&self, name: &str) -> Option<String> {
+        let variable = self.locals.iter().rfind(|local| &*local.name == name)?;
+        let source = &self.shared.program.module(self.module).source.text;
+        let (line, _) = line_column(source, variable.span.start);
+        Some(format!(
+            "the `{name}` of line {line} ended with its block: declare it before that block, or \
+             give the value of the block to a variable"
+        ))
+    }
+
     fn unknown_name(&mut self, name: &Name) {
         let Shared { program, resolved, .. } = self.shared;
         let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
@@ -1381,6 +1392,7 @@ impl<'a> Checker<'a> {
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
         let known = habits::replacement(&name.text).map(String::from);
+        let known = known.or_else(|| self.ended_variable(&name.text));
         let exact = || possible_imports(program, self.module, &name.text, false);
         let error = match (known.or_else(exact), near) {
             (Some(help), _) => error.help(help),
