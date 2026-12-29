@@ -28,7 +28,8 @@ pub struct DateTime {
         "{two(self.hour)}:{two(self.minute)}:{two(self.second)}"
     }
 
-    /// The seconds since the start of 1970 in UTC.
+    /// The seconds since the start of 1970 in UTC. Uses the stored offset, including when
+    /// the local clock repeats an hour. Panics outside the system calendar.
     pub pure fn to_unix(self) -> int {
         unix_seconds(self)
     }
@@ -115,8 +116,9 @@ pub pure fn utc(unix: num) -> DateTime;
 /// The time of a clock in the time zone of this computer.
 pub fn local(unix: num) -> DateTime;
 
-/// The seconds since 1970 when the clocks here show this time. Parts that are too large go on: day
-/// 32 of January is the first of February.
+/// Converts local time to seconds since 1970. The system resolves skipped and repeated times
+/// and carries extra days into the next month: 32 January becomes 1 February.
+/// Panics if a part or the resulting date is outside the system calendar.
 pub fn from_local(year: int, month: int, day: int, hour: int, minute: int, second: int) -> int;
 
 pure fn unix_seconds(time: DateTime) -> int;
