@@ -467,6 +467,42 @@ fn a_fallible_closure_can_run_for_ever() {
 }
 
 #[test]
+fn mixed_error_union_callback_infers_the_remaining_errors() {
+    for (declarations, failures) in [
+        ("struct B {} struct A {}", "A | B"),
+        ("struct A {} struct B {}", "A | B"),
+        ("struct B {} struct A {} struct C {}", "A | B | C"),
+        ("struct A {}", "A"),
+    ] {
+        let source = format!(
+            "{declarations}
+            fn take<T>(read: fn() -> int ! A | T) {{}}
+            fn read() -> int ! {failures} {{ 1 }}
+            fn main() {{ take(read); }}"
+        );
+        assert_eq!(analysis_codes(&source), NONE, "{source}");
+    }
+}
+
+#[test]
+fn mixed_error_union_callback_rejects_a_missing_fixed_error() {
+    let source = "struct A {} struct B {}
+        fn take<T>(read: fn() -> int ! A | T) {}
+        fn read() -> int ! B { 1 }
+        fn main() { take(read); }";
+    assert_eq!(analysis_codes(source), ["E0401"]);
+}
+
+#[test]
+fn mixed_error_union_callback_respects_the_type_from_another_argument() {
+    let source = "struct A {} struct B {} struct C {}
+        fn take<T>(other: T, read: fn() -> int ! A | T) {}
+        fn read() -> int ! A | B { 1 }
+        fn main() { take(C {}, read); }";
+    assert_eq!(analysis_codes(source), ["E0401"]);
+}
+
+#[test]
 fn an_endless_while_as_the_result_is_a_loop() {
     let found = errors("fn f(a: int) -> int { while true { if a > 1 { return a; } } }");
     assert!(
