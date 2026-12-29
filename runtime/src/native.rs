@@ -397,6 +397,19 @@ fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Value {
     Value::option(best.map(|(_, item)| item.clone()))
 }
 
+fn split_text(text: Value, separator: Value, limit: usize, from_right: bool) -> Value {
+    let (text, separator) = (text.as_str(), separator.as_str());
+    if separator.is_empty() {
+        panic("`split` needs a separator that is not empty; use `chars()`");
+    }
+    if !from_right {
+        return strings(text.splitn(limit, separator));
+    }
+    let mut parts: Vec<_> = text.rsplitn(limit, separator).map(Value::str).collect();
+    parts.reverse();
+    Value::list(parts)
+}
+
 fn split_bytes(data: Value, separator: &[u8]) -> Value {
     let all = bytes(&data);
     let mut parts = Vec::new();
@@ -781,13 +794,9 @@ fn text(method: &str) -> Option<Native> {
         }),
         "lines" => native!(|a| strings(a.value(0).as_str().lines())),
         "words" => native!(|a| strings(a.value(0).as_str().split_whitespace())),
-        "split" => native!(|a| {
-            let (text, separator) = (a.value(0), a.value(1));
-            if separator.as_str().is_empty() {
-                panic("`split` needs a separator that is not empty; use `chars()`");
-            }
-            strings(text.as_str().split(separator.as_str()))
-        }),
+        "split" => native!(|a| split_text(a.value(0), a.value(1), usize::MAX, false)),
+        "split_n" => native!(|a| split_text(a.value(0), a.value(1), count_of(&a.value(2)), false)),
+        "rsplit_n" => native!(|a| split_text(a.value(0), a.value(1), count_of(&a.value(2)), true)),
         "split_once" => {
             optional!(|a| {
                 let (text, separator) = (a.value(0), a.value(1));

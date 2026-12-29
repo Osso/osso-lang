@@ -220,6 +220,12 @@ pub struct str: Show & Ord & Hash {
     pub pure fn lines(self) -> List<str>;
     /// The parts between all separators, also the empty ones. It panics when `separator` is empty.
     pub pure fn split(self, separator: str) -> List<str>;
+    /// At most `max_parts` parts. Split from the left and keep the rest in the last part.
+    /// A nonpositive limit gives `[]`. An empty separator always causes a panic.
+    pub pure fn split_n(self, separator: str, max_parts: int) -> List<str>;
+    /// As `split_n`, but split from the right. Keep the rest in the first part.
+    /// The parts stay in their original order.
+    pub pure fn rsplit_n(self, separator: str, max_parts: int) -> List<str>;
     /// The parts between white space of any length. No part is empty.
     pub pure fn words(self) -> List<str>;
     /// The position of the first `part` at `start` or after it, in bytes.

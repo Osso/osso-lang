@@ -12,6 +12,14 @@ fn main() {
     assert(face.to_bytes().count(b"") == 17);
     assert("".count("a") == 0);
     assert("aaa".count("aa") == 1);
+    assert("aaa".split_n("aa", 2) == ["", "a"]);
+    assert("aaa".rsplit_n(max_parts: 2, separator: "aa") == ["a", ""]);
+    assert("a:é:🎯".rsplit_n(":", 2) == ["a:é", "🎯"]);
+    assert("a:é:🎯".split_n(":", 2) == ["a", "é:🎯"]);
+    assert("a:é:🎯".split_n(":", 1) == ["a:é:🎯"]);
+    assert("a".split_n(":", -1).is_empty());
+    assert("".rsplit_n(":", 0).is_empty());
+    assert("::".rsplit_n(":", 2.pow(90)) == ["", "", ""]);
     assert(face.pad_start(5, "π") == "π" + face);
     assert(face.pad_end(4, "π") == face);
     assert(name.pad_start(7) == name);
