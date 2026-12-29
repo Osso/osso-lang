@@ -436,13 +436,8 @@ impl<'a> Decoder<'a> {
 
     fn exact_number(&mut self) -> Decoded<Value> {
         let text = self.number()?;
-        let exponent = text.split_once(['e', 'E']).map_or(Ok(0i32), |(_, digits)| digits.parse());
-        match exponent {
-            Ok(exponent) if exponent.abs() <= number::MAX_EXPONENT => {
-                Ok(number::parse_num(text).expect("a JSON number is a number of the language"))
-            }
-            _ => Err(format!("the exponent of {text} is too large")),
-        }
+        // `number` already checked the syntax. Only the exponent limit remains.
+        number::parse_num(text).ok_or_else(|| format!("the exponent of {text} is too large"))
     }
 
     fn string(&mut self) -> Decoded<Cow<'a, str>> {

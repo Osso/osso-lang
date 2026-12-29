@@ -79,6 +79,11 @@ fn main() -> () ! DecodeError {
 ]}"#);
     show_error::<float>("1e400");
     show_error::<num>("1e10001");
+    for text in ["1e-10001", "1e-2147483648", "1e-2147483649"] {
+        assert(num::parse(text) == None);
+        assert(json::decode::<num>(text).is_err());
+    }
+    assert(json::decode::<num>("1e-10000").ok() == Some(1 / 10.pow(10000)));
     print(fields::<Page<int>>());
     print(reflect::type_of::<Map<str, Page<Shape>>>());
     print(describe([Some(1.5)]));
