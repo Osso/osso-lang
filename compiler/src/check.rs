@@ -785,14 +785,12 @@ impl<'a> Checker<'a> {
             self.limited_types(&signature.result, result.span, &mut limited);
         }
         self.require_bounds(limited);
-        if !self.errors.is_empty() {
+        if !signature.params.iter().any(|param| param.has_default) {
             errors.extend(self.errors);
             return None;
         }
         let params = function.params.iter().zip(&signature.params);
-        let mut values = params.map(|(param, known)| (param.default.as_ref(), &known.ty));
-        let has_default = signature.params.iter().any(|param| param.has_default);
-        has_default.then(|| self.only_defaults(&mut values))
+        Some(self.only_defaults(params.map(|(param, known)| (param.default.as_ref(), &known.ty))))
     }
 
     fn test(mut self, body: &'a ast::Block) -> (Body, Vec<Diagnostic>) {
@@ -895,13 +893,21 @@ impl<'a> Checker<'a> {
         traits: &[Named],
         found: &mut Vec<(Type, Span)>,
     ) {
-        for (index, named) in traits.iter().enumerate() {
-            // An alias can expand one written path into several traits.
-            let span = if traits.len() == paths.len() {
-                paths[index].span
-            } else {
-                paths[0].span.to(paths[paths.len() - 1].span)
-            };
+        if traits.len() == paths.len() {
+            for (named, path) in traits.iter().zip(paths) {
+                self.limited_named(named, path.span, found);
+            }
+            return;
+        }
+        let spans = crate::signature::expanded_trait_spans(
+            self.shared.program,
+            self.shared.resolved,
+            self.module,
+            paths,
+            &self.generics,
+            self.self_type,
+        );
+        for (named, span) in traits.iter().zip(spans) {
             self.limited_named(named, span, found);
         }
     }
@@ -951,9 +957,10 @@ impl<'a> Checker<'a> {
     }
 
     fn require_bounds(&mut self, types: Vec<(Type, Span)>) {
-        for (ty, span) in types {
-            if !self.is_allowed(&ty) {
-                self.wrong_part(&ty, span);
+        let mut reported = HashSet::default();
+        for (ty, span) in &types {
+            if !self.is_allowed(ty) && reported.insert((*span, ty)) {
+                self.wrong_part(ty, *span);
             }
         }
     }

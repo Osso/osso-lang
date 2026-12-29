@@ -205,6 +205,26 @@ pub fn written_type(
     (ty, collector.errors)
 }
 
+/// Recover the written path of each trait when an alias expanded into several.
+/// The signature pass has already resolved every path successfully.
+pub(crate) fn expanded_trait_spans(
+    program: &Program,
+    resolved: &Resolved,
+    module: ModuleId,
+    paths: &[PathType],
+    generics: &[&ast::Generic],
+    self_type: Option<&Type>,
+) -> Vec<Span> {
+    let mut collector = Collector { program, resolved, module, errors: Vec::new() };
+    let context = Context { generics, self_type };
+    let mut spans = Vec::new();
+    for path in paths {
+        let traits = collector.traits_named(path, context).expect("resolved trait path");
+        spans.extend(std::iter::repeat_n(path.span, traits.len()));
+    }
+    spans
+}
+
 struct Collector<'a> {
     program: &'a Program,
     resolved: &'a Resolved,
