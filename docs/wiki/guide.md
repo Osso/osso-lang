@@ -25,7 +25,7 @@ For a writer who knows Rust, Python or TypeScript. Each example is a whole progr
 | `std::socket` | TCP and Unix sockets |
 | `std::sqlite` | SQLite databases |
 | `std::task` | threads and channels |
-| `std::terminal` | the columns that a text takes (`width`, `fit`), also for `語` and `😀`; keys and full screen |
+| `std::terminal` | the columns that a text takes (`width`, `fit`), also for `語` and `😀`; `code_point_width` measures one Unicode scalar by number; keys and full screen |
 | `std::time` | the clock, dates and times; `Date::parse` reads `2026-01-31` |
 | `std::zone` | `use std::zone::Zone;` then `let ny = Zone::load("America/New_York")?;` reads the system files. `ny.at(0).clock()` gives `19:00:00`. For `date` equal to `2024-11-03`, `ny.instants(date, 1, 30, 0)` gives `[1730611800, 1730615400]` because the clock repeats that hour. |
 | `std::url` | addresses and relative links |
