@@ -6,7 +6,8 @@ pub enum Format {
     Raw,
     /// A short header and a checksum, as in a PNG image or a Git object.
     Zlib,
-    /// The content of a `.gz` file.
+    /// The content of a `.gz` file. Each member's optional name and comment can each have
+    /// up to 65,535 bytes before the terminating zero.
     Gzip,
 }
 
