@@ -196,6 +196,27 @@ fn main() {
 
 `assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. When `assert(a == b)` fails, the message shows both values. To expect any error, write `assert(load(path).is_err());`, and for one error `assert(load(path) == Err(Missing { path }));`. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`: it needs its own `use` lines, also for private items. A test that touches the computer names it: `test "load" uses files { ... }`, with `files`, `network`, `clock`, `processes`, `environment`, `input`, `random` or `libraries`. `fs::create_temp_dir()` in a test needs no cleanup: `osso test` removes the directory at the end. A `pure` function does no input or output, and it calls only functions that are `pure` too, also in its own module. You can leave `pure` out everywhere, except in a contract (`requires`, `ensures`) and where a trait asks for it.
 
+## What costs time
+
+Instructions of the processor for one operation in a release build, measured on amd64:
+
+| Operation | Instructions |
+|---|---|
+| `+`, `-`, `bit_and` of ints, `div` by a constant, a sum of floats | 1 to 5 |
+| A record, a tuple, an `Option` or an error that goes only into a small function or out of it | 0 to 5 |
+| `list[i]`, `list[i] = x`, `data[i] = x` | 10 to 20 |
+| The same through a field, `self.items[i] = x` | 5 more for each field |
+| `list.push(x)` | 20 |
+| `text += "ab"` | 110 |
+| A new record in a list, a map or a field | 140 |
+| `map[key] = x` with an int as the key | 270 |
+| The same with a tuple or a record as the key | 970 |
+| `/` or a sum with a fraction (`num`) | 320 to 410 |
+| A new text, `"a{i}"` | 460 |
+| The first change after a copy of a list | 17 for each item |
+
+So in the inner loop of a program: give a function that changes one buffer the buffer itself (`mut data: bytes`) and not the record that has it; make one int from two small ones for the key of a map (`y * width + x`); write `list.push(x)` and not `list += [x]`, which makes a list first (360); and use `div` or floats, not `/` on ints. Elsewhere, write the code that is easiest to read.
+
 ## Find more
 
 - [Examples](../../examples/), each with its output
