@@ -225,6 +225,35 @@ fn main() -> () ! IoError {
 
 This copies the first file or standard input without decoding the bytes. `read_until` keeps the delimiter. At the limit (default 1 MiB), the next read continues from the next byte. Copies share a position. `Input::Stdin` also shares it with `io::read`. Use `input.read(limit)?` for chunks or `input.read_exact(count)?` for fixed sizes. An early end is an error for `read_exact`.
 
+### Batch small writes to standard output
+
+Use `io::BufferedStdout {}` to group small byte writes. It writes the whole buffer when it reaches 65,536 bytes. Dropping the buffer does not flush it. Save the result of the work, flush, then propagate the error with `?`. This sends pending bytes on success and when a read returns an early error.
+
+With the same imports as above, replace `main` with this version:
+
+```osso
+fn copy(input: Input, mut out: io::BufferedStdout) -> () ! IoError {
+    loop {
+        let part = input.read_until(b'\n')?;
+        if part.is_empty() {
+            break;
+        }
+        out.write_bytes(part);
+    }
+}
+
+fn main() -> () ! IoError {
+    let path = env::args_bytes().first().unwrap_or(b"-");
+    let input = Input::open_bytes(path)?;
+    let mut out = io::BufferedStdout {};
+    let result = copy(input, mut out);
+    out.flush();
+    result?;
+}
+```
+
+Direct writes still bypass the buffer. Flush before a direct write if it must follow the buffered bytes. Buffered writes use the same failure behavior as `io::write_bytes`: a closed pipe ends the program with exit code 0; another write failure prints a message and ends it with exit code 1.
+
 ## Tests
 
 ```osso
