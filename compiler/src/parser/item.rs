@@ -312,6 +312,7 @@ impl Parser<'_> {
     /// Go habit: `fn f() int {`. Reports it at the type.
     fn arrow_is_missing(&mut self) -> bool {
         let is_missing = self.peek() == Token::Ident
+            && self.contract_kind().is_none()
             && matches!(self.ahead(1), Token::OpenBrace | Token::Less | Token::Not);
         if is_missing {
             let start = self.span().start as usize;
@@ -402,14 +403,17 @@ impl Parser<'_> {
         if self.eat(Token::Colon) { self.bounds() } else { Ok(Vec::new()) }
     }
 
+    fn contract_kind(&self) -> Option<ContractKind> {
+        match self.text() {
+            "requires" => Some(ContractKind::Requires),
+            "ensures" => Some(ContractKind::Ensures),
+            _ => None,
+        }
+    }
+
     fn contracts(&mut self) -> Parse<Vec<Contract>> {
         let mut contracts = Vec::new();
-        loop {
-            let kind = match self.at_word("requires") {
-                true => ContractKind::Requires,
-                false if self.at_word("ensures") => ContractKind::Ensures,
-                false => return Ok(contracts),
-            };
+        while let Some(kind) = self.contract_kind() {
             self.advance();
             contracts.push(Contract { kind, condition: self.head_expr()? });
             if matches!(self.peek(), Token::Comma | Token::Arrow) {
@@ -421,6 +425,7 @@ impl Parser<'_> {
                 );
             }
         }
+        Ok(contracts)
     }
 
     fn structure(&mut self) -> Parse<Struct> {

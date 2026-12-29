@@ -633,6 +633,14 @@ fn declarations_of_other_languages_have_a_help() {
 }
 
 #[test]
+fn a_contract_after_the_parameters_is_not_a_result_type() {
+    for clause in ["requires !x", "ensures !x", "requires { x }", "ensures { x }"] {
+        let source = format!("fn f(x: bool) {clause} {{}}");
+        assert!(parse(&source).errors.is_empty(), "{source}");
+    }
+}
+
+#[test]
 fn small_habits_of_other_languages_have_a_fix() {
     for (source, wanted) in [
         ("fn f(x: impl Show) {}", ""),
