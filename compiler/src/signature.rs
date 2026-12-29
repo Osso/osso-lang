@@ -294,6 +294,14 @@ impl Collector<'_> {
             ItemKind::Const(item) => Signature::Const(self.ty(&item.ty, top)),
             ItemKind::Alias(item) => {
                 let generics: Vec<_> = item.generics.iter().collect();
+                self.unique("type parameter", generics.iter().map(|generic| &generic.name));
+                for param in &generics {
+                    if let Some(bound) = param.bounds.first() {
+                        let message = "an alias cannot add a trait bound";
+                        let help = "put the bound on the type or function that needs it";
+                        self.report(Diagnostic::new("E0318", bound.span, message).help(help));
+                    }
+                }
                 let context = Context { generics: &generics, self_type: None };
                 Signature::Alias(self.bound_or_type(&item.ty, context, 0), generics.len())
             }
@@ -1313,6 +1321,20 @@ mod tests {
             errors("trait P {}\nimpl P for str { fn q(self) {} }"),
             ["E0315 the trait `P` has no method `q`"]
         );
+    }
+
+    #[test]
+    fn alias_parameters_are_distinct_names_without_extra_bounds() {
+        assert_eq!(
+            errors("type Pair<T, T> = (T, T);"),
+            ["E0203 the type parameter `T` is already declared"]
+        );
+        for source in [
+            "type A<T: Missing> = T;",
+            "trait Named {} type A<T: Named> = List<T>; fn f(x: A<int>) {}",
+        ] {
+            assert_eq!(errors(source), ["E0318 an alias cannot add a trait bound"]);
+        }
     }
 
     #[test]
