@@ -36,20 +36,46 @@ impl<'a> Builder<'_, 'a> {
         Some(Search { call, data, test: &args[0].value, result })
     }
 
-    /// `all` stops at the first false result, `any` at the first true one.
+    /// `count` visits every item. `all` stops at the first false result, `any` at the first true one.
     pub(super) fn predicate_test(&mut self, call: &'a hir::Expr) -> Option<Slot> {
         let context = self.shared.context;
+        let mut count = false;
         let mut all = false;
         let (data, args) = method_call(call, |callee| {
+            count = callee.item == context.list && context.is_method(callee, "count");
             all = context.is_method(callee, "all");
             [context.bytes, context.list].contains(&callee.item)
-                && (all || context.is_method(callee, "any"))
+                && (count || all || context.is_method(callee, "any"))
         })?;
+        if count {
+            return Some(self.count_matches(data, &args[0].value));
+        }
         let result = if all { ResultOfSearch::FirstFailure } else { ResultOfSearch::Index };
         let missing = self.label();
         let index = self.search(Search { call, data, test: &args[0].value, result }, missing);
         self.drop(index);
         Some(self.test_result(!all, missing))
+    }
+
+    fn count_matches(&mut self, data: &'a hir::Expr, matches: &'a hir::Expr) -> Slot {
+        let collection = self.value(data);
+        let test = self.value(matches);
+        let cursor = self.cursor(collection, &data.ty);
+        let total = self.word(ZERO);
+        let (next, end) = (self.label(), self.label());
+        self.op(Op::Label(next));
+        let item = self.next_item(&cursor, end);
+        let function = self.fill(|to| Op::Copy { to, from: test });
+        let condition = self.call(Callee::Value, vec![function, item]);
+        self.take(condition);
+        self.op(Op::Branch { condition, otherwise: next });
+        let one = self.word(ONE);
+        self.move_by(total, BinaryOp::Add, one);
+        self.op(Op::Jump(next));
+        self.op(Op::Label(end));
+        self.drop_cursor(&cursor);
+        self.drop(test);
+        total
     }
 
     /// Keep the receiver intact while the callback runs. `find` reads the matching item again.
