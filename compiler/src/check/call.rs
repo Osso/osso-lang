@@ -37,6 +37,12 @@ pub(super) struct Method<'a> {
     signature: &'a FunctionSignature,
 }
 
+fn has_open_error_union(ty: &Type) -> bool {
+    let Type::Function { result, .. } = ty else { return false };
+    let Type::Fallible { errors, .. } = &**result else { return false };
+    errors.len() > 1 && errors.iter().any(|ty| matches!(ty, Type::Variable(_)))
+}
+
 fn argument_position(
     signature: &FunctionSignature,
     index: usize,
@@ -964,10 +970,12 @@ impl<'a> Checker<'a> {
             return Vec::new();
         }
         let mut values: Vec<Option<Arg>> = args.iter().map(|_| None).collect();
-        // The other arguments decide the types that closures receive.
-        for closures in [false, true] {
+        // Other arguments can determine both closure inputs and the errors of a callback.
+        for callbacks in [false, true] {
             for (index, arg) in args.iter().enumerate() {
-                if matches!(arg.value.kind, ast::ExprKind::Closure { .. }) != closures {
+                let callback = matches!(arg.value.kind, ast::ExprKind::Closure { .. })
+                    || positions[index].is_some_and(|i| has_open_error_union(&params[i]));
+                if callback != callbacks {
                     continue;
                 }
                 values[index] = match positions[index] {

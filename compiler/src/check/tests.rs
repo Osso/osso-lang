@@ -485,6 +485,18 @@ fn mixed_error_union_callback_infers_the_remaining_errors() {
 }
 
 #[test]
+fn callback_error_parameters_come_from_arguments_not_union_order() {
+    let start = "struct A {} struct B {} fn read() -> int ! A | B { 1 }
+        fn take<X,Y>(read: fn() -> int ! X | Y, x: X, y: Y) {}
+        fn pair<X,Y>(read: fn() -> int ! X | Y) {}";
+    let call = |text: &str| analysis_codes(&format!("{start} fn main() {{ {text}; }}"));
+    assert_eq!(call("take(read, B {}, A {})"), NONE);
+    assert_eq!(call("take(read, A {}, B {})"), NONE);
+    assert_eq!(call("pair(read)"), ["E0401"]);
+    assert_eq!(call("pair::<B,A>(read)"), NONE);
+}
+
+#[test]
 fn mixed_error_union_callback_rejects_a_missing_fixed_error() {
     let source = "struct A {} struct B {}
         fn take<T>(read: fn() -> int ! A | T) {}

@@ -111,12 +111,7 @@ impl Inference {
         match (left.clone(), right.clone()) {
             (Type::Variable(a), Type::Variable(b)) if a == b => true,
             (Type::Variable(index), other) | (other, Type::Variable(index)) => {
-                if contains_variable(&self.resolve(&other), index) {
-                    return false;
-                }
-                self.solutions[index as usize] = Some(other);
-                self.solved.push(index);
-                true
+                self.solve(index, other)
             }
             // After an error, a variable is unknown too, so that its later uses are no more errors.
             (Type::Unknown, _) | (_, Type::Unknown) => true,
@@ -144,6 +139,15 @@ impl Inference {
         }
     }
 
+    fn solve(&mut self, index: u32, ty: Type) -> bool {
+        if contains_variable(&self.resolve(&ty), index) {
+            return false;
+        }
+        self.solutions[index as usize] = Some(ty);
+        self.solved.push(index);
+        true
+    }
+
     pub fn members(&self, errors: &[Type]) -> Vec<Type> {
         match self.resolve(&Type::Union(errors.into())) {
             Type::Union(members) => members.to_vec(),
@@ -169,6 +173,8 @@ impl Inference {
         let (mut fixed, mut rest) = match (open(&left), open(&right)) {
             (1, 0) => (left, right),
             (0, 1) => (right, left),
+            // An unordered set cannot say which of two parameters gets which error.
+            (2.., 0) | (0, 2..) => return false,
             _ => return self.unify_all(&left, &right),
         };
         let at = fixed.iter().position(|ty| self.is_open(ty)).unwrap();
