@@ -278,6 +278,12 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn to_str(self) -> Option<str>;
     /// The text, with the character U+FFFD in place of bytes that are not valid UTF-8.
     pub pure fn to_str_lossy(self) -> str;
+    /// Removes bytes in `set` from both ends. The default is space and bytes 9 through 13.
+    pub pure fn trim(self, set: bytes = b" \t\n\x0b\x0c\r") -> bytes;
+    /// Like `trim`, but only at the start.
+    pub pure fn trim_start(self, set: bytes = b" \t\n\x0b\x0c\r") -> bytes;
+    /// Like `trim`, but only at the end.
+    pub pure fn trim_end(self, set: bytes = b" \t\n\x0b\x0c\r") -> bytes;
     /// Converts ASCII A-Z to a-z. All other bytes stay the same.
     pub pure fn lower(self) -> bytes;
     /// Converts ASCII a-z to A-Z. All other bytes stay the same.

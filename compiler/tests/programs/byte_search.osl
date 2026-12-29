@@ -6,6 +6,15 @@ fn main() {
     assert(mixed.upper() == b"\xff@AZ[\0`AZ{\xc3\x89");
     assert(mixed == b"\xff@AZ[\0`az{\xc3\x89");
     assert(b"".lower().upper() == b"");
+    let padded = b" \t\x0b\xff \0\x0c\r\n";
+    assert(padded.trim() == b"\xff \0");
+    assert(padded.trim_start() == b"\xff \0\x0c\r\n");
+    assert(padded.trim_end() == b" \t\x0b\xff \0");
+    assert(padded.trim(set: b" \t\r\n") == b"\x0b\xff \0\x0c");
+    assert(padded.trim(b"") == padded);
+    assert(b"\0\xff\xff a\0\xff".trim(b"\xff\0") == b" a");
+    assert(b"\t \n".trim() == b"");
+    assert(b"".trim() == b"");
     let data = b"\xffab\0ab\n";
     assert(data.strip_prefix(b"\xffa") == Some(b"b\0ab\n"));
     assert(data.strip_suffix(part: b"ab\n") == Some(b"\xffab\0"));

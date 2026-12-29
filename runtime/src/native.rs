@@ -932,6 +932,23 @@ fn encode_hex(data: &[u8]) -> String {
     data.iter().flat_map(|byte| [digit(byte >> 4), digit(byte & 15)]).collect()
 }
 
+fn trim_bytes(data: Value, set: &[u8], start: bool, end: bool) -> Value {
+    let mut remove = [false; 256];
+    for &byte in set {
+        remove[usize::from(byte)] = true;
+    }
+    let input = bytes(&data);
+    let length = input.len();
+    let mut range = 0..length;
+    while start && !range.is_empty() && remove[usize::from(input[range.start])] {
+        range.start += 1;
+    }
+    while end && !range.is_empty() && remove[usize::from(input[range.end - 1])] {
+        range.end -= 1;
+    }
+    slice(data, range, length)
+}
+
 fn byte_functions(method: &str) -> Option<Native> {
     Some(match method {
         "len" => native!(|a| len(bytes(&a.value(0)).len())),
@@ -957,6 +974,9 @@ fn byte_functions(method: &str) -> Option<Native> {
         "ends_with" => {
             native!(|a| Value::bool(bytes(&a.value(0)).ends_with(bytes(&a.value(1)))))
         }
+        "trim" => native!(|a| trim_bytes(a.value(0), bytes(&a.value(1)), true, true)),
+        "trim_start" => native!(|a| trim_bytes(a.value(0), bytes(&a.value(1)), true, false)),
+        "trim_end" => native!(|a| trim_bytes(a.value(0), bytes(&a.value(1)), false, true)),
         "lower" => native!(|a| {
             let mut data = a.value(0);
             bytes_mut(&mut data).make_ascii_lowercase();
