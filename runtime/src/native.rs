@@ -266,8 +266,25 @@ fn part(whole: Value, start: &Value, end: Option<&Value>) -> Value {
     slice(whole, range, length)
 }
 
-fn slice(whole: Value, range: std::ops::Range<usize>, length: usize) -> Value {
-    if range == (0..length) {
+/// Keep at most twice the space of the result. Otherwise a short prefix could pin a large input.
+fn truncate_prefix(whole: &mut Value, end: usize) -> bool {
+    if whole.is_shared() {
+        return false;
+    }
+    let fits = |capacity: usize| end >= capacity.div_ceil(2);
+    match whole.data_mut() {
+        Some(Data::List(items)) if fits(items.capacity()) => items.truncate(end),
+        Some(Data::Bytes(bytes)) if fits(bytes.capacity()) => bytes.truncate(end),
+        Some(Data::Str(text)) if fits(text.capacity()) && text.is_char_boundary(end) => {
+            text.truncate(end);
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn slice(mut whole: Value, range: std::ops::Range<usize>, length: usize) -> Value {
+    if range.start == 0 && (range.end == length || truncate_prefix(&mut whole, range.end)) {
         return whole;
     }
     match whole.data() {

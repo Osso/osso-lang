@@ -47,6 +47,15 @@ fn main() {
     let mut message = text.slice(0..=text.byte_len() - 1);
     message += "!";
     print((text, message));
+    let mut prefix = b"ab".repeat(8);
+    prefix = prefix.slice(..prefix.len() - 1);
+    prefix.push(b'!');
+    let mut label = "aé".repeat(4);
+    label = label.slice(..label.byte_len() - 2);
+    let mut pairs = [[1], [2]].repeat(4);
+    pairs = pairs.take(6);
+    pairs[0].push(3);
+    print((prefix, label, pairs));
     let empty: List<str> = [];
     print(empty.slice(0..0).len());
 }
