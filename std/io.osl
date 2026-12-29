@@ -36,7 +36,9 @@ pub enum Input {
     }
 
     /// A whole record through the first `byte`, including it, or the rest at EOF.
-    /// Empty only at EOF. Use `read_until` instead to bound memory for long records.
+    /// Empty only at EOF with no bytes left. Panics if `byte` is outside 0..=255.
+    /// On an I/O error, file input retains partial bytes for the next read;
+    /// standard input discards them. Use `read_until` to bound memory for long records.
     pub fn read_record(self, byte: int) -> bytes ! IoError {
         // The largest possible byte buffer on amd64. The read grows it as bytes arrive.
         self.read_until(byte, 9223372036854775807)
