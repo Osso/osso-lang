@@ -35,6 +35,29 @@ pub(super) struct Method<'a> {
     signature: &'a FunctionSignature,
 }
 
+fn argument_position(
+    signature: &FunctionSignature,
+    index: usize,
+    arg: &ast::Argument,
+) -> Option<usize> {
+    match &arg.name {
+        None => (index < signature.params.len()).then_some(index),
+        Some(name) => signature.params.iter().position(|param| param.name == name.text),
+    }
+}
+
+fn accepts_arguments(signature: &FunctionSignature, args: &[ast::Argument]) -> bool {
+    let mut given = vec![false; signature.params.len()];
+    for (index, arg) in args.iter().enumerate() {
+        let Some(position) = argument_position(signature, index, arg) else { return false };
+        if given[position] {
+            return false;
+        }
+        given[position] = true;
+    }
+    signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
+}
+
 /// A call with parameter names in place of the arguments. Omit trailing defaults.
 fn example_call(method: &FunctionSignature) -> String {
     let count = method.params.iter().rposition(|param| !param.has_default).map_or(0, |i| i + 1);
@@ -918,16 +941,12 @@ impl<'a> Checker<'a> {
     ) -> Vec<Arg> {
         let mut positions = Vec::new();
         for (index, arg) in args.iter().enumerate() {
-            let position = match &arg.name {
-                None => (index < params.len()).then_some(index),
-                Some(name) => {
-                    let found = signature.params.iter().position(|param| param.name == name.text);
-                    if found.is_none() {
-                        self.unknown_parameter(signature, name);
-                    }
-                    found
-                }
-            };
+            let position = argument_position(signature, index, arg);
+            if position.is_none()
+                && let Some(name) = &arg.name
+            {
+                self.unknown_parameter(signature, name);
+            }
             if let Some(position) = position
                 && positions.contains(&Some(position))
             {
@@ -1127,7 +1146,7 @@ impl<'a> Checker<'a> {
         let Some(Method { mut callee, signature }) = found else {
             self.check_stray(args);
             if ty != Type::Unknown {
-                self.unknown_method(&receiver, &ty, name, span);
+                self.unknown_method(&receiver, &ty, name, args, span);
             }
             return self.invalid(span);
         };
@@ -1254,7 +1273,14 @@ impl<'a> Checker<'a> {
         )
     }
 
-    fn unknown_method(&mut self, receiver: &hir::Expr, ty: &Type, name: &Name, span: Span) {
+    fn unknown_method(
+        &mut self,
+        receiver: &hir::Expr,
+        ty: &Type,
+        name: &Name,
+        args: &[ast::Argument],
+        span: Span,
+    ) {
         let ty_text = self.show(ty);
         if let Type::Variable(_) = ty {
             self.report_unknown_type(receiver, name.span);
@@ -1293,7 +1319,25 @@ impl<'a> Checker<'a> {
             }
             _ => self.similar_method(error, ty, name),
         };
-        self.report(error);
+        self.report(self.check_method_fix(error, ty, args));
+    }
+
+    /// A rename alone must not leave an argument count or parameter name error.
+    fn check_method_fix(
+        &self,
+        mut error: Diagnostic,
+        ty: &Type,
+        args: &[ast::Argument],
+    ) -> Diagnostic {
+        if let Some(fix) = &error.fix
+            && fix.span == error.span
+            && let Some(method) = self.find_method(ty, &fix.replacement)
+            && !accepts_arguments(method.signature, args)
+        {
+            error.fix = None;
+            return error.help(format!("call it as `value.{}`", example_call(method.signature)));
+        }
+        error
     }
 
     /// The name of a variable that is also the name of a module with the item `name`.

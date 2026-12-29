@@ -575,6 +575,27 @@ fn a_method_without_parentheses_only_gets_a_fix_if_no_arguments_are_required() {
 }
 
 #[test]
+fn a_method_rename_must_fit_the_arguments() {
+    for (call, example) in [
+        ("append()", "push(value)"),
+        ("pusch()", "push(value)"),
+        ("every()", "all(matches)"),
+        ("length(1)", "len()"),
+        ("append(item: 2)", "push(value)"),
+    ] {
+        let found = body_errors(&format!("let mut xs = [1]; xs.{call};"));
+        assert!(
+            found.len() == 1 && found[0].ends_with(&format!("[call it as `value.{example}`]")),
+            "{found:?}"
+        );
+    }
+    for call in ["index_of(\"b\")", "index_of(start: 0, part: \"b\")"] {
+        let found = body_errors(&format!("let _ = \"abc\".{call};"));
+        assert_eq!(found, ["E0404 `str` has no method `index_of` <find>"]);
+    }
+}
+
+#[test]
 fn a_call_of_a_method_as_a_function_shows_the_method_call() {
     let check = |call: &str| body_errors(&format!("let x = {call};"));
     let is_method =
