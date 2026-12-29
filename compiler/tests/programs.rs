@@ -168,6 +168,7 @@ fn the_programs_of_the_guide_run() {
         "wrong line: milk\n",
         "Hello 0 people.\n",
         "",
+        "",
         "42\n",
     ];
     assert_eq!(programs.len(), expected.len());

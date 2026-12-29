@@ -229,9 +229,12 @@ This copies the first file or standard input without decoding the bytes. `read_u
 
 Use `io::BufferedStdout {}` to group small byte writes. It writes the whole buffer when it reaches 65,536 bytes. Dropping the buffer does not flush it. Save the result of the work, flush, then propagate the error with `?`. This sends pending bytes on success and when a read returns an early error.
 
-With the same imports as above, replace `main` with this version:
-
 ```osso
+use std::env;
+use std::fs::IoError;
+use std::io;
+use std::io::Input;
+
 fn copy(input: Input, mut out: io::BufferedStdout) -> () ! IoError {
     loop {
         let part = input.read_until(b'\n')?;
