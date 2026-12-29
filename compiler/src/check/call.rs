@@ -1246,9 +1246,11 @@ impl<'a> Checker<'a> {
             let callee = Callee { item, method: Some(index as u32), type_args, implementer };
             Some(Method { callee, signature: &signature.methods[index] })
         };
-        let traits = self.declared_traits(ty);
-        let from_traits =
-            || traits.iter().find_map(|named| in_type(named.item, &named.args, Some(ty.clone())));
+        let from_traits = || {
+            self.declared_traits(ty)
+                .iter()
+                .find_map(|named| in_type(named.item, &named.args, Some(ty.clone())))
+        };
         if let Type::Named(named) = ty
             && let Some(own) = in_type(named.item, &named.args, None)
         {
