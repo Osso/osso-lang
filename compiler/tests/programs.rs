@@ -837,6 +837,9 @@ fn input_shares_stdin_and_file_positions_across_copies() {
         .join(format!("input_positions_{}", std::process::id()));
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("-"), b"fi\0z").unwrap();
+    let mut records = vec![0xff; 1 << 20];
+    records.extend_from_slice(b"\r\n\nlast");
+    std::fs::write(directory.join("records"), records).unwrap();
     let source = r#"use std::fs::IoError; use std::io::Input;
         fn main() -> () ! IoError {
             let stdin = Input::open("-")?;
@@ -844,7 +847,7 @@ fn input_shares_stdin_and_file_positions_across_copies() {
             let stdin_bytes = Input::open_bytes(b"-")?;
             let file = Input::open_bytes(b"./-")?;
             let file_copy = file;
-            print(stdin_copy.read_until(255)?.to_hex());
+            print(stdin_copy.read_record(255)?.to_hex());
             print(file.read_exact(1)?.to_hex());
             print(stdin.read_exact(1)?.to_hex());
             print(file_copy.read_until(0)?.to_hex());
@@ -853,6 +856,13 @@ fn input_shares_stdin_and_file_positions_across_copies() {
             print(stdin.read()?.len());
             print(file_copy.read()?.len());
             print(Input::open("./-")?.read_exact(2)?.to_hex());
+            let records = Input::open("records")?;
+            let line = records.read_record(10)?;
+            print(line.len());
+            print(line.slice(1048575..).to_hex());
+            print(records.read_until(10)?.to_hex());
+            print(records.read_record(0)?.to_hex());
+            print(records.read_record(0)?.len());
         }"#;
     let program = directory.join("input_positions.osl");
     std::fs::write(&program, source).unwrap();
@@ -869,7 +879,10 @@ fn input_shares_stdin_and_file_positions_across_copies() {
     let output = child.wait_with_output().unwrap();
     std::fs::remove_dir_all(directory).unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert_eq!(output.stdout, b"73ff\n66\n61\n6900\n62\n7a\n0\n0\n6669\n");
+    assert_eq!(
+        output.stdout,
+        b"73ff\n66\n61\n6900\n62\n7a\n0\n0\n6669\n1048578\nff0d0a\n0a\n6c617374\n0\n"
+    );
 }
 
 #[test]

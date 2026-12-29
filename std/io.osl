@@ -35,6 +35,13 @@ pub enum Input {
         }
     }
 
+    /// A whole record through the first `byte`, including it, or the rest at EOF.
+    /// Empty only at EOF. Use `read_until` instead to bound memory for long records.
+    pub fn read_record(self, byte: int) -> bytes ! IoError {
+        // The largest possible byte buffer on amd64. The read grows it as bytes arrive.
+        self.read_until(byte, 9223372036854775807)
+    }
+
     /// Exactly `count` bytes. An earlier end is an error.
     pub fn read_exact(self, count: int) -> bytes ! IoError {
         match self {

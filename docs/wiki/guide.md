@@ -199,6 +199,8 @@ fn main() {
 
 Use `Input::open(path)?` for a text path or `Input::open_bytes(path)?` for raw path bytes. Only `-` selects standard input. To open a file named `-`, use `./-` or `Reader::open("-")?`.
 
+For one complete line of bytes, use `input.read_record(b'\n')?`. It keeps the newline if present. For a NUL-terminated record use `input.read_record(0)?`. An empty result means EOF. The entire record must fit in memory. To process long records in bounded pieces, use `read_until` as below.
+
 ```osso
 use std::env;
 use std::fs::IoError;
