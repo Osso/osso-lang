@@ -71,6 +71,7 @@ fn main() -> () ! IoError {
     reader.seek(0)?;
     print(message(reader.read_exact(20)));
     print(reader.read(2)?);
+    print(message(reader.read_exact(20)));
     print(reader.read_until(10)?);
     print(message(reader.read_line(2)));
     print(reader.read_exact(2)?);

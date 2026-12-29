@@ -28,23 +28,37 @@ impl<R: Read> Input<R> {
     }
 
     fn consume(&mut self, count: usize) -> Vec<u8> {
-        if self.first == 0 && count == self.started.len() {
-            return std::mem::take(&mut self.started);
+        if count == self.pending().len() {
+            return self.finish();
         }
         let data = self.pending()[..count].to_vec();
         self.first += count;
-        if self.first == self.started.len() {
-            self.started = Vec::new();
-            self.first = 0;
-        }
         data
     }
 
-    /// Only compact when more bytes must come from the source.
-    fn compact(&mut self) {
-        if self.first != 0 {
+    fn finish(&mut self) -> Vec<u8> {
+        if self.first == 0 {
+            return std::mem::take(&mut self.started);
+        }
+        let data = self.pending().to_vec();
+        self.started = Vec::new();
+        self.first = 0;
+        data
+    }
+
+    /// A retry can fail again. Move no more bytes than the caller has consumed.
+    fn make_room(&mut self) {
+        if self.first != 0 && self.first >= self.pending().len() {
             self.started.drain(..self.first);
             self.first = 0;
+        }
+    }
+
+    fn put_back_newline(&mut self) {
+        if self.first > 0 {
+            self.first -= 1;
+        } else {
+            self.started.push(b'\n');
         }
     }
 
@@ -58,9 +72,9 @@ impl<R: Read> Input<R> {
             return Ok(self.consume(limit));
         }
         let missing = limit - ready.len();
-        self.compact();
+        self.make_room();
         (&mut self.source).take(missing as u64).read_until(byte, &mut self.started)?;
-        Ok(std::mem::take(&mut self.started))
+        Ok(self.finish())
     }
 
     pub fn line(&mut self, limit: usize) -> io::Result<Option<String>> {
@@ -78,11 +92,7 @@ impl<R: Read> Input<R> {
         }
         if line.len() > limit {
             if has_end {
-                if self.first > 0 {
-                    self.first -= 1;
-                } else {
-                    self.started.push(b'\n');
-                }
+                self.put_back_newline();
             }
             return Err(io::Error::other(format!("a line has more than {limit} bytes")));
         }
@@ -95,11 +105,11 @@ impl<R: Read> Input<R> {
         if count <= self.pending().len() {
             return Ok(self.consume(count));
         }
-        self.compact();
-        let missing = count - self.started.len();
+        self.make_room();
+        let missing = count - self.pending().len();
         (&mut self.source).take(missing as u64).read_to_end(&mut self.started)?;
-        require_count(self.started.len(), count)?;
-        Ok(std::mem::take(&mut self.started))
+        require_count(self.pending().len(), count)?;
+        Ok(self.finish())
     }
 
     pub fn bytes(&mut self, limit: usize) -> io::Result<Vec<u8>> {
