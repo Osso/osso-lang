@@ -6,6 +6,7 @@ pub mod prove;
 pub mod run;
 pub mod test;
 
+use foldhash::HashMap;
 use osso::analysis::{Analysis, analyze};
 use osso::bindings::Bindings;
 use osso::diagnostic::Diagnostic;
@@ -26,20 +27,24 @@ const PANIC: u8 = 101;
 /// Prints the errors for people, and their number. A missing name is one error in each module, also
 /// when the module uses it many times.
 fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
-    let is_same = |(module, error): &(ModuleId, Diagnostic), other: &(ModuleId, Diagnostic)| {
-        matches!(error.code, "E0300" | "E0400")
-            && (*module, error.code, &error.message) == (other.0, other.1.code, &other.1.message)
-    };
-    let mut shown = 0;
-    for (index, found) in errors.iter().enumerate() {
-        if errors[..index].iter().any(|before| is_same(before, found)) {
-            continue;
+    let mut first = HashMap::default();
+    let mut groups: Vec<(ModuleId, &Diagnostic, usize)> = Vec::new();
+    for (module, error) in errors {
+        if matches!(error.code, "E0300" | "E0400") {
+            let key = (*module, error.code, &error.message);
+            let index = *first.entry(key).or_insert(groups.len());
+            if let Some((_, _, more)) = groups.get_mut(index) {
+                *more += 1;
+                continue;
+            }
         }
-        shown += 1;
-        let (module, error) = found;
-        let source = &program.module(*module).source;
+        groups.push((*module, error, 0));
+    }
+    let shown = groups.len();
+    for (module, error, more) in groups {
+        let source = &program.module(module).source;
         let text = error.render(&source.file, &source.text);
-        match errors[index + 1..].iter().filter(|other| is_same(found, other)).count() {
+        match more {
             0 => eprintln!("{text}"),
             1 => eprintln!("{text}note: 1 more place in this file has the same error\n"),
             more => eprintln!("{text}note: {more} more places in this file have the same error\n"),
