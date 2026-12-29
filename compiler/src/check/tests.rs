@@ -977,6 +977,43 @@ fn a_generic_failure_call_requires_a_named_error_even_when_matched() {
 }
 
 #[test]
+fn calls_check_generic_errors_used_only_in_the_body() {
+    let start = "struct Failure {}
+        fn use_it<T>(x: T) { let result: int ! T = Err(x); print(result); }";
+    let check = |source| analysis_codes(&format!("{start} {source}"));
+    for source in [
+        "fn main() { use_it(()); }",
+        "fn forward<U>(x: U) { use_it(x); } fn main() { forward(()); }",
+        "fn main() { let call = use_it::<()>; call(()); }",
+    ] {
+        assert_eq!(check(source), ["E0310"], "{source}");
+    }
+    assert_eq!(check("fn main() { use_it(Failure {}); }"), NONE);
+}
+
+#[test]
+fn a_method_checks_its_receivers_type_argument_used_only_as_a_body_error() {
+    let source = "struct Holder<T> {
+        value: T,
+        fn show_error(self) { let result: int ! T = Err(self.value); print(result); }
+    }
+    fn main() { let holder = Holder { value: () }; holder.show_error(); }";
+    assert_eq!(analysis_codes(source), ["E0310"]);
+}
+
+#[test]
+fn a_recursive_call_checks_a_permuted_type_argument_used_as_a_body_error() {
+    let source = "struct Failure {}
+        fn swap<A, B>(first: A, second: B, again: bool) {
+            if again { swap(second, first, false); }
+            let result: int ! A = Err(first);
+            print(result);
+        }
+        fn main() { swap(Failure {}, (), true); }";
+    assert_eq!(analysis_codes(source), ["E0310"]);
+}
+
+#[test]
 fn a_field_gives_the_arguments_of_its_trait() {
     let start = "trait Get<T> { pure fn get(self) -> T; }
         struct Three: Get<int> { pure fn get(self) -> int { 3 } }
