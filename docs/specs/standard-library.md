@@ -56,7 +56,7 @@ Equal items have no insertion-order guarantee.
 ### SQLite (`std::sqlite`)
 
 - [x] CHOSEN: parameters are a tuple, one value or `()`. A row becomes a struct by column names, a tuple by position, or one value.
-- [x] CHOSEN: a value that does not fit the wanted type is a `SqlError` with the column name. There is no silent conversion, except an integer to `float`, 0 or 1 to `bool`, and a float to `num` with the digits that the float shows. The last one is there because a `num` parameter that is not an integer is stored as the nearest float; without it, a price of 2 could be read back and a price of 0.5 not. NaN is an error, because SQLite would store NULL.
+- [x] CHOSEN: a value that does not fit the wanted type is a `SqlError` with the column name. There is no silent conversion, except an integer to `float`, 0 or 1 to `bool`, and a float to `num` with the digits of [`float.show()`](language.md#numbers-and-text), including its tie rule. The last one is there because a `num` parameter that is not an integer is stored as the nearest float; without it, a price of 2 could be read back and a price of 0.5 not. NaN is an error, because SQLite would store NULL.
 - [x] CHOSEN: a locked file is tried again for 5 seconds.
 - [x] CHOSEN: `open` can make the file, `open_existing` cannot, and `open_read_only` also refuses changes. After a writer stopped during a change, `open_read_only` can fail, because SQLite must write to undo the change.
 - [x] CHOSEN: the message of an error at opening has the path.

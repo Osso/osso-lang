@@ -3,7 +3,7 @@
 use crate::code::panic;
 use crate::native::{Native, native};
 use crate::number;
-use crate::operations::{show_quoted_value, type_info, type_named};
+use crate::operations::{show_float, show_quoted_value, type_info, type_named};
 use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
 
@@ -69,10 +69,10 @@ fn read(cell: &Value, shape: &Shape, cells: TypeId) -> Result<Value, String> {
         }
         Shape::Int | Shape::Num if is(Kind::Int) => inner(),
         Shape::Float if is(Kind::Float) => inner(),
-        // The digits that the database shows, so 0.1 is 1/10. An infinity has none.
+        // Use the digits of float.show(), so 0.1 is 1/10. An infinity has none.
         Shape::Num if is(Kind::Float) => {
             let number = inner().as_float().expect("the cell has a float");
-            number::parse_num(&number.to_string()).ok_or("an infinity is not a `num`")?
+            number::parse_num(&show_float(number)).ok_or("an infinity is not a `num`")?
         }
         Shape::Float if is(Kind::Int) => Value::float(number::to_float(&inner())),
         Shape::Str if is(Kind::Text) => inner(),
