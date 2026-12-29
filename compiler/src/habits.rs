@@ -274,6 +274,17 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
     Some(Habit::Help(help))
 }
 
+/// The call that replaces a familiar name in a standard module.
+pub fn module_name(module: &str, word: &str) -> Option<&'static str> {
+    Some(match (module, word) {
+        ("std::random", "int") => "write `random::number(start..end)`",
+        ("std::time", "Instant") => {
+            "measure seconds with `let start = time::monotonic();` and `time::monotonic() - start`"
+        }
+        _ => return None,
+    })
+}
+
 /// Help for a function that the type of the same name has in another language.
 pub fn function(ty: &str, word: &str) -> Option<&'static str> {
     Some(match (ty, word) {

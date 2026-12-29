@@ -1477,18 +1477,6 @@ fn a_returned_error_needs_err() {
 
 /// Each wrong program has one error, and its help or fix has the text.
 #[test]
-fn missing_standard_names_give_the_call_instead_of_the_module_list() {
-    for (module, call, example) in [
-        ("random", "int(0..5)", "random::number(start..end)"),
-        ("time", "Instant::now()", "time::monotonic() - start"),
-    ] {
-        let found = errors(&format!("use std::{module}; fn main() {{ print({module}::{call}); }}"));
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].starts_with("E0201") && found[0].contains(example), "{found:?}");
-    }
-}
-
-#[test]
 fn a_habit_of_another_language_names_the_osso_form() {
     let types = "enum K { A, B(int) } struct E {} fn e() -> int ! E { 1 }";
     for (body, text) in [
@@ -1561,6 +1549,8 @@ fn a_habit_of_another_language_names_the_osso_form() {
         assert!(found.len() == 1 && found[0].contains(text), "{body}: {found:?}");
     }
     for (source, text) in [
+        ("use std::random; fn f() { print(random::int(0..5)); }", "random::number(start..end)"),
+        ("use std::time; fn f() { print(time::Instant::now()); }", "time::monotonic() - start"),
         ("fn f() -> int { if true { 1 } }", "add `else { ... }`"),
         ("struct Q { a: int, fn b() -> int { self.a } }", "`fn name(self)`"),
         ("fn f<A>(a: A) -> str { a.name }", "`<T: Trait>`"),

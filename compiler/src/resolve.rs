@@ -100,12 +100,8 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
             program.module(tests).source.file
         ));
     }
-    match (source.name.as_str(), &*name.text) {
-        ("std::random", "int") => return error.help("write `random::number(start..end)`"),
-        ("std::time", "Instant") => {
-            return error.help("measure seconds with `let start = time::monotonic();` and `time::monotonic() - start`");
-        }
-        _ => {}
+    if let Some(help) = crate::habits::module_name(&source.name, &name.text) {
+        return error.help(help);
     }
     let declares_publicly =
         |module: &ModuleId| declares(*module).any(|item| item == (&*name.text, true));
