@@ -620,6 +620,20 @@ fn a_mutating_method_fix_needs_a_mutable_receiver() {
 }
 
 #[test]
+fn similar_float_names_are_not_interchangeable() {
+    for name in ["tanh", "logb", "log10p1", "logf"] {
+        let found = body_errors(&format!("print(0.5f.{name}());"));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].contains("[the methods are "), "{found:?}");
+        assert!(!found[0].contains('<'), "{found:?}");
+    }
+    assert_eq!(
+        body_errors("print(0.5f.to_fixed(2));"),
+        ["E0404 `float` has no method `to_fixed` <fixed>"]
+    );
+}
+
+#[test]
 fn a_method_rename_must_fit_the_arguments() {
     for (call, example) in [
         ("append()", "target.push(value)"),

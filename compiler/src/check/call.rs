@@ -1550,7 +1550,12 @@ impl<'a> Checker<'a> {
                 name.text
             ));
         }
-        suggest(error, name, "methods", &self.method_names(ty))
+        let methods = self.method_names(ty);
+        // A spelling neighbor can be a different operation, e.g. tanh and tan.
+        if self.is(ty, self.builtin().float) {
+            return error.help(format!("the methods are `{}`", methods.join("`, `")));
+        }
+        suggest(error, name, "methods", &methods)
     }
 
     /// The methods that code in this module can call on a value of the type.
