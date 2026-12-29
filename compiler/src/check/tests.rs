@@ -586,6 +586,12 @@ fn a_method_rename_must_fit_the_arguments() {
         let found = body_errors(&format!("let mut xs = [1]; xs.{call};"));
         assert!(found.len() == 1 && found[0].ends_with(&format!("`{example}`]")), "{found:?}");
     }
+    assert_eq!(
+        errors("fn g() -> int ! str { 1 } fn f() { print(g().to_string()); }"),
+        [
+            "E0404 `int ! str` has no method `to_string` [handle the error first, for example with `?`]"
+        ]
+    );
     for call in ["index_of(\"b\")", "index_of(start: 0, part: \"b\")"] {
         let found = body_errors(&format!("let _ = \"abc\".{call};"));
         assert_eq!(found, ["E0404 `str` has no method `index_of` <find>"]);

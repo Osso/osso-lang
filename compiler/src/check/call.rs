@@ -1354,24 +1354,29 @@ impl<'a> Checker<'a> {
             }
             _ => self.similar_method(error, ty, name),
         };
-        self.report(self.check_method_fix(error, ty, args));
+        let error = self.check_method_fix(error, receiver, ty, args);
+        self.report(error);
     }
 
-    /// A rename alone must not leave an argument count or parameter name error.
+    /// A rename needs an available method that accepts these arguments.
     fn check_method_fix(
-        &self,
+        &mut self,
         mut error: Diagnostic,
+        receiver: &hir::Expr,
         ty: &Type,
         args: &[ast::Argument],
     ) -> Diagnostic {
-        if let Some(fix) = &error.fix
-            && fix.span == error.span
-            && let Some(method) = self.find_method(ty, &fix.replacement)
-            && !accepts_arguments(method.signature, args)
-        {
-            error.fix = None;
-            return error.help(method_help(method.signature));
+        let Some(fix) = &error.fix else { return error };
+        if fix.span != error.span {
+            return error;
         }
+        let method = self.find_method(ty, &fix.replacement);
+        error.help = match method {
+            Some(method) if accepts_arguments(method.signature, args) => return error,
+            Some(method) => Some(method_help(method.signature)),
+            None => self.unhandled_help(receiver),
+        };
+        error.fix = None;
         error
     }
 
