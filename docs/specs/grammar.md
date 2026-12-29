@@ -14,13 +14,14 @@ Notation: `'x'` is a token, `[x]` is optional, `{x}` is zero or more, `|` is a c
 ```ebnf
 IDENT    = ( letter | '_' ) { letter | digit | '_' } ;      (* ASCII; '_' alone is the hole *)
 INT      = digit { digit | '_' } | '0x' hex { hex | '_' } | '0o' octal { octal | '_' } | '0b' bit { bit | '_' }
-         | "b'" ( ascii | escape | "\'" ) "'" ;            (* the number of one byte: b'a', b'\n', b'\xff' *)
+         | "b'" ( ascii | byte_escape | "\'" ) "'" ;            (* the number of one byte: b'a', b'\n', b'\xff' *)
 NUM      = digits '.' digits [ exp ] | digits exp ;          (* exact: 0.1, 1e3 *)
 FLOAT    = ( digits | NUM ) 'f' ;                            (* 0.5f, 2f *)
 STR      = '"' { char | escape | '{{' | '}}' | '{' expr '}' } '"' ;
 RAWSTR   = 'r"' { char } '"' | 'r#"' { char } '"#' | 'r##"' { char } '"##' | ... ;
-BYTES    = 'b"' { ascii | escape } '"' ;
-escape   = '\n' | '\r' | '\t' | '\0' | '\\' | '\"' | '\x' hex hex | '\u{' hex { hex } '}' ;
+BYTES    = 'b"' { char | escape } '"' ;                     (* UTF-8, no interpolation *)
+escape   = byte_escape | '\u{' hex { hex } '}' ;
+byte_escape = '\n' | '\r' | '\t' | '\0' | '\\' | '\"' | '\x' hex hex ;
 comment  = '//' to end of line ;                             (* '///' documents the next item *)
 ```
 
@@ -51,13 +52,15 @@ field    = { attr } [ 'pub' ] IDENT ':' type [ '=' expr ] ;
 enum     = 'enum' IDENT [ generics ] [ ':' bounds ] '{' list(variant) { method } '}' ;
 variant  = { attr } IDENT [ '(' list(type) ')' | '{' list(field) '}' ] ;
 trait    = 'trait' IDENT [ generics ] [ ':' bounds ] '{' { method } '}' ;
-method   = { attr } [ 'pub' ] fn ;                           (* ';' body only in a trait *)
+method   = { attr } [ 'pub' ] fn ;
 impl     = 'impl' [ generics ] path_type 'for' type '{' { method } '}' ;     (* only for a type of `std` *)
 
 const    = 'const' IDENT ':' type '=' expr ';' ;
 alias    = 'type' IDENT [ generics ] '=' type { '|' type } ';' ;
 test     = 'test' TEST_NAME [ 'uses' IDENT { ',' IDENT } ] block ;
 ```
+
+The parser accepts `;` in place of a function body. Only trait methods and native declarations in `std` can omit the body. Otherwise `check` reports E0135.
 
 `TEST_NAME` has the same opening and closing quotes as a `STR` token. The test runner uses the source text between them as written. It does not check or decode escapes or evaluate expressions. For example, `test "a\nb"` has a backslash and an `n` in its name.
 
@@ -82,10 +85,10 @@ assign_op = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 place    = ( IDENT | 'self' ) { '.' IDENT | '.' INT | '[' expr ']' } ;
 
 expr     = closure | 'return' [ expr ] | 'break' [ expr ] | 'continue' | pipe ;
-closure  = ( param | '(' list( param [ ':' type ] ) ')' ) '=>' expr ;
-param    = IDENT | '_' | '(' list(pattern) ')' ;
+closure  = ( binding | '(' list( binding [ ':' type ] ) ')' ) '=>' expr ;
+binding  = IDENT | '_' | '(' list(pattern) ')' ;
 pipe     = range { '|>' postfix } ;
-range    = or [ ( '..' | '..=' ) [ or ] ] ;
+range    = or | [ or ] ( '..' [ or ] | '..=' or ) ;
 or       = and { '||' and } ;
 and      = cmp { '&&' cmp } ;
 cmp      = sum [ ( '==' | '!=' | '<' | '<=' | '>' | '>=' ) sum ] ;
@@ -113,7 +116,7 @@ while    = 'while' cond block ;
 for      = 'for' pattern 'in' head_expr block ;
 ```
 
-`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional, and also after an arm that starts with a block, `if`, `match` or a loop: such an arm ends at its `}`, as a statement does. `({ ... } + 1)` needs the parentheses.
+`head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional. A statement or arm that starts with a `block_expr` ends at its `}` unless `.` or `?` follows. An arm that ends there needs no comma. Thus `if ready {} [a, b]` starts a list after the `if`. Use parentheses to index the result: `(if ready { a } else { b })[i]`.
 
 ### Patterns
 
