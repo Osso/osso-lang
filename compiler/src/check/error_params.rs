@@ -2,7 +2,7 @@
 
 use super::{
     BodyId, Checker, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Shared,
-    Signatures, Span, Type, union_error,
+    Signatures, Span, Type, same_declaration, union_error,
 };
 use crate::hir::Callee;
 use crate::types::union_members;
@@ -44,7 +44,7 @@ impl Fields {
         span: Span,
         show: impl Fn(&Type) -> String,
     ) -> Option<Diagnostic> {
-        self.groups(named).find_map(|group| union_error(&group, span, &show))
+        self.groups(named).find_map(|group| substituted_error(&group, span, &show))
     }
 }
 
@@ -69,7 +69,7 @@ impl FieldUses {
             Type::Union(errors) | Type::Fallible { errors, .. } if has_parameter(errors) => {
                 self.pending.push((item, errors.clone()));
             }
-            Type::Named(named) if has_parameter(&named.args) => {
+            Type::Named(named) if named.args.iter().any(is_open) => {
                 self.parents.entry(named.item).or_default().push((item, named.args.clone()));
             }
             _ => {}
@@ -84,7 +84,7 @@ impl FieldUses {
             }
             for (parent, args) in self.parents.get(&item).into_iter().flatten() {
                 let members = forward(&group, args, || recursive(&self.parents, *parent, item));
-                if has_parameter(&members) {
+                if needs_forwarding(&members) {
                     self.pending.push((*parent, members.into()));
                 }
             }
@@ -106,7 +106,7 @@ impl Uses {
                 self.groups.insert(errors.clone());
             }
             Type::Named(named) => {
-                for group in fields.groups(named).filter(|group| has_parameter(group)) {
+                for group in fields.groups(named).filter(|group| needs_forwarding(group)) {
                     self.groups.insert(group.into());
                 }
             }
@@ -124,6 +124,28 @@ impl Uses {
 
 fn has_parameter(group: &[Type]) -> bool {
     group.iter().any(|ty| matches!(ty, Type::Param(_)))
+}
+
+fn is_open(ty: &Type) -> bool {
+    ty.any(&|part| matches!(part, Type::Param(_)))
+}
+
+fn needs_forwarding(group: &[Type]) -> bool {
+    has_parameter(group) || same_declaration(group).is_some() && group.iter().any(is_open)
+}
+
+/// After an intermediate substitution E<A> and E<B> may still become identical.
+/// Check closed conflicts now, and keep the full group for callers further up.
+fn substituted_error(
+    group: &[Type],
+    span: Span,
+    show: impl Fn(&Type) -> String,
+) -> Option<Diagnostic> {
+    if same_declaration(group).is_some() && group.iter().any(is_open) {
+        let known = group.iter().filter(|ty| !matches!(ty, Type::Named(_)) || !is_open(ty));
+        return union_error(&known.cloned().collect::<Vec<_>>(), span, show);
+    }
+    union_error(group, span, show)
 }
 
 type Parents<K, A> = HashMap<K, Vec<(K, A)>>;
@@ -155,7 +177,7 @@ fn expands_open_type(member: &Type, args: &[Type]) -> bool {
         && member.any(&|ty| {
             let Type::Param(i) = ty else { return false };
             let arg = &args[*i as usize];
-            !matches!(arg, Type::Param(_)) && arg.any(&|part| matches!(part, Type::Param(_)))
+            !matches!(arg, Type::Param(_)) && is_open(arg)
         })
 }
 
@@ -196,10 +218,10 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
             if reported.contains(&(module, *span)) {
                 continue;
             }
-            if let Some(error) = union_error(&members, *span, show) {
+            if let Some(error) = substituted_error(&members, *span, show) {
                 reported.insert((module, *span));
                 errors.push((module, error));
-            } else if has_parameter(&members) {
+            } else if needs_forwarding(&members) {
                 pending.push((*caller, members.into()));
             }
         }
