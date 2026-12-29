@@ -200,6 +200,9 @@ impl Random {
                 let is_text = value.starts_with(['"', 'r']) && value.ends_with(['"', '#']);
                 let is_plain = !value.contains('\n') && !is_text;
                 let value = if is_plain { value } else { "value".into() };
+                if value.bytes().all(|b| b.is_ascii_digit()) {
+                    return format!("\"a {{ ({value}) }} b\"");
+                }
                 format!("\"a {{ {value} }} b\"")
             }
             6 => self.block_like(depth - 1),
