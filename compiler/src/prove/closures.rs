@@ -161,22 +161,7 @@ impl<'a> Prover<'a> {
                     format!("(= {} {})", item_at(&result, index), each.at(item))
                 }),
             ],
-            "List::filter" => {
-                let present = format!("(> (seq.len {result}) 0)");
-                vec![
-                    format!("(<= (seq.len {result}) {})", self.length(list)),
-                    self.for_items(&result, |_, item| {
-                        format!("(and {} (seq.contains {list} {}))", holds(item), one_item(item))
-                    }),
-                    format!(
-                        "(=> {} (= {result} {list}))",
-                        self.for_items(list, |_, item| holds(item))
-                    ),
-                    self.first_match(list, each, &present, |_, item| {
-                        format!("(= {} {item})", item_at(&result, "0"))
-                    })?,
-                ]
-            }
+            "List::filter" => self.filter_facts(list, each, &result)?,
             "List::find" | "List::position" => {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
                 let found = self.field(ty, SOME as usize, 0, &result)?;
@@ -192,6 +177,23 @@ impl<'a> Prover<'a> {
             self.tell(&format!("(assert {fact})"))?;
         }
         Ok(result)
+    }
+
+    fn filter_facts(&mut self, list: &str, each: &ItemValue, result: &str) -> Step<Vec<Term>> {
+        let present = format!("(> (seq.len {result}) 0)");
+        Ok(vec![
+            format!("(<= (seq.len {result}) {})", self.length(list)),
+            self.for_items(result, |_, item| {
+                format!("(and {} (seq.contains {list} {}))", each.at(item), one_item(item))
+            }),
+            self.for_items(list, |_, item| {
+                format!("(=> {} (seq.contains {result} {}))", each.at(item), one_item(item))
+            }),
+            format!("(=> {} (= {result} {list}))", self.for_items(list, |_, item| each.at(item))),
+            self.first_match(list, each, &present, |_, item| {
+                format!("(= {} {item})", item_at(result, "0"))
+            })?,
+        ])
     }
 
     /// A match has an index where the predicate holds. All earlier items fail it.

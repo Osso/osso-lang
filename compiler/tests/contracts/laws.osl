@@ -198,6 +198,7 @@ pure fn a_missing_value_is_an_error(items: List<int>, value: Option<int>) -> int
 pure fn kept(items: List<int>, least: int) -> List<int>
     ensures result.len() <= items.len()
     ensures result.all(n => n >= least && items.contains(n))
+    ensures items.all(n => n < least || result.contains(n))
     ensures result.is_empty() == !items.any(n => n >= least)
     ensures items.any(n => n < least) || result == items
 {
