@@ -622,11 +622,13 @@ impl Collector<'_> {
                 return Type::Param(index as u32);
             }
             if &*name.text == "Self" {
-                return context.self_type.cloned().unwrap_or_else(|| {
+                let Some(owner) = context.self_type else {
                     let message = "`Self` has a meaning only inside a type or trait";
                     self.report(Diagnostic::new("E0300", name.span, message));
-                    Type::Unknown
-                });
+                    return Type::Unknown;
+                };
+                self.check_arguments(path_type, 0);
+                return owner.clone();
             }
         }
         let Some(item) = self.item_at(segments) else { return Type::Unknown };
@@ -1203,6 +1205,21 @@ mod tests {
                 "add it to the body: `fn b(self) -> int { ... }`",
                 "the trait declares `fn c(self)`",
             ]
+        );
+    }
+
+    #[test]
+    fn self_already_has_the_type_arguments_of_its_owner() {
+        for source in [
+            "struct S { fn next(self) -> Self<int> { self } }",
+            "struct S<T> { x: T, fn next(self) -> Self<str> { self } }",
+            "trait A { fn next(self) -> Option<Self<int>>; }",
+        ] {
+            assert_eq!(errors(source), ["E0301 `Self` takes 0 type arguments, found 1"]);
+        }
+        assert_eq!(
+            errors("struct S<T> { x: T, fn next(self, other: S<int>) -> Self { self } }"),
+            [""; 0]
         );
     }
 
