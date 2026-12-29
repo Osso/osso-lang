@@ -38,46 +38,48 @@ fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
-    let run = move || match osso::image::attached(Path::new(THIS_PROGRAM)) {
+    match osso::image::attached(Path::new(THIS_PROGRAM)) {
         Ok(None) => command(&args),
-        Ok(Some(image)) => commands::exit_code(osso::load::run_stored(image, args)),
+        Ok(Some(image)) => with_stack(|| commands::exit_code(osso::load::run_stored(image, args))),
         Err(error) => {
             eprintln!("error: the program cannot read itself: {error}");
             ExitCode::from(FAILURE)
         }
-    };
-    let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
-    match thread.spawn(run) {
-        Ok(main) => main.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-        Err(error) => {
-            eprintln!(
-                "error: the system cannot start the main thread: {error}\nhelp: check the address \
-                 space limit `ulimit -v`; the main stack reserves {} MiB",
-                STACK >> 20
-            );
-            ExitCode::from(101)
-        }
     }
+}
+
+fn with_stack(run: impl FnOnce() -> ExitCode + Send) -> ExitCode {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().name("main".into()).stack_size(STACK);
+        match thread.spawn_scoped(scope, run) {
+            Ok(main) => main.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(error) => {
+                eprintln!(
+                    "error: the system cannot start the main thread: {error}\nhelp: check the address \
+                     space limit `ulimit -v`; the main stack reserves {} MiB",
+                    STACK >> 20
+                );
+                ExitCode::from(101)
+            }
+        }
+    })
 }
 
 fn command(args: &[String]) -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        ["run" | "build" | "test" | "prove" | "eval" | "check" | "fmt", "--help" | "-h"] => {
+        ["help" | "--help" | "-h"]
+        | ["run" | "build" | "test" | "prove" | "eval" | "check" | "fmt", "--help" | "-h"] => {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
-        ["run", ref rest @ ..] => commands::run::run(rest),
-        ["build", ref rest @ ..] => commands::build::run(rest),
-        ["test", ref rest @ ..] => commands::test::run(rest),
-        ["prove", ref rest @ ..] => commands::prove::run(rest),
-        ["eval", ref rest @ ..] => commands::eval::run(rest),
-        ["check", ref rest @ ..] => commands::check::run(rest),
-        ["fmt", ref rest @ ..] => commands::fmt::run(rest),
-        ["help" | "--help" | "-h"] => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
-        }
+        ["run", ref rest @ ..] => with_stack(|| commands::run::run(rest)),
+        ["build", ref rest @ ..] => with_stack(|| commands::build::run(rest)),
+        ["test", ref rest @ ..] => with_stack(|| commands::test::run(rest)),
+        ["prove", ref rest @ ..] => with_stack(|| commands::prove::run(rest)),
+        ["eval", ref rest @ ..] => with_stack(|| commands::eval::run(rest)),
+        ["check", ref rest @ ..] => with_stack(|| commands::check::run(rest)),
+        ["fmt", ref rest @ ..] => with_stack(|| commands::fmt::run(rest)),
         ["version" | "--version" | "-V"] => {
             println!("osso {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS

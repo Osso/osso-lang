@@ -70,13 +70,20 @@ fn check_programs(directory: &str, least: usize) {
 }
 
 #[test]
-fn the_version_is_printed() {
-    let output = osso(&["--version"]);
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        concat!("osso ", env!("CARGO_PKG_VERSION"), "\n")
-    );
-    assert!(output.status.success());
+fn help_and_version_do_not_need_the_compiler_stack() {
+    let small = |args: &[&str]| {
+        let output = Command::new("prlimit")
+            .args(["--as=209715200", env!("CARGO_BIN_EXE_osso")])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        text(&output.stdout)
+    };
+    assert_eq!(small(&["--version"]), concat!("osso ", env!("CARGO_PKG_VERSION"), "\n"));
+    let help = small(&["--help"]);
+    assert!(help.starts_with("usage: osso <command>"));
+    assert_eq!(small(&["run", "--help"]), help);
 }
 
 #[test]
