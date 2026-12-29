@@ -555,6 +555,18 @@ pub fn to_octal(value: &Value) -> String {
     format!("{:o}", &*to_big(value))
 }
 
+pub fn radix(value: &Value) -> Option<u32> {
+    let base = value.as_small()?;
+    (2..=36).contains(&base).then_some(base as u32)
+}
+
+pub fn parse_radix(text: &str, radix: u32) -> Option<Value> {
+    match text.strip_prefix('-') {
+        Some(digits) => Some(negate(&parse_digits(digits, radix)?)),
+        None => parse_digits(text, radix),
+    }
+}
+
 /// Reads digits of the base `radix`, without a sign.
 pub fn parse_digits(text: &str, radix: u32) -> Option<Value> {
     let valid = !text.is_empty() && text.chars().all(|digit| digit.is_digit(radix));

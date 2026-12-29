@@ -766,6 +766,8 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 ",
     );
     assert_eq!(unfit, "`reflect::build` cannot make `int` from Data::Bool(true)");
+    let bad_radix = failing("bad_radix", "print(42.to_radix(37));").1;
+    assert_eq!(bad_radix, "37 is not a base from 2 to 36");
     let bad_precision = failing("bad_precision", "print(1f.significant(0));").1;
     assert_eq!(bad_precision, "0 is not a positive number of significant digits");
     let no_integer = failing("p12", "print((1.0f / 0.0f).round());").1;

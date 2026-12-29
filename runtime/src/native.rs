@@ -660,6 +660,16 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             parsed.map(Value::float)
         }),
         ("int", "parse") => optional!(|a| number::parse_int(a.value(0).as_str())),
+        ("int", "parse_radix") => {
+            optional!(|a| { number::parse_radix(a.value(0).as_str(), number::radix(&a.value(1))?) })
+        }
+        ("int", "to_radix") => native!(|a| {
+            let base = a.value(1);
+            let Some(radix) = number::radix(&base) else {
+                panic(format!("{} is not a base from 2 to 36", show(&base)));
+            };
+            Value::str(number::to_big(&a.value(0)).to_str_radix(radix))
+        }),
         ("int", "to_hex") => native!(|a| Value::str(number::to_hex(&a.value(0)))),
         ("int", "parse_hex") => {
             optional!(|a| number::parse_digits(a.value(0).as_str(), 16))

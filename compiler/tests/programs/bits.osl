@@ -15,6 +15,20 @@ fn main() {
     print((1.shift_left(100) == big, big.shift_right(99), (-big).shift_right(101)));
     print((3.shift_left(61), (-3).shift_left(61), 3.shift_left(60)));
     print((-5).shift_right(1) == (-5).div(2));
+    assert((-35).to_radix(36) == "-z");
+    assert(int::parse_radix("-00Ff", 16) == Some(-255));
+    assert(int::parse_hex("-ff") == None && int::parse_octal("-7") == None);
+    for base in 2..37 {
+        for value in [0, -1, big, -2.pow(255) + 1] {
+            assert(int::parse_radix(value.to_radix(base), base) == Some(value));
+        }
+    }
+    for invalid in ["", "-", "+1", "--1", " 1", "1_0", "0b1", "2", "１"] {
+        assert(int::parse_radix(invalid, 2) == None);
+    }
+    for invalid in [1, 37, 2.pow(200)] {
+        assert(int::parse_radix("0", invalid) == None);
+    }
     print((0.to_hex(), 255.to_hex(), (-255).to_hex(), big.to_hex()));
     print(
         (
