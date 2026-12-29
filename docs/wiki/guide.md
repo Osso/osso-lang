@@ -2,7 +2,7 @@
 
 For a writer who knows Rust, Python or TypeScript. Each example is a whole program, and a test checks it. The exact rules are in the [language contract](../specs/language.md).
 
-**All methods and functions are declared in [`std/`](../../std/)**, with a comment for each. Look there before you write a helper. `std/prelude.osl` needs no import. The other modules need one, such as `use std::fs;`.
+**The standard library declares its methods and functions in [`std/`](../../std/)**. Look there before you write a helper. `std/prelude.osl` needs no import. The other modules need one, such as `use std::fs;`.
 
 | Module | What it has |
 |---|---|
