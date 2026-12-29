@@ -38,7 +38,7 @@ Keywords: `break const continue else enum false fn for if impl in let loop match
 ```ebnf
 module   = { use } { item } ;
 use      = 'use' path [ '::' '{' list(IDENT) '}' ] ';' ;     (* absolute; no wildcard, no rename *)
-path     = IDENT { '::' IDENT } ;
+path     = IDENT { '::' IDENT } ;    (* spaces and line comments may surround '::', not split it *)
 
 item     = { attr } ( [ 'pub' ] ( fn | struct | enum | trait | const | alias ) | impl | test ) ;
 attr     = '#[' path [ '{' list(field_init) '}' ] ']' ;

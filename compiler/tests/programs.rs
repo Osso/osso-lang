@@ -374,6 +374,16 @@ fn imports_allow_spaces_and_line_comments_around_the_separator() {
     let result = osso(&["run", file.to_str().unwrap(), "--", "ok"]);
     assert!(result.status.success(), "{result:?}");
     assert_eq!(text(&result.stdout), "[\"ok\"]\ntrue\n");
+    let path = file.to_str().unwrap();
+    assert!(osso(&["fmt", path]).status.success());
+    let formatted = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        formatted
+            .starts_with("use // module\n    // name\n    std::env;\nuse std::ascii::is_digit;"),
+        "{formatted}"
+    );
+    assert!(osso(&["fmt", "--check", path]).status.success());
+    assert_eq!(osso(&["run", path, "--", "ok"]).stdout, result.stdout);
 }
 
 #[test]
@@ -679,7 +689,7 @@ fn eval_can_use_the_modules_of_the_project() {
     };
     assert_eq!(eval(r#"store::item(["x", "y"], 1)"#), ("y\n".into(), String::new()));
     assert_eq!(
-        eval("store // comment\n ::item([\"ok\"], env ::args().len())"),
+        eval("store // comment\n :: // item\n item([\"ok\"], env ::args().len())"),
         ("ok\n".into(), String::new())
     );
     let (_, message) = eval("store::missing()");

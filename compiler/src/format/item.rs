@@ -47,7 +47,7 @@ impl Formatter<'_> {
     }
 
     fn import(&mut self, import: &Use) -> Doc {
-        let mut docs = vec![text("use "), self.path(&import.path)];
+        let mut docs = vec![self.path(&import.path)];
         if let Some(names) = &import.names {
             // Comments keep their positions only when the order does not change.
             let has_comments = self.comments.first().is_some_and(|c| c.start < import.span.end);
@@ -59,7 +59,16 @@ impl Formatter<'_> {
             docs.push(self.list(("{", "}"), false, &names, |name| name.span, |f, n| f.name(n)));
         }
         docs.push(text(";"));
-        concat(docs)
+        // A comment above the first import would no longer keep that import from moving.
+        let mut comments = Vec::new();
+        while let Some(comment) = self.comment_before(import.span.end) {
+            comments.extend([self.comment_text(comment), Doc::HardLine]);
+        }
+        if comments.is_empty() {
+            return concat([text("use "), concat(docs)]);
+        }
+        comments.extend(docs);
+        concat([text("use "), indent(concat(comments))])
     }
 
     fn item(&mut self, item: &Item) -> Doc {
