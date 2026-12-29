@@ -1,27 +1,16 @@
-// `find`, `starts_with`, `ends_with`, `slice` and `join` of `bytes`, also with bytes that are not text.
+use std::ascii;
 
 fn main() {
-    let data = b"\xffab\0ab\n";
-    print(data.find(b"ab"));
-    print(data.find(b"ab", 2));
-    print(data.find(b"\n", 3));
-    print(data.find(b"abc"));
-    print(data.find(b"", 7));
-    print(b"".find(b""));
-    print("{data.starts_with(b"\xffa")} {data.starts_with(b"")} {b"a".starts_with(b"ab")}");
-    print("{data.ends_with(b"b\n")} {data.ends_with(b"")} {b"b".ends_with(b"ab")}");
-    print("{data.slice(5..)} {data.slice(7..)}");
-
-    let mut places: List<int> = [];
-    let mut at = 0;
-    while let Some(found) = data.find(b"a", at) {
-        places.push(found);
-        at = found + 1;
-    }
-    print(places);
-
-    let parts = [b"a", b"", b"\xff\0"];
-    print("{bytes::join(parts)} {bytes::join(parts, b", ")}");
-    print("{bytes::join([])} {bytes::join([], b"x")} {bytes::join([b"one"], b"x")}");
-    print(bytes::join(data.split(b"a"), b"a") == data);
+    print(b"123".all(ascii::is_digit));
+    print(b"a9".any(ascii::is_digit));
+    let limit = 127;
+    print(b"\0\xff\x80".position(byte => byte > limit));
+    print(b"ab".position(ascii::is_digit));
+    print(b"".all(byte => panic("empty")));
+    print(b"".any(byte => panic("empty")));
+    print(b"".position(byte => panic("empty")));
+    let data = b"\x01\0";
+    print(data.all(byte => 1.div(byte) == 0));
+    print(data.any(byte => 1.div(byte) == 1));
+    print(data.position(byte => 1.div(byte) == 1));
 }

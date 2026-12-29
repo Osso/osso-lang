@@ -229,7 +229,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("List" | "Range", "some") => return Some(Habit::Name("any")),
         ("List", "head") => return Some(Habit::Name("first")),
         ("bytes", "contains" | "includes") => "write `data.find(part).is_some()`",
-        ("bytes", "all" | "any" | "filter" | "fold") => "write a loop: `for byte in data { ... }`",
+        ("bytes", "filter" | "fold") => "write a loop: `for byte in data { ... }`",
         ("bytes", "splice" | "set" | "write" | "copy_from" | "copy_from_slice" | "blit") => {
             return Some(Habit::Name("overwrite"));
         }

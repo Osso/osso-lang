@@ -217,6 +217,30 @@ pub struct bytes: Show & Ord & Hash {
     pub pure fn join(parts: List<bytes>, separator: bytes = b"") -> bytes;
     /// The position of the first `part` at `start` or after it. It panics when `start` is outside.
     pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;
+
+    /// The index of the first byte that matches.
+    pub pure fn position(self, matches: fn(int) -> bool) -> Option<int> {
+        for index in 0..self.len() {
+            if matches(self[index]) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    pub pure fn any(self, matches: fn(int) -> bool) -> bool {
+        self.position(matches).is_some()
+    }
+
+    pub pure fn all(self, matches: fn(int) -> bool) -> bool {
+        for byte in self {
+            if !matches(byte) {
+                return false;
+            }
+        }
+        true
+    }
+
     pub pure fn starts_with(self, part: bytes) -> bool;
     pub pure fn ends_with(self, part: bytes) -> bool;
     /// It panics when `byte` is not from 0 to 255.
