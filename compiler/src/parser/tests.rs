@@ -537,6 +537,18 @@ fn one_mistake_gives_one_error_and_hides_no_other() {
 }
 
 #[test]
+fn a_nested_text_is_not_a_pair_of_brace_strings() {
+    for text in [r#""text""#, r##"r#"text"#"##, r#""""#] {
+        let source = format!(r#"fn f() {{ print("before {{{text}}} after"); }}"#);
+        let errors = parse(&source).errors;
+        assert_eq!(errors.len(), 1, "{source}");
+        assert_eq!(errors[0].code, "E0169");
+        assert!(errors[0].fix.is_none());
+        assert!(errors[0].help.is_some());
+    }
+}
+
+#[test]
 fn two_braces_in_quotes_are_not_one_string() {
     let source = r#"fn f() { g(["{", "}"], a == "{" || a == "}"); }"#;
     let errors = parse(source).errors;

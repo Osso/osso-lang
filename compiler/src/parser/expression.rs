@@ -698,7 +698,18 @@ impl Parser<'_> {
     fn refuse_text_as_value(&mut self, braces: Span) {
         let text = braces.text(self.source);
         let message = format!("`{text}` is a value in this string, so this is one string");
-        self.report(Diagnostic::new("E0169", braces, message).fix(braces, format!("{{{text}}}")));
+        let error = Diagnostic::new("E0169", braces, message);
+        // Doubling the braces leaves the inner quotes in the source. Only suggest it
+        // when they separate two strings, as in a list, a pattern or a comparison.
+        let separator = text.strip_prefix("{\"").and_then(|s| s.strip_suffix("\"}"));
+        let separates = separator
+            .map(str::trim)
+            .is_some_and(|s| matches!(s, "," | "|") || s.starts_with("||") && s.ends_with("=="));
+        self.report(if separates {
+            error.fix(braces, format!("{{{text}}}"))
+        } else {
+            error.help("write the text directly; for literal braces, use `{{` and `}}`")
+        });
     }
 
     /// The writer of a wrong value in a string perhaps wanted a brace.
