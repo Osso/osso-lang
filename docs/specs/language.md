@@ -167,7 +167,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Known gaps (current cycle)
 
-- [ ] When forwarding an error union through a recursive call or a recursive field, the compiler drops a member such as `E<T>` if substitution replaces `T` with a type such as `List<U>` that still contains a type parameter. This can hide E0310 when the member would conflict with another member. The compiler does not drop members for this reason outside recursion.
+- [ ] The compiler follows one expanding recursive step per error union through fields or calls, such as `E<T>` becoming `E<List<T>>`. It keeps checking through parameter renaming and nonrecursive wrappers. A second recursive expansion can still hide E0310 because the compiler drops members that would grow again.
 
 ## Decision log
 
