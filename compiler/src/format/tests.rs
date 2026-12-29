@@ -223,6 +223,25 @@ fn types_keep_the_parentheses_that_matter() {
 }
 
 #[test]
+fn generic_closes_separate_from_equals_without_splitting_comparisons() {
+    let source = "type Boxed<T>=Option<T>;
+fn compare(a: int, b: int) -> bool { let value: Option<Option<int>>=None; a>=b }
+";
+    let expected = "type Boxed<T> = Option<T>;
+
+fn compare(a: int, b: int) -> bool {
+    let value: Option<Option<int>> = None;
+    a >= b
+}
+";
+    let once = format(source).expect("format the adjacent tokens");
+    assert_eq!(once, expected);
+    let twice = format(&once).expect("format the first result");
+    assert_eq!(twice, once);
+    assert_eq!(tree(&once), tree(source));
+}
+
+#[test]
 fn a_file_with_errors_is_not_formatted() {
     assert!(format("fn main( {").is_err());
     assert_eq!(formatted(""), "");
