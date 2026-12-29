@@ -26,6 +26,20 @@ pub struct Zone {
     changes: List<(int, int)>,
     future: Rule,
 
+    /// Reads a name such as `America/New_York`. Does not change the time zone of the process.
+    pub fn load(name: str) -> Zone ! ZoneError {
+        let error = (problem: str) => ZoneError { name, problem };
+        if !NAME.is_match(name) {
+            return Err(error("expected a name such as America/New_York"));
+        }
+        let path = fs::canonical(ROOT + name).map_err(e => error(e.message))?;
+        if !path.starts_with(ROOT) || !fs::is_file(path) {
+            return Err(error("not a system time zone"));
+        }
+        let data = fs::read_bytes(path).map_err(e => error(e.message))?;
+        decode(data).or_error(error("invalid or unsupported TZif file"))
+    }
+
     pure fn period(self, unix: int) -> Period {
         let i = self.changes.partition_point(change => change.0 <= unix);
         if i == self.changes.len() {
@@ -76,20 +90,6 @@ pub struct Zone {
 
 const ROOT: str = "/usr/share/zoneinfo/";
 const NAME: Regex = Regex { pattern: r"\A[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*\z" };
-
-/// Reads a name such as `America/New_York`. Does not change the time zone of the process.
-pub fn load(name: str) -> Zone ! ZoneError {
-    let error = (problem: str) => ZoneError { name, problem };
-    if !NAME.is_match(name) {
-        return Err(error("expected a name such as America/New_York"));
-    }
-    let path = fs::canonical(ROOT + name).map_err(e => error(e.message))?;
-    if !path.starts_with(ROOT) || !fs::is_file(path) {
-        return Err(error("not a system time zone"));
-    }
-    let data = fs::read_bytes(path).map_err(e => error(e.message))?;
-    decode(data).or_error(error("invalid or unsupported TZif file"))
-}
 
 // TZif (RFC 9636). Skip the 32-bit table and use the complete 64-bit table.
 struct Header {
