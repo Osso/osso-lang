@@ -627,6 +627,7 @@ fn a_method_rename_must_fit_the_arguments() {
         ("every()", "value.all(matches)"),
         ("length(1)", "value.len()"),
         ("append(item: 2)", "target.push(value)"),
+        (r#"append("x")"#, "target.push(value)"),
     ] {
         let found = body_errors(&format!("let mut xs = [1]; xs.{call};"));
         assert!(found.len() == 1 && found[0].ends_with(&format!("`{example}`]")), "{found:?}");
@@ -667,6 +668,9 @@ fn a_call_of_a_method_as_a_function_shows_the_method_call() {
     assert_eq!(check("min(1 + 2, 4)"), is_method("min", "(1 + 2).min(4)"));
     assert_eq!(check("len([1])"), is_method("len", "[1].len()"));
     assert_eq!(check("min(1.5, 4)"), is_method("min", "1.5.min(4)"));
+    assert_eq!(body_errors("let mut xs = [1.5]; push(xs, 2);"), is_method("push", "xs.push(2)"));
+    let wrong = body_errors(r#"let mut xs = [1]; push(xs, "x");"#);
+    assert!(wrong.len() == 1 && wrong[0].ends_with("`target.push(value)`]"), "{wrong:?}");
     assert_eq!(
         check(r#"contains(b"a", 97)"#),
         ["E0400 `contains` is a method, not a function [call it as `value.contains(part)`]"]

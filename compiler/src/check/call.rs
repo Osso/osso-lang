@@ -1093,7 +1093,7 @@ impl<'a> Checker<'a> {
         let Some(method) = self.find_method(&ty, &name.text) else { return };
         let message = format!("`{}` is a method, not a function", name.text);
         let diagnostic = Diagnostic::new("E0400", name.span, message);
-        let diagnostic = if self.can_suggest_call(value, method.signature, others) {
+        let diagnostic = if self.can_suggest_call(value, &method, others) {
             diagnostic.fix(span, self.method_rewrite(receiver, name, others, span))
         } else {
             diagnostic.help(method_help(method.signature))
@@ -1357,9 +1357,10 @@ impl<'a> Checker<'a> {
     fn can_suggest_call(
         &self,
         receiver: &hir::Expr,
-        signature: &FunctionSignature,
+        method: &Method,
         args: &[(&ast::Argument, Type)],
     ) -> bool {
+        let signature = method.signature;
         if signature.receiver == Some(true) {
             let ExprKind::Local(local) = receiver.root().kind else { return false };
             let index = local.0 as usize;
@@ -1371,9 +1372,11 @@ impl<'a> Checker<'a> {
         for (index, (arg, found)) in args.iter().enumerate() {
             let Some(position) = argument_position(signature, index, arg) else { return false };
             let param = &signature.params[position];
+            let callee = &method.callee;
+            let target = param.ty.substitute(&callee.type_args, callee.implementer.as_ref());
             if given[position]
                 || param.mutable != arg.mutable
-                || !self.argument_fits(found, &param.ty)
+                || !self.argument_fits(found, &target)
             {
                 return false;
             }
@@ -1412,7 +1415,7 @@ impl<'a> Checker<'a> {
         }
         let method = self.find_method(ty, &fix.replacement);
         error.help = match method {
-            Some(method) if self.can_suggest_call(receiver, method.signature, args) => {
+            Some(method) if self.can_suggest_call(receiver, &method, args) => {
                 return error;
             }
             Some(method) => Some(method_help(method.signature)),
@@ -1442,7 +1445,7 @@ impl<'a> Checker<'a> {
             let owner = self.type_signature(method.callee.item).expect("a method has a type");
             return error.help(format!("call it as `{}::{}`", owner.name, example_call(signature)));
         }
-        if !self.can_suggest_call(receiver, signature, &[]) {
+        if !self.can_suggest_call(receiver, &method, &[]) {
             return error.help(method_help(signature));
         }
         if signature.name == name.text {
