@@ -485,15 +485,13 @@ fn mixed_error_union_callback_infers_the_remaining_errors() {
 }
 
 #[test]
-fn union_diagnostics_order_declarations_by_index_not_its_digits() {
-    let declarations = (0..=10).map(|i| format!("struct E{i} {{}} ")).collect::<String>();
-    let source = format!(
-        "{declarations} fn read() -> int ! E10 | E2 {{ 0 }}
-        fn f() -> int ! E0 {{ read()? }}"
-    );
-    let found = errors(&source);
+fn union_diagnostics_sort_names_independently_of_declaration_order() {
+    let source = "struct C {} struct B {} struct A {}
+        fn read() -> int ! B | A { 0 }
+        fn f() -> int ! C { read()? }";
+    let found = errors(source);
     assert_eq!(found.len(), 1);
-    assert!(found[0].contains("`int ! E0 | E2 | E10`"), "{found:?}");
+    assert!(found[0].contains("`int ! A | B | C`"), "{found:?}");
 }
 
 #[test]
