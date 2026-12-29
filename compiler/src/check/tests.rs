@@ -1238,6 +1238,54 @@ fn a_recursive_call_checks_a_permuted_type_argument_used_as_a_body_error() {
     assert_eq!(analysis_codes(source), ["E0310"]);
 }
 
+const RECURSIVE_EXPANSION_ERRORS: &str = "struct E<T> { v: T } struct Other {}";
+
+fn assert_first_recursive_union_conflict(source: &str, expanded_error: &str) {
+    let diagnostics = errors(source);
+    let expanded_error = format!("`{expanded_error}`");
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic.starts_with("E0310 ")
+                && diagnostic.contains("`E<int>`")
+                && diagnostic.contains(&expanded_error)
+        }),
+        "expected E0310 for `E<int>` and {expanded_error} in {source}, got {diagnostics:?}"
+    );
+}
+
+#[test]
+fn first_recursive_expansion_checks_field_error_unions() {
+    for fields in [
+        "struct Chain<X, A> { value: int ! X | E<A>, next: Option<Chain<X, List<A>>> }",
+        "struct Chain<X, A> { value: int ! X | E<A>, next: Option<Link<X, List<A>>> }
+         struct Link<X, A> { next: Option<Chain<X, A>> }",
+        "struct Inner<X, Y> { value: int ! X | Y }
+         struct Chain<X, A> { value: Inner<X, E<A>>, next: Option<Chain<X, List<A>>> }",
+    ] {
+        let source = |error| {
+            format!("{RECURSIVE_EXPANSION_ERRORS} {fields} fn take(x: Chain<{error}, int>) {{}}")
+        };
+        assert_first_recursive_union_conflict(&source("E<int>"), "E<List<int>>");
+        assert_eq!(errors(&source("Other")), NONE, "{fields}");
+    }
+}
+
+#[test]
+fn first_recursive_expansion_checks_function_error_unions() {
+    let chain = "fn chain<X, A>(x: X, a: A) {
+        let result: int ! X | E<A> = Err(x);
+        print(result);
+        chain(x, Some(a));
+    }";
+    let source = |error| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS} {chain} fn main() {{ let _ = chain::<{error}, int>; }}"
+        )
+    };
+    assert_first_recursive_union_conflict(&source("E<int>"), "E<Option<int>>");
+    assert_eq!(errors(&source("Other")), NONE);
+}
+
 #[test]
 fn a_field_gives_the_arguments_of_its_trait() {
     let start = "trait Get<T> { pure fn get(self) -> T; }
