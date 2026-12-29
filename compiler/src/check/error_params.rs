@@ -13,41 +13,17 @@ impl Fields {
     /// A field can pass a parameter to a field of another type, including a recursive one.
     /// Follow parameter positions without expanding recursive types.
     pub fn collect(program: &Program, signatures: &Signatures) -> Self {
-        let mut open = Vec::new();
+        let mut graph = FieldUses::default();
         for module in program.ids() {
             for index in 0..program.module(module).tree.items.len() as u32 {
                 let item = ItemId { module, index };
                 let Some(sig) = signatures.of_type(item) else { continue };
                 if !sig.generics.is_empty() {
-                    let fields = sig.body.types();
-                    for param in 0..sig.generics.len() {
-                        open.push((item, param, fields.clone()));
-                    }
+                    graph.add(item, sig.body.types());
                 }
             }
         }
-        let mut found = Self::default();
-        loop {
-            let before = open.len();
-            open.retain(|(item, param, fields)| {
-                let parameter = Type::Param(*param as u32);
-                let required = |ty: &Type| match ty {
-                    Type::Union(errors) | Type::Fallible { errors, .. } => {
-                        errors.contains(&parameter)
-                    }
-                    Type::Named(named) => found.arguments(named).any(|arg| *arg == parameter),
-                    _ => false,
-                };
-                let needs_error = fields.iter().any(|field| field.any(&required));
-                if needs_error {
-                    found.0.entry(*item).or_default().push(*param);
-                }
-                !needs_error
-            });
-            if before == open.len() {
-                return found;
-            }
-        }
+        graph.requirements()
     }
 
     pub fn arguments<'a>(&'a self, named: &'a Named) -> impl Iterator<Item = &'a Type> {
@@ -57,6 +33,55 @@ impl Fields {
     pub fn check(&self, named: &Named, span: Span) -> Option<Diagnostic> {
         self.arguments(named).find_map(|arg| invalid_error_type(std::slice::from_ref(arg), span))
     }
+}
+
+type FieldParam = (ItemId, usize);
+
+#[derive(Default)]
+struct FieldUses {
+    pending: Vec<FieldParam>,
+    parents: HashMap<FieldParam, Vec<FieldParam>>,
+}
+
+impl FieldUses {
+    fn add(&mut self, item: ItemId, fields: Vec<&Type>) {
+        for field in fields {
+            field.visit_until(&mut |ty| {
+                match ty {
+                    Type::Union(errors) | Type::Fallible { errors, .. } => {
+                        self.pending.extend(params(errors).map(|(_, param)| (item, param)));
+                    }
+                    Type::Named(named) => {
+                        for (index, param) in params(&named.args) {
+                            let parents = self.parents.entry((named.item, index)).or_default();
+                            parents.push((item, param));
+                        }
+                    }
+                    _ => {}
+                }
+                false
+            });
+        }
+    }
+
+    fn requirements(mut self) -> Fields {
+        let mut found = Fields::default();
+        while let Some((item, index)) = self.pending.pop() {
+            let params = found.0.entry(item).or_default();
+            if !params.contains(&index) {
+                params.push(index);
+                self.pending.extend(self.parents.remove(&(item, index)).unwrap_or_default());
+            }
+        }
+        found
+    }
+}
+
+fn params(args: &[Type]) -> impl Iterator<Item = (usize, usize)> {
+    args.iter().enumerate().filter_map(|(index, ty)| match ty {
+        Type::Param(param) => Some((index, *param as usize)),
+        _ => None,
+    })
 }
 
 #[derive(Default)]
