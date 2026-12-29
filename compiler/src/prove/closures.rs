@@ -67,7 +67,7 @@ impl<'a> Prover<'a> {
                         ]
                     };
                     let each = this.item_value(closure, &item, facts, &state)?;
-                    this.list_result(path, &value, &each, ty)?
+                    this.list_result(path, &value, &each, &item, ty)?
                 }
                 _ => return unknown(format!("`prove` does not know `{path}`")),
             };
@@ -143,7 +143,14 @@ impl<'a> Prover<'a> {
         Ok(format!("(ite {is_some} {some} {none})"))
     }
 
-    fn list_result(&mut self, path: &str, list: &str, each: &ItemValue, ty: &Type) -> Step<Term> {
+    fn list_result(
+        &mut self,
+        path: &str,
+        list: &str,
+        each: &ItemValue,
+        item: &Type,
+        ty: &Type,
+    ) -> Step<Term> {
         let holds = |item: &str| each.at(item);
         let fails = |item: &str| format!("(not {})", each.at(item));
         match path {
@@ -161,7 +168,7 @@ impl<'a> Prover<'a> {
                     format!("(= {} {})", item_at(&result, index), each.at(item))
                 }),
             ],
-            "List::filter" => self.filter_facts(list, each, &result)?,
+            "List::filter" => self.filter_facts(list, each, item, &result)?,
             "List::find" | "List::position" => {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
                 let found = self.field(ty, SOME as usize, 0, &result)?;
@@ -179,16 +186,24 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
-    fn filter_facts(&mut self, list: &str, each: &ItemValue, result: &str) -> Step<Vec<Term>> {
+    fn filter_facts(
+        &mut self,
+        list: &str,
+        each: &ItemValue,
+        item: &Type,
+        result: &str,
+    ) -> Step<Vec<Term>> {
         let present = format!("(> (seq.len {result}) 0)");
+        let sort = self.sort(item)?;
+        let unit = one_item(&each.item);
+        let member = format!("(seq.contains {result} {unit})");
+        let kept = format!("(and (seq.contains {list} {unit}) {})", each.value);
         Ok(vec![
             format!("(<= (seq.len {result}) {})", self.length(list)),
             self.for_items(result, |_, item| {
                 format!("(and {} (seq.contains {list} {}))", each.at(item), one_item(item))
             }),
-            self.for_items(list, |_, item| {
-                format!("(=> {} (seq.contains {result} {}))", each.at(item), one_item(item))
-            }),
+            format!("(forall (({} {sort})) (= {member} {kept}))", each.item),
             format!("(=> {} (= {result} {list}))", self.for_items(list, |_, item| each.at(item))),
             self.first_match(list, each, &present, |_, item| {
                 format!("(= {} {item})", item_at(result, "0"))

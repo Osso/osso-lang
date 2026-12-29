@@ -291,6 +291,9 @@ pure fn locate(xs: List<int>) -> Option<int>
 pure fn wrong(n: int) -> Option<int>
     ensures result == Some(2)
 { [0, n, n].position(x => x == n) }
+pure fn later() -> List<int>
+    ensures result.contains(1) && !result.contains(4)
+{ [2, 1, 2, 3, 3].filter(i => i < 3) }
 fn main() {}
 ";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("search.osl");
@@ -301,6 +304,7 @@ fn main() {}
         "proved: search \"first\" at search.osl:2",
         "proved: search \"locate\" at search.osl:5",
         "disproved: search \"wrong\" at search.osl:8",
+        "proved: search \"later\" at search.osl:11",
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);
