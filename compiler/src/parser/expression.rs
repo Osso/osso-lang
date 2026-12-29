@@ -475,11 +475,8 @@ impl Parser<'_> {
 
     fn member(&mut self, value: Expr) -> Parse<ExprKind> {
         let value = Box::new(value);
-        match self.peek() {
-            Token::Int => return Ok(ExprKind::TupleField { value, index: self.advance() }),
-            // `pair.0.1` lexes `0.1` as a number.
-            Token::Num => return self.nested_tuple_field(value),
-            _ => {}
+        if self.peek() == Token::Int {
+            return Ok(ExprKind::TupleField { value, index: self.advance() });
         }
         let name = self.name()?;
         let type_args = self.turbofish()?;
@@ -491,22 +488,6 @@ impl Parser<'_> {
             return self.unexpected("`(`");
         }
         Ok(ExprKind::Field { value, name })
-    }
-
-    fn nested_tuple_field(&mut self, value: Box<Expr>) -> Parse<ExprKind> {
-        let both = self.advance();
-        let text = both.text(self.source);
-        let Some(dot) =
-            text.find('.').filter(|_| text.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
-        else {
-            return self.fail(Diagnostic::new("E0100", both, "expected a tuple index"));
-        };
-        let middle = both.start as usize + dot;
-        let first = Span::new(both.start as usize, middle);
-        let span = value.span.to(first);
-        let inner = Expr { kind: ExprKind::TupleField { value, index: first }, span };
-        let index = Span::new(middle + 1, both.end as usize);
-        Ok(ExprKind::TupleField { value: Box::new(inner), index })
     }
 
     fn arguments(&mut self) -> Parse<Vec<Argument>> {

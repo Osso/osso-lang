@@ -329,12 +329,14 @@ impl Lexer<'_> {
         let is_digit = |byte: u8| byte.is_ascii_digit() || byte == b'_';
         let mut token = Token::Int;
         self.skip_while(is_digit);
-        if self.byte(0) == b'.' && self.byte(1).is_ascii_digit() {
+        // In `pair.0.1` each digit is a separate tuple index.
+        let index = self.out.lexemes.last().is_some_and(|t| t.token == Token::Dot);
+        if !index && self.byte(0) == b'.' && self.byte(1).is_ascii_digit() {
             token = Token::Num;
             self.position += 1;
             self.skip_while(is_digit);
         }
-        if token == Token::Int && self.has_unfinished_decimal() {
+        if !index && token == Token::Int && self.has_unfinished_decimal() {
             self.position += 1;
             self.push(Token::Num, start);
             let span = Span::new(start, self.position);
@@ -366,8 +368,7 @@ impl Lexer<'_> {
     /// A trailing point in `3.` needs a digit, but in `3. abs()` it starts a call.
     fn has_unfinished_decimal(&self) -> bool {
         let Some(after) = self.rest().strip_prefix('.') else { return false };
-        if after.starts_with('.') || self.out.lexemes.last().is_some_and(|t| t.token == Token::Dot)
-        {
+        if after.starts_with('.') {
             return false;
         }
         let mut next = after.trim_ascii_start();

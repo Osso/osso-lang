@@ -50,6 +50,12 @@ fn in_main(body: &str) -> String {
 }
 
 #[test]
+fn tuple_indices_stay_separate_from_numbers() {
+    let body = "print(1 . 0, 1.0, p.0 . 1, p.0 . 0_1, p.0 . 0x1);";
+    assert_eq!(in_main(body), "print(1 .0, 1.0, p.0.1, p.0.0_1, p.0.0x1);");
+}
+
+#[test]
 fn attributes_of_a_variant_field_break_between_each_other() {
     let short = "enum A {\n    B { #[Short { letter: \"l\" }] #[Default { value: \"1\" }] limit: int },\n}\n";
     assert_eq!(formatted(short), short);

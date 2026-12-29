@@ -205,7 +205,10 @@ impl Formatter<'_> {
             ExprKind::Try(_) => links.push(text("?")),
             ExprKind::Field { name, .. } => links.push(text(format!(".{}", name.text))),
             ExprKind::TupleField { index, .. } => {
-                links.extend([text("."), self.source_text(*index)]);
+                // Do not turn `1 .0` into the decimal literal `1.0`.
+                let dot =
+                    if matches!(value.kind, ExprKind::Literal(Literal::Int)) { " ." } else { "." };
+                links.extend([text(dot), self.source_text(*index)]);
             }
             ExprKind::Index { index, .. } => {
                 links.extend([text("["), self.expr(index), text("]")]);

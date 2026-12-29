@@ -118,7 +118,7 @@ while    = 'while' cond block ;
 for      = 'for' pattern 'in' head_expr block ;
 ```
 
-In `pair.0.1`, the lexer reads `0.1` as one `NUM`. The parser splits it at the dot into two tuple indices. Both parts must contain only decimal digits.
+After a member dot, an integer does not consume the next dot. Thus `pair.0.1` has two tuple indices, as does `pair.0 . 1`. The type checker requires each index to contain only decimal digits. Formatting keeps `1 .0` distinct from the decimal `1.0`.
 
 `head_expr` is `expr` without a record literal or closure at its top level. Parentheses allow both. The comma after the last `match` arm is optional. A statement or arm that starts with a `block_expr` ends at its `}` unless `.` or `?` follows. A bare `{ ... }` directly after `=>` always ends the body, even before `.` or `?`. An arm that ends with such a block expression needs no comma. Thus `if ready {} [a, b]` starts a list after the `if`. Use parentheses to index the result: `(if ready { a } else { b })[i]`.
 
