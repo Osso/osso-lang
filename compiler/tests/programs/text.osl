@@ -1,4 +1,12 @@
+use std::terminal;
+
 fn main() {
+    assert(terminal::code_point_width(0x8a9e) == Some(2));
+    assert(terminal::code_point_width(0x301) == Some(0));
+    assert(terminal::code_point_width(9) == Some(0));
+    assert(terminal::code_point_width(0xd800) == None);
+    assert(terminal::code_point_width(2.pow(90)) == None);
+    assert(terminal::fit("e\u{301}語", 1) == "e\u{301}");
     // Texts from `show` and `join` are counted, unlike literals.
     for value in [7, 1234, 123456] {
         let text = value.show();

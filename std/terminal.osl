@@ -41,6 +41,10 @@ pub fn size() -> Option<Size>;
 /// depends on the column where it starts.
 pub pure fn width(text: str) -> int;
 
+/// The same width for one Unicode scalar value, without making a string.
+/// A control character gives `Some(0)`. A number outside the scalar range gives `None`.
+pub pure fn code_point_width(point: int) -> Option<int>;
+
 /// The longest start of a text that is not wider than `columns`.
 pub pure fn fit(text: str, columns: int) -> str;
 

@@ -2,7 +2,7 @@
 
 use crate::code::panic;
 use crate::effect::Effect;
-use crate::native::{Native, count_of, native};
+use crate::native::{Native, char_of, count_of, native, optional};
 use crate::operations::type_named;
 use crate::system::{from_bytes, result};
 use crate::value::Value;
@@ -208,6 +208,9 @@ pub fn find(name: &str) -> Option<Native> {
         "size" => native!(Effect::Input, |_| Value::option(size())),
         "width" => {
             native!(|a| Value::int(a.value(0).as_str().chars().map(columns).sum::<usize>() as i64))
+        }
+        "code_point_width" => {
+            optional!(|a| { char_of(&a.value(0)).map(|ch| Value::int(columns(ch) as i64)) })
         }
         "fit" => native!(|a| {
             let (text, limit) = (a.value(0), a.value(1));

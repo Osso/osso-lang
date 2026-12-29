@@ -226,7 +226,7 @@ fn character(char: char) -> Value {
 }
 
 /// The character with this Unicode number.
-fn char_of(number: &Value) -> Option<char> {
+pub(crate) fn char_of(number: &Value) -> Option<char> {
     number.as_small().and_then(|number| u32::try_from(number).ok()).and_then(char::from_u32)
 }
 
