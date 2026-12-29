@@ -91,7 +91,7 @@ impl Checker<'_> {
         }
     }
 
-    fn callee_signature(&self, callee: &Callee) -> &FunctionSignature {
+    pub(super) fn callee_signature(&self, callee: &Callee) -> &FunctionSignature {
         let method = callee.method.unwrap_or(0) as usize;
         match self.shared.signatures.get(callee.item) {
             Signature::Function(signature) => signature,

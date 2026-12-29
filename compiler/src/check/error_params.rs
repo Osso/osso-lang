@@ -130,11 +130,21 @@ impl Uses {
         }
     }
 
-    pub fn call(&mut self, callee: &Callee, span: Span) {
-        if !callee.type_args.is_empty() {
-            let id = BodyId { item: callee.item, method: callee.method };
-            self.calls.push((id, callee.type_args.clone(), span));
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty() && self.calls.is_empty()
+    }
+
+    pub fn call(&mut self, checker: &Checker, callee: &Callee, span: Span) {
+        if callee.type_args.is_empty() {
+            return;
         }
+        // A declaration with no body or default expressions cannot add local requirements.
+        let signature = checker.callee_signature(callee);
+        if !signature.has_body && !signature.params.iter().any(|param| param.has_default) {
+            return;
+        }
+        let id = BodyId { item: callee.item, method: callee.method };
+        self.calls.push((id, callee.type_args.clone(), span));
     }
 }
 
@@ -219,6 +229,9 @@ fn forward(
 
 /// Keep parameters of one union together. Errors in separate results need not be distinguishable.
 pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId, Diagnostic)> {
+    if uses.iter().all(|(_, uses)| uses.groups.is_empty()) {
+        return Vec::new();
+    }
     let mut pending = Vec::new();
     let mut callers = HashMap::default();
     for (caller, uses) in uses {

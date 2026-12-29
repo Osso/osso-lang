@@ -83,7 +83,9 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
             .extend(cycles.iter().filter(|(of, _)| *of == module).map(|(_, error)| error.clone()));
         for (id, body, params) in bodies {
             checked.bodies.push((id, body));
-            uses.push((id, params));
+            if !params.is_empty() {
+                uses.push((id, params));
+            }
         }
         let (attributes, attribute_errors) = check_attributes(&shared, module);
         checked.attributes.extend(attributes);
@@ -834,7 +836,7 @@ impl<'a> Checker<'a> {
         let mut limited = Vec::new();
         let mut uses = std::mem::take(&mut self.error_uses);
         body.change_types(&mut hir::TypeChanges {
-            callee: &mut |callee, span| uses.call(callee, span),
+            callee: &mut |callee, span| uses.call(&self, callee, span),
             resolve: &mut |ty, span| {
                 // Most types are complete, and a copy of them costs more than this test.
                 let has_variable = any_variable(ty, &|_| true);
