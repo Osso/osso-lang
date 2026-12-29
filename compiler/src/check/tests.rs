@@ -992,6 +992,34 @@ fn calls_check_generic_errors_used_only_in_the_body() {
 }
 
 #[test]
+fn generic_fields_require_declared_errors() {
+    let start = "struct Failure {} struct C<T> { v: int ! T }";
+    let check = |source| analysis_codes(&format!("{start} {source}"));
+    for source in [
+        "fn take(x: C<()>) {}",
+        "struct Outer<T> { value: Option<C<T>> }
+         fn take(x: Outer<()>) {}",
+        "struct Chain<T, U> { next: Option<Chain<U, T>>, value: C<T> }
+         fn take(x: Chain<Failure, ()>) {}",
+        "enum Wrap<T> { Empty, Value(C<T>) }
+         fn empty() -> Wrap<()> { Wrap::Empty }",
+        "fn store<T>(x: T) { let _: Option<C<T>> = None; }
+         fn forward<U>(x: U) { store(x); }
+         fn main() { forward(()); }",
+    ] {
+        let found = check(source);
+        assert!(found.contains(&"E0310"), "{source}: {found:?}");
+    }
+    assert_eq!(
+        check(
+            "struct Pair<U, T> { other: U, value: C<T> }
+               fn take(x: Pair<(), Failure>) {}"
+        ),
+        NONE
+    );
+}
+
+#[test]
 fn a_method_checks_its_receivers_type_argument_used_only_as_a_body_error() {
     let source = "struct Holder<T> {
         value: T,
