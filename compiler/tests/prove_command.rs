@@ -539,6 +539,52 @@ fn main() {}
 }
 
 #[test]
+fn filter_equality_preserves_order_and_duplicates() {
+    let file = "filter_eq.osl";
+    write_program(
+        file,
+        r#"pure fn positive(n: int) -> bool { n > 0 }
+pure fn equal_predicates(xs: List<int>) -> List<int>
+    ensures result == xs.filter(n => n >= 1)
+{ let keep = positive; xs.filter(keep) }
+pure fn equal_inputs(xs: List<int>, ys: List<int>, cutoff: int) -> List<int>
+    requires xs == ys
+    ensures result == ys.filter(n => n > cutoff)
+{ xs.filter(n => n > cutoff) }
+pure fn different_captures(low: int, high: int) -> List<int>
+    requires low == 0 && high == 123456
+    ensures result == [0, 123456].filter(n => n > high)
+{ [0, 123456].filter(n => n > low) }
+pure fn different_counts() -> List<int>
+    ensures result == [2, 1, 0].filter(n => n > 0)
+{ [2, 1, 2, 0].filter(n => n > 0) }
+pure fn different_order() -> List<int>
+    ensures result == [1, 2, 2, 0].filter(n => n > 0)
+{ [2, 1, 2, 0].filter(n => n > 0) }
+fn main() {}
+"#,
+    );
+    let (report, _) = osso(&["prove", "--all", file]);
+    let verdicts: Vec<_> = report
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .filter_map(|line| line.split_once(" at ").map(|(verdict, _)| verdict))
+        .collect();
+    assert_eq!(
+        verdicts,
+        [
+            "proved: filter_eq \"equal_predicates\"",
+            "proved: filter_eq \"equal_inputs\"",
+            "disproved: filter_eq \"different_captures\"",
+            "disproved: filter_eq \"different_counts\"",
+            "disproved: filter_eq \"different_order\"",
+        ],
+        "{report}"
+    );
+    assert_eq!(report.matches("\n  the contract does not hold: ensures ").count(), 3, "{report}");
+}
+
+#[test]
 fn a_search_returns_the_first_match() {
     let source = "pure fn first(xs: List<int>) -> Option<int>
     ensures result == xs.first()
