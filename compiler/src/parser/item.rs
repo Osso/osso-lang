@@ -5,10 +5,14 @@ use crate::lexer::Token;
 use crate::span::Span;
 
 impl Parser<'_> {
+    /// `test` is a name anywhere else.
+    pub(super) fn starts_test(&self) -> bool {
+        self.ahead(1) == Token::Str && self.at_word("test")
+    }
+
     fn starts_item(&self) -> bool {
         use Token::*;
-        // `test` is a name anywhere else.
-        self.at_word("test") && self.ahead(1) == Str
+        self.starts_test()
             || matches!(
                 self.after_modifiers(),
                 Pure | Fn | Struct | Enum | Trait | Impl | Const | Type | Use

@@ -1143,10 +1143,10 @@ impl Parser<'_> {
         })
     }
 
-    /// Whether the next function starts before the end of this one. The columns show it, because a
-    /// function inside another one is a different error.
+    /// A declaration at the same or lower indentation starts a new function or test.
+    /// An indented function inside a body is a different error.
     fn is_after_open_function(&self) -> bool {
-        self.at_method()
+        (self.at_method() || self.starts_test())
             && self.is_first_of_line()
             && self.column_at(self.span()) <= self.column_at(self.function_start)
     }
@@ -1155,7 +1155,12 @@ impl Parser<'_> {
     fn report_open_function(&mut self) {
         let span = self.span();
         if self.errors.last().is_none_or(|error| error.span != span) {
-            let error = Diagnostic::new("E0100", span, "the function before this one has no end");
+            let message = if self.starts_test() {
+                "the block before this test has no end"
+            } else {
+                "the function before this one has no end"
+            };
+            let error = Diagnostic::new("E0100", span, message);
             let help = self.open_brace_help();
             self.report(error.help(help.unwrap_or("a `}` is missing before this line".into())));
         }
