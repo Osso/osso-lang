@@ -156,6 +156,20 @@ pure fn text_parts(text: str, n: int) -> str
     prefix
 }
 
+pure fn select_chars(a: str, b: str, flag: bool, i: int, limit: int) -> str
+    ensures (if flag { a } else { b }).starts_with(result)
+{
+    let expected = if flag { a } else { b };
+    let selected = if flag { a.chars() } else { b.chars() };
+    let mut rows = b.chars();
+    if flag {
+        rows = a.chars();
+    }
+    assert(rows.get(i) == expected.char_at(i));
+    assert(selected.get(i) == expected.char_at(i));
+    selected.take(limit).join("")
+}
+
 pure fn text_scalar_slice(text: str, start: int, end: int) -> str
     requires 0 <= start && start <= end && end <= text.char_count()
     ensures result.char_count() == end - start

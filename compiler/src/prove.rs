@@ -404,6 +404,9 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        if self.char_views.contains(&term) {
+            self.char_views.insert(name.clone());
+        }
         Ok(name)
     }
 
@@ -698,6 +701,15 @@ impl<'a> Prover<'a> {
         Ok(vec![(state, Exit::Value(self.short(result, ty)?))])
     }
 
+    /// The selected list still contains one scalar per item only if both alternatives do.
+    fn select(&mut self, condition: &str, a: &str, b: &str) -> Term {
+        let value = format!("(ite {condition} {a} {b})");
+        if self.char_views.contains(a) && self.char_views.contains(b) {
+            self.char_views.insert(value.clone());
+        }
+        value
+    }
+
     /// Makes one way of the two sides of a decision if each side has at most one, with its value.
     fn merge(
         &mut self,
@@ -731,10 +743,11 @@ impl<'a> Prover<'a> {
                 value.clone_from(a);
             } else {
                 let ty = self.ty(frame, &frame.body.locals[local.0 as usize].ty);
-                *value = self.short(format!("(ite {condition} {a} {b})"), &ty)?;
+                let selected = self.select(condition, a, b);
+                *value = self.short(selected, &ty)?;
             }
         }
-        let value = if a == b { a } else { format!("(ite {condition} {a} {b})") };
+        let value = if a == b { a } else { self.select(condition, &a, &b) };
         Ok(vec![(state, Exit::Value(value))])
     }
 
