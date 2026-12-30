@@ -457,7 +457,8 @@ fn main() {}
             r#"proved: exact_list_length_folds "after_write""#,
             r#"disproved: exact_list_length_folds "wrong_order""#,
             r#"unknown: exact_list_length_folds "lower_bound""#,
-            r#"unknown: exact_list_length_folds "after_push""#,
+            // The length is no longer known, but generated inputs refute the stale result.
+            r#"disproved: exact_list_length_folds "after_push""#,
             r#"unknown: exact_list_length_folds "contradictory""#,
         ],
         "{report}"
