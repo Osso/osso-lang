@@ -1485,41 +1485,32 @@ impl<'a> Checker<'a> {
         ))
     }
 
-    fn nearby_name(&self, name: &str, called: bool) -> Option<&str> {
-        let variant = VARIANTS.into_iter().find(|v| v.eq_ignore_ascii_case(name));
-        if let Some(variant) = variant {
-            return (!called || variant != "None").then_some(variant);
-        }
-        let Shared { program, resolved, .. } = self.shared;
-        let locals = self.scopes.iter().rev().flat_map(|scope| scope.iter().rev());
-        let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
-        let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
-        let names = scopes.into_iter().flat_map(|s| s.names());
-        if !called {
-            let locals = locals.map(|(name, _)| &**name);
-            return closest(name, locals.chain(names.filter(|name| !self.is_trait(name))));
-        }
-        // A non-callable local still hides an outer function with the same name.
-        let mut hidden = HashSet::default();
-        let callable = locals.filter_map(|(name, id)| {
+    fn callable_name(&self, name: &str) -> bool {
+        if let Some(id) = self.local(name) {
             let ty = &self.locals[id.0 as usize].ty;
-            (hidden.insert(&**name) && matches!(self.inference.shallow(ty), Type::Function { .. }))
-                .then_some(&**name)
-        });
-        let functions = names.filter(|name| {
-            let Some(Meaning::Item(item)) = self.meaning(name) else { return false };
-            matches!(
-                self.shared.signatures.get(item),
-                Signature::Function(_) | Signature::Const(Type::Function { .. })
-            )
-        });
-        let locals: Vec<_> = callable.collect();
-        closest(name, locals.into_iter().chain(functions.filter(|name| !hidden.contains(name))))
+            return matches!(self.inference.shallow(ty), Type::Function { .. });
+        }
+        if matches!(name, "Some" | "Ok" | "Err") {
+            return true;
+        }
+        let Some(Meaning::Item(item)) = self.meaning(name) else { return false };
+        matches!(
+            self.shared.signatures.get(item),
+            Signature::Function(_) | Signature::Const(Type::Function { .. })
+        )
     }
 
     fn unknown_name(&mut self, name: &Name, called: bool) {
-        let program = self.shared.program;
-        let near = self.nearby_name(&name.text, called);
+        let Shared { program, resolved, .. } = self.shared;
+        let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
+        let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
+        let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
+        let names = scopes.into_iter().flat_map(|s| s.names()).filter(|name| !self.is_trait(name));
+        let of_other_case = VARIANTS.into_iter().find(|v| v.eq_ignore_ascii_case(&name.text));
+        // Reject a bad repair rather than guessing a more distant spelling.
+        let near = of_other_case
+            .or_else(|| closest(&name.text, locals.chain(names)))
+            .filter(|candidate| !called || self.callable_name(candidate));
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
         let known = habits::replacement(&name.text).map(String::from);

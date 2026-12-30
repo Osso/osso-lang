@@ -1658,6 +1658,7 @@ fn direct_call_spelling_suggests_only_callable_names() {
     let no_match = "[declare it, or import it with `use`]";
     for (source, name) in [
         ("struct Printer {} fn main() { printer(); }", "printer"),
+        ("fn main() { none(); }", "none"),
         ("enum Colour { Red } fn main() { colour(); }", "colour"),
         ("fn main() { let count = 1; counnt(); }", "counnt"),
         ("fn count() {} fn main() { let count = 1; counnt(); }", "counnt"),
