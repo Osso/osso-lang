@@ -713,6 +713,23 @@ fn main() {{
 }
 
 #[test]
+fn dev_trace_size_ignores_comment_width() {
+    let name = format!("trace_size_{}.osl", std::process::id());
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
+    let program = file.with_extension("dev");
+    let sizes = [1, 10_000].map(|width| {
+        let source = format!("// {}\nfn main() {{ panic(\"stop\"); }}\n", "🙂".repeat(width));
+        std::fs::write(&file, source).unwrap();
+        let built = osso(&["build", &name, "-o", program.to_str().unwrap()]);
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        osso::image::attached(&program).unwrap().unwrap().trace.len()
+    });
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_file(program).unwrap();
+    assert_eq!(sizes[0], sizes[1]);
+}
+
+#[test]
 fn built_programs_report_character_columns_without_source_text() {
     const MARKER: &str = "source-map-comment-2a8746e91f3b";
     let source =
