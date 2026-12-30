@@ -160,23 +160,27 @@ fn a_wrong_number_of_braces_gives_one_error() {
 
 #[test]
 fn declaration_indentation_distinguishes_unclosed_bodies_from_nested_functions() {
+    let missing_brace_help = "the `{` in line 1 has no `}`";
     let cases = [
+        ("    fn next() {}\n", "fn", "the function before this one has no end", missing_brace_help),
         (
-            "    fn next() {}\n",
-            "the function before this one has no end",
-            "the `{` in line 1 has no `}`",
+            "    test \"next\" {}\n",
+            "test",
+            "the block before this test has no end",
+            missing_brace_help,
         ),
         (
             "        fn next() {}\n    }\n",
+            "fn",
             "expected an expression, found `fn`",
             "write a closure: `x => x + 1` or `(a, b) => { ... }`",
         ),
     ];
     for head in ["    fn outer() {", "    test \"outer\" {", "    fn first() {} fn second() {"] {
-        for (tail, message, help) in cases {
+        for (tail, keyword, message, help) in cases {
             let source = format!("{head}\n        let value = 1;\n{tail}");
-            let start = source.find("fn next").unwrap();
-            let span = Span::new(start, start + "fn".len());
+            let start = source.rfind(keyword).unwrap();
+            let span = Span::new(start, start + keyword.len());
             let expected = Diagnostic::new("E0100", span, message).help(help);
             assert_eq!(parse(&source).errors, [expected], "{source}");
         }
