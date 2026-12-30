@@ -397,6 +397,77 @@ fn main() {}
 }
 
 #[test]
+fn exact_list_length_requirements_bound_ordered_folds() {
+    let file = "exact_list_length_folds.osl";
+    write_program(
+        file,
+        r#"pure fn ordered(xs: List<int>) -> int
+    requires xs.len() == 2
+    ensures result == xs[0] * 10 + xs[1]
+{ xs.fold(0, (acc, item) => acc * 10 + item) }
+pure fn reversed_equality(xs: List<int>) -> int
+    requires 2 == xs.len()
+    ensures result == xs[0] * 10 + xs[1]
+{ xs.fold(0, (acc, item) => acc * 10 + item) }
+pure fn empty(xs: List<int>) -> int
+    requires xs.len() == 0
+    ensures result == 1
+{ xs.fold(1, (_, _) => panic("empty fold called its callback")) }
+pure fn after_write(xs: List<int>) -> int
+    requires xs.len() == 2
+    ensures result == 20 + xs[1]
+{
+    let mut items = xs;
+    items[0] = 2;
+    items.fold(0, (acc, item) => acc * 10 + item)
+}
+pure fn wrong_order(xs: List<int>) -> int
+    requires xs.len() == 2
+    requires xs[0] == 2 && xs[1] == 3
+    ensures result == 32
+{ xs.fold(0, (acc, item) => acc * 10 + item) }
+pure fn lower_bound(xs: List<int>) -> int
+    requires xs.len() >= 2
+    ensures true
+{ xs.fold(0, (acc, item) => acc + item) }
+pure fn after_push(xs: List<int>) -> int
+    requires xs.len() == 2
+    ensures result == xs[0] * 10 + xs[1]
+{
+    let mut items = xs;
+    items.push(3);
+    items.fold(0, (acc, item) => acc * 10 + item)
+}
+pure fn contradictory(xs: List<int>) -> int
+    requires xs.len() == 2
+    requires xs.len() == 0
+    ensures true
+{ xs.fold(0, (acc, item) => acc + item) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: exact_list_length_folds "ordered""#,
+            r#"proved: exact_list_length_folds "reversed_equality""#,
+            r#"proved: exact_list_length_folds "empty""#,
+            r#"proved: exact_list_length_folds "after_write""#,
+            r#"disproved: exact_list_length_folds "wrong_order""#,
+            r#"unknown: exact_list_length_folds "lower_bound""#,
+            r#"unknown: exact_list_length_folds "after_push""#,
+            r#"unknown: exact_list_length_folds "contradictory""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result == 32"), "{report}");
+    assert!(report.contains("xs = [2, 3]"), "{report}");
+    assert!(report.contains("no input meets `requires`"), "{report}");
+}
+
+#[test]
 fn dynamic_list_fold_is_unknown_even_with_a_true_postcondition() {
     let file = "dynamic_list_fold.osl";
     write_program(
