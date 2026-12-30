@@ -2395,6 +2395,7 @@ impl<'a> Prover<'a> {
             return Ok(term);
         }
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
+        self.tell(&format!("(assert (= (utf16_len {term}) {}))", text.encode_utf16().count()))?;
         if text.len() <= INDEXED_LITERAL_BYTES && !text.is_ascii() {
             self.index_literal(text, &term)?;
         }
@@ -2423,6 +2424,9 @@ impl<'a> Prover<'a> {
         let text = format!("(str.++ {left} {right})");
         let (first, second) = (self.byte_len(left)?, self.byte_len(right)?);
         self.tell(&format!("(assert (= (byte_len {text}) (+ {first} {second})))"))?;
+        self.tell(&format!(
+            "(assert (= (utf16_len {text}) (+ (utf16_len {left}) (utf16_len {right}))))"
+        ))?;
         Ok(text)
     }
 
@@ -2438,6 +2442,18 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(assert (= {ascii} (= {bytes} (str.len {text}))))"))?;
         self.measured_texts.insert(text.to_owned());
         Ok(bytes)
+    }
+
+    fn utf16_len(&mut self, text: &str) -> Step<Term> {
+        let units = format!("(utf16_len {text})");
+        let chars = format!("(str.len {text})");
+        // Each extra code unit identifies one four-byte scalar. The rest use 1–3 bytes.
+        self.tell(&format!(
+            "(assert (let ((pairs (- {units} {chars})))
+                (and (<= 0 pairs {chars})
+                     (<= (+ {chars} (* 3 pairs)) (byte_len {text}) (+ (* 3 {chars}) pairs)))))"
+        ))?;
+        Ok(units)
     }
 
     fn get_byte(&mut self, data: &str, index: &str, ty: &Type) -> Step<Term> {
@@ -2699,6 +2715,7 @@ impl<'a> Prover<'a> {
             }
             "bytes::get" => self.get_byte(a, b, ty)?,
             "str::byte_len" => self.byte_len(a)?,
+            "str::utf16_len" => self.utf16_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
             "str::byte_offset_from_char" => self.byte_offset_from_char(a, b, ty)?,
             "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
