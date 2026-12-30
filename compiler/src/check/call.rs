@@ -20,23 +20,6 @@ use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
 use std::ops::Range;
 
-/// An empty call can also use the expected result type for a collection literal fix.
-enum Lookup<'t> {
-    Value,
-    Call(&'t [ast::Argument]),
-    EmptyCall(Span, Want<'t>),
-}
-
-impl<'t> Lookup<'t> {
-    fn arguments(&self) -> Option<&'t [ast::Argument]> {
-        match self {
-            Self::Value => None,
-            Self::Call(args) => Some(args),
-            Self::EmptyCall(..) => Some(&[]),
-        }
-    }
-}
-
 /// What a path in an expression names.
 enum Target<'a> {
     Local(hir::LocalId),
@@ -75,29 +58,6 @@ fn argument_position(
         None => (index < signature.params.len()).then_some(index),
         Some(name) => signature.params.iter().position(|param| param.name == name.text),
     }
-}
-
-/// Check the written slots of a proposed call without emitting new diagnostics.
-fn arguments_match<'a>(
-    signature: &FunctionSignature,
-    args: impl Iterator<Item = &'a ast::Argument>,
-    fits: impl Fn(usize, &Type) -> bool,
-) -> bool {
-    let mut given = vec![false; signature.params.len()];
-    for (index, arg) in args.enumerate() {
-        let Some(position) = argument_position(signature, index, arg) else { return false };
-        let param = &signature.params[position];
-        if given[position] || param.mutable != arg.mutable || !fits(index, &param.ty) {
-            return false;
-        }
-        given[position] = true;
-    }
-    signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
-}
-
-fn value_accepts(ty: &Type, args: &[ast::Argument]) -> bool {
-    matches!(ty, Type::Function { params, .. } if params.len() == args.len())
-        && args.iter().all(|arg| arg.name.is_none() && !arg.mutable)
 }
 
 /// A call with parameter names in place of the arguments. Omit trailing defaults.
@@ -186,37 +146,71 @@ impl<'a> Checker<'a> {
         (item.module == module && is_visible).then_some(meaning)
     }
 
-    pub(super) fn callable_name(&self, name: &str, args: &[ast::Argument]) -> bool {
+    fn value_accepts(&self, ty: &Type, args: &[(&ast::Argument, Type)]) -> bool {
+        let Type::Function { params, .. } = self.inference.shallow(ty) else { return false };
+        params.len() == args.len()
+            && args.iter().zip(params.iter()).all(|((arg, found), param)| {
+                arg.name.is_none()
+                    && !arg.mutable
+                    && self.argument_fits(Some(&arg.value), found, param)
+            })
+    }
+
+    fn callable_name(&self, name: &str, args: &[(&ast::Argument, Type)]) -> bool {
         if matches!(name, "Ok" | "Err") {
             return args.len() == 1;
         }
         if let Some(id) = self.local(name) {
-            let ty = &self.locals[id.0 as usize].ty;
-            return value_accepts(self.inference.shallow(ty), args);
+            return self.value_accepts(&self.locals[id.0 as usize].ty, args);
         }
         if name == "Some" {
-            return matches!(args, [ast::Argument { name: None, .. }]);
+            return matches!(args, [(arg, _)] if arg.name.is_none());
         }
         self.callable_item(self.meaning(name), args)
     }
 
-    fn callable_item(&self, meaning: Option<Meaning>, args: &[ast::Argument]) -> bool {
+    fn callable_item(&self, meaning: Option<Meaning>, args: &[(&ast::Argument, Type)]) -> bool {
         let Some(Meaning::Item(item)) = meaning else { return false };
         match self.shared.signatures.get(item) {
-            Signature::Function(signature) => arguments_match(signature, args.iter(), |_, _| true),
-            Signature::Const(ty) => value_accepts(ty, args),
+            Signature::Function(signature) => self.arguments_match(signature, args, None),
+            Signature::Const(ty) => self.value_accepts(ty, args),
             _ => false,
         }
     }
 
+    /// Check only a spelling edit for the final name, not a missing prefix or a method rewrite.
+    fn check_call_fix(&mut self, index: usize, path: &ast::Path, args: &[(&ast::Argument, Type)]) {
+        let Some(error) = self.errors.get(index) else { return };
+        let Some(fix) = &error.fix else { return };
+        let (name, before) = path.segments.split_last().expect("a path has a segment");
+        if fix.span != name.span {
+            return;
+        }
+        let valid = match before {
+            [] => self.callable_name(&fix.replacement, args),
+            [prefix] if error.code == "E0201" => {
+                let Some(Meaning::Module(module)) = self.meaning(&prefix.text) else { return };
+                self.callable_item(self.visible_item(module, &fix.replacement), args)
+            }
+            _ => return,
+        };
+        if !valid {
+            self.errors[index].fix = None;
+            if before.is_empty() {
+                self.errors[index].help =
+                    Some(import_help(self.shared.program, self.module, &name.text, false));
+            }
+        }
+    }
+
     /// Resolves a path and reports a name that does not exist.
-    fn target(&mut self, path: &ast::Path, lookup: Lookup<'_>) -> Option<Target<'a>> {
+    fn target(&mut self, path: &ast::Path, empty_call: Option<(Span, Want)>) -> Option<Target<'a>> {
         let (last, before) = path.segments.split_last().expect("a path has a segment");
         if before.is_empty() {
-            return self.single_target(last, lookup);
+            return self.single_target(last);
         }
         if let Some(item) = self.type_at(before) {
-            return self.type_member(item, last, lookup);
+            return self.type_member(item, last, empty_call);
         }
         if let Some(item) = self.item_at(before) {
             return self.item_target(item, before[0].span.to(before[before.len() - 1].span));
@@ -235,18 +229,11 @@ impl<'a> Checker<'a> {
                 None => self.item_target(item, path.span),
             };
         }
-        let mut error = not_in_module(self.shared.program, module, last);
-        if let Some(args) = lookup.arguments()
-            && let Some(fix) = &error.fix
-            && !self.callable_item(self.visible_item(module, &fix.replacement), args)
-        {
-            error.fix = None;
-        }
-        self.report(error);
+        self.report(not_in_module(self.shared.program, module, last));
         None
     }
 
-    fn single_target(&mut self, last: &Name, lookup: Lookup<'_>) -> Option<Target<'a>> {
+    fn single_target(&mut self, last: &Name) -> Option<Target<'a>> {
         if let Some(local) = self.local(&last.text) {
             return Some(Target::Local(local));
         }
@@ -268,7 +255,7 @@ impl<'a> Checker<'a> {
                 None
             }
             None => {
-                self.unknown_name(last, lookup.arguments());
+                self.unknown_name(last);
                 None
             }
         }
@@ -330,7 +317,12 @@ impl<'a> Checker<'a> {
     }
 
     /// `Type::Variant` or `Type::function`.
-    fn type_member(&mut self, item: ItemId, name: &Name, lookup: Lookup<'_>) -> Option<Target<'a>> {
+    fn type_member(
+        &mut self,
+        item: ItemId,
+        name: &Name,
+        empty_call: Option<(Span, Want)>,
+    ) -> Option<Target<'a>> {
         let signature = self.type_signature(item)?;
         let sees_private = self.shared.program.sees_private(self.module, item.module);
         let functions = signature
@@ -365,7 +357,7 @@ impl<'a> Checker<'a> {
         let builtin = self.builtin();
         if let Some((help, replacement)) = self.empty_collection(item, &name.text) {
             let mut error = error.help(help);
-            if let Lookup::EmptyCall(span, Want::Type(want)) = lookup
+            if let Some((span, Want::Type(want))) = empty_call
                 && self.text(span) == format!("{}::{}()", signature.name, name.text)
                 && self.known_collection(want, item)
             {
@@ -421,7 +413,7 @@ impl<'a> Checker<'a> {
         &mut self,
         path: &ast::Path,
     ) -> Option<(ItemId, Option<usize>)> {
-        match self.target(path, Lookup::Value)? {
+        match self.target(path, None)? {
             Target::Variant(item, index) => Some((item, Some(index))),
             Target::Type(item)
                 if matches!(self.type_signature(item)?.body, TypeBody::Struct(_)) =>
@@ -542,7 +534,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn name_value(&mut self, name: &'a Name) -> hir::Expr {
         let path = ast::Path { segments: vec![name.clone()], span: name.span };
-        match self.target(&path, Lookup::Value) {
+        match self.target(&path, None) {
             Some(target) => self.target_value(target, &path, &[], Want::Any),
             None => self.invalid(name.span),
         }
@@ -561,7 +553,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0422", name.span, message));
             return self.invalid(path.span);
         }
-        match self.target(path, Lookup::Value) {
+        match self.target(path, None) {
             Some(target) => self.target_value(target, path, type_args, want),
             None => self.invalid(path.span),
         }
@@ -790,20 +782,19 @@ impl<'a> Checker<'a> {
             return self.result_value(name, args, span, want);
         }
         let error = self.errors.len();
-        let lookup = if args.is_empty() && type_args.is_empty() {
-            Lookup::EmptyCall(span, want)
-        } else {
-            Lookup::Call(args)
-        };
-        let Some(target) = self.target(path, lookup) else {
+        let empty_call = (args.is_empty() && type_args.is_empty()).then_some((span, want));
+        let Some(target) = self.target(path, empty_call) else {
             if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
                 && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
             {
                 let value = self.infer(&receiver.value, Want::Any);
-                let checked = self.check_stray(others);
+                let mut checked = self.check_stray(others);
                 self.suggest_method_call(error, name, (&receiver.value, &value), &checked, span);
+                checked.insert(0, (receiver, value.ty));
+                self.check_call_fix(error, path, &checked);
             } else {
-                self.check_stray(args);
+                let checked = self.check_stray(args);
+                self.check_call_fix(error, path, &checked);
             }
             return self.invalid(span);
         };
@@ -1509,12 +1500,34 @@ impl<'a> Checker<'a> {
                 return false;
             }
         }
-        let callee = &method.callee;
-        arguments_match(signature, args.iter().map(|(arg, _)| *arg), |index, ty| {
-            let (arg, found) = &args[index];
-            let target = ty.substitute(&callee.type_args, callee.implementer.as_ref());
-            self.argument_fits(Some(&arg.value), found, &target)
-        })
+        self.arguments_match(signature, args, Some(&method.callee))
+    }
+
+    fn arguments_match(
+        &self,
+        signature: &FunctionSignature,
+        args: &[(&ast::Argument, Type)],
+        method: Option<&Callee>,
+    ) -> bool {
+        let mut given = vec![false; signature.params.len()];
+        for (index, (arg, found)) in args.iter().enumerate() {
+            let Some(position) = argument_position(signature, index, arg) else { return false };
+            let param = &signature.params[position];
+            let target = method
+                .map(|callee| param.ty.substitute(&callee.type_args, callee.implementer.as_ref()));
+            if given[position]
+                || param.mutable != arg.mutable
+                || !self.argument_fits(
+                    Some(&arg.value),
+                    found,
+                    target.as_ref().unwrap_or(&param.ty),
+                )
+            {
+                return false;
+            }
+            given[position] = true;
+        }
+        signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
     }
 
     /// Widening needs an expression to convert. A list literal has one per item, but

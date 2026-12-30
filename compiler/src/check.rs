@@ -1485,17 +1485,14 @@ impl<'a> Checker<'a> {
         ))
     }
 
-    fn unknown_name(&mut self, name: &Name, args: Option<&[ast::Argument]>) {
+    fn unknown_name(&mut self, name: &Name) {
         let Shared { program, resolved, .. } = self.shared;
         let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
         let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
         let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
         let names = scopes.into_iter().flat_map(|s| s.names()).filter(|name| !self.is_trait(name));
         let of_other_case = VARIANTS.into_iter().find(|v| v.eq_ignore_ascii_case(&name.text));
-        // Reject a bad repair rather than guessing a more distant spelling.
-        let near = of_other_case
-            .or_else(|| closest(&name.text, locals.chain(names)))
-            .filter(|candidate| args.is_none_or(|args| self.callable_name(candidate, args)));
+        let near = of_other_case.or_else(|| closest(&name.text, locals.chain(names)));
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
         let known = habits::replacement(&name.text).map(String::from);
