@@ -411,17 +411,29 @@ impl<'a> Checker<'a> {
         span: Span,
         mutable: bool,
     ) -> Vec<Pattern> {
+        let positions = super::index_names(declared.iter().map(|field| &*field.name));
+        let mut matched = vec![None; declared.len()];
         for field in patterns {
-            if !declared.iter().any(|declared| declared.name == field.name.text) {
+            let Some(&index) = positions.get(&*field.name.text) else {
                 self.unknown_field(&field.name, declared);
+                continue;
+            };
+            if matched[index].is_some() {
+                let message =
+                    format!("the pattern already matches the field `{}`", field.name.text);
+                self.report(Diagnostic::new("E0415", field.name.span, message));
+                continue;
             }
+            matched[index] = Some(field);
         }
-        let mut result = Vec::new();
+        let mut result = Vec::with_capacity(declared.len());
         let mut omitted = Vec::new();
-        for field in declared {
+        for (field, found) in declared.iter().zip(matched) {
             let ty = field.ty.substitute(args, None);
-            let Some(found) = patterns.iter().find(|found| found.name.text == field.name) else {
-                omitted.push(format!("`{}`", field.name));
+            let Some(found) = found else {
+                if !rest {
+                    omitted.push(format!("`{}`", field.name));
+                }
                 result.push(Pattern { kind: PatternKind::Wildcard, ty, span });
                 continue;
             };
@@ -434,7 +446,7 @@ impl<'a> Checker<'a> {
                 }
             });
         }
-        if !rest && !omitted.is_empty() {
+        if !omitted.is_empty() {
             let message = format!("the pattern does not name {}", omitted.join(", "));
             let help = "name every field, or end the pattern with `..`";
             self.report(Diagnostic::new("E0424", span, message).help(help));

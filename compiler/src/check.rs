@@ -99,6 +99,15 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
     checked
 }
 
+/// Keep the first declaration when a repeated name already has a diagnostic.
+fn index_names<'a>(names: impl Iterator<Item = &'a str>) -> HashMap<&'a str, usize> {
+    let mut positions = HashMap::default();
+    for (index, name) in names.enumerate() {
+        positions.entry(name).or_insert(index);
+    }
+    positions
+}
+
 /// The items of the prelude that the language itself uses.
 #[derive(Clone, Copy)]
 struct Builtin {

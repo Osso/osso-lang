@@ -59,11 +59,7 @@ fn argument_positions(
             return (index < signature.params.len()).then_some(index);
         };
         let positions = names.get_or_insert_with(|| {
-            let mut positions = foldhash::HashMap::default();
-            for (i, param) in signature.params.iter().enumerate() {
-                positions.entry(&*param.name).or_insert(i);
-            }
-            positions
+            super::index_names(signature.params.iter().map(|param| &*param.name))
         });
         positions.get(&*name.text).copied()
     }
