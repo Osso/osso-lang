@@ -468,6 +468,12 @@ pub struct Argument {
     pub value: Expr,
 }
 
+impl Argument {
+    pub fn is_plain(&self) -> bool {
+        self.name.is_none() && !self.mutable
+    }
+}
+
 /// The pattern is a name, `_` or a tuple.
 #[derive(Debug)]
 pub struct ClosureParam {

@@ -914,6 +914,25 @@ fn a_call_of_a_method_as_a_function_shows_the_method_call() {
 }
 
 #[test]
+fn constructors_and_file_literals_need_plain_arguments() {
+    assert_eq!(codes("let _ = Some(mut 1);"), ["E0407"]);
+    assert_eq!(codes("let _ = Option::Some(mut 2);"), ["E0407"]);
+    let source = "enum Boxed { Item(int) }
+        fn value() -> int ! str { Ok(wrong: 1) }
+        fn fail() -> int ! str { Err(mut \"error\") }
+        fn main() { let _ = Boxed::Item(mut 5); }";
+    assert_eq!(analysis_codes(source), ["E0406", "E0407", "E0407"]);
+    for name in ["include_text", "include_bytes"] {
+        let errors = body_errors(&format!("let _ = {name}(mut \"unused\");"));
+        assert!(errors[0].starts_with(&format!("E0443 `{name}` needs the path")), "{errors:?}");
+    }
+    for call in ["some(mut 1)", "ok(x: 1)", "err(mut 2)"] {
+        let errors = body_errors(&format!("let _ = {call};"));
+        assert!(errors[0].ends_with("[declare it, or import it with `use`]"), "{errors:?}");
+    }
+}
+
+#[test]
 fn a_variant_with_values_is_not_a_function() {
     assert_eq!(
         errors("enum E { One(int) } fn f() { [1].map(E::One); }"),

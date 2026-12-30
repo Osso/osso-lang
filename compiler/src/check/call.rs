@@ -172,9 +172,7 @@ impl<'a> Checker<'a> {
     fn positional_arguments_fit(&self, params: &[Type], args: &[(&ast::Argument, Type)]) -> bool {
         params.len() == args.len()
             && args.iter().zip(params.iter()).all(|((arg, found), param)| {
-                arg.name.is_none()
-                    && !arg.mutable
-                    && self.argument_fits(Some(&arg.value), found, param)
+                arg.is_plain() && self.argument_fits(Some(&arg.value), found, param)
             })
     }
 
@@ -184,14 +182,13 @@ impl<'a> Checker<'a> {
         written: &[ast::Type],
         args: &[(&ast::Argument, Type)],
     ) -> bool {
-        if matches!(name, "Ok" | "Err") {
-            return args.len() == 1;
-        }
-        if let Some(id) = self.local(name) {
+        if !matches!(name, "Ok" | "Err")
+            && let Some(id) = self.local(name)
+        {
             return self.value_accepts(&self.locals[id.0 as usize].ty, args);
         }
-        if name == "Some" {
-            return matches!(args, [(arg, _)] if arg.name.is_none());
+        if matches!(name, "Ok" | "Err" | "Some") {
+            return matches!(args, [(arg, _)] if arg.is_plain());
         }
         self.callable_item(self.meaning(name), written, args)
     }
@@ -793,7 +790,7 @@ impl<'a> Checker<'a> {
         let is_text = function == self.builtin().include_text;
         let name = if is_text { "include_text" } else { "include_bytes" };
         let path = match args {
-            [ast::Argument { name: None, value, .. }] => self.text_literal(value),
+            [arg] if arg.is_plain() => self.text_literal(&arg.value),
             _ => None,
         };
         let Some(path) = path else {
@@ -928,6 +925,17 @@ impl<'a> Checker<'a> {
         self.invalid(span)
     }
 
+    fn check_payload_argument(&mut self, arg: &ast::Argument) {
+        if let Some(name) = &arg.name {
+            let message = "the values of this variant have no names";
+            self.report(Diagnostic::new("E0406", name.span, message));
+        }
+        if arg.mutable {
+            let message = "a variant takes a value; remove `mut`";
+            self.report(Diagnostic::new("E0407", arg.value.span, message));
+        }
+    }
+
     /// `Ok(value)` or `Err(error)`.
     fn result_value(
         &mut self,
@@ -941,6 +949,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0406", span, message));
             return self.invalid(span);
         };
+        self.check_payload_argument(arg);
         let wanted = match want {
             Want::Type(ty) => match self.inference.shallow(ty).clone() {
                 Type::Fallible { value, errors } => Some((Type::clone(&value), errors.to_vec())),
@@ -1011,10 +1020,7 @@ impl<'a> Checker<'a> {
         self.guide(&ty, want);
         let mut fields = Vec::new();
         for (position, (arg, field)) in args.iter().zip(types).enumerate() {
-            if let Some(name) = &arg.name {
-                let message = "the values of this variant have no names";
-                self.report(Diagnostic::new("E0406", name.span, message));
-            }
+            self.check_payload_argument(arg);
             let field = field.substitute(&type_args, None);
             fields.push((position as u32, self.expect(&arg.value, &field)));
         }
@@ -1053,7 +1059,7 @@ impl<'a> Checker<'a> {
         }
         let mut values = Vec::new();
         for (arg, param) in args.iter().zip(params.iter()) {
-            if arg.name.is_some() || arg.mutable {
+            if !arg.is_plain() {
                 let message = "a function value has only plain positional parameters";
                 self.report(Diagnostic::new("E0406", arg.value.span, message));
             }
