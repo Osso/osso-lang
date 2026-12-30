@@ -21,7 +21,8 @@ pub struct Command {
     /// What the program reads from its standard input.
     pub input: bytes,
     /// After this time, the program and the programs that it started are stopped, and the result is an
-    /// error of the kind `TimedOut`.
+    /// error of the kind `TimedOut`. A negative time or a time too large for the runtime duration
+    /// causes a panic before the program starts.
     pub timeout_seconds: Option<num>,
 
     pub pure fn new(program: str, args: List<str>) -> Command {
