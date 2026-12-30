@@ -212,6 +212,30 @@ fn main() {}
 }
 
 #[test]
+fn list_overwrite_replays_an_invalid_range_and_a_stale_read() {
+    let file = "list_overwrite_replay.osl";
+    write_program(
+        file,
+        r#"pure fn outside() ensures true {
+    let mut items = [1, 2, 3];
+    items.overwrite(2, [8, 9]);
+}
+pure fn stale() ensures true {
+    let mut items = [1, 2, 3];
+    items.overwrite(1, [8]);
+    assert(items[1] == 2);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: list_overwrite_replay \"outside\" at "), "{report}");
+    assert!(report.contains("2 items from position 2 do not fit into a length of 3"), "{report}");
+    assert!(report.contains("disproved: list_overwrite_replay \"stale\" at "), "{report}");
+    assert!(report.contains("items = [1, 8, 3]"), "{report}");
+}
+
+#[test]
 fn binary_read_replays_a_wrong_byte_order_claim() {
     let file = "binary_read_replay.osl";
     write_program(
