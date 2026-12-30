@@ -83,7 +83,7 @@ pub struct Matrix<'a> {
 
 impl<'a> Matrix<'a> {
     pub fn push(&mut self, pattern: &'a Shape) {
-        self.rows.push(vec![pattern]);
+        append_choices(&mut self.rows, pattern, &[]);
     }
 
     pub fn missing<T: Clone>(&self, ty: &T, space: &impl Fn(&T) -> Space<T>) -> Option<Missing> {
@@ -125,16 +125,19 @@ fn expand<'r, 'a>(rows: &'r [Row<'a>]) -> Cow<'r, [Row<'a>]> {
     }
     let mut expanded = Vec::new();
     for row in rows {
-        match row[0] {
-            Shape::Or(choices) => {
-                let choices: Vec<_> =
-                    choices.iter().map(|choice| [&[choice], &row[1..]].concat()).collect();
-                expanded.extend(expand(&choices).into_owned());
-            }
-            _ => expanded.push(row.clone()),
-        }
+        append_choices(&mut expanded, row[0], &row[1..]);
     }
     Cow::Owned(expanded)
+}
+
+fn append_choices<'a>(rows: &mut Vec<Row<'a>>, first: &'a Shape, rest: &[&'a Shape]) {
+    if let Shape::Or(choices) = first {
+        for choice in choices {
+            append_choices(rows, choice, rest);
+        }
+    } else {
+        rows.push([&[first], rest].concat());
+    }
 }
 
 /// The rows that accept `constructor`, with its fields in place of the first column.
