@@ -66,6 +66,39 @@ pure fn text_bytes(a: str, b: str) -> str
     a + "é-" + b
 }
 
+pure fn byte_at(data: bytes, index: int) -> Option<int>
+    ensures data.is_empty() == (data.len() == 0)
+    ensures if index >= 0 && index < data.len() {
+        result == Some(data[index]) && data[index] >= 0 && data[index] <= 255
+    } else {
+        result == None
+    }
+{
+    data.get(index)
+}
+
+pure fn byte_slice(data: bytes, start: int, end: int) -> bytes
+    requires start >= 0 && start <= end && end <= data.len()
+    ensures result.len() == end - start
+    ensures start == end || result[0] == data[start]
+    ensures start == end || result == data.slice(start..=end - 1)
+    ensures start != 0 || result == data.slice(..end)
+    ensures end != data.len() || result == data.slice(start..)
+{
+    data.slice(start..end)
+}
+
+pure fn list_slice(items: List<int>, start: int, end: int) -> List<int>
+    requires start >= 0 && start <= end && end <= items.len()
+    ensures result.len() == end - start
+    ensures start == end || result[0] == items[start]
+    ensures start == end || result == items.slice(start..=end - 1)
+    ensures start != 0 || result == items.slice(..end)
+    ensures end != items.len() || result == items.slice(start..)
+{
+    items.slice(start..end)
+}
+
 pure fn parts(items: List<int>, count: int) -> List<int>
     ensures result == items
     ensures items.take(-1) == [] && items.skip(-1) == items && items.skip(items.len()) == []

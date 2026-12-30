@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 36, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 39, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -45,6 +45,11 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::is_some_and",
         "str::replace",
         "str::split",
+        "bytes::len",
+        "bytes::is_empty",
+        "bytes::get",
+        "bytes::slice",
+        "List::slice",
         "List::push",
         "Map::insert",
         "Map::remove",
@@ -61,7 +66,36 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("36 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("39 passed, 0 failed"), "{report}");
+}
+
+#[test]
+fn invalid_slices_and_non_utf8_inputs_are_replayed() {
+    let file = "byte_slice_replay.osl";
+    write_program(
+        file,
+        r#"pure fn outside(items: List<int>, end: int) -> List<int>
+    requires items.len() == 2
+    ensures true
+{ if end == 700000 { items.slice(..=end) } else { items } }
+pure fn wrong_byte(data: bytes, marker: int) -> Option<int>
+    ensures marker != 700000 || data != b"\xFF\x00" || result != Some(255)
+{ data.get(0) }
+fn main() {}
+"#,
+    );
+    // Neither failure can occur on the small integers from `osso test`.
+    let (report, code) = osso(&["test", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.starts_with("2 passed, 0 failed"), "{report}");
+
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: byte_slice_replay \"outside\" at "), "{report}");
+    assert!(report.contains("the range 0..700001 is outside a length of 2"), "{report}");
+    assert!(report.contains("disproved: byte_slice_replay \"wrong_byte\" at "), "{report}");
+    assert!(report.contains("the contract does not hold: ensures marker != 700000"), "{report}");
+    assert!(report.contains(r#"data = b"\xff\x00""#), "{report}");
 }
 
 #[test]
