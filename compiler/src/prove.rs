@@ -2029,6 +2029,27 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
+    /// Grouping never changes the first digit or the leading minus sign. A half rounds
+    /// away from zero, so the sign disappears only above the negative half-unit.
+    fn fixed_text(
+        &mut self,
+        value: &str,
+        digits: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let text = self.symbol(ty)?;
+        let negative = format!("(str.prefixof \"-\" {text})");
+        state.path.push(format!("(> (str.len {text}) {digits})"));
+        if let Some(scale) = digits.parse().ok().and_then(|places| 10u128.checked_pow(places)) {
+            state.path.push(format!("(= {negative} (<= (* 2.0 {scale}.0 {value}) (- 1.0)))"));
+        } else {
+            state.path.push(format!("(=> {negative} (< {value} 0.0))"));
+            state.path.push(format!("(=> (<= {value} (- 0.5)) {negative})"));
+        }
+        Ok(text)
+    }
+
     fn literal(&mut self, text: &str) -> Step<Term> {
         let term = text_term(text)?;
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
@@ -2089,6 +2110,10 @@ impl<'a> Prover<'a> {
             "float::is_nan" => format!("(fp.isNaN {a})"),
             "int::min" | "num::min" => format!("(ite (< {b} {a}) {b} {a})"),
             "int::max" | "num::max" => format!("(ite (> {b} {a}) {b} {a})"),
+            "num::fixed" => {
+                self.require(state, format!("(<= 0 {b} {})", u32::MAX), site)?;
+                self.fixed_text(a, b, ty, state)?
+            }
             "num::floor" => format!("(to_int {a})"),
             "num::ceil" => format!("(- (to_int (- {a})))"),
             "str::is_empty" => format!("(= {a} \"\")"),
