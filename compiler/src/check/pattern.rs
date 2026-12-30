@@ -125,7 +125,14 @@ impl<'a> Checker<'a> {
             return None;
         }
         // The initializer is checked separately and can disagree with the declared type.
-        self.const_value(item, path.span).filter(|value| matches!(value, Constant::Number(_)))
+        let value = self.const_value(item, path.span)?;
+        if !matches!(value, Constant::Number(_)) {
+            let name = self.text(path.span);
+            let message = format!("the value of `{name}` is not an integer range bound");
+            self.report(Diagnostic::new("E0436", path.span, message));
+            return None;
+        }
+        Some(value)
     }
 
     /// The value of a constant in a pattern at `span`. It must be a literal.

@@ -324,10 +324,9 @@ fn earlier_numeric_patterns_make_an_arm_unreachable_only_with_full_coverage() {
 fn a_range_bound_with_a_mistyped_constant_reports_a_type_error() {
     let source = "const BAD: int = \"text\"; fn f(x: int) { match x { BAD..=2 => {} _ => {} } }";
     let found = errors(source);
-    assert!(
-        found.iter().any(|error| error.starts_with("E0401 expected `int`, found `str`")),
-        "{found:?}"
-    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("E0401 expected `int`, found `str`"), "{found:?}");
+    assert_eq!(found[1], "E0436 the value of `BAD` is not an integer range bound");
 }
 
 #[test]
