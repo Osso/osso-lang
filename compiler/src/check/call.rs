@@ -49,14 +49,23 @@ fn needs_argument_types(arg: &ast::Argument, param: Option<&Type>) -> bool {
     matches!(param, Some(Type::Function { result, .. }) if has_open_error_union(result))
 }
 
-fn argument_position(
+/// Build the name index only for a call that uses named arguments.
+fn argument_positions(
     signature: &FunctionSignature,
-    index: usize,
-    arg: &ast::Argument,
-) -> Option<usize> {
-    match &arg.name {
-        None => (index < signature.params.len()).then_some(index),
-        Some(name) => signature.params.iter().position(|param| param.name == name.text),
+) -> impl FnMut(usize, &ast::Argument) -> Option<usize> {
+    let mut names = None;
+    move |index, arg| {
+        let Some(name) = &arg.name else {
+            return (index < signature.params.len()).then_some(index);
+        };
+        let positions = names.get_or_insert_with(|| {
+            let mut positions = foldhash::HashMap::default();
+            for (i, param) in signature.params.iter().enumerate() {
+                positions.entry(&*param.name).or_insert(i);
+            }
+            positions
+        });
+        positions.get(&*name.text).copied()
     }
 }
 
@@ -1086,23 +1095,25 @@ impl<'a> Checker<'a> {
         args: &'a [ast::Argument],
         span: Span,
     ) -> Vec<Arg> {
-        let mut positions = Vec::new();
+        let mut positions = Vec::with_capacity(args.len());
+        let mut given = vec![false; signature.params.len()];
+        let mut locate = argument_positions(signature);
         for (index, arg) in args.iter().enumerate() {
-            let position = argument_position(signature, index, arg);
+            let position = locate(index, arg);
             if position.is_none()
                 && let Some(name) = &arg.name
             {
                 self.unknown_parameter(signature, name);
             }
             if let Some(position) = position
-                && positions.contains(&Some(position))
+                && std::mem::replace(&mut given[position], true)
             {
                 let message = format!("`{}` already has a value", signature.params[position].name);
                 self.report(Diagnostic::new("E0406", arg.value.span, message));
             }
             positions.push(position);
         }
-        if !self.check_argument_count(signature, params, args, &positions, span) {
+        if !self.check_argument_count(signature, params, args, &given, span) {
             // It is not clear which parameter each value belongs to.
             self.check_stray(args);
             return Vec::new();
@@ -1144,7 +1155,7 @@ impl<'a> Checker<'a> {
         signature: &FunctionSignature,
         params: &[Type],
         args: &[ast::Argument],
-        positions: &[Option<usize>],
+        given: &[bool],
         span: Span,
     ) -> bool {
         let parameter = |index: usize| {
@@ -1172,7 +1183,7 @@ impl<'a> Checker<'a> {
             .params
             .iter()
             .enumerate()
-            .filter(|(index, param)| !param.has_default && !positions.contains(&Some(*index)))
+            .filter(|(index, param)| !param.has_default && !given[*index])
             .map(|(index, _)| format!("`{}`", parameter(index)))
             .collect();
         if !missing.is_empty() {
@@ -1537,8 +1548,9 @@ impl<'a> Checker<'a> {
         implementer: Option<&Type>,
     ) -> bool {
         let mut given = vec![false; signature.params.len()];
+        let mut locate = argument_positions(signature);
         for (index, (arg, found)) in args.iter().enumerate() {
-            let Some(position) = argument_position(signature, index, arg) else { return false };
+            let Some(position) = locate(index, arg) else { return false };
             let param = &signature.params[position];
             let target = param.ty.substitute(types, implementer);
             if given[position]

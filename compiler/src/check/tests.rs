@@ -2527,6 +2527,10 @@ fn named_and_default_arguments() {
         ["E0406 `f` takes 3 arguments, found 4 [the parameters are (a: int, b: int, c: str)]"]
     );
     assert_eq!(calling("f(1, a: 2)"), ["E0406 `a` already has a value"]);
+    assert_eq!(
+        calling("f(b: 1, b: 2)"),
+        ["E0406 `f` also needs `a: int`", "E0406 `b` already has a value"]
+    );
 }
 
 #[test]
