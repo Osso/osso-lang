@@ -197,8 +197,7 @@ impl<'a> Checker<'a> {
     fn reject_variant_name(&mut self, name: &Name, ty: &Type) -> Option<(ItemId, usize)> {
         let Type::Named(named) = ty else { return None };
         let signature = self.type_signature(named.item)?;
-        let TypeBody::Enum(variants) = &signature.body else { return None };
-        let index = variants.iter().position(|(variant, _)| *variant == name.text)?;
+        let &index = self.shared.variants.get(&(named.item, &name.text))?;
         let declared = &signature.name;
         let message = format!("`{0}` is a variant of `{declared}`, not a name here", name.text);
         let full = format!("{declared}::{}", name.text);

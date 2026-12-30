@@ -395,12 +395,10 @@ impl<'a> Checker<'a> {
         empty_call: Option<(Span, Want)>,
     ) -> Option<Target<'a>> {
         let signature = self.type_signature(item)?;
-        if let TypeBody::Enum(variants) = &signature.body
-            && let Some(index) = variants.iter().position(|(variant, _)| *variant == name.text)
-        {
+        if let Some(&index) = self.shared.variants.get(&(item, &name.text)) {
             return Some(Target::Variant(item, index));
         }
-        if let Some(index) = signature.methods.iter().position(|m| m.name == name.text) {
+        if let Some(&index) = self.shared.methods.get(&(item, &name.text)) {
             let method = &signature.methods[index];
             if method.receiver.is_some() {
                 let message = format!("`{}` is a method; call it on a value", name.text);
@@ -1438,15 +1436,12 @@ impl<'a> Checker<'a> {
         if path.segments.len() == 1 && self.local(&path.segments[0].text).is_some() {
             return false;
         }
-        let Some(signature) =
-            self.type_at(&path.segments).and_then(|item| self.type_signature(item))
-        else {
-            return false;
-        };
+        let Some(item) = self.type_at(&path.segments) else { return false };
+        let Some(signature) = self.type_signature(item) else { return false };
+        let key = (item, &*name.text);
         let is_function =
-            signature.method(&name.text).is_some_and(|method| method.receiver.is_none());
-        let is_variant = matches!(&signature.body, TypeBody::Enum(variants)
-            if variants.iter().any(|(variant, _)| *variant == name.text));
+            self.shared.methods.get(&key).is_some_and(|&i| signature.methods[i].receiver.is_none());
+        let is_variant = self.shared.variants.contains_key(&key);
         if !is_function && !is_variant {
             return false;
         }
@@ -1461,7 +1456,7 @@ impl<'a> Checker<'a> {
     pub(super) fn find_method(&self, ty: &Type, name: &str) -> Option<Method<'a>> {
         let in_type = |item: ItemId, args: &[Type], implementer: Option<Type>| {
             let signature = self.type_signature(item)?;
-            let index = signature.methods.iter().position(|method| &*method.name == name)?;
+            let &index = self.shared.methods.get(&(item, name))?;
             let type_args = args.to_vec();
             let callee = Callee { item, method: Some(index as u32), type_args, implementer };
             Some(Method { callee, signature: &signature.methods[index] })

@@ -789,7 +789,8 @@ impl<'a> Checker<'a> {
                 let kind = ExprKind::Field { value: Box::new(value), index: index as u32 };
                 return hir::Expr { kind, ty, span };
             }
-            let is_known = signature.method(&name.text).is_some() || &*name.text == "await";
+            let is_known = self.shared.methods.contains_key(&(named.item, &name.text))
+                || &*name.text == "await";
             if !is_known && !fields.is_empty() {
                 self.unknown_field(name, fields);
                 return self.invalid(span);

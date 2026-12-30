@@ -178,6 +178,8 @@ struct Shared<'a> {
     implementations: Vec<ItemId>,
     field_errors: error_params::Fields,
     records: HashMap<(ItemId, Option<usize>), Record<'a>>,
+    variants: HashMap<(ItemId, &'a str), usize>,
+    methods: HashMap<(ItemId, &'a str), usize>,
 }
 
 struct Record<'a> {
@@ -204,13 +206,15 @@ impl<'a> Shared<'a> {
             field_errors: error_params::Fields::collect(program, signatures),
             implementations: Vec::new(),
             records: HashMap::default(),
+            variants: HashMap::default(),
+            methods: HashMap::default(),
         };
         for module in program.ids() {
             for index in 0..program.module(module).tree.items.len() as u32 {
                 let item = ItemId { module, index };
                 match signatures.get(item) {
                     Signature::Impl { .. } => shared.implementations.push(item),
-                    Signature::Type(ty) => shared.index_records(item, &ty.body),
+                    Signature::Type(ty) => shared.index_members(item, ty),
                     _ => {}
                 }
             }
@@ -218,14 +222,18 @@ impl<'a> Shared<'a> {
         shared
     }
 
-    fn index_records(&mut self, item: ItemId, body: &'a TypeBody) {
-        match body {
+    fn index_members(&mut self, item: ItemId, ty: &'a TypeSignature) {
+        for (index, method) in ty.methods.iter().enumerate() {
+            self.methods.entry((item, &method.name)).or_insert(index);
+        }
+        match &ty.body {
             TypeBody::Struct(fields) => {
                 self.records.insert((item, None), Record::index(fields, 0));
             }
             TypeBody::Enum(variants) => {
                 let mut first = 0;
-                for (index, (_, variant)) in variants.iter().enumerate() {
+                for (index, (name, variant)) in variants.iter().enumerate() {
+                    self.variants.entry((item, name)).or_insert(index);
                     let crate::signature::VariantFields::Record(fields) = variant else { continue };
                     self.records.insert((item, Some(index)), Record::index(fields, first));
                     first += fields.len();
