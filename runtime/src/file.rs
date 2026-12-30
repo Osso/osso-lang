@@ -5,7 +5,7 @@ use crate::effect::Effect;
 use crate::input::Input;
 use crate::native::{Native, byte_of, bytes, count_of, native, read_limit};
 use crate::operations::{compare, show, type_named};
-use crate::system::{from_bytes, result};
+use crate::system::{display_path, from_bytes, result};
 use crate::task::{lock, shared};
 use crate::value::{Data, Shared, TypeId, Value};
 use std::cmp::Ordering;
@@ -151,8 +151,7 @@ fn file_lock(file: File) -> Value {
 }
 
 fn open_reader(path: &OsStr) -> Value {
-    let name =
-        path.to_str().map_or_else(|| path.as_bytes().escape_ascii().to_string(), str::to_owned);
+    let name = display_path(path);
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) => return crate::system::io_error(&name, &error),

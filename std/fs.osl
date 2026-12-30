@@ -211,6 +211,10 @@ pub struct Listing {
 /// As `list`, for a program that must continue when a name is not UTF-8.
 pub fn list_lossy(path: str) -> Listing ! IoError;
 
+/// The exact names of all entries except `.` and `..`, sorted by unsigned byte order.
+/// A NUL in the path is an error. As in `Reader::open_bytes`, a non-UTF-8 error path uses byte escapes.
+pub fn list_bytes(path: bytes) -> List<bytes> ! IoError;
+
 /// Makes the directory and the ones above it that do not exist.
 pub fn create_dir(path: str) -> () ! IoError;
 
@@ -235,6 +239,9 @@ pub fn remove_dir_all(path: str) -> () ! IoError;
 
 /// The two parts with one `/` between them. An absolute `part` replaces `base`.
 pub pure fn join(base: str, part: str) -> str;
+
+/// Joins the path bytes without decoding, as Rust's `Path::join` does. An absolute `part` replaces `base`.
+pub pure fn join_bytes(base: bytes, part: bytes) -> bytes;
 
 /// The path without its last part, if it has one before.
 pub pure fn parent(path: str) -> Option<str>;

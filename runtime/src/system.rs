@@ -9,7 +9,7 @@ use crate::value::{Data, Value};
 use std::ffi::{CString, OsStr, OsString};
 use std::fs;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -106,6 +106,18 @@ fn list_utf8(path: &str) -> io::Result<Vec<String>> {
 
 fn str_list(names: Vec<String>) -> Value {
     Value::list(names.into_iter().map(Value::str).collect())
+}
+
+fn list_directory_bytes(path: &OsStr) -> io::Result<Vec<Vec<u8>>> {
+    let mut names = fs::read_dir(path)?
+        .map(|entry| entry.map(|entry| entry.file_name().into_vec()))
+        .collect::<io::Result<Vec<_>>>()?;
+    names.sort_unstable();
+    Ok(names)
+}
+
+pub(crate) fn display_path(path: &OsStr) -> String {
+    path.to_str().map_or_else(|| path.as_bytes().escape_ascii().to_string(), str::to_owned)
 }
 
 /// The variants of `std::fs::FileKind`, in the order of the declaration.
@@ -321,6 +333,14 @@ pub fn find_fs(name: &str) -> Option<Native> {
                 Value::record(type_named("std::fs", "Listing"), 0, fields)
             })
         }),
+        "list_bytes" => native!(Effect::Files, |a| {
+            let path = a.value(0);
+            let path = OsStr::from_bytes(data(&path));
+            match list_directory_bytes(path) {
+                Ok(names) => Value::list(names.into_iter().map(from_bytes).collect()),
+                Err(error) => io_error(&display_path(path), &error),
+            }
+        }),
         "create_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::create_dir_all(path.as_str()))
@@ -358,6 +378,12 @@ pub fn find_fs(name: &str) -> Option<Native> {
                 .first()
                 .cloned()
                 .unwrap_or_else(|| Value::str(""))
+        }),
+        "join_bytes" => native!(|a| {
+            let (base, part) = (a.value(0), a.value(1));
+            let base = Path::new(OsStr::from_bytes(data(&base)));
+            let joined = base.join(OsStr::from_bytes(data(&part)));
+            from_bytes(joined.into_os_string().into_vec())
         }),
         "parent" => {
             native!(|a| { path_text(Path::new(a.value(0).as_str()).parent().map(Path::as_os_str)) })

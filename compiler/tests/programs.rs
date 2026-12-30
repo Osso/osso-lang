@@ -732,6 +732,55 @@ fn reader_opens_the_exact_bytes_of_a_file_name() {
 }
 
 #[test]
+fn raw_directory_entries_round_trip_through_join_and_reader() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let directory =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(OsStr::from_bytes(b"raw-list-\xff"));
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join(OsStr::from_bytes(b"name-\xff")), "ff").unwrap();
+    std::fs::write(directory.join("name-�"), "text").unwrap();
+    std::fs::write(directory.join(OsStr::from_bytes(b"name-\x80")), "80").unwrap();
+    std::fs::create_dir(directory.join("sub")).unwrap();
+    std::os::unix::fs::symlink("name-�", directory.join(".hidden")).unwrap();
+    let source = r#"use std::fs;
+        use std::fs::{IoError, Reader};
+        pure fn joined_paths() -> List<bytes> {
+            [fs::join_bytes(b"base", b"/\xff"), fs::join_bytes(b"base/", b"\xff/")]
+        }
+        fn main() -> () ! IoError {
+            let base = b"raw-list-\xff";
+            let names = fs::list_bytes(base)?;
+            print(names.map(name => name.to_hex()));
+            for name in names {
+                if name != b"sub" {
+                    print(Reader::open_bytes(fs::join_bytes(base, name))?.read()?.to_str_lossy());
+                }
+            }
+            print(joined_paths().map(path => path.to_hex()));
+            for path in [b"raw-list-\xff/missing", b"raw-list-\xff\x00more"] {
+                match fs::list_bytes(path) {
+                    Err(e) => print("{e.kind} {e.path}"),
+                    Ok(_) => print("unexpected directory"),
+                }
+            }
+        }"#;
+    let (out, err, code) = run("raw_directory", source);
+    std::fs::remove_dir_all(directory).unwrap();
+    assert_eq!((err.as_str(), code), ("", 0));
+    assert_eq!(
+        out,
+        concat!(
+            "[\"2e68696464656e\", \"6e616d652d80\", \"6e616d652defbfbd\", \"6e616d652dff\", \"737562\"]\n",
+            "text\n80\ntext\nff\n",
+            "[\"2fff\", \"626173652fff2f\"]\n",
+            "IoErrorKind::NotFound raw-list-\\xff/missing\n",
+            "IoErrorKind::Other raw-list-\\xff\\x00more\n",
+        )
+    );
+}
+
+#[test]
 fn reader_metadata_follows_the_open_file_without_moving_the_cursor() {
     use std::os::unix::ffi::OsStrExt;
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
