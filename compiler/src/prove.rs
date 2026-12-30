@@ -151,9 +151,9 @@ struct ByteChecks {
 }
 
 impl State {
-    /// Z3 can lose the unchanged suffix after checking the prefix of a byte replacement.
-    fn preserve_byte_tail(&mut self, data: &str, changed: &str, end: &str) {
-        self.path.push(format!("(= {} {})", byte_tail(changed, end), byte_tail(data, end)));
+    /// Z3 can lose the unchanged suffix after checking the prefix of a replacement.
+    fn preserve_tail(&mut self, data: &str, changed: &str, end: &str) {
+        self.path.push(format!("(= {} {})", sequence_tail(changed, end), sequence_tail(data, end)));
     }
 
     /// A search cannot skip a matching prefix at or after its start.
@@ -1840,7 +1840,7 @@ impl<'a> Prover<'a> {
                 let new = if is_bytes { self.checked_byte(&new, state, site)? } else { new };
                 let list = self.define(splice_item(&data, index, Some(&new)), ty)?;
                 if is_bytes {
-                    state.preserve_byte_tail(&data, &list, &format!("(+ {index} 1)"));
+                    state.preserve_tail(&data, &list, &format!("(+ {index} 1)"));
                 }
                 self.record_read_source(&list, &data);
                 self.updates.insert(list.clone(), (data, index.clone(), new));
@@ -2330,6 +2330,7 @@ impl<'a> Prover<'a> {
             path,
             "bytes::push"
                 | "bytes::overwrite"
+                | "List::overwrite"
                 | "List::push"
                 | "List::pop"
                 | "Map::insert"
@@ -2345,15 +2346,20 @@ impl<'a> Prover<'a> {
         let flows = self.eval_all(frame, &parts, state)?;
         self.then(flows, |this, mut state, mut values| {
             let (indexes, arguments) = values.split_at_mut(count);
-            // Both two-argument mutators permit named arguments in either order.
+            // Two-argument mutators permit named arguments in either order.
             if args.first().is_some_and(|arg| arg.param == 1) {
                 arguments.swap(0, 1);
             }
             let old = this.read(frame, place, indexes, &mut state)?;
             let of = this.ty(frame, &place.ty);
             let (new, result) = match path {
-                "bytes::push" | "bytes::overwrite" => {
-                    let new = this.change_bytes(&old, arguments, &mut state, site)?;
+                "bytes::push" => {
+                    let unit = one_item(&this.checked_byte(&arguments[0], &mut state, site)?);
+                    (format!("(seq.++ {old} {unit})"), this.data(ty, 0, &[])?)
+                }
+                "bytes::overwrite" | "List::overwrite" => {
+                    let new =
+                        this.overwrite(&old, &arguments[0], &arguments[1], &mut state, site)?;
                     (new, this.data(ty, 0, &[])?)
                 }
                 "List::push" => {
@@ -2379,27 +2385,19 @@ impl<'a> Prover<'a> {
         })
     }
 
-    fn change_bytes(
+    fn overwrite(
         &mut self,
         data: &str,
-        args: &[Term],
+        at: &str,
+        part: &str,
         state: &mut State,
         site: Site<'a>,
     ) -> Step<Term> {
-        match args {
-            [value] => {
-                let unit = one_item(&self.checked_byte(value, state, site)?);
-                Ok(format!("(seq.++ {data} {unit})"))
-            }
-            [at, part] => {
-                let end = format!("(+ {at} (seq.len {part}))");
-                self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
-                let changed = splice(data, at, &end, part);
-                state.preserve_byte_tail(data, &changed, &end);
-                Ok(changed)
-            }
-            _ => unreachable!("push takes one argument and overwrite takes two"),
-        }
+        let end = format!("(+ {at} (seq.len {part}))");
+        self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
+        let changed = splice(data, at, &end, part);
+        state.preserve_tail(data, &changed, &end);
+        Ok(changed)
     }
 
     fn checked_byte(&mut self, value: &str, state: &mut State, site: Site<'a>) -> Step<Term> {
@@ -2900,7 +2898,7 @@ impl<'a> Prover<'a> {
         let found = format!("(>= {index} 0)");
         let at_hit = bytes_match_at(data, part, &index);
         let end = format!("(+ {index} (seq.len {part}))");
-        let after = byte_tail(data, &end);
+        let after = sequence_tail(data, &end);
         let rebuilt = format!("(seq.++ (seq.extract {data} 0 {index}) {part} {after})");
         state.path.push(format!(
             "(=> {found} (and (<= {start} {index}) (<= {end} (seq.len {data})) {at_hit} (= {rebuilt} {data})))"
@@ -3132,7 +3130,7 @@ fn bytes_contain(data: &str, part: &str) -> Term {
     format!("(>= (seq.indexof {data} {part} 0) 0)")
 }
 
-fn byte_tail(data: &str, start: &str) -> Term {
+fn sequence_tail(data: &str, start: &str) -> Term {
     format!("(seq.extract {data} {start} (- (seq.len {data}) {start}))")
 }
 
