@@ -3,7 +3,7 @@
 use osso_runtime::number;
 use osso_runtime::operations::type_info;
 use osso_runtime::reflect::Shape;
-use osso_runtime::value::{TypeId, Value};
+use osso_runtime::value::{Data, TypeId, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -169,6 +169,7 @@ fn build(shape: &Shape, term: &Term) -> Option<Value> {
             build_items(item, term, &mut items)?;
             Some(Value::list(items))
         }
+        (Shape::Map(entry), _) => build_map(entry, term),
         (Shape::Option(item), _) => {
             build_data(term, |_| Some((TypeId::OPTION, vec![(**item).clone()])))
         }
@@ -219,6 +220,22 @@ fn build_items(item: &Shape, term: &Term, items: &mut Vec<Value>) -> Option<()> 
         _ => return None,
     }
     Some(())
+}
+
+fn build_map(entry: &(Shape, Shape), term: &Term) -> Option<Value> {
+    let pair = Shape::Tuple(vec![entry.0.clone(), entry.1.clone()]);
+    let mut pairs = Vec::new();
+    build_items(&pair, term, &mut pairs)?;
+    let entries = pairs.iter().map(|pair| {
+        let [key, value] = pair.fields() else { return None };
+        Some((key.clone(), value.clone()))
+    });
+    let map = Value::map(entries.collect::<Option<_>>()?);
+    // Collecting preserves insertion order but replaces values for duplicate keys.
+    match map.data() {
+        Some(Data::Map(entries)) if entries.len() == pairs.len() => Some(map),
+        _ => None,
+    }
 }
 
 fn build_number(term: &Term) -> Option<Value> {
@@ -287,5 +304,18 @@ mod tests {
         let pair = Shape::Tuple(vec![Shape::Bool, Shape::Option(Box::new(Shape::Int))]);
         assert_eq!(read(&pair, "(D0_0 true (D1_1 7))").unwrap(), "(true, Some(7))");
         assert_eq!(read(&pair, "(D0_0 false D1_0)").unwrap(), "(false, None)");
+    }
+
+    #[test]
+    fn reads_map_witnesses_and_rejects_duplicate_keys() {
+        let shape = Shape::Map(Box::new((Shape::Str, Shape::Int)));
+        let read = |text: &str| read_value(&shape, text).map(|value| show_quoted_value(&value));
+        assert_eq!(read("(as seq.empty (Seq (Box D0)))").unwrap(), "[:]");
+        let first = r#"(seq.unit (box (D0_0 "z" 7)))"#;
+        let second = r#"(seq.unit (box (D0_0 "a" (- 2))))"#;
+        let duplicate = r#"(seq.unit (box (D0_0 "z" 3)))"#;
+        assert_eq!(read(first).unwrap(), r#"["z": 7]"#);
+        assert_eq!(read(&format!("(seq.++ {first} {second})")).unwrap(), r#"["z": 7, "a": -2]"#);
+        assert_eq!(read(&format!("(seq.++ {first} {second} {duplicate})")), None);
     }
 }
