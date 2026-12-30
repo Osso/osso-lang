@@ -40,7 +40,7 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 ### check
 
 - [x] CHOSEN: When E0406 lists parameters for missing or extra arguments, show the parameter types known before checking the argument values against the parameters. These types can come from the receiver, explicit type arguments, or the expected result type. Do not infer parameter types from the unchecked argument values. Show `_` for an unresolved type. A type parameter of the enclosing function appears only if it is part of a parameter type at the call.
-- [ ] CHOSEN: E0004 converts single-quoted text to double quotes without interpolation. Preserve valid escapes, double literal braces and omit the edit for invalid escapes or invalid UTF-8.
+- [ ] CHOSEN: For single-quoted text, E0004 suggests a double-quoted literal with the same text and no interpolation. Preserve valid escapes, including the braces in a Unicode escape. Remove the backslash from `\'`, escape unescaped double quotes, and double literal braces. Report E0004 without an edit if an escape is invalid or the decoded text is not valid UTF-8.
 - [x] CHOSEN: In a parameter declaration, `name: mut T` (E0100) and `name: &mut T` (E0111) suggest `mut name: T`. Keep existing comments, avoid a second `mut`, and continue to later parameters. This edit does not apply to a function type such as `fn(mut int)`.
 - [x] CHOSEN: When a call omits `mut`, E0407 shows how to change the caller's variable or use a local copy. Name the actual parameter in the copy, including when the call uses named arguments in a different order. Do not apply either choice automatically.
 - [x] CHOSEN: An unexpected character (E0001) can suppress a syntax error (E0100 or E0101) at the next token in the same token stream. The file and each string interpolation have separate token streams. An E0001 outside an interpolation does not suppress a syntax error inside it. Help for a broken interpolation belongs to that interpolation.
@@ -95,11 +95,13 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 - `compiler/src/project.rs`: project layout and module names
 - `compiler/src/commands/test.rs`, `compiler/src/test_run.rs`, `compiler/src/reuse.rs`, `runtime/src/effect.rs`: the test runner, the keys of passes and the uses of tests
 - `compiler/src/analysis.rs`: the order of the checks
+- `compiler/src/lexer.rs`, `compiler/src/literal.rs`: single-quoted text diagnostics and replacement literals
 
 ## Tests asserting this spec
 
 - `compiler/tests/programs.rs`: `run`, `build`, `eval`, exit codes, whole programs
 - `compiler/tests/test_command.rs`: failures, uses, reuse of passes, private items
+- `compiler/src/lexer.rs`: `rust_quotes_name_the_replacement` checks E0004 replacement text for literal braces next to Unicode escapes, braces after an escaped backslash, escaped quotes, and hex escapes that decode to UTF-8. It also checks that invalid escapes and invalid UTF-8 get no edit.
 - `compiler/src/check/tests.rs`: the `direct_call_spelling_` tests and `a_module_call_spelling_edit_requires_a_callable_item` check direct calls, module calls, shadowed functions and argument compatibility. `a_type_member_call_spelling_edit_requires_matching_arguments` checks E0404 edits for associated functions and tuple variants. It checks that nested parentheses around an associated function permit an edit when all arguments fit. It checks that missing, wrong-type or named arguments prevent a grouped edit, and that grouped tuple and unit variants do not receive call edits. `constructors_and_file_literals_need_plain_arguments` checks that calls such as `some(mut 1)`, `ok(x: 1)` and `err(mut 2)` get declaration or import advice instead of a spelling edit. It also checks rejection of argument markers on constructor calls and file inclusion calls. `spelling_edits_require_a_mutable_place_without_conversion` checks that direct-call spelling edits reject `mut` arguments that are literals, immutable locals, byte indexes, or require `int`-to-`num` conversion. It checks that a mutable list element of the matching type permits an edit.
 - `compiler/src/project.rs` (test module): module names
 - `compiler/src/format/tests.rs`: style, stability, meaning and comments
