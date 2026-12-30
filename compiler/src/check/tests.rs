@@ -1398,19 +1398,23 @@ fn third_recursive_call_checks_growing_body_error_union_members() {
     assert_eq!(errors(&source("[c]")), NONE);
 }
 
-fn assert_masked_recursive_union_conflict(source: impl Fn(&str) -> String) {
-    // The first two recursive expansions have equal error types even with `str`.
-    assert_recursive_union_conflict(
-        &source("str"),
-        "E<(List<List<List<str>>>, List<List<List<int>>>, List<List<List<int>>>, List<List<List<int>>>)>",
-        "E<(List<List<List<int>>>, List<List<List<str>>>, List<List<List<int>>>, List<List<List<int>>>)>",
-    );
+fn assert_masked_recursive_union_conflict(
+    [left, right]: [&str; 2],
+    source: impl Fn(&str) -> String,
+) {
+    assert_recursive_union_conflict(&source("str"), left, right);
     assert_eq!(errors(&source("int")), NONE);
 }
 
+// The first two recursive expansions have equal error types even with `str`.
+const GROWING_TUPLE_CONFLICT: [&str; 2] = [
+    "E<(List<List<List<str>>>, List<List<List<int>>>, List<List<List<int>>>, List<List<List<int>>>)>",
+    "E<(List<List<List<int>>>, List<List<List<str>>>, List<List<List<int>>>, List<List<List<int>>>)>",
+];
+
 #[test]
 fn recursive_fields_check_changing_comparisons_between_tuple_positions() {
-    assert_masked_recursive_union_conflict(|first| {
+    assert_masked_recursive_union_conflict(GROWING_TUPLE_CONFLICT, |first| {
         format!(
             "{RECURSIVE_EXPANSION_ERRORS}
             struct Chain<X, A, B, C, D> {{
@@ -1424,13 +1428,45 @@ fn recursive_fields_check_changing_comparisons_between_tuple_positions() {
 
 #[test]
 fn recursive_body_calls_check_changing_comparisons_between_tuple_positions() {
-    assert_masked_recursive_union_conflict(|first| {
+    assert_masked_recursive_union_conflict(GROWING_TUPLE_CONFLICT, |first| {
         format!(
             "{RECURSIVE_EXPANSION_ERRORS}
             fn chain<X, A, B, C, D>(x: X, a: A, b: B, c: C, d: D) {{
                 let result: int ! X | E<(A, B, C, D)> = Err(x);
                 print(result);
                 chain(E {{ v: ([c], [b], [d], [a]) }}, [b], [c], [d], [a]);
+            }}
+            fn take(a: {first}) {{ chain(Other {{}}, a, 1, 2, 3); }}"
+        )
+    });
+}
+
+const ROTATED_TUPLE_CONFLICT: [&str; 2] =
+    ["E<(int, int, int, List<List<List<int>>>)>", "E<(str, int, int, List<List<List<int>>>)>"];
+
+#[test]
+fn third_recursive_field_expansion_checks_a_rotated_tuple_error() {
+    assert_masked_recursive_union_conflict(ROTATED_TUPLE_CONFLICT, |first| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+            struct Chain<X, A, B, C, D> {{
+                value: int ! X | E<(A, B, C, D)>,
+                next: Option<Chain<E<(int, C, A, List<D>)>, B, C, A, List<D>>>,
+            }}
+            fn take(x: Chain<Other, {first}, int, int, int>) {{}}"
+        )
+    });
+}
+
+#[test]
+fn third_recursive_body_call_checks_a_rotated_tuple_error() {
+    assert_masked_recursive_union_conflict(ROTATED_TUPLE_CONFLICT, |first| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+            fn chain<X, A, B, C, D>(x: X, a: A, b: B, c: C, d: D) {{
+                let r: int ! X | E<(A, B, C, D)> = Err(x);
+                print(r);
+                chain(E {{ v: (1, c, a, [d]) }}, b, c, a, [d]);
             }}
             fn take(a: {first}) {{ chain(Other {{}}, a, 1, 2, 3); }}"
         )
