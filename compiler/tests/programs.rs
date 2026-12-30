@@ -1466,6 +1466,70 @@ fn list_overwrite_rejects_out_of_bounds_parts() {
 }
 
 #[test]
+fn fill_overwrites_bytes_and_lists_without_resizing_or_changing_aliases() {
+    let name = "fill_values";
+    let source = r#"fn main() {
+    let mut data = b"abcd";
+    let original_data = data;
+    data.fill(value: 255, count: 2, at: 1);
+    data.fill(data.len(), 0, 0);
+    print(data.to_hex());
+    print(original_data.to_hex());
+
+    let mut rows = [[1], [2], [3], [4]];
+    let original_rows = rows;
+    rows.fill(value: rows[0], count: 2, at: 1);
+    rows.fill(rows.len(), 0, [9]);
+    print(rows);
+    rows[1].push(8);
+    print(rows);
+    print(original_rows);
+}"#;
+    let expected = concat!(
+        "61ffff64\n61626364\n",
+        "[[1], [1], [1], [4]]\n",
+        "[[1], [1, 8], [1], [4]]\n",
+        "[[1], [2], [3], [4]]\n",
+    );
+    assert_eq!(output(name, source), expected);
+
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    let release = run_release(name, file.to_str().unwrap(), &[]);
+    assert_eq!((release.status.code(), text(&release.stderr).as_str()), (Some(0), ""));
+    assert_eq!(text(&release.stdout), expected);
+}
+
+#[test]
+fn fill_rejects_invalid_ranges_and_byte_values() {
+    let name = "fill_errors";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    let check = |collection: &str, args: &str, message: &str| {
+        let source = format!("fn main() {{ let mut data = {collection}; data.fill({args}); }}");
+        let (out, panic) = panic_message(name, &source);
+        assert_eq!((out.as_str(), panic.as_str()), ("", message), "dev: {source}");
+
+        let release = run_release(name, file.to_str().unwrap(), &[]);
+        let report = text(&release.stderr);
+        assert_eq!(release.status.code(), Some(101), "release: {source}: {report}");
+        assert!(release.stdout.is_empty(), "release: {source}");
+        let expected = format!("panic: {message}");
+        assert_eq!(report.lines().next(), Some(expected.as_str()), "release: {source}");
+    };
+    let bytes = r#"b"abc""#;
+    for (collection, unit) in [(bytes, "bytes"), ("[1, 2, 3]", "items")] {
+        for (at, count) in [(0, -1), (-1, 1), (2, 2), (4, 0), (1, 1_i128 << 70)] {
+            check(
+                collection,
+                &format!("{at}, {count}, 42"),
+                &format!("cannot fill {count} {unit} from position {at} in a length of 3"),
+            );
+        }
+    }
+    check(bytes, "0, 1, 256", "256 is not a byte; a byte is from 0 to 255");
+    check(bytes, "3, 0, -1", "-1 is not a byte; a byte is from 0 to 255");
+}
+
+#[test]
 fn csv_rejects_invalid_separators_before_reading_or_writing() {
     for call in [
         r#"csv::parse("", "")?"#,
