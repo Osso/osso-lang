@@ -685,12 +685,24 @@ pure fn unchanged(text: str) -> str
     requires !text.contains("ab")
     ensures result == text
 { text.replace("ab", "cd") }
+pure fn restores_character(source: str) -> str
+    requires source.contains("é")
+    ensures result.contains("é")
+{ source.replace("é", "a").replace("a", "é!") }
+pure fn nested_replacement_contains_z(source: str) -> bool
+    ensures result == (source.contains("a") || source.contains("z"))
+{ source.replace("a", "x".replace("x", "z")).contains("z") }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         super::verdicts_without_locations(&report),
-        [r#"disproved: replace_text "reintroduced""#, r#"proved: replace_text "unchanged""#]
+        [
+            r#"disproved: replace_text "reintroduced""#,
+            r#"proved: replace_text "unchanged""#,
+            r#"proved: replace_text "restores_character""#,
+            r#"proved: replace_text "nested_replacement_contains_z""#,
+        ]
     );
 }
