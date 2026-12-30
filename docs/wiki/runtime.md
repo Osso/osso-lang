@@ -96,7 +96,7 @@ An operator or an index reads a variable in its slot and does not change the cou
 
 ## Early returns with `?`
 
-On failure, `?` moves the failure value into the function's result slot and jumps to cleanup code. The success path keeps the expression result live and continues. In `lower.rs`, if the slots to drop start with the same slots in the same order as the last recorded failure path, the new path drops only the extra slots in reverse order, then jumps to the older path. If the lists are equal, it jumps directly to the older path. If the lists do not match this way, the path drops its own slots in reverse order and jumps to the common function exit. If there are no slots to drop, it jumps directly to that exit. This shares cleanup code without changing drop order or the result of `?`.
+On failure, `?` moves the failure value into the function's result slot and jumps to cleanup code. The success path keeps the expression result live and continues. Lowering tracks the oldest slots that stayed live since the previous `?`. The new path drops only the newer slots in reverse order, then joins the cleanup code for the shared slots. For example, in `add(a, read()?)`, a failure drops the temporary argument `a` before the older locals. With no slots to drop, the path jumps directly to the common function exit.
 
 ## Calls and panics
 

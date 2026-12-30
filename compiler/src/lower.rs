@@ -510,6 +510,13 @@ struct Capture<'a> {
     fields: Vec<(u32, &'a Type)>,
 }
 
+/// A `?` exit drops a slot, then falls through to the preceding drop or jumps to an older chain.
+struct FailureDrop {
+    slot: Slot,
+    entry: Option<Label>,
+    jump: Option<Label>,
+}
+
 /// Builds one function.
 struct Builder<'s, 'a> {
     shared: &'s mut Shared<'a>,
@@ -542,9 +549,9 @@ struct Builder<'s, 'a> {
     exit: Label,
     /// The live slots that stay until the end of the function.
     exit_depth: usize,
-    /// Consecutive `?` expressions often leave the same locals plus a few new ones.
-    failure_slots: Vec<Slot>,
-    failure_paths: Vec<(Label, Vec<Slot>, Label)>,
+    /// Index of the cleanup step for each local or temporary at the last `?`.
+    failure_slots: Vec<usize>,
+    failure_paths: Vec<FailureDrop>,
 }
 
 impl<'s, 'a> Builder<'s, 'a> {
@@ -1080,32 +1087,39 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// Only the failing path takes the expression result. The success path keeps it live.
     fn leave_failure(&mut self, value: Slot) {
         debug_assert_eq!(self.live.last(), Some(&value));
-        let slots = &self.live[self.exit_depth..self.live.len() - 1];
-        let mut next = self.exit;
-        let mut extra = slots;
-        if let Some((previous, _, _)) = self.failure_paths.last()
-            && let Some(tail) = slots.strip_prefix(&self.failure_slots[..])
-        {
-            next = *previous;
-            extra = tail;
+        let depth = self.live.len() - 1;
+        let shared = self.live.shared_depth(depth).max(self.exit_depth);
+        self.failure_slots.truncate(shared - self.exit_depth);
+        let older = self.failure_slots.last().map_or(0, |index| index + 1);
+        let mut jump =
+            (older != self.failure_paths.len() && shared < depth).then(|| self.failure_target());
+        for &slot in &self.live[shared..depth] {
+            self.failure_slots.push(self.failure_paths.len());
+            self.failure_paths.push(FailureDrop { slot, entry: None, jump: jump.take() });
         }
-        if !extra.is_empty() {
-            let extra = extra.to_vec();
-            self.failure_slots.clear();
-            self.failure_slots.extend_from_slice(slots);
-            let start = self.label();
-            self.failure_paths.push((start, extra, next));
-            next = start;
-        }
-        self.op(Op::Jump(next));
+        let target = self.failure_target();
+        self.op(Op::Jump(target));
     }
 
-    /// Newer paths jump to older ones after dropping their extra slots.
+    fn failure_target(&mut self) -> Label {
+        let Some(&index) = self.failure_slots.last() else { return self.exit };
+        if let Some(label) = self.failure_paths[index].entry {
+            return label;
+        }
+        let label = self.label();
+        self.failure_paths[index].entry = Some(label);
+        label
+    }
+
     fn emit_failure_paths(&mut self) {
-        for (start, slots, next) in self.failure_paths.drain(..).rev() {
-            self.code.push(Op::Label(start));
-            self.code.extend(slots.into_iter().rev().map(|slot| Op::Drop { slot }));
-            self.code.push(Op::Jump(next));
+        for drop in self.failure_paths.drain(..).rev() {
+            if let Some(entry) = drop.entry {
+                self.code.push(Op::Label(entry));
+            }
+            self.code.push(Op::Drop { slot: drop.slot });
+            if let Some(target) = drop.jump {
+                self.code.push(Op::Jump(target));
+            }
         }
     }
 

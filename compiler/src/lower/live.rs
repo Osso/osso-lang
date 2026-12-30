@@ -9,6 +9,8 @@ pub(super) struct Live {
     /// Named slots in declaration order. Temporaries do not have an index here.
     named: Vec<Slot>,
     visible: Vec<Range<u32>>,
+    /// Slots below this depth have not changed since the last `?`.
+    shared: usize,
 }
 
 impl Deref for Live {
@@ -20,6 +22,10 @@ impl Deref for Live {
 }
 
 impl Live {
+    pub fn shared_depth(&mut self, depth: usize) -> usize {
+        std::mem::replace(&mut self.shared, depth).min(depth)
+    }
+
     pub fn name(&mut self, slot: Slot) {
         self.named.push(slot);
     }
@@ -69,6 +75,7 @@ impl Live {
     }
 
     pub fn remove(&mut self, at: usize) -> Slot {
+        self.shared = self.shared.min(at);
         let slot = self.stack.remove(at);
         self.hide(slot);
         slot
@@ -76,6 +83,7 @@ impl Live {
 
     pub fn pop(&mut self) -> Option<Slot> {
         let slot = self.stack.pop()?;
+        self.shared = self.shared.min(self.stack.len());
         self.hide(slot);
         Some(slot)
     }
@@ -87,6 +95,7 @@ impl Live {
     }
 
     pub fn drain(&mut self, range: Range<usize>) -> Vec<Slot> {
+        self.shared = self.shared.min(range.start);
         let slots: Vec<_> = self.stack.drain(range).collect();
         for &slot in &slots {
             self.hide(slot);

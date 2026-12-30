@@ -1794,20 +1794,23 @@ fn question_mark_releases_accumulated_file_locks() {
     let source = r#"use std::fs;
 use std::fs::FileLock;
 
+fn join_text(prefix: str, text: str) -> str { prefix + text }
+
 fn lock_then_read(first: str, second: str, input: str) -> str ! fs::IoError {
     let first_lock = FileLock::take(first)?;
     assert(FileLock::try_take(first)?.is_none());
     let second_lock = FileLock::take(second)?;
     assert(FileLock::try_take(first)?.is_none());
     assert(FileLock::try_take(second)?.is_none());
-    return fs::read_text(input)?;
+    let text = join_text("read ", fs::read_text(input)?);
+    return join_text(text, fs::read_text(second)?);
 }
 
 fn main() -> () ! fs::IoError {
     let dir = fs::create_temp_dir()?;
     let first = fs::join(dir, "first");
     let second = fs::join(dir, "second");
-    fs::write_text(first, "read succeeded")?;
+    fs::write_text(first, "succeeded")?;
     fs::write_text(second, "")?;
     let missing_lock = fs::join(dir, "missing-lock");
     let missing_input = fs::join(dir, "missing-input");
