@@ -49,8 +49,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: `prove` models `left.zip(right)` up to the shorter length. A valid observed index `i` gives `(left[i], right[i])` from the time of the call. `get` returns `None` when either list lacks that index.
 - [x] CHOSEN: on the same path, if a checked byte prefix matches at `i >= start`, a search for the same part in the same data must return an offset in `start..=i`. The proof can observe the search or the prefix first.
 - [x] CHOSEN: `prove` models `bytes.find(part, start = 0)` as the first absolute byte offset at or after a valid start, or `None`. An empty part matches at `start`. Invalid starts panic. `bytes.contains(part)` checks for a match anywhere.
-- [ ] CHOSEN: `prove` checks [list overwrite](language.md) bounds and models the result as the original prefix, the replacement list and the original suffix.
-- [x] CHOSEN: `prove` checks `data.overwrite(at, part)` for `0 <= at` and `at + part.len() <= data.len()`. It replaces only that range and preserves the length. An empty part fits at the end.
+- [x] CHOSEN: `prove` checks [list overwrite](language.md) bounds and models the result as the original prefix, the replacement list and the original suffix.
+- [x] CHOSEN: For `bytes`, `prove` checks `data.overwrite(at, part)` for `0 <= at` and `at + part.len() <= data.len()`. It replaces only that range and preserves the length. An empty part fits at the end.
 - [x] CHOSEN: `prove` checks that a byte written by `data[i] = value` or `data.push(value)` is in `0..=255`. Assignment replaces one existing byte and rejects an invalid index. A push adds one byte at the end. All other bytes stay unchanged.
 - [x] CHOSEN: `prove` models `left + right` on `bytes` in order. The length is the sum of the lengths. Slicing at `left.len()` recovers the two inputs.
 - [x] CHOSEN: `prove` checks that `str.starts_with(part, start = 0)` uses a UTF-8 byte offset in `0..=self.byte_len()` at a scalar boundary, even for an empty `part`. It checks for a match only at `start`. On a match, `start + part.byte_len()` is a UTF-8 boundary in the input text.
