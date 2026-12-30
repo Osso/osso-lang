@@ -103,6 +103,21 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// Only a complete equality on this path gives an exact count. A fact inside
+    /// an implication, or one about a previous list before a push, does not.
+    fn fold_length(&self, list: &str, state: &State) -> Option<usize> {
+        if let Some(&length) = self.literal_lengths.get(list) {
+            return Some(length);
+        }
+        let length = self.length(list);
+        let first = format!("{length} ");
+        let last = format!(" {length}");
+        state.path.iter().find_map(|fact| {
+            let sides = fact.strip_prefix("(= ")?.strip_suffix(')')?;
+            sides.strip_prefix(&first).or_else(|| sides.strip_suffix(&last))?.parse().ok()
+        })
+    }
+
     pub(super) fn fold_list(
         &mut self,
         receiver: &'a Expr,
@@ -118,12 +133,15 @@ impl<'a> Prover<'a> {
         let flows = self.eval(frame, receiver, state)?;
         self.then(flows, |this, state, list| {
             let list = this.short(list, &this.ty(frame, &receiver.ty))?;
-            let Some(&length) = this.literal_lengths.get(&list) else {
-                return unknown("`prove` needs a list literal for `List::fold`");
+            let Some(length) = this.fold_length(&list, &state) else {
+                return unknown("`prove` needs an exact list length for `List::fold`");
             };
             this.trust("List::fold");
             let mut sums = this.eval(frame, start, state)?;
             for index in 0..length {
+                if !sums.iter().any(|(_, exit)| matches!(exit, Exit::Value(_))) {
+                    break;
+                }
                 sums = this.then(sums, |this, state, sum| {
                     // Bound total expansion across nested folds, not just one list.
                     if this.fold_steps == 64 {
