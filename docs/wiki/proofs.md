@@ -27,6 +27,19 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 - Z3 often cannot decide what a list has at an index after a change. So the prover remembers each change and resolves the index itself.
 - `mod` and `div` of SMT-LIB round in another way than `%` and `div` for a negative divisor; the terms correct this.
 
+## Byte reads and direct slices
+
+Coverage at `f8abf32`, from source inspection:
+
+| Operation | Proof model |
+|---|---|
+| `bytes` inputs, literals, `==`, `!=`, `len`, `is_empty` | Bytes use `(Seq (Box (_ BitVec 8)))`. Literals use one boxed 8-bit value per byte. Equality compares the full sequence in order. Length and emptiness use `seq.len`. |
+| `data[i]`, `data.get(i)` on `bytes` | Both select the byte with `seq.nth`, unbox it, and convert it to an unsigned `int` (`0` to `255`). Indexing checks `0 <= i < len` as a panic condition. `get` returns `Some` within those bounds and `None` otherwise. |
+| `bytes.slice` and `List.slice` | The argument must be a direct range in the typed tree. An omitted start becomes zero. An omitted end becomes the receiver length; an explicit inclusive end becomes `end + 1`. The prover checks `0 <= start <= exclusive_end <= len` before using `seq.extract` with length `exclusive_end - start`. Equal bounds give an empty slice. |
+| Byte assignment, `str.slice`, stored ranges | These give `unknown`; they do not use the direct slice model. |
+
+The solver can prove a contract on symbolic bytes without decoding a witness. At `f8abf32`, the replay decoder did not handle `Shape::Bytes`. A solver example that requires decoding bytes, including bytes inside another input, cannot by itself give `disproved` at that revision. A generated input can still confirm a failure. The existing `contracts_are_checked_on_generated_inputs` fixture includes a 20-byte slice with explicit exclusive bounds. It is not evidence of byte witness replay. Replay support and focused tests are separate work from this audit.
+
 ## Partial text replacement
 
 At run time, `str.replace` replaces all matches. In `compiler/src/prove.rs`, each modeled call outside a callback creates a fresh SMT string term and records its source, pattern, and replacement text under that term. The only direct constraint on the result string is that it equals the source if SMT `str.contains` says the pattern is absent. Inside a callback, the prover cannot create the fresh symbol, so the call gives `unknown` if no failure is confirmed.
