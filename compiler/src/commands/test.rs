@@ -55,13 +55,7 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     let passes =
         Passes::load(root.as_deref(), bindings.object.as_deref(), mode, limit).map_err(fail)?;
     let mut unselected = HashSet::default();
-    let select = |test: &Test| {
-        let wanted = test.module.contains(only) || test.name.contains(only);
-        if !wanted && test.uses.is_empty() {
-            unselected.insert(test_name(test));
-        }
-        wanted
-    };
+    let select = |test: &Test| select_test(test, only, &mut unselected);
     let reuse = |test: &Test| test.uses.is_empty() && passes.known.contains(&passes.key(test));
     let TestBuild { tests, pending } =
         build_tests(&program, &analysis, mode, select, reuse).map_err(fail)?;
@@ -82,16 +76,21 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     failures.iter().for_each(|failure| show(&tests[failure.test], failure));
     let passed = ran - failures.len();
     let failed = failures.iter().filter(|failure| !failure.is_undecided).count();
-    let is_failed = |index: usize| failures.iter().any(|failure| failure.test == index);
-    let good =
-        tests.iter().enumerate().filter(|(index, _)| !is_failed(*index)).map(|(_, test)| test);
-    passes.save(good, &unselected).map_err(fail)?;
+    passes.save(&tests, &failures, &unselected).map_err(fail)?;
     println!(
         "{passed} passed, {failed} failed, {} unchanged since their last pass, in {} ms",
         tests.len() - ran,
         started.elapsed().as_millis()
     );
     Ok(failed == 0)
+}
+
+fn select_test(test: &Test, only: &str, unselected: &mut HashSet<u64>) -> bool {
+    let wanted = test.module.contains(only) || test.name.contains(only);
+    if !wanted && test.uses.is_empty() {
+        unselected.insert(test_name(test));
+    }
+    wanted
 }
 
 fn show(test: &Test, failure: &Failure) {
@@ -156,15 +155,20 @@ impl Passes {
     }
 
     /// Replace selected passes and forget removed tests even on a filtered run.
-    fn save<'t>(
+    fn save(
         &self,
-        good: impl Iterator<Item = &'t Test>,
+        tests: &[Test],
+        failures: &[Failure],
         unselected: &HashSet<u64>,
     ) -> io::Result<()> {
         let Some(file) = &self.file else { return Ok(()) };
         let mut keys: HashSet<_> =
             self.known.iter().copied().filter(|pair| unselected.contains(&pair[0])).collect();
-        keys.extend(good.filter(|test| test.uses.is_empty()).map(|test| self.key(test)));
+        for (index, test) in tests.iter().enumerate() {
+            if test.uses.is_empty() && failures.binary_search_by_key(&index, |f| f.test).is_err() {
+                keys.insert(self.key(test));
+            }
+        }
         if keys == self.known {
             return Ok(());
         }
