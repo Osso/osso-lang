@@ -86,32 +86,8 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         }
     }
 
-    // Without an answer from the solver, a function runs with generated inputs, as in `osso test`.
-    let mut not_proved = Vec::new();
-    for (index, test) in tests.iter_mut().enumerate() {
-        match proofs.get(&test.body).map(|proof| &proof.verdict) {
-            Some(Verdict::Example(values)) => test.example = Some(values.clone()),
-            Some(Verdict::Unknown(_)) => {}
-            Some(Verdict::Holds) | None => continue,
-        }
-        not_proved.push(index);
-    }
-    let mut disproved = HashMap::default();
-    if !not_proved.is_empty() {
-        let address = load::load(image, &bindings.libraries).map_err(fail)?;
-        for failure in
-            test_run::run(&tests, &not_proved, &address, test_run::LIMIT).map_err(fail)?
-        {
-            let test = &tests[failure.test];
-            if !failure.is_undecided {
-                disproved.insert(test.body, failure.reason);
-            } else if test.example.is_some() {
-                proofs.get_mut(&test.body).expect("a solver example").verdict = Verdict::Unknown(
-                    "the solver's example cannot be represented as an Osso input".into(),
-                );
-            }
-        }
-    }
+    let disproved =
+        check_examples(image, &bindings.libraries, &mut tests, &mut proofs).map_err(fail)?;
 
     let report = Report { tests: &tests, proofs: &proofs, disproved: &disproved };
     let broken = wanted.iter().filter(|body| disproved.contains_key(body)).count();
@@ -123,6 +99,40 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         println!("  {reason}");
     }
     Ok(Outcome { disproved: broken, unknown: failed - broken + unknown.len() })
+}
+
+/// Without an answer from the solver, run generated inputs as in `osso test`.
+fn check_examples(
+    image: osso::image::Image,
+    libraries: &[&'static osso_binding::Library],
+    tests: &mut [Test],
+    proofs: &mut HashMap<BodyId, Proof>,
+) -> Result<HashMap<BodyId, String>, String> {
+    let mut not_proved = Vec::new();
+    for (index, test) in tests.iter_mut().enumerate() {
+        match proofs.get(&test.body).map(|proof| &proof.verdict) {
+            Some(Verdict::Example(values)) => test.example = Some(values.clone()),
+            Some(Verdict::Unknown(_)) => {}
+            Some(Verdict::Holds) | None => continue,
+        }
+        not_proved.push(index);
+    }
+    let mut disproved = HashMap::default();
+    if not_proved.is_empty() {
+        return Ok(disproved);
+    }
+    let address = load::load(image, libraries)?;
+    for failure in test_run::run(tests, &not_proved, &address, test_run::LIMIT)? {
+        let test = &tests[failure.test];
+        if !failure.is_undecided {
+            disproved.insert(test.body, failure.reason);
+        } else if test.example.is_some() {
+            proofs.get_mut(&test.body).expect("a solver example").verdict = Verdict::Unknown(
+                "the solver's example cannot be represented as an Osso input".into(),
+            );
+        }
+    }
+    Ok(disproved)
 }
 
 fn name(test: &Test) -> &str {
