@@ -23,7 +23,9 @@ set args eval '{ let mut h: heap::MinHeap<int> = heap::MinHeap {}; for i in 0..2
 run
 python
 assert int(gdb.parse_and_eval('$_exitcode')) == 0
-assert len(counts) == 515, len(counts)
+# eval also prints the final unit value after the last explicit marker.
+assert len(counts) == 516, len(counts)
+assert counts.pop() == 0
 for n, calls in enumerate(counts[:257]):
     # A new minimum must rise all the way to the root.
     assert calls == (n + 1).bit_length() - 1, ('push', n, calls)
