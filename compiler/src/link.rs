@@ -832,7 +832,9 @@ fn compile_object(units: &[String]) -> Result<Vec<u8>, String> {
 
 fn compile_units(units: &[String], directory: &Path) -> Result<Vec<u8>, String> {
     let output = directory.join("program.so");
-    let shared = ["-shared", "-nostdlib"];
+    // The generated cleanup blocks use the GCC unwinder. A library host need not
+    // expose its symbols to the shared object that the Osso runtime loads.
+    let shared = ["-shared", "-nostdlib", "-lgcc_s"];
     if let [unit] = units {
         clang(&[&shared[..], &LLVM_INPUT].concat(), &output, unit)?;
     } else {
