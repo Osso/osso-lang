@@ -207,10 +207,12 @@ pub struct str: Show & Ord & Hash {
     pub pure fn char_count(self) -> int;
     /// True at the first byte of a character or at the end of the text.
     pub pure fn is_char_boundary(self, at: int) -> bool;
-    /// The byte offset one Unicode scalar after `at`.
+    /// Step one Unicode scalar forward from byte offset `at`, without scanning the prefix.
+    /// Returns the new byte offset.
     /// Returns `None` if `at` is not a UTF-8 boundary or is the end of the text.
     pub pure fn next_char_boundary(self, at: int) -> Option<int>;
-    /// The byte offset one Unicode scalar before `at`.
+    /// Step one Unicode scalar back from byte offset `at`, without scanning the prefix.
+    /// Returns the new byte offset.
     /// Returns `None` if `at` is not a UTF-8 boundary or is the start of the text.
     pub pure fn previous_char_boundary(self, at: int) -> Option<int>;
     /// The byte offset after `count` Unicode characters, or `None` outside the text.
