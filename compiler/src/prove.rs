@@ -2435,6 +2435,22 @@ impl<'a> Prover<'a> {
         self.option_value(ty, &self.has_index(data, index), self.byte_at(data, index))
     }
 
+    fn text_byte_at(&mut self, text: &str, index: &str, ty: &Type) -> Step<Term> {
+        let data = self.text_bytes(text)?;
+        let present = self.has_index(&data, index);
+        let byte = self.byte_at(&data, index);
+        let ascii = format!("(= (byte_len {text}) (str.len {text}))");
+        let boundary = format!("(>= (char_index {text} {index}) 0)");
+        // Only continuation bytes (0x80..0xbf) are inside a scalar. A leading
+        // byte cannot be 0xc0, 0xc1 or greater than 0xf4 in valid UTF-8.
+        self.tell(&format!(
+            "(assert (=> {present} (and (=> {ascii} (< {byte} 128))
+                (= {boundary} (not (<= 128 {byte} 191)))
+                (or (< {byte} 192) (<= 194 {byte} 244)))))"
+        ))?;
+        self.option_value(ty, &present, byte)
+    }
+
     fn literal_bytes(&mut self, term: &str, text: &str) -> Step<()> {
         let bytes = byte_sequence(text.as_bytes());
         self.tell(&format!("(assert (= (text_bytes {term}) {bytes}))"))
@@ -2628,10 +2644,7 @@ impl<'a> Prover<'a> {
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?
             }
             "str::to_bytes" => self.text_bytes(a)?,
-            "str::byte_at" => {
-                let data = self.text_bytes(a)?;
-                self.get_byte(&data, b, ty)?
-            }
+            "str::byte_at" => self.text_byte_at(a, b, ty)?,
             "bytes::get" => self.get_byte(a, b, ty)?,
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),

@@ -200,7 +200,10 @@ fn chained_character_suffixes_keep_their_source() {
     );
     let (report, code) = osso(&["prove", "suffix", file]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.contains(r#"proved: character_suffixes "suffix""#), "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"proved: character_suffixes "suffix""#]
+    );
 }
 
 #[test]
@@ -551,6 +554,8 @@ pure fn unchanged(text: str) -> str
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
-    assert!(report.contains("disproved: replace_text \"reintroduced\""), "{report}");
-    assert!(report.contains("proved: replace_text \"unchanged\""), "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"disproved: replace_text "reintroduced""#, r#"proved: replace_text "unchanged""#]
+    );
 }

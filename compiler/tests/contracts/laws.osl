@@ -222,7 +222,10 @@ pure fn text_byte_at(s: str, i: int) -> Option<int>
     ensures result == s.to_bytes().get(i)
     ensures result.is_some() == (0 <= i && i < s.byte_len())
     ensures match result {
-        Some(byte) => 0 <= byte && byte <= 255,
+        Some(byte) => 0 <= byte
+            && (byte < 192 || (194 <= byte && byte <= 244))
+            && (s.byte_len() != s.char_count() || byte < 128)
+            && s.is_char_boundary(i) == (byte < 128 || byte >= 192),
         None => true,
     }
 {
