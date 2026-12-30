@@ -350,6 +350,17 @@ fn main() {
 
 `assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. When `assert(a == b)` fails, the message shows both values. To expect any error, write `assert(load(path).is_err());`, and for one error `assert(load(path) == Err(Missing { path }));`. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`: it needs its own `use` lines, also for private items. A test that touches the computer names it: `test "load" uses files { ... }`, with `files`, `network`, `clock`, `processes`, `environment`, `input`, `random` or `libraries`. `fs::create_temp_dir()` in a test needs no cleanup: `osso test` removes the directory at the end. A `pure` function does no input or output, and it calls only functions that are `pure` too, also in its own module. You can leave `pure` out everywhere, except in a contract (`requires`, `ensures`) and where a trait asks for it.
 
+Use `osso test --counts` to see how many generated inputs each contract check
+used. Before the test summary, it prints one line for each generated contract
+check that ran and passed. For example:
+
+```text
+checked: app "contract of identity": 500 generated inputs
+```
+
+Reused passes and ordinary tests do not get these lines. The option does not
+change reports of too few inputs, pass caching, input generation, or `osso prove`.
+
 ## What costs time
 
 Instructions of the processor for one operation in a release build, measured on amd64:
