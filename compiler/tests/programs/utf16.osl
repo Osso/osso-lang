@@ -1,3 +1,32 @@
+fn get_char(text: str, index: int) -> Option<str> {
+    text.chars().get(index)
+}
+
+fn record(mut seen: List<str>, value: str) -> str {
+    seen.push(value);
+    value
+}
+
+fn check_char_get_order() {
+    let mut text = "a🎯";
+    let found = text.chars().get({
+        text = "b界";
+        1
+    });
+    assert(found == Some("🎯"));
+    assert(text == "b界");
+
+    for (index, expected) in [(0, "é"), (1, "fallback")] {
+        let mut seen = [];
+        let found = record(mut seen, "é").chars().get({
+            seen.push("index");
+            index
+        }).unwrap_or(record(mut seen, "fallback"));
+        assert(found == expected);
+        assert(seen == ["é", "index", "fallback"]);
+    }
+}
+
 fn main() {
     let text = "aé🎯界";
     assert((-1..12).filter(at => text.is_char_boundary(at)) == [0, 1, 3, 7, 10]);
@@ -12,12 +41,32 @@ fn main() {
         (0..6).map(n => text.byte_offset_from_char(n))
             == [Some(0), Some(1), Some(3), Some(7), Some(10), None],
     );
-    for index in -1..6 {
-        assert(text.char_at(index) == text.chars().get(index));
+    for (sample, cases) in [
+        (
+            text,
+            [
+                (-1, None),
+                (0, Some("a")),
+                (1, Some("é")),
+                (2, Some("🎯")),
+                (3, Some("界")),
+                (4, None),
+                (5, None),
+                (18446744073709551616, None),
+            ],
+        ),
+        ("e\u{301}", [(0, Some("e")), (1, Some("\u{301}")), (2, None)]),
+        ("", [(0, None)]),
+    ] {
+        let chars = sample.chars();
+        for (index, expected) in cases {
+            let found = get_char(sample, index);
+            assert(found == chars.get(index));
+            assert(found == expected);
+            assert(sample.char_at(index) == expected);
+        }
     }
-    assert(text.char_at(18446744073709551616) == None);
-    assert("".char_at(0) == None);
-    assert("e\u{301}".char_at(1) == Some("\u{301}"));
+    check_char_get_order();
     print(text.utf16_len());
     for units in -1..7 {
         print(text.byte_offset_from_utf16(units));
