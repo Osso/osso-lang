@@ -1668,7 +1668,7 @@ impl<'a> Prover<'a> {
             && let ExprKind::Range { start, end, inclusive } = &arg.value.kind
         {
             let path = path_in_module(&self.analysis.signatures, native.item, native.method);
-            if matches!(&*path, "bytes::slice" | "List::slice") {
+            if matches!(&*path, "bytes::slice" | "List::slice" | "str::slice") {
                 self.trust(&path);
                 return self.slice(site, items, start, end, *inclusive, state);
             }
@@ -2002,6 +2002,7 @@ impl<'a> Prover<'a> {
         inclusive: bool,
         state: State,
     ) -> Step<Flows<Term>> {
+        let text = matches!(self.kind(&self.ty(site.frame, &items.ty))?, Kind::Str);
         let mut parts = vec![items, start];
         if !matches!(end.kind, ExprKind::Length) {
             parts.push(end);
@@ -2009,14 +2010,18 @@ impl<'a> Prover<'a> {
         let flows = self.eval_all(site.frame, &parts, state)?;
         self.then(flows, |this, mut state, values| {
             let (items, start) = (&values[0], &values[1]);
-            let length = this.length(items);
+            let length = if text { this.byte_len(items)? } else { this.length(items) };
             let end = match values.get(2) {
                 Some(end) if inclusive => format!("(+ {end} 1)"),
                 Some(end) => end.clone(),
                 None => length.clone(),
             };
             this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
-            let part = format!("(seq.extract {items} {start} (- {end} {start}))");
+            let part = if text {
+                this.text_slice(items, start, &end, &mut state, site)?
+            } else {
+                format!("(seq.extract {items} {start} (- {end} {start}))")
+            };
             Ok(vec![(state, Exit::Value(part))])
         })
     }
@@ -2182,6 +2187,39 @@ impl<'a> Prover<'a> {
         Ok(bytes)
     }
 
+    /// A byte offset maps to a character index, or a negative number inside a
+    /// character or outside the text. Only ASCII and the endpoints are exact.
+    fn char_index(&mut self, text: &str, at: &str) -> Step<Term> {
+        let bytes = self.byte_len(text)?;
+        let chars = format!("(str.len {text})");
+        let index = format!("(char_index {text} {at})");
+        self.tell(&format!(
+            "(assert (=> (>= {index} 0) (and (<= 0 {at} {bytes}) (<= {index} {chars}))))"
+        ))?;
+        self.tell(&format!("(assert (=> (= {at} 0) (= {index} 0)))"))?;
+        self.tell(&format!("(assert (=> (= {at} {bytes}) (= {index} {chars})))"))?;
+        self.tell(&format!(
+            "(assert (=> (and (= {bytes} {chars}) (<= 0 {at} {bytes})) (= {index} {at})))"
+        ))?;
+        Ok(index)
+    }
+
+    fn text_slice(
+        &mut self,
+        text: &str,
+        start: &str,
+        end: &str,
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<Term> {
+        let first = self.char_index(text, start)?;
+        let last = self.char_index(text, end)?;
+        self.require(state, format!("(and (>= {first} 0) (>= {last} 0))"), site)?;
+        let part = format!("(str.substr {text} {first} (- {last} {first}))");
+        state.path.push(format!("(= (byte_len {part}) (- {end} {start}))"));
+        Ok(part)
+    }
+
     /// One character cannot straddle the boundary between a replacement and the source.
     fn text_contains(&self, text: &str, part: &str) -> Term {
         let contains = format!("(str.contains {text} {part})");
@@ -2228,6 +2266,7 @@ impl<'a> Prover<'a> {
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
             "str::byte_len" => self.byte_len(a)?,
+            "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
             "str::contains" => self.text_contains(a, b),
             "str::replace" => {
                 let result = self.symbol(ty)?;
