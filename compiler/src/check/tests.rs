@@ -1685,24 +1685,43 @@ fn direct_call_spelling_requires_matching_arguments() {
         "loadd(1, other: 2);",
         "loadd(1, value: 2);",
         "let mut input = 1; loadd(mut input);",
+        "loadd(\"x\");",
     ] {
         assert_eq!(check(body), no_edit, "{body}");
     }
     let edit = ["E0400 there is no `loadd` here <load>"];
     assert_eq!(check("loadd(1);"), edit);
     assert_eq!(check("loadd(extra: 3, value: 1);"), edit);
-    assert_eq!(body_errors("let load = (value: int) => value; loadd();"), no_edit);
+
+    let check_local =
+        |call: &str| body_errors(&format!("let load = (value: int) => value; {call};"));
+    assert_eq!(check_local("loadd()"), no_edit);
+    assert_eq!(check_local("loadd(\"x\")"), no_edit);
+    assert_eq!(check_local("loadd(1)"), edit);
+
+    for source in [
+        "fn load(value: num) {} fn main() { loadd(1); }",
+        "fn load<T>(value: T) {} fn main() { loadd(1); }",
+        "fn load(callback: fn(int) -> int) {} fn main() { loadd(value => value); }",
+    ] {
+        assert_eq!(errors(source), edit, "{source}");
+    }
 }
 
 #[test]
 fn a_module_call_spelling_edit_requires_a_callable_item() {
     let check = |body: &str| {
         let source = format!("use app::m; fn main() {{ {body} }}");
-        check_all(&[("app", &source), ("app::m", "pub struct Printer {} pub fn logger() {}")])
+        check_all(&[
+            ("app", &source),
+            ("app::m", "pub struct Printer {} pub fn logger(value: int) {}"),
+        ])
     };
     assert_eq!(check("m::printer();"), ["E0201 there is no `printer` in `app::m`"]);
-    assert_eq!(check("m::loger(1);"), ["E0201 there is no `loger` in `app::m`"]);
-    assert_eq!(check("m::loger();"), ["E0201 there is no `loger` in `app::m` <logger>"]);
+    let no_edit = ["E0201 there is no `loger` in `app::m`"];
+    assert_eq!(check("m::loger();"), no_edit);
+    assert_eq!(check("m::loger(\"x\");"), no_edit);
+    assert_eq!(check("m::loger(1);"), ["E0201 there is no `loger` in `app::m` <logger>"]);
     assert_eq!(
         check("let p = m::printer {};"),
         ["E0201 there is no `printer` in `app::m` <Printer>"]
