@@ -281,6 +281,142 @@ fn main() {}
 }
 
 #[test]
+fn literal_list_folds_prove_contracts_with_binary_callbacks() {
+    let file = "literal_list_folds.osl";
+    write_program(
+        file,
+        r#"pure fn singleton(n: int) -> List<int>
+    ensures result.fold(0, (a, b) => a + b) == n
+{ [n] }
+pure fn local_literal(n: int) -> int
+    ensures result == n + 7
+{
+    let items = [n, 2];
+    items.fold(5, (acc, item) => acc + item)
+}
+pure fn append_digit(acc: int, digit: int) -> int { acc * 10 + digit }
+pure fn left_to_right() -> int
+    ensures result == 423
+{ [2, 3].fold(4, append_digit) }
+pure fn captured_offset(shift: int) -> int
+    ensures result == 12 + 2 * shift
+{
+    let offset = shift;
+    let add_shifted = (acc: int, item: int) => acc + item + offset;
+    [2, 3].fold(7, add_shifted)
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: literal_list_folds "singleton""#,
+            r#"proved: literal_list_folds "local_literal""#,
+            r#"proved: literal_list_folds "left_to_right""#,
+            r#"proved: literal_list_folds "captured_offset""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
+fn empty_literal_list_fold_returns_start_without_calling_the_callback() {
+    let file = "empty_literal_fold.osl";
+    write_program(
+        file,
+        r#"pure fn skip_callback(start: int) -> int
+    ensures result == start
+{
+    let empty: List<int> = [];
+    empty.fold(start, (_, _) => panic("empty fold called its callback"))
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: empty_literal_fold "skip_callback""#],
+        "{report}"
+    );
+}
+
+#[test]
+fn literal_list_fold_replays_a_panic_in_the_second_callback() {
+    let file = "fold_accumulator_panic.osl";
+    // Generated inputs cannot reach the seed that makes the second callback panic.
+    write_program(
+        file,
+        r#"pure fn panic_after_first_item(seed: int) -> int
+    ensures true
+{
+    [2, 3].fold(seed, (acc, item) => {
+        if item == 3 && acc == 700003 { panic("fold reached the failing accumulator"); }
+        acc + item
+    })
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"disproved: fold_accumulator_panic "panic_after_first_item""#],
+        "{report}"
+    );
+    assert!(report.contains("fold reached the failing accumulator"), "{report}");
+    assert!(report.contains("seed = 700001"), "{report}");
+}
+
+#[test]
+fn literal_list_fold_replays_a_wrong_order_counterexample() {
+    let file = "fold_wrong_order.osl";
+    // The false order claim applies only at a seed that generated inputs cannot reach.
+    write_program(
+        file,
+        r#"pure fn reversed_digits(seed: int) -> int
+    ensures seed != 700001 || result == (seed * 10 + 3) * 10 + 2
+{ [2, 3].fold(seed, (acc, digit) => acc * 10 + digit) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"disproved: fold_wrong_order "reversed_digits""#],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures seed != 700001"), "{report}");
+    assert!(report.contains("seed = 700001"), "{report}");
+}
+
+#[test]
+fn dynamic_list_fold_is_unknown_even_with_a_true_postcondition() {
+    let file = "dynamic_list_fold.osl";
+    write_program(
+        file,
+        r#"pure fn dynamic_sum(items: List<int>) -> int
+    ensures true
+{ items.fold(0, (acc, item) => acc + item) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"unknown: dynamic_list_fold "dynamic_sum""#],
+        "{report}"
+    );
+}
+
+#[test]
 fn mutable_and_aliased_closure_bindings_are_unknown() {
     let file = "unsupported_closure_calls.osl";
     write_program(
