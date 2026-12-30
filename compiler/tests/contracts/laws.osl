@@ -219,6 +219,10 @@ pure fn text_section(text: str, start: int, end: int) -> str
 }
 
 pure fn text_byte_at(s: str, i: int) -> Option<int>
+    ensures match s.byte_at(0) {
+        Some(first) => first < 128 || first >= 194,
+        None => s.is_empty(),
+    }
     ensures result == s.to_bytes().get(i)
     ensures result.is_some() == (0 <= i && i < s.byte_len())
     ensures match result {

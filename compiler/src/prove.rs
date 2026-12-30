@@ -2440,7 +2440,7 @@ impl<'a> Prover<'a> {
         let present = self.has_index(&data, index);
         let byte = self.byte_at(&data, index);
         let ascii = format!("(= (byte_len {text}) (str.len {text}))");
-        let boundary = format!("(>= (char_index {text} {index}) 0)");
+        let boundary = format!("(>= {} 0)", self.char_index(text, index)?);
         // Only continuation bytes (0x80..0xbf) are inside a scalar. A leading
         // byte cannot be 0xc0, 0xc1 or greater than 0xf4 in valid UTF-8.
         self.tell(&format!(
