@@ -469,6 +469,74 @@ fn main() {}
 }
 
 #[test]
+fn exact_integer_list_extrema_respect_type_length_and_dispatch() {
+    let file = "exact_list_extrema.osl";
+    write_program(
+        file,
+        r#"pure fn three(xs: List<int>) -> (Option<int>, Option<int>)
+    requires xs.len() == 3
+    ensures result == (Some(xs[0].min(xs[1]).min(xs[2])), Some(xs[0].max(xs[1]).max(xs[2])))
+{ (xs.min(), xs.max()) }
+pure fn empty(xs: List<int>) -> bool
+    requires xs.len() == 0
+    ensures result
+{ xs.min().is_none() && xs.max().is_none() }
+pure fn wrong_extrema() -> (Option<int>, Option<int>)
+    ensures result == (Some(9), Some(-4))
+{
+    let xs = [2, -4, 9];
+    (xs.min(), xs.max())
+}
+pure fn arbitrary_min(xs: List<int>) -> Option<int>
+    ensures true
+{ xs.min() }
+pure fn arbitrary_max(xs: List<int>) -> Option<int>
+    ensures true
+{ xs.max() }
+pure fn float_min() -> Option<float>
+    ensures true
+{ [2f, -4f, 9f].min() }
+pure fn float_max() -> Option<float>
+    ensures true
+{ [2f, -4f, 9f].max() }
+pure fn sorted_integers(xs: List<int>) -> List<int>
+    requires xs.len() == 3
+    ensures true
+{ xs.sorted() }
+struct Shifted {
+    value: int,
+    pure fn min(self) -> Option<int> { Some(self.value + 1) }
+    pure fn max(self) -> Option<int> { Some(self.value - 1) }
+}
+pure fn custom(value: int) -> (Option<int>, Option<int>)
+    ensures result == (Some(value + 1), Some(value - 1))
+{
+    let shifted = Shifted { value };
+    (shifted.min(), shifted.max())
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: exact_list_extrema "three""#,
+            r#"proved: exact_list_extrema "empty""#,
+            r#"disproved: exact_list_extrema "wrong_extrema""#,
+            r#"unknown: exact_list_extrema "arbitrary_min""#,
+            r#"unknown: exact_list_extrema "arbitrary_max""#,
+            r#"unknown: exact_list_extrema "float_min""#,
+            r#"unknown: exact_list_extrema "float_max""#,
+            r#"unknown: exact_list_extrema "sorted_integers""#,
+            r#"proved: exact_list_extrema "custom""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn dynamic_list_fold_is_unknown_even_with_a_true_postcondition() {
     let file = "dynamic_list_fold.osl";
     write_program(
