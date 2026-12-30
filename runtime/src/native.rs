@@ -337,12 +337,16 @@ fn character_part(whole: Value, start: &Value, end: Option<&Value>) -> Value {
     slice(whole, range, length)
 }
 
-/// Keep at most twice the space of the result. Otherwise a short prefix could pin a large input.
+/// Keep at most twice the space of the result. Otherwise a short value could pin a large input.
+fn fits_buffer(length: usize, capacity: usize) -> bool {
+    length >= capacity.div_ceil(2)
+}
+
 fn truncate_prefix(whole: &mut Value, end: usize) -> bool {
     if whole.is_shared() {
         return false;
     }
-    let fits = |capacity: usize| end >= capacity.div_ceil(2);
+    let fits = |capacity: usize| fits_buffer(end, capacity);
     match whole.data_mut() {
         Some(Data::List(items)) if fits(items.capacity()) => items.truncate(end),
         Some(Data::Bytes(bytes)) if fits(bytes.capacity()) => bytes.truncate(end),
@@ -964,9 +968,10 @@ fn text(method: &str) -> Option<Native> {
         }
         "pad_start" => native!(|a| pad(a, true)),
         "pad_end" => native!(|a| pad(a, false)),
-        "to_bytes" => {
-            native!(|a| Value::object(Data::Bytes(a.value(0).as_str().as_bytes().into())))
-        }
+        "to_bytes" => native!(|a| {
+            let mut text = a.value(0);
+            from_bytes(take_buffer(&mut text).unwrap_or_else(|| text.as_str().as_bytes().to_vec()))
+        }),
         _ => return None,
     })
 }
@@ -1155,6 +1160,32 @@ fn byte_transforms(method: &str) -> Option<Native> {
     })
 }
 
+/// Move a buffer across the str/bytes boundary only when no other value needs it.
+fn take_buffer(value: &mut Value) -> Option<Vec<u8>> {
+    if value.is_shared() {
+        return None;
+    }
+    match value.data_mut() {
+        Some(Data::Str(text)) if fits_buffer(text.len(), text.capacity()) => {
+            Some(std::mem::take(text).into_bytes())
+        }
+        Some(Data::Bytes(data)) if fits_buffer(data.len(), data.capacity()) => {
+            Some(std::mem::take(data))
+        }
+        _ => None,
+    }
+}
+
+fn decode_lossy(mut data: Value) -> Value {
+    let Some(buffer) = take_buffer(&mut data) else {
+        return Value::str(String::from_utf8_lossy(bytes(&data)));
+    };
+    match String::from_utf8(buffer) {
+        Ok(text) => Value::str(text),
+        Err(error) => Value::str(String::from_utf8_lossy(error.as_bytes())),
+    }
+}
+
 fn byte_conversions(method: &str) -> Option<Native> {
     Some(match method {
         "from_hex" => {
@@ -1172,18 +1203,14 @@ fn byte_conversions(method: &str) -> Option<Native> {
         "to_list" => native!(|a| {
             Value::list(bytes(&a.value(0)).iter().map(|byte| Value::int((*byte).into())).collect())
         }),
-        "to_str_lossy" => {
-            native!(|a| {
-                let data = a.value(0);
-                match std::str::from_utf8(bytes(&data)) {
-                    Ok(text) => Value::str(text),
-                    Err(_) => Value::str(String::from_utf8_lossy(bytes(&data))),
-                }
-            })
-        }
-        "to_str" => {
-            optional!(|a| std::str::from_utf8(bytes(&a.value(0))).ok().map(Value::str))
-        }
+        "to_str_lossy" => native!(|a| decode_lossy(a.value(0))),
+        "to_str" => optional!(|a| {
+            let mut data = a.value(0);
+            match take_buffer(&mut data) {
+                Some(buffer) => String::from_utf8(buffer).ok().map(Value::str),
+                None => std::str::from_utf8(bytes(&data)).ok().map(Value::str),
+            }
+        }),
         _ => return None,
     })
 }
@@ -1860,6 +1887,19 @@ mod tests {
     fn message(work: impl FnOnce() + std::panic::UnwindSafe) -> String {
         let payload = std::panic::catch_unwind(work).unwrap_err();
         payload.downcast_ref::<crate::code::Panic>().unwrap().message.clone()
+    }
+
+    #[test]
+    fn utf8_conversions_move_owned_buffers() {
+        let text = Value::str("é🎯");
+        let start = text.as_str().as_ptr();
+        let data = call("str::to_bytes", vec![text]);
+        assert_eq!(bytes(&data).as_ptr(), start);
+        let decoded = call("bytes::to_str_lossy", vec![data]);
+        assert_eq!(decoded.as_str().as_ptr(), start);
+        let data = call("str::to_bytes", vec![decoded]);
+        let strict = call("bytes::to_str", vec![data]);
+        assert_eq!(strict.fields()[0].as_str().as_ptr(), start);
     }
 
     #[test]
