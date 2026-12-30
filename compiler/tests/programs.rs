@@ -1103,6 +1103,110 @@ fn main() -> () ! fs::IoError {
     assert!(stderr.contains("needs a `part` with at least one byte, not 3..3"), "{stderr}");
 }
 
+fn run_cli_with_raw_args(file: &Path, args: &[&[u8]]) -> Output {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    Command::new(env!("CARGO_BIN_EXE_osso"))
+        .arg("run")
+        .arg(file)
+        .arg("--")
+        .args(args.iter().map(|arg| OsStr::from_bytes(arg)))
+        .current_dir(env!("CARGO_TARGET_TMPDIR"))
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn cli_parse_bytes_preserves_raw_options_and_positionals() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_parse_bytes.osl");
+    let source = r#"use std::cli;
+use std::cli::Short;
+
+struct Args {
+    #[Short { letter: "v" }] verbose: bool,
+    #[Short { letter: "o" }] output: Option<bytes>,
+    label: Option<str>,
+    paths: List<bytes>,
+}
+
+fn main() {
+    let args = cli::parse_bytes::<Args>("raw-tool", "Read raw paths", version: "1.2.3");
+    print(args.verbose);
+    print(args.output.map(value => value.to_hex()));
+    print(args.paths.map(path => path.to_hex()));
+}"#;
+    std::fs::write(&file, source).unwrap();
+    let joined =
+        run_cli_with_raw_args(&file, &[b"-vo\xff", b"file\xfe", b"--", b"--version", b"-\xfd"]);
+    let attached = run_cli_with_raw_args(&file, &[b"--output=\x80=x"]);
+    let version = run_cli_with_raw_args(&file, &[b"--version"]);
+    let invalid_text = run_cli_with_raw_args(&file, &[b"--label", b"\xfc"]);
+    std::fs::remove_file(&file).unwrap();
+
+    for (result, expected) in [
+        (joined, "true\nSome(\"ff\")\n[\"66696c65fe\", \"2d2d76657273696f6e\", \"2dfd\"]\n"),
+        (attached, "false\nSome(\"803d78\")\n[]\n"),
+        (version, "raw-tool 1.2.3\n"),
+    ] {
+        assert_eq!((result.status.code(), text(&result.stderr).as_str()), (Some(0), ""));
+        assert_eq!(text(&result.stdout), expected);
+    }
+
+    let message = text(&invalid_text.stderr);
+    assert_eq!(invalid_text.status.code(), Some(2), "{message}");
+    assert!(invalid_text.stdout.is_empty());
+    assert!(message.contains("UTF-8"), "{message}");
+    assert!(message.contains("usage: raw-tool"), "{message}");
+}
+
+#[test]
+fn cli_read_bytes_parses_explicit_input_in_a_pure_function() {
+    let source = r#"use std::cli;
+use std::cli::CliError;
+
+struct Args {
+    path: bytes,
+    label: Option<str>,
+}
+
+pure fn read_input(input: List<bytes>) -> Args ! CliError {
+    cli::read_bytes::<Args>("raw-tool", "", input)
+}
+
+fn main() -> () ! CliError {
+    let args = read_input([b"a\xff", b"--label=abc"])?;
+    print(args.path.to_hex());
+    print(args.label);
+    match read_input([b"a\xff", b"--label=\xfe"]) {
+        Err(CliError::Wrong(message)) => assert(message.contains("UTF-8")),
+        _ => panic("expected CliError::Wrong for a non-UTF-8 label"),
+    }
+}"#;
+    assert_eq!(output("cli_read_bytes", source), "61ff\nSome(\"abc\")\n");
+}
+
+#[test]
+fn cli_parse_rejects_non_utf8_arguments_before_main() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_parse_text.osl");
+    let source = r#"use std::cli;
+
+struct Args { paths: List<str> }
+
+fn main() {
+    print("main started");
+    let _ = cli::parse::<Args>("text-tool", "");
+}"#;
+    std::fs::write(&file, source).unwrap();
+    let result = run_cli_with_raw_args(&file, &[b"a\xff"]);
+    std::fs::remove_file(&file).unwrap();
+
+    let message = text(&result.stderr);
+    assert_eq!(result.status.code(), Some(2), "{message}");
+    assert!(result.stdout.is_empty(), "main ran: {:?}", text(&result.stdout));
+    assert!(message.contains("is not UTF-8"), "{message}");
+}
+
 #[test]
 fn only_one_list_takes_all_other_arguments() {
     let source = "use std::cli; struct Args { files: List<str>, tag: List<str> }
