@@ -250,6 +250,12 @@ impl Lexer<'_> {
         self.source[..start].rsplit('\n').next().unwrap().trim().is_empty()
     }
 
+    fn find_quote_before_lf(rest: &str) -> Option<usize> {
+        let bytes = rest.as_bytes();
+        let end = memchr::memchr2(b'\'', b'\n', bytes)?;
+        (bytes[end] == b'\'').then_some(end)
+    }
+
     /// The length of the one character before the `'` that ends it.
     fn quoted_length(&self) -> Option<usize> {
         let rest = self.rest();
@@ -257,16 +263,16 @@ impl Lexer<'_> {
         let first = rest.chars().take(1 + usize::from(rest.starts_with('\\')));
         let first: usize = first.map(char::len_utf8).sum();
         match rest.get(..2) {
-            Some("\\x" | "\\u") => rest.lines().next().and_then(|line| line.find('\'')),
+            Some("\\x" | "\\u") => Self::find_quote_before_lf(rest),
             _ => rest[first..].starts_with('\'').then_some(first),
         }
     }
 
     /// The length of a text in single quotes. The `'` of a second lifetime is before a word.
     fn quoted_text_length(&self) -> Option<usize> {
-        let line = self.rest().lines().next()?;
-        let end = line.find('\'')?;
-        (!line[end + 1..].starts_with(|c: char| c.is_alphanumeric() || c == '_')).then_some(end)
+        let rest = self.rest();
+        let end = Self::find_quote_before_lf(rest)?;
+        (!rest[end + 1..].starts_with(|c: char| c.is_alphanumeric() || c == '_')).then_some(end)
     }
 
     /// `b'a'`, the number of one byte.
@@ -730,6 +736,12 @@ mod tests {
         );
         assert_eq!(fixes("x: &'a str"), [("E0005", String::new())]);
         assert_eq!(fixes("<'a>(&'a str)"), [("E0005", String::new()), ("E0005", String::new())]);
+        for line_end in ["\n", "\r\n"] {
+            assert_eq!(
+                fixes(&format!("x: &'abc str{line_end}'\\x41'")),
+                [("E0005", String::new()), ("E0004", r#""\x41""#.into())]
+            );
+        }
         assert_eq!(fixes("print('two {words}');"), [("E0004", "\"two {{words}}\"".into())]);
         assert_eq!(fixes("3.;"), [("E0002", "3.0".into())]);
         assert_eq!(fixes("0..3; 1.max(2);"), []);
