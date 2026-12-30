@@ -101,8 +101,8 @@ pub struct Lexed {
 /// Find possible references before parsing, including those in interpolated strings.
 /// The parser decides which are real paths.
 pub fn path_tails<'a>(source: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
-    source.match_indices(name).filter_map(move |(at, _)| {
-        let after = skip_trivia(&source[at + name.len()..]);
+    memchr::memmem::find_iter(source.as_bytes(), name.as_bytes()).filter_map(move |at| {
+        let after = skip_trivia(source.get(at + name.len()..)?);
         after.strip_prefix("::").map(skip_trivia)
     })
 }
@@ -157,8 +157,8 @@ impl Lexer<'_> {
     }
 
     fn skip_line(&mut self) {
-        let rest = self.rest();
-        self.position += rest.find('\n').unwrap_or(rest.len());
+        let rest = self.rest().as_bytes();
+        self.position += memchr::memchr(b'\n', rest).unwrap_or(rest.len());
     }
 
     // Keep the cursor in registers across tokens in both scanning loops.

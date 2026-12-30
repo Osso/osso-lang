@@ -441,6 +441,7 @@ dependencies = [
  "addr2line",
  "foldhash",
  "libc",
+ "memchr",
  "mimalloc",
  "object",
  "osso-binding",
