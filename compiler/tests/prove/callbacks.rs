@@ -508,6 +508,12 @@ pure fn arbitrary_min_strict_bound(xs: List<int>) -> Option<int>
         None => false,
     }
 { xs.min() }
+pure fn exact_num_extrema() -> (Option<num>, Option<num>)
+    ensures result == (Some(0.3333333333333333), Some(1 / 3))
+{
+    let xs: List<num> = [1 / 3, 0.3333333333333333];
+    (xs.min(), xs.max())
+}
 pure fn float_min() -> float
     ensures 1f / result > 0f
 {
@@ -561,6 +567,7 @@ fn main() {}
             r#"proved: exact_list_extrema "arbitrary_min""#,
             r#"proved: exact_list_extrema "arbitrary_max""#,
             r#"disproved: exact_list_extrema "arbitrary_min_strict_bound""#,
+            r#"proved: exact_list_extrema "exact_num_extrema""#,
             r#"proved: exact_list_extrema "float_min""#,
             r#"proved: exact_list_extrema "float_max""#,
             r#"disproved: exact_list_extrema "wrong_float_max""#,
