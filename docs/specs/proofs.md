@@ -35,7 +35,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | Functions | `div abs min max floor ceil is_nan is_finite`, `is_empty char_count byte_len contains starts_with ends_with` of text, `len is_empty get first last take skip push` of lists, `contains` of lists without floats or maps, `is_some is_none unwrap_or or or_error`, `is_ok is_err`, the callback methods above | `fold`, `show` of a number, order after the first match and multiplicity of `filter` results |
 | Map literals and `Map::from` with a literal list of pairs | Empty and single-entry literals with supported types, including in callbacks; literals with two or more entries outside callbacks for keys with modeled equality | Literals with two or more entries inside callbacks or with keys without modeled equality |
 | `Map::from` with a nonliteral list outside callbacks | The entries equal the input list, or the map is nonempty and shorter. Empty and single-entry lists therefore keep all entries. | Which keys repeat and which values survive when the map is shorter; construction from a nonliteral list inside callbacks |
-| Map access | `len`, `is_empty`, `entries`; `keys` and `values` in entry order outside callbacks; `has`, `get` and read indexing outside callbacks for keys with modeled equality. To prove `m[key]` does not panic, the prover must show that the key is present, for example from a guard `m.has(key)`. | Mutation; `keys` and `values` inside callbacks; `has`, `get` and read indexing inside callbacks or for keys without modeled equality |
+| Map access | `len`, `is_empty`, `entries`; `keys` and `values` outside callbacks: one item per entry, in insertion order, with repeated values kept; no key equality check for either view; `has`, `get` and read indexing outside callbacks for keys with modeled equality. To prove `m[key]` does not panic, the prover must show that the key is present, for example from a guard `m.has(key)`. | Mutation; `keys` and `values` inside callbacks; `has`, `get` and read indexing inside callbacks or for keys without modeled equality |
 
 ## How it works
 
@@ -51,7 +51,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - `compiler/tests/programs.rs`: a broken contract in dev, and in release with and without `--contracts`
 - `compiler/tests/test_command.rs`: generated inputs
-- `compiler/tests/prove_command.rs`: all three results; the models of the runtime functions against generated inputs
+- `compiler/tests/prove_command.rs`: all three results; the models of the runtime functions against generated inputs; replay of false claims about key order and repeated values
+- `compiler/tests/contracts/laws.osl`: `map_entries` checks that `keys()` and `values()` equal the corresponding projections of `entries()`
 
 ## Known gaps (current cycle)
 
