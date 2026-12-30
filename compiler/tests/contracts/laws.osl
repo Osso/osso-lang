@@ -113,6 +113,18 @@ pure fn binary_integer_formats() -> bool
         && binary::read(data, 1, Format::I64, Order::Little) == Some(-0x00f9fafbfcfdfe80)
 }
 
+pure fn binary_read_format(format: Format, order: Order) -> Option<int>
+    ensures result == match format {
+        Format::U8 => Some(255),
+        Format::I8 => Some(-1),
+        Format::U16 => Some(if order == Order::Big { 65281 } else { 511 }),
+        Format::I16 => Some(if order == Order::Big { -255 } else { 511 }),
+        _ => None,
+    }
+{
+    binary::read(b"\xff\x01", 0, format, order)
+}
+
 pure fn binary_read_at(data: bytes, at: int) -> Option<int>
     ensures if at < 0 || at + 2 > data.len() {
         result == None

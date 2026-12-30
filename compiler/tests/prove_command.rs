@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 41, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 42, "{report}");
     for law in ["map_entries", "binary_integer_formats", "binary_read_at"] {
         assert!(report.contains(&format!("proved: laws \"{law}\" at ")), "{report}");
     }
