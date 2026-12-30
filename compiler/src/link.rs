@@ -121,6 +121,7 @@ pub struct Test {
 }
 
 /// A function with `requires` or `ensures`.
+#[derive(Clone)]
 pub struct Contract {
     pub module: String,
     pub name: String,
@@ -138,19 +139,36 @@ pub fn contracts(program: &Program, analysis: &Analysis) -> Vec<Contract> {
     Linker::new(program, analysis).contracts().collect()
 }
 
-/// `prove` runs generated contracts without looking up saved passes.
+impl Contract {
+    pub fn into_test(self) -> Option<Test> {
+        Some(Test {
+            module: self.module,
+            name: format!("contract of {}", self.name),
+            place: self.place,
+            uses: Vec::new(),
+            offset: 0,
+            inputs: Some(self.inputs.ok()?),
+            numbers: self.numbers,
+            example: None,
+            body: self.body,
+            key: 0,
+        })
+    }
+}
+
+/// `prove` runs only the examples and generated checks that need a runtime result.
 pub fn build_contracts(
     program: &Program,
     analysis: &Analysis,
-) -> Result<(Image, Vec<Test>), String> {
+    tests: &mut [Test],
+) -> Result<Image, String> {
     let linker = Linker::new(program, analysis);
-    let mut tests = linker.find_contracts();
     let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
     let (image, offsets) = linker.link_entries(Mode::Dev, &entries)?;
     for (test, offset) in tests.iter_mut().zip(offsets) {
         test.offset = offset;
     }
-    Ok((image, tests))
+    Ok(image)
 }
 
 pub struct TestBuild {
@@ -171,7 +189,7 @@ pub fn build_tests(
     let mut tests = find_tests(program);
     let mut linker = Linker::new(program, analysis);
     if context.contracts {
-        tests.extend(linker.find_contracts());
+        tests.extend(linker.contracts().filter_map(Contract::into_test));
     }
     tests.retain(|test| test.module.contains(only) || test.name.contains(only));
     if tests.is_empty() {
@@ -339,25 +357,6 @@ impl<'a> Linker<'a> {
         };
         linker.declared = linker.number_types();
         linker
-    }
-
-    /// The contracts that can be checked on generated arguments.
-    fn find_contracts(&self) -> Vec<Test> {
-        let test = |contract: Contract| {
-            Some(Test {
-                module: contract.module,
-                name: format!("contract of {}", contract.name),
-                place: contract.place,
-                uses: Vec::new(),
-                offset: 0,
-                inputs: Some(contract.inputs.ok()?),
-                numbers: contract.numbers,
-                example: None,
-                body: contract.body,
-                key: 0,
-            })
-        };
-        self.contracts().filter_map(test).collect()
     }
 
     /// The functions of the project with a contract.

@@ -11,6 +11,7 @@ use crate::value::{Data, TypeId, Value};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub struct Input {
     pub name: String,
     pub shape: Shape,

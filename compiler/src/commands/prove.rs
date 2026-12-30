@@ -52,7 +52,6 @@ pub fn run(args: &[&str]) -> ExitCode {
 fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     let project = load_project(Path::new(path)).map_err(fail)?;
     let (program, analysis, bindings) = analyze_project(project)?;
-    let (image, mut tests) = build_contracts(&program, &analysis).map_err(fail)?;
     let is_wanted = |module: &str, name: &str| {
         function == "--all" || name == function || format!("{module}::{name}") == function
     };
@@ -66,35 +65,39 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
             "there is no function `{function}` with `requires` or `ensures`"
         )));
     }
-    let wanted: Vec<BodyId> = all
-        .iter()
-        .filter(|contract| contract.inputs.is_ok())
-        .map(|contract| contract.body)
-        .collect();
+    let wanted: Vec<_> = all.iter().copied().filter(|contract| contract.inputs.is_ok()).collect();
     let unknown =
         all.into_iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
     let unknown: Vec<(&Contract, &str)> = unknown.collect();
 
     let mut proofs = HashMap::default();
     let mut dependencies = HashMap::default();
-    for &body in &wanted {
-        let used = prove_dependencies(&program, &analysis, body, &mut proofs).map_err(fail)?;
-        dependencies.insert(body, used);
+    for contract in &wanted {
+        let used =
+            prove_dependencies(&program, &analysis, contract.body, &mut proofs).map_err(fail)?;
+        dependencies.insert(contract.body, used);
     }
-    let disproved =
-        check_examples(image, &bindings.libraries, &mut tests, &mut proofs).map_err(fail)?;
+    let mut tests = replay_tests(&contracts, &proofs);
+    let disproved = if tests.is_empty() {
+        HashMap::default()
+    } else {
+        let image = build_contracts(&program, &analysis, &mut tests).map_err(fail)?;
+        check_examples(image, &bindings.libraries, &tests, &mut proofs).map_err(fail)?
+    };
 
     let report = Report {
-        tests: &tests,
         contracts: &contracts,
         dependencies: &dependencies,
         proofs: &proofs,
         disproved: &disproved,
     };
-    let broken = wanted.iter().filter(|body| disproved.contains_key(body)).count();
-    let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
+    let broken = wanted.iter().filter(|c| disproved.contains_key(&c.body)).count();
     // Every function gets its lines, also after one that is not proved.
-    let failed = wanted.map(|test| report.show(test)).filter(|is_proved| !is_proved).count();
+    let failed = wanted
+        .into_iter()
+        .map(|contract| report.show(contract))
+        .filter(|is_proved| !is_proved)
+        .count();
     for (contract, reason) in &unknown {
         println!("unknown: {} \"{}\" at {}", contract.module, contract.name, contract.place);
         println!("  {reason}");
@@ -147,26 +150,33 @@ fn prove_dependencies(
     Ok(Dependencies::Checked(used))
 }
 
+/// A dependency can also need replay, even when it was not named on the command line.
+fn replay_tests(contracts: &[Contract], proofs: &HashMap<Instance, Proof>) -> Vec<Test> {
+    contracts
+        .iter()
+        .filter_map(|contract| {
+            let proof = proofs.get(&Instance::plain(contract.body))?;
+            let example = match &proof.verdict {
+                Verdict::Example(values) => Some(values.clone()),
+                Verdict::Unknown(_) => None,
+                Verdict::Holds => return None,
+            };
+            let mut test = contract.clone().into_test()?;
+            test.example = example;
+            Some(test)
+        })
+        .collect()
+}
+
 /// Without an answer from the solver, run generated inputs as in `osso test`.
 fn check_examples(
     image: osso::image::Image,
     libraries: &[&'static osso_binding::Library],
-    tests: &mut [Test],
+    tests: &[Test],
     proofs: &mut HashMap<Instance, Proof>,
 ) -> Result<HashMap<BodyId, String>, String> {
-    let mut not_proved = Vec::new();
-    for (index, test) in tests.iter_mut().enumerate() {
-        match proofs.get(&Instance::plain(test.body)).map(|proof| &proof.verdict) {
-            Some(Verdict::Example(values)) => test.example = Some(values.clone()),
-            Some(Verdict::Unknown(_)) => {}
-            Some(Verdict::Holds) | None => continue,
-        }
-        not_proved.push(index);
-    }
+    let not_proved: Vec<_> = (0..tests.len()).collect();
     let mut disproved = HashMap::default();
-    if not_proved.is_empty() {
-        return Ok(disproved);
-    }
     let address = load::load(image, libraries)?;
     for failure in test_run::run(tests, &not_proved, &address, test_run::LIMIT)
         .map_err(|error| error.to_string())?
@@ -184,12 +194,7 @@ fn check_examples(
     Ok(disproved)
 }
 
-fn name(test: &Test) -> &str {
-    test.name.trim_start_matches("contract of ")
-}
-
 struct Report<'a> {
-    tests: &'a [Test],
     contracts: &'a [Contract],
     dependencies: &'a HashMap<BodyId, Dependencies>,
     proofs: &'a HashMap<Instance, Proof>,
@@ -199,9 +204,9 @@ struct Report<'a> {
 
 impl Report<'_> {
     /// Prints the result for a function and gives whether it is proved.
-    fn show(&self, test: &Test) -> bool {
+    fn show(&self, test: &Contract) -> bool {
         let title = |result: &str| {
-            println!("{result}: {} \"{}\" at {}", test.module, name(test), test.place);
+            println!("{result}: {} \"{}\" at {}", test.module, test.name, test.place);
         };
         if let Some(reason) = self.disproved.get(&test.body) {
             title("disproved");
@@ -281,8 +286,8 @@ impl Report<'_> {
     /// The arguments that the solver found, as `a = -1, b = 2`. A function that cannot run alone,
     /// because no value of a parameter can be made, has only the text of the solver.
     fn example(&self, body: BodyId, values: &[String]) -> String {
-        let test = self.tests.iter().find(|test| test.body == body);
-        let Some(inputs) = test.and_then(|test| test.inputs.as_ref()) else {
+        let contract = self.contracts.iter().find(|contract| contract.body == body);
+        let Some(inputs) = contract.and_then(|c| c.inputs.as_ref().ok()) else {
             return values.join(", ");
         };
         let show = |(input, text): (&Input, &String)| {
