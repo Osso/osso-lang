@@ -201,7 +201,9 @@ impl Lexer<'_> {
     fn symbol(&mut self, start: usize) {
         let first = self.byte(0);
         let candidates = &SYMBOLS[FIRST_SYMBOL[first as usize] as usize..];
-        let found = candidates.iter().find(|(text, _)| self.rest().starts_with(text));
+        // The table already matched the first byte, including the last symbol of each group.
+        let found =
+            candidates.iter().find(|(text, _)| text.len() == 1 || self.rest().starts_with(text));
         if let Some(&(text, token)) = found {
             self.position += text.len();
             self.push(token, start);
