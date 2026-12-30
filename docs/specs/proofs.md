@@ -32,8 +32,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - [x] CHOSEN: `prove` checks that `num.fixed` precision is in `0..=u32::MAX` before it models the result. The result has at least `precision + 1` characters. For literal precision `0..=38`, the model determines exactly when the result starts with `-`. For larger valid literals and symbolic precision, a leading `-` requires a negative input, and an input at or below `-0.5` guarantees a leading `-`.
 
-- [ ] CHOSEN: for supported `List<T>` values, `pop` returns `None` and leaves an empty list unchanged, or returns `Some` of the old last item and leaves the preceding items in order. A proof that uses the model lists `List::pop` as trusted.
-- [ ] CHOSEN: `prove` models `List<str>.join` only for the cases below. A proof that uses the model lists `List::join` as trusted.
+- [x] CHOSEN: for supported `List<T>` values, `pop` returns `None` and leaves an empty list unchanged, or returns `Some` of the old last item and leaves the preceding items in order. A proof that uses the model lists `List::pop` as trusted.
+- [x] CHOSEN: `prove` models `List<str>.join` only for the cases below. A proof that uses the model lists `List::join` as trusted.
 
 ### What `prove` knows
 

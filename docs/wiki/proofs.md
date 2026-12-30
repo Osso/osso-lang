@@ -52,7 +52,7 @@ In `53054cc`, `compiler/src/prove.rs` checks `0 <= precision <= u32::MAX` as a p
 
 For literal precision `p` from 0 through 38, `10^p` fits in `u128`. The string starts with `-` if and only if `2 × 10^p × value <= -1`. An exact negative half-unit rounds away from zero, so it retains the minus sign. For larger valid literals and symbolic precision, the prover uses two weaker facts: a leading `-` implies `value < 0`, and `value <= -0.5` implies a leading `-`.
 
-The model does not compute digits, separators, or exact length in general. See the [proof contract](../specs/proofs.md#what-prove-knows). Tests are pending.
+The model does not compute digits, separators, or exact length in general. See the [proof contract](../specs/proofs.md#what-prove-knows).
 
 ## List pop and partial text joining
 
@@ -64,7 +64,7 @@ The model does not compute digits, separators, or exact length in general. See t
 - When a supported `List::map` callback translates to the item plus a literal text suffix, joining the mapped list with `""` gives the original items with that suffix after each item, including the last. This rule does not cover arbitrary callbacks, captured or computed suffixes, or a nonempty separator for the mapped result.
 - After `List<str>.push`, joining with `""` gives the old empty-separator join followed by the pushed item. There is no corresponding push rule for nonempty separators.
 
-`vcs::diff::split_lines` in `vcs_more` has a `proved` result for `result.join("") == text`. It splits on a newline, pops the last part, appends a literal newline to each remaining part, and pushes the last part only if it is nonempty. This result does not establish general joining. The regression test runs are pending.
+The `split_lines` law in [the proof fixtures](../../compiler/tests/contracts/laws.osl) proves `result.join("") == text`. It splits on a newline, pops the last part, appends a literal newline to each remaining part, and pushes the last part only if it is nonempty. This result does not establish general joining.
 
 ## Partial text replacement
 
