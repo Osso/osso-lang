@@ -182,6 +182,8 @@ pub enum Helper {
     CharacterPrefix,
     /// Like `Slice`, but with text bounds in Unicode scalars.
     CharacterSlice,
+    /// Index the UTF-8 bytes of a text with the bounds check of `bytes`.
+    TextByte,
     /// An iterator over text scalars, a map, a set or a range.
     Iterate,
     /// The next item of the iterator at an address, or the word 0, which is not a value.

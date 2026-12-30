@@ -87,9 +87,13 @@ impl<'a> Builder<'_, 'a> {
     }
 
     pub(super) fn chars_source(&self, expr: &'a hir::Expr) -> Option<&'a hir::Expr> {
+        self.text_source(expr, "chars")
+    }
+
+    pub(super) fn text_source(&self, expr: &'a hir::Expr, method: &str) -> Option<&'a hir::Expr> {
         let context = self.shared.context;
         let (text, _) = method_call(expr, |callee| {
-            callee.item == context.str && context.is_method(callee, "chars")
+            callee.item == context.str && context.is_method(callee, method)
         })?;
         Some(text)
     }
@@ -105,10 +109,7 @@ impl<'a> Builder<'_, 'a> {
         if let Some(text) = self.chars_source(items) {
             return Some((text, index, "char_at"));
         }
-        let (text, _) = method_call(items, |callee| {
-            callee.item == context.str && context.is_method(callee, "to_bytes")
-        })?;
-        Some((text, index, "byte_at"))
+        Some((self.text_source(items, "to_bytes")?, index, "byte_at"))
     }
 
     fn text_reader(&self, name: &str, is_opened: bool) -> Callee {

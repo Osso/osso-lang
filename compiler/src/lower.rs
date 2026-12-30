@@ -945,6 +945,12 @@ impl<'s, 'a> Builder<'s, 'a> {
                 field
             }
             ExprKind::Index { value, index } => {
+                if let Some(text) = self.text_source(value, "to_bytes") {
+                    let text = self.value(text);
+                    let index = self.value(index);
+                    self.at(expr.span);
+                    return self.call(Callee::Helper(Helper::TextByte), vec![text, index]);
+                }
                 let (items, collection, index) = if let Some(text) = self.chars_source(value) {
                     // Take the text just as `chars` did, including for last-use panic reports.
                     (Items::Other, self.value(text).into(), self.operand(index))

@@ -493,15 +493,16 @@ fn outside_list(index: &Value, length: usize) -> ! {
     panic(format!("the index {} is outside a list of length {length}", show(index)))
 }
 
+fn outside_bytes(index: &Value, length: usize) -> ! {
+    panic(format!("the index {} is outside bytes of length {length}", show(index)))
+}
+
 fn missing_item(collection: &Value, index: &Value) -> ! {
     match collection.data() {
         Some(Data::Map(_)) => panic(format!("the map has no key {}", show_quoted_value(index))),
         Some(Data::List(items)) => outside_list(index, items.len()),
         Some(Data::Str(text)) => outside_list(index, text.chars().count()),
-        _ => {
-            let length = bytes(collection).len();
-            panic(format!("the index {} is outside bytes of length {length}", show(index)))
-        }
+        _ => outside_bytes(index, bytes(collection).len()),
     }
 }
 
@@ -510,9 +511,7 @@ fn item_at(collection: &Value, index: &Value) -> Value {
         Some(Data::Map(entries)) => entries.get(index).cloned(),
         Some(Data::List(items)) => index_of(index).and_then(|index| items.get(index)).cloned(),
         Some(Data::Str(text)) => character_at(text, index),
-        _ => {
-            index_of(index).and_then(|i| bytes(collection).get(i)).map(|b| Value::int((*b).into()))
-        }
+        _ => byte_at(bytes(collection), index),
     };
     found.unwrap_or_else(|| missing_item(collection, index))
 }
@@ -1441,6 +1440,16 @@ pub mod helper {
             let length = text.as_str().len();
             let end = byte_offset(text.as_str(), count, |_| 1).unwrap_or(length);
             super::slice(text, 0..end, length)
+        })
+        .code
+    }
+
+    pub fn text_byte() -> Code {
+        native!(|a| {
+            let text = a.value(0);
+            let data = text.as_str().as_bytes();
+            let index = a.value(1);
+            byte_at(data, &index).unwrap_or_else(|| outside_bytes(&index, data.len()))
         })
         .code
     }

@@ -464,6 +464,8 @@ fn a_single_character_lookup_emits_no_list_construction() {
     assert_eq!(options("text.to_bytes().get(1)", "0"), options("text.byte_at(1)", "0"));
     assert_eq!(forms("print(text.chars().len());"), forms("print(text.char_count());"));
     assert_eq!(forms("print(text.chars()[1]);"), forms("print(text);"));
+    assert_eq!(forms("print(text.to_bytes()[1]);"), forms("print(text);"));
+    assert_ne!(forms("let data = text.to_bytes(); print(data[1]);"), forms("print(text);"));
     assert_ne!(forms("let list = text.chars(); print(list[1]);"), forms("print(text);"));
     assert_ne!(forms(r#"print(text.chars().take(2).join("-"));"#), forms("print(text);"));
     assert_ne!(forms(r#"print(text.chars().slice(..2).join("-"));"#), forms("print(text);"));

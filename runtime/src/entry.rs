@@ -63,4 +63,5 @@ entries! {
     SameBytes = operation::same_bytes,
     CharacterPrefix = helper::character_prefix(),
     CharacterSlice = helper::character_slice(),
+    TextByte = helper::text_byte(),
 }
