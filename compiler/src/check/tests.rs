@@ -1570,7 +1570,7 @@ fn recursive_expansions_distinguish_comparisons_within_one_error_pair() {
         (field_chain, "fn take(x: Chain<Other, FIRST, int, int, int>) {}", "Other | int | str"),
         (body_chain, "fn take(a: FIRST) { chain(Other {}, a, 2, 3, 4); }", "F<Other | int | str>"),
     ] {
-        let source = |first| {
+        let source = |first: &str| {
             let probe = probe.replace("FIRST", first);
             format!("{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {chain} {probe}")
         };
