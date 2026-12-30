@@ -2397,6 +2397,13 @@ impl<'a> Prover<'a> {
         Ok(bytes)
     }
 
+    fn text_bytes(&mut self, text: &str) -> Step<Term> {
+        let data = format!("(text_bytes {text})");
+        let length = self.byte_len(text)?;
+        self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;
+        Ok(data)
+    }
+
     /// A byte offset maps to a character index, or a negative number inside a
     /// character or outside the text. A valid index maps back to the same byte.
     fn char_index(&mut self, text: &str, at: &str) -> Step<Term> {
@@ -2571,15 +2578,10 @@ impl<'a> Prover<'a> {
                 let present = format!("(and (<= 0 {b}) (< {b} (str.len {a})))");
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?
             }
-            "str::byte_at" | "str::to_bytes" => {
-                let data = format!("(text_bytes {a})");
-                let length = self.byte_len(a)?;
-                self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;
-                if path == "str::to_bytes" {
-                    data
-                } else {
-                    self.option_value(ty, &self.has_index(&data, b), self.byte_at(&data, b))?
-                }
+            "str::to_bytes" => self.text_bytes(a)?,
+            "str::byte_at" | "bytes::get" => {
+                let data = if path == "str::byte_at" { &self.text_bytes(a)? } else { a };
+                self.option_value(ty, &self.has_index(data, b), self.byte_at(data, b))?
             }
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
@@ -2649,7 +2651,6 @@ impl<'a> Prover<'a> {
             }
             "bytes::contains" => format!("(>= (seq.indexof {a} {b} 0) 0)"),
             "bytes::ends_with" => bytes_match_at(a, b, &format!("(- (seq.len {a}) (seq.len {b}))")),
-            "bytes::get" => self.option_value(ty, &self.has_index(a, b), self.byte_at(a, b))?,
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
                     "List::get" => b.to_string(),
