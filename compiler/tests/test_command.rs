@@ -264,21 +264,29 @@ fn release_tests_have_their_own_passes() {
     let tests = "use app::store::double;
 test \"good\" { assert(double(2) == 4); }
 test \"bad\" { assert(double(2) == 5); }
+test \"other good\" { assert(double(3) == 6); }
+test \"other bad\" { assert(double(3) == 7); }
 ";
     let files = [("main.osl", MAIN), ("store.osl", STORE), ("store.test.osl", tests)];
     let project = Project::new("release_tested", &files);
-    let failure = "failed: app::store \"bad\" at src/store.test.osl:3
+    let failures = "failed: app::store \"bad\" at src/store.test.osl:3
   the assertion is false: assert(double(2) == 5)
     left:  4
     right: 5
     at src/store.test.osl:3:14 in a test
 
+failed: app::store \"other bad\" at src/store.test.osl:5
+  the assertion is false: assert(double(3) == 7)
+    left:  6
+    right: 7
+    at src/store.test.osl:5:20 in a test
+
 ";
-    let expected = |counts: &str| (format!("{failure}{counts}"), 1);
-    let first = "1 passed, 1 failed, 0 unchanged since their last pass";
+    let expected = |counts: &str| (format!("{failures}{counts}"), 1);
+    let first = "2 passed, 2 failed, 0 unchanged since their last pass";
     assert_eq!(project.test(&[]), expected(first));
     assert_eq!(project.test(&["--release"]), expected(first));
-    let second = "0 passed, 1 failed, 1 unchanged since their last pass";
+    let second = "0 passed, 2 failed, 2 unchanged since their last pass";
     assert_eq!(project.test(&["--release"]), expected(second));
 }
 
