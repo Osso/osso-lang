@@ -275,6 +275,19 @@ pure fn byte_push(data: bytes, byte: int) -> bytes
     changed
 }
 
+pure fn byte_overwrite(data: bytes, part: bytes, at: int)
+    requires 0 <= at && at + part.len() <= data.len()
+    ensures true
+{
+    let end = at + part.len();
+    let mut changed = data;
+    changed.overwrite(part: part, at: at);
+    assert(changed.len() == data.len());
+    assert(changed.slice(..at) == data.slice(..at));
+    assert(changed.slice(at..end) == part);
+    assert(changed.slice(end..) == data.slice(end..));
+}
+
 pure fn byte_edges(data: bytes, part: bytes, start: int)
     requires 0 <= start && start <= data.len()
     ensures true
