@@ -1493,7 +1493,11 @@ impl<'a> Checker<'a> {
         if matches!(name, "Some" | "Ok" | "Err") {
             return true;
         }
-        let Some(Meaning::Item(item)) = self.meaning(name) else { return false };
+        self.callable_item(self.meaning(name))
+    }
+
+    fn callable_item(&self, meaning: Option<Meaning>) -> bool {
+        let Some(Meaning::Item(item)) = meaning else { return false };
         matches!(
             self.shared.signatures.get(item),
             Signature::Function(_) | Signature::Const(Type::Function { .. })

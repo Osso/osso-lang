@@ -1675,6 +1675,20 @@ fn direct_call_spelling_suggests_only_callable_names() {
 }
 
 #[test]
+fn a_module_call_spelling_edit_requires_a_callable_item() {
+    let check = |body: &str| {
+        let source = format!("use app::m; fn main() {{ {body} }}");
+        check_all(&[("app", &source), ("app::m", "pub struct Printer {} pub fn logger() {}")])
+    };
+    assert_eq!(check("m::printer();"), ["E0201 there is no `printer` in `app::m`"]);
+    assert_eq!(check("m::loger();"), ["E0201 there is no `loger` in `app::m` <logger>"]);
+    assert_eq!(
+        check("let p = m::printer {};"),
+        ["E0201 there is no `printer` in `app::m` <Printer>"]
+    );
+}
+
+#[test]
 fn a_variable_can_hide_a_function() {
     let start = "fn rows(n: int) -> int { n }";
     assert_eq!(

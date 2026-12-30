@@ -238,7 +238,14 @@ impl<'a> Checker<'a> {
                 None => self.item_target(item, path.span),
             };
         }
-        self.report(not_in_module(self.shared.program, module, last));
+        let mut error = not_in_module(self.shared.program, module, last);
+        if !matches!(lookup, Lookup::Value)
+            && let Some(fix) = &error.fix
+            && !self.callable_item(self.visible_item(module, &fix.replacement))
+        {
+            error.fix = None;
+        }
+        self.report(error);
         None
     }
 
