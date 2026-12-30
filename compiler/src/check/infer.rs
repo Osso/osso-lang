@@ -54,9 +54,14 @@ impl Inference {
 
     /// Replaces every solved variable.
     pub fn resolve(&self, ty: &Type) -> Type {
+        let solution = self.shallow(ty);
+        // A solved variable often points to a complete type shared by many expressions.
+        if matches!(ty, Type::Variable(_)) && !any_variable(solution, &|_| true) {
+            return solution.clone();
+        }
         let all = |types: &[Type]| types.iter().map(|ty| self.resolve(ty)).collect::<Vec<_>>();
         let named = |named: &Named| Named { item: named.item, args: all(&named.args).into() };
-        match self.shallow(ty) {
+        match solution {
             Type::Named(inner) if !inner.args.is_empty() => Type::Named(named(inner)),
             Type::Traits(traits) => Type::traits(traits.iter().map(named).collect()),
             Type::Tuple(items) => Type::Tuple(all(items).into()),
