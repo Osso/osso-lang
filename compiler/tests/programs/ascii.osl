@@ -6,6 +6,11 @@ fn main() {
     let lower = "abcdefghijklmnopqrstuvwxyz";
     assert(inputs.filter(ascii::is_digit) == "0123456789".code_points());
     assert(inputs.filter(ascii::is_hex_digit) == "0123456789ABCDEFabcdef".code_points());
+    for byte in inputs {
+        let index = b"0123456789ABCDEFabcdef".position(digit => digit == byte);
+        let expected = index.map(i => if i < 16 { i } else { i - 6 });
+        assert(ascii::hex_value(byte) == expected);
+    }
     assert(inputs.filter(ascii::is_upper) == upper.code_points());
     assert(inputs.filter(ascii::is_lower) == lower.code_points());
     assert(inputs.filter(ascii::is_letter) == (upper + lower).code_points());
