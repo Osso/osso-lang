@@ -2173,7 +2173,12 @@ impl<'a> Prover<'a> {
         let frame = site.frame;
         if !matches!(
             path,
-            "bytes::push" | "List::push" | "List::pop" | "Map::insert" | "Map::remove"
+            "bytes::push"
+                | "bytes::overwrite"
+                | "List::push"
+                | "List::pop"
+                | "Map::insert"
+                | "Map::remove"
         ) {
             return unknown(format!("`prove` does not know `{path}`"));
         }
@@ -2185,13 +2190,16 @@ impl<'a> Prover<'a> {
         let flows = self.eval_all(frame, &parts, state)?;
         self.then(flows, |this, mut state, mut values| {
             let (indexes, arguments) = values.split_at_mut(count);
+            // Both two-argument mutators permit named arguments in either order.
+            if args.first().is_some_and(|arg| arg.param == 1) {
+                arguments.swap(0, 1);
+            }
             let old = this.read(frame, place, indexes, &mut state)?;
             let of = this.ty(frame, &place.ty);
             let (new, result) = match path {
-                "bytes::push" => {
-                    let byte = this.checked_byte(&arguments[0], &mut state, site)?;
-                    let unit = one_item(&byte);
-                    (format!("(seq.++ {old} {unit})"), this.data(ty, 0, &[])?)
+                "bytes::push" | "bytes::overwrite" => {
+                    let new = this.change_bytes(&old, arguments, &mut state, site)?;
+                    (new, this.data(ty, 0, &[])?)
                 }
                 "List::push" => {
                     let new = this.push_item(&of, &old, &arguments[0], &mut state)?;
@@ -2202,13 +2210,7 @@ impl<'a> Prover<'a> {
                     let (present, last) = this.list_read(&old, &index, &mut state)?;
                     (prefix, this.option_value(ty, &present, last)?)
                 }
-                _ => {
-                    // Reorder named arguments only after evaluating them in source order.
-                    if args[0].param == 1 {
-                        arguments.swap(0, 1);
-                    }
-                    this.change_map(&of, &old, arguments, ty, &mut state)?
-                }
+                _ => this.change_map(&of, &old, arguments, ty, &mut state)?,
             };
             let new = if matches!(path, "List::push" | "List::pop") {
                 let list = this.define(new, &of)?;
@@ -2220,6 +2222,27 @@ impl<'a> Prover<'a> {
             this.write(frame, place, indexes, new, &mut state)?;
             Ok(vec![(state, Exit::Value(result))])
         })
+    }
+
+    fn change_bytes(
+        &mut self,
+        data: &str,
+        args: &[Term],
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<Term> {
+        match args {
+            [value] => {
+                let unit = one_item(&self.checked_byte(value, state, site)?);
+                Ok(format!("(seq.++ {data} {unit})"))
+            }
+            [at, part] => {
+                let end = format!("(+ {at} (seq.len {part}))");
+                self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
+                Ok(splice(data, at, &end, part))
+            }
+            _ => unreachable!("push takes one argument and overwrite takes two"),
+        }
     }
 
     fn checked_byte(&mut self, value: &str, state: &mut State, site: Site<'a>) -> Step<Term> {
@@ -2709,9 +2732,13 @@ fn split_prefix(list: &str) -> (Term, Term) {
 /// At the length, the prefix is the entire sequence and the suffix is empty: append.
 fn splice_item(list: &str, index: &str, item: Option<&str>) -> Term {
     let middle = item.map(one_item).unwrap_or_default();
+    splice(list, index, &format!("(+ {index} 1)"), &middle)
+}
+
+fn splice(list: &str, start: &str, end: &str, middle: &str) -> Term {
     format!(
-        "(seq.++ (seq.extract {list} 0 {index}) {middle} \
-         (seq.extract {list} (+ {index} 1) (seq.len {list})))"
+        "(seq.++ (seq.extract {list} 0 {start}) {middle} \
+         (seq.extract {list} {end} (seq.len {list})))"
     )
 }
 
