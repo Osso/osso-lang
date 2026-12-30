@@ -1511,8 +1511,8 @@ fn third_recursive_body_call_checks_a_rotated_tuple_error() {
     });
 }
 
-const MASKED_RECURSIVE_UNION_ERRORS: &str = "
-    struct Extra {}
+const EXTRA_RECURSIVE_ERROR: &str = "struct Extra {}";
+const RECURSIVE_COMPARISON_UNIONS: &str = "
     type U<A, B, C> = Other | A | B | C;
     type V<A, B, C> = Other | A | B | C | int;";
 
@@ -1520,7 +1520,7 @@ const MASKED_RECURSIVE_UNION_ERRORS: &str = "
 fn recursive_fields_keep_error_pairs_separate() {
     assert_masked_recursive_union_conflict(ROTATED_TUPLE_CONFLICT, |first| {
         format!(
-            "{RECURSIVE_EXPANSION_ERRORS} {MASKED_RECURSIVE_UNION_ERRORS}
+            "{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {EXTRA_RECURSIVE_ERROR}
             struct F<T> {{ v: T }}
             struct Chain<X, Y, A, B, C, D> {{
                 value: int ! X | E<(A, B, C, D)> | Y | F<U<A, B, C>>,
@@ -1535,7 +1535,7 @@ fn recursive_fields_keep_error_pairs_separate() {
 fn recursive_calls_keep_error_pairs_separate() {
     assert_masked_recursive_union_conflict(ROTATED_TUPLE_CONFLICT, |first| {
         format!(
-            "{RECURSIVE_EXPANSION_ERRORS} {MASKED_RECURSIVE_UNION_ERRORS}
+            "{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {EXTRA_RECURSIVE_ERROR}
             struct F<T> {{}}
             fn chain<X, Y, A, B, C, D>(x: X, y: Y, a: A, b: B, c: C, d: D) {{
                 let result: int ! X | E<(A, B, C, D)> | Y | F<U<A, B, C>> = Err(x);
@@ -1546,6 +1546,37 @@ fn recursive_calls_keep_error_pairs_separate() {
             fn take(a: {first}) {{ chain(Other {{}}, Extra {{}}, a, 2, 3, 4); }}"
         )
     });
+}
+
+#[test]
+fn recursive_expansions_distinguish_comparisons_within_one_error_pair() {
+    let field_chain = r"struct Chain<X, A, B, C, D> {
+        value: int ! X | E<(A, B, C, D, U<A, B, C>)>,
+        next: Option<Chain<E<(int, C, A, List<D>, V<B, C, A>)>, B, C, A, List<D>>>,
+    }";
+    let body_chain = r"struct F<T> {}
+    fn chain<X, A, B, C, D>(x: X, a: A, b: B, c: C, d: D) {
+        let result: int ! X | E<(A, B, C, D, F<U<A, B, C>>)> = Err(x);
+        print(result);
+        let next: F<V<B, C, A>> = F {};
+        chain(E { v: (1, c, a, [d], next) }, b, c, a, [d]);
+    }";
+    for (chain, probe, tail) in [
+        (field_chain, "fn take(x: Chain<Other, FIRST, int, int, int>) {}", "Other | int | str"),
+        (body_chain, "fn take(a: FIRST) { chain(Other {}, a, 2, 3, 4); }", "F<Other | int | str>"),
+    ] {
+        let source = |first| {
+            let probe = probe.replace("FIRST", first);
+            format!("{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {chain} {probe}")
+        };
+        let expected = format!(
+            "E0310 `match` cannot tell the errors `E<(int, int, int, List<List<List<int>>>, {tail})>` and \
+            `E<(str, int, int, List<List<List<int>>>, {tail})>` apart: a value does not know its type arguments \
+            [use another struct or enum for one of them, such as with `map_err`]"
+        );
+        assert_eq!(errors(&source("str")), [expected], "{chain}");
+        assert_eq!(errors(&source("int")), NONE, "{chain}");
+    }
 }
 
 #[test]
