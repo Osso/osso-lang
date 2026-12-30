@@ -712,16 +712,29 @@ fn main() {{
     }
 }
 
+fn build_dev_and_remove_source(name: &str, source: &str) -> PathBuf {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let program = file.with_extension("dev");
+    std::fs::write(&file, source).unwrap();
+    let built = osso(&["build", name, "-o", program.to_str().unwrap()]);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    std::fs::remove_file(file).unwrap();
+    program
+}
+
 #[test]
 fn dev_trace_preserves_positions_that_move_backwards() {
     let name = format!("trace_order_{}.osl", std::process::id());
-    let source = "fn main() {\n    let first = 7;\n    let value = call(\n        first + 2\n    );\n    print(value);\n}\nfn call(n: int) -> int { print(\"🙂\"); panic(\"stop\"); }\n";
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-    let program = file.with_extension("dev");
-    std::fs::write(&file, source).unwrap();
-    let built = osso(&["build", &name, "-o", program.to_str().unwrap()]);
-    assert!(built.status.success(), "{}", text(&built.stderr));
-    std::fs::remove_file(file).unwrap();
+    let source = r#"fn main() {
+    let first = 7;
+    let value = call(
+        first + 2
+    );
+    print(value);
+}
+fn call(n: int) -> int { print("🙂"); panic("stop"); }
+"#;
+    let program = build_dev_and_remove_source(&name, source);
     let result = Command::new(&program).output().unwrap();
     std::fs::remove_file(program).unwrap();
     assert_eq!(result.status.code(), Some(101));
@@ -733,17 +746,13 @@ fn dev_trace_preserves_positions_that_move_backwards() {
 #[test]
 fn dev_trace_size_ignores_comment_width() {
     let name = format!("trace_size_{}.osl", std::process::id());
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-    let program = file.with_extension("dev");
     let sizes = [1, 10_000].map(|width| {
         let source = format!("// {}\nfn main() {{ panic(\"stop\"); }}\n", "🙂".repeat(width));
-        std::fs::write(&file, source).unwrap();
-        let built = osso(&["build", &name, "-o", program.to_str().unwrap()]);
-        assert!(built.status.success(), "{}", text(&built.stderr));
-        osso::image::attached(&program).unwrap().unwrap().trace.len()
+        let program = build_dev_and_remove_source(&name, &source);
+        let image = osso::image::attached(&program).unwrap().unwrap();
+        std::fs::remove_file(program).unwrap();
+        image.trace.len()
     });
-    std::fs::remove_file(file).unwrap();
-    std::fs::remove_file(program).unwrap();
     assert_eq!(sizes[0], sizes[1]);
 }
 
