@@ -103,6 +103,13 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
 }
 
 type Term = String;
+
+#[derive(Clone)]
+struct Enumeration {
+    source: Term,
+    pair: Type,
+    bytes: bool,
+}
 /// The error ends the proof.
 type Step<T> = Result<T, Verdict>;
 
@@ -1761,18 +1768,9 @@ impl<'a> Prover<'a> {
                 ));
             };
             if let Some(value) = &first
-                && this.program.module(id.item.module).source.name == PRELUDE
+                && let Some(result) = this.prelude_model(id, value, &ty, &mut state)?
             {
-                let path = path_in_module(&this.analysis.signatures, id.item, id.method);
-                let result = match path.as_str() {
-                    "num::round_even" => Some(nearest_integer(value, "(= (mod low 2) 1)")),
-                    "bytes::enumerate" => Some(this.enumerate(value, &ty, true, &mut state)?),
-                    _ => None,
-                };
-                if let Some(result) = result {
-                    this.trust(&path);
-                    return Ok(vec![(state, Exit::Value(this.short(result, &ty)?))]);
-                }
+                return Ok(vec![(state, Exit::Value(result))]);
             }
             let types = this.method_types(&callee, id);
             // A proof is short, so the few lists stay until the end of the process.
@@ -1807,6 +1805,27 @@ impl<'a> Prover<'a> {
             }
             this.run_body(inner, locals, state, &ty, signature.pure, site)
         })
+    }
+
+    /// Prelude methods with a trusted model instead of an inlined body.
+    fn prelude_model(
+        &mut self,
+        id: BodyId,
+        value: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Option<Term>> {
+        if self.program.module(id.item.module).source.name != PRELUDE {
+            return Ok(None);
+        }
+        let path = path_in_module(&self.analysis.signatures, id.item, id.method);
+        let result = match path.as_str() {
+            "num::round_even" => nearest_integer(value, "(= (mod low 2) 1)"),
+            "bytes::enumerate" => self.enumerate(value, ty, true, state)?,
+            _ => return Ok(None),
+        };
+        self.trust(&path);
+        self.short(result, ty).map(Some)
     }
 
     fn call_native(
@@ -2543,13 +2562,6 @@ fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Te
     }
     let modulus = 1u128 << (8 * size);
     format!("(let ((w {word})) (ite (< w {}) w (- w {modulus})))", modulus / 2)
-}
-
-#[derive(Clone)]
-struct Enumeration {
-    source: Term,
-    pair: Type,
-    bytes: bool,
 }
 
 fn byte_at(data: &str, index: &str) -> Term {
