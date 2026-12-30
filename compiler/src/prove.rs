@@ -88,6 +88,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         filters: HashMap::default(),
         replacements: HashMap::default(),
         indexed_texts: foldhash::HashMap::default(),
+        byte_literals: foldhash::HashMap::default(),
         measured_texts: foldhash::HashSet::default(),
         utf16_texts: foldhash::HashSet::default(),
         nonnegative: foldhash::HashSet::default(),
@@ -262,6 +263,7 @@ struct Prover<'a> {
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
     indexed_texts: foldhash::HashMap<Term, String>,
+    byte_literals: foldhash::HashMap<Term, Vec<u8>>,
     /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
     measured_texts: foldhash::HashSet<Term>,
     /// Texts with observed UTF-16 conversions. Order only the offsets a proof compares.
@@ -1285,7 +1287,11 @@ impl<'a> Prover<'a> {
             Constant::Number(text) => Ok(number_term(text, matches!(self.kind(ty)?, Kind::Num))),
             Constant::Float(bits) => Ok(float_term(*bits)),
             Constant::Str(text) => self.literal(text),
-            Constant::Bytes(data) => Ok(byte_sequence(data)),
+            Constant::Bytes(data) => {
+                let term = byte_sequence(data);
+                self.byte_literals.entry(term.clone()).or_insert_with(|| data.to_vec());
+                Ok(term)
+            }
             _ => unknown("it uses an unsupported constant"),
         }
     }
@@ -2829,20 +2835,32 @@ impl<'a> Prover<'a> {
         )
     }
 
-    fn text_count(&self, text: &str, part: &str, state: &mut State) -> Term {
-        let count = format!("(text_count {text} {part})");
-        if let (Some(source), Some(pattern)) =
-            (self.indexed_texts.get(text), self.indexed_texts.get(part))
-        {
-            let matches = source.matches(pattern.as_str()).count();
-            state.path.push(format!("(= {count} {matches})"));
-        } else {
-            let found = self.text_contains(text, part);
-            state.path.push(format!(
-                "(ite (= (str.len {part}) 0) (= {count} (+ (str.len {text}) 1)) \
-                 (ite {found} (<= 1 {count} (str.len {text})) (= {count} 0)))"
-            ));
+    fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
+        if text {
+            let pattern = self.indexed_texts.get(part)?;
+            return Some(self.indexed_texts.get(source)?.matches(pattern.as_str()).count());
         }
+        let data = self.byte_literals.get(source)?;
+        let pattern = self.byte_literals.get(part)?;
+        Some(memchr::memmem::find_iter(data, pattern).count())
+    }
+
+    fn match_count(&self, source: &str, part: &str, text: bool, state: &mut State) -> Term {
+        let name = if text { "text_count" } else { "byte_count" };
+        let count = format!("({name} {source} {part})");
+        if let Some(matches) = self.literal_count(source, part, text) {
+            state.path.push(format!("(= {count} {matches})"));
+            return count;
+        }
+        let (length, found) = if text {
+            ("str.len", self.text_contains(source, part))
+        } else {
+            ("seq.len", bytes_contain(source, part))
+        };
+        state.path.push(format!(
+            "(ite (= ({length} {part}) 0) (= {count} (+ ({length} {source}) 1)) \
+             (ite {found} (<= 1 {count} ({length} {source})) (= {count} 0)))"
+        ));
         count
     }
 
@@ -2922,25 +2940,31 @@ impl<'a> Prover<'a> {
             "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
             "str::previous_char_boundary" => self.adjacent_boundary(a, b, false, ty)?,
             "str::contains" => self.text_contains(a, b),
-            "str::count" => self.text_count(a, b, state),
+            "str::count" | "bytes::count" => self.match_count(a, b, path == "str::count", state),
             "str::replace" => {
                 let result = self.symbol(ty)?;
                 self.tell(&format!("(assert (=> (not (str.contains {a} {b})) (= {result} {a})))"))?;
                 self.replacements.insert(result.clone(), (a.into(), b.into(), values[2].clone()));
                 result
             }
-            "str::split" => {
-                self.require(state, format!("(> (str.len {b}) 0)"), site)?;
+            "str::split" | "bytes::split" => {
+                let text = path == "str::split";
+                let length = if text { "str.len" } else { "seq.len" };
+                self.require(state, format!("(> ({length} {b}) 0)"), site)?;
                 let parts = self.symbol(ty)?;
                 let count = self.length(&parts);
-                let matches = self.text_count(a, b, state);
+                let matches = self.match_count(a, b, text, state);
                 state.path.push(format!("(= {count} (+ {matches} 1))"));
                 let single = one_item(a);
                 state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
-                let (prefix, index) = split_prefix(&parts);
-                let last = item_at(&parts, &index);
-                let start = with_separator(&prefix, b);
-                state.path.push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
+                if text {
+                    let (prefix, index) = split_prefix(&parts);
+                    let last = item_at(&parts, &index);
+                    let start = with_separator(&prefix, b);
+                    state
+                        .path
+                        .push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
+                }
                 parts
             }
             "List::join" if self.is_text_list(receiver.expect("a method"))? => {
@@ -2988,7 +3012,7 @@ impl<'a> Prover<'a> {
                     self.find_bytes(a, b, start, ty, state)?
                 }
             }
-            "bytes::contains" => format!("(>= (seq.indexof {a} {b} 0) 0)"),
+            "bytes::contains" => bytes_contain(a, b),
             "bytes::ends_with" => bytes_match_at(a, b, &format!("(- (seq.len {a}) (seq.len {b}))")),
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
@@ -3076,6 +3100,10 @@ fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Te
 /// then a false contract is `proved` (https://github.com/Z3Prover/z3/issues/11545).
 fn one_item(item: &str) -> Term {
     format!("(seq.unit (box {item}))")
+}
+
+fn bytes_contain(data: &str, part: &str) -> Term {
+    format!("(>= (seq.indexof {data} {part} 0) 0)")
 }
 
 fn byte_tail(data: &str, start: &str) -> Term {
