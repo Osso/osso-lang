@@ -106,6 +106,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
 
 type Term = String;
 const BYTE_SEQUENCE: &str = "(Seq (Box (_ BitVec 8)))";
+const INDEXED_LITERAL_BYTES: usize = 256;
 
 #[derive(Clone)]
 enum PairSource {
@@ -2372,7 +2373,7 @@ impl<'a> Prover<'a> {
         self.literal_texts.insert(term.clone(), text.into());
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
         // Bound the facts per literal. ASCII positions already follow from the length.
-        if text.len() <= 256 {
+        if text.len() <= INDEXED_LITERAL_BYTES {
             let bytes = byte_sequence(text.as_bytes());
             self.tell(&format!("(assert (= (text_bytes {term}) {bytes}))"))?;
             if !text.is_ascii() {
@@ -2418,8 +2419,16 @@ impl<'a> Prover<'a> {
 
     fn text_bytes(&mut self, text: &str) -> Step<Term> {
         let data = format!("(text_bytes {text})");
-        if let Some(literal) = self.literal_texts.get(text) {
-            self.literal_texts.insert(data.clone(), literal.clone());
+        if let Some(literal) = self.literal_texts.get(text).cloned() {
+            // A long sequence constrained only by length can exhaust Z3 during model construction.
+            // Encode its contents once, only if the proof actually uses its bytes.
+            if self.literal_texts.insert(data.clone(), literal.clone()).is_none()
+                && literal.len() > INDEXED_LITERAL_BYTES
+            {
+                let bytes = byte_sequence(literal.as_bytes());
+                self.tell(&format!("(assert (= {data} {bytes}))"))?;
+            }
+            return Ok(data);
         }
         let length = self.byte_len(text)?;
         self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;

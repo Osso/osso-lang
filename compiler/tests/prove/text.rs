@@ -326,6 +326,37 @@ pure fn longer(s: str) -> Option<int>
 }
 
 #[test]
+fn converting_a_long_literal_preserves_the_original_after_a_write() {
+    let file = "long_literal_bytes.osl";
+    let text = "é".repeat(128);
+    write_program(
+        file,
+        &format!(
+            r#"pure fn snapshot() -> int
+    ensures result == 90
+{{
+    let text = "{text}Z";
+    let mut data = text.to_bytes();
+    let saved = data;
+    data[256] = 81;
+    assert(saved.ends_with(b"Z"));
+    assert(saved[256] == 90);
+    data[256]
+}}
+"#
+        ),
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"disproved: long_literal_bytes "snapshot""#],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result == 90"), "{report}");
+}
+
+#[test]
 fn text_slices_that_split_a_character_are_replayed() {
     let file = "text_slice_replay.osl";
     // Generated strings do not contain `!`, so only solver inputs can reach either slice.
