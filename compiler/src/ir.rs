@@ -229,10 +229,6 @@ pub enum Callee {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operands {
     Ints,
-    /// Ordered comparison with a borrowed right constant outside the small int range.
-    IntBound {
-        small_result: bool,
-    },
     Floats,
     /// Two `str` values or two `bytes` values. Equality compares their bytes.
     ByteSequences,
@@ -322,6 +318,14 @@ pub enum Op {
         to: Slot,
         record: Slot,
         index: u32,
+    },
+    /// Only boxed values need to load the bound, which lies outside the small int range.
+    CompareBound {
+        to: Slot,
+        operator: BinaryOp,
+        value: Operand,
+        bound: Box<str>,
+        small_result: bool,
     },
     Binary {
         operator: BinaryOp,
@@ -691,7 +695,7 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
     let mut ints = Slots::new(function.slots);
     for op in &function.code {
         match op {
-            Op::Binary { operands: Operands::IntBound { .. }, left, .. } => ints.insert(left.slot),
+            Op::CompareBound { value, .. } => ints.insert(value.slot),
             Op::Binary { operands: Operands::Ints, operator, .. } => {
                 op.visit_uses(|slot| ints.insert(slot));
                 // A quotient is a `num`.
@@ -768,6 +772,7 @@ impl Op {
             Op::Binary { left, right, .. } | Op::Item { collection: left, index: right, .. } => {
                 (left.taken(), right.taken())
             }
+            Op::CompareBound { value, .. } => (value.taken(), &[]),
             _ => (&[], &[]),
         };
         first.iter().chain(second).copied()
@@ -779,6 +784,7 @@ impl Op {
             Op::Binary { left, right, .. } | Op::Item { collection: left, index: right, .. } => {
                 [Some(left), Some(right)]
             }
+            Op::CompareBound { value, .. } => [Some(value), None],
             _ => [None, None],
         };
         operands.into_iter().flatten().filter(|operand| operand.is_kept).map(|operand| operand.slot)
@@ -794,6 +800,7 @@ impl Op {
                 visit(left.slot);
                 visit(right.slot);
             }
+            Op::CompareBound { value, .. } => visit(value.slot),
             Op::ItemAddress { collection: first, index: second, .. }
             | Op::HasItem { collection: first, index: second, .. }
             | Op::TakeItem { list: first, index: second, .. }
@@ -846,6 +853,10 @@ impl Op {
             | Op::Call { to, args: slots, .. } => {
                 change(to);
                 slots.iter_mut().for_each(change);
+            }
+            Op::CompareBound { to, value, .. } => {
+                change(to);
+                change(&mut value.slot);
             }
             Op::Binary { to, left, right, .. }
             | Op::Item { to, collection: left, index: right, .. } => {
@@ -913,6 +924,7 @@ impl Op {
             | Op::Field { to, .. }
             | Op::TakeField { to, .. }
             | Op::Binary { to, .. }
+            | Op::CompareBound { to, .. }
             | Op::Item { to, .. }
             | Op::TakeItem { to, .. }
             | Op::Peek { to, .. }
@@ -984,6 +996,7 @@ impl Op {
                 | Op::Computed { .. }
                 | Op::PeekComputed { .. }
                 | Op::Binary { .. }
+                | Op::CompareBound { .. }
                 | Op::Item { .. }
                 | Op::ItemAddress { .. }
         )

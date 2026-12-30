@@ -560,16 +560,32 @@ impl Emitter<'_> {
                 self.arrive(done);
                 self.store_slot(*to, Rax);
             }
+            Op::CompareBound { to, operator, value, bound, small_result } => {
+                self.load_slot(Rdi, value.slot);
+                self.immediate(Rax, if *small_result { FALSE + TRUTH } else { FALSE });
+                self.test_bits(Rdi, 1);
+                let done = self.jump_if(When::NotZero);
+                self.load_constant(Target::Constant(Constant::Number(bound.clone())));
+                self.copy(Rsi, Rax);
+                self.retain(Rsi);
+                self.load_slot(Rdi, value.slot);
+                if value.is_kept {
+                    self.retain(Rdi);
+                }
+                self.call_entry(operation(*operator));
+                self.arrive(done);
+                self.store_slot(*to, Rax);
+            }
             Op::Binary { operator, to, left, right, operands } => {
                 let literal = |slot| self.literals.get(slot).cloned();
                 if *operands != Operands::ByteSequences {
-                    self.binary(*operator, *operands, *to, *left, *right);
+                    self.binary(*operator, *to, *left, *right);
                 } else if let Some(text) = literal(&right.slot) {
                     self.compare_literal(*operator, *to, *left, &text);
                 } else if let Some(text) = literal(&left.slot) {
                     self.compare_literal(*operator, *to, *right, &text);
                 } else {
-                    self.binary(*operator, *operands, *to, *left, *right);
+                    self.binary(*operator, *to, *left, *right);
                 }
             }
             Op::Negate { to, value } => {
@@ -825,25 +841,10 @@ impl Emitter<'_> {
     }
 
     /// Small ints are handled here, everything else in the runtime.
-    fn binary(
-        &mut self,
-        operator: BinaryOp,
-        kind: Operands,
-        to: Slot,
-        left: Operand,
-        right: Operand,
-    ) {
+    fn binary(&mut self, operator: BinaryOp, to: Slot, left: Operand, right: Operand) {
         self.load_slot(Rdi, left.slot);
-        let fast = if let Operands::IntBound { small_result } = kind {
-            self.immediate(Rax, if small_result { FALSE + TRUTH } else { FALSE });
-            self.test_bits(Rdi, 1);
-            let done = self.jump_if(When::NotZero);
-            self.load_slot(Rsi, right.slot);
-            Some(done)
-        } else {
-            self.load_slot(Rsi, right.slot);
-            self.small_ints(operator)
-        };
+        self.load_slot(Rsi, right.slot);
+        let fast = self.small_ints(operator);
         self.retain_kept([(Rdi, left), (Rsi, right)]);
         self.call_entry(operation(operator));
         if let Some(done) = fast {

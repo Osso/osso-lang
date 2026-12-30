@@ -1259,10 +1259,10 @@ impl<'s, 'a> Builder<'s, 'a> {
             None => (reversed, right, self.large_bound(left)?),
         };
         let small_result = matches!(operator, Greater | GreaterEq) == bound.starts_with('-');
-        let left = self.operand(value);
-        let right = Operand::kept(self.peek_constant(Constant::Number(bound)));
+        let value = self.operand(value);
+        self.take_operand(value);
         self.at(span);
-        Some(self.typed_operation(operator, Operands::IntBound { small_result }, left, right))
+        Some(self.fill(|to| Op::CompareBound { to, operator, value, bound, small_result }))
     }
 
     /// The `compare` function that `operator` calls, for a type that has one in Osso.

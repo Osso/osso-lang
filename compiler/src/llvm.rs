@@ -1142,6 +1142,11 @@ impl Writer<'_, '_> {
                 let item = self.value(&format!("getelementptr i64, ptr {items}, i64 {index}"));
                 self.take_part(*to, &list, &item);
             }
+            Op::CompareBound { to, operator, value, bound, small_result } => {
+                let fast = Value::bool(*small_result).into_word().to_string();
+                let result = self.compare_bound(*value, *operator, bound, &fast, *to);
+                self.store(*to, &result);
+            }
             Op::Binary { operator, operands, to, left, right } => {
                 let value = match (operands, operator) {
                     (Operands::ByteSequences, BinaryOp::Eq | BinaryOp::NotEq) => {
@@ -1954,6 +1959,31 @@ impl Writer<'_, '_> {
     }
 
     /// Small ints are handled here, everything else in the runtime.
+    fn compare_bound(
+        &mut self,
+        value: Operand,
+        operator: BinaryOp,
+        bound: &str,
+        fast: &str,
+        to: Slot,
+    ) -> String {
+        if self.small.contains(value.slot) {
+            return fast.into();
+        }
+        let left = self.load(value.slot);
+        let (slow, done) = (self.block(), self.block());
+        self.expect_small(&[(&left, value.slot)], &slow);
+        let end = self.current.clone();
+        self.line(&format!("br label %{done}"));
+        self.start(&slow);
+        let right = self.constant(Target::Constant(Constant::Number(bound.into())));
+        if value.is_kept {
+            self.retain_word("retain", &left);
+        }
+        let result = self.entry(operation(operator), "i64", &format!("i64 {left}, i64 {right}"));
+        self.join(to, (fast, &end), &result, &done)
+    }
+
     fn binary(
         &mut self,
         (operator, kind): (BinaryOp, Operands),
@@ -1980,18 +2010,12 @@ impl Writer<'_, '_> {
             }
         };
         let (slow, done) = (self.block(), self.block());
-        let words = operands.map(|(word, operand)| (word.as_str(), operand.slot));
-        let fast = if let Operands::IntBound { small_result } = kind {
-            self.expect_small(&words[..1], &slow);
-            Value::bool(small_result).into_word().to_string()
+        self.expect_small(&operands.map(|(word, operand)| (word.as_str(), operand.slot)), &slow);
+        let fast = if compare.is_empty() {
+            self.arithmetic(operator, to, (left, right), &slow)
         } else {
-            self.expect_small(&words, &slow);
-            if compare.is_empty() {
-                self.arithmetic(operator, to, (left, right), &slow)
-            } else {
-                let result = self.value(&format!("icmp {compare} i64 {left}, {right}"));
-                self.bool(&result)
-            }
+            let result = self.value(&format!("icmp {compare} i64 {left}, {right}"));
+            self.bool(&result)
         };
         let end = self.block();
         self.line(&format!("br label %{end}"));
