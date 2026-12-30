@@ -70,11 +70,7 @@ mod distances {
 impl SourceMap {
     /// One-based line and Unicode scalar column at a character boundary.
     pub fn line_column(&self, offset: u32) -> (usize, u32) {
-        let line = self.starts.partition_point(|&start| start <= offset);
-        let start = self.starts[line - 1];
-        let extra = |at| self.continuations.partition_point(|&byte| byte < at);
-        let column = offset - start - (extra(offset) - extra(start)) as u32 + 1;
-        (line, column)
+        crate::span::indexed_position(&self.starts, &self.continuations, offset)
     }
 }
 
@@ -85,14 +81,7 @@ pub fn source_maps(program: &Program) -> Vec<SourceMap> {
             let source = &program.module(id).source;
             let text = &source.text;
             let starts = crate::span::line_starts(text).collect();
-            let mut continuations = Vec::new();
-            if !text.is_ascii() {
-                for at in 0..text.len() {
-                    if !text.is_char_boundary(at) {
-                        continuations.push(at as u32);
-                    }
-                }
-            }
+            let continuations = crate::span::continuation_bytes(text);
             SourceMap { file: source.file.clone(), starts, continuations }
         })
         .collect()
@@ -236,8 +225,11 @@ fn stored_positions_count_characters_even_in_dense_unicode() {
     let bytes = postcard::to_stdvec(&maps[0]).unwrap();
     assert!(bytes.len() < text.len());
     let stored: SourceMap = postcard::from_bytes(&bytes).unwrap();
+    let lines = crate::span::Lines::new(&text);
     for offset in (prefix.len()..=text.len()).filter(|&at| text.is_char_boundary(at)) {
         let (line, column) = stored.line_column(offset as u32);
-        assert_eq!((line, column as usize), crate::span::line_column(&text, offset as u32));
+        let expected = crate::span::line_column(&text, offset as u32);
+        assert_eq!((line, column as usize), expected);
+        assert_eq!(lines.line_column(offset as u32), expected);
     }
 }

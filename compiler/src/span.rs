@@ -23,21 +23,37 @@ pub(crate) fn line_starts(text: &str) -> impl Iterator<Item = u32> + '_ {
     std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at as u32 + 1))
 }
 
-/// Line starts for repeated diagnostic lookups in one file.
+pub(crate) fn continuation_bytes(text: &str) -> Vec<u32> {
+    if text.is_ascii() {
+        return Vec::new();
+    }
+    (0..text.len()).filter(|&at| !text.is_char_boundary(at)).map(|at| at as u32).collect()
+}
+
+/// Each UTF-8 continuation byte adds one byte but no column.
+pub(crate) fn indexed_position(starts: &[u32], continuations: &[u32], offset: u32) -> (usize, u32) {
+    let line = starts.partition_point(|&start| start <= offset);
+    let start = starts[line - 1];
+    let extra = |at| continuations.partition_point(|&byte| byte < at);
+    let column = offset - start - (extra(offset) - extra(start)) as u32 + 1;
+    (line, column)
+}
+
+/// Line starts and UTF-8 offsets for repeated diagnostic lookups in one file.
 pub struct Lines<'a> {
     pub(crate) text: &'a str,
     starts: Vec<u32>,
+    continuations: Vec<u32>,
 }
 
 impl<'a> Lines<'a> {
     pub fn new(text: &'a str) -> Self {
-        Self { text, starts: line_starts(text).collect() }
+        Self { text, starts: line_starts(text).collect(), continuations: continuation_bytes(text) }
     }
 
     pub fn line_column(&self, offset: u32) -> (usize, usize) {
-        let line = self.starts.partition_point(|&start| start <= offset);
-        let start = self.starts[line - 1] as usize;
-        (line, self.text[start..offset as usize].chars().count() + 1)
+        let (line, column) = indexed_position(&self.starts, &self.continuations, offset);
+        (line, column as usize)
     }
 
     pub(crate) fn line(&self, number: usize) -> &'a str {
