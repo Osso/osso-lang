@@ -5,4 +5,4 @@
 run_instructions = 710
 
 # `.osso` after builds and tests with several edits, in KiB.
-artifacts = 16_000
+artifacts = 15_500
