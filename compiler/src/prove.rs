@@ -958,14 +958,21 @@ impl<'a> Prover<'a> {
         let mut map = one_item(first);
         for entry in rest {
             let key = self.field(&pair, 0, 0, entry)?;
-            map = self.put_entry(ty, &map, &key, entry)?;
+            let at = self.map_position(&pair, &map, &key)?;
+            map = self.put_entry(ty, &map, &key, entry, at)?;
         }
         Ok(map)
     }
 
-    fn put_entry(&mut self, ty: &Type, map: &str, key: &str, entry: &str) -> Step<Term> {
+    fn put_entry(
+        &mut self,
+        ty: &Type,
+        map: &str,
+        key: &str,
+        entry: &str,
+        (present, position): (Term, Term),
+    ) -> Step<Term> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map update") };
-        let (present, position) = self.map_position(&pair, map, key)?;
         let index = self.unused_name();
         self.tell(&format!(
             "(define-fun {index} () Int (ite {present} {position} (seq.len {map})))"
@@ -1501,7 +1508,8 @@ impl<'a> Prover<'a> {
         match self.kind(ty)? {
             Kind::Map(pair) => {
                 let entry = self.data(&pair, 0, &[index.clone(), new])?;
-                self.put_entry(ty, &data, index, &entry)
+                let at = self.map_position(&pair, &data, index)?;
+                self.put_entry(ty, &data, index, &entry, at)
             }
             Kind::List(_) => {
                 self.require(state, self.has_index(&data, index), site)?;
@@ -1885,7 +1893,7 @@ impl<'a> Prover<'a> {
         let changed = match args {
             [_, _] => {
                 let entry = self.data(&pair, 0, args)?;
-                self.put_entry(of, map, key, &entry)?
+                self.put_entry(of, map, key, &entry, (present, position))?
             }
             [_] => {
                 let shorter = splice_item(map, &position, None);
