@@ -1512,6 +1512,66 @@ fn third_recursive_body_call_checks_a_rotated_tuple_error() {
 }
 
 #[test]
+fn third_recursive_field_expansion_checks_a_shifted_nested_parameter() {
+    let cases = [
+        (
+            "(int, int)",
+            "(A, int)",
+            "(B, int)",
+            "(int, B)",
+            ["E<((int, (int, int)), int)>", "E<(((int, int), int), int)>"],
+        ),
+        (
+            "Pair<int, int>",
+            "Pair<A, int>",
+            "Pair<B, int>",
+            "Pair<int, B>",
+            ["E<Pair<Pair<int, Pair<int, int>>, int>>", "E<Pair<Pair<Pair<int, int>, int>, int>>"],
+        ),
+        (
+            "fn(int) -> int",
+            "fn(A) -> int",
+            "fn(B) -> int",
+            "fn(int) -> B",
+            ["E<fn(fn(int) -> fn(int) -> int) -> int>", "E<fn(fn(fn(int) -> int) -> int) -> int>"],
+        ),
+    ];
+    for (seed, next_a, wrap_b, shifted_b, [left, right]) in cases {
+        let source = |next_b| {
+            format!(
+                "{RECURSIVE_EXPANSION_ERRORS}
+                struct Pair<T, U> {{ left: T, right: U }}
+                struct Chain<X, Z, A, B> {{
+                    value: int ! X | E<Z>,
+                    next: Option<Chain<E<{wrap_b}>, A, {next_a}, {next_b}>>,
+                }}
+                fn take(x: Chain<Other, int, {seed}, int>) {{}}"
+            )
+        };
+        assert_recursive_union_conflict(&source(shifted_b), left, right);
+        assert_eq!(errors(&source(wrap_b)), NONE, "{seed}");
+    }
+}
+
+#[test]
+fn third_recursive_body_call_checks_a_shifted_nested_parameter() {
+    let source = format!(
+        "{RECURSIVE_EXPANSION_ERRORS}
+        fn chain<X, Z, A, B>(x: X, z: Z, a: A, b: B) {{
+            let r: int ! X | E<Z> = Err(x);
+            print(r);
+            chain(E {{ v: (b, b) }}, a, (a, (b, 1)), (b, 1));
+        }}
+        fn take() {{ chain(Other {{}}, 1, (1, 1), 1); }}"
+    );
+    assert_recursive_union_conflict(
+        &source,
+        "E<(((int, int), int), ((int, int), int))>",
+        "E<(((int, int), (int, int)), ((int, int), int))>",
+    );
+}
+
+#[test]
 fn recursive_fields_compare_a_parameter_with_changing_list_elements() {
     let source = |last| {
         format!(
