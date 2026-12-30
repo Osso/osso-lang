@@ -543,6 +543,12 @@ pure fn binary_read_at(data: bytes, at: int) -> Option<int>
     binary::read(data, at, Format::U16, Order::Big)
 }
 
+pure fn list_fold(start: int, a: int, b: int) -> int
+    ensures result == 100 * start + 10 * a + b
+{
+    [a, b].fold(start, (total, digit) => total * 10 + digit)
+}
+
 pure fn list_slice(items: List<int>, start: int, end: int) -> List<int>
     requires start >= 0 && start <= end && end <= items.len()
     ensures result.len() == end - start
