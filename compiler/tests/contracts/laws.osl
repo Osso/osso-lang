@@ -543,6 +543,14 @@ pure fn binary_read_at(data: bytes, at: int) -> Option<int>
     binary::read(data, at, Format::U16, Order::Big)
 }
 
+pure fn list_reverse(items: List<int>, index: int) -> List<int>
+    ensures result.get(index) == items.get(items.len() - 1 - index)
+    ensures result.first() == items.last()
+    ensures result.last() == items.first()
+{
+    items.reversed()
+}
+
 pure fn list_fold(start: int, a: int, b: int) -> int
     ensures result == 100 * start + 10 * a + b
 {
