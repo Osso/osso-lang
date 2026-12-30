@@ -76,7 +76,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         pending: Vec::new(),
         names: 0,
         literal_lengths: HashMap::default(),
-        fold_steps: 0,
+        list_steps: 0,
         updates: HashMap::default(),
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
@@ -239,7 +239,7 @@ struct Prover<'a> {
     names: usize,
     /// Exact lengths of list literals and their aliases, for ordered folds.
     literal_lengths: HashMap<Term, usize>,
-    fold_steps: usize,
+    list_steps: usize,
     /// For a list that is a copy with one new item: the old list, the index and the item.
     updates: HashMap<Term, (Term, Term, Term)>,
     /// An observation after a list mutation also observes the original list at that index.
@@ -1018,9 +1018,7 @@ impl<'a> Prover<'a> {
                 let flows = self.eval_all(frame, &items.iter().collect::<Vec<_>>(), state)?;
                 let sort = self.sort(&ty)?;
                 self.then(flows, |this, state, values| {
-                    let list = sequence(&sort, values.iter().map(|value| one_item(value)));
-                    this.literal_lengths.insert(list.clone(), values.len());
-                    one(state, list)
+                    one(state, this.list_literal(&sort, &values))
                 })
             }
             ExprKind::Not(value) => {
@@ -1178,6 +1176,12 @@ impl<'a> Prover<'a> {
             ExprKind::Range { .. } | ExprKind::Length => unknown("it uses a range"),
             ExprKind::Invalid => unreachable!("the program has no errors"),
         }
+    }
+
+    fn list_literal(&mut self, sort: &str, values: &[Term]) -> Term {
+        let list = sequence(sort, values.iter().map(|value| one_item(value)));
+        self.literal_lengths.insert(list.clone(), values.len());
+        list
     }
 
     fn map_from(&mut self, ty: &Type, entries: &[Term]) -> Step<Term> {
@@ -2031,6 +2035,9 @@ impl<'a> Prover<'a> {
             let minimum = path == "min_ordered";
             self.trust(if minimum { "List::min" } else { "List::max" });
             self.list_extreme(&values[0], minimum, ty, &mut state)?
+        } else if module == PRELUDE && path == "sort_ordered" {
+            self.trust("List::sorted");
+            self.sorted_list(&values[0], ty, &mut state)?
         } else if path == "read" && module == "std::binary" {
             self.trust("std::binary::read");
             let Signature::Function(sig) = self.analysis.signatures.get(native.item) else {

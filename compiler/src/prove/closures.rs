@@ -118,13 +118,55 @@ impl<'a> Prover<'a> {
         })
     }
 
-    fn fold_item(&mut self, list: &str, index: usize, state: &mut State) -> Step<Term> {
-        if self.fold_steps == 64 {
-            return unknown("the proof needs more than 64 items across folds and extrema");
+    fn list_step(&mut self) -> Step<()> {
+        if self.list_steps == 64 {
+            return unknown("the proof needs more than 64 steps across folds, extrema and sorts");
         }
-        self.fold_steps += 1;
+        self.list_steps += 1;
+        Ok(())
+    }
+
+    fn fold_item(&mut self, list: &str, index: usize, state: &mut State) -> Step<Term> {
+        self.list_step()?;
         let (_, item) = self.list_read(list, &index.to_string(), state)?;
         Ok(item)
+    }
+
+    fn list_order(&self, ty: &Type) -> Step<fn(&str, &str) -> Term> {
+        if self.in_closure {
+            return unknown("list ordering inside arbitrary-item callbacks is unsupported");
+        }
+        Ok(match self.kind(ty)? {
+            Kind::Int | Kind::Num => |a, b| format!("(< {a} {b})"),
+            Kind::Float => {
+                |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
+            }
+            _ => return unknown("list ordering needs int, num or float items"),
+        })
+    }
+
+    pub(super) fn sorted_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
+        let Kind::List(item_ty) = self.kind(ty)? else { unreachable!("sorted list") };
+        let less = self.list_order(&item_ty)?;
+        let Some(length) = self.fold_length(list, state) else {
+            return unknown("`List::sorted` needs an exact list length");
+        };
+        let mut items = Vec::new();
+        for index in 0..length {
+            items.push(self.fold_item(list, index, state)?);
+            // Adjacent exchanges preserve the input order of equal keys.
+            for right in (1..=index).rev() {
+                self.list_step()?;
+                let (a, b) = (&items[right - 1], &items[right]);
+                let swap = less(b, a);
+                let low = self.define(format!("(ite {swap} {b} {a})"), &item_ty)?;
+                let high = self.define(format!("(ite {swap} {a} {b})"), &item_ty)?;
+                items[right - 1] = low;
+                items[right] = high;
+            }
+        }
+        let sort = self.sort(ty)?;
+        Ok(self.list_literal(&sort, &items))
     }
 
     pub(super) fn list_extreme(
@@ -136,16 +178,7 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let Type::Named(option) = ty else { unreachable!("an extremum returns Option") };
         let item_ty = &option.args[0];
-        if self.in_closure {
-            return unknown("list extrema inside arbitrary-item callbacks are unsupported");
-        }
-        let less: fn(&str, &str) -> Term = match self.kind(item_ty)? {
-            Kind::Int | Kind::Num => |a, b| format!("(< {a} {b})"),
-            Kind::Float => {
-                |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
-            }
-            _ => return unknown("list extrema need int, num or float items"),
-        };
+        let less = self.list_order(item_ty)?;
         let better = |a: &str, b: &str| if minimum { less(a, b) } else { less(b, a) };
         let Some(length) = self.fold_length(list, state) else {
             return self.extreme_witness(list, better, ty, state);
