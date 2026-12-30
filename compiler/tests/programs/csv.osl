@@ -40,6 +40,19 @@ fn main() -> () ! SyntaxError {
     }
     assert(csv::parse("\u{feff}date,text\n")?.map(row => row.fields) == [["date", "text"]]);
 
+    let tsv_rows = [["a,b", "plain"], ["left", "with\ttab"]];
+    assert(
+        csv::parse("a,b\tplain\r\nleft\t\"with\ttab\"\r\n", separator: "\t")?.map(row => row.fields)
+            == tsv_rows,
+    );
+    assert(csv::write(tsv_rows, separator: "\t") == "a,b\tplain\nleft\t\"with\ttab\"\n");
+
+    let separator: str = "🙂";
+    let unicode_rows = [["left", "with🙂separator", ""]];
+    let text = csv::write(unicode_rows, separator: separator);
+    assert(text == "left🙂\"with🙂separator\"🙂\n");
+    assert(csv::parse(text, separator: separator)?.map(row => row.fields) == unicode_rows);
+
     let wide = "left,right,".repeat(1024) + "\"say \"\"x\"\"\",\r\n";
     let mut fields = ["left", "right"].repeat(1024);
     fields.push("say \"x\"");
