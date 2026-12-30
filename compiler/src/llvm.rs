@@ -2286,6 +2286,9 @@ impl Writer<'_, '_> {
     /// The product of a small int and a positive constant. The test is on the int and not on the
     /// product, so the processor can continue with the product before the test is complete.
     fn multiple(&mut self, word: &str, factor: i64, slow: &str) -> String {
+        if factor == 1 {
+            return word.to_owned();
+        }
         let (smallest, largest) = ((i64::MIN >> 1) / factor, (i64::MAX >> 1) / factor);
         let distance = self.value(&format!("sub i64 {word}, {}", 2 * smallest + 1));
         let fits = self.value(&format!("icmp ule i64 {distance}, {}", 2 * (largest - smallest)));

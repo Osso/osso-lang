@@ -39,6 +39,7 @@ fn count_up(start: int, times: int) -> int {
 fn main() {
     let limit = 4611686018427387904;
     for n in [0, 1, 7, 15, 25, -7, limit - 1, limit, limit + 1, -limit, -limit - 1, 1 - limit] {
+        assert(n * 1 == n && 1 * n == n);
         print("{n}: {step(n)} {swap_or_add(n, 5)} {swap_or_add(5, n)} {nested(n)} {guarded(n)}");
     }
     for start in [limit - 4, -limit + 4, limit.div(3), -limit.div(3)] {
