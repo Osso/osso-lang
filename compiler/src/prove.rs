@@ -2241,10 +2241,11 @@ impl<'a> Prover<'a> {
                 self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
                 let changed = splice(data, at, &end, part);
                 // Z3 can lose the suffix equality after a prefix check on the replacement.
-                let tail = |items: &str| {
-                    format!("(seq.extract {items} {end} (- (seq.len {items}) {end}))")
-                };
-                state.path.push(format!("(= {} {})", tail(&changed), tail(data)));
+                state.path.push(format!(
+                    "(= {} {})",
+                    byte_tail(&changed, &end),
+                    byte_tail(data, &end)
+                ));
                 Ok(changed)
             }
             _ => unreachable!("push takes one argument and overwrite takes two"),
@@ -2521,8 +2522,11 @@ impl<'a> Prover<'a> {
         state.path.push(format!("(= (= {index} {start}) {matches})"));
         let found = format!("(>= {index} 0)");
         let at_hit = bytes_match_at(data, part, &index);
+        let end = format!("(+ {index} (seq.len {part}))");
+        let after = byte_tail(data, &end);
+        let rebuilt = format!("(seq.++ (seq.extract {data} 0 {index}) {part} {after})");
         state.path.push(format!(
-            "(=> {found} (and (<= {start} {index}) (<= (+ {index} (seq.len {part})) (seq.len {data})) {at_hit}))"
+            "(=> {found} (and (<= {start} {index}) (<= {end} (seq.len {data})) {at_hit} (= {rebuilt} {data})))"
         ));
         self.option_value(ty, &found, index)
     }
@@ -2717,6 +2721,10 @@ fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Te
 /// then a false contract is `proved` (https://github.com/Z3Prover/z3/issues/11545).
 fn one_item(item: &str) -> Term {
     format!("(seq.unit (box {item}))")
+}
+
+fn byte_tail(data: &str, start: &str) -> Term {
+    format!("(seq.extract {data} {start} (- (seq.len {data}) {start}))")
 }
 
 /// A short or out-of-range extract cannot equal a longer part.

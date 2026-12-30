@@ -325,6 +325,15 @@ pure fn byte_search(data: bytes, part: bytes, start: int, candidate: int)
     }
 }
 
+pure fn byte_split_once(data: bytes, part: bytes) -> bool
+    ensures result
+{
+    let Some((before, after)) = data.split_once(part) else {
+        return !data.contains(part);
+    };
+    before + part + after == data
+}
+
 pure fn known_prefix(data: bytes, part: bytes, start: int, candidate: int) -> bool
     requires 0 <= start && start <= candidate && candidate <= data.len()
     requires data.starts_with(part, candidate)
