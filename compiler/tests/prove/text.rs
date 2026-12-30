@@ -624,16 +624,27 @@ fn splitting_with_an_empty_separator_panics_before_returning() {
     let file = "split_text.osl";
     write_program(
         file,
-        r#"pure fn bad(text: str, sep: str, n: int) -> List<str>
+        r#"pure fn bad_text(text: str, sep: str, n: int) -> List<str>
     requires n == 700000
     ensures true
 { text.split(sep) }
+
+pure fn bad_bytes(data: bytes, sep: bytes, n: int) -> List<bytes>
+    requires n == 700000
+    ensures true
+{ data.split(sep) }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
-    assert!(report.contains("`split` needs a separator that is not empty"), "{report}");
-    assert!(report.contains("n = 700000"), "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"disproved: split_text "bad_text""#, r#"disproved: split_text "bad_bytes""#],
+        "{report}"
+    );
+    let panic_message = "`split` needs a separator that is not empty";
+    assert_eq!(report.matches(panic_message).count(), 2, "{report}");
+    assert_eq!(report.matches("n = 700000").count(), 2, "{report}");
 }
 
 #[test]

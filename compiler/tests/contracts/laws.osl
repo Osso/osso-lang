@@ -473,6 +473,27 @@ pure fn byte_search(data: bytes, part: bytes, start: int, candidate: int)
     }
 }
 
+pure fn byte_count(data: bytes, part: bytes) -> int
+    ensures if part.is_empty() {
+        result == data.len() + 1
+    } else {
+        let pieces = data.split(part);
+        let found = data.contains(part);
+        result <= data.len()
+            && result + 1 == pieces.len()
+            && (found || pieces == [data])
+            && (result > 0) == found
+    }
+{
+    let overlap = b"\xff\xff\xff";
+    let pair = b"\xff\xff";
+    assert(overlap.count(pair) == 1);
+    assert(overlap.split(pair).len() == 2);
+    assert(overlap.count(b"") == 4);
+    assert(b"".count(b"") == 1);
+    data.count(part)
+}
+
 pure fn byte_split_once(data: bytes, part: bytes) -> bool
     ensures result
 {
