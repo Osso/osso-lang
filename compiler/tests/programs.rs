@@ -1790,21 +1790,37 @@ fn main() -> () ! fs::IoError {
 }
 
 #[test]
-fn a_panic_ends_a_file_lock() {
+fn a_panic_releases_file_locks_in_nested_scopes() {
     let source = r#"use std::fs;
 use std::fs::FileLock;
 use std::task;
+
+fn lock_then_panic(first: str, second: str) -> () ! fs::IoError {
+    let outer = FileLock::take(first)?;
+    {
+        let inner = FileLock::take(second)?;
+        assert(FileLock::try_take(first)?.is_none());
+        assert(FileLock::try_take(second)?.is_none());
+        panic("both locks held");
+    }
+}
+
 fn main() -> () ! fs::IoError {
     let dir = fs::create_temp_dir()?;
-    let path = fs::join(dir, "data");
-    fs::write_text(path, "")?;
-    let failed = task::spawn(() => { let held = FileLock::take(path); panic("it holds the lock"); });
-    print("{failed.join().is_err()} {FileLock::try_take(path)?.is_some()}");
+    let first = fs::join(dir, "first");
+    let second = fs::join(dir, "second");
+    fs::write_text(first, "")?;
+    fs::write_text(second, "")?;
+    let worker = task::spawn(() => lock_then_panic(first, second));
+    if let Err(error) = worker.join() {
+        print(error.message);
+    }
+    print("{FileLock::try_take(first)?.is_some()} {FileLock::try_take(second)?.is_some()}");
     fs::remove_dir_all(dir)?;
     let _ = FileLock::take("/dev/null", part: Some(3..3))?;
 }"#;
     let (stdout, stderr, code) = run("file_lock_panic", source);
-    assert_eq!((&*stdout, code), ("true true\n", 101), "{stderr}");
+    assert_eq!((&*stdout, code), ("both locks held\ntrue true\n", 101), "{stderr}");
     assert!(stderr.contains("needs a `part` with at least one byte, not 3..3"), "{stderr}");
 }
 
