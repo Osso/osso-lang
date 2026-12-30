@@ -20,7 +20,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] CHOSEN: each thread of the compiler has the stack of an Osso program, 256 MiB, because the compiler calls itself for each level of the code. With the default of 2 MiB, a sum of 800 terms ended it with a signal. A sum of 25,600 terms works now. There is no fixed limit for the depth.
 - [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
-- [ ] CHOSEN: for integer `/=`, E0401 suggests `a = a.div(b);` only when repeating the target has no side effects. For an index that can change state, suggest saving it first and omit the edit.
+- [x] CHOSEN: for integer `/=`, E0401 suggests `a = a.div(b);` only when repeating the target has no side effects. For an index that can change state, suggest saving it first and omit the edit.
 - [x] CHOSEN: the parser recovers at statement and item boundaries, so one run reports all independent errors.
 
 ### Backends
