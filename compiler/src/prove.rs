@@ -2942,9 +2942,13 @@ impl<'a> Prover<'a> {
             "str::contains" => self.text_contains(a, b),
             "str::count" | "bytes::count" => self.match_count(a, b, path == "str::count", state),
             "str::replace" => {
-                let result = self.symbol(ty)?;
-                self.tell(&format!("(assert (=> (not (str.contains {a} {b})) (= {result} {a})))"))?;
-                self.replacements.insert(result.clone(), (a.into(), b.into(), values[2].clone()));
+                self.symbol_allowed()?;
+                let new = &values[2];
+                let result = self.define(format!("(replace_all {a} {b} {new})"), ty)?;
+                self.tell(&format!(
+                    "(assert (=> (or (= {b} {new}) (not (str.contains {a} {b}))) (= {result} {a})))"
+                ))?;
+                self.replacements.insert(result.clone(), (a.into(), b.into(), new.clone()));
                 result
             }
             "str::split" | "bytes::split" => {
