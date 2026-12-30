@@ -435,13 +435,7 @@ fn an_option_of_the_runtime_that_nothing_needs_whole_has_no_object() {
 #[test]
 fn a_single_character_lookup_emits_no_list_construction() {
     let forms = |lookup: &str| {
-        let source = format!(
-            "fn main() {{
-                let text = \"é🎯\";
-                print([{lookup}]);
-                print({lookup}.unwrap_or(\"x\"));
-            }}"
-        );
+        let source = format!("fn main() {{ let text = \"é🎯\"; {lookup} }}");
         let Forms { dev, release, main } = both_forms(&source);
         let main = main.unwrap();
         [dev, release].map(|functions| {
@@ -458,7 +452,10 @@ fn a_single_character_lookup_emits_no_list_construction() {
                 .collect::<Vec<_>>()
         })
     };
-    assert_eq!(forms("text.chars().get(1)"), forms("text.char_at(1)"));
+    let options = |expr: &str| forms(&format!("print([{expr}]); print({expr}.unwrap_or(\"x\"));"));
+    assert_eq!(options("text.chars().get(1)"), options("text.char_at(1)"));
+    assert_eq!(options("text.chars().first()"), options("text.char_at(0)"));
+    assert_eq!(forms("print(text.chars().len());"), forms("print(text.char_count());"));
 }
 
 /// The objects that release code makes in `main` and all functions it calls.

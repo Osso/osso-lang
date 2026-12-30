@@ -27,6 +27,14 @@ impl<'a> Builder<'_, 'a> {
             is_test = context.is_method(callee, "is_empty");
             is_test || context.is_method(callee, name)
         })?;
+        if items == Items::List
+            && !is_test
+            && let Some(text) = self.chars_source(value)
+        {
+            let method = context.method(context.str, "char_count");
+            let text = self.value(text);
+            return Some(self.call(context.code(context.str, Some(method)), vec![text]));
+        }
         let collection = self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
         // In `x.slice(..x.len() - 1)` the receiver already holds x. Read its length there,
         // so the receiver can take x at its last use. The range start is a literal word.

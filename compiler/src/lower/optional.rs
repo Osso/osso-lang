@@ -86,16 +86,23 @@ impl<'a> Builder<'_, 'a> {
         Some(Change { call: expr, option, change: &args[0].value })
     }
 
-    /// `text.chars().get(i)` needs only the scalar at `i`, not a list.
-    fn character_lookup(&self, expr: &'a hir::Expr) -> Option<(&'a hir::Expr, &'a hir::Expr)> {
+    pub(super) fn chars_source(&self, expr: &'a hir::Expr) -> Option<&'a hir::Expr> {
         let context = self.shared.context;
-        let (chars, args) = method_call(expr, |callee| {
-            callee.item == context.list && context.is_method(callee, "get")
-        })?;
-        let (text, _) = method_call(chars, |callee| {
+        let (text, _) = method_call(expr, |callee| {
             callee.item == context.str && context.is_method(callee, "chars")
         })?;
-        Some((text, &args[0].value))
+        Some(text)
+    }
+
+    /// `get` and `first` need one scalar, not a list.
+    fn character_lookup(&self, expr: &'a hir::Expr) -> Option<(&'a hir::Expr, Index<'a>)> {
+        let context = self.shared.context;
+        let (chars, args) = method_call(expr, |callee| {
+            callee.item == context.list
+                && (context.is_method(callee, "get") || context.is_method(callee, "first"))
+        })?;
+        let index = args.first().map_or(Index::First, |arg| Index::Expr(&arg.value));
+        Some((self.chars_source(chars)?, index))
     }
 
     fn char_at(&self, is_opened: bool) -> Callee {
@@ -536,7 +543,8 @@ impl<'a> Builder<'_, 'a> {
         };
         let outer = std::mem::replace(&mut self.span, call.span);
         let args = if let Some((text, index)) = self.character_lookup(call) {
-            vec![self.value(text), self.value(index)]
+            let text = self.value(text);
+            vec![text, self.index(index, text).slot]
         } else {
             self.arguments(callee, receiver.as_deref(), args, call.span)
         };
