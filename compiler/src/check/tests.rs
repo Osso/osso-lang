@@ -1522,6 +1522,16 @@ fn third_recursive_field_expansion_checks_a_shifted_nested_parameter() {
             ["E<((int, (int, int)), int)>", "E<(((int, int), int), int)>"],
         ),
         (
+            "List<(int, int)>",
+            "List<(A, int)>",
+            "List<(B, int)>",
+            "List<(int, B)>",
+            [
+                "E<List<(List<(int, List<(int, int)>)>, int)>>",
+                "E<List<(List<(List<(int, int)>, int)>, int)>>",
+            ],
+        ),
+        (
             "Pair<int, int>",
             "Pair<A, int>",
             "Pair<B, int>",

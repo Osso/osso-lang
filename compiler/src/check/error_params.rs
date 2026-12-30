@@ -18,9 +18,10 @@ enum Parameter {
     Compared(u32, u32),
     AgainstClosed(u32),
     AgainstNested(u32, Position, u32),
+    AgainstChild(u32, Position, u32),
 }
 
-/// Only the first step into the opposite type. A full path could grow forever.
+/// A position in the opposite type, never an entire path that could grow forever.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Position {
     Argument(ItemId, usize),
@@ -275,15 +276,30 @@ fn compare_traits(left: &[Named], right: &[Named], found: &mut BTreeSet<Paramete
     }
 }
 
-/// `A` opposite `(B, int)` can change to `A` opposite `(int, B)` on the next edge.
+/// A step can move `B` from one position to another even under a common wrapper.
 fn compare_parameter(i: u32, other: &Type, found: &mut BTreeSet<Parameter>) {
+    let mut path = Vec::new();
     let mut open = false;
-    let mut record = |position, ty: &Type| {
-        open |= record_parameters(ty, |j| {
-            found.insert(Parameter::AgainstNested(i, position, j));
-        });
+    nested_positions(other, &mut path, &mut |positions, j| {
+        open = true;
+        let (parent, outer) = positions.split_last().expect("the opposite type is not a parameter");
+        found.insert(Parameter::AgainstChild(i, *parent, j));
+        for position in outer {
+            found.insert(Parameter::AgainstNested(i, *position, j));
+        }
+    });
+    if !open {
+        found.insert(Parameter::AgainstClosed(i));
+    }
+}
+
+fn nested_positions(ty: &Type, path: &mut Vec<Position>, visit: &mut impl FnMut(&[Position], u32)) {
+    let mut record = |position, child: &Type| {
+        path.push(position);
+        nested_positions(child, path, visit);
+        path.pop();
     };
-    match other {
+    match ty {
         Type::Named(named) => {
             for (n, arg) in named.args.iter().enumerate() {
                 record(Position::Argument(named.item, n), arg);
@@ -300,10 +316,26 @@ fn compare_parameter(i: u32, other: &Type, found: &mut BTreeSet<Parameter>) {
             }
             record(Position::Result, result);
         }
-        _ => record(Position::Other, other),
-    }
-    if !open {
-        found.insert(Parameter::AgainstClosed(i));
+        Type::Param(j) => visit(path, *j),
+        Type::Fallible { value, errors } => {
+            record(Position::Other, value);
+            for error in errors.iter() {
+                record(Position::Other, error);
+            }
+        }
+        Type::Union(items) => {
+            for item in items.iter() {
+                record(Position::Other, item);
+            }
+        }
+        Type::Traits(traits) => {
+            for named in traits.iter() {
+                for (n, arg) in named.args.iter().enumerate() {
+                    record(Position::Argument(named.item, n), arg);
+                }
+            }
+        }
+        Type::SelfType | Type::Variable(_) | Type::Unknown => {}
     }
 }
 
