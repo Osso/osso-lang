@@ -266,6 +266,18 @@ pure fn pieces(text: str, separator: str) -> List<str>
     text.split(separator)
 }
 
+pure fn split_lines(text: str) -> List<str>
+    ensures result.join("") == text
+{
+    let mut parts = text.split("\n");
+    let last = parts.pop().unwrap_or("");
+    let mut lines = parts.map(line => line + "\n");
+    if last != "" {
+        lines.push(last);
+    }
+    lines
+}
+
 pure fn split_join(text: str, separator: str) -> str
     requires !separator.is_empty()
     ensures result == text

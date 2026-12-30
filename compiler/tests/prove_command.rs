@@ -34,7 +34,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 45, "{report}");
+    assert_eq!(proved, 46, "{report}");
     for law in [
         "map_entries",
         "binary_integer_formats",
@@ -184,14 +184,6 @@ fn splitting_with_an_empty_separator_panics_before_returning() {
     assert_eq!(code, 1, "{report}");
     assert!(report.contains("`split` needs a separator that is not empty"), "{report}");
     assert!(report.contains("n = 700000"), "{report}");
-}
-
-#[test]
-fn split_lines_preserves_the_text() {
-    let diff = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ports/vcs_more/src/diff.osl");
-    let (report, code) = osso(&["prove", "vcs::diff::split_lines", diff.to_str().unwrap()]);
-    assert_eq!(code, 0, "{report}");
-    assert!(report.contains("proved: vcs::diff \"split_lines\" at "), "{report}");
 }
 
 #[test]
