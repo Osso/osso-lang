@@ -58,6 +58,8 @@ For `for c in text.chars()`, the iterator keeps the original text and the byte o
 
 `len` and `is_empty` of a list or of `bytes`, and `byte_len` and `is_empty` of a `str`, read the number of items from the object: `Op::Length` (`compiler/src/lower/length.rs`). They make no call and no copy of the value. `len` of a map or a set is a call.
 
+Both backends lower direct `text.split(separator).len()` and `data.split(separator).len()` on `str` and `bytes` to `Helper::SplitLength` (`compiler/src/lower/length.rs`). It counts one part plus one for each non-overlapping separator match, without building the list or its parts. An empty separator still causes a panic. If the program stores the `split` result first, `split` still builds the list and `len()` reads its length.
+
 `for (index, item) in items.enumerate()` reads the original list. `for (offset, byte) in data.enumerate()` reads the original `bytes` in order, with zero-based byte offsets and integer values from 0 to 255. Neither loop builds a list of pairs (`compiler/src/lower/pairs.rs`).
 
 `zip()` takes two lists, not two `bytes` values. `for (a, b) in left.zip(right)` reads the two inputs directly and builds no list of pairs. It reads the left input first. If the right input ends first, it discards one item from the left. Both methods build the result list unless the call is the direct input to a loop that unpacks the pair.

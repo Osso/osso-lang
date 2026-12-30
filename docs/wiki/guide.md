@@ -384,6 +384,8 @@ The low cost for a record assumes that the compiler can remove most of the work.
 
 So in the inner loop of a program: give a function that changes one buffer the buffer itself (`mut data: bytes`) and not the record that has it; make one int from two small ones for the key of a map (`y * width + x`); write `list.push(x)` and not `list += [x]`, which makes a list first (360); and use `div` or floats, not `/` on ints. Elsewhere, write the code that is easiest to read.
 
+To count split parts, call `len()` directly on `text.split(separator)` or `data.split(separator)` for `str` or `bytes`. This counts the parts, including empty ones, without building a list. An empty separator still causes a panic. If you store the result of `split` first, it still builds a list.
+
 ## Find more
 
 - [Examples](../../examples/), each with its output
