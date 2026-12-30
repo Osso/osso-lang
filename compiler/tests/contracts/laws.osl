@@ -222,6 +222,22 @@ pure fn text_utf16_offset(line: str, units: int, at: int)
     assert("a😀é".byte_offset_from_utf16(3) == Some(5));
 }
 
+pure fn text_utf16_selection(line: str, start: int, end: int)
+    ensures true
+{
+    if start > end {
+        return;
+    }
+    let Some(first) = line.byte_offset_from_utf16(start) else {
+        return;
+    };
+    let Some(last) = line.byte_offset_from_utf16(end) else {
+        return;
+    };
+    assert(first <= last);
+    assert(line.slice(first..last).utf16_len() == end - start);
+}
+
 pure fn text_parts(text: str, n: int) -> str
     ensures text.starts_with(result)
     ensures n > 0 || result == ""
