@@ -1863,6 +1863,15 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_trims_share_text_storage() {
+        let original = Value::str("é had a 😀");
+        for method in ["str::trim", "str::trim_start", "str::trim_end"] {
+            let trimmed = call(method, vec![original.clone()]);
+            assert!(std::ptr::eq(trimmed.as_str(), original.as_str()), "{method}");
+        }
+    }
+
+    #[test]
     fn text_functions() {
         let text = |value: &str| Value::str(value);
         assert_eq!(show(&call("str::chars", vec![text("aé")])), r#"["a", "é"]"#);
