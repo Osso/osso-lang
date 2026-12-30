@@ -668,6 +668,18 @@ pure fn sorted_three(a: num, b: num, c: num) -> List<num>
     [a, b, c].sorted()
 }
 
+pure fn byte_order(a: bytes, b: bytes, c: bytes)
+    ensures true
+{
+    if a < b && b <= c {
+        assert(a.compare(c) == -1);
+    }
+    let rows = [(a, 0), (b, 1), (a, 2)];
+    if b < a {
+        assert(rows.sorted_by(row => row.0) == [rows[1], rows[0], rows[2]]);
+    }
+}
+
 pure fn byte_keys(a: int, b: int)
     ensures true
 {

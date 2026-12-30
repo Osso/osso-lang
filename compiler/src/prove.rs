@@ -2673,6 +2673,9 @@ impl<'a> Prover<'a> {
     /// Witness the first difference or the end of the shorter byte string.
     fn byte_order(&mut self, a: &str, b: &str, state: &mut State) -> Step<(Term, Term)> {
         self.symbol_allowed()?;
+        // Rank the original operands so transitivity survives prefix cancellation.
+        let left = format!("(byte_rank {a})");
+        let right = format!("(byte_rank {b})");
         let (a, b) = self.strip_common_prefix(a, b);
         let at = format!("(byte_lcp {a} {b})");
         let (m, n) = (self.length(a), self.length(b));
@@ -2682,10 +2685,10 @@ impl<'a> Prover<'a> {
                   (= (seq.extract {a} 0 {at}) (seq.extract {b} 0 {at}))
                   (or (= {at} {m}) (= {at} {n}) (distinct {x} {y})))"
         ));
-        let before = |m: &str, n: &str, x: &str, y: &str| {
-            format!("(and (< {at} {n}) (or (= {at} {m}) (bvult {x} {y})))")
-        };
-        Ok((before(&m, &n, &x, &y), before(&n, &m, &y, &x)))
+        let less = format!("(< {left} {right})");
+        state.path.push(format!("(= {less} (and (< {at} {n}) (or (= {at} {m}) (bvult {x} {y}))))"));
+        state.path.push(format!("(= (= {left} {right}) (= {a} {b}))"));
+        Ok((less, format!("(< {right} {left})")))
     }
 
     /// Lexicographic order ignores matching leading terms, but not matching suffixes.
