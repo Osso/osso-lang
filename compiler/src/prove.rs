@@ -334,10 +334,12 @@ impl<'a> Prover<'a> {
             state = next;
             state.path.push(holds);
         }
-        match self.ask(&state.path)? {
-            Answer::Impossible => return unknown("no input meets `requires`"),
-            Answer::Possible => self.tell("(pop)")?,
-            Answer::Unknown => {}
+        if !self.has_length_witness(frame) {
+            match self.ask(&state.path)? {
+                Answer::Impossible => return unknown("no input meets `requires`"),
+                Answer::Possible => self.tell("(pop)")?,
+                Answer::Unknown => {}
+            }
         }
         for (mut state, exit) in self.eval(frame, &frame.body.value, state)? {
             let (Exit::Value(value) | Exit::Return(value)) = exit;
@@ -351,6 +353,32 @@ impl<'a> Prover<'a> {
             }
         }
         Ok(())
+    }
+
+    /// A string of n ASCII characters meets `s.byte_len() == n`. Do not make Z3
+    /// construct it just to check feasibility. The body still sees an arbitrary s.
+    fn has_length_witness(&self, frame: Frame) -> bool {
+        let ([param], [condition]) = (&frame.body.params[..], &frame.body.requires[..]) else {
+            return false;
+        };
+        let ExprKind::Binary { operator: BinaryOp::Eq, left, right } = &condition.kind else {
+            return false;
+        };
+        let (call, length) = match (&left.kind, &right.kind) {
+            (call, ExprKind::Literal(Constant::Number(n)))
+            | (ExprKind::Literal(Constant::Number(n)), call) => (call, n),
+            _ => return false,
+        };
+        let ExprKind::Call { callee, receiver: Some(receiver), .. } = call else {
+            return false;
+        };
+        let Callee::Native(native) = self.context.callee(&self.specialize(frame, callee)) else {
+            return false;
+        };
+        matches!(receiver.kind, ExprKind::Local(local) if local == *param)
+            && length.parse::<isize>().is_ok_and(|n| n >= 0)
+            && path_in_module(&self.analysis.signatures, native.item, native.method)
+                == "str::byte_len"
     }
 
     fn frame(&self, id: BodyId, types: &'a [Type]) -> Step<Frame<'a>> {

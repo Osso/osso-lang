@@ -332,6 +332,36 @@ pure fn longer(s: str) -> Option<int>
 }
 
 #[test]
+fn fixed_byte_length_proves_presence_without_assuming_ascii() {
+    let file = "length_witness.osl";
+    write_program(
+        file,
+        r#"pure fn present(s: str) -> Option<int>
+    requires s.byte_len() == 257
+    ensures result.is_some()
+{ s.byte_at(256) }
+
+pure fn reversed(s: str) -> Option<int>
+    requires 257 == s.byte_len()
+    ensures result == None
+{ s.byte_at(257) }
+
+pure fn impossible(s: str) -> bool
+    requires s.byte_len() == 257
+    requires s.byte_len() == 0
+    ensures result
+{ true }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    for name in ["present", "reversed"] {
+        assert!(report.contains(&format!("proved: length_witness \"{name}\"")), "{report}");
+    }
+    assert!(report.contains("no input meets `requires`"), "{report}");
+}
+
+#[test]
 fn length_alone_does_not_fix_the_last_byte() {
     let file = "symbolic_length.osl";
     write_program(
