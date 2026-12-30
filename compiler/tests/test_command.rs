@@ -499,6 +499,38 @@ failed: app "contract of stops" at src/main.osl:27
 }
 
 #[test]
+fn counts_report_only_fresh_generated_contract_passes() {
+    let main = "pure fn identity(n: int) -> int
+    ensures result == n
+{ n }
+fn main() {}
+";
+    let files = [("main.osl", main), ("main.test.osl", "test \"ordinary\" {}\n")];
+    let checked = r#"checked: app "contract of identity": 500 generated inputs"#;
+    let passed = "1 passed, 0 failed, 0 unchanged since their last pass";
+    let reused = "0 passed, 0 failed, 1 unchanged since their last pass";
+    let contract_only = ["--counts", "--only", "contract of identity"];
+
+    for mode in [&[][..], &["--release", "--contracts"][..]] {
+        let project = Project::new("contract_counts", &files);
+        let assert_report = |options: &[&str], expected: &[&str]| {
+            let args = [mode, options].concat();
+            let (report, code) = project.test(&args);
+            let lines: Vec<_> = report.lines().filter(|line| !line.is_empty()).collect();
+            assert_eq!((lines.as_slice(), code), (expected, 0), "{args:?}");
+        };
+
+        assert_report(&["--only", "contract of identity"], &[passed]);
+        assert_report(&["--counts"], &["1 passed, 0 failed, 1 unchanged since their last pass"]);
+
+        project.write("main.osl", &main.replace("{ n }", "{ if n == 0 { 0 } else { n } }"));
+        assert_report(&contract_only, &[checked, passed]);
+        assert_report(&contract_only, &[reused]);
+        assert_report(&[], &["0 passed, 0 failed, 2 unchanged since their last pass"]);
+    }
+}
+
+#[test]
 fn panic_text_does_not_make_a_test_undecided() {
     let main = r#"pure fn stops(n: int) -> int
     ensures true
