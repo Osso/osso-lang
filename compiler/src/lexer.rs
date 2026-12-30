@@ -231,7 +231,7 @@ impl Lexer<'_> {
         let span = Span::new(start, self.position);
         if character == '@' && self.is_first_of_line(start) {
             // A decorator: the rest of the line belongs to it.
-            self.skip_while(|byte| byte != b'\n');
+            self.skip_line();
         }
         let message = format!("unexpected character `{character}`");
         let error = Diagnostic::new("E0001", span, message);
@@ -247,8 +247,7 @@ impl Lexer<'_> {
     }
 
     fn is_first_of_line(&self, start: usize) -> bool {
-        self.source[..start].lines().last().is_none_or(|line| line.trim().is_empty())
-            || self.source[..start].ends_with('\n')
+        self.source[..start].rsplit('\n').next().unwrap().trim().is_empty()
     }
 
     /// The length of the one character before the `'` that ends it.
