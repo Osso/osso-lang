@@ -182,10 +182,6 @@ impl<'a> Prover<'a> {
             format!("(ite (< {at} {index}) {earlier} (not {later}))")
         });
         state.path.push(format!("(=> {present} (and {valid} {member} {bound}))"));
-        // Give Z3 the first tie directly: float equality alone loses the sign of zero.
-        let first = self.item(list, "0");
-        let improves = better(&best, &first);
-        state.path.push(format!("(=> (and {present} (not {improves})) (= {best} {first}))"));
         self.option_value(ty, &present, best)
     }
 
