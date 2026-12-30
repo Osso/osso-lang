@@ -410,6 +410,26 @@ fn an_unqualified_variant_keeps_the_type_of_its_nested_patterns() {
 }
 
 #[test]
+fn a_record_pattern_rejects_a_repeated_field() {
+    let types = "struct Point { x: int, y: bool } enum Shape { Point { x: int, y: bool } }";
+    let check = |functions: &str| errors(&format!("{types} {functions}"));
+    for source in [
+        "fn f(point: Point) { match point { Point { x: 1, x: 2, .. } => {} _ => {} } }",
+        "fn f(shape: Shape) { match shape { Shape::Point { x: 1, x: 2, .. } => {} _ => {} } }",
+        "fn f(point: Point) -> int { let Point { x, x, .. } = point; x }",
+    ] {
+        assert_eq!(check(source), ["E0415 the pattern already matches the field `x`"], "{source}");
+    }
+    assert_eq!(
+        check(
+            "fn f(point: Point) -> int { let Point { y, x } = point; if y { x } else { 0 } }
+            fn g(shape: Shape) { match shape { Shape::Point { y: true, x: 1 } => {} _ => {} } }"
+        ),
+        NONE
+    );
+}
+
+#[test]
 fn a_variant_name_is_not_a_variable() {
     let source = "enum E { X, Y } fn f(e: E) { match e { X => {} } }";
     assert_eq!(errors(source), ["E0420 `X` is a variant of `E`, not a name here <E::X>"]);
