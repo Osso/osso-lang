@@ -1546,7 +1546,9 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
-            _ if matches!(kind, Kind::Bool | Kind::Str) || matches!(ty, Type::Tuple(_)) => {
+            _ if matches!(kind, Kind::Bool | Kind::Str | Kind::Bytes)
+                || matches!(ty, Type::Tuple(_)) =>
+            {
                 return ordered_comparison(operator, self.order_terms(ty, a, b, state)?, site);
             }
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
@@ -2647,9 +2649,13 @@ impl<'a> Prover<'a> {
         b: &str,
         state: &mut State,
     ) -> Step<(Term, Term)> {
-        if !matches!(self.kind(ty)?, Kind::Str) {
-            let before = self.value_order(ty)?;
-            return Ok((before(a, b), before(b, a)));
+        match self.kind(ty)? {
+            Kind::Bytes => return self.byte_order(a, b, state),
+            Kind::Str => {}
+            _ => {
+                let before = self.value_order(ty)?;
+                return Ok((before(a, b), before(b, a)));
+            }
         }
         let (a, b) = self.strip_common_prefix(a, b);
         // A proper prefix comes first even when neither text has a known order key.
@@ -2659,6 +2665,24 @@ impl<'a> Prover<'a> {
             ));
         }
         Ok((text_before(a, b), text_before(b, a)))
+    }
+
+    /// Witness the first difference or the end of the shorter byte string.
+    fn byte_order(&mut self, a: &str, b: &str, state: &mut State) -> Step<(Term, Term)> {
+        self.symbol_allowed()?;
+        let at = self.unused_name();
+        self.tell(&format!("(declare-const {at} Int)"))?;
+        let (m, n) = (self.length(a), self.length(b));
+        let (x, y) = (item_at(a, &at), item_at(b, &at));
+        state.path.push(format!(
+            "(and (<= 0 {at} {m}) (<= {at} {n})
+                  (= (seq.extract {a} 0 {at}) (seq.extract {b} 0 {at}))
+                  (or (= {at} {m}) (= {at} {n}) (distinct {x} {y})))"
+        ));
+        let before = |m: &str, n: &str, x: &str, y: &str| {
+            format!("(and (< {at} {n}) (or (= {at} {m}) (bvult {x} {y})))")
+        };
+        Ok((before(&m, &n, &x, &y), before(&n, &m, &y, &x)))
     }
 
     /// Lexicographic order ignores matching leading terms, but not matching suffixes.
@@ -3052,7 +3076,7 @@ impl<'a> Prover<'a> {
         let b = values.get(1).map_or("", |value| value);
         Ok(match path {
             "int::compare" | "num::compare" | "float::compare" | "str::compare"
-            | "bool::compare" | "Ord::compare" => {
+            | "bool::compare" | "bytes::compare" | "Ord::compare" => {
                 let (less, greater) = self.order_terms(receiver.expect("a method"), a, b, state)?;
                 format!("(ite {less} (- 1) (ite {greater} 1 0))")
             }

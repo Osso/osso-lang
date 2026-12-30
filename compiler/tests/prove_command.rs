@@ -457,7 +457,9 @@ pure fn wrong_tie(index: int) -> bool
 { (-0f, index) > (0f, 700000) }
 pure fn byte_compare(left: bytes, right: bytes) -> int
     ensures result >= -1 && result <= 1
+    ensures (result == 0) == (left == right)
 { left.compare(right) }
+pure fn signed_byte() ensures true { assert(b"\xff" < b"\x00"); }
 fn main() {}
 "#,
     );
@@ -470,7 +472,8 @@ fn main() {}
             r#"proved: compare_order "zero_order""#,
             r#"proved: compare_order "user_compare""#,
             r#"disproved: compare_order "wrong_tie""#,
-            r#"unknown: compare_order "byte_compare""#,
+            r#"proved: compare_order "byte_compare""#,
+            r#"disproved: compare_order "signed_byte""#,
         ],
         "{report}"
     );
@@ -479,7 +482,7 @@ fn main() {}
         "{report}"
     );
     assert!(report.contains("index = 700000"), "{report}");
-    assert!(report.contains("`prove` does not know `bytes::compare`"), "{report}");
+    assert!(report.contains(r#"assert(b"\xff" < b"\x00")"#), "{report}");
 }
 
 #[test]
