@@ -37,8 +37,7 @@ impl Solver {
         let output = BufReader::new(process.stdout.take().expect("it is a pipe"));
         let mut solver = Self { process, input, output };
         solver.tell(&format!("(set-option :timeout {TIMEOUT})"))?;
-        // A length constraint alone can exhaust memory before the timeout. Ask Z3 to
-        // interrupt the query with `unknown` while it can still answer later queries.
+        // Constructing a sequence of a specified length can exhaust memory before the timeout.
         solver.tell("(set-option :memory_high_watermark_mb 256)")?;
         // Without `let` in the values of a model.
         solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
@@ -63,6 +62,13 @@ impl Solver {
             let mut line = String::new();
             let count = self.output.read_line(&mut line).map_err(|error| error.to_string())?;
             if count == 0 {
+                // Depending on the active tactic, Z3 can exit with an SMT error instead of
+                // returning `unknown` when it reaches the memory high watermark.
+                if answer.starts_with("(error \"line ")
+                    && answer.trim_end().ends_with(": out of memory\")")
+                {
+                    return Err("Z3 stopped because it ran out of memory".into());
+                }
                 return Err(format!("z3 stopped: {answer}"));
             }
             if line.trim_end() == END {

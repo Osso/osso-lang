@@ -332,7 +332,7 @@ pure fn longer(s: str) -> Option<int>
 }
 
 #[test]
-fn length_alone_does_not_fix_the_last_byte_or_stop_the_solver() {
+fn length_alone_does_not_fix_the_last_byte() {
     let file = "symbolic_length.osl";
     write_program(
         file,
@@ -340,14 +340,23 @@ fn length_alone_does_not_fix_the_last_byte_or_stop_the_solver() {
     requires s.byte_len() == 257
     ensures result == Some(90)
 { s.byte_at(256) }
+
+pure fn following(s: str) -> bool
+    ensures result
+{ s.byte_at(s.byte_len()) == None }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
     match code {
         1 => assert!(report.contains("the contract does not hold"), "{report}"),
-        3 => assert!(report.contains("the solver cannot decide"), "{report}"),
+        3 => assert!(
+            report.contains("the solver cannot decide")
+                || report.contains("Z3 stopped because it ran out of memory"),
+            "{report}"
+        ),
         _ => panic!("unexpected exit {code}: {report}"),
     }
+    assert!(report.contains(r#"proved: symbolic_length "following""#), "{report}");
     assert!(!report.contains("(error"), "{report}");
 }
 
