@@ -559,6 +559,19 @@ pure fn mirrored_index(xs: List<int>, i: int) -> List<int>
 pure fn double_reversal(xs: List<int>) -> List<int>
     ensures result == xs
 { xs.reversed().reversed() }
+pure fn same_source(xs: List<int>) -> bool
+    ensures xs.reversed() == xs.reversed()
+{ true }
+pure fn preserves_inequality(xs: List<int>, ys: List<int>) -> bool
+    ensures (xs.reversed() != ys.reversed()) == (xs != ys)
+{ true }
+pure fn unequal_sources_reverse_to_equal(xs: List<int>, ys: List<int>) -> bool
+    requires xs != ys
+    ensures xs.reversed() == ys.reversed()
+{ true }
+pure fn same_map_source(xs: List<Map<int, int>>) -> bool
+    ensures xs.reversed() == xs.reversed()
+{ true }
 pure fn snapshot(xs: List<int>) -> List<int>
     requires xs.len() > 0
     ensures result[xs.len() - 1] == xs[0]
@@ -592,6 +605,10 @@ fn main() {}
             r#"proved: list_reversal "length""#,
             r#"proved: list_reversal "mirrored_index""#,
             r#"proved: list_reversal "double_reversal""#,
+            r#"proved: list_reversal "same_source""#,
+            r#"proved: list_reversal "preserves_inequality""#,
+            r#"disproved: list_reversal "unequal_sources_reverse_to_equal""#,
+            r#"unknown: list_reversal "same_map_source""#,
             r#"proved: list_reversal "snapshot""#,
             r#"proved: list_reversal "reverse_fold""#,
             r#"unknown: list_reversal "fold_without_exact_length""#,
@@ -599,6 +616,11 @@ fn main() {}
         ],
         "{report}"
     );
+    assert!(
+        report.contains("the contract does not hold: ensures xs.reversed() == ys.reversed()"),
+        "{report}"
+    );
+    assert!(report.contains("it compares maps, whose equality ignores entry order"), "{report}");
     assert!(report.contains("`prove` needs an exact list length for `List::fold`"), "{report}");
     assert!(report.contains("the contract does not hold: ensures result == xs[0]"), "{report}");
     assert!(report.contains("xs = [2, 3]"), "{report}");
