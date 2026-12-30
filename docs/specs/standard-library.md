@@ -133,7 +133,7 @@ Equal items have no insertion-order guarantee.
 - [x] CHOSEN: a `Regex` is a struct with only its pattern, so it is an ordinary value and can be a constant: `const YEAR: Regex = Regex { pattern: r"\d{4}" };`. The runtime keeps the compiled forms. `match_at(text, start)` gives the match that starts exactly at a position, and `find(text, start)` the first match at a position or after it, so a program can read a long text from left to right without a copy of the rest. The syntax is that of the Rust library `regex`; its running time is linear in the text.
 - [x] CHOSEN: a wrong pattern in the program is a panic at its first use. `Regex::new(pattern)` gives an error, for patterns from users.
 - [x] CHOSEN: all functions are pure. A `Match` has its text, its positions in bytes and its groups.
-- [ ] CHOSEN: `Regex.group_names()` returns one entry per capturing group in `Match.groups` order, even for optional groups. An unnamed group gives `None`. The whole match has no entry.
+- [x] CHOSEN: `Regex.group_names()` returns one entry per capturing group in `Match.groups` order, even for optional groups. An unnamed group gives `None`. The whole match has no entry.
 
 ### Compression (`std::deflate`)
 
