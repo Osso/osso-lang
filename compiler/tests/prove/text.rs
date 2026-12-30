@@ -47,6 +47,34 @@ pure fn wrong(s: str) -> bool
 }
 
 #[test]
+fn literal_offset_limit_counts_bytes_not_characters() {
+    let file = "literal_limit.osl";
+    let text = format!("é{}", "a".repeat(254));
+    write_program(
+        file,
+        &format!(
+            r#"pure fn fits(s: str) -> Option<int>
+    requires s == "{text}"
+    ensures result == Some(2)
+{{ s.byte_offset_from_char(1) }}
+
+pure fn longer(s: str) -> Option<int>
+    requires s == "{text}a"
+    ensures result == Some(2)
+{{ s.byte_offset_from_char(1) }}
+"#
+        ),
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"proved: literal_limit "fits""#, r#"unknown: literal_limit "longer""#,],
+        "{report}"
+    );
+}
+
+#[test]
 fn text_slices_that_split_a_character_are_replayed() {
     let file = "text_slice_replay.osl";
     // Generated strings do not contain `!`, so only solver inputs can reach either slice.
