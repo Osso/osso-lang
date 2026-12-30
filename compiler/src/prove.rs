@@ -1861,6 +1861,10 @@ impl<'a> Prover<'a> {
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
             "Map::from" => self.map_from_list(ty, a)?,
             "Map::entries" => a.to_owned(),
+            "Map::keys" | "Map::values" => {
+                let field = usize::from(path == "Map::values");
+                self.map_view(receiver.expect("a method"), a, field, ty)?
+            }
             "Map::has" | "Map::get" => {
                 let (present, value) = self.map_lookup(receiver.expect("a method"), a, b)?;
                 if path == "Map::has" {

@@ -260,6 +260,13 @@ impl<'a> Prover<'a> {
         ])
     }
 
+    pub(super) fn map_view(&mut self, of: &Type, map: &str, field: usize, ty: &Type) -> Step<Term> {
+        let Kind::Map(pair) = self.kind(of)? else { unreachable!("map receiver") };
+        let item = self.unused_name();
+        let value = self.field(&pair, 0, field, &item)?;
+        self.list_result("List::map", map, Some(ItemValue { item, value }), ty)
+    }
+
     pub(super) fn map_lookup(&mut self, ty: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map receiver") };
         let (present, position) = self.map_position(&pair, map, key)?;

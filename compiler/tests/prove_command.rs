@@ -45,6 +45,8 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::is_some_and",
         "Map::from",
         "Map::entries",
+        "Map::keys",
+        "Map::values",
         "Map::is_empty",
         "Map::len",
         "Map::has",
@@ -354,6 +356,27 @@ pure fn distinct(pairs: List<(int, int)>) -> int
     assert!(report.contains("pairs = [(700000, 1), (700000, 2)]"), "{report}");
     assert!(report.contains("unknown: map_pairs \"distinct\""), "{report}");
     assert!(report.contains("replay did not confirm a failure"), "{report}");
+}
+
+#[test]
+fn map_views_keep_insertion_order_and_repeated_values() {
+    let file = "map_views.osl";
+    write_program(
+        file,
+        "pure fn wrong_order(n: int) -> int
+    requires n == 700000
+    ensures result == 1
+{ [n: 8, 1: 8].keys()[0] }
+pure fn wrong_count(n: int) -> int
+    requires n == 700000
+    ensures result == 1
+{ [n: 8, 1: 8].values().len() }
+",
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(report.matches("disproved: map_views").count(), 2, "{report}");
+    assert_eq!(report.matches("n = 700000").count(), 2, "{report}");
 }
 
 #[test]
