@@ -164,11 +164,10 @@ fn build(shape: &Shape, term: &Term) -> Option<Value> {
         (Shape::Int | Shape::Num, _) => build_number(term),
         (Shape::Float, _) => build_float(term).map(Value::float),
         (Shape::Str, Term::Text(text)) => Some(Value::str(text.clone())),
-        (Shape::List(item), _) => {
-            let mut items = Vec::new();
-            build_items(item, term, &mut items)?;
-            Some(Value::list(items))
+        (Shape::Bytes, _) => {
+            build_sequence(term, build_byte).map(|bytes| Value::object(Data::Bytes(bytes)))
         }
+        (Shape::List(item), _) => build_sequence(term, |value| build(item, value)).map(Value::list),
         (Shape::Map(entry), _) => build_map(entry, term),
         (Shape::Option(item), _) => {
             build_data(term, |_| Some((TypeId::OPTION, vec![(**item).clone()])))
@@ -203,18 +202,28 @@ fn build_data(
     Some(Value::record(ty, variant as u32, fields?))
 }
 
+fn build_sequence<T>(term: &Term, build_item: impl Fn(&Term) -> Option<T>) -> Option<Vec<T>> {
+    let mut items = Vec::new();
+    build_items(term, &build_item, &mut items)?;
+    Some(items)
+}
+
 /// `(as seq.empty ...)`, `(seq.unit (box x))` or `(seq.++ a b ...)`.
-fn build_items(item: &Shape, term: &Term, items: &mut Vec<Value>) -> Option<()> {
+fn build_items<T>(
+    term: &Term,
+    build_item: &impl Fn(&Term) -> Option<T>,
+    items: &mut Vec<T>,
+) -> Option<()> {
     let Term::List(terms) = term else { return None };
     match &terms[..] {
         [Term::Word(word), Term::Word(empty), _] if word == "as" && empty == "seq.empty" => {}
         [Term::Word(word), Term::List(inner)] if word == "seq.unit" => match &inner[..] {
-            [Term::Word(name), value] if name == "box" => items.push(build(item, value)?),
+            [Term::Word(name), value] if name == "box" => items.push(build_item(value)?),
             _ => return None,
         },
         [Term::Word(word), parts @ ..] if word == "seq.++" => {
             for part in parts {
-                build_items(item, part, items)?;
+                build_items(part, build_item, items)?;
             }
         }
         _ => return None,
@@ -222,10 +231,23 @@ fn build_items(item: &Shape, term: &Term, items: &mut Vec<Value>) -> Option<()> 
     Some(())
 }
 
+fn build_byte(term: &Term) -> Option<u8> {
+    let Term::Word(word) = term else { return None };
+    let (prefix, digits) = word.split_at_checked(2)?;
+    let (radix, width) = match prefix {
+        "#x" => (16, 2),
+        "#b" => (2, 8),
+        _ => return None,
+    };
+    if digits.len() != width || digits.starts_with('+') {
+        return None;
+    }
+    u8::from_str_radix(digits, radix).ok()
+}
+
 fn build_map(entry: &(Shape, Shape), term: &Term) -> Option<Value> {
     let pair = Shape::Tuple(vec![entry.0.clone(), entry.1.clone()]);
-    let mut pairs = Vec::new();
-    build_items(&pair, term, &mut pairs)?;
+    let pairs = build_sequence(term, |value| build(&pair, value))?;
     let entries = pairs.iter().map(|pair| {
         let [key, value] = pair.fields() else { return None };
         Some((key.clone(), value.clone()))
@@ -304,6 +326,33 @@ mod tests {
         let pair = Shape::Tuple(vec![Shape::Bool, Shape::Option(Box::new(Shape::Int))]);
         assert_eq!(read(&pair, "(D0_0 true (D1_1 7))").unwrap(), "(true, Some(7))");
         assert_eq!(read(&pair, "(D0_0 false D1_0)").unwrap(), "(false, None)");
+    }
+
+    #[test]
+    fn reads_byte_witnesses() {
+        let empty = "(as seq.empty (Seq (Box (_ BitVec 8))))";
+        let bytes =
+            "(seq.++ (seq.unit (box #xff)) (seq.unit (box #x00)) (seq.unit (box #b10000000)))";
+        assert!(read_value(&Shape::Bytes, empty).unwrap().as_bytes().is_empty());
+        assert_eq!(read_value(&Shape::Bytes, bytes).unwrap().as_bytes(), &[0xff, 0x00, 0x80]);
+
+        for invalid in [
+            "(seq.unit #xff)",
+            "(seq.unit (box #x100))",
+            "(seq.unit (box #x0))",
+            "(seq.unit (box #x+f))",
+            "(seq.unit (box #b00000002))",
+            "(seq.++ (seq.unit (box #xff)) (seq.unit (box 0)))",
+        ] {
+            assert!(read_value(&Shape::Bytes, invalid).is_none(), "accepted {invalid}");
+        }
+
+        let shape = Shape::List(Box::new(Shape::Bytes));
+        let nested = format!("(seq.++ (seq.unit (box {bytes})) (seq.unit (box {empty})))");
+        let value = read_value(&shape, &nested).unwrap();
+        let [first, second] = value.as_list() else { panic!("expected two byte values") };
+        assert_eq!(first.as_bytes(), &[0xff, 0x00, 0x80]);
+        assert!(second.as_bytes().is_empty());
     }
 
     #[test]
