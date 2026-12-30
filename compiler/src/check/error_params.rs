@@ -248,8 +248,22 @@ fn record_parameters(ty: &Type, mut record: impl FnMut(u32)) -> bool {
     open
 }
 
-/// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree. Follow
-/// corresponding positions through ordered constructors, not through sorted unions.
+/// Substitution can reorder errors. Match named errors by declaration, not by index.
+fn compare_errors(left: &[Type], right: &[Type], found: &mut BTreeSet<Parameter>) {
+    if let ([a], [b]) = (left, right) {
+        return comparisons(a, b, found);
+    }
+    for a in left {
+        let Type::Named(name) = a else { continue };
+        for b in right {
+            if matches!(b, Type::Named(other) if other.item == name.item) {
+                comparisons(a, b, found);
+            }
+        }
+    }
+}
+
+/// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree.
 fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
     let (left, right) = match (left, right) {
         (Type::Param(a), Type::Param(b)) => {
@@ -275,6 +289,10 @@ fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
         {
             comparisons(x, y, found);
             (a, b)
+        }
+        (Type::Fallible { value: x, errors: a }, Type::Fallible { value: y, errors: b }) => {
+            comparisons(x, y, found);
+            return compare_errors(a, b, found);
         }
         _ => return,
     };
