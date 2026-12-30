@@ -54,6 +54,7 @@ impl Solver {
         solver.tell(&format!("(declare-fun text_bytes (String) {})", super::BYTE_SEQUENCE))?;
         let bytes = super::BYTE_SEQUENCE;
         solver.tell(&format!("(declare-fun byte_count ({bytes} {bytes}) Int)"))?;
+        solver.tell(&format!("(declare-fun byte_lcp ({bytes} {bytes}) Int)"))?;
         solver.tell("(declare-fun text_chars (String) (Seq (Box String)))")?;
         solver.tell("(declare-fun join_text ((Seq (Box String)) String) String)")?;
         Ok(solver)

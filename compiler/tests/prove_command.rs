@@ -464,6 +464,8 @@ pure fn wrong_tie(index: int) -> bool
 pure fn byte_compare(left: bytes, right: bytes) -> int
     ensures result >= -1 && result <= 1
     ensures (result == 0) == (left == right)
+    ensures result == -right.compare(left)
+    ensures (result < 0) == (left < right)
 { left.compare(right) }
 pure fn signed_byte() ensures true { assert(b"\xff" < b"\x00"); }
 fn main() { assert(user_compare() == 5); }

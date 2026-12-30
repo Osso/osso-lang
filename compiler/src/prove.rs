@@ -2673,13 +2673,12 @@ impl<'a> Prover<'a> {
     /// Witness the first difference or the end of the shorter byte string.
     fn byte_order(&mut self, a: &str, b: &str, state: &mut State) -> Step<(Term, Term)> {
         self.symbol_allowed()?;
-        let at = self.unused_name();
-        self.tell(&format!("(declare-const {at} Int)"))?;
         let (a, b) = self.strip_common_prefix(a, b);
+        let at = format!("(byte_lcp {a} {b})");
         let (m, n) = (self.length(a), self.length(b));
         let (x, y) = (item_at(a, &at), item_at(b, &at));
         state.path.push(format!(
-            "(and (<= 0 {at} {m}) (<= {at} {n})
+            "(and (= {at} (byte_lcp {b} {a})) (<= 0 {at} {m}) (<= {at} {n})
                   (= (seq.extract {a} 0 {at}) (seq.extract {b} 0 {at}))
                   (or (= {at} {m}) (= {at} {n}) (distinct {x} {y})))"
         ));
