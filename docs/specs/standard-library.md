@@ -131,8 +131,9 @@ Equal items have no insertion-order guarantee.
 
 ### CSV (`std::csv`)
 
-- [x] CHOSEN: `parse` gives rows of `str` fields, each with the line where it starts, because a program shows that line with an error of its own. The header is an ordinary row. `write` gives a text that `parse` reads back.
-- [x] CHOSEN: a line ends with `\n` or `\r\n`; in a quoted field both are text and stay as they are. `parse` skips empty lines and ignores a byte order mark (U+FEFF) at the start of the CSV input. `write` quotes fields that start with U+FEFF to preserve it as field data when read back. A quote inside a field that does not start with one is a `SyntaxError`.
+- [x] CHOSEN: `parse` gives rows of `str` fields, each with its starting line in `Row.line`, because a program shows that line with an error of its own. The header is an ordinary row. `write` gives a text that `parse` reads back.
+- [x] CHOSEN: a line ends with `\n` or `\r\n`; in a quoted field both are text and stay as they are. `parse` skips empty lines and ignores a byte order mark (U+FEFF) at the start of the CSV input. `write` quotes fields that start with U+FEFF to preserve it as field data when read back.
+- [ ] CHOSEN: `SyntaxError.line` and `SyntaxError.column` identify the line and character where the error occurs. Both start at 1. The column counts Unicode scalar values from the start of that line and excludes the initial BOM. A quote in an unquoted field points to that quote. Unexpected text after a closing quote points to the first unexpected character. If a closing quote is missing, the error points to the opening quote.
 
 ### Regular expressions (`std::regex`)
 
