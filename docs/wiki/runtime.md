@@ -32,6 +32,8 @@ Consequences:
 
 A change to an object with a count above 1 copies the object first (`Value::data_mut`). So no other value sees the change, and data cannot form a cycle. `+=` on text, bytes or a list takes the old value out of its place first, so its count is 1 and it grows without a copy. `text = text + part` copies each time. In the same way, `map[key].push(item)` changes the list in the map, but a list from `map.get(key)` has a count above 1, so its first `push` copies it. The compiler drops a variable after its last use when a later operation could change something in place (`early_drop.rs`), so a value that nothing needs any more does not cause a copy.
 
+`sorted_by` computes the keys in input order. Then, if the input list is unshared, it moves the items into sort storage instead of cloning them. A shared input list keeps its original order.
+
 The backward last-use scan (`last_use.rs`) reads the operations directly in one pass if the function has no labels. It does not allocate a list of scan steps. It clears the set of later uses at an operation that does not fall through. For a function with labels, the scan builds a step list and tracks uses at each label. Only a backward jump can require more passes.
 
 A tuple that the patterns of a `let` or a `match` take apart at once is not allocated: each item has its own slot. This is also so when a block or the branches of an `if` or a `match` write the tuple (`Builder::matched_value`). A pattern that gives the whole tuple a name, and a tuple from a call, need the object.
