@@ -34,7 +34,7 @@ pub struct Positional {}
 pub struct Required {}
 
 pub enum CliError {
-    /// The user asked for help. This is the text.
+    /// The user asked for help or the configured version. This is the text to print.
     Help(str),
     /// The arguments are wrong. This is the problem and the usage.
     Wrong(str),
@@ -47,7 +47,8 @@ pub enum CliError {
 /// whose variants are only names is a value such as `most-voted`, also in an `Option`. An enum
 /// whose variants have data gives the commands: the variant `Sms(Sms)` is `sms`, with its own
 /// arguments. A field whose type is a struct adds the fields of that struct to the same command, so
-/// several commands can share options: `Show { file: str, output: Output }`. With a `version`, the only argument `--version` prints it.
+/// several commands can share options: `Show { file: str, output: Output }`.
+/// With a nonempty `version`, the option `--version` prints the program and version and stops parsing.
 pub fn parse<T: Reflect>(program: str, about: str, version: str = "") -> T {
     parse_bytes::<T>(program, about, env::args().map(word => word.to_bytes()), version)
 }
@@ -60,17 +61,10 @@ pub fn parse_bytes<T: Reflect>(
     args: List<bytes>,
     version: str = "",
 ) -> T {
-    if version != "" && args == [b"--version"] {
-        print("{program} {version}");
-        process::exit(0);
-    }
-    match read_bytes::<T>(program, about, args) {
+    match read_bytes::<T>(program, about, args, version) {
         Ok(value) => value,
         Err(CliError::Help(text)) => {
             print(text);
-            if version != "" {
-                print("\nversion: {version}");
-            }
             process::exit(0)
         }
         Err(CliError::Wrong(text)) => {
@@ -81,9 +75,19 @@ pub fn parse_bytes<T: Reflect>(
 }
 
 /// As `parse`, but with these arguments, and without an effect.
-pub pure fn read<T: Reflect>(program: str, about: str, args: List<str>) -> T ! CliError {
-    read_bytes::<T>(program, about, args.map(word => word.to_bytes()))
+pub pure fn read<T: Reflect>(
+    program: str,
+    about: str,
+    args: List<str>,
+    version: str = "",
+) -> T ! CliError {
+    read_bytes::<T>(program, about, args.map(word => word.to_bytes()), version)
 }
 
-/// As `parse_bytes`, but returns help and errors without printing or exiting.
-pub pure fn read_bytes<T: Reflect>(program: str, about: str, args: List<bytes>) -> T ! CliError;
+/// As `parse_bytes`, but returns help, version text and errors without printing or exiting.
+pub pure fn read_bytes<T: Reflect>(
+    program: str,
+    about: str,
+    args: List<bytes>,
+    version: str = "",
+) -> T ! CliError;

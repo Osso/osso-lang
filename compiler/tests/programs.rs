@@ -1143,6 +1143,7 @@ fn main() {
         run_cli_with_raw_args(&file, &[b"-vo\xff", b"file\xfe", b"--", b"--version", b"-\xfd"]);
     let attached = run_cli_with_raw_args(&file, &[b"--output=\x80=x"]);
     let version = run_cli_with_raw_args(&file, &[b"--version"]);
+    let early = run_cli_with_raw_args(&file, &[b"file\xff", b"--version", b"--bad"]);
     let invalid_text = run_cli_with_raw_args(&file, &[b"--label", b"\xfc"]);
     std::fs::remove_file(&file).unwrap();
 
@@ -1150,6 +1151,7 @@ fn main() {
         (joined, "true\nSome(\"ff\")\n[\"66696c65fe\", \"2d2d76657273696f6e\", \"2dfd\"]\n"),
         (attached, "false\nSome(\"803d78\")\n[]\n"),
         (version, "raw-tool 1.2.3\n"),
+        (early, "raw-tool 1.2.3\n"),
     ] {
         assert_eq!((result.status.code(), text(&result.stderr).as_str()), (Some(0), ""));
         assert_eq!(text(&result.stdout), expected);
@@ -1160,6 +1162,40 @@ fn main() {
     assert!(invalid_text.stdout.is_empty());
     assert!(message.contains("UTF-8"), "{message}");
     assert!(message.contains("usage: raw-tool"), "{message}");
+}
+
+#[test]
+fn cli_version_obeys_argument_order_in_commands() {
+    let source = r#"use std::cli;
+use std::cli::CliError;
+
+enum Action { Show { name: str, label: Option<str> } }
+
+pure fn read(words: List<str>) -> Action ! CliError {
+    cli::read::<Action>("demo", "", words, version: "1.2")
+}
+
+fn main() {
+    for words in [["--version", "bad"], ["show", "--version", "--bad"]] {
+        match read(words) {
+            Err(CliError::Help(text)) => assert(text == "demo 1.2"),
+            _ => panic("expected version"),
+        }
+    }
+    match read(["show", "--help", "--version"]) {
+        Err(CliError::Help(text)) => assert(text.ends_with("\n\nversion: 1.2")),
+        _ => panic("expected help"),
+    }
+    match read(["show", "--bad", "--version"]) {
+        Err(CliError::Wrong(text)) => assert(text.contains("--bad")),
+        _ => panic("expected earlier error"),
+    }
+    match read(["show", "--label", "--version", "--", "--version"]) {
+        Ok(Action::Show { name, label }) => assert(name == "--version" && label == Some("--version")),
+        _ => panic("expected literal values"),
+    }
+}"#;
+    assert_eq!(output("cli_version", source), "");
 }
 
 #[test]

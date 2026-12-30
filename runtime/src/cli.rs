@@ -112,6 +112,7 @@ struct Command {
 }
 
 enum Problem {
+    Version,
     Help(String),
     Wrong(String),
 }
@@ -279,7 +280,7 @@ impl Types {
             ));
         }
         let usage = || self.command_usage(shape, path, about);
-        let word = match args.words.pop_front() {
+        let word = match args.next_word()? {
             None => return Err(Problem::Wrong(format!("a command is missing\n\n{}", usage()))),
             Some(word) if is_help(&word) => return Err(Problem::Help(usage())),
             Some(word) => word,
@@ -317,7 +318,7 @@ impl Types {
         let fields = &command.fields;
         let mut values: Vec<Option<Value>> = fields.iter().map(|_| None).collect();
         let mut lists: Vec<Vec<Value>> = fields.iter().map(|_| Vec::new()).collect();
-        while let Some(word) = args.words.pop_front() {
+        while let Some(word) = args.next_word()? {
             if !args.only_values && word == b"--" {
                 args.only_values = true;
                 continue;
@@ -444,11 +445,28 @@ impl Types {
 
 struct Args {
     words: VecDeque<Vec<u8>>,
+    version_enabled: bool,
     /// After `--`, a word that starts with `-` is a value.
     only_values: bool,
 }
 
 impl Args {
+    fn check_version(&self) -> Read<()> {
+        if self.version_enabled
+            && !self.only_values
+            && self.words.front().is_some_and(|w| w == b"--version")
+        {
+            return Err(Problem::Version);
+        }
+        Ok(())
+    }
+
+    /// Option values are consumed directly by `read_option`, not here.
+    fn next_word(&mut self) -> Read<Option<Vec<u8>>> {
+        self.check_version()?;
+        Ok(self.words.pop_front())
+    }
+
     fn read_option(
         &mut self,
         fields: &[Field],
@@ -668,20 +686,33 @@ fn page(about: &str, usage: &str, sections: &[(&str, Vec<(String, String)>)]) ->
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "read_bytes" => native!(|a| {
-            let (program, about, words, shape) = (a.value(0), a.value(1), a.value(2), a.value(3));
+            let (program, about, words) = (a.value(0), a.value(1), a.value(2));
+            let (version, shape) = (a.value(3), a.value(4));
+            let (program, version) = (program.as_str(), version.as_str());
             let words = words.as_list().iter().map(|word| word.as_bytes().to_vec()).collect();
-            let mut args = Args { words, only_values: false };
-            let shape = Shape::from_value(&shape);
-            Types::find().read(shape, program.as_str(), about.as_str(), &mut args).unwrap_or_else(
-                |problem| {
+            let mut args = Args { words, version_enabled: !version.is_empty(), only_values: false };
+            // A leading --version must not evaluate field defaults.
+            args.check_version()
+                .and_then(|()| {
+                    Types::find().read(
+                        Shape::from_value(&shape),
+                        program,
+                        about.as_str(),
+                        &mut args,
+                    )
+                })
+                .unwrap_or_else(|problem| {
                     let (variant, text) = match problem {
+                        Problem::Version => (0, format!("{program} {version}")),
+                        Problem::Help(text) if !version.is_empty() => {
+                            (0, format!("{text}\n\nversion: {version}"))
+                        }
                         Problem::Help(text) => (0, text),
                         Problem::Wrong(text) => (1, text),
                     };
                     let ty = type_named("std::cli", "CliError");
                     Value::err(Value::record(ty, variant, vec![Value::str(text)]))
-                },
-            )
+                })
         }),
         _ => return None,
     })
