@@ -34,8 +34,14 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 43, "{report}");
-    for law in ["map_entries", "binary_integer_formats", "binary_read_at"] {
+    assert_eq!(proved, 45, "{report}");
+    for law in [
+        "map_entries",
+        "binary_integer_formats",
+        "binary_read_at",
+        "pop_leaves_prefix",
+        "split_join",
+    ] {
         assert!(report.contains(&format!("proved: laws \"{law}\" at ")), "{report}");
     }
     let trusts: Vec<_> = report
@@ -56,6 +62,8 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "std::binary::read",
         "List::slice",
         "List::push",
+        "List::pop",
+        "List::join",
         "Map::insert",
         "Map::remove",
         "Map::from",
@@ -176,6 +184,39 @@ fn splitting_with_an_empty_separator_panics_before_returning() {
     assert_eq!(code, 1, "{report}");
     assert!(report.contains("`split` needs a separator that is not empty"), "{report}");
     assert!(report.contains("n = 700000"), "{report}");
+}
+
+#[test]
+fn split_lines_preserves_the_text() {
+    let diff = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ports/vcs_more/src/diff.osl");
+    let (report, code) = osso(&["prove", "vcs::diff::split_lines", diff.to_str().unwrap()]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("proved: vcs::diff \"split_lines\" at "), "{report}");
+}
+
+#[test]
+fn split_lines_replays_dropped_final_text() {
+    let file = "split_lines_replay.osl";
+    write_program(
+        file,
+        r#"pure fn drops_last_text(text: str) -> List<str>
+    requires text == "first\nlast"
+    ensures result.join("") == text
+{
+    let mut parts = text.split("\n");
+    let _ = parts.pop();
+    parts.map(line => line + "\n")
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: split_lines_replay \"drops_last_text\" at "), "{report}");
+    assert!(
+        report.contains(r#"the contract does not hold: ensures result.join("") == text"#),
+        "{report}"
+    );
+    assert!(report.contains(r#"text = "first\nlast""#), "{report}");
 }
 
 #[test]

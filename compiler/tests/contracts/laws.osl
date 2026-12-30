@@ -180,6 +180,18 @@ pure fn ends(items: List<int>) -> bool
         && items.first().unwrap_or(longer[0]) == longer[0]
 }
 
+pure fn pop_leaves_prefix(items: List<int>) -> (Option<int>, List<int>)
+    ensures if items.is_empty() {
+        result.0 == None && result.1 == items
+    } else {
+        result.0 == Some(items[items.len() - 1]) && result.1 == items.slice(..items.len() - 1)
+    }
+{
+    let mut remaining = items;
+    let last = remaining.pop();
+    (last, remaining)
+}
+
 pure fn map_entries(names: Map<int, str>, key: int) -> List<(int, str)>
     ensures names.has(key) == names.get(key).is_some()
     ensures !names.has(key) || names.get(key) == Some(names[key])
@@ -252,6 +264,13 @@ pure fn pieces(text: str, separator: str) -> List<str>
     ensures !text.contains(separator) || result.len() >= 2
 {
     text.split(separator)
+}
+
+pure fn split_join(text: str, separator: str) -> str
+    requires !separator.is_empty()
+    ensures result == text
+{
+    text.split(separator).join(separator)
 }
 
 pure fn escape_text(text: str) -> str
