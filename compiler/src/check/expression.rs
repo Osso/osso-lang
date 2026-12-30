@@ -386,13 +386,14 @@ impl<'a> Checker<'a> {
             }
             Box::new(self.expect(value, &ty))
         });
-        let mut fields = self.record_values(name, declared, &args, fields, spread.is_some(), span);
+        let (mut fields, given) =
+            self.record_values(name, declared, &args, fields, spread.is_some(), span);
         self.solve_bounds();
         if spread.is_none() {
             let before = signature.body.records().into_iter().take(variant.unwrap_or(0));
             let first = before.map(<[_]>::len).sum::<usize>();
             for (index, field) in declared.iter().enumerate().filter(|(_, f)| f.has_default) {
-                if fields.iter().all(|(set, _)| *set != index as u32) {
+                if !given[index] {
                     let kind = ExprKind::Default { item, index: (first + index) as u32 };
                     let ty = field.ty.substitute(&args, None);
                     fields.push((index as u32, hir::Expr { kind, ty, span }));
@@ -437,14 +438,16 @@ impl<'a> Checker<'a> {
         fields: &'a [ast::FieldInit],
         has_spread: bool,
         span: Span,
-    ) -> Vec<(u32, hir::Expr)> {
-        let mut values: Vec<(u32, hir::Expr)> = Vec::new();
+    ) -> (Vec<(u32, hir::Expr)>, Vec<bool>) {
+        let positions = super::index_names(declared.iter().map(|field| &*field.name));
+        let mut values = Vec::with_capacity(fields.len());
+        let mut given = vec![false; declared.len()];
         for field in fields {
-            let Some(index) = declared.iter().position(|d| d.name == field.name.text) else {
+            let Some(&index) = positions.get(&*field.name.text) else {
                 self.unknown_field(&field.name, declared);
                 continue;
             };
-            if values.iter().any(|(set, _)| *set == index as u32) {
+            if std::mem::replace(&mut given[index], true) {
                 let message = format!("the field `{}` is already set", field.name.text);
                 self.report(Diagnostic::new("E0415", field.name.span, message));
             }
@@ -458,10 +461,25 @@ impl<'a> Checker<'a> {
             };
             values.push((index as u32, value));
         }
-        let is_set = |field: &&FieldSignature| fields.iter().any(|set| set.name.text == field.name);
-        let missing: Vec<_> =
-            declared.iter().filter(|field| !field.has_default && !is_set(field)).collect();
-        if !has_spread && !missing.is_empty() {
+        if !has_spread {
+            self.check_missing_fields(name, declared, &given, span);
+        }
+        (values, given)
+    }
+
+    fn check_missing_fields(
+        &mut self,
+        name: &str,
+        declared: &[FieldSignature],
+        given: &[bool],
+        span: Span,
+    ) {
+        let missing: Vec<_> = declared
+            .iter()
+            .zip(given)
+            .filter_map(|(field, set)| (!field.has_default && !set).then_some(field))
+            .collect();
+        if !missing.is_empty() {
             let names: Vec<_> = missing.iter().map(|field| format!("`{}`", field.name)).collect();
             let message = format!("`{name}` needs a value for {}", names.join(", "));
             let example: Vec<_> =
@@ -469,7 +487,6 @@ impl<'a> Checker<'a> {
             let help = format!("add `{}`", example.join(", "));
             self.report(Diagnostic::new("E0416", span, message).help(help));
         }
-        values
     }
 
     /// Reports private fields of a type from another module.

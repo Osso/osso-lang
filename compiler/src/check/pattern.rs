@@ -402,15 +402,11 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn record_fields(
+    fn patterns_in_field_order(
         &mut self,
         declared: &[FieldSignature],
-        args: &[Type],
         patterns: &'a [ast::FieldPattern],
-        rest: bool,
-        span: Span,
-        mutable: bool,
-    ) -> Vec<Pattern> {
+    ) -> Vec<Option<&'a ast::FieldPattern>> {
         let positions = super::index_names(declared.iter().map(|field| &*field.name));
         let mut matched = vec![None; declared.len()];
         for field in patterns {
@@ -426,6 +422,19 @@ impl<'a> Checker<'a> {
             }
             matched[index] = Some(field);
         }
+        matched
+    }
+
+    fn record_fields(
+        &mut self,
+        declared: &[FieldSignature],
+        args: &[Type],
+        patterns: &'a [ast::FieldPattern],
+        rest: bool,
+        span: Span,
+        mutable: bool,
+    ) -> Vec<Pattern> {
+        let matched = self.patterns_in_field_order(declared, patterns);
         let mut result = Vec::with_capacity(declared.len());
         let mut omitted = Vec::new();
         for (field, found) in declared.iter().zip(matched) {
