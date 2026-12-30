@@ -12,12 +12,24 @@ fn show(text: str) {
     }
 }
 
+fn assert_error_position(text: str, line: int, column: int) {
+    match csv::parse(text) {
+        Ok(_) => assert(false),
+        Err(e) => assert((e.line, e.column) == (line, column)),
+    }
+}
+
 fn main() -> () ! SyntaxError {
     show("\u{feff}date,text\r\n1,\"a, b\"\n\n\"two\nlines\",\"say \"\"x\"\"\"\n,\n\"\"");
     show("");
     show("a\n\"b\nc");
     show("a\n\"b\"c");
     show("a\nb\"c");
+
+    assert_error_position("\u{feff}e\u{301}🙂\"x", 1, 4);
+    assert_error_position("header\r\n\"start\r\né🙂\"x", 3, 4);
+    assert_error_position("header\n\"first\né🙂\",\"open\nstill open\n", 3, 5);
+
     let rows = [["plain", "a,b", "say \"x\"", ""], [""], ["two\nlines", " space "]];
     let text = csv::write(rows);
     print(text);
