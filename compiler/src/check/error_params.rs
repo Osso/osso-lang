@@ -34,8 +34,10 @@ enum Position {
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Parameters {
     members: BTreeSet<Parameter>,
-    pairs: BTreeSet<(ItemId, BTreeSet<Parameter>)>,
+    pairs: BTreeSet<(ItemId, Comparisons)>,
 }
+
+type Comparisons = BTreeSet<(Position, Parameter)>;
 
 type Expansions<K> = BTreeSet<(K, Arc<Parameters>, u32)>;
 type Requirement<K> = (K, Group, Expansions<K>);
@@ -266,36 +268,36 @@ fn record_parameters(ty: &Type, mut record: impl FnMut(u32)) -> bool {
 }
 
 /// A bare parameter can become any error. Named errors must share a declaration.
-fn compare_errors(left: &[Type], right: &[Type], found: &mut BTreeSet<Parameter>) {
+fn compare_errors(left: &[Type], right: &[Type], found: &mut Comparisons) {
     for a in left {
         for b in right {
-            comparisons(a, b, found);
+            comparisons(a, b, Position::Other, found);
         }
     }
 }
 
-fn compare_traits(left: &[Named], right: &[Named], found: &mut BTreeSet<Parameter>) {
+fn compare_traits(left: &[Named], right: &[Named], found: &mut Comparisons) {
     for a in left {
         for b in right.iter().filter(|b| a.item == b.item) {
-            compare_parts(&a.args, &b.args, found);
+            compare_parts(&a.args, &b.args, |n| Position::Argument(a.item, n), found);
         }
     }
 }
 
 /// A step can move `B` from one position to another even under a common wrapper.
-fn compare_parameter(i: u32, other: &Type, found: &mut BTreeSet<Parameter>) {
+fn compare_parameter(i: u32, other: &Type, at: Position, found: &mut Comparisons) {
     let mut path = Vec::new();
     let mut open = false;
     nested_positions(other, &mut path, &mut |positions, j| {
         open = true;
         let (parent, outer) = positions.split_last().expect("the opposite type is not a parameter");
-        found.insert(Parameter::AgainstChild(i, *parent, j));
+        found.insert((at, Parameter::AgainstChild(i, *parent, j)));
         for position in outer {
-            found.insert(Parameter::AgainstNested(i, *position, j));
+            found.insert((at, Parameter::AgainstNested(i, *position, j)));
         }
     });
     if !open {
-        found.insert(Parameter::AgainstClosed(i));
+        found.insert((at, Parameter::AgainstClosed(i)));
     }
 }
 
@@ -346,39 +348,46 @@ fn nested_positions(ty: &Type, path: &mut Vec<Position>, visit: &mut impl FnMut(
 }
 
 /// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree.
-fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
-    let (left, right) = match (left, right) {
+fn comparisons(left: &Type, right: &Type, at: Position, found: &mut Comparisons) {
+    match (left, right) {
         (Type::Param(a), Type::Param(b)) => {
             if a != b {
-                found.insert(Parameter::Compared(*a.min(b), *a.max(b)));
+                found.insert((at, Parameter::Compared(*a.min(b), *a.max(b))));
             }
-            return;
         }
         (Type::Param(i), other) | (other, Type::Param(i)) => {
-            return compare_parameter(*i, other, found);
+            compare_parameter(*i, other, at, found);
         }
-        (Type::Named(a), Type::Named(b)) if a.item == b.item => (&a.args, &b.args),
-        (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => (a, b),
+        (Type::Named(a), Type::Named(b)) if a.item == b.item => {
+            compare_parts(&a.args, &b.args, |n| Position::Argument(a.item, n), found);
+        }
+        (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
+            compare_parts(a, b, Position::Tuple, found)
+        }
         (Type::Function { params: a, result: x }, Type::Function { params: b, result: y })
             if a.len() == b.len() =>
         {
-            comparisons(x, y, found);
-            (a, b)
+            comparisons(x, y, Position::Result, found);
+            compare_parts(a, b, Position::Input, found);
         }
         (Type::Fallible { value: x, errors: a }, Type::Fallible { value: y, errors: b }) => {
-            comparisons(x, y, found);
-            return compare_errors(a, b, found);
+            comparisons(x, y, Position::Other, found);
+            compare_errors(a, b, found);
         }
-        (Type::Union(a), Type::Union(b)) => return compare_errors(a, b, found),
-        (Type::Traits(a), Type::Traits(b)) => return compare_traits(a, b, found),
-        _ => return,
-    };
-    compare_parts(left, right, found);
+        (Type::Union(a), Type::Union(b)) => compare_errors(a, b, found),
+        (Type::Traits(a), Type::Traits(b)) => compare_traits(a, b, found),
+        _ => {}
+    }
 }
 
-fn compare_parts(left: &[Type], right: &[Type], found: &mut BTreeSet<Parameter>) {
-    for (a, b) in left.iter().zip(right) {
-        comparisons(a, b, found);
+fn compare_parts(
+    left: &[Type],
+    right: &[Type],
+    position: impl Fn(usize) -> Position,
+    found: &mut Comparisons,
+) {
+    for (n, (a, b)) in left.iter().zip(right).enumerate() {
+        comparisons(a, b, position(n), found);
     }
 }
 
@@ -398,7 +407,7 @@ fn parameters(group: &[Type]) -> Arc<Parameters> {
     // An unchanged pair can contain every comparison of a second pair that is still changing.
     for (item, [left, right]) in conflicting_pairs(group) {
         let mut pair = BTreeSet::new();
-        comparisons(left, right, &mut pair);
+        comparisons(left, right, Position::Other, &mut pair);
         found.pairs.insert((item, pair));
     }
     Arc::new(found)
