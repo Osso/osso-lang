@@ -7,7 +7,25 @@ use crate::hir::{self, ExprKind};
 use crate::ir::{Callee, Helper, Slot};
 
 impl<'a> Builder<'_, 'a> {
-    /// The value of such a call, or `None` for another expression.
+    /// `text.chars().take(n).join("")` is a prefix in scalars, not bytes.
+    pub(super) fn character_prefix(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let context = self.shared.context;
+        let (prefix, args) = method_call(expr, |callee| {
+            callee.item == context.list && context.is_method(callee, "join")
+        })?;
+        if !matches!(&args[0].value.kind, ExprKind::String(parts) if parts.is_empty()) {
+            return None;
+        }
+        let (chars, args) = method_call(prefix, |callee| {
+            callee.item == context.list && context.is_method(callee, "take")
+        })?;
+        let text = self.value(self.chars_source(chars)?);
+        let count = self.value(&args[0].value);
+        self.at(expr.span);
+        Some(self.call(Callee::Helper(Helper::CharacterPrefix), vec![text, count]))
+    }
+
+    /// A direct slice with a range expression.
     pub(super) fn slice(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         let context = self.shared.context;
         let (items, args) = method_call(expr, |callee| {

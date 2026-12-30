@@ -178,6 +178,8 @@ pub enum Helper {
     Range,
     /// A part of a list, `bytes` or text: the whole, `start`, `end`, `inclusive`.
     Slice,
+    /// Text and the maximum number of Unicode scalars to keep.
+    CharacterPrefix,
     /// An iterator over text scalars, a map, a set or a range.
     Iterate,
     /// The next item of the iterator at an address, or the word 0, which is not a value.

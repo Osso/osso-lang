@@ -1376,6 +1376,17 @@ pub mod helper {
         .code
     }
 
+    pub fn character_prefix() -> Code {
+        native!(|a| {
+            let text = a.value(0);
+            let count = count_of(&a.value(1));
+            let length = text.as_str().len();
+            let end = byte_offset(text.as_str(), count, |_| 1).unwrap_or(length);
+            super::slice(text, 0..end, length)
+        })
+        .code
+    }
+
     pub fn index() -> Code {
         native!(|a| item_at(&a.value(0), &a.value(1))).code
     }

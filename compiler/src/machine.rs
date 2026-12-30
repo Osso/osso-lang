@@ -1019,6 +1019,7 @@ pub fn helper_entry(helper: Helper) -> Entry {
         Helper::Map => Entry::Map,
         Helper::Range => Entry::Range,
         Helper::Slice => Entry::Slice,
+        Helper::CharacterPrefix => Entry::CharacterPrefix,
         Helper::Iterate => Entry::Iterate,
         Helper::Next => Entry::Next,
         Helper::Find => Entry::Find,

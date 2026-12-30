@@ -966,6 +966,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     .or_else(|| self.same_or(expr))
                     .or_else(|| self.tested(expr))
                     .or_else(|| self.slice(expr))
+                    .or_else(|| self.character_prefix(expr))
                     .or_else(|| self.partition_point(expr))
                     .or_else(|| self.length(expr));
                 if let Some(value) = inline {

@@ -50,6 +50,8 @@ pub fn depth(value: int) -> int { if value == 0 { 0 } else { 1 + depth(value - 1
 
 pub fn encode(id: int) -> str { json::encode(Row { id, text: "é".chars()[0] }) }
 
+pub fn prefix(text: str, n: int) -> str { text.chars().take(n).join("") }
+
 pub fn nothing() {}
 "#;
 
@@ -101,6 +103,8 @@ fn check_calls(library: &Library) {
     let words = |pairs: &[(&str, i64)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect();
     let counted = count.call((words(&[("a", 1)]), (7, true)));
     assert_eq!(counted, Ok(words(&[("a", 1), ("extra", 7)])));
+    let prefix: Function<(String, i64), String> = library.function("prefix").unwrap();
+    assert_eq!(prefix.call(("é🎯a".into(), 2)), Ok("é🎯".into()));
     let nothing: Function<(), ()> = library.function("nothing").unwrap();
     assert_eq!(nothing.call(()), Ok(()));
 }

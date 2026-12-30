@@ -61,4 +61,5 @@ entries! {
     SetByte = helper::set_byte(),
     Float = operation::float,
     SameBytes = operation::same_bytes,
+    CharacterPrefix = helper::character_prefix(),
 }
