@@ -200,6 +200,25 @@ pure fn text_utf16(text: str, suffix: str)
     assert("Aé€😀".utf16_len() == 5);
 }
 
+pure fn text_utf16_offset(line: str, units: int)
+    ensures true
+{
+    let length = line.utf16_len();
+    let offset = line.byte_offset_from_utf16(units);
+    assert(units != 0 || offset == Some(0));
+    assert(units != length || offset == Some(line.byte_len()));
+    if units < 0 || units > length {
+        assert(offset == None);
+    }
+    if let Some(at) = offset {
+        assert(line.is_char_boundary(at));
+        assert(units <= at && at <= 3 * units);
+        assert(line.slice(..at).utf16_len() == units);
+    }
+    assert("a😀é".byte_offset_from_utf16(2) == None);
+    assert("a😀é".byte_offset_from_utf16(3) == Some(5));
+}
+
 pure fn text_parts(text: str, n: int) -> str
     ensures text.starts_with(result)
     ensures n > 0 || result == ""
