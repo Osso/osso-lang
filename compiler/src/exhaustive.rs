@@ -190,6 +190,26 @@ fn is_empty<T>(ty: &T, space: &impl Fn(&T) -> Space<T>) -> bool {
     matches!(space(ty), Space::Sum(cases) if cases.is_empty())
 }
 
+fn below(a: &Value, b: &Value) -> bool {
+    number::compare(a, b) == Some(Ordering::Less)
+}
+
+/// Keep the rest of each row that covers the point, or the gap immediately to its right.
+fn numeric_tails<'a>(rows: &[Row<'a>], point: &Value, after: bool) -> Vec<Row<'a>> {
+    let covers = |row: &&Row| match row[0] {
+        Shape::Any => true,
+        Shape::Interval(lo, hi) if !below(point, lo) => {
+            if after {
+                below(point, hi)
+            } else {
+                !below(hi, point)
+            }
+        }
+        _ => false,
+    };
+    rows.iter().filter(covers).map(|row| row[1..].to_vec()).collect()
+}
+
 /// A gap can start only at the first value or just after an earlier interval ends.
 /// For `num`, test the open side of that boundary instead of guessing a fraction.
 fn useful_interval(
@@ -199,21 +219,7 @@ fn useful_interval(
     integer: bool,
     mut useful_tail: impl FnMut(&[Row]) -> bool,
 ) -> bool {
-    let less = |a: &Value, b: &Value| number::compare(a, b) == Some(Ordering::Less);
-    let mut uncovered_at = |point: &Value, after: bool| {
-        let mut tails = Vec::new();
-        for row in rows {
-            match row[0] {
-                Shape::Any => {}
-                Shape::Interval(lo, hi)
-                    if !less(point, lo) && !less(hi, point) && !(after && hi == point) => {}
-                _ => continue,
-            }
-            tails.push(row[1..].to_vec());
-        }
-        useful_tail(&tails)
-    };
-    if uncovered_at(start, false) {
+    if useful_tail(&numeric_tails(rows, start, false)) {
         return true;
     }
     if start == end {
@@ -221,13 +227,14 @@ fn useful_interval(
     }
     rows.iter().any(|row| {
         let Shape::Interval(_, hi) = row[0] else { return false };
-        if less(hi, start) || !less(hi, end) {
+        if below(hi, start) || !below(hi, end) {
             return false;
         }
         if integer {
-            uncovered_at(&number::add(hi, &Value::int(1)), false)
+            let next = number::add(hi, &Value::int(1));
+            useful_tail(&numeric_tails(rows, &next, false))
         } else {
-            uncovered_at(hi, true)
+            useful_tail(&numeric_tails(rows, hi, true))
         }
     })
 }
