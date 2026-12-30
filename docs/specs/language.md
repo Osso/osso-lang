@@ -170,7 +170,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 - `compiler/src/resolve.rs` (test module): imports, visibility
 - `compiler/tests/programs.rs`: the behavior of whole programs
-- `compiler/src/check/tests.rs`: bodies, conversions, errors, `match`, purity, mutation. `a_match_covers_every_value` asserts the E0426 patterns `Ok(false)`, `Err(E::Y(_))`, and `Err(e: S)`. No test here asserts the new syntax for structs, record variants, one-item tuples, or variants declared with `()`.
+- `compiler/src/check/tests.rs`: bodies, conversions, errors, `match`, purity, mutation. `a_match_covers_every_value` asserts the E0426 patterns `Ok(false)`, `Err(E::Y(_))`, and `Err(e: S)`. `missing_patterns_render_as_valid_match_arms` asserts the E0426 text and checks that the suggested arms complete the match. It covers a struct nested in a record variant, omitted fields (`..`), an empty record variant (`{}`), a one-item tuple (`(false,)`), and a variant declared with `()`. `a_refutable_let_renders_its_missing_pattern` asserts the one-item tuple syntax in a `let` without `else`.
 - `compiler/src/exhaustive.rs` (test module): pattern coverage
 - `compiler/src/signature.rs` (test module): declared types, traits, `impl` placement
 
