@@ -586,6 +586,20 @@ struct LoopContext {
     has_value: bool,
 }
 
+#[derive(Default)]
+struct LocalScope<'a> {
+    /// Pattern alternatives compare all bindings, including repeated names.
+    bindings: Vec<(&'a str, LocalId)>,
+    visible: HashMap<&'a str, LocalId>,
+}
+
+impl<'a> LocalScope<'a> {
+    fn bind(&mut self, name: &'a str, id: LocalId) {
+        self.bindings.push((name, id));
+        self.visible.insert(name, id);
+    }
+}
+
 struct Checker<'a> {
     shared: &'a Shared<'a>,
     module: ModuleId,
@@ -600,7 +614,7 @@ struct Checker<'a> {
     /// The closure depth at which each local is declared.
     depths: Vec<usize>,
     depth: usize,
-    scopes: Vec<Vec<(Box<str>, LocalId)>>,
+    scopes: Vec<LocalScope<'a>>,
     /// The variables whose parts the patterns around this point change in place.
     in_place: Vec<InPlace>,
     /// The variables that the body changes, with the place of each change.
@@ -668,7 +682,7 @@ impl<'a> Checker<'a> {
             locals: Vec::new(),
             depths: Vec::new(),
             depth: 0,
-            scopes: vec![Vec::new()],
+            scopes: vec![LocalScope::default()],
             in_place: Vec::new(),
             changes: Vec::new(),
             matched: Vec::new(),
@@ -704,7 +718,7 @@ impl<'a> Checker<'a> {
         for (param, signature) in function.params.iter().zip(&signature.params) {
             // A default cannot use other parameters, because the caller evaluates it.
             let default = param.default.as_ref().map(|value| {
-                let scopes = std::mem::replace(&mut self.scopes, vec![Vec::new()]);
+                let scopes = std::mem::replace(&mut self.scopes, vec![LocalScope::default()]);
                 let value = self.expect(value, &signature.ty);
                 self.scopes = scopes;
                 value
@@ -795,7 +809,7 @@ impl<'a> Checker<'a> {
         let bool = self.bool();
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
-        self.scopes.push(Vec::new());
+        self.scopes.push(LocalScope::default());
         self.no_body = Some("a contract");
         for contract in &function.contracts {
             if contract.kind == ast::ContractKind::Requires {
@@ -1504,21 +1518,20 @@ impl<'a> Checker<'a> {
 
     // Names
 
-    fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
+    fn declare(&mut self, name: &'a str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let id = LocalId(self.locals.len() as u32);
         self.locals.push(Local { name: name.into(), ty, mutable, changed: false, span });
         self.depths.push(self.depth);
-        self.scopes.last_mut().expect("a scope is open").push((name.into(), id));
+        self.scopes.last_mut().expect("a scope is open").bind(name, id);
         id
     }
 
     fn local(&self, name: &str) -> Option<LocalId> {
-        let names = self.scopes.iter().rev().flat_map(|scope| scope.iter().rev());
-        names.into_iter().find(|(found, _)| &**found == name).map(|(_, id)| *id)
+        self.scopes.iter().rev().find_map(|scope| scope.visible.get(name).copied())
     }
 
     fn scoped<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
-        self.scopes.push(Vec::new());
+        self.scopes.push(LocalScope::default());
         let outer = self.in_place.len();
         let result = work(self);
         self.scopes.pop();
@@ -1550,7 +1563,7 @@ impl<'a> Checker<'a> {
 
     fn unknown_name(&mut self, name: &Name) {
         let Shared { program, resolved, .. } = self.shared;
-        let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
+        let locals = self.scopes.iter().flat_map(|scope| scope.visible.keys().copied());
         let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
         let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
         let names =

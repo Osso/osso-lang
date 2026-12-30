@@ -1138,7 +1138,7 @@ impl<'a> Checker<'a> {
             None => params.iter().map(|_| self.inference.fresh()).collect(),
         };
         self.depth += 1;
-        self.scopes.push(Vec::new());
+        self.scopes.push(Default::default());
         let (locals, types, parts) = self.closure_params(params, hints);
         let mut result = match &wanted {
             Some((_, result)) => Type::clone(result),
@@ -1465,7 +1465,7 @@ impl<'a> Checker<'a> {
 
     /// Changes the variables of the innermost scope, which are those of a pattern.
     fn set_parts_mutable(&mut self, mutable: bool) {
-        for (_, part) in self.scopes.last().expect("a scope is open") {
+        for (_, part) in &self.scopes.last().expect("a scope is open").bindings {
             self.locals[part.0 as usize].mutable = mutable;
         }
     }

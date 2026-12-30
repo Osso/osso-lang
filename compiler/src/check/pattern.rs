@@ -511,9 +511,9 @@ impl<'a> Checker<'a> {
         let mut patterns = Vec::new();
         let mut first: Option<Vec<_>> = None;
         for choice in choices {
-            self.scopes.push(Vec::new());
+            self.scopes.push(Default::default());
             let mut pattern = self.pattern(choice, ty, mutable);
-            let mut names = self.scopes.pop().expect("the scope is open");
+            let mut names = self.scopes.pop().expect("the scope is open").bindings;
             names.sort_by(|(a, _), (b, _)| a.cmp(b));
             let Some(expected) = &first else {
                 first = Some(names);
@@ -532,8 +532,10 @@ impl<'a> Checker<'a> {
             }
             patterns.push(pattern);
         }
-        let names = first.unwrap_or_default();
-        self.scopes.last_mut().expect("a scope is open").extend(names);
+        let scope = self.scopes.last_mut().expect("a scope is open");
+        for (name, id) in first.unwrap_or_default() {
+            scope.bind(name, id);
+        }
         PatternKind::Or(patterns)
     }
 
