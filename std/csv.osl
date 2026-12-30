@@ -112,7 +112,10 @@ pure fn line_of(fields: List<str>) -> str {
 }
 
 pure fn quoted(field: str) -> str {
-    if [",", "\"", "\n", "\r"].any(special => field.contains(special)) {
+    // An unquoted leading U+FEFF would be read as the file's byte order mark.
+    if field.starts_with("\u{feff}")
+        || [",", "\"", "\n", "\r"].any(special => field.contains(special))
+    {
         "\"{field.replace("\"", "\"\"")}\""
     } else {
         field
