@@ -4,12 +4,17 @@
 //! constructor of its type, and continues with the fields of that constructor.
 
 use crate::ir::Constant;
+use osso_runtime::number;
+use osso_runtime::value::Value;
+use std::cmp::Ordering;
 use std::fmt;
 
 /// A pattern reduced to what decides whether it matches.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Shape {
     Any,
+    /// Inclusive bounds. A single exact number has equal bounds.
+    Interval(Value, Value),
     Constructor(Constructor, Vec<Shape>),
     Or(Vec<Shape>),
 }
@@ -23,8 +28,6 @@ pub enum Constructor {
     Product,
     /// A literal of a type with too many values to list. The text identifies the value.
     Literal(Constant),
-    /// Inclusive bounds of an int range.
-    Range(Constant, Constant),
 }
 
 /// The constructors of a type. `T` identifies a type for the caller.
@@ -35,6 +38,8 @@ pub enum Space<T> {
         name: String,
         fields: Vec<T>,
     },
+    /// Unlike `num`, there is no value between consecutive integers.
+    Integer,
     /// Only `_` or a binding covers all values.
     Open,
 }
@@ -97,6 +102,7 @@ pub fn is_useful<T: Clone>(
 fn matches_all(shape: &Shape) -> bool {
     match shape {
         Shape::Any => true,
+        Shape::Interval(..) => false,
         Shape::Constructor(constructor, fields) => {
             *constructor == Constructor::Product && fields.iter().all(matches_all)
         }
@@ -170,7 +176,7 @@ fn uncovered<T: Clone>(
         Some(result)
     };
     match space(first) {
-        Space::Open => any_first(&rows),
+        Space::Integer | Space::Open => any_first(&rows),
         Space::Product { name, fields } => built(Constructor::Product, &name, &fields),
         Space::Sum(cases) => cases
             .iter()
@@ -182,6 +188,48 @@ fn uncovered<T: Clone>(
 /// A type without values, such as `Never`.
 fn is_empty<T>(ty: &T, space: &impl Fn(&T) -> Space<T>) -> bool {
     matches!(space(ty), Space::Sum(cases) if cases.is_empty())
+}
+
+/// A gap can start only at the first value or just after an earlier interval ends.
+/// For `num`, test the open side of that boundary instead of guessing a fraction.
+fn useful_interval(
+    rows: &[Row],
+    start: &Value,
+    end: &Value,
+    integer: bool,
+    mut useful_tail: impl FnMut(&[Row]) -> bool,
+) -> bool {
+    let less = |a: &Value, b: &Value| number::compare(a, b) == Some(Ordering::Less);
+    let mut uncovered_at = |point: &Value, after: bool| {
+        let mut tails = Vec::new();
+        for row in rows {
+            match row[0] {
+                Shape::Any => {}
+                Shape::Interval(lo, hi)
+                    if !less(point, lo) && !less(hi, point) && !(after && hi == point) => {}
+                _ => continue,
+            }
+            tails.push(row[1..].to_vec());
+        }
+        useful_tail(&tails)
+    };
+    if uncovered_at(start, false) {
+        return true;
+    }
+    if start == end {
+        return false;
+    }
+    rows.iter().any(|row| {
+        let Shape::Interval(_, hi) = row[0] else { return false };
+        if less(hi, start) || !less(hi, end) {
+            return false;
+        }
+        if integer {
+            uncovered_at(&number::add(hi, &Value::int(1)), false)
+        } else {
+            uncovered_at(hi, true)
+        }
+    })
 }
 
 fn useful<T: Clone>(
@@ -196,6 +244,11 @@ fn useful<T: Clone>(
         Shape::Or(choices) => choices
             .iter()
             .any(|choice| useful(&rows, &[&[choice], &row[1..]].concat(), types, space)),
+        Shape::Interval(start, end) => {
+            useful_interval(&rows, start, end, matches!(space(first), Space::Integer), |tails| {
+                useful(tails, &row[1..], rest, space)
+            })
+        }
         Shape::Constructor(constructor, fields) => {
             let field_types = match (space(first), constructor) {
                 (Space::Sum(cases), Constructor::Variant(index)) => cases[*index].fields.clone(),
@@ -218,7 +271,7 @@ fn useful<T: Clone>(
                 return useful(&defaults(&rows), &row[1..], rest, space);
             }
             match space(first) {
-                Space::Open => useful(&defaults(&rows), &row[1..], rest, space),
+                Space::Integer | Space::Open => useful(&defaults(&rows), &row[1..], rest, space),
                 Space::Product { fields, .. } => whole(Constructor::Product, &fields),
                 Space::Sum(cases) => cases
                     .iter()

@@ -551,12 +551,14 @@ impl<'a> Checker<'a> {
         match &pattern.kind {
             PatternKind::Wildcard | PatternKind::Binding(_) => Shape::Any,
             PatternKind::Literal(Constant::Bool(value)) => variant(usize::from(!value), Vec::new()),
+            PatternKind::Literal(value @ Constant::Number(_)) => {
+                let point = value.value();
+                Shape::Interval(point.clone(), point)
+            }
             PatternKind::Literal(value) => {
                 Shape::Constructor(Constructor::Literal(value.clone()), Vec::new())
             }
-            PatternKind::Range { start, end } => {
-                Shape::Constructor(Constructor::Range(start.clone(), end.clone()), Vec::new())
-            }
+            PatternKind::Range { start, end } => Shape::Interval(start.value(), end.value()),
             PatternKind::Variant { variant: index, fields } => {
                 variant(*index as usize, all(fields))
             }
@@ -591,6 +593,9 @@ impl<'a> Checker<'a> {
             Type::Named(named) => named,
             _ => return Space::Open,
         };
+        if named.item == self.builtin().int {
+            return Space::Integer;
+        }
         if named.item == self.builtin().bool {
             let case = |name: &str| Case { name: name.into(), fields: Vec::new() };
             return Space::Sum(vec![case("true"), case("false")]);
