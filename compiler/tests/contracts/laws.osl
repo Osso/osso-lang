@@ -256,7 +256,7 @@ pure fn byte_edges(data: bytes, part: bytes, start: int)
     assert(data.starts_with(part) == data.starts_with(part, 0));
 }
 
-pure fn byte_search(data: bytes, part: bytes, start: int)
+pure fn byte_search(data: bytes, part: bytes, start: int, candidate: int)
     requires 0 <= start && start <= data.len()
     ensures true
 {
@@ -267,6 +267,12 @@ pure fn byte_search(data: bytes, part: bytes, start: int)
     if let Some(at) = hit {
         assert(start <= at && at + part.len() <= data.len());
         assert(data.starts_with(part, at));
+    }
+    if start <= candidate && candidate <= data.len() && data.starts_with(part, candidate) {
+        assert(match hit {
+            Some(at) => at <= candidate,
+            None => false,
+        });
     }
 }
 
