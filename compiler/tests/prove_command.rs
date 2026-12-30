@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 35, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 36, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -44,6 +44,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::and_then",
         "Option::is_some_and",
         "str::replace",
+        "str::split",
         "List::push",
         "Map::insert",
         "Map::remove",
@@ -60,7 +61,24 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("35 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("36 passed, 0 failed"), "{report}");
+}
+
+#[test]
+fn splitting_with_an_empty_separator_panics_before_returning() {
+    let file = "split_text.osl";
+    write_program(
+        file,
+        r#"pure fn bad(text: str, sep: str, n: int) -> List<str>
+    requires n == 700000
+    ensures true
+{ text.split(sep) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("`split` needs a separator that is not empty"), "{report}");
+    assert!(report.contains("n = 700000"), "{report}");
 }
 
 #[test]

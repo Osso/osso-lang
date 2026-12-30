@@ -154,6 +154,16 @@ pure fn from_list(pairs: List<(int, str)>) -> Map<int, str>
     Map::from(pairs)
 }
 
+pure fn pieces(text: str, separator: str) -> List<str>
+    requires !separator.is_empty()
+    ensures !result.is_empty()
+    ensures result.len() <= text.char_count() + 1
+    ensures text.contains(separator) || result == [text]
+    ensures !text.contains(separator) || result.len() >= 2
+{
+    text.split(separator)
+}
+
 pure fn escape_text(text: str) -> str
     ensures !result.contains("<") && !result.contains(">") && !result.contains("\"")
     ensures result.contains("é") == text.contains("é")

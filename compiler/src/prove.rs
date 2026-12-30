@@ -1984,6 +1984,17 @@ impl<'a> Prover<'a> {
                 self.replacements.insert(result.clone(), (a.into(), b.into(), values[2].clone()));
                 result
             }
+            "str::split" => {
+                self.require(state, format!("(> (str.len {b}) 0)"), site)?;
+                let parts = self.symbol(ty)?;
+                let count = self.length(&parts);
+                let found = self.text_contains(a, b);
+                let single = one_item(a);
+                state.path.push(format!(
+                    "(ite {found} (<= 2 {count} (+ (str.len {a}) 1)) (= {parts} {single}))"
+                ));
+                parts
+            }
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
             "Map::from" => self.map_from_list(ty, a)?,

@@ -26,6 +26,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: contradictory `requires` give `unknown`, not `proved`.
 - [x] CHOSEN: Outside callbacks, `prove` can show that `str.replace` returns the source unchanged when the pattern is absent. For a one-character pattern and a one-character `contains` query on a tracked result, it can use retention, removal, and introduction facts through replacement chains. A later step can put back a character that an earlier step removed. See [partial text replacement](../wiki/proofs.md#partial-text-replacement) for the limits of chain tracking.
 
+- CHOSEN: `str.split` requires a nonempty separator. Outside callbacks, no match gives `[text]`; a match gives at least two parts and at most `text.char_count() + 1`. The model does not determine the contents after a match.
+
 ### What `prove` knows
 
 | Part | Known | `unknown` |
