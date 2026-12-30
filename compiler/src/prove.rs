@@ -2500,8 +2500,8 @@ impl<'a> Prover<'a> {
             "(assert (=> (>= {index} 0) (and (<= 0 {at} {bytes}) (<= {index} {chars}))))"
         ))?;
         self.tell(&format!("(assert (=> (>= {index} 0) (= (byte_offset {text} {index}) {at})))"))?;
-        self.tell(&format!("(assert (=> (= {at} 0) (= {index} 0)))"))?;
-        self.tell(&format!("(assert (=> (= {at} {bytes}) (= {index} {chars})))"))?;
+        self.tell(&format!("(assert (= (= {at} 0) (= {index} 0)))"))?;
+        self.tell(&format!("(assert (= (= {at} {bytes}) (= {index} {chars})))"))?;
         self.tell(&format!(
             "(assert (=> (and (= {bytes} {chars}) (<= 0 {at} {bytes})) (= {index} {at})))"
         ))?;
