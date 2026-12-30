@@ -89,7 +89,7 @@ The model does not compute digits, separators, or exact length in general. See t
 
 `List.reversed()` creates a fresh sequence symbol and records the receiver term at the time of the call. Later writes to the receiver do not change this snapshot. The view has the same length as the snapshot. For each observed read at an in-bounds index `i`, `list_read` equates the item to the snapshot item at `len - 1 - i`, where `len` is the snapshot length. The mirrored read also uses `list_read`, so it can use facts from a source view.
 
-Reversing a tracked reversal result again cancels the reversal: the prover returns the recorded source term. This rule applies to the tracked result itself, not to a list changed after that reversal. The model adds no quantified fact for unread items and does not guarantee equality proofs for arbitrary lists or views.
+Reversing a tracked reversal result again cancels the reversal: the prover returns the recorded source term. This rule applies to the tracked result itself, not to a list changed after that reversal. For `==` or `!=` between two tracked reversal results, the prover compares their recorded source snapshots under the usual list item equality rules. The comparison gives `unknown` if the item type is a map or a float, or contains either. The model adds no quantified fact for unread items and does not guarantee equality proofs for arbitrary lists or views.
 
 `List::pop` writes the sequence prefix before the last item. It uses `list_read` on the pre-write list at `len - 1`, so it returns `Some` of the old last item on nonempty input. On empty input, the prefix remains empty and the result is `None`.
 
