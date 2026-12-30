@@ -1812,7 +1812,7 @@ fn main() -> () ! fs::IoError {
     fs::write_text(first, "")?;
     fs::write_text(second, "")?;
     let worker = task::spawn(() => lock_then_panic(first, second));
-    if let Err(error) = worker.join() {
+    if let Err(error: task::TaskPanicked) = worker.join() {
         print(error.message);
     }
     print("{FileLock::try_take(first)?.is_some()} {FileLock::try_take(second)?.is_some()}");
