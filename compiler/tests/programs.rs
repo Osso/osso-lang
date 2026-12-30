@@ -89,7 +89,7 @@ fn help_and_version_do_not_need_the_compiler_stack() {
         ("test", &["--only", "--limit", "--release", "--contracts"]),
         ("prove", &["--all"]),
         ("eval", &["<expression>"]),
-        ("doc", &["<name>"]),
+        ("doc", &["<name>", "str::next_char_boundary"]),
         ("check", &["--json"]),
         ("fmt", &["--check"]),
     ];
@@ -135,10 +135,63 @@ fn doc_shows_public_signatures_and_their_comments_without_bodies() {
     let read = lookup("std::fs::read_text");
     assert!(read.ends_with("pub fn read_text(path: str) -> str ! IoError;\n"));
     assert!(!read.contains("struct Reader"));
+
+    let next_boundary = lookup("str::next_char_boundary");
+    assert_eq!(lookup("std::prelude::str::next_char_boundary"), next_boundary);
+    assert_eq!(
+        next_boundary,
+        concat!(
+            "pub struct str: Show & Ord & Hash {\n",
+            "    /// Step one Unicode scalar forward from byte offset `at`, without scanning the prefix.\n",
+            "    /// Returns the new byte offset.\n",
+            "    /// Returns `None` if `at` is not a UTF-8 boundary or is the end of the text.\n",
+            "    pub pure fn next_char_boundary(self, at: int) -> Option<int>;\n",
+            "}\n",
+        ),
+    );
+    assert_eq!(
+        lookup("std::io::Input::read_record"),
+        concat!(
+            "pub enum Input {\n",
+            "    /// A whole record through the first `byte`, including it, or the rest at EOF.\n",
+            "    /// Empty only at EOF with no bytes left. Panics if `byte` is outside 0..=255.\n",
+            "    /// On an I/O error, file input retains partial bytes for the next read;\n",
+            "    /// standard input discards them. Use `read_until` to bound memory for long records.\n",
+            "    pub fn read_record(self, byte: int) -> bytes ! IoError;\n",
+            "}\n",
+        ),
+    );
+    assert_eq!(
+        lookup("Option::unwrap_or"),
+        concat!(
+            "pub enum Option<T> {\n",
+            "    /// The value, or `other`. A pure argument is calculated only when it is needed, here and in the\n",
+            "    /// other methods of `Option` and `Fallible`.\n",
+            "    pub pure fn unwrap_or(self, other: T) -> T;\n",
+            "}\n",
+        ),
+    );
+    assert_eq!(
+        lookup("List::sorted"),
+        "impl<T: Ord> OrderedList<T> for List<T> {\n    pure fn sorted(self) -> List<T>;\n}\n",
+    );
+    assert_eq!(
+        lookup("std::url::Url::parse"),
+        concat!(
+            "pub struct Url: Show {\n",
+            "    /// Every text is an address, perhaps a relative one.\n",
+            "    pub pure fn parse(text: str) -> Url;\n",
+            "}\n",
+        ),
+    );
+
     for args in [
         vec!["doc"],
         vec!["doc", "Missing"],
         vec!["doc", "std::sqlite::connect"],
+        vec!["doc", "std::url::Url::directory"],
+        vec!["doc", "str::missing"],
+        vec!["doc", "std::io::Input::read_record::extra"],
         vec!["doc", "std::io::"],
         vec!["doc", "str", "bytes"],
     ] {
