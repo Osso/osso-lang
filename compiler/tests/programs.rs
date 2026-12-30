@@ -171,6 +171,10 @@ fn doc_shows_public_signatures_and_their_comments_without_bodies() {
             "}\n",
         ),
     );
+    let sorted = lookup("OrderedList::sorted");
+    assert!(sorted.starts_with("pub trait OrderedList<T> {"));
+    assert!(sorted.contains("Items that compare equal keep their original order."));
+    assert!(!sorted.contains("fn sort("));
     assert_eq!(
         lookup("List::sorted"),
         "impl<T: Ord> OrderedList<T> for List<T> {\n    pure fn sorted(self) -> List<T>;\n}\n",

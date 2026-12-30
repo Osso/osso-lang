@@ -17,7 +17,7 @@ usage: osso <command>
                             `--release` makes `build` and `test` use LLVM
   prove <function> [path]   prove the contract of a function; `--all` takes every contract
   eval '<expression>'       print the value of an expression
-  doc <name>                show standard declarations, e.g. `doc bytes` or `doc std::fs`
+  doc <name>                show standard declarations, e.g. `doc bytes::get` or `doc std::fs`
   check [--json] [path]     report the errors of a file or project; --json prints one per line
   fmt [--check] [path...]   format files; the default path is the current directory
   --version                 print the version
@@ -159,7 +159,8 @@ Example: osso eval '1 / 3 + 2 / 3'",
         ),
         "doc" => (
             commands::DOC_USAGE,
-            "Show public declarations and comments for a prelude name, a standard module or a name in it.
+            "Show a standard module, a public declaration or one method with its comments.
+For a method, use Type::method or std::module::Type::method.
 No project is needed.
 
 Examples: osso doc bytes

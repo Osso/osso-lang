@@ -2,7 +2,7 @@
 
 For a writer who knows Rust, Python or TypeScript. Each example is a whole program, and a test checks it. The exact rules are in the [language contract](../specs/language.md).
 
-**The standard library declares its methods and functions in [`std/`](../../std/)**. To find a method before you write a helper, run `osso doc bytes`, `osso doc str` or `osso doc List`. For a whole module, use `osso doc std::fs`. For a single type or function, use `osso doc std::io::Input` or `osso doc std::fs::read_text`. To read one method with its type bounds, use `osso doc str::next_char_boundary`, `osso doc List::sorted` or `osso doc std::io::Input::read_record`. These commands show the signatures and comments from your compiler. They work outside a project. `std/prelude.osl` needs no import. The other modules need one, such as `use std::fs;`.
+**The standard library declares its methods and functions in [`std/`](../../std/)**. To find a method before you write a helper, run `osso doc bytes`, `osso doc str` or `osso doc List`. For a whole module, use `osso doc std::fs`. For a single type or function, use `osso doc std::io::Input` or `osso doc std::fs::read_text`. To read one method, use `osso doc str::next_char_boundary` or `osso doc std::io::Input::read_record`. For a trait method, `osso doc OrderedList::sorted` shows the trait’s description and `osso doc List::sorted` shows the `T: Ord` requirement for lists. These commands show the signatures and comments from your compiler. They work outside a project. `std/prelude.osl` needs no import. The other modules need one, such as `use std::fs;`.
 
 | Module | What it has |
 |---|---|
