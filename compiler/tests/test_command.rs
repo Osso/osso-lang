@@ -291,6 +291,33 @@ failed: app::store \"other bad\" at src/store.test.osl:5
 }
 
 #[test]
+fn full_test_runs_keep_passes_for_each_mode() {
+    let main = "pure fn value() -> int
+    ensures result > 0
+{ 1 }
+fn main() {}
+";
+    let tests = "use app::value;\ntest \"positive\" { assert(value() > 0); }\n";
+    let project = Project::new("test_modes", &[("main.osl", main), ("main.test.osl", tests)]);
+    let modes: [(&[&str], usize); 3] =
+        [(&[], 2), (&["--release"], 1), (&["--release", "--contracts"], 2)];
+    let assert_cycle = || {
+        for reuse in [false, true] {
+            for (args, count) in modes {
+                let (passed, unchanged) = if reuse { (0, count) } else { (count, 0) };
+                let summary = format!(
+                    "{passed} passed, 0 failed, {unchanged} unchanged since their last pass"
+                );
+                assert_eq!(project.test(args), (summary, 0), "test flags: {args:?}");
+            }
+        }
+    };
+    assert_cycle();
+    project.write("main.osl", &main.replace("{ 1 }", "{ 2 }"));
+    assert_cycle();
+}
+
+#[test]
 fn release_filter_needs_clang_only_for_selected_uncached_tests() {
     let tests = "test \"cached\" {}\ntest \"fresh\" {}\n";
     let files = [("main.osl", "fn main() {}\n"), ("main.test.osl", tests)];
