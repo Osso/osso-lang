@@ -747,7 +747,6 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
     let directory_order = std::fs::read_dir(&directory)
         .unwrap()
         .map(|entry| {
-            use std::fmt::Write;
             let mut hex = String::new();
             for b in entry.unwrap().file_name().as_bytes() {
                 write!(hex, "{b:02x}").unwrap();
