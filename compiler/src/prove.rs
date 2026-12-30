@@ -2424,9 +2424,10 @@ impl<'a> Prover<'a> {
                 Kind::Bytes => self.checked_byte(value, state, site)?,
                 _ => value.clone(),
             };
-            // Only direct reads need the contents. Leave the whole span abstract.
+            // Slices and copies see the sequence itself, not the direct read shortcut.
             let part = self.symbol(ty)?;
             state.path.push(format!("(= (seq.len {part}) {count})"));
+            state.path.push(self.for_items(&part, |_, item| format!("(= {item} {value})")));
             (part, Replacement::Fill { end: end.clone(), value })
         } else {
             (args[1].clone(), Replacement::Range(args[1].clone()))

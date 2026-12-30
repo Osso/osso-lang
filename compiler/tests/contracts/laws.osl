@@ -466,6 +466,7 @@ pure fn byte_fill(data: bytes, at: int, n: int, byte: int, i: int)
     assert(out.len() == data.len());
     if at <= i && i < at + n {
         assert(out[i] == byte);
+        assert(out.slice(at..at + n)[i - at] == byte);
     } else {
         assert(out.get(i) == data.get(i));
     }
@@ -480,6 +481,9 @@ pure fn list_fill(data: List<int>, at: int, n: int, value: int, i: int)
     assert(out.len() == data.len());
     if at <= i && i < at + n {
         assert(out[i] == value);
+        let mut copy = data;
+        copy.overwrite(0, out);
+        assert(copy[i] == value);
     } else {
         assert(out.get(i) == data.get(i));
     }
