@@ -2507,8 +2507,30 @@ fn private_parts_stay_in_their_module() {
         |body: &str| check_all(&[store, ("app", &format!("use store;\nfn f() {{ {body} }}"))]);
     assert_eq!(using("print(store::item().name);"), NONE);
     assert_eq!(
-        using("print(store::item().id);")[0],
-        "E0202 the field `id` is private [write `pub` before its declaration, or use a method of the type]"
+        using(
+            r#"let base = store::item();
+            let updated = store::Item { ...base, name: "b" };
+            let store::Item { name, .. } = updated;
+            print(name);"#
+        ),
+        NONE
+    );
+
+    let private_id = "E0202 the field `id` is private [write `pub` before its declaration, or use a method of the type]";
+    for body in [
+        "print(store::item().id);",
+        r#"let _ = store::Item { name: "b", id: 2 };"#,
+        "let store::Item { name: _, id: _ } = store::item();",
+    ] {
+        assert_eq!(using(body), [private_id], "{body}");
+    }
+    assert_eq!(
+        using(r#"let _ = store::Item { id: 1, name: "b", id: 2 };"#),
+        [private_id, private_id, "E0415 the field `id` is already set"]
+    );
+    assert_eq!(
+        using("let store::Item { id: _, name: _, id: _ } = store::item();"),
+        [private_id, private_id, "E0415 the pattern already matches the field `id`"]
     );
     assert_eq!(using("store::item().hidden();")[0][..5], *"E0202");
 }
