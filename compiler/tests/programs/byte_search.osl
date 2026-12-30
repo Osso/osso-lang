@@ -74,6 +74,11 @@ fn main() {
     print((whole[0][0], data[0]));
 
     let binary = b"a\xff\0b\xff\0c";
+    assert(binary.split_once(b"\xff\0") == Some((b"a", b"b\xff\0c")));
+    assert(b"ababa".split_once(b"aba") == Some((b"", b"ba")));
+    assert(b"key=".split_once(b"=") == Some((b"key", b"")));
+    assert(binary.split_once(b"") == Some((b"", binary)));
+    assert(b"".split_once(b"=") == None);
     let inclusive: List<bytes> = binary.split_inclusive(b"\xff\0");
     assert(inclusive == [b"a\xff\0", b"b\xff\0", b"c"]);
     assert(bytes::join(inclusive) == binary);
