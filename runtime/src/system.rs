@@ -5,7 +5,7 @@ use crate::effect::Effect;
 use crate::native::{Native, byte_of, count_of, native, read_limit};
 use crate::number;
 use crate::operations::{show, type_named};
-use crate::value::{Data, Value};
+use crate::value::{Data, TypeId, Value};
 use std::ffi::{CString, OsStr, OsString};
 use std::fs;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
@@ -130,9 +130,13 @@ fn directory_items<T>(
     Ok(Value::list(entries.into_iter().map(|(name, info)| item(name, info)).collect()))
 }
 
+// Do not scan the program's type declarations for each entry in a directory walk.
+static FILE_KIND: LazyLock<TypeId> = LazyLock::new(|| type_named("std::fs", "FileKind"));
+static METADATA: LazyLock<TypeId> = LazyLock::new(|| type_named("std::fs", "Metadata"));
+
 fn entries_bytes(path: &OsStr) -> io::Result<Value> {
     let entry = type_named("std::fs", "DirEntry");
-    let kind = type_named("std::fs", "FileKind");
+    let kind = *FILE_KIND;
     directory_items(path, true, fs::DirEntry::file_type, |name, file_type| {
         let tag = Value::tag(kind, file_kind(file_type) as u32);
         Value::record(entry, 0, vec![from_bytes(name), tag])
@@ -164,7 +168,7 @@ fn file_kind(file_type: fs::FileType) -> FileKind {
 pub(crate) fn metadata(found: fs::Metadata) -> Value {
     let kind = file_kind(found.file_type());
     let fields = vec![
-        Value::tag(type_named("std::fs", "FileKind"), kind as u32),
+        Value::tag(*FILE_KIND, kind as u32),
         Value::int(found.len() as i64),
         number::seconds(found.mtime().into(), found.mtime_nsec()),
         Value::int(i64::from(found.mode() & 0o7777)),
@@ -176,7 +180,7 @@ pub(crate) fn metadata(found: fs::Metadata) -> Value {
         // Linux st_blocks counts 512-byte units, not the preferred I/O block size.
         Value::wide(i128::from(found.blocks()) * 512),
     ];
-    Value::record(type_named("std::fs", "Metadata"), 0, fields)
+    Value::record(*METADATA, 0, fields)
 }
 
 fn utf8_path(path: PathBuf) -> io::Result<String> {
