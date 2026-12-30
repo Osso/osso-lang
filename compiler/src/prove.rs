@@ -2435,7 +2435,12 @@ impl<'a> Prover<'a> {
         // Link the search to the direct slice comparison without unfolding the search.
         let matches = bytes_match_at(data, part, start);
         state.path.push(format!("(= (= {index} {start}) {matches})"));
-        self.option_value(ty, &format!("(>= {index} 0)"), index)
+        let found = format!("(>= {index} 0)");
+        let at_hit = bytes_match_at(data, part, &index);
+        state.path.push(format!(
+            "(=> {found} (and (<= {start} {index}) (<= (+ {index} (seq.len {part})) (seq.len {data})) {at_hit}))"
+        ));
+        self.option_value(ty, &found, index)
     }
 
     /// What a runtime function gives.

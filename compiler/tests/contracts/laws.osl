@@ -262,7 +262,12 @@ pure fn byte_search(data: bytes, part: bytes, start: int)
 {
     assert(data.find(part).is_some() == data.contains(part));
     assert(data.find(b"", start) == Some(start));
-    assert((data.find(part, start) == Some(start)) == data.starts_with(part, start));
+    let hit = data.find(part, start);
+    assert((hit == Some(start)) == data.starts_with(part, start));
+    if let Some(at) = hit {
+        assert(start <= at && at + part.len() <= data.len());
+        assert(data.starts_with(part, at));
+    }
 }
 
 pure fn byte_enumerate(data: bytes, index: int)
