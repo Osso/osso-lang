@@ -67,5 +67,11 @@ pub fn sources() -> Vec<Source> {
         file: format!("m{index}.osl"),
         text: module(index),
     };
-    (0..MODULES).map(source).collect()
+    let last = MODULES - 1;
+    let main = Source {
+        name: "bench".into(),
+        file: "main.osl".into(),
+        text: format!("use bench::m{last};\nfn main() {{ print(m{last}::next0(1)); }}\n"),
+    };
+    (0..MODULES).map(source).chain([main]).collect()
 }

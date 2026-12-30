@@ -2,7 +2,7 @@
 
 # `osso run` after a one-line edit, in millions of user instructions. Time depends on the other work
 # of the computer; this number repeats to about 0.1%.
-run_instructions = 860
+run_instructions = 710
 
 # `.osso` after builds and tests with several edits, in KiB.
-artifacts = 24_000
+artifacts = 16_000

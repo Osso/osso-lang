@@ -1,26 +1,28 @@
-//! Time of each stage up to machine code on a generated project of about 50,000 lines.
+//! Time of each stage through dev linking on the project used by `budgets`.
 
 mod generated;
 
-use generated::MODULES;
 use osso::analysis::Analysis;
 use osso::check::check;
-use osso::lower::{Context, lower};
-use osso::machine::emit;
-use osso::program::{Program, map_parallel};
+use osso::link::{self, Mode};
+use osso::program::Program;
 use osso::resolve::resolve;
 use osso::signature::collect;
 use osso::standard;
 use std::time::Instant;
 
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
-    let mut sources = generated::sources();
+    let sources = generated::sources();
     let lines: usize = sources.iter().map(|source| source.text.lines().count()).sum();
-    sources.extend(standard::sources());
-    println!("{lines} lines, {MODULES} modules");
+    println!("{lines} lines, {} modules", sources.len());
     for round in 1..=3 {
+        let mut sources = sources.clone();
         let start = Instant::now();
-        let program = Program::parse(sources.clone());
+        standard::add_needed(&mut sources);
+        let program = Program::parse(sources);
         let parsed = start.elapsed();
         let resolved = resolve(&program);
         let signatures = collect(&program, &resolved);
@@ -37,10 +39,7 @@ fn main() {
             bodies: checked.bodies,
             attributes: checked.attributes,
         };
-        let context = Context::new(&program, &analysis);
-        let sizes = map_parallel(&analysis.bodies, |(id, body)| {
-            lower(&context, *id, body).iter().map(|f| emit(f).bytes.len()).sum::<usize>()
-        });
+        let image = link::build(&program, &analysis, "bench", Mode::Dev).unwrap();
         let compiled = start.elapsed();
         for id in program.ids() {
             assert_eq!(program.module(id).errors, []);
@@ -48,11 +47,11 @@ fn main() {
         assert_eq!((errors, signature_errors, checked.errors), (vec![], vec![], vec![]));
         println!(
             "round {round}: parse {parsed:.1?}, declarations {:.1?}, bodies {:.1?}, \
-             code {:.1?} ({} KiB), total {compiled:.1?}",
+             code and link {:.1?} ({} code bytes), total {compiled:.1?}",
             declared - parsed,
             total - declared,
             compiled - total,
-            sizes.iter().sum::<usize>() / 1024
+            image.code.len()
         );
     }
 }

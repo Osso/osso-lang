@@ -72,9 +72,6 @@ impl Project {
         let directory = root.join("src");
         std::fs::create_dir_all(&directory)?;
         std::fs::write(root.join("osso.toml"), "name = \"bench\"\n")?;
-        let last = MODULES - 1;
-        let main = format!("use bench::m{last};\nfn main() {{ print(m{last}::next0(1)); }}\n");
-        std::fs::write(directory.join("main.osl"), main)?;
         let test = "use bench::m0;\ntest \"step\" { assert(m0::step1(1) == 2); }\n";
         std::fs::write(directory.join("m0.test.osl"), test)?;
         let sources = generated::sources();
