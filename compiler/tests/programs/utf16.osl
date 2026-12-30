@@ -63,6 +63,33 @@ fn check_char_take_join(text: str) {
     assert(original == "b界");
 }
 
+fn check_char_slice_join(text: str) {
+    assert(text.chars().slice(1..3).join("") == "é🎯");
+    assert(text.chars().slice(1..=2).join("") == "é🎯");
+    assert(text.chars().slice(..=1).join("") == "aé");
+    assert(text.chars().slice(..2).join("") == "aé");
+    assert(text.chars().slice(2..).join("") == "🎯界");
+    assert(text.chars().slice(4..).join("") == "");
+    assert("".chars().slice(0..0).join("") == "");
+    assert("e\u{301}x".chars().slice(1..2).join("") == "\u{301}");
+    assert(text.chars().slice(1..3).join("|") == "é|🎯");
+
+    let mut original = text;
+    let mut seen = [];
+    let part = original.chars().slice({
+        seen.push("start");
+        original = "b界";
+        1
+    }..{
+        seen.push(original);
+        original = "";
+        3
+    }).join("");
+    assert(part == "é🎯");
+    assert(original == "");
+    assert(seen == ["start", "b界"]);
+}
+
 fn first_non_a(text: str) -> Option<str> {
     for c in text.chars() {
         if c == "a" {
@@ -155,6 +182,7 @@ fn main() {
     check_char_get_order();
     check_char_index_order();
     check_char_take_join(text);
+    check_char_slice_join(text);
     check_char_loops(text);
     assert(text.chars().any(c => {
         if c == "界" {

@@ -1252,6 +1252,54 @@ fn a_char_list_index_outside_the_text_panics_in_both_modes() {
 }
 
 #[test]
+fn a_char_slice_join_preserves_bounds_panics_in_both_modes() {
+    let name = "char_slice_join";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    let check = |expression: &str, message: &str| {
+        let source = format!(
+            "fn fail_text() -> str {{ panic(\"receiver\") }}
+fn fail_bound(message: str) -> int {{ panic(message) }}
+fn main() {{
+    let text = \"é🎯\";
+    print({expression});
+}}
+"
+        );
+        let (out, report, code) = run(name, &source);
+        let release = run_release(name, file.to_str().unwrap(), &[]);
+        let reports = [
+            ("dev", out, report, Some(code)),
+            ("release", text(&release.stdout), text(&release.stderr), release.status.code()),
+        ];
+        let expected = format!("panic: {message}");
+        for (mode, out, report, code) in reports {
+            assert_eq!((out.as_str(), code), ("", Some(101)), "{mode}, {expression}: {report}");
+            assert_eq!(report.lines().next(), Some(expected.as_str()), "{mode}, {expression}");
+        }
+    };
+    for (range, reported) in [
+        ("-1..1", "-1..1"),
+        ("0..-1", "0..-1"),
+        ("2..1", "2..1"),
+        ("0..3", "0..3"),
+        ("..=2", "0..3"),
+        ("3..", "3.."),
+        ("0..18446744073709551616", "0..18446744073709551616"),
+    ] {
+        check(
+            &format!(r#"text.chars().slice({range}).join("")"#),
+            &format!("the range {reported} is outside a length of 2"),
+        );
+    }
+    check(
+        r#"fail_text().chars().slice(fail_bound("start")..fail_bound("end")).join("")"#,
+        "receiver",
+    );
+    check(r#"text.chars().slice(fail_bound("start")..fail_bound("end")).join("")"#, "start");
+    check(r#"text.chars().slice(-1..fail_bound("end")).join("")"#, "end");
+}
+
+#[test]
 fn a_compressed_stream_needs_a_position_inside_the_input() {
     for start in ["-1", "4", "1000000000000000000000000"] {
         let source = format!(
