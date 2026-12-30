@@ -221,10 +221,11 @@ unsafe fn detach_from_file(start: usize, end: usize) -> Result<(), String> {
     Ok(())
 }
 
+type ReleaseObject<'a> = object::read::elf::ElfFile64<'a, object::LittleEndian>;
+
 /// The functions of a shared object, with the names in the program.
 fn object_functions(object: &[u8]) -> Result<Vec<(usize, usize, String)>, String> {
-    let object = object::File::parse(object).map_err(|error| error.to_string())?;
-    let context = positions(&object).map_err(|error| error.to_string())?;
+    let (object, context) = positions(object)?;
     let mut functions = Vec::new();
     for symbol in object.symbols().filter(|symbol| symbol.size() > 0) {
         let calls = context.find_frames(symbol.address()).skip_all_loads();
@@ -247,8 +248,7 @@ fn object_lines(
     object: &[u8],
     functions: Vec<(usize, usize, String)>,
 ) -> Result<Vec<(usize, usize, String)>, String> {
-    let object = object::File::parse(object).map_err(|error| error.to_string())?;
-    let context = positions(&object).map_err(|error| error.to_string())?;
+    let (_, context) = positions(object)?;
     let mut lines = Vec::new();
     for (start, end, function) in functions {
         let places = context.find_location_range(start as u64, end as u64);
@@ -266,18 +266,21 @@ fn object_lines(
 
 type Positions<'a> = addr2line::Context<EndianSlice<'a, LittleEndian>>;
 
-fn positions<'a>(object: &object::File<'a>) -> Result<Positions<'a>, gimli::Error> {
+fn positions(bytes: &[u8]) -> Result<(ReleaseObject<'_>, Positions<'_>), String> {
+    let object = ReleaseObject::parse(bytes).map_err(|error| error.to_string())?;
     let section = |id: gimli::SectionId| {
         let data = object.section_by_name(id.name()).and_then(|section| section.data().ok());
         Ok::<_, gimli::Error>(EndianSlice::new(data.unwrap_or_default(), LittleEndian))
     };
-    gimli::Dwarf::load(section).and_then(addr2line::Context::from_dwarf)
+    let context = gimli::Dwarf::load(section)
+        .and_then(addr2line::Context::from_dwarf)
+        .map_err(|error| error.to_string())?;
+    Ok((object, context))
 }
 
 /// The calls of a panic, the newest first, with the calls that LLVM put into their callers.
 fn describe_object(object: &[u8], base: usize, frames: &[Frame]) -> Result<String, String> {
-    let object = object::File::parse(object).map_err(|error| error.to_string())?;
-    let context = positions(&object).map_err(|error| error.to_string())?;
+    let (_, context) = positions(object)?;
     let mut lines = Vec::new();
     for frame in frames {
         // The address is after the call.

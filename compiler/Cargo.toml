@@ -5,12 +5,14 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-addr2line = "0.27.1"
+# Read LLVM's in-memory DWARF directly, without a file loader or name demangling.
+addr2line = { version = "0.27.1", default-features = false, features = ["std"] }
 # A fast hash; the keys come from source files, not from an attacker.
 foldhash = "0.2"
 libc = "0.2.192"
 mimalloc = "3.7.3"
-object = "0.41.1"
+# LLVM emits ELF with uncompressed debug sections on amd64 Linux.
+object = { version = "0.41.1", default-features = false, features = ["read_core", "elf", "std"] }
 osso-binding = { version = "0.1.0", path = "../binding" }
 osso-runtime = { path = "../runtime" }
 osso-std = { version = "0.1.0", path = "../std-bindings" }
