@@ -1240,16 +1240,17 @@ fn a_recursive_call_checks_a_permuted_type_argument_used_as_a_body_error() {
 
 const RECURSIVE_EXPANSION_ERRORS: &str = "struct E<T> { v: T } struct Other {}";
 
-fn assert_first_recursive_union_conflict(source: &str, expanded_error: &str) {
+fn assert_recursive_union_conflict(source: &str, initial_error: &str, expanded_error: &str) {
     let diagnostics = errors(source);
+    let initial_error = format!("`{initial_error}`");
     let expanded_error = format!("`{expanded_error}`");
     assert!(
         diagnostics.iter().any(|diagnostic| {
             diagnostic.starts_with("E0310 ")
-                && diagnostic.contains("`E<int>`")
+                && diagnostic.contains(&initial_error)
                 && diagnostic.contains(&expanded_error)
         }),
-        "expected E0310 for `E<int>` and {expanded_error} in {source}, got {diagnostics:?}"
+        "expected E0310 for {initial_error} and {expanded_error} in {source}, got {diagnostics:?}"
     );
 }
 
@@ -1265,9 +1266,23 @@ fn first_recursive_expansion_checks_field_error_unions() {
         let source = |error| {
             format!("{RECURSIVE_EXPANSION_ERRORS} {fields} fn take(x: Chain<{error}, int>) {{}}")
         };
-        assert_first_recursive_union_conflict(&source("E<int>"), "E<List<int>>");
+        assert_recursive_union_conflict(&source("E<int>"), "E<int>", "E<List<int>>");
         assert_eq!(errors(&source("Other")), NONE, "{fields}");
     }
+}
+
+#[test]
+fn second_recursive_expansion_checks_field_error_unions() {
+    let source = |error| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+            struct Chain<X, A, B> {{ value: int ! X | E<A>, next: Option<Chain<X, List<B>, List<B>>> }}
+            fn take(x: Chain<{error}, List<int>, int>) {{}}"
+        )
+    };
+    let initial_error = "E<List<int>>";
+    assert_recursive_union_conflict(&source(initial_error), initial_error, "E<List<List<int>>>");
+    assert_eq!(errors(&source("Other")), NONE);
 }
 
 #[test]
@@ -1282,7 +1297,29 @@ fn first_recursive_expansion_checks_function_error_unions() {
             "{RECURSIVE_EXPANSION_ERRORS} {chain} fn main() {{ let _ = chain::<{error}, int>; }}"
         )
     };
-    assert_first_recursive_union_conflict(&source("E<int>"), "E<Option<int>>");
+    assert_recursive_union_conflict(&source("E<int>"), "E<int>", "E<Option<int>>");
+    assert_eq!(errors(&source("Other")), NONE);
+}
+
+#[test]
+fn third_recursive_expansion_checks_function_error_unions() {
+    let grow = "fn grow<X, A, B, C>(x: X, a: A, b: B, c: C) {
+        let result: int ! X | E<A> = Err(x);
+        print(result);
+        grow(x, Some(b), Some(c), Some(c));
+    }";
+    let source = |error| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS} {grow}
+            fn main() {{ let _ = grow::<{error}, Option<Option<int>>, Option<int>, int>; }}"
+        )
+    };
+    let initial_error = "E<Option<Option<int>>>";
+    assert_recursive_union_conflict(
+        &source(initial_error),
+        initial_error,
+        "E<Option<Option<Option<int>>>>",
+    );
     assert_eq!(errors(&source("Other")), NONE);
 }
 
