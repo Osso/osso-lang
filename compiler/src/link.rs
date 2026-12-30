@@ -982,6 +982,27 @@ mod tests {
     use osso_runtime::native;
 
     #[test]
+    fn release_test_image_omits_literals_of_cached_tests() {
+        let source = crate::program::Source {
+            name: "app.test".into(),
+            file: "app.test.osl".into(),
+            text: r#"test "cached" { print("only in the cached test"); }
+                     test "pending" { print("only in the pending test"); }"#
+                .into(),
+        };
+        let program = Program::parse(standard::sources().chain([source]).collect());
+        let analysis = analyze(&program, &Bindings::standard().interfaces())
+            .unwrap_or_else(|_| panic!("the two tests must type-check"));
+        let mode = Mode::Release { contracts: false };
+        let build =
+            build_tests(&program, &analysis, mode, "", |test| test.name == "cached").unwrap();
+        let (image, _) = build.pending.unwrap();
+        let constants = image.header.constants;
+        assert!(constants.contains(&Constant::Str("only in the pending test".into())));
+        assert!(!constants.contains(&Constant::Str("only in the cached test".into())));
+    }
+
+    #[test]
     fn the_runtime_has_every_function_of_the_prelude() {
         let program = Program::parse(standard::sources().collect());
         let analysis = analyze(&program, &Bindings::standard().interfaces())
