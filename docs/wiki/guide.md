@@ -227,6 +227,8 @@ In Bash or Zsh, run `osso run raw_path.osl -- --path=$'a\xff' --count=2`. It pri
 
 The first `--` belongs to `osso run`. A built executable takes the program arguments directly. In both cases, the [launcher](../specs/tooling.md#build-run-eval) rejects non-UTF-8 arguments before `main` unless the program links `env::args_bytes()`, as this example does. Linking it does not change `cli::parse`: that function still panics on non-UTF-8 arguments. Use the pure `cli::read_bytes` to get help or errors without printing or exiting.
 
+To open a file whose name may not be UTF-8, use `fs::list_bytes(dir)?` to get the exact entry names, where `dir` is a `bytes` path. Select the name of the file you want, use `fs::join_bytes(dir, name)` to make its path, then pass that path to `Reader::open_bytes(path)?`. Keep the directory and name as bytes throughout. The list also includes directories, so do not treat every entry as a file.
+
 ### Read from a file or standard input
 
 Use `Input::open(path)?` for a text path or `Input::open_bytes(path)?` for raw path bytes. Only `-` selects standard input. To open a file named `-`, use `./-` or `Reader::open("-")?`.
