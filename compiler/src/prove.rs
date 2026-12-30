@@ -1946,7 +1946,7 @@ impl<'a> Prover<'a> {
         ty: &Type,
         state: State,
     ) -> Step<Flows<Term>> {
-        if !matches!(path, "List::push" | "Map::insert" | "Map::remove") {
+        if !matches!(path, "List::push" | "List::pop" | "Map::insert" | "Map::remove") {
             return unknown(format!("`prove` does not know `{path}`"));
         }
         self.trust(path);
@@ -1958,15 +1958,24 @@ impl<'a> Prover<'a> {
         self.then(flows, |this, mut state, mut values| {
             let (indexes, arguments) = values.split_at_mut(count);
             let old = this.read(frame, place, indexes, &mut state)?;
-            let (new, result) = if path == "List::push" {
-                let item = one_item(&arguments[0]);
-                (format!("(seq.++ {old} {item})"), this.data(ty, 0, &[])?)
-            } else {
-                // Reorder named arguments only after evaluating them in source order.
-                if args[0].param == 1 {
-                    arguments.swap(0, 1);
+            let of = this.ty(frame, &place.ty);
+            let (new, result) = match path {
+                "List::push" => {
+                    let item = one_item(&arguments[0]);
+                    (format!("(seq.++ {old} {item})"), this.data(ty, 0, &[])?)
                 }
-                this.change_map(&this.ty(frame, &place.ty), &old, arguments, ty, &mut state)?
+                "List::pop" => {
+                    let (prefix, last) = split_last(&old);
+                    let present = format!("(> (seq.len {old}) 0)");
+                    (prefix, this.option_value(ty, &present, last)?)
+                }
+                _ => {
+                    // Reorder named arguments only after evaluating them in source order.
+                    if args[0].param == 1 {
+                        arguments.swap(0, 1);
+                    }
+                    this.change_map(&of, &old, arguments, ty, &mut state)?
+                }
             };
             this.write(frame, place, indexes, new, &mut state)?;
             Ok(vec![(state, Exit::Value(result))])
@@ -2236,6 +2245,12 @@ fn one_item(item: &str) -> Term {
 }
 
 /// At the length, the prefix is the entire sequence and the suffix is empty: append.
+/// A negative extract count gives an empty sequence. The last item is valid only on a nonempty list.
+fn split_last(list: &str) -> (Term, Term) {
+    let index = format!("(- (seq.len {list}) 1)");
+    (format!("(seq.extract {list} 0 {index})"), item_at(list, &index))
+}
+
 fn splice_item(list: &str, index: &str, item: Option<&str>) -> Term {
     let middle = item.map(one_item).unwrap_or_default();
     format!(
