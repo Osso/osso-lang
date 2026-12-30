@@ -383,7 +383,14 @@ impl<'a> Prover<'a> {
     pub(super) fn lists_equal(&self, left: &str, right: &str) -> Term {
         let same =
             self.for_items(left, |index, item| format!("(= {item} {})", self.item(right, index)));
-        format!("(and (= {} {}) {same})", self.length(left), self.length(right))
+        let by_index = format!("(and (= {} {}) {same})", self.length(left), self.length(right));
+        let (Some((xs, a)), Some((ys, b))) = (self.filters.get(left), self.filters.get(right))
+        else {
+            return by_index;
+        };
+        // Identical decisions on equal input sequences keep the same occurrences in order.
+        let decisions = self.for_items(xs, |_, item| format!("(= {} {})", a.at(item), b.at(item)));
+        format!("(or {by_index} (and (= {xs} {ys}) {decisions}))")
     }
 
     /// That `condition`, which gets an index and its item, holds for the whole list.
