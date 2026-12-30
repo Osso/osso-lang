@@ -551,6 +551,13 @@ pure fn list_reverse(items: List<int>, index: int) -> List<int>
     items.reversed()
 }
 
+pure fn list_extrema(a: int, b: int, c: int) -> (Option<int>, Option<int>)
+    ensures result == (Some(a.min(b).min(c)), Some(a.max(b).max(c)))
+{
+    let items = [a, b, c];
+    (items.min(), items.max())
+}
+
 pure fn list_fold(start: int, a: int, b: int) -> int
     ensures result == 100 * start + 10 * a + b
 {

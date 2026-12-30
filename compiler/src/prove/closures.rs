@@ -118,6 +118,42 @@ impl<'a> Prover<'a> {
         })
     }
 
+    fn fold_item(&mut self, list: &str, index: usize, state: &mut State) -> Step<Term> {
+        if self.fold_steps == 64 {
+            return unknown("the proof needs more than 64 items across folds and extrema");
+        }
+        self.fold_steps += 1;
+        let (_, item) = self.list_read(list, &index.to_string(), state)?;
+        Ok(item)
+    }
+
+    pub(super) fn list_extreme(
+        &mut self,
+        list: &str,
+        comparison: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let Type::Named(option) = ty else { unreachable!("an extremum returns Option") };
+        let item_ty = &option.args[0];
+        if !matches!(self.kind(item_ty)?, Kind::Int) || self.in_closure {
+            return unknown("list extrema need integers outside arbitrary-item callbacks");
+        }
+        let Some(length) = self.fold_length(list, state) else {
+            return unknown("list extrema need an exact list length");
+        };
+        if length == 0 {
+            return self.data(ty, NONE as usize, &[]);
+        }
+        let mut best = self.fold_item(list, 0, state)?;
+        for index in 1..length {
+            let item = self.fold_item(list, index, state)?;
+            best =
+                self.short(format!("(ite ({comparison} {item} {best}) {item} {best})"), item_ty)?;
+        }
+        self.data(ty, SOME as usize, &[best])
+    }
+
     pub(super) fn fold_list(
         &mut self,
         receiver: &'a Expr,
@@ -143,12 +179,7 @@ impl<'a> Prover<'a> {
                     break;
                 }
                 sums = this.then(sums, |this, mut state, sum| {
-                    // Bound total expansion across nested folds, not just one list.
-                    if this.fold_steps == 64 {
-                        return unknown("the proof needs more than 64 `List::fold` steps");
-                    }
-                    this.fold_steps += 1;
-                    let (_, item) = this.list_read(&list, &index.to_string(), &mut state)?;
+                    let item = this.fold_item(&list, index, &mut state)?;
                     this.apply(combine, vec![sum, item], state)
                 })?;
             }

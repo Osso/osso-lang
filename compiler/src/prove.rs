@@ -2026,9 +2026,13 @@ impl<'a> Prover<'a> {
             self.require(&mut state, "false".into(), site)?;
             return Ok(Vec::new());
         }
-        let value = if path == "read"
-            && self.program.module(native.item.module).source.name == "std::binary"
-        {
+        let module = &self.program.module(native.item.module).source.name;
+        let value = if module == PRELUDE && matches!(path.as_str(), "min_ordered" | "max_ordered") {
+            let (method, comparison) =
+                if path == "min_ordered" { ("List::min", "<") } else { ("List::max", ">") };
+            self.trust(method);
+            self.list_extreme(&values[0], comparison, ty, &mut state)?
+        } else if path == "read" && module == "std::binary" {
             self.trust("std::binary::read");
             let Signature::Function(sig) = self.analysis.signatures.get(native.item) else {
                 unreachable!()
