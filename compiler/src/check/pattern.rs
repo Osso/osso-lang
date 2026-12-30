@@ -3,7 +3,7 @@
 use super::{Checker, Record};
 use crate::ast::{self, Literal, Name};
 use crate::diagnostic::Diagnostic;
-use crate::exhaustive::{Case, Constructor, Matrix, Shape, Space};
+use crate::exhaustive::{Case, Constructor, Matrix, Missing, Shape, Space};
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::Constant;
 use crate::literal;
@@ -562,7 +562,7 @@ impl<'a> Checker<'a> {
                 rows.push(row);
             }
         }
-        let gap = rows.missing(&ty, &|part| self.space(part));
+        let gap = self.missing_pattern(&rows, &ty);
         for span in unused {
             let message = "this arm never matches, because earlier arms cover it";
             self.report(Diagnostic::new("E0427", span, message).help("remove it"));
@@ -580,11 +580,27 @@ impl<'a> Checker<'a> {
         let shape = self.shape(pattern);
         let mut rows = Matrix::default();
         rows.push(&shape);
-        if let Some(gap) = rows.missing(&ty, &|ty| self.space(ty)) {
+        if let Some(gap) = self.missing_pattern(&rows, &ty) {
             let message = format!("this pattern does not match `{gap}`");
             let help = "add `else { ... }` to a `let`, or use `match`";
             self.report(Diagnostic::new("E0426", pattern.span, message).help(help));
         }
+    }
+
+    fn missing_pattern(&self, rows: &Matrix<'_>, ty: &Type) -> Option<Missing> {
+        rows.missing_with(ty, &|part| self.space(part), &|part, constructor, name, fields| {
+            if let Type::Named(named) = part {
+                let variant = match constructor {
+                    Constructor::Variant(index) => Some(*index),
+                    _ => None,
+                };
+                if let Some(record) = self.shared.records.get(&(named.item, variant)) {
+                    let name = record_pattern(name, record.fields, &fields);
+                    return Missing::Built { name, fields: Vec::new() };
+                }
+            }
+            Missing::Built { name: name.into(), fields }
+        })
     }
 
     fn shape(&self, pattern: &Pattern) -> Shape {
@@ -667,7 +683,11 @@ impl<'a> Checker<'a> {
                     format!("{}::", signature.name)
                 };
                 let case = |(name, fields): &(Box<str>, VariantFields)| Case {
-                    name: format!("{prefix}{name}"),
+                    name: if matches!(fields, VariantFields::Tuple(types) if types.is_empty()) {
+                        format!("{prefix}{name}()")
+                    } else {
+                        format!("{prefix}{name}")
+                    },
                     fields: match fields {
                         VariantFields::Unit => Vec::new(),
                         VariantFields::Tuple(types) => types.iter().map(one).collect(),
@@ -679,6 +699,23 @@ impl<'a> Checker<'a> {
             TypeBody::Trait => Space::Open,
         }
     }
+}
+
+/// Omit unconstrained fields instead of binding them or naming private fields.
+fn record_pattern(name: &str, fields: &[FieldSignature], values: &[Missing]) -> String {
+    if fields.is_empty() {
+        return format!("{name} {{}}");
+    }
+    let mut parts = Vec::new();
+    for (field, value) in fields.iter().zip(values) {
+        if *value != Missing::Any {
+            parts.push(format!("{}: {value}", field.name));
+        }
+    }
+    if parts.len() < fields.len() {
+        parts.push("..".into());
+    }
+    format!("{name} {{ {} }}", parts.join(", "))
 }
 
 /// The name in a pattern `Ok(...)` or `Err(...)`.

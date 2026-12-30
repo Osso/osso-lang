@@ -70,6 +70,9 @@ impl fmt::Display for Missing {
         if fields.is_empty() || name.starts_with("e: ") {
             return Ok(());
         }
+        if name.is_empty() && fields.len() == 1 {
+            return write!(out, "({},)", fields[0]);
+        }
         let fields: Vec<_> = fields.iter().map(Missing::to_string).collect();
         write!(out, "({})", fields.join(", "))
     }
@@ -87,10 +90,23 @@ impl<'a> Matrix<'a> {
     }
 
     pub fn missing<T: Clone>(&self, ty: &T, space: &impl Fn(&T) -> Space<T>) -> Option<Missing> {
+        self.missing_with(ty, space, &|_, _, name, fields| Missing::Built {
+            name: name.into(),
+            fields,
+        })
+    }
+
+    pub(crate) fn missing_with<T: Clone>(
+        &self,
+        ty: &T,
+        space: &impl Fn(&T) -> Space<T>,
+        build: &impl Fn(&T, &Constructor, &str, Vec<Missing>) -> Missing,
+    ) -> Option<Missing> {
         if self.rows.iter().any(|row| matches_all(row[0])) {
             return None;
         }
-        uncovered(&self.rows, std::slice::from_ref(ty), space).map(|mut values| values.remove(0))
+        uncovered(&self.rows, std::slice::from_ref(ty), space, build)
+            .map(|mut values| values.remove(0))
     }
 
     /// Whether `row` can match a value that no earlier row matches.
@@ -174,13 +190,14 @@ fn uncovered<T: Clone>(
     rows: &[Row],
     types: &[T],
     space: &impl Fn(&T) -> Space<T>,
+    build: &impl Fn(&T, &Constructor, &str, Vec<Missing>) -> Missing,
 ) -> Option<Vec<Missing>> {
     let Some((first, rest)) = types.split_first() else {
         return rows.is_empty().then(Vec::new);
     };
     let rows = expand(rows);
     let any_first = |rows: &[Row]| {
-        let mut values = uncovered(&defaults(rows), rest, space)?;
+        let mut values = uncovered(&defaults(rows), rest, space, build)?;
         values.insert(0, Missing::Any);
         Some(values)
     };
@@ -190,9 +207,9 @@ fn uncovered<T: Clone>(
     }
     let built = |constructor: Constructor, name: &str, fields: &[T]| {
         let inner = specialize(&rows, &constructor, fields.len());
-        let mut values = uncovered(&inner, &[fields, rest].concat(), space)?;
+        let mut values = uncovered(&inner, &[fields, rest].concat(), space, build)?;
         let rest = values.split_off(fields.len());
-        let mut result = vec![Missing::Built { name: name.to_string(), fields: values }];
+        let mut result = vec![build(first, &constructor, name, values)];
         result.extend(rest);
         Some(result)
     };
