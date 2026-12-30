@@ -182,7 +182,7 @@ pub fn build_tests(
     program: &Program,
     analysis: &Analysis,
     mode: Mode,
-    only: &str,
+    select: impl FnMut(&Test) -> bool,
     reuse: impl Fn(&Test) -> bool,
 ) -> Result<TestBuild, String> {
     let context = mode.context(program, analysis);
@@ -191,7 +191,7 @@ pub fn build_tests(
     if context.contracts {
         tests.extend(linker.contracts().filter_map(Contract::into_test));
     }
-    tests.retain(|test| test.module.contains(only) || test.name.contains(only));
+    tests.retain(select);
     if tests.is_empty() {
         return Ok(TestBuild { tests, pending: None });
     }
@@ -995,7 +995,7 @@ mod tests {
             .unwrap_or_else(|_| panic!("the two tests must type-check"));
         let mode = Mode::Release { contracts: false };
         let build =
-            build_tests(&program, &analysis, mode, "", |test| test.name == "cached").unwrap();
+            build_tests(&program, &analysis, mode, |_| true, |test| test.name == "cached").unwrap();
         let (image, _) = build.pending.unwrap();
         let constants = image.header.constants;
         assert!(constants.contains(&Constant::Str("only in the pending test".into())));

@@ -54,9 +54,17 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     let (program, analysis, bindings) = analyze_project(project)?;
     let passes =
         Passes::load(root.as_deref(), bindings.object.as_deref(), mode, limit).map_err(fail)?;
+    let mut unselected = HashSet::default();
+    let select = |test: &Test| {
+        let wanted = test.module.contains(only) || test.name.contains(only);
+        if !wanted && test.uses.is_empty() {
+            unselected.insert(test_name(test));
+        }
+        wanted
+    };
     let reuse = |test: &Test| test.uses.is_empty() && passes.known.contains(&passes.key(test));
     let TestBuild { tests, pending } =
-        build_tests(&program, &analysis, mode, only, reuse).map_err(fail)?;
+        build_tests(&program, &analysis, mode, select, reuse).map_err(fail)?;
     drop((program, analysis));
     if tests.is_empty() && !only.is_empty() {
         eprintln!(
@@ -77,7 +85,7 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     let is_failed = |index: usize| failures.iter().any(|failure| failure.test == index);
     let good =
         tests.iter().enumerate().filter(|(index, _)| !is_failed(*index)).map(|(_, test)| test);
-    passes.save(good, only.is_empty()).map_err(fail)?;
+    passes.save(good, &unselected).map_err(fail)?;
     println!(
         "{passed} passed, {failed} failed, {} unchanged since their last pass, in {} ms",
         tests.len() - ran,
@@ -98,10 +106,17 @@ fn show(test: &Test, failure: &Failure) {
     println!();
 }
 
-/// The keys of tests that passed, in a file of the project.
+/// A filter selects all tests with this module and name together.
+fn test_name(test: &Test) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (&test.module, &test.name).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The saved pairs of test name and dependency key.
 struct Passes {
     file: Option<PathBuf>,
-    known: HashSet<u64>,
+    known: HashSet<[u64; 2]>,
     /// The command, Rust libraries and time limit are not part of the code of a test.
     environment: u64,
 }
@@ -124,7 +139,9 @@ impl Passes {
         let file = root.map(|root| root.join(ARTIFACTS).join(name));
         let known = match file.as_ref().map(std::fs::read) {
             Some(Ok(bytes)) => {
-                bytes.as_chunks().0.iter().map(|key| u64::from_le_bytes(*key)).collect()
+                let (words, _) = bytes.as_chunks::<8>();
+                let (pairs, _) = words.as_chunks::<2>();
+                pairs.iter().map(|pair| pair.map(u64::from_le_bytes)).collect()
             }
             Some(Err(error)) if error.kind() != io::ErrorKind::NotFound => return Err(error),
             _ => HashSet::default(),
@@ -132,22 +149,27 @@ impl Passes {
         Ok(Self { file, known, environment: hasher.finish() })
     }
 
-    fn key(&self, test: &Test) -> u64 {
+    fn key(&self, test: &Test) -> [u64; 2] {
         let mut hasher = DefaultHasher::new();
         (self.environment, test.key).hash(&mut hasher);
-        hasher.finish()
+        [test_name(test), hasher.finish()]
     }
 
-    /// After a run of all tests, only their keys stay, so the file does not grow.
-    fn save<'t>(&self, good: impl Iterator<Item = &'t Test>, is_all: bool) -> io::Result<()> {
+    /// Replace selected passes and forget removed tests even on a filtered run.
+    fn save<'t>(
+        &self,
+        good: impl Iterator<Item = &'t Test>,
+        unselected: &HashSet<u64>,
+    ) -> io::Result<()> {
         let Some(file) = &self.file else { return Ok(()) };
-        let mut keys: HashSet<u64> = if is_all { HashSet::default() } else { self.known.clone() };
+        let mut keys: HashSet<_> =
+            self.known.iter().copied().filter(|pair| unselected.contains(&pair[0])).collect();
         keys.extend(good.filter(|test| test.uses.is_empty()).map(|test| self.key(test)));
         if keys == self.known {
             return Ok(());
         }
         std::fs::create_dir_all(file.parent().expect("the file is in a directory"))?;
-        let bytes: Vec<u8> = keys.iter().flat_map(|key| key.to_le_bytes()).collect();
+        let bytes: Vec<u8> = keys.iter().flatten().flat_map(|word| word.to_le_bytes()).collect();
         // Another run at the same time never sees half of the file.
         let new = file.with_extension(std::process::id().to_string());
         std::fs::write(&new, bytes)?;
