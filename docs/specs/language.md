@@ -167,7 +167,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 ## Known gaps (current cycle)
 
-- [ ] On each path through recursive fields or calls, the compiler checks growth in each declaration's parameters separately. For example, it checks `E<A>` → `E<List<B>>` → `E<List<List<C>>>`. If a recursive step would replace the same parameter a second time inside a named error with a compound type that still contains a parameter, the compiler drops that member. This can hide E0310. Parameter renaming and nonrecursive steps do not count toward this limit.
+- [ ] On each path through recursive fields or calls, the compiler checks growth in each declaration's parameters separately. For example, it checks `E<A>` → `E<List<B>>` → `E<List<List<C>>>`. If the union's top-level parameters change, as in `X | E<A>` → `Y | E<List<A>>`, the compiler checks growth again. With the same top-level parameters, if a recursive step would replace the same parameter a second time inside a named error with a compound type that still contains a parameter, the compiler drops that member. This can hide E0310. Parameter renaming and nonrecursive steps do not count toward this limit.
 
 ## Decision log
 

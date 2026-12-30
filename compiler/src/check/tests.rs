@@ -1286,6 +1286,16 @@ fn second_recursive_expansion_checks_field_error_unions() {
 }
 
 #[test]
+fn recursive_growth_checks_the_error_parameter_after_a_swap() {
+    let source = format!(
+        "{RECURSIVE_EXPANSION_ERRORS}
+        struct Chain<X, Y, A> {{ value: int ! X | E<A>, next: Option<Chain<Y, X, List<A>>> }}
+        fn take(x: Chain<E<int>, Other, int>) {{}}"
+    );
+    assert_recursive_union_conflict(&source, "E<int>", "E<List<List<int>>>");
+}
+
+#[test]
 fn first_recursive_expansion_checks_function_error_unions() {
     let chain = "fn chain<X, A>(x: X, a: A) {
         let result: int ! X | E<A> = Err(x);

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 type Group = Arc<[Type]>;
 
-type Expansions<K> = BTreeSet<(K, u32)>;
+type Expansions<K> = BTreeSet<(K, Arc<[u32]>, u32)>;
 type Requirement<K> = (K, Group, Expansions<K>);
 type FieldGroups = BTreeSet<(Group, Expansions<ItemId>)>;
 
@@ -225,7 +225,8 @@ fn substitute(group: &[Type], args: &[Type]) -> Vec<Type> {
 }
 
 /// Follow growth through distinct parameters (A → List<B> → List<List<C>>).
-/// Stop a member before it expands the same declaration's parameter twice.
+/// A swap can bring a different error parameter alongside the growing member.
+/// Stop repeated growth only with the same set of top-level error parameters.
 fn forward<K: Copy + Ord>(
     group: &[Type],
     args: &[Type],
@@ -236,13 +237,23 @@ fn forward<K: Copy + Ord>(
     let mut next = expanded.clone();
     let mut members = Vec::new();
     let on_cycle = std::cell::LazyCell::new(recursive);
+    let peers = std::cell::LazyCell::new(|| {
+        group
+            .iter()
+            .filter_map(|ty| match ty {
+                Type::Param(i) => Some(*i),
+                _ => None,
+            })
+            .collect::<Arc<[_]>>()
+    });
     for member in group {
         let growth = expanding_parameters(member, args);
         if !growth.is_empty() && *on_cycle {
-            if growth.iter().any(|&i| expanded.contains(&(owner, i))) {
+            let key = |i| (owner, Arc::clone(&peers), i);
+            if growth.iter().any(|&i| expanded.contains(&key(i))) {
                 continue;
             }
-            next.extend(growth.into_iter().map(|i| (owner, i)));
+            next.extend(growth.into_iter().map(key));
         }
         members.push(member.substitute(args, None));
     }
