@@ -68,6 +68,8 @@ For `for c in text.chars()`, the iterator keeps the original text and the byte o
 
 `slice` of a list, `bytes` or `str` makes no range object when the range is written in the call, as in `items.slice(a..b)`: `Helper::Slice` gets both ends (`compiler/src/lower/slice.rs`). The end of `a..` is `()`, and the runtime takes the length. If the range covers the whole value, `slice` reuses its storage. So do `take` and `skip` when they keep every list item. For a shorter prefix, `slice` and `take` can truncate an unshared buffer in place if the result uses at least half its capacity. A smaller prefix gets a copy so that it does not keep a large buffer alive. In `x.slice(..x.len() - 1)`, the length comes from the receiver that already holds `x`, so the call can take `x` if nothing else needs it.
 
+`str.to_bytes()`, `bytes.to_str()`, and `bytes.to_str_lossy()` can move an unshared buffer that holds valid UTF-8 and uses at least half its capacity. For invalid UTF-8, `bytes.to_str()` still returns `None`, and `bytes.to_str_lossy()` still replaces invalid sequences with U+FFFD.
+
 A list or tuple with only literals, such as `[(6, "a"), (7, "b")]`, is a constant like a text (`Constant::List`, `Constant::Tuple`): all uses share one value, and a change copies it. A `const` with a literal value is the literal itself at each use (`Context::literals` in `lower.rs`), so `HALF * x` costs the same as `0.5f * x`.
 
 ## Heap comparisons
