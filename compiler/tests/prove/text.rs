@@ -346,6 +346,11 @@ pure fn reversed(s: str) -> Option<int>
     ensures result == None
 { s.byte_at(257) }
 
+pure fn not_ascii(s: str) -> int
+    requires s.byte_len() == 33
+    ensures result == 33
+{ s.char_count() }
+
 pure fn impossible(s: str) -> bool
     requires s.byte_len() == 257
     requires s.byte_len() == 0
@@ -354,7 +359,9 @@ pure fn impossible(s: str) -> bool
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 3, "{report}");
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#"disproved: length_witness "not_ascii""#), "{report}");
+    assert!(report.contains(r#"unknown: length_witness "impossible""#), "{report}");
     for name in ["present", "reversed"] {
         assert!(report.contains(&format!("proved: length_witness \"{name}\"")), "{report}");
     }
