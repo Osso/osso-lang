@@ -125,8 +125,40 @@ struct State {
     /// All these hold here.
     path: Vec<Term>,
     locals: HashMap<LocalId, Term>,
+    /// Offsets observed on this path for each (data, part) pair.
+    byte_checks: HashMap<(Term, Term), ByteChecks>,
     /// Stored closures read the values at binding time, not at the call.
     captures: HashMap<LocalId, std::rc::Rc<HashMap<LocalId, Term>>>,
+}
+
+#[derive(Clone, Default)]
+struct ByteChecks {
+    searches: Vec<Term>,
+    prefixes: Vec<Term>,
+}
+
+impl State {
+    /// A search cannot skip a matching prefix at or after its start.
+    fn check_byte_order(&mut self, data: &str, part: &str, at: &str, search: bool) {
+        let checks = self.byte_checks.entry((data.into(), part.into())).or_default();
+        let (seen, others) = if search {
+            (&mut checks.searches, &checks.prefixes)
+        } else {
+            (&mut checks.prefixes, &checks.searches)
+        };
+        if seen.iter().any(|offset| offset == at) {
+            return;
+        }
+        seen.push(at.into());
+        for other in others {
+            let (start, candidate) =
+                if search { (at, other.as_str()) } else { (other.as_str(), at) };
+            let matches = bytes_match_at(data, part, candidate);
+            self.path.push(format!(
+                "(=> (and (<= {start} {candidate}) {matches}) (<= {start} (seq.indexof {data} {part} {start}) {candidate}))"
+            ));
+        }
+    }
 }
 
 enum Exit<T> {
@@ -2541,6 +2573,7 @@ impl<'a> Prover<'a> {
                 // Native calls pass only explicit arguments. The prelude defaults start to zero.
                 let start = values.get(2).map_or("0", String::as_str);
                 self.require(state, format!("(<= 0 {start} (seq.len {a}))"), site)?;
+                state.check_byte_order(a, b, start, path == "bytes::find");
                 if path == "bytes::starts_with" {
                     bytes_match_at(a, b, start)
                 } else {
