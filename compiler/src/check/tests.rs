@@ -1977,6 +1977,35 @@ fn a_module_call_spelling_edit_requires_a_callable_item() {
 }
 
 #[test]
+fn a_type_member_call_spelling_edit_requires_matching_arguments() {
+    let definitions = "struct Point {
+            x: int, y: int,
+            fn make(x: int, y: int = 0) -> Point { Point { x: x, y: y } }
+        }
+        enum Shape { Round(int), Square }
+        enum Packet<T> { Value(T) }";
+    let check = |call: &str| errors(&format!("{definitions} fn main() {{ let _ = {call}; }}"));
+    let make = "E0404 `Point` has no `maek`";
+    let round = "E0404 `Shape` has no `Roudn`";
+    let value = "E0404 `Packet` has no `Vaule`";
+    for (call, message, edit) in [
+        ("Point::maek(1)", make, " <make>"),
+        ("Point::maek(y: 2, x: 1)", make, " <make>"),
+        ("Point::maek(y: 2)", make, ""),
+        ("Point::maek(\"x\")", make, ""),
+        ("Shape::Roudn(1)", round, " <Round>"),
+        ("Shape::Roudn(\"x\")", round, ""),
+        ("Shape::Roudn()", round, ""),
+        ("Shape::Roudn(1, 2)", round, ""),
+        ("Shape::Sqaure()", "E0404 `Shape` has no `Sqaure`", ""),
+        ("Packet::Vaule::<int>(1)", value, " <Value>"),
+        ("Packet::Vaule::<int>(\"x\")", value, ""),
+    ] {
+        assert_eq!(check(call), [format!("{message}{edit}")], "{call}");
+    }
+}
+
+#[test]
 fn a_variable_can_hide_a_function() {
     let call_errors = |callee: &str| {
         errors(&format!(
