@@ -172,7 +172,43 @@ fn main() {}
 }
 
 #[test]
-fn recursive_list_specialization_returns_unknown() {
+fn contract_type_parts_count_the_whole_tuple() {
+    let file = "generic_parts.osl";
+    let tuple = |count| vec!["n"; count].join(", ");
+    write_program(
+        file,
+        &format!(
+            r#"pure fn one<T>(x: T) -> int
+    ensures result == 1
+{{ 1 }}
+pure fn fits(n: int) -> int
+    ensures result == 1
+{{ one(({})) }}
+pure fn exceeds(n: int) -> int
+    ensures result == 1
+{{ one(({})) }}
+fn main() {{}}
+"#,
+            tuple(31),
+            tuple(32)
+        ),
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: generic_parts "fits""#,
+            r#"unknown: generic_parts "exceeds""#,
+            r#"unknown: generic_parts "one""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the type arguments of `one` exceed 32 type parts"), "{report}");
+}
+
+#[test]
+fn branching_specializations_return_unknown() {
     let file = "generic_growth.osl";
     // The precondition makes the recursive branch unreachable for valid inputs.
     write_program(
@@ -180,7 +216,7 @@ fn recursive_list_specialization_returns_unknown() {
         r#"pure fn grow<T>(value: T, expand: bool) -> int
     requires !expand
     ensures result == 0
-{ if expand { grow([value], false) } else { 0 } }
+{ if expand { grow([value], false) + grow(Some(value), false) } else { 0 } }
 pure fn bounded_growth(n: int) -> int
     ensures result == 0
 { grow(n, false) }
@@ -206,5 +242,5 @@ fn main() {}
         [r#"unknown: generic_growth "bounded_growth""#],
         "{report}"
     );
-    assert!(report.contains("the type arguments of `grow` exceed 32 type parts"), "{report}");
+    assert!(report.contains("it needs more than 16 specializations of `grow`"), "{report}");
 }

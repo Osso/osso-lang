@@ -76,12 +76,22 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         all.into_iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
     let unknown: Vec<(&Contract, &str)> = unknown.collect();
 
-    let mut proofs = prove_dependencies(&program, &analysis, &wanted).map_err(fail)?;
+    let mut proofs = HashMap::default();
+    let mut dependencies = HashMap::default();
+    for &body in &wanted {
+        let used = prove_dependencies(&program, &analysis, body, &mut proofs).map_err(fail)?;
+        dependencies.insert(body, used);
+    }
     let disproved =
         check_examples(image, &bindings.libraries, &mut tests, &mut proofs).map_err(fail)?;
 
-    let report =
-        Report { tests: &tests, contracts: &contracts, proofs: &proofs, disproved: &disproved };
+    let report = Report {
+        tests: &tests,
+        contracts: &contracts,
+        dependencies: &dependencies,
+        proofs: &proofs,
+        disproved: &disproved,
+    };
     let broken = wanted.iter().filter(|body| disproved.contains_key(body)).count();
     let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
     // Every function gets its lines, also after one that is not proved.
@@ -93,20 +103,46 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     Ok(Outcome { disproved: broken, unknown: failed - broken + unknown.len() })
 }
 
+const MAX_SPECIALIZATIONS: usize = 16;
+type Dependencies = Result<Vec<Instance>, BodyId>;
+
+/// Walk each root separately. Share proof results, not the budget for recursive calls.
 fn prove_dependencies(
     program: &osso::program::Program,
     analysis: &osso::analysis::Analysis,
-    wanted: &[BodyId],
-) -> Result<HashMap<Instance, Proof>, String> {
-    let mut proofs = HashMap::default();
-    let mut open: Vec<_> = wanted.iter().copied().map(Instance::plain).collect();
-    while let Some(instance) = open.pop() {
-        let Entry::Vacant(entry) = proofs.entry(instance) else { continue };
-        let proof = prove(program, analysis, entry.key())?;
-        open.extend(proof.uses.iter().cloned());
-        entry.insert(proof);
+    root: BodyId,
+    proofs: &mut HashMap<Instance, Proof>,
+) -> Result<Dependencies, String> {
+    let mut used = Vec::new();
+    let mut seen = foldhash::HashSet::default();
+    let mut index = 0;
+    let mut counts = HashMap::default();
+    let mut instance = Instance::plain(root);
+    loop {
+        if !instance.types.is_empty() {
+            let count = counts.entry(instance.body).or_insert(0);
+            *count += 1;
+            if *count > MAX_SPECIALIZATIONS {
+                return Ok(Err(instance.body));
+            }
+        }
+        let proof = match proofs.entry(instance) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let proof = prove(program, analysis, entry.key())?;
+                entry.insert(proof)
+            }
+        };
+        for dep in &proof.uses {
+            if seen.insert(dep.clone()) {
+                used.push(dep.clone());
+            }
+        }
+        let Some(next) = used.get(index) else { break };
+        index += 1;
+        instance = next.clone();
     }
-    Ok(proofs)
+    Ok(Ok(used))
 }
 
 /// Without an answer from the solver, run generated inputs as in `osso test`.
@@ -153,6 +189,7 @@ fn name(test: &Test) -> &str {
 struct Report<'a> {
     tests: &'a [Test],
     contracts: &'a [Contract],
+    dependencies: &'a HashMap<BodyId, Dependencies>,
     proofs: &'a HashMap<Instance, Proof>,
     /// How the function fails with the example from the solver or with a generated input.
     disproved: &'a HashMap<BodyId, String>,
@@ -170,8 +207,18 @@ impl Report<'_> {
             return false;
         }
         let root = Instance::plain(test.body);
-        let used = self.used(&root);
-        for instance in std::iter::once(&root).chain(&used) {
+        let used = match &self.dependencies[&test.body] {
+            Ok(used) => used,
+            Err(body) => {
+                title("unknown");
+                println!(
+                    "  it needs more than {MAX_SPECIALIZATIONS} specializations of `{}`",
+                    self.name_of(*body)
+                );
+                return false;
+            }
+        };
+        for instance in std::iter::once(&root).chain(used) {
             if let Some(reason) = self.problem(instance) {
                 title("unknown");
                 if *instance == root {
@@ -194,7 +241,7 @@ impl Report<'_> {
             println!("  assumes: every call ends, and the stack is large enough");
         }
         let mut trusts: Vec<_> = std::iter::once(&root)
-            .chain(&used)
+            .chain(used)
             .flat_map(|body| &self.proofs[body].trusts)
             .map(String::as_str)
             .collect();
@@ -204,21 +251,6 @@ impl Report<'_> {
             println!("  trusts the models of: {}", trusts.join(", "));
         }
         true
-    }
-
-    /// All functions whose contracts the proof needs, also through other proofs.
-    fn used(&self, root: &Instance) -> Vec<Instance> {
-        let mut used = self.proofs[root].uses.clone();
-        let mut next = 0;
-        while let Some(instance) = used.get(next) {
-            next += 1;
-            for body in &self.proofs[instance].uses {
-                if !used.contains(body) {
-                    used.push(body.clone());
-                }
-            }
-        }
-        used
     }
 
     /// Why the contract of a function is not proved by its own code.
