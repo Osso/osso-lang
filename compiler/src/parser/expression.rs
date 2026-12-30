@@ -1146,7 +1146,9 @@ impl Parser<'_> {
     /// Whether the next function starts before the end of this one. The columns show it, because a
     /// function inside another one is a different error.
     fn is_after_open_function(&self) -> bool {
-        self.at_method() && self.is_first_of_line() && self.column() <= self.function_column
+        self.at_method()
+            && self.is_first_of_line()
+            && self.column_at(self.span()) <= self.column_at(self.function_start)
     }
 
     /// Reports it once for all blocks that are open.

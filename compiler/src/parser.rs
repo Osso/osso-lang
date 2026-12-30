@@ -59,8 +59,8 @@ struct Parser<'a> {
     holes: Option<Vec<Span>>,
     /// Whether the current closure had a `?`.
     has_try: bool,
-    /// The column of the function or test around the current token.
-    function_column: usize,
+    /// Look up indentation only when recovering from a missing closing brace.
+    function_start: Span,
     /// Whether the parser left a wrong type and now reads the rest of it as items.
     is_in_wrong_type: bool,
     /// The keywords that the program uses as names. The error at the first use says so.
@@ -78,7 +78,7 @@ impl<'a> Parser<'a> {
             records_allowed: true,
             holes: None,
             has_try: false,
-            function_column: 0,
+            function_start: Span::new(0, 0),
             is_in_wrong_type: false,
             keyword_names: Vec::new(),
         }
@@ -421,11 +421,6 @@ impl<'a> Parser<'a> {
                 self.skip_rest_of_statement();
             }
         }
-    }
-
-    /// The number of bytes before the first word of the current line.
-    fn column(&self) -> usize {
-        self.column_at(self.span())
     }
 
     /// The number of bytes before the first word of the line of this token.

@@ -270,7 +270,7 @@ impl Parser<'_> {
     }
 
     fn function(&mut self) -> Parse<Function> {
-        self.function_column = self.column();
+        self.function_start = self.span();
         let pure = self.eat(Token::Pure);
         self.expect(Token::Fn)?;
         let name = self.name()?;
@@ -690,8 +690,7 @@ impl Parser<'_> {
     }
 
     fn test(&mut self) -> Parse<Test> {
-        self.function_column = self.column();
-        self.advance();
+        self.function_start = self.advance();
         if self.peek() != Token::Str {
             let error = Diagnostic::new("E0100", self.span(), "the name of a test is a text");
             return self.fail(error.help("write `test \"name\" { assert(condition); }`"));
