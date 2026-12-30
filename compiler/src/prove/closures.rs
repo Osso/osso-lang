@@ -130,17 +130,25 @@ impl<'a> Prover<'a> {
     pub(super) fn list_extreme(
         &mut self,
         list: &str,
-        comparison: &str,
+        minimum: bool,
         ty: &Type,
         state: &mut State,
     ) -> Step<Term> {
         let Type::Named(option) = ty else { unreachable!("an extremum returns Option") };
         let item_ty = &option.args[0];
-        if !matches!(self.kind(item_ty)?, Kind::Int) || self.in_closure {
-            return unknown("list extrema need integers outside arbitrary-item callbacks");
+        if self.in_closure {
+            return unknown("list extrema inside arbitrary-item callbacks are unsupported");
         }
+        let less: fn(&str, &str) -> Term = match self.kind(item_ty)? {
+            Kind::Int => |a, b| format!("(< {a} {b})"),
+            Kind::Float => {
+                |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
+            }
+            _ => return unknown("list extrema need integers or floats"),
+        };
+        let better = |a: &str, b: &str| if minimum { less(a, b) } else { less(b, a) };
         let Some(length) = self.fold_length(list, state) else {
-            return self.extreme_witness(list, comparison, ty, state);
+            return self.extreme_witness(list, better, ty, state);
         };
         if length == 0 {
             return self.data(ty, NONE as usize, &[]);
@@ -148,8 +156,8 @@ impl<'a> Prover<'a> {
         let mut best = self.fold_item(list, 0, state)?;
         for index in 1..length {
             let item = self.fold_item(list, index, state)?;
-            best =
-                self.short(format!("(ite ({comparison} {item} {best}) {item} {best})"), item_ty)?;
+            let improves = better(&item, &best);
+            best = self.short(format!("(ite {improves} {item} {best})"), item_ty)?;
         }
         self.data(ty, SOME as usize, &[best])
     }
@@ -158,7 +166,7 @@ impl<'a> Prover<'a> {
     fn extreme_witness(
         &mut self,
         list: &str,
-        comparison: &str,
+        better: impl Fn(&str, &str) -> Term,
         ty: &Type,
         state: &mut State,
     ) -> Step<Term> {
@@ -167,7 +175,12 @@ impl<'a> Prover<'a> {
         let (valid, best) = self.list_read(list, &index, state)?;
         let present = format!("(> {} 0)", self.length(list));
         let member = self.list_contains(list, &best);
-        let bound = self.for_items(list, |_, item| format!("(not ({comparison} {item} {best}))"));
+        // A tied item cannot come earlier. The sign of a zero makes this observable.
+        let bound = self.for_items(list, |at, item| {
+            let earlier = better(&best, item);
+            let later = better(item, &best);
+            format!("(ite (< {at} {index}) {earlier} (not {later}))")
+        });
         state.path.push(format!("(=> {present} (and {valid} {member} {bound}))"));
         self.option_value(ty, &present, best)
     }

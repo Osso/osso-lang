@@ -2028,10 +2028,9 @@ impl<'a> Prover<'a> {
         }
         let module = &self.program.module(native.item.module).source.name;
         let value = if module == PRELUDE && matches!(path.as_str(), "min_ordered" | "max_ordered") {
-            let (method, comparison) =
-                if path == "min_ordered" { ("List::min", "<") } else { ("List::max", ">") };
-            self.trust(method);
-            self.list_extreme(&values[0], comparison, ty, &mut state)?
+            let minimum = path == "min_ordered";
+            self.trust(if minimum { "List::min" } else { "List::max" });
+            self.list_extreme(&values[0], minimum, ty, &mut state)?
         } else if path == "read" && module == "std::binary" {
             self.trust("std::binary::read");
             let Signature::Function(sig) = self.analysis.signatures.get(native.item) else {
