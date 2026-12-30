@@ -469,7 +469,7 @@ fn main() {}
 }
 
 #[test]
-fn exact_integer_list_extrema_respect_type_length_and_dispatch() {
+fn list_extrema_respect_type_length_and_dispatch() {
     let file = "exact_list_extrema.osl";
     write_program(
         file,
@@ -508,12 +508,29 @@ pure fn arbitrary_min_strict_bound(xs: List<int>) -> Option<int>
         None => false,
     }
 { xs.min() }
-pure fn float_min() -> Option<float>
+pure fn float_min() {
+    let nan = 0f / 0f;
+    assert([nan, 2f, -4f, 9f].min() == Some(-4f));
+    let minimum = [2f, 0f, -0f].min();
+    assert(minimum.is_some_and(value => 1f / value > 0f));
+}
+pure fn float_max() {
+    let nan = 0f / 0f;
+    assert([2f, -4f, 9f].max() == Some(9f));
+    assert([2f, -4f, 9f, nan].max().is_some_and(value => value.is_nan()));
+    let maximum = [-2f, -0f, 0f].max();
+    assert(maximum.is_some_and(value => 1f / value < 0f));
+}
+pure fn wrong_float_max(marker: int)
+    requires marker == 700001
+{
+    let nan = 0f / 0f;
+    let maximum = [2f, -4f, 9f, nan].max();
+    assert(maximum == Some(9f));
+}
+pure fn text_min() -> Option<str>
     ensures true
-{ [2f, -4f, 9f].min() }
-pure fn float_max() -> Option<float>
-    ensures true
-{ [2f, -4f, 9f].max() }
+{ ["z", "a"].min() }
 pure fn sorted_integers(xs: List<int>) -> List<int>
     requires xs.len() == 3
     ensures true
@@ -543,13 +560,17 @@ fn main() {}
             r#"proved: exact_list_extrema "arbitrary_min""#,
             r#"proved: exact_list_extrema "arbitrary_max""#,
             r#"disproved: exact_list_extrema "arbitrary_min_strict_bound""#,
-            r#"unknown: exact_list_extrema "float_min""#,
-            r#"unknown: exact_list_extrema "float_max""#,
+            r#"proved: exact_list_extrema "float_min""#,
+            r#"proved: exact_list_extrema "float_max""#,
+            r#"disproved: exact_list_extrema "wrong_float_max""#,
+            r#"unknown: exact_list_extrema "text_min""#,
             r#"unknown: exact_list_extrema "sorted_integers""#,
             r#"proved: exact_list_extrema "custom""#,
         ],
         "{report}"
     );
+    assert!(report.contains("the assertion is false: assert(maximum == Some(9f))"), "{report}");
+    assert!(report.contains("marker = 700001"), "{report}");
 }
 
 #[test]
