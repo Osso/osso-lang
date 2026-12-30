@@ -551,6 +551,16 @@ pure fn list_reverse(items: List<int>, index: int) -> List<int>
     items.reversed()
 }
 
+pure fn list_bounds(items: List<int>) -> (Option<int>, Option<int>)
+    ensures result.0.is_none() == items.is_empty()
+    ensures result.1.is_none() == items.is_empty()
+    ensures items.is_empty() || items.contains(result.0.unwrap_or(0))
+    ensures items.is_empty() || items.contains(result.1.unwrap_or(0))
+    ensures items.all(n => result.0.unwrap_or(0) <= n && n <= result.1.unwrap_or(0))
+{
+    (items.min(), items.max())
+}
+
 pure fn list_extrema(a: int, b: int, c: int) -> (Option<int>, Option<int>)
     ensures result == (Some(a.min(b).min(c)), Some(a.max(b).max(c)))
 {
