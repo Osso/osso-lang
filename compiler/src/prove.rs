@@ -87,6 +87,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         indexed_texts: foldhash::HashSet::default(),
         measured_texts: foldhash::HashSet::default(),
         utf16_texts: foldhash::HashSet::default(),
+        nonnegative: foldhash::HashSet::default(),
         pending_utf16: Some(Vec::new()),
         byte_views: HashMap::default(),
         pending_bytes: Some(Vec::new()),
@@ -257,6 +258,8 @@ struct Prover<'a> {
     measured_texts: foldhash::HashSet<Term>,
     /// Texts with observed UTF-16 conversions. Order only the offsets a proof compares.
     utf16_texts: foldhash::HashSet<Term>,
+    /// Unconditional integer bounds retained through aliases and addition.
+    nonnegative: foldhash::HashSet<Term>,
     /// Unrelated length facts can stall quantified list proofs in Z3.
     pending_utf16: Option<Vec<Term>>,
     /// A conversion and its aliases have the same text source. A write makes a new term.
@@ -526,6 +529,9 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
         if let Some(text) = self.byte_views.get(&term).cloned() {
             self.byte_views.insert(name.clone(), text);
+        }
+        if self.nonnegative.contains(&term) {
+            self.nonnegative.insert(name.clone());
         }
         if self.char_views.contains(&term) {
             self.char_views.insert(name.clone());
@@ -1417,12 +1423,34 @@ impl<'a> Prover<'a> {
                 ));
             }
         };
-        if matches!(kind, Kind::Int) && matches!(name, "<" | "<=" | ">" | ">=") {
-            for text in &self.utf16_texts {
-                state.path.push(utf16_order(text, a, b));
-            }
+        let term = format!("({name} {a} {b})");
+        if matches!(kind, Kind::Int) {
+            return Ok(self.integer_facts(operator, a, b, term, state));
         }
-        Ok(format!("({name} {a} {b})"))
+        Ok(term)
+    }
+
+    fn integer_facts(
+        &mut self,
+        op: BinaryOp,
+        a: &str,
+        b: &str,
+        term: Term,
+        state: &mut State,
+    ) -> Term {
+        let nonnegative = |x: &str| x == "0" || self.nonnegative.contains(x);
+        match op {
+            BinaryOp::Add if nonnegative(a) && nonnegative(b) => {
+                self.nonnegative.insert(term.clone());
+            }
+            BinaryOp::GreaterEq if b == "0" && nonnegative(a) => return "true".into(),
+            BinaryOp::LessEq if a == "0" && nonnegative(b) => return "true".into(),
+            BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
+                state.path.extend(self.utf16_texts.iter().map(|text| utf16_order(text, a, b)));
+            }
+            _ => {}
+        }
+        term
     }
 
     fn check_equality(&self, ty: &Type, seen: &mut Vec<Type>) -> Step<()> {
@@ -2633,11 +2661,13 @@ impl<'a> Prover<'a> {
         ))?;
         self.utf16_texts.insert(text.into());
         let result = self.option_value(ty, &present, offset)?;
-        // Give arithmetic a lower bound without splitting a sum into every
-        // combination of present and missing positions.
+        let result = self.short(result, ty)?;
+        // A missing position contributes zero in `unwrap_or(0)`. Record this
+        // before addition so Z3 need not enumerate combinations of missing positions.
         let some = self.is_variant(ty, SOME as usize, &result)?;
         let value = self.field(ty, SOME as usize, 0, &result)?;
-        self.tell(&format!("(assert (>= (ite {some} {value} 0) 0))"))?;
+        let zero_default = self.select(&some, &value, "0");
+        self.nonnegative.insert(zero_default);
         Ok(result)
     }
 
