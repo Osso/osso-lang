@@ -1468,6 +1468,12 @@ fn third_recursive_field_expansion_checks_a_rotated_tuple_error() {
         ("Get<A>", "Get<int>", ["Get<int>", "Get<str>"]),
         ("Get<A> & Extra", "Extra & Get<int>", ["Extra & Get<int>", "Extra & Get<str>"]),
         ("Failures<A>", "Failures<int>", ["Fail<int> | Other", "Fail<str> | Other"]),
+        ("Either<A>", "Either<int>", ["Other | int", "Other | str"]),
+        (
+            "fn() -> int ! Other | A",
+            "fn() -> int ! Other | int",
+            ["fn() -> int ! Other | int", "fn() -> int ! Other | str"],
+        ),
     ];
     let error = |head| format!("E<({head}, int, int, List<List<List<int>>>)>");
     for (field_head, next_head, expected_heads) in cases {
@@ -1479,6 +1485,7 @@ fn third_recursive_field_expansion_checks_a_rotated_tuple_error() {
                 trait Extra {{}}
                 struct Fail<T> {{ v: T }}
                 type Failures<T> = Fail<T> | Other;
+                type Either<T> = T | Other;
                 struct Chain<X, A, B, C, D> {{
                     value: int ! X | E<({field_head}, B, C, D)>,
                     next: Option<Chain<E<({next_head}, C, A, List<D>)>, B, C, A, List<D>>>,
