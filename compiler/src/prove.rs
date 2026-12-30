@@ -1419,6 +1419,11 @@ impl<'a> Prover<'a> {
             return Ok(format!("(fp.eq {a} {b})"));
         }
         self.check_equality(ty, &mut Vec::new())?;
+        // Reversing both lists preserves equality and inequality.
+        let (a, b) = match (self.reversed.get(a), self.reversed.get(b)) {
+            (Some(left), Some(right)) => (left.as_str(), right.as_str()),
+            _ => (a, b),
+        };
         let equal = format!("(= {a} {b})");
         if matches!(kind, Kind::List(_)) && !self.in_closure {
             let same_items = self.lists_equal(a, b);
