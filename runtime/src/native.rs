@@ -1063,6 +1063,12 @@ fn byte_transforms(method: &str) -> Option<Native> {
             let parts: Vec<_> = parts.as_list().iter().map(bytes).collect();
             from_bytes(parts.join(bytes(&separator)))
         }),
+        _ => return byte_conversions(method),
+    })
+}
+
+fn byte_conversions(method: &str) -> Option<Native> {
+    Some(match method {
         "from_hex" => {
             optional!(|a| { decode_hex(a.value(0).as_str()).map(from_bytes) })
         }
