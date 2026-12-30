@@ -87,6 +87,14 @@ pub fn after_minus(text: &str) -> Option<&str> {
     Some(number.trim_start())
 }
 
+/// Changes the sign of a normalized exact literal.
+pub fn negate_number(text: &str) -> Box<str> {
+    match text.strip_prefix('-') {
+        Some(positive) => positive.into(),
+        None => format!("-{text}").into(),
+    }
+}
+
 /// The value of a literal. `text` is its source.
 pub fn constant(literal: Literal, text: &str) -> Constant {
     match literal {

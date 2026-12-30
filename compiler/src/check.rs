@@ -539,10 +539,7 @@ pub fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
             _ => None,
         },
         ExprKind::Negate(value) => match literal_value(value, source)? {
-            Constant::Number(text) => Some(Constant::Number(match text.strip_prefix('-') {
-                Some(positive) => positive.into(),
-                None => format!("-{text}").into(),
-            })),
+            Constant::Number(text) => Some(Constant::Number(literal::negate_number(&text))),
             Constant::Float(bits) => Some(Constant::Float((-f64::from_bits(bits)).to_bits())),
             _ => None,
         },

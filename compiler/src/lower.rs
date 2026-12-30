@@ -1234,14 +1234,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             _ => (expr, false),
         };
         let Constant::Number(text) = self.constant_of(value)? else { return None };
-        let signed = if negate {
-            match text.strip_prefix('-') {
-                Some(positive) => positive.into(),
-                None => format!("-{text}").into(),
-            }
-        } else {
-            text
-        };
+        let signed = if negate { literal::negate_number(&text) } else { text };
         Self::small_word(&signed).is_none().then_some(signed)
     }
 
