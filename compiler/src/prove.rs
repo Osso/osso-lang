@@ -115,6 +115,11 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
 }
 
 type Term = String;
+
+enum Replacement {
+    Item(Term),
+    Range(Term),
+}
 const BYTE_SEQUENCE: &str = "(Seq (Box (_ BitVec 8)))";
 const INDEXED_LITERAL_BYTES: usize = 256;
 
@@ -242,8 +247,8 @@ struct Prover<'a> {
     /// Exact lengths of list literals and their aliases, for ordered folds.
     literal_lengths: HashMap<Term, usize>,
     list_steps: usize,
-    /// For a list that is a copy with one new item: the old list, the index and the item.
-    updates: HashMap<Term, (Term, Term, Term)>,
+    /// Length-preserving writes: the old sequence, the start and the replacement.
+    updates: HashMap<Term, (Term, Term, Replacement)>,
     /// An observation after a list mutation also observes the original list at that index.
     read_sources: HashMap<Term, Term>,
     /// Entry sorts with a declared key position function.
@@ -598,13 +603,18 @@ impl<'a> Prover<'a> {
 
     /// Z3 often cannot decide what a changed list has at an index, so this looks at the change.
     fn item(&self, list: &str, index: &str) -> Term {
-        match self.updates.get(list) {
-            Some((_, changed, item)) if changed == index => item.clone(),
-            Some((old, changed, item)) => {
-                format!("(ite (= {index} {changed}) {item} {})", self.item(old, index))
+        let Some((old, at, replacement)) = self.updates.get(list) else {
+            return item_at(list, index);
+        };
+        let (inside, value) = match replacement {
+            Replacement::Item(item) if at == index => return item.clone(),
+            Replacement::Item(item) => (format!("(= {index} {at})"), item.clone()),
+            Replacement::Range(part) => {
+                let offset = format!("(- {index} {at})");
+                (self.has_index(part, &offset), item_at(part, &offset))
             }
-            None => item_at(list, index),
-        }
+        };
+        format!("(ite {inside} {value} {})", self.item(old, index))
     }
 
     fn reverse_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
@@ -1843,7 +1853,7 @@ impl<'a> Prover<'a> {
                     state.preserve_tail(&data, &list, &format!("(+ {index} 1)"));
                 }
                 self.record_read_source(&list, &data);
-                self.updates.insert(list.clone(), (data, index.clone(), new));
+                self.updates.insert(list.clone(), (data, index.clone(), Replacement::Item(new)));
                 Ok(list)
             }
             _ => unknown("it indexes an unsupported type"),
@@ -2359,7 +2369,7 @@ impl<'a> Prover<'a> {
                 }
                 "bytes::overwrite" | "List::overwrite" => {
                     let new =
-                        this.overwrite(&old, &arguments[0], &arguments[1], &mut state, site)?;
+                        this.overwrite(&of, &old, &arguments[0], &arguments[1], &mut state, site)?;
                     (new, this.data(ty, 0, &[])?)
                 }
                 "List::push" => {
@@ -2387,6 +2397,7 @@ impl<'a> Prover<'a> {
 
     fn overwrite(
         &mut self,
+        ty: &Type,
         data: &str,
         at: &str,
         part: &str,
@@ -2395,8 +2406,11 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let end = format!("(+ {at} (seq.len {part}))");
         self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
-        let changed = splice(data, at, &end, part);
+        let changed = self.define(splice(data, at, &end, part), ty)?;
         state.preserve_tail(data, &changed, &end);
+        self.record_read_source(&changed, data);
+        self.updates
+            .insert(changed.clone(), (data.into(), at.into(), Replacement::Range(part.into())));
         Ok(changed)
     }
 

@@ -437,7 +437,7 @@ pure fn byte_overwrite(data: bytes, part: bytes, at: int)
     assert(changed.slice(at..end) == part);
 }
 
-pure fn list_overwrite(data: List<int>, part: List<int>, at: int)
+pure fn list_overwrite(data: List<int>, part: List<int>, at: int, i: int)
     requires 0 <= at && at + part.len() <= data.len()
     ensures true
 {
@@ -448,6 +448,12 @@ pure fn list_overwrite(data: List<int>, part: List<int>, at: int)
     assert(changed.slice(..at) == data.slice(..at));
     assert(changed.slice(end..) == data.slice(end..));
     assert(changed.slice(at..end) == part);
+    if 0 <= i && i < part.len() {
+        assert(changed.get(at + i) == part.get(i));
+    }
+    if i < at || end <= i {
+        assert(changed.get(i) == data.get(i));
+    }
 }
 
 pure fn byte_edges(data: bytes, part: bytes, start: int)
