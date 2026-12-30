@@ -239,7 +239,13 @@ fn utf16_len(text: &str) -> usize {
         return text.len();
     }
     // Only four-byte UTF-8 scalars need a second UTF-16 code unit.
-    text.chars().count() + text.bytes().filter(|&b| b >= 0xf0).count()
+    let mut units = text.chars().count();
+    for &byte in text.as_bytes() {
+        if byte >= 0xf0 {
+            units += 1;
+        }
+    }
+    units
 }
 
 fn byte_offset(text: &str, mut units: usize, width: impl Fn(char) -> usize) -> Option<usize> {
