@@ -323,6 +323,26 @@ pure fn list_enumerate(items: List<str>, index: int)
     } else {
         assert(pairs.get(index) == None);
     }
+
+    let mut remaining = pairs;
+    let sentinel = (-1, "sentinel");
+    remaining.push(sentinel);
+    if 0 <= index && index < items.len() {
+        assert(remaining.get(index) == Some((index, items[index])));
+    }
+
+    let popped_sentinel = remaining.pop();
+    assert(popped_sentinel == Some(sentinel));
+    let last = remaining.pop();
+    let last_index = items.len() - 1;
+    if items.is_empty() {
+        assert(last == None);
+    } else {
+        assert(last == Some((last_index, items[last_index])));
+    }
+    if 0 <= index && index < last_index {
+        assert(remaining.get(index) == Some((index, items[index])));
+    }
 }
 
 pure fn list_zip(numbers: List<int>, names: List<str>, index: int)
