@@ -145,6 +145,17 @@ pure fn text_chars(text: str, i: int)
     assert(chars.join("") == text);
 }
 
+pure fn text_parts(text: str, n: int) -> str
+    ensures text.starts_with(result)
+    ensures n > 0 || result == ""
+    ensures n < text.char_count() || result == text
+    ensures n < 0 || n > text.char_count() || result.char_count() == n
+{
+    let prefix = text.chars().take(n).join("");
+    assert(prefix + text.chars().skip(n).join("") == text);
+    prefix
+}
+
 pure fn text_section(text: str, start: int, end: int) -> str
     ensures if 0 <= start && start <= end && end <= text.char_count() {
         result.char_count() == end - start

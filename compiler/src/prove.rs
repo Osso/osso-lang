@@ -2229,12 +2229,33 @@ impl<'a> Prover<'a> {
         Ok(index)
     }
 
-    fn character_view(&mut self, text: &str, ty: &Type, state: &mut State) -> Step<Term> {
-        let view = self.short(format!("(text_chars {text})"), ty)?;
+    fn character_view(
+        &mut self,
+        list: Term,
+        text: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let view = self.short(list, ty)?;
         self.char_views.insert(view.clone(), text.into());
         state.path.push(format!("(= (seq.len {view}) (str.len {text}))"));
         state.path.push(format!(r#"(= (join_text {view} "") {text})"#));
         Ok(view)
+    }
+
+    /// A sequence of characters and its source text use the same scalar positions.
+    fn list_part(
+        &mut self,
+        list: &str,
+        start: &str,
+        length: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let part = format!("(seq.extract {list} {start} {length})");
+        let Some(text) = self.char_views.get(list) else { return Ok(part) };
+        let substring = format!("(str.substr {text} {start} {length})");
+        self.character_view(part, &substring, ty, state)
     }
 
     fn byte_offset_from_char(&mut self, text: &str, count: &str, ty: &Type) -> Step<Term> {
@@ -2332,7 +2353,7 @@ impl<'a> Prover<'a> {
             "num::ceil" => format!("(- (to_int (- {a})))"),
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
-            "str::chars" => self.character_view(a, ty, state)?,
+            "str::chars" => self.character_view(format!("(text_chars {a})"), a, ty, state)?,
             "str::char_at" => {
                 let present = format!("(and (<= 0 {b}) (< {b} (str.len {a})))");
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?
@@ -2400,10 +2421,10 @@ impl<'a> Prover<'a> {
                 self.option_value(ty, &inside, item)?
             }
             // A count outside the list means all items or none.
-            "List::take" => format!("(seq.extract {a} 0 {b})"),
+            "List::take" => self.list_part(a, "0", b, ty, state)?,
             "List::skip" => {
                 let count = format!("(ite (< {b} 0) 0 {b})");
-                format!("(seq.extract {a} {count} (seq.len {a}))")
+                self.list_part(a, &count, &format!("(seq.len {a})"), ty, state)?
             }
             "Option::is_some" | "Option::is_none" => {
                 let variant = if path == "Option::is_some" { SOME } else { NONE };
