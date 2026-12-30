@@ -247,6 +247,40 @@ fn main() {}
 }
 
 #[test]
+fn a_local_function_call_checks_the_named_contract() {
+    let file = "bound_contract.osl";
+    write_program(
+        file,
+        r#"pure fn inc(n: int) -> int
+    requires n > 0
+    ensures result == n + 1
+{ n + 1 }
+pure fn good(n: int) -> int
+    requires n > 0
+    ensures result > n
+{ let step = inc; step(n) }
+pure fn bad() -> int
+    ensures result == 1
+{ let step = inc; step(0) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: bound_contract "inc""#,
+            r#"proved: bound_contract "good""#,
+            r#"disproved: bound_contract "bad""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("with the contracts of: inc"), "{report}");
+    assert!(report.contains("the contract does not hold: requires n > 0"), "{report}");
+}
+
+#[test]
 fn mutable_and_aliased_closure_bindings_are_unknown() {
     let file = "unsupported_closure_calls.osl";
     write_program(
