@@ -8,7 +8,7 @@ use foldhash::HashMap;
 use regex_automata::meta::{BuildError, Config, Regex};
 use regex_automata::util::captures::Captures;
 use regex_automata::util::iter::Searcher;
-use regex_automata::{Anchored, Input, Span};
+use regex_automata::{Anchored, Input, PatternID, Span};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -76,6 +76,11 @@ fn found(text: &str, captures: &Captures) -> Value {
 pub fn find(name: &str) -> Option<Native> {
     Some(match name {
         "problem" => optional!(|a| compile(a.value(0).as_str()).err().map(Value::str)),
+        "group_names" => native!(|a| {
+            let pattern = compiled(&a.value(0));
+            let names = pattern.regex.group_info().pattern_names(PatternID::ZERO).skip(1);
+            Value::list(names.map(|name| Value::option(name.map(Value::str))).collect())
+        }),
         "is_match" => {
             native!(|a| { Value::bool(compiled(&a.value(0)).regex.is_match(a.value(1).as_str())) })
         }

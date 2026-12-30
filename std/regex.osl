@@ -23,6 +23,11 @@ pub struct Regex {
         }
     }
 
+    /// One name per entry in `Match.groups`, or `None` for an unnamed group.
+    pub pure fn group_names(self) -> List<Option<str>> {
+        group_names(self.pattern)
+    }
+
     /// Whether some part of the text matches.
     pub pure fn is_match(self, text: str) -> bool {
         is_match(self.pattern, text)
@@ -68,6 +73,8 @@ pub struct Match {
 
 /// What is wrong with a pattern.
 pure fn problem(pattern: str) -> Option<str>;
+
+pure fn group_names(pattern: str) -> List<Option<str>>;
 
 pure fn is_match(pattern: str, text: str) -> bool;
 
