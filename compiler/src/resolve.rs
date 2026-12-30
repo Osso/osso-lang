@@ -108,8 +108,6 @@ pub fn not_in_module(
     if let Some(help) = crate::habits::module_name(&source.name, &name.text) {
         return error.help(help);
     }
-    let declares_publicly =
-        |module: &ModuleId| declares(*module).any(|item| item == (&*name.text, true));
     let public: Vec<_> =
         declares(module).filter(|(_, public)| *public).map(|(name, _)| name).collect();
     let longer =
@@ -125,30 +123,29 @@ pub fn not_in_module(
         return error
             .help(format!("this module already declares `{}`; no import is needed", name.text));
     }
+    let declares_publicly =
+        |module: &ModuleId| declares(*module).any(|item| item == (&*name.text, true));
     if let Some(other) = program.importable_modules().find(declares_publicly) {
         let other = &program.module(other).source.name;
-        return error.help(match &**other {
-            PRELUDE => {
-                let place = format!("every module has `{}` without an import", name.text);
-                if (1..=MOST_NAMES).contains(&public.len()) {
-                    format!("{place}; `{}` has `{}`", source.name, public.join("`, `"))
-                } else {
-                    place
-                }
-            }
-            _ => {
-                let place = format!("it is in another module: `use {other}::{};`", name.text);
-                let similar: Vec<_> =
-                    public.iter().copied().filter(|other| share_word(&name.text, other)).collect();
-                if similar.is_empty() {
-                    place
-                } else {
-                    format!("{place}; `{}` has `{}`", source.name, similar.join("`, `"))
-                }
-            }
-        });
+        return error.help(declaration_help(&name.text, other, &source.name, &public));
     }
     suggest(error, name, "public names in it", &public)
+}
+
+fn declaration_help(name: &str, other: &str, module: &str, public: &[&str]) -> String {
+    let list = |place: String, names: &[&str]| {
+        if names.is_empty() {
+            place
+        } else {
+            format!("{place}; `{module}` has `{}`", names.join("`, `"))
+        }
+    };
+    if other == PRELUDE {
+        let place = format!("every module has `{name}` without an import");
+        return if public.len() <= MOST_NAMES { list(place, public) } else { place };
+    }
+    let similar: Vec<_> = public.iter().copied().filter(|item| share_word(name, item)).collect();
+    list(format!("it is in another module: `use {other}::{name};`"), &similar)
 }
 
 /// Names that other languages give to the function of a module that makes a value.
