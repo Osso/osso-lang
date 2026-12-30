@@ -1,4 +1,4 @@
-//! CSV, for tables of bank statements and spreadsheets. The separator is a comma.
+//! CSV and other delimited tables, including TSV with `separator: "\t"`.
 
 pub struct Row {
     /// The line where the row starts, from 1.
@@ -19,9 +19,17 @@ pub struct SyntaxError: Show {
     }
 }
 
+pure fn check_separator(separator: str) {
+    if separator.char_count() != 1 || ["\"", "\r", "\n", "\u{feff}"].contains(separator) {
+        panic("a CSV separator must be one character other than a quote, CR, LF or BOM");
+    }
+}
+
 /// The rows of a text, with the header as the first one. A line ends with `\n` or `\r\n`. Empty lines
-/// are skipped, and rows can have different numbers of fields.
-pub pure fn parse(text: str) -> List<Row> ! SyntaxError {
+/// are skipped, and rows can have different numbers of fields. The separator must be one character
+/// other than a double quote, CR, LF or U+FEFF. A wrong separator causes a panic.
+pub pure fn parse(text: str, separator: str = ",") -> List<Row> ! SyntaxError {
+    check_separator(separator);
     // Spreadsheets write a byte order mark at the start.
     let text = text.strip_prefix("\u{feff}").unwrap_or(text);
     let lines = text.split("\n");
@@ -30,12 +38,12 @@ pub pure fn parse(text: str) -> List<Row> ! SyntaxError {
     while index < lines.len() {
         let line = lines[index].slice(..row_end(lines[index]));
         if line.contains("\"") {
-            let (fields, next) = quoted_row(lines, index)?;
+            let (fields, next) = quoted_row(lines, index, separator)?;
             rows.push(Row { line: index + 1, fields });
             index = next;
         } else {
             if line != "" {
-                rows.push(Row { line: index + 1, fields: line.split(",") });
+                rows.push(Row { line: index + 1, fields: line.split(separator) });
             }
             index += 1;
         }
@@ -54,7 +62,7 @@ pure fn syntax_error(lines: List<str>, index: int, at: int, message: str) -> Syn
 
 /// The fields of the row that starts at the line `first`, and the line after the row. A field in
 /// quotes can have several lines.
-pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxError {
+pure fn quoted_row(lines: List<str>, first: int, separator: str) -> (List<str>, int) ! SyntaxError {
     let mut fields = [];
     let mut index = first;
     let mut line = lines[index];
@@ -63,7 +71,7 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
     let mut quote = line.find("\"");
     loop {
         if quote != Some(at) {
-            let end = line.find(",", at).unwrap_or(row_end(line));
+            let end = line.find(separator, at).unwrap_or(row_end(line));
             let position = quote.unwrap_or(end);
             if position < end {
                 return Err(
@@ -114,30 +122,32 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
         if at == row_end(line) {
             return (fields, index + 1);
         }
-        if line.find(",", at) != Some(at) {
+        if line.find(separator, at) != Some(at) {
             return Err(syntax_error(lines, index, at, "text after the closing quote of a field"));
         }
-        at += 1;
+        at += separator.byte_len();
     }
 }
 
 /// The text of rows of fields, with quotes where a field needs them. Each line ends with `\n`.
-pub pure fn write(rows: List<List<str>>) -> str {
-    rows.map(fields => line_of(fields)).join("")
+/// A separator that `parse` does not accept causes a panic.
+pub pure fn write(rows: List<List<str>>, separator: str = ",") -> str {
+    check_separator(separator);
+    rows.map(fields => line_of(fields, separator)).join("")
 }
 
-pure fn line_of(fields: List<str>) -> str {
+pure fn line_of(fields: List<str>, separator: str) -> str {
     // Without quotes, a row with one empty field is an empty line, which is not a row.
     if fields == [""] {
         return "\"\"\n";
     }
-    "{fields.map(field => quoted(field)).join(",")}\n"
+    "{fields.map(field => quoted(field, separator)).join(separator)}\n"
 }
 
-pure fn quoted(field: str) -> str {
+pure fn quoted(field: str, separator: str) -> str {
     // An unquoted leading U+FEFF would be read as the file's byte order mark.
     if field.starts_with("\u{feff}")
-        || [",", "\"", "\n", "\r"].any(special => field.contains(special))
+        || [separator, "\"", "\n", "\r"].any(special => field.contains(special))
     {
         "\"{field.replace("\"", "\"\"")}\""
     } else {
