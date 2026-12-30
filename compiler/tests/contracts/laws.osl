@@ -256,6 +256,15 @@ pure fn byte_edges(data: bytes, part: bytes, start: int)
     assert(data.starts_with(part) == data.starts_with(part, 0));
 }
 
+pure fn byte_search(data: bytes, part: bytes, start: int)
+    requires 0 <= start && start <= data.len()
+    ensures true
+{
+    assert(data.find(part).is_some() == data.contains(part));
+    assert(data.find(b"", start) == Some(start));
+    assert((data.find(part, start) == Some(start)) == data.starts_with(part, start));
+}
+
 pure fn byte_enumerate(data: bytes, index: int)
     ensures true
 {
