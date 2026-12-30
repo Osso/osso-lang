@@ -44,14 +44,21 @@ fn main() -> () ! IoError {
     print(count);
     report(shell("yes | head -c 1000000; exit 4").start()?.wait());
 
-    // The program that `sh` started has the pipe too.
     let start = time::now();
+    // A valid timeout can be too large for the system clock to represent as a deadline.
+    let huge_timeout = Command {
+        ...Command::new("true", []),
+        timeout_seconds: Some(10000000000000000000),
+    };
+    report(huge_timeout.status());
+
+    // The program that `sh` started has the pipe too.
     let slow = Command { ...shell("echo one; sleep 60; echo two"), timeout_seconds: Some(3) };
     match slow.output() {
         Ok(output) => print(output),
         Err(e: IoError) => print(e),
     }
-    report(slow.status());
+    report(Command { ...slow, timeout_seconds: Some(1) }.status());
     let process = slow.start()?;
     for line in process {
         print(line.text);

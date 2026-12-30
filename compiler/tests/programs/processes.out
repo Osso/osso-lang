@@ -8,9 +8,10 @@ true
 0
 20000
 code 4
+code 0
 sh: it did not end in 3 seconds
 one
-IoErrorKind::TimedOut sh: it did not end in 3 seconds
+IoErrorKind::TimedOut sh: it did not end in 1 second
 one
 IoErrorKind::TimedOut sh: it did not end in 3 seconds
 code 5
