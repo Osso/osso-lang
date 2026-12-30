@@ -581,6 +581,20 @@ mod tests {
     }
 
     #[test]
+    fn line_comments_keep_byte_spans_at_crlf_and_eof() {
+        let lexed = lex("// é\r\nlet // 終");
+        assert_eq!(lexed.errors, []);
+        assert_eq!(lexed.comments, [Span::new(0, 6), Span::new(11, 17)]);
+        assert_eq!(
+            lexed.lexemes,
+            [
+                Lexeme { token: Token::Let, span: Span::new(7, 10) },
+                Lexeme { token: Token::End, span: Span::new(17, 17) },
+            ]
+        );
+    }
+
+    #[test]
     fn punctuation_uses_the_longest_matching_symbol() {
         for &(symbol, token) in SYMBOLS {
             assert_eq!(texts(symbol), [(token, symbol), (Token::End, "")]);
