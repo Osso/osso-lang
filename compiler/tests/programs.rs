@@ -167,6 +167,7 @@ fn the_programs_of_the_guide_run() {
         "[(\"c\", 0), (\"b\", 1), (\"a\", 1)]\n",
         "wrong line: milk\n",
         "Hello 0 people.\n",
+        "",
         "2d\n1\n",
         "",
         "",
