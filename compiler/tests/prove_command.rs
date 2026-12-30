@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 31, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 32, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -56,7 +56,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("31 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("32 passed, 0 failed"), "{report}");
 }
 
 #[test]
@@ -377,6 +377,26 @@ pure fn wrong_count(n: int) -> int
     assert_eq!(code, 1, "{report}");
     assert_eq!(report.matches("disproved: map_views").count(), 2, "{report}");
     assert_eq!(report.matches("n = 700000").count(), 2, "{report}");
+}
+
+#[test]
+fn only_direct_assignment_can_add_a_map_key() {
+    let file = "map_write.osl";
+    write_program(
+        file,
+        "pure fn increment(m: Map<int, int>) -> int
+    requires !m.has(700000)
+    ensures true
+{ let mut out = m; out[700000] += 1; 0 }
+pure fn nested(m: Map<int, List<int>>) -> int
+    requires !m.has(700000)
+    ensures true
+{ let mut out = m; out[700000].push(1); 0 }
+",
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(report.matches("the map has no key 700000").count(), 2, "{report}");
 }
 
 #[test]

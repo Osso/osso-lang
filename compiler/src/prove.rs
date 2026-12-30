@@ -838,12 +838,8 @@ impl<'a> Prover<'a> {
                 let flows = self.eval_all(frame, &[value, index], state)?;
                 self.then(flows, |this, mut state, values| {
                     let (list, index) = (&values[0], &values[1]);
-                    let (inside, value) = match this.kind(&of)? {
-                        Kind::List(_) => (this.has_index(list, index), this.item(list, index)),
-                        Kind::Map(_) => this.map_lookup(&of, list, index)?,
-                        _ => return unknown("it indexes an unsupported type"),
-                    };
-                    this.require(&mut state, inside, Site { frame, span: expr.span })?;
+                    let site = Site { frame, span: expr.span };
+                    let value = this.read_index(&of, list, index, &mut state, site)?;
                     one(state, value)
                 })
             }
@@ -958,12 +954,17 @@ impl<'a> Prover<'a> {
         };
         let mut map = one_item(first);
         for entry in rest {
-            let key = self.field(&pair, 0, 0, entry)?;
-            let (present, position) = self.map_position(&pair, &map, &key)?;
-            let index = format!("(ite {present} {position} (seq.len {map}))");
-            map = self.define(replace_item(&map, &index, entry), ty)?;
+            let next = self.put_entry(&pair, &map, entry)?;
+            map = self.define(next, ty)?;
         }
         Ok(map)
+    }
+
+    fn put_entry(&mut self, pair: &Type, map: &str, entry: &str) -> Step<Term> {
+        let key = self.field(pair, 0, 0, entry)?;
+        let (present, position) = self.map_position(pair, map, &key)?;
+        let index = format!("(ite {present} {position} (seq.len {map}))");
+        Ok(replace_item(map, &index, entry))
     }
 
     /// Without a literal list we do not know which keys repeat. If no entry was
@@ -1390,6 +1391,23 @@ impl<'a> Prover<'a> {
         }
     }
 
+    fn read_index(
+        &mut self,
+        ty: &Type,
+        data: &str,
+        index: &str,
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<Term> {
+        let (inside, value) = match self.kind(ty)? {
+            Kind::List(_) => (self.has_index(data, index), self.item(data, index)),
+            Kind::Map(_) => self.map_lookup(ty, data, index)?,
+            _ => return unknown("it indexes an unsupported type"),
+        };
+        self.require(state, inside, site)?;
+        Ok(value)
+    }
+
     /// The value of a place. `indexes` has the values of the indexes in it, the outer one last.
     fn read(
         &mut self,
@@ -1407,12 +1425,9 @@ impl<'a> Prover<'a> {
             }
             ExprKind::Index { value, .. } => {
                 let of = self.ty(frame, &value.ty);
-                let Kind::List(_) = self.kind(&of)? else { return unknown("it uses a map") };
                 let (index, rest) = indexes.split_last().expect("each index has a value");
-                let list = self.read(frame, value, rest, state)?;
-                let inside = self.has_index(&list, index);
-                self.require(state, inside, Site { frame, span: place.span })?;
-                Ok(self.item(&list, index))
+                let data = self.read(frame, value, rest, state)?;
+                self.read_index(&of, &data, index, state, Site { frame, span: place.span })
             }
             _ => unreachable!("the checker allows only variables and their parts"),
         }
@@ -1450,13 +1465,22 @@ impl<'a> Prover<'a> {
             }
             ExprKind::Index { value, .. } => {
                 let of = self.ty(frame, &value.ty);
-                let Kind::List(_) = self.kind(&of)? else { return unknown("it uses a map") };
                 let (index, rest) = indexes.split_last().expect("each index has a value");
-                let list = self.read(frame, value, rest, state)?;
-                let inside = self.has_index(&list, index);
-                self.require(state, inside, Site { frame, span: place.span })?;
-                let whole = self.define(replace_item(&list, index, &new), &of)?;
-                self.updates.insert(whole.clone(), (list, index.clone(), new));
+                let data = self.read(frame, value, rest, state)?;
+                let whole = match self.kind(&of)? {
+                    Kind::Map(pair) => {
+                        let entry = self.data(&pair, 0, &[index.clone(), new])?;
+                        self.put_entry(&pair, &data, &entry)?
+                    }
+                    Kind::List(_) => {
+                        let inside = self.has_index(&data, index);
+                        self.require(state, inside, Site { frame, span: place.span })?;
+                        let list = self.define(replace_item(&data, index, &new), &of)?;
+                        self.updates.insert(list.clone(), (data, index.clone(), new));
+                        list
+                    }
+                    _ => return unknown("it indexes an unsupported type"),
+                };
                 self.write(frame, value, rest, whole, state)
             }
             _ => unreachable!("the checker allows only variables and their parts"),

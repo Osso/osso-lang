@@ -102,6 +102,15 @@ pure fn map_entries(names: Map<int, str>, key: int) -> List<(int, str)>
     names.entries()
 }
 
+pure fn assign_key(m: Map<int, int>, key: int, n: int) -> Map<int, int>
+    ensures result[key] == n
+    ensures result.len() == m.len() + (if m.has(key) { 0 } else { 1 })
+{
+    let mut out = m;
+    out[key] = n;
+    out
+}
+
 pure fn overwrite(a: int, b: int) -> Map<int, int>
     ensures result[a] == 3
     ensures result.len() == (if a == b { 1 } else { 2 })
