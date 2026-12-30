@@ -284,8 +284,9 @@ pure fn byte_overwrite(data: bytes, part: bytes, at: int)
     changed.overwrite(part: part, at: at);
     assert(changed.len() == data.len());
     assert(changed.slice(..at) == data.slice(..at));
-    assert(changed.slice(at..end) == part);
+    assert(changed.starts_with(part, at));
     assert(changed.slice(end..) == data.slice(end..));
+    assert(changed.slice(at..end) == part);
 }
 
 pure fn byte_edges(data: bytes, part: bytes, start: int)

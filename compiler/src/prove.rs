@@ -2239,7 +2239,13 @@ impl<'a> Prover<'a> {
             [at, part] => {
                 let end = format!("(+ {at} (seq.len {part}))");
                 self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
-                Ok(splice(data, at, &end, part))
+                let changed = splice(data, at, &end, part);
+                // Z3 can lose the suffix equality after a prefix check on the replacement.
+                let tail = |items: &str| {
+                    format!("(seq.extract {items} {end} (- (seq.len {items}) {end}))")
+                };
+                state.path.push(format!("(= {} {})", tail(&changed), tail(data)));
+                Ok(changed)
             }
             _ => unreachable!("push takes one argument and overwrite takes two"),
         }
