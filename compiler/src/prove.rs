@@ -1690,6 +1690,11 @@ impl<'a> Prover<'a> {
                 let at = self.map_position(&pair, &data, index)?;
                 self.put_entry(ty, &data, index, &entry, at)
             }
+            Kind::Bytes => {
+                self.require(state, self.has_index(&data, index), site)?;
+                let byte = self.checked_byte(&new, state, site)?;
+                Ok(splice_item(&data, index, Some(&byte)))
+            }
             Kind::List(_) => {
                 self.require(state, self.has_index(&data, index), site)?;
                 let list = self.define(splice_item(&data, index, Some(&new)), ty)?;
@@ -1749,7 +1754,7 @@ impl<'a> Prover<'a> {
         if let (Callee::Native(native), Some(true)) = (&code, signature.receiver) {
             let path = path_in_module(&self.analysis.signatures, native.item, native.method);
             let place = receiver.expect("a method has a receiver");
-            return self.change_collection(frame, &path, place, args, &ty, state);
+            return self.change_collection(site, &path, place, args, &ty, state);
         }
         if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
@@ -2154,14 +2159,18 @@ impl<'a> Prover<'a> {
 
     fn change_collection(
         &mut self,
-        frame: Frame<'a>,
+        site: Site<'a>,
         path: &str,
         place: &'a Expr,
         args: &'a [Arg],
         ty: &Type,
         state: State,
     ) -> Step<Flows<Term>> {
-        if !matches!(path, "List::push" | "List::pop" | "Map::insert" | "Map::remove") {
+        let frame = site.frame;
+        if !matches!(
+            path,
+            "bytes::push" | "List::push" | "List::pop" | "Map::insert" | "Map::remove"
+        ) {
             return unknown(format!("`prove` does not know `{path}`"));
         }
         self.trust(path);
@@ -2175,6 +2184,11 @@ impl<'a> Prover<'a> {
             let old = this.read(frame, place, indexes, &mut state)?;
             let of = this.ty(frame, &place.ty);
             let (new, result) = match path {
+                "bytes::push" => {
+                    let byte = this.checked_byte(&arguments[0], &mut state, site)?;
+                    let unit = one_item(&byte);
+                    (format!("(seq.++ {old} {unit})"), this.data(ty, 0, &[])?)
+                }
                 "List::push" => {
                     let new = this.push_item(&of, &old, &arguments[0], &mut state)?;
                     (new, this.data(ty, 0, &[])?)
@@ -2202,6 +2216,11 @@ impl<'a> Prover<'a> {
             this.write(frame, place, indexes, new, &mut state)?;
             Ok(vec![(state, Exit::Value(result))])
         })
+    }
+
+    fn checked_byte(&mut self, value: &str, state: &mut State, site: Site<'a>) -> Step<Term> {
+        self.require(state, format!("(<= 0 {value} 255)"), site)?;
+        Ok(format!("((_ int2bv 8) {value})"))
     }
 
     fn record_read_source(&mut self, list: &str, old: &str) {
