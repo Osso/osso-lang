@@ -236,6 +236,15 @@ fn number_term(text: &str, is_num: bool) -> Term {
     if sign.is_empty() { term } else { format!("(- {term})") }
 }
 
+/// Choose between the floor and its successor. A negative half rounds down for `round`.
+fn nearest_integer(value: &str, round_up_at_half: &str) -> Term {
+    format!(
+        "(let ((x {value})) (let ((low (to_int x))) \
+         (let ((part (- x (to_real low)))) \
+         (ite (or (> part 0.5) (and (= part 0.5) {round_up_at_half})) (+ low 1) low))))"
+    )
+}
+
 fn text_term(text: &str) -> Step<Term> {
     let mut term = String::from("\"");
     for c in text.chars() {
@@ -1740,6 +1749,15 @@ impl<'a> Prover<'a> {
                     signature.name
                 ));
             };
+            if let Some(value) = &first
+                && this.program.module(id.item.module).source.name == PRELUDE
+                && path_in_module(&this.analysis.signatures, id.item, id.method)
+                    == "num::round_even"
+            {
+                this.trust("num::round_even");
+                let rounded = nearest_integer(value, "(= (mod low 2) 1)");
+                return Ok(vec![(state, Exit::Value(this.short(rounded, &ty)?))]);
+            }
             let types = this.method_types(&callee, id);
             // A proof is short, so the few lists stay until the end of the process.
             let inner = this.frame(id, Vec::leak(types))?;
@@ -2372,6 +2390,7 @@ impl<'a> Prover<'a> {
             }
             "num::floor" => format!("(to_int {a})"),
             "num::ceil" => format!("(- (to_int (- {a})))"),
+            "num::round" => nearest_integer(a, "(>= x 0.0)"),
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
             "str::chars" => self.character_view(format!("(text_chars {a})"), a, ty, state)?,
