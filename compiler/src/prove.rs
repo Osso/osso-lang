@@ -2443,9 +2443,17 @@ impl<'a> Prover<'a> {
             }
             // Split the boundary cases explicitly: the solver otherwise has to infer the
             // clipping rules of two different sequence theories to rejoin the parts.
-            "List::take" => self.list_part(a, format!("(seq.extract {a} 0 {b})"), ty, state, |s| {
-                format!(r#"(ite (<= {b} 0) "" (ite (>= {b} (str.len {s})) {s} (str.substr {s} 0 {b})))"#)
-            })?,
+            "List::take" => {
+                let part = format!("(seq.extract {a} 0 {b})");
+                let Some(text) = self.character_source(a) else { return Ok(part) };
+                let prefix = format!(
+                    r#"(ite (<= {b} 0) "" (ite (>= {b} (str.len {text})) {text} (str.substr {text} 0 {b})))"#
+                );
+                let view = self.character_view(part, &prefix, ty, state)?;
+                // Avoid a second substring search when the source is a conditional list.
+                state.path.push(format!(r#"(str.prefixof (join_text {view} "") {text})"#));
+                view
+            }
             "List::skip" => {
                 let part = format!("(seq.extract {a} (ite (< {b} 0) 0 {b}) (seq.len {a}))");
                 self.list_part(a, part, ty, state, |s| {
