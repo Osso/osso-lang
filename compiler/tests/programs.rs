@@ -744,6 +744,17 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
     std::fs::create_dir(directory.join("sub")).unwrap();
     std::os::unix::fs::symlink(OsStr::from_bytes(b"../missing-\xfe"), directory.join(".hidden"))
         .unwrap();
+    let directory_order = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| {
+            use std::fmt::Write;
+            let mut hex = String::new();
+            for b in entry.unwrap().file_name().as_bytes() {
+                write!(hex, "{b:02x}").unwrap();
+            }
+            hex
+        })
+        .collect::<Vec<_>>();
     let source = r#"use std::fs;
         use std::fs::{FileKind, IoError, Reader};
         pure fn joined_paths() -> List<bytes> {
@@ -751,6 +762,7 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
         }
         fn main() -> () ! IoError {
             let base = b"raw-list-\xff";
+            print(fs::list_bytes(base, sort: false)?.map(name => name.to_hex()));
             let names = fs::list_bytes(base)?;
             print(names.map(name => name.to_hex()));
             for name in names {
@@ -774,6 +786,8 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
     let (out, err, code) = run("raw_directory", source);
     std::fs::remove_dir_all(directory).unwrap();
     assert_eq!((err.as_str(), code), ("", 0));
+    let (unsorted, out) = out.split_once('\n').unwrap();
+    assert_eq!(unsorted, format!("{directory_order:?}"));
     assert_eq!(
         out,
         concat!(

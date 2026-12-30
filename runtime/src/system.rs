@@ -115,6 +115,7 @@ fn with_byte_path(path: &Value, action: impl FnOnce(&OsStr) -> io::Result<Value>
 
 fn directory_items<T>(
     path: &OsStr,
+    sort: bool,
     detail: impl Fn(&fs::DirEntry) -> io::Result<T>,
     item: impl Fn(Vec<u8>, T) -> Value,
 ) -> io::Result<Value> {
@@ -123,18 +124,16 @@ fn directory_items<T>(
         let entry = entry?;
         entries.push((entry.file_name().into_vec(), detail(&entry)?));
     }
-    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    if sort {
+        entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    }
     Ok(Value::list(entries.into_iter().map(|(name, info)| item(name, info)).collect()))
-}
-
-fn list_directory_bytes(path: &OsStr) -> io::Result<Value> {
-    directory_items(path, |_| Ok(()), |name, ()| from_bytes(name))
 }
 
 fn entries_bytes(path: &OsStr) -> io::Result<Value> {
     let entry = type_named("std::fs", "DirEntry");
     let kind = type_named("std::fs", "FileKind");
-    directory_items(path, fs::DirEntry::file_type, |name, file_type| {
+    directory_items(path, true, fs::DirEntry::file_type, |name, file_type| {
         let tag = Value::tag(kind, file_kind(file_type) as u32);
         Value::record(entry, 0, vec![from_bytes(name), tag])
     })
@@ -369,9 +368,12 @@ pub fn find_fs(name: &str) -> Option<Native> {
                 Value::record(type_named("std::fs", "Listing"), 0, fields)
             })
         }),
-        "list_bytes" => {
-            native!(Effect::Files, |a| with_byte_path(&a.value(0), list_directory_bytes))
-        }
+        "list_bytes" => native!(Effect::Files, |a| {
+            let sort = a.value(1).is_true();
+            with_byte_path(&a.value(0), |path| {
+                directory_items(path, sort, |_| Ok(()), |name, ()| from_bytes(name))
+            })
+        }),
         "entries_bytes" => native!(Effect::Files, |a| with_byte_path(&a.value(0), entries_bytes)),
         "create_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);

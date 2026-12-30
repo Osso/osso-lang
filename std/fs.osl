@@ -218,15 +218,16 @@ pub struct Listing {
 pub fn list_lossy(path: str) -> Listing ! IoError;
 
 /// The exact names of all entries except `.` and `..`, sorted by unsigned byte order.
+/// With `sort: false`, keep the file system's directory order. This order can change between calls.
 /// A NUL in the path is an error. As in `Reader::open_bytes`, a non-UTF-8 error path uses byte escapes.
-pub fn list_bytes(path: bytes) -> List<bytes> ! IoError;
+pub fn list_bytes(path: bytes, sort: bool = true) -> List<bytes> ! IoError;
 
 pub struct DirEntry {
     pub name: bytes,
     pub kind: FileKind,
 }
 
-/// Like `list_bytes`, with each entry's kind. A symbolic link is a `Link`, even if dangling.
+/// Like sorted `list_bytes`, with each entry's kind. A symbolic link is a `Link`, even if dangling.
 /// The file system may need a separate lookup if it does not supply the kind in the directory.
 pub fn entries_bytes(path: bytes) -> List<DirEntry> ! IoError;
 
