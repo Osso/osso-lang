@@ -31,7 +31,13 @@ enum Position {
     Other,
 }
 
-type Expansions<K> = BTreeSet<(K, Arc<[Parameter]>, u32)>;
+#[derive(PartialEq, Eq, PartialOrd, Ord, Default)]
+struct Parameters {
+    members: BTreeSet<Parameter>,
+    pairs: BTreeSet<(ItemId, BTreeSet<Parameter>)>,
+}
+
+type Expansions<K> = BTreeSet<(K, Arc<Parameters>, u32)>;
 type Requirement<K> = (K, Group, Expansions<K>);
 
 #[derive(Default)]
@@ -378,21 +384,24 @@ fn compare_parts(left: &[Type], right: &[Type], found: &mut BTreeSet<Parameter>)
 
 /// X | E<A> can become E<List<B>> | E<List<A>>. Even if A keeps growing, a change
 /// from B to C can still expose a conflict. Keep the set finite by ignoring nesting depth.
-fn parameters(group: &[Type]) -> Arc<[Parameter]> {
-    let mut found = BTreeSet::new();
+fn parameters(group: &[Type]) -> Arc<Parameters> {
+    let mut found = Parameters::default();
     for member in group {
         if let Type::Param(i) = member {
-            found.insert(Parameter::Error(*i));
+            found.members.insert(Parameter::Error(*i));
             continue;
         }
         record_parameters(member, |i| {
-            found.insert(Parameter::Argument(i));
+            found.members.insert(Parameter::Argument(i));
         });
     }
-    for [left, right] in conflicting_pairs(group) {
-        comparisons(left, right, &mut found);
+    // An unchanged pair can contain every comparison of a second pair that is still changing.
+    for (item, [left, right]) in conflicting_pairs(group) {
+        let mut pair = BTreeSet::new();
+        comparisons(left, right, &mut pair);
+        found.pairs.insert((item, pair));
     }
-    found.into_iter().collect()
+    Arc::new(found)
 }
 
 /// Stop repeated growth only with the same parameters and comparisons.
