@@ -176,7 +176,8 @@ pub struct Metadata {
     /// Two paths are the same file when `inode` and `device` are equal.
     pub inode: int,
     pub device: int,
-    /// Space allocated by the file system in bytes. It can be less or more than `size`.
+    /// Allocated bytes reported by Linux (`st_blocks` × 512), not unique physical bytes.
+    /// This can be zero for a nonempty sparse file.
     pub allocated_bytes: int,
 }
 
