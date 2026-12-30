@@ -1,9 +1,13 @@
-use std::regex::{Match, Regex};
+use std::regex::{Match, Regex, Spans};
 
 const YEAR: Regex = Regex { pattern: r"\b(19|20)\d{2}([a-z])?\b" };
 
 pure fn shorter(found: Match) -> str {
     "'" + found.text.slice(2..)
+}
+
+pure fn span_tuple(found: Spans) -> (int, int, List<Option<(int, int)>>) {
+    (found.start, found.end, found.groups)
 }
 
 fn main() {
@@ -38,4 +42,11 @@ fn main() {
     print((word.find("ab ", 2), word.find("ab", 2), Regex { pattern: "^b" }.find("ab", 1)));
     print(Regex { pattern: r"[(](?P<outer>a(b))(?P<tail>c)?" }.group_names());
     print(Regex { pattern: r"(?:abc)" }.group_names());
+
+    let nested = Regex { pattern: r"(a(b))(c)?()" };
+    let repeated = "é ab ab";
+    print(nested.find_spans(repeated).map(span_tuple));
+    print(nested.find_spans(repeated, 4).map(span_tuple));
+    print(nested.find_all_spans(repeated).map(span_tuple));
+    print((nested.find_spans("é").map(span_tuple), nested.find_all_spans("é").map(span_tuple)));
 }
