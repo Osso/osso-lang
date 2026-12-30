@@ -31,7 +31,7 @@ struct Running {
     /// Becomes readable when the process ends.
     end: OwnedFd,
     /// A test that still runs at this time has failed.
-    late: Instant,
+    started: Instant,
     limit: Duration,
     /// `PASSED`, or the reason of the failure. Empty when the process ended early.
     report: File,
@@ -113,7 +113,7 @@ fn start(index: usize, test: &Test, address: &Address, limit: Duration) -> io::R
             test: index,
             process,
             end: process_end(process)?,
-            late: Instant::now() + limit,
+            started: Instant::now(),
             limit,
             report,
             output,
@@ -191,8 +191,8 @@ fn wait_for_any(running: &[Running]) -> io::Result<()> {
         revents: 0,
     };
     let mut watched: Vec<_> = running.iter().map(watch).collect();
-    let left = running.iter().map(|test| test.late.saturating_duration_since(Instant::now())).min();
-    let milliseconds = left.unwrap_or_default().as_millis() as i32 + 1;
+    let left = running.iter().map(Running::remaining).min().unwrap_or_default();
+    let milliseconds = i32::try_from(left.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX);
     // SAFETY: the pointer and the length are those of the list.
     let result =
         unsafe { libc::poll(watched.as_mut_ptr(), watched.len() as libc::nfds_t, milliseconds) };
@@ -201,9 +201,13 @@ fn wait_for_any(running: &[Running]) -> io::Result<()> {
 }
 
 impl Running {
+    fn remaining(&self) -> Duration {
+        self.limit.saturating_sub(self.started.elapsed())
+    }
+
     /// The result, when the process ended.
     fn finish(&mut self) -> io::Result<Option<String>> {
-        let is_late = Instant::now() >= self.late;
+        let is_late = self.remaining().is_zero();
         if is_late {
             self.end_group();
         }
@@ -218,7 +222,9 @@ impl Running {
         // The test can leave other processes behind.
         self.end_group();
         if is_late {
-            return Ok(Some(format!("the test did not end in {} seconds", self.limit.as_secs())));
+            let seconds = self.limit.as_secs();
+            let unit = if seconds == 1 { "second" } else { "seconds" };
+            return Ok(Some(format!("the test did not end in {seconds} {unit}")));
         }
         let report = read_all(&mut self.report)?;
         Ok(Some(if !report.is_empty() {

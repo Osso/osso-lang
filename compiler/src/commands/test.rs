@@ -52,7 +52,8 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     let root = project.root.clone();
     project.include_tests();
     let (program, analysis, bindings) = analyze_project(project)?;
-    let passes = Passes::load(root.as_deref(), bindings.object.as_deref(), mode).map_err(fail)?;
+    let passes =
+        Passes::load(root.as_deref(), bindings.object.as_deref(), mode, limit).map_err(fail)?;
     let reuse = |test: &Test| test.uses.is_empty() && passes.known.contains(&passes.key(test));
     let TestBuild { tests, pending } =
         build_tests(&program, &analysis, mode, only, reuse).map_err(fail)?;
@@ -101,16 +102,20 @@ fn show(test: &Test, failure: &Failure) {
 struct Passes {
     file: Option<PathBuf>,
     known: HashSet<u64>,
-    /// Stands for the `osso` command and the Rust libraries, which the keys of the tests do not
-    /// have.
+    /// The command, Rust libraries and time limit are not part of the code of a test.
     environment: u64,
 }
 
 impl Passes {
-    fn load(root: Option<&Path>, object: Option<&Path>, mode: Mode) -> io::Result<Self> {
+    fn load(
+        root: Option<&Path>,
+        object: Option<&Path>,
+        mode: Mode,
+        limit: Duration,
+    ) -> io::Result<Self> {
         let command = std::fs::metadata("/proc/self/exe")?;
         let mut hasher = DefaultHasher::new();
-        (command.len(), command.mtime(), command.mtime_nsec(), object).hash(&mut hasher);
+        (command.len(), command.mtime(), command.mtime_nsec(), object, limit).hash(&mut hasher);
         let name = match mode {
             Mode::Dev => "passes",
             Mode::Release { contracts: false } => "passes-release",
