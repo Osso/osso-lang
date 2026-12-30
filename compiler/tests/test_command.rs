@@ -1,6 +1,6 @@
 //! `osso test` on a project in a temporary directory.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 struct Project {
@@ -24,12 +24,16 @@ impl Project {
 
     /// The output without the time and the directory, and the exit code.
     fn test(&self, args: &[&str]) -> (String, i32) {
-        let output = Command::new(env!("CARGO_BIN_EXE_osso"))
-            .arg("test")
-            .args(args)
-            .current_dir(&self.root)
-            .output()
-            .unwrap();
+        self.run_test(args, None)
+    }
+
+    fn run_test(&self, args: &[&str], path: Option<&Path>) -> (String, i32) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_osso"));
+        command.arg("test").args(args).current_dir(&self.root);
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        let output = command.output().unwrap();
         let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         let text = text.replace(&format!("{}/", self.root.display()), "");
         let end = text.rfind(", in ").unwrap_or(text.len());
@@ -276,6 +280,31 @@ test \"bad\" { assert(double(2) == 5); }
     assert_eq!(project.test(&["--release"]), expected(first));
     let second = "0 passed, 1 failed, 1 unchanged since their last pass";
     assert_eq!(project.test(&["--release"]), expected(second));
+}
+
+#[test]
+fn release_filter_needs_clang_only_for_selected_uncached_tests() {
+    let tests = "test \"cached\" {}\ntest \"fresh\" {}\n";
+    let files = [("main.osl", "fn main() {}\n"), ("main.test.osl", tests)];
+    let project = Project::new("filtered_release", &files);
+    let cached = ["--release", "--only", "cached"];
+    let passed = "1 passed, 0 failed, 0 unchanged since their last pass";
+    assert_eq!(project.test(&cached), (passed.into(), 0));
+
+    let empty_path = project.root.join("empty-path");
+    std::fs::create_dir(&empty_path).unwrap();
+    let test_without_clang = |args: &[&str]| project.run_test(args, Some(&empty_path));
+    let reused = "0 passed, 0 failed, 1 unchanged since their last pass";
+    assert_eq!(test_without_clang(&cached), (reused.into(), 0));
+
+    let (message, code) = test_without_clang(&["--release", "--only", "missing"]);
+    let no_match = "error: no test and no checked contract has `missing` in its module or name\n";
+    assert!(message.starts_with(no_match), "{message}");
+    assert_eq!(code, 2);
+
+    let (message, code) = test_without_clang(&["--release", "--only", "fresh"]);
+    assert!(message.starts_with("error: a release build needs `clang`"), "{message}");
+    assert_eq!(code, 2);
 }
 
 #[test]
