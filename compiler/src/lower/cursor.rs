@@ -20,8 +20,7 @@ impl<'a> Builder<'_, 'a> {
         values: &'a hir::Expr,
         body: &'a hir::Expr,
     ) -> Slot {
-        let collection = self.value(values);
-        let cursor = self.cursor(collection, &values.ty);
+        let cursor = self.loop_cursor(values);
         let (next, end, finished) = (self.label(), self.label(), self.label());
         let depth = self.live.len();
         self.op(Op::Label(next));
@@ -32,6 +31,13 @@ impl<'a> Builder<'_, 'a> {
         self.op(Op::Label(end));
         self.drop_cursor(&cursor);
         self.unit()
+    }
+
+    /// A direct `chars()` loop can iterate the original text instead of making a list.
+    pub(super) fn loop_cursor(&mut self, values: &'a hir::Expr) -> Cursor {
+        let source = self.chars_source(values).unwrap_or(values);
+        let collection = self.value(source);
+        self.cursor(collection, &source.ty)
     }
 
     /// Takes the collection.

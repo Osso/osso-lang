@@ -245,6 +245,8 @@ pub trait Shared: Send + Sync {
 pub enum Iterator {
     /// The remaining items, the last one first.
     Items(Vec<Value>),
+    /// The original text and the byte offset of the next Unicode scalar.
+    Chars(Value, usize),
     /// The next int and the end, which is not included.
     Range(Value, Value),
 }
@@ -548,6 +550,9 @@ impl Value {
                 Data::Set(Box::new(items.keys().map(|item| (item.separate(), ())).collect()))
             }
             Data::Iterator(Iterator::Items(items)) => Data::Iterator(Iterator::Items(all(items))),
+            Data::Iterator(Iterator::Chars(text, offset)) => {
+                Data::Iterator(Iterator::Chars(text.separate(), *offset))
+            }
             Data::Iterator(Iterator::Range(next, end)) => {
                 Data::Iterator(Iterator::Range(next.separate(), end.separate()))
             }

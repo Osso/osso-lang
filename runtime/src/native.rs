@@ -1384,6 +1384,9 @@ pub mod helper {
         native!(|a| {
             let values = a.value(0);
             let mut items: Vec<Value> = match values.data() {
+                Some(Data::Str(_)) => {
+                    return Value::object(Data::Iterator(Iterator::Chars(values, 0)));
+                }
                 Some(Data::Set(items)) => items.keys().cloned().collect(),
                 Some(Data::Map(entries)) => {
                     entries.iter().map(|(key, value)| pair(key.clone(), value.clone())).collect()
@@ -1406,6 +1409,12 @@ pub mod helper {
             let args = Args::new(first, count);
             let item = match args.place(0).data_mut() {
                 Some(Data::Iterator(Iterator::Items(items))) => items.pop(),
+                Some(Data::Iterator(Iterator::Chars(text, offset))) => {
+                    text.as_str()[*offset..].chars().next().map(|scalar| {
+                        *offset += scalar.len_utf8();
+                        character(scalar)
+                    })
+                }
                 Some(Data::Iterator(Iterator::Range(next, end))) => advance(next, end),
                 _ => unreachable!("only `iterate` makes an iterator"),
             };

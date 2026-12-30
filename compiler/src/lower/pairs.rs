@@ -29,13 +29,11 @@ impl<'a> Builder<'_, 'a> {
             is_zip = callee.item == context.list && context.is_method(callee, "zip");
             is_zip || callee.item == context.list && context.is_method(callee, "enumerate")
         })?;
-        let list_type = &list.ty;
-        let list = self.value(list);
-        let partner = is_zip.then(|| (self.value(&args[0].value), &args[0].value.ty));
-        let items = self.cursor(list, list_type);
-        let other = match partner {
-            Some((partner, ty)) => Other::Items(self.cursor(partner, ty)),
-            None => Other::Index(self.word(ZERO)),
+        let items = self.loop_cursor(list);
+        let other = if is_zip {
+            Other::Items(self.loop_cursor(&args[0].value))
+        } else {
+            Other::Index(self.word(ZERO))
         };
 
         let (next, end) = (self.label(), self.label());

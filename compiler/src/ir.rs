@@ -178,7 +178,7 @@ pub enum Helper {
     Range,
     /// A part of a list, `bytes` or text: the whole, `start`, `end`, `inclusive`.
     Slice,
-    /// An iterator over a list, map, set or range.
+    /// An iterator over text scalars, a map, a set or a range.
     Iterate,
     /// The next item of the iterator at an address, or the word 0, which is not a value.
     Next,
