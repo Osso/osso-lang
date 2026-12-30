@@ -124,7 +124,8 @@ impl<'a> Checker<'a> {
         if *const_type != int {
             return None;
         }
-        self.const_value(item, path.span)
+        // The initializer is checked separately and can disagree with the declared type.
+        self.const_value(item, path.span).filter(|value| matches!(value, Constant::Number(_)))
     }
 
     /// The value of a constant in a pattern at `span`. It must be a literal.
