@@ -12,13 +12,26 @@ use crate::literal;
 use crate::program::ModuleId;
 use crate::resolve::{ItemId, Meaning, not_in_module, suggest};
 use crate::signature::{
-    FunctionSignature, ParamSignature, Signature, TypeBody, VariantFields, look_up,
+    FunctionSignature, ParamSignature, Signature, TypeBody, TypeSignature, VariantFields, look_up,
 };
 use crate::span::Span;
 use crate::standard::is_standard;
 use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
 use std::ops::Range;
+
+fn member_names(signature: &TypeSignature, sees_private: bool) -> Vec<&str> {
+    let mut names: Vec<_> = signature
+        .methods
+        .iter()
+        .filter(|method| method.receiver.is_none() && (method.public || sees_private))
+        .map(|method| &*method.name)
+        .collect();
+    if let TypeBody::Enum(variants) = &signature.body {
+        names.extend(variants.iter().map(|(name, _)| &**name));
+    }
+    names
+}
 
 /// What a path in an expression names.
 enum Target<'a> {
@@ -352,17 +365,10 @@ impl<'a> Checker<'a> {
         empty_call: Option<(Span, Want)>,
     ) -> Option<Target<'a>> {
         let signature = self.type_signature(item)?;
-        let sees_private = self.shared.program.sees_private(self.module, item.module);
-        let functions = signature
-            .methods
-            .iter()
-            .filter(|method| method.receiver.is_none() && (method.public || sees_private));
-        let mut names: Vec<&str> = functions.map(|method| &*method.name).collect();
-        if let TypeBody::Enum(variants) = &signature.body {
-            if let Some(index) = variants.iter().position(|(variant, _)| *variant == name.text) {
-                return Some(Target::Variant(item, index));
-            }
-            names.extend(variants.iter().map(|(name, _)| &**name));
+        if let TypeBody::Enum(variants) = &signature.body
+            && let Some(index) = variants.iter().position(|(variant, _)| *variant == name.text)
+        {
+            return Some(Target::Variant(item, index));
         }
         if let Some(index) = signature.methods.iter().position(|m| m.name == name.text) {
             let method = &signature.methods[index];
@@ -395,7 +401,10 @@ impl<'a> Checker<'a> {
         } else {
             self.report(match habits::function(&signature.name, &name.text) {
                 Some(help) if item.module == builtin.str.module => error.help(help),
-                _ => suggest(error, name, "names in it", &names),
+                _ => {
+                    let private = self.shared.program.sees_private(self.module, item.module);
+                    suggest(error, name, "names in it", &member_names(signature, private))
+                }
             });
         }
         None
