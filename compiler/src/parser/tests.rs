@@ -207,6 +207,31 @@ fn an_open_brace_has_its_line_in_the_help() {
 }
 
 #[test]
+fn repeated_missing_braces_have_distinct_lines_in_the_help() {
+    let source = "fn first() {
+    if true {
+        print(1);
+}
+fn second() {
+    print(2);
+fn main() {}
+fn last() {
+    print(3);
+";
+    let errors = parse(source).errors;
+    let diagnostics: Vec<_> =
+        errors.iter().map(|error| (error.code, error.help.as_deref())).collect();
+    assert_eq!(
+        diagnostics,
+        [
+            ("E0100", Some("the `{` in line 2 has no `}`")),
+            ("E0100", Some("the `{` in line 5 has no `}`")),
+            ("E0100", Some("the `{` in line 8 has no `}`")),
+        ]
+    );
+}
+
+#[test]
 fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("let a = [0; 5]; let b = f([[1]; n + 1]);"), ["E0100"; 2]);
     assert_eq!(codes("fn f(&self) {}"), ["E0111", "E0134"]);
