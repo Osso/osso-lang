@@ -28,6 +28,12 @@ pure fn constants() -> bool
         && 1 / 3 * 3 == 1
         && (-2.5).floor() == -3
         && (-2.5).ceil() == -2
+        && 2.5.round() == 3
+        && (-2.5).round() == -3
+        && 2.5.round_even() == 2
+        && (-2.5).round_even() == -2
+        && 3.5.round_even() == 4
+        && (-3.5).round_even() == -4
         && (-2.5).abs() == 2.5
         && 1.5.min(2) == 1.5
         && 1.5.max(2) == 2
@@ -44,6 +50,14 @@ pure fn rounded(a: num) -> int
     ensures result >= a && result - 1 < a && result == -(-a).floor()
 {
     a.ceil()
+}
+
+pure fn nearest_integer(value: num) -> (int, int)
+    ensures (value - result.0).abs() <= 0.5 && (value - result.1).abs() <= 0.5
+    ensures (value - result.0).abs() != 0.5 || result.0.abs() > value.abs()
+    ensures (value - result.1).abs() != 0.5 || result.1 % 2 == 0
+{
+    (value.round(), value.round_even())
 }
 
 pure fn fixed_sign(value: num, thousands: str, cents: int) -> str

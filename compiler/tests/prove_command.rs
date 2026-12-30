@@ -51,8 +51,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 58, "{report}");
+    assert_eq!(proved, 59, "{report}");
     for law in [
+        "nearest_integer",
         "text_slice",
         "text_byte_offset",
         "text_section",
@@ -82,6 +83,8 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::and_then",
         "Option::is_some_and",
         "num::fixed",
+        "num::round",
+        "num::round_even",
         "str::byte_offset_from_char",
         "str::char_at",
         "str::chars",
@@ -203,6 +206,27 @@ pure fn invalid_digits(value: num) -> str
     assert!(report.contains("value = -0.004"), "{report}");
     assert!(report.contains("disproved: fixed_replay \"invalid_digits\" at "), "{report}");
     assert!(report.contains("-1 is not a valid number of digits"), "{report}");
+}
+
+#[test]
+fn rounding_replays_a_wrong_negative_tie_claim() {
+    let file = "rounding_replay.osl";
+    write_program(
+        file,
+        r#"pure fn wrong_tie(value: num)
+    requires value == -18014398509481989 / 2
+    ensures value.round() == value.round_even()
+{}
+"#,
+    );
+    let (report, code) = osso(&["prove", "rounding_replay::wrong_tie", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: rounding_replay \"wrong_tie\" at "), "{report}");
+    assert!(
+        report.contains("the contract does not hold: ensures value.round() == value.round_even()"),
+        "{report}"
+    );
+    assert!(report.contains("value = -9007199254740994.5"), "{report}");
 }
 
 #[test]
