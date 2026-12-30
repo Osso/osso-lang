@@ -6,6 +6,7 @@
 use crate::ir::Constant;
 use osso_runtime::number;
 use osso_runtime::value::Value;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -74,28 +75,33 @@ impl fmt::Display for Missing {
     }
 }
 
-/// Returns a value that no row matches. A row is one pattern without a guard.
-pub fn missing<T: Clone>(
-    rows: &[Shape],
-    ty: &T,
-    space: &impl Fn(&T) -> Space<T>,
-) -> Option<Missing> {
-    if rows.iter().any(matches_all) {
-        return None;
-    }
-    let rows: Vec<_> = rows.iter().map(|row| vec![row]).collect();
-    uncovered(&rows, std::slice::from_ref(ty), space).map(|mut values| values.remove(0))
+/// Earlier unguarded patterns, shared by all later arms.
+#[derive(Default)]
+pub struct Matrix<'a> {
+    rows: Vec<Row<'a>>,
 }
 
-/// Whether `row` can match a value that no earlier row matches.
-pub fn is_useful<T: Clone>(
-    earlier: &[Shape],
-    row: &Shape,
-    ty: &T,
-    space: &impl Fn(&T) -> Space<T>,
-) -> bool {
-    let rows: Vec<_> = earlier.iter().map(|row| vec![row]).collect();
-    useful(&rows, &[row], std::slice::from_ref(ty), space)
+impl<'a> Matrix<'a> {
+    pub fn push(&mut self, pattern: &'a Shape) {
+        self.rows.push(vec![pattern]);
+    }
+
+    pub fn missing<T: Clone>(&self, ty: &T, space: &impl Fn(&T) -> Space<T>) -> Option<Missing> {
+        if self.rows.iter().any(|row| matches_all(row[0])) {
+            return None;
+        }
+        uncovered(&self.rows, std::slice::from_ref(ty), space).map(|mut values| values.remove(0))
+    }
+
+    /// Whether `row` can match a value that no earlier row matches.
+    pub fn is_useful<T: Clone>(
+        &self,
+        row: &Shape,
+        ty: &T,
+        space: &impl Fn(&T) -> Space<T>,
+    ) -> bool {
+        useful(&self.rows, &[row], std::slice::from_ref(ty), space)
+    }
 }
 
 /// Whether the pattern matches every value of its type, whatever that is.
@@ -113,19 +119,22 @@ fn matches_all(shape: &Shape) -> bool {
 type Row<'a> = Vec<&'a Shape>;
 
 /// Replaces each `Or` in the first column by one row for each choice.
-fn expand<'a>(rows: &[Row<'a>]) -> Vec<Row<'a>> {
+fn expand<'r, 'a>(rows: &'r [Row<'a>]) -> Cow<'r, [Row<'a>]> {
+    if !rows.iter().any(|row| matches!(row[0], Shape::Or(_))) {
+        return Cow::Borrowed(rows);
+    }
     let mut expanded = Vec::new();
     for row in rows {
         match row[0] {
             Shape::Or(choices) => {
                 let choices: Vec<_> =
                     choices.iter().map(|choice| [&[choice], &row[1..]].concat()).collect();
-                expanded.extend(expand(&choices));
+                expanded.extend(expand(&choices).into_owned());
             }
             _ => expanded.push(row.clone()),
         }
     }
-    expanded
+    Cow::Owned(expanded)
 }
 
 /// The rows that accept `constructor`, with its fields in place of the first column.
@@ -314,8 +323,16 @@ mod tests {
         Shape::Constructor(Constructor::Literal(Constant::Str(text.into())), Vec::new())
     }
 
+    fn matrix(rows: &[Shape]) -> Matrix<'_> {
+        let mut matrix = Matrix::default();
+        for row in rows {
+            matrix.push(row);
+        }
+        matrix
+    }
+
     fn missing_text(rows: &[Shape], ty: char) -> Option<String> {
-        missing(rows, &ty, &space).map(|value| value.to_string())
+        matrix(rows).missing(&ty, &space).map(|value| value.to_string())
     }
 
     #[test]
@@ -357,10 +374,15 @@ mod tests {
     fn repeated_rows_are_not_useful() {
         let leaf = variant(0, vec![]);
         let node = variant(1, vec![Shape::Any; 3]);
-        assert!(is_useful(std::slice::from_ref(&leaf), &node, &'t', &space));
-        assert!(!is_useful(std::slice::from_ref(&leaf), &leaf, &'t', &space));
-        assert!(!is_useful(&[leaf, node], &Shape::Any, &'t', &space));
-        assert!(!is_useful(&[literal("1")], &literal("1"), &'i', &space));
-        assert!(is_useful(&[literal("1")], &Shape::Any, &'i', &space));
+        let mut tree = Matrix::default();
+        tree.push(&leaf);
+        assert!(tree.is_useful(&node, &'t', &space));
+        assert!(!tree.is_useful(&leaf, &'t', &space));
+        tree.push(&node);
+        assert!(!tree.is_useful(&Shape::Any, &'t', &space));
+        let one = literal("1");
+        let numbers = matrix(std::slice::from_ref(&one));
+        assert!(!numbers.is_useful(&one, &'i', &space));
+        assert!(numbers.is_useful(&Shape::Any, &'i', &space));
     }
 }

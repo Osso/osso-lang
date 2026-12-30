@@ -3,7 +3,7 @@
 use super::Checker;
 use crate::ast::{self, Literal, Name};
 use crate::diagnostic::Diagnostic;
-use crate::exhaustive::{Case, Constructor, Shape, Space, is_useful, missing};
+use crate::exhaustive::{Case, Constructor, Matrix, Shape, Space};
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::Constant;
 use crate::literal;
@@ -518,18 +518,18 @@ impl<'a> Checker<'a> {
     pub(super) fn check_arms(&mut self, arms: &[(&Pattern, bool)], ty: &Type, span: Span) {
         let ty = self.inference.resolve(ty);
         let space = |ty: &Type| self.space(ty);
-        let mut rows = Vec::new();
+        let shapes: Vec<_> = arms.iter().map(|(pattern, _)| self.shape(pattern)).collect();
+        let mut rows = Matrix::default();
         let mut unused = Vec::new();
-        for (pattern, guarded) in arms {
-            let row = self.shape(pattern);
-            if !is_useful(&rows, &row, &ty, &space) {
+        for ((pattern, guarded), row) in arms.iter().zip(&shapes) {
+            if !rows.is_useful(row, &ty, &space) {
                 unused.push(pattern.span);
             }
             if !guarded {
                 rows.push(row);
             }
         }
-        let gap = missing(&rows, &ty, &space);
+        let gap = rows.missing(&ty, &space);
         for span in unused {
             let message = "this arm never matches, because earlier arms cover it";
             self.report(Diagnostic::new("E0427", span, message).help("remove it"));
@@ -544,7 +544,10 @@ impl<'a> Checker<'a> {
     /// Reports a `let` or `for` pattern that some value does not match.
     pub(super) fn check_always_matches(&mut self, pattern: &Pattern) {
         let ty = self.inference.resolve(&pattern.ty);
-        if let Some(gap) = missing(&[self.shape(pattern)], &ty, &|ty| self.space(ty)) {
+        let shape = self.shape(pattern);
+        let mut rows = Matrix::default();
+        rows.push(&shape);
+        if let Some(gap) = rows.missing(&ty, &|ty| self.space(ty)) {
             let message = format!("this pattern does not match `{gap}`");
             let help = "add `else { ... }` to a `let`, or use `match`";
             self.report(Diagnostic::new("E0426", pattern.span, message).help(help));
