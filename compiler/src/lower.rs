@@ -846,6 +846,12 @@ impl<'s, 'a> Builder<'s, 'a> {
             return self.call(Callee::Helper(Helper::TextByte), vec![text, index]);
         }
         let (items, collection, index) = if let Some(text) = self.chars_source(value) {
+            if let ExprKind::Literal(Constant::Number(n)) = &index.kind
+                && &**n == "0"
+                && let Some(first) = self.direct_slice(text, Helper::FirstSliceChar)
+            {
+                return first;
+            }
             // Take the text just as `chars` did, including for last-use panic reports.
             (Items::Other, self.value(text).into(), self.operand(index))
         } else {
