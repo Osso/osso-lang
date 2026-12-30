@@ -323,6 +323,27 @@ pure fn list_enumerate(items: List<str>, index: int)
     }
 }
 
+pure fn list_zip(numbers: List<int>, names: List<str>, index: int)
+    ensures true
+{
+    let pairs = numbers.zip(names);
+    let number_count = numbers.len();
+    let name_count = names.len();
+    let shorter_len = if number_count < name_count {
+        number_count
+    } else {
+        name_count
+    };
+    assert(pairs.len() == shorter_len);
+    if 0 <= index && index < shorter_len {
+        let pair = (numbers[index], names[index]);
+        assert(pairs.get(index) == Some(pair));
+        assert(pairs[index] == pair);
+    } else {
+        assert(pairs.get(index) == None);
+    }
+}
+
 pure fn parts(items: List<int>, count: int) -> List<int>
     ensures result == items
     ensures items.take(-1) == [] && items.skip(-1) == items && items.skip(items.len()) == []
