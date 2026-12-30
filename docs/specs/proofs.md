@@ -34,7 +34,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: `str.split` panics on an empty separator. `prove` checks for this panic before modeling the return value.
 
 - [x] CHOSEN: `prove` models `List.enumerate()` and `bytes.enumerate()` as lists of the source length. At an observed valid index `i`, the pair is `(i, source[i])` from the time of the call. `get` gives `None` outside the list. This does not model a `for` loop.
-- [ ] CHOSEN: after a pair list is changed by `push`, `pop` or indexed assignment, reads of unchanged positions still refer to the original inputs. `pop` gives the last pair or `None` for an empty list.
+- [x] CHOSEN: after a pair list is changed by `push`, `pop` or indexed assignment, reads of unchanged positions still refer to the original inputs. `pop` gives the last pair or `None` for an empty list.
 - [x] CHOSEN: two enumerations of equal lists or equal byte sequences give equal pair lists. Two zips also give equal lists when their respective inputs are equal. The converse need not hold for zip.
 - [x] CHOSEN: `prove` models `left.zip(right)` up to the shorter length. A valid observed index `i` gives `(left[i], right[i])` from the time of the call. `get` returns `None` when either list lacks that index.
 - [x] CHOSEN: `prove` models `std::binary::read`. The call returns `Some` with the decoded integer when the complete word fits at the zero-based byte offset. It returns `None` without panicking for a negative offset or insufficient bytes. A proof that uses this model lists `std::binary::read` among its trusted functions.
