@@ -487,6 +487,45 @@ mod tests {
     }
 
     #[test]
+    fn typed_empty_collection_fixes_replace_the_call_and_recheck() {
+        for (prefix, collection, suffix, replacement) in [
+            ("struct Walk { seen: Set<(int,int)> = ", "Set", ", }", "Set::from([])"),
+            ("fn f() { let entries: Map<str, int> = ", "Map", "; }", "[:]"),
+            ("fn f() -> List<int> { return ", "List", "; }", "[]"),
+        ] {
+            for constructor in ["new", "empty"] {
+                let call = format!("{collection}::{constructor}()");
+                let source = format!("{prefix}{call}{suffix}");
+                let found = errors(&source);
+                let [error] = found.as_slice() else { panic!("{source}: {found:?}") };
+                assert_eq!(error.code, "E0404", "{source}: {error:?}");
+                let fix = error.fix.clone().unwrap_or_else(|| panic!("{source}: {error:?}"));
+                assert_eq!(fix.span.text(&source), call, "{source}");
+                let fixed = apply(&source, vec![fix]);
+                assert_eq!(fixed, format!("{prefix}{replacement}{suffix}"), "{source}");
+                assert_eq!(errors(&fixed), [], "{source} became {fixed}");
+            }
+        }
+    }
+
+    #[test]
+    fn empty_collection_diagnostics_without_a_safe_fix() {
+        for source in [
+            "fn f() { let items = List::new(); }",
+            "fn f() { let items: Map<str, int> = List::new(); }",
+            "fn f() { let items: List<int> = List::new::<int>(); }",
+            "fn f() { let items: List<int> = List::new(// keep this comment\n); }",
+            "fn f() { let items: List<int> = List::new(1); }",
+            "fn f() { let items: List<int> = List::new; }",
+        ] {
+            let found = errors(source);
+            let [error] = found.as_slice() else { panic!("{source}: {found:?}") };
+            assert_eq!(error.code, "E0404", "{source}: {error:?}");
+            assert_eq!(error.fix, None, "{source}: {error:?}");
+        }
+    }
+
+    #[test]
     fn a_fix_resolves_its_error() {
         for source in [
             "fn main() { print(\"a\")\n print(\"b\") }",
