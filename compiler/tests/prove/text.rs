@@ -1,0 +1,119 @@
+use super::{osso, write_program};
+
+#[test]
+fn text_slices_that_split_a_character_are_replayed() {
+    let file = "text_slice_replay.osl";
+    // Generated strings do not contain `!`, so only solver inputs can reach either slice.
+    write_program(
+        file,
+        r#"pure fn invalid_end(s: str) -> str
+    requires s == "é!"
+    ensures true
+{
+    s.slice(0..1)
+}
+
+pure fn invalid_start(s: str) -> str
+    requires s == "é!"
+    ensures true
+{
+    s.slice(1..1)
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: text_slice_replay \"invalid_end\" at "), "{report}");
+    assert!(report.contains("0..1 splits a character"), "{report}");
+    assert!(report.contains("disproved: text_slice_replay \"invalid_start\" at "), "{report}");
+    assert!(report.contains("1..1 splits a character"), "{report}");
+    assert!(report.contains(r#"s = "é!""#), "{report}");
+}
+
+#[test]
+fn text_byte_offset_replays_a_wrong_character_index_claim() {
+    let file = "text_byte_offset_replay.osl";
+    write_program(
+        file,
+        r#"pure fn wrong_offset(text: str) -> Option<int>
+    ensures text != "é!" || result == Some(text.char_count())
+{
+    text.byte_offset_from_char(text.char_count())
+}
+fn main() {}
+"#,
+    );
+    // Generated strings do not contain `!`, so only replay reaches the wrong claim.
+    let (report, code) = osso(&["test", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.starts_with("1 passed, 0 failed"), "{report}");
+
+    let (report, code) = osso(&["prove", "wrong_offset", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: text_byte_offset_replay \"wrong_offset\" at "), "{report}");
+    assert!(report.contains("the contract does not hold: ensures"), "{report}");
+    assert!(report.contains(r#"text = "é!""#), "{report}");
+}
+
+#[test]
+fn splitting_with_an_empty_separator_panics_before_returning() {
+    let file = "split_text.osl";
+    write_program(
+        file,
+        r#"pure fn bad(text: str, sep: str, n: int) -> List<str>
+    requires n == 700000
+    ensures true
+{ text.split(sep) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("`split` needs a separator that is not empty"), "{report}");
+    assert!(report.contains("n = 700000"), "{report}");
+}
+
+#[test]
+fn split_lines_replays_dropped_final_text() {
+    let file = "split_lines_replay.osl";
+    write_program(
+        file,
+        r#"pure fn drops_last_text(text: str) -> List<str>
+    requires text == "first\nlast"
+    ensures result.join("") == text
+{
+    let mut parts = text.split("\n");
+    let _ = parts.pop();
+    parts.map(line => line + "\n")
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: split_lines_replay \"drops_last_text\" at "), "{report}");
+    assert!(
+        report.contains(r#"the contract does not hold: ensures result.join("") == text"#),
+        "{report}"
+    );
+    assert!(report.contains(r#"text = "first\nlast""#), "{report}");
+}
+
+#[test]
+fn a_replacement_can_reintroduce_a_character() {
+    let file = "replace_text.osl";
+    write_program(
+        file,
+        r#"pure fn reintroduced(text: str) -> str
+    requires text == "é"
+    ensures !result.contains("é")
+{ text.replace("é", "a").replace("a", "é!") }
+pure fn unchanged(text: str) -> str
+    requires !text.contains("ab")
+    ensures result == text
+{ text.replace("ab", "cd") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: replace_text \"reintroduced\""), "{report}");
+    assert!(report.contains("proved: replace_text \"unchanged\""), "{report}");
+}
