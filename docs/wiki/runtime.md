@@ -52,7 +52,7 @@ For `for c in text.chars()`, the iterator keeps the original text and the byte o
 
 `for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()` read each input directly and build no list of tuples (`compiler/src/lower/pairs.rs`). The loop reads the left input of `zip` first. If the right input ends first, it discards one item from the left. With one name for the pair, or in another place, both methods build the list. In the same way, `for i in (a..b).reversed()` counts down and `for i in (a..b).step_by(4)` counts in steps (`compiler/src/lower/counted.rs`); a step that is not a literal builds the list.
 
-`all`, `any` and `position` on bytes and lists, and `count`, `find` and `partition_point` on lists, use a loop in the caller (`compiler/src/lower/search.rs`), so release code can put the code of the closure into it.
+`all`, `any` and `position` on bytes and lists, and `count`, `find` and `partition_point` on lists, use a loop in the caller (`compiler/src/lower/search.rs`), so release code can put the code of the closure into it. On a direct `text.chars()` input, `all`, `any` and `count` use the same scalar iterator as `for`. `all` stops reading at the first false result and `any` at the first true result. `count` reads every scalar.
 
 `pad_start` and `pad_end` reuse the original text when they add no padding. If the byte length is at least four times the requested width, they need not count characters. See the [padding contract](../specs/standard-library.md#files-programs-environment-time).
 

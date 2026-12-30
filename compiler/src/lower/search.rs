@@ -50,6 +50,12 @@ impl<'a> Builder<'_, 'a> {
             [context.bytes, context.list].contains(&callee.item)
                 && (all || context.is_method(callee, "any"))
         })?;
+        if let Some(text) = self.chars_source(data) {
+            let outer = std::mem::replace(&mut self.span, call.span);
+            let result = self.test_characters(text, &args[0].value, all);
+            self.span = outer;
+            return Some(result);
+        }
         let result = if all { ResultOfSearch::FirstFailure } else { ResultOfSearch::Index };
         let missing = self.label();
         let index = self.search(Search { call, data, test: &args[0].value, result }, missing);
@@ -57,10 +63,25 @@ impl<'a> Builder<'_, 'a> {
         Some(self.test_result(!all, missing))
     }
 
-    fn count_matches(&mut self, data: &'a hir::Expr, matches: &'a hir::Expr) -> Slot {
-        let collection = self.value(data);
+    fn test_characters(&mut self, text: &'a hir::Expr, matches: &'a hir::Expr, all: bool) -> Slot {
+        let collection = self.value(text);
+        let cursor = self.cursor(collection, &text.ty);
         let test = self.value(matches);
-        let cursor = self.cursor(collection, &data.ty);
+        let (next, exhausted, stop) = (self.label(), self.label(), self.label());
+        self.op(Op::Label(next));
+        let item = self.next_item(&cursor, exhausted);
+        self.branch_unless_match(test, item, if all { stop } else { next });
+        self.op(Op::Jump(if all { next } else { stop }));
+        self.op(Op::Label(stop));
+        let result = self.test_result(!all, exhausted);
+        self.drop(test);
+        self.drop_cursor(&cursor);
+        result
+    }
+
+    fn count_matches(&mut self, data: &'a hir::Expr, matches: &'a hir::Expr) -> Slot {
+        let cursor = self.loop_cursor(data);
+        let test = self.value(matches);
         let total = self.word(ZERO);
         let (next, end) = (self.label(), self.label());
         self.op(Op::Label(next));
