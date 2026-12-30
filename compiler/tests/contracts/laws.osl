@@ -240,6 +240,20 @@ pure fn byte_slice(data: bytes, start: int, end: int) -> bytes
     data.slice(start..end)
 }
 
+pure fn byte_enumerate(data: bytes, index: int)
+    ensures true
+{
+    let pairs = data.enumerate();
+    assert(pairs.len() == data.len());
+    if 0 <= index && index < data.len() {
+        let pair = (index, data[index]);
+        assert(pairs.get(index) == Some(pair));
+        assert(pairs[index] == pair);
+    } else {
+        assert(pairs.get(index) == None);
+    }
+}
+
 pure fn binary_integer_formats() -> bool
     ensures result
 {
@@ -293,6 +307,20 @@ pure fn list_slice(items: List<int>, start: int, end: int) -> List<int>
     ensures end != items.len() || result == items.slice(start..)
 {
     items.slice(start..end)
+}
+
+pure fn list_enumerate(items: List<str>, index: int)
+    ensures true
+{
+    let pairs = items.enumerate();
+    assert(pairs.len() == items.len());
+    if 0 <= index && index < items.len() {
+        let pair = (index, items[index]);
+        assert(pairs.get(index) == Some(pair));
+        assert(pairs[index] == pair);
+    } else {
+        assert(pairs.get(index) == None);
+    }
 }
 
 pure fn parts(items: List<int>, count: int) -> List<int>
