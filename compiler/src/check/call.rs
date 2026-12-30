@@ -20,6 +20,13 @@ use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
 use std::ops::Range;
 
+/// An empty call can also use the expected result type for a collection literal fix.
+enum Lookup<'t> {
+    Value,
+    Call,
+    EmptyCall(Span, Want<'t>),
+}
+
 /// What a path in an expression names.
 enum Target<'a> {
     Local(hir::LocalId),
@@ -147,7 +154,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Resolves a path and reports a name that does not exist.
-    fn target(&mut self, path: &ast::Path, empty_call: Option<(Span, Want)>) -> Option<Target<'a>> {
+    fn target(&mut self, path: &ast::Path, lookup: Lookup<'_>) -> Option<Target<'a>> {
         let (last, before) = path.segments.split_last().expect("a path has a segment");
         if before.is_empty() {
             if let Some(local) = self.local(&last.text) {
@@ -171,13 +178,13 @@ impl<'a> Checker<'a> {
                     None
                 }
                 None => {
-                    self.unknown_name(last);
+                    self.unknown_name(last, !matches!(lookup, Lookup::Value));
                     None
                 }
             };
         }
         if let Some(item) = self.type_at(before) {
-            return self.type_member(item, last, empty_call);
+            return self.type_member(item, last, lookup);
         }
         if let Some(item) = self.item_at(before) {
             return self.item_target(item, before[0].span.to(before[before.len() - 1].span));
@@ -252,12 +259,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `Type::Variant` or `Type::function`.
-    fn type_member(
-        &mut self,
-        item: ItemId,
-        name: &Name,
-        empty_call: Option<(Span, Want)>,
-    ) -> Option<Target<'a>> {
+    fn type_member(&mut self, item: ItemId, name: &Name, lookup: Lookup<'_>) -> Option<Target<'a>> {
         let signature = self.type_signature(item)?;
         let sees_private = self.shared.program.sees_private(self.module, item.module);
         let functions = signature
@@ -292,7 +294,7 @@ impl<'a> Checker<'a> {
         let builtin = self.builtin();
         if let Some((help, replacement)) = self.empty_collection(item, &name.text) {
             let mut error = error.help(help);
-            if let Some((span, Want::Type(want))) = empty_call
+            if let Lookup::EmptyCall(span, Want::Type(want)) = lookup
                 && self.text(span) == format!("{}::{}()", signature.name, name.text)
                 && self.known_collection(want, item)
             {
@@ -348,7 +350,7 @@ impl<'a> Checker<'a> {
         &mut self,
         path: &ast::Path,
     ) -> Option<(ItemId, Option<usize>)> {
-        match self.target(path, None)? {
+        match self.target(path, Lookup::Value)? {
             Target::Variant(item, index) => Some((item, Some(index))),
             Target::Type(item)
                 if matches!(self.type_signature(item)?.body, TypeBody::Struct(_)) =>
@@ -469,7 +471,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn name_value(&mut self, name: &'a Name) -> hir::Expr {
         let path = ast::Path { segments: vec![name.clone()], span: name.span };
-        match self.target(&path, None) {
+        match self.target(&path, Lookup::Value) {
             Some(target) => self.target_value(target, &path, &[], Want::Any),
             None => self.invalid(name.span),
         }
@@ -488,7 +490,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0422", name.span, message));
             return self.invalid(path.span);
         }
-        match self.target(path, None) {
+        match self.target(path, Lookup::Value) {
             Some(target) => self.target_value(target, path, type_args, want),
             None => self.invalid(path.span),
         }
@@ -717,8 +719,12 @@ impl<'a> Checker<'a> {
             return self.result_value(name, args, span, want);
         }
         let error = self.errors.len();
-        let empty_call = (args.is_empty() && type_args.is_empty()).then_some((span, want));
-        let Some(target) = self.target(path, empty_call) else {
+        let lookup = if args.is_empty() && type_args.is_empty() {
+            Lookup::EmptyCall(span, want)
+        } else {
+            Lookup::Call
+        };
+        let Some(target) = self.target(path, lookup) else {
             if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
                 && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
             {
