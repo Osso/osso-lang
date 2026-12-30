@@ -70,6 +70,14 @@ The prover marks `text.byte_offset_from_utf16(units).unwrap_or(0)` as nonnegativ
 
 This sign fact does not establish that any input position has a corresponding byte offset. It does not give the sum the boundary or order facts of a successful conversion.
 
+## Boolean and text order
+
+`compiler/src/prove/solver.rs` defines `bool_before(a, b)` as `!a && b`. It defines `text_before(a, b)` by comparing `text_key(a)` and `text_key(b)` with Z3's `str.<`. If the keys are equal, it compares the original string terms with `str.<`. Direct `<` uses these predicates, `>` swaps the operands, and `<=` and `>=` negate the opposite strict comparison.
+
+The prover fixes `text_key(literal)` to the literal itself, so comparisons between supported literals follow Unicode scalar order, which agrees with UTF-8 byte order. The key is otherwise an uninterpreted function: equal text has the same key, but the solver need not preserve scalar or prefix order between distinct symbolic texts. The modeled relation is a total order; the model is partial because it does not fix the runtime rank of arbitrary text. In particular, a runtime symbolic value can contain scalars above Z3's character limit. A source literal containing a scalar above U+2FFFF cannot be translated, so the proof gives `unknown` unless a failure is confirmed. This literal limit applies even if the proof does not use ordering.
+
+`compiler/src/prove/closures.rs` uses the same strict predicates for list items and callback keys. For a flat tuple, a field ties if neither direction compares less, and the first field that does not tie decides the order. For an unknown-length `min` or `max`, the solver chooses a valid index on nonempty input, constrains its item so no other item ranks better, and excludes earlier ties. See the [capability table](../specs/proofs.md#what-prove-knows) for supported types and length limits.
+
 ## Binary integer reads
 
 `compiler/src/prove.rs` recognizes the native `read` in `std::binary` by module and name. It uses `FORMATS` from `runtime/src/binary.rs` for each format's byte width and signedness. A literal format selects one case directly. A symbolic format uses a conditional term that selects the case by enum variant.
