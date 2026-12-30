@@ -4,7 +4,7 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 
 1. **Execute.** `compiler/src/prove.rs` runs the typed tree of a function on symbols. Each value is a term of SMT-LIB, and each way through the function has a list of facts.
 2. **Ask.** At each place that can panic, and at each `ensures`, it asks Z3 for values that meet the facts and break the condition. No values: the condition becomes a fact. Values: a possible counterexample.
-3. **Call.** A function without a contract becomes a part of its caller. For a function with a contract, the caller must meet `requires` and then knows only `ensures`. This makes recursion an induction, so it assumes that the calls end.
+3. **Call.** A function without a contract becomes a part of its caller. For a function with a contract, the caller must meet `requires` and then knows only `ensures`. The prover checks each combination of function and concrete type arguments separately. For example, `identity<int>` and `identity<bool>` need two proofs. Neither proves `identity<T>` for all types. Recursion at the same types reuses the same obligation. This makes recursion an induction, so it assumes that the calls end.
 4. **Check the example.** The values become arguments of the compiled function. Only a real panic gives `disproved`.
 
 ## Terms

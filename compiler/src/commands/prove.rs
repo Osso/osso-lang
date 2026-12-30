@@ -4,7 +4,7 @@ use osso::check::BodyId;
 use osso::link::{Contract, Mode, Test, build_tests, contracts};
 use osso::load;
 use osso::project::load as load_project;
-use osso::prove::{Proof, Verdict, prove, read_value};
+use osso::prove::{Instance, Proof, Verdict, prove, read_value};
 use osso::test_run;
 use osso_runtime::contract::Input;
 use osso_runtime::operations::describe;
@@ -57,8 +57,8 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     let is_wanted = |module: &str, name: &str| {
         function == "--all" || name == function || format!("{module}::{name}") == function
     };
-    let mut all = contracts(&program, &analysis);
-    all.retain(|contract| is_wanted(&contract.module, &contract.name));
+    let contracts = contracts(&program, &analysis);
+    let all: Vec<_> = contracts.iter().filter(|c| is_wanted(&c.module, &c.name)).collect();
     if all.is_empty() && function == "--all" {
         println!("no function has `requires` or `ensures`, so there is nothing to prove");
     }
@@ -73,23 +73,37 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         .map(|contract| contract.body)
         .collect();
     let unknown =
-        all.iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
+        all.into_iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
     let unknown: Vec<(&Contract, &str)> = unknown.collect();
 
-    let mut proofs: HashMap<BodyId, Proof> = HashMap::default();
-    let mut open = wanted.clone();
-    while let Some(body) = open.pop() {
-        if let Entry::Vacant(entry) = proofs.entry(body) {
-            let proof = prove(&program, &analysis, body).map_err(fail)?;
-            open.extend(&proof.uses);
-            entry.insert(proof);
+    let mut proofs = HashMap::default();
+    let mut open: Vec<_> = wanted.iter().map(|&body| (Instance::plain(body), Vec::new())).collect();
+    while let Some((instance, mut path)) = open.pop() {
+        let Entry::Vacant(entry) = proofs.entry(instance) else { continue };
+        let instance = entry.key();
+        // An exact recursive call reuses the existing proof. Do not unfold a new
+        // specialization of the same body indefinitely, e.g. T -> List<T>.
+        if path.contains(&instance.body) {
+            entry.insert(Proof {
+                verdict: Verdict::Unknown("recursion changes the contract's type arguments".into()),
+                uses: Vec::new(),
+                trusts: Vec::new(),
+            });
+            continue;
         }
+        let proof = prove(&program, &analysis, instance).map_err(fail)?;
+        if !instance.types.is_empty() {
+            path.push(instance.body);
+        }
+        open.extend(proof.uses.iter().cloned().map(|used| (used, path.clone())));
+        entry.insert(proof);
     }
 
     let disproved =
         check_examples(image, &bindings.libraries, &mut tests, &mut proofs).map_err(fail)?;
 
-    let report = Report { tests: &tests, proofs: &proofs, disproved: &disproved };
+    let report =
+        Report { tests: &tests, contracts: &contracts, proofs: &proofs, disproved: &disproved };
     let broken = wanted.iter().filter(|body| disproved.contains_key(body)).count();
     let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
     // Every function gets its lines, also after one that is not proved.
@@ -106,11 +120,11 @@ fn check_examples(
     image: osso::image::Image,
     libraries: &[&'static osso_binding::Library],
     tests: &mut [Test],
-    proofs: &mut HashMap<BodyId, Proof>,
+    proofs: &mut HashMap<Instance, Proof>,
 ) -> Result<HashMap<BodyId, String>, String> {
     let mut not_proved = Vec::new();
     for (index, test) in tests.iter_mut().enumerate() {
-        match proofs.get(&test.body).map(|proof| &proof.verdict) {
+        match proofs.get(&Instance::plain(test.body)).map(|proof| &proof.verdict) {
             Some(Verdict::Example(values)) => test.example = Some(values.clone()),
             Some(Verdict::Unknown(_)) => {}
             Some(Verdict::Holds) | None => continue,
@@ -129,9 +143,10 @@ fn check_examples(
         if !failure.is_undecided {
             disproved.insert(test.body, failure.reason);
         } else if test.example.is_some() {
-            proofs.get_mut(&test.body).expect("a solver example").verdict = Verdict::Unknown(
-                "the solver's example cannot be represented as an Osso input".into(),
-            );
+            proofs.get_mut(&Instance::plain(test.body)).expect("a solver example").verdict =
+                Verdict::Unknown(
+                    "the solver's example cannot be represented as an Osso input".into(),
+                );
         }
     }
     Ok(disproved)
@@ -143,7 +158,8 @@ fn name(test: &Test) -> &str {
 
 struct Report<'a> {
     tests: &'a [Test],
-    proofs: &'a HashMap<BodyId, Proof>,
+    contracts: &'a [Contract],
+    proofs: &'a HashMap<Instance, Proof>,
     /// How the function fails with the example from the solver or with a generated input.
     disproved: &'a HashMap<BodyId, String>,
 }
@@ -159,25 +175,35 @@ impl Report<'_> {
             reason.trim_end().lines().for_each(|line| println!("  {line}"));
             return false;
         }
-        let used = self.used(test.body);
-        for body in std::iter::once(&test.body).chain(&used) {
-            if let Some(reason) = self.problem(*body) {
+        let root = Instance::plain(test.body);
+        let used = self.used(&root);
+        for instance in std::iter::once(&root).chain(&used) {
+            if let Some(reason) = self.problem(instance) {
                 title("unknown");
-                if *body == test.body {
+                if *instance == root {
                     println!("  {reason}");
                 } else {
-                    println!("  it uses the contract of `{}`: {reason}", self.name_of(*body));
+                    println!(
+                        "  it uses the contract of `{}`: {reason}",
+                        self.name_of(instance.body)
+                    );
                 }
                 return false;
             }
         }
         title("proved");
         if !used.is_empty() {
-            let names: Vec<_> = used.iter().map(|body| self.name_of(*body)).collect();
+            let mut names = Vec::new();
+            for instance in &used {
+                let name = self.name_of(instance.body);
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
             println!("  with the contracts of: {}", names.join(", "));
             println!("  assumes: every call ends, and the stack is large enough");
         }
-        let mut trusts: Vec<_> = std::iter::once(&test.body)
+        let mut trusts: Vec<_> = std::iter::once(&root)
             .chain(&used)
             .flat_map(|body| &self.proofs[body].trusts)
             .map(String::as_str)
@@ -191,14 +217,14 @@ impl Report<'_> {
     }
 
     /// All functions whose contracts the proof needs, also through other proofs.
-    fn used(&self, body: BodyId) -> Vec<BodyId> {
-        let mut used = self.proofs[&body].uses.clone();
+    fn used(&self, root: &Instance) -> Vec<Instance> {
+        let mut used = self.proofs[root].uses.clone();
         let mut next = 0;
-        while let Some(body) = used.get(next) {
+        while let Some(instance) = used.get(next) {
             next += 1;
-            for body in &self.proofs[body].uses {
+            for body in &self.proofs[instance].uses {
                 if !used.contains(body) {
-                    used.push(*body);
+                    used.push(body.clone());
                 }
             }
         }
@@ -206,13 +232,15 @@ impl Report<'_> {
     }
 
     /// Why the contract of a function is not proved by its own code.
-    fn problem(&self, body: BodyId) -> Option<String> {
+    fn problem(&self, instance: &Instance) -> Option<String> {
+        let body = instance.body;
         if self.disproved.contains_key(&body) {
             return Some("it is disproved".into());
         }
-        match &self.proofs[&body].verdict {
+        match &self.proofs[instance].verdict {
             Verdict::Holds => None,
             Verdict::Unknown(reason) => Some(reason.clone()),
+            Verdict::Example(_) if !instance.types.is_empty() => Some("the solver found a possible failure for this specialization, which cannot run as a standalone test".into()),
             Verdict::Example(values) => Some(format!(
                 "the solver found the input `{}`, but replay did not confirm a failure; a contract that \
                  it uses says too little, or `prove` knows a runtime function that it uses only \
@@ -238,6 +266,9 @@ impl Report<'_> {
     }
 
     fn name_of(&self, body: BodyId) -> &str {
-        self.tests.iter().find(|test| test.body == body).map_or("a function", name)
+        self.contracts
+            .iter()
+            .find(|contract| contract.body == body)
+            .map_or("a function", |contract| &contract.name)
     }
 }

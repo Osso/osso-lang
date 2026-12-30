@@ -44,15 +44,28 @@ pub enum Verdict {
     Unknown(String),
 }
 
+/// Each concrete use of a generic contract needs its own proof.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Instance {
+    pub body: BodyId,
+    pub types: Vec<Type>,
+}
+
+impl Instance {
+    pub fn plain(body: BodyId) -> Self {
+        Self { body, types: Vec::new() }
+    }
+}
+
 pub struct Proof {
     pub verdict: Verdict,
     /// Functions whose contracts the proof uses. The function itself is here if it is recursive.
-    pub uses: Vec<BodyId>,
+    pub uses: Vec<Instance>,
     /// Runtime functions whose documented behavior the proof uses.
     pub trusts: Vec<String>,
 }
 
-pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof, String> {
+pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Result<Proof, String> {
     let mut prover = Prover {
         program,
         analysis,
@@ -69,7 +82,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         filters: HashMap::default(),
         replacements: HashMap::default(),
         params: Vec::new(),
-        stack: vec![id],
+        stack: vec![instance.body],
         assumes: false,
         in_closure: false,
         search_checks: None,
@@ -79,7 +92,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         uses: Vec::new(),
         trusts: Vec::new(),
     };
-    let verdict = match prover.function(id) {
+    let verdict = match prover.function(instance) {
         Ok(()) => Verdict::Holds,
         Err(verdict) => verdict,
     };
@@ -193,7 +206,7 @@ struct Prover<'a> {
     required: Vec<BodyId>,
     /// The names of pure functions with a contract, for each list of types.
     functions: Vec<(BodyId, Vec<Type>, String)>,
-    uses: Vec<BodyId>,
+    uses: Vec<Instance>,
     trusts: Vec<String>,
 }
 
@@ -237,11 +250,12 @@ fn float_term(bits: u64) -> Term {
 }
 
 impl<'a> Prover<'a> {
-    fn function(&mut self, id: BodyId) -> Step<()> {
-        let frame = self.frame(id, &[])?;
+    fn function(&mut self, instance: &'a Instance) -> Step<()> {
+        let frame = self.frame(instance.body, &instance.types)?;
         let mut state = State::default();
         for param in &frame.body.params {
-            let value = self.symbol(&frame.body.locals[param.0 as usize].ty)?;
+            let ty = self.ty(frame, &frame.body.locals[param.0 as usize].ty);
+            let value = self.symbol(&ty)?;
             self.params.push(value.clone());
             state.locals.insert(*param, value);
         }
@@ -647,7 +661,7 @@ impl<'a> Prover<'a> {
     fn condition(&mut self, frame: Frame<'a>, expr: &'a Expr, state: State) -> Step<(State, Term)> {
         let start = state.clone();
         let flows = self.eval(frame, expr, state)?;
-        match self.join(&start, flows, &expr.ty)?.pop() {
+        match self.join(&start, flows, &self.ty(frame, &expr.ty))?.pop() {
             Some((state, Exit::Value(value))) => Ok((state, value)),
             _ => unknown("a contract always panics"),
         }
@@ -1917,8 +1931,9 @@ impl<'a> Prover<'a> {
         is_pure: bool,
         site: Site<'a>,
     ) -> Step<Flows<Term>> {
-        if !self.uses.contains(&inner.id) {
-            self.uses.push(inner.id);
+        let dependency = Instance { body: inner.id, types: inner.types.to_vec() };
+        if !self.uses.contains(&dependency) {
+            self.uses.push(dependency);
         }
         let mut callee = State { path: state.path, locals, ..State::default() };
         if !self.assumes {
