@@ -414,25 +414,28 @@ fn is_true(function: &Value, item: &Value) -> bool {
     call_value(function, [item.clone()]).is_true()
 }
 
-fn sorted_by(mut list: Value, key: &Value) -> Value {
-    let keys = list.as_list().iter().map(|item| call_value(key, [item.clone()])).collect();
+fn pair_items<T, U>(mut list: Value, keys: Vec<T>, pair: impl Fn((T, Value)) -> U) -> Vec<U> {
     if list.is_shared() {
-        sort_items(list.as_list().iter().cloned(), keys)
+        keys.into_iter().zip(list.as_list().iter().cloned()).map(pair).collect()
     } else {
-        sort_items(std::mem::take(list_mut(&mut list)), keys)
+        keys.into_iter().zip(std::mem::take(list_mut(&mut list))).map(pair).collect()
     }
 }
 
-fn sort_items(items: impl IntoIterator<Item = Value>, keys: Vec<Value>) -> Value {
-    if let Some(ranks) = keys.iter().map(number_rank).collect::<Option<Vec<_>>>() {
+fn sorted_by(list: Value, key: Option<&Value>) -> Value {
+    let items = list.as_list();
+    let keys =
+        key.map(|f| items.iter().map(|item| call_value(f, [item.clone()])).collect::<Vec<_>>());
+    let values = keys.as_deref().unwrap_or(items);
+    if let Some(ranks) = values.iter().map(number_rank).collect::<Option<Vec<_>>>() {
         drop(keys);
         // Half the memory of the general form below, which matters for millions of numbers.
-        let mut ranked: Vec<_> = ranks.into_iter().zip(items).collect();
+        let mut ranked = pair_items(list, ranks, std::convert::identity);
         ranked.sort_by_key(|(rank, _)| *rank);
         return Value::list(ranked.into_iter().map(|(_, item)| item).collect());
     }
-    let keyed = keys.into_iter().zip(items);
-    let mut keyed: Vec<_> = keyed.map(|(key, item)| (key_start(&key), key, item)).collect();
+    let keys = keys.unwrap_or_else(|| items.to_vec());
+    let mut keyed = pair_items(list, keys, |(key, item)| (key_start(&key), key, item));
     keyed.sort_by(|(a_start, a, _), (b_start, b, _)| match (a_start, b_start) {
         (Some(a), Some(b)) if a != b => a.cmp(b),
         _ => order(a, b),
@@ -717,6 +720,7 @@ fn prelude(name: &str) -> Option<Native> {
             Value::UNIT
         }),
         ("", "panic") => native!(|a| panic(a.value(0).as_str())),
+        ("", "sort_ordered") => native!(|a| sorted_by(a.value(0), None)),
         (_, "show") => native!(|a| Value::str(show(&a.value(0)))),
         (_, "compare") => native!(|a| Value::int(order(&a.value(0), &a.value(1)) as i64)),
         ("int" | "num" | "float", _) => numbers(ty, method)?,
@@ -1390,7 +1394,7 @@ fn list(method: &str) -> Option<Native> {
             let items = list.as_list().iter();
             items.fold(start, |sum, item| call_value(&combine, [sum, item.clone()]))
         }),
-        "sorted_by" => native!(|a| sorted_by(a.value(0), &a.value(1))),
+        "sorted_by" => native!(|a| sorted_by(a.value(0), Some(&a.value(1)))),
         "join" => native!(|a| {
             let (list, separator) = (a.value(0), a.value(1));
             let parts: Vec<_> = list.as_list().iter().map(show).collect();

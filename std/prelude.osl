@@ -550,9 +550,11 @@ impl<T: Ord> OrderedList<T> for List<T> {
     }
 
     pure fn sorted(self) -> List<T> {
-        self.sorted_by(x => x)
+        sort_ordered(self)
     }
 }
+
+pure fn sort_ordered<T: Ord>(items: List<T>) -> List<T>;
 
 /// Keeps the order in which keys were added.
 pub struct Map<K: Hash, V> {
