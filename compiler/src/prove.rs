@@ -27,7 +27,6 @@ use crate::span::Span;
 use crate::standard::PRELUDE;
 use crate::trace::function_name;
 use crate::types::{Named, Type};
-use closures::Closure;
 use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::number;
@@ -66,6 +65,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         updates: HashMap::default(),
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
+        callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
         params: Vec::new(),
@@ -166,6 +166,9 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
+    /// Immutable bindings have one initializer per body, independent of the path.
+    /// Keep it unspecialized until the callback runs in its current frame.
+    callbacks: HashMap<(BodyId, LocalId), &'a Expr>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
@@ -727,6 +730,9 @@ impl<'a> Prover<'a> {
             }
             ExprKind::String(parts) => self.string(frame, parts, &ty, state),
             ExprKind::Local(local) => {
+                if matches!(ty, Type::Function { .. }) {
+                    return unknown("it uses a function as a value");
+                }
                 let value = state.locals[local].clone();
                 one(state, value)
             }
@@ -1409,6 +1415,14 @@ impl<'a> Prover<'a> {
                 self.then(flows, |_, state, _| Ok(vec![(state, Exit::Value(()))]))
             }
             Statement::Let { pattern, value, otherwise } => {
+                if let PatternKind::Binding(local) = pattern.kind
+                    && matches!(value.kind, ExprKind::Function(_))
+                    && otherwise.is_none()
+                    && !frame.body.locals[local.0 as usize].mutable
+                {
+                    self.callbacks.insert((frame.id, local), value);
+                    return Ok(vec![(state, Exit::Value(()))]);
+                }
                 let ty = self.ty(frame, &value.ty);
                 let flows = self.eval(frame, value, state)?;
                 self.then(flows, |this, mut state, value| {
@@ -1634,7 +1648,7 @@ impl<'a> Prover<'a> {
             });
         }
         if let (Some(receiver), [arg]) = (receiver, args)
-            && let Some(closure) = Closure::new(frame, &arg.value)
+            && let Some(closure) = self.callback(frame, &arg.value)
             && let Some(path) = self.closure_path(&code)
         {
             return self.call_with_closure(&path, receiver, closure, &ty, state);

@@ -12,16 +12,7 @@ use osso_runtime::value::{NONE, SOME};
 pub(super) struct Closure<'a> {
     frame: Frame<'a>,
     expr: &'a Expr,
-}
-
-impl<'a> Closure<'a> {
-    pub(super) fn new(frame: Frame<'a>, expr: &'a Expr) -> Option<Self> {
-        match &expr.kind {
-            ExprKind::Closure { params, .. } if params.len() == 1 => Some(Self { frame, expr }),
-            ExprKind::Function(_) => Some(Self { frame, expr }),
-            _ => None,
-        }
-    }
+    span: crate::span::Span,
 }
 
 /// The value of a closure, as a term that contains the name of its item.
@@ -50,6 +41,16 @@ impl ItemValue {
 }
 
 impl<'a> Prover<'a> {
+    pub(super) fn callback(&self, frame: Frame<'a>, arg: &'a Expr) -> Option<Closure<'a>> {
+        let expr = match &arg.kind {
+            ExprKind::Closure { params, .. } if params.len() == 1 => arg,
+            ExprKind::Function(_) => arg,
+            ExprKind::Local(local) => *self.callbacks.get(&(frame.id, *local))?,
+            _ => return None,
+        };
+        Some(Closure { frame, expr, span: arg.span })
+    }
+
     pub(super) fn call_with_closure(
         &mut self,
         path: &str,
@@ -129,7 +130,7 @@ impl<'a> Prover<'a> {
     }
 
     fn apply(&mut self, closure: Closure<'a>, item: Term, mut state: State) -> Step<Option<Term>> {
-        let Closure { frame, expr } = closure;
+        let Closure { frame, expr, span } = closure;
         let function = match &expr.kind {
             ExprKind::Closure { params, body } => {
                 state.locals.insert(params[0], item);
@@ -148,7 +149,7 @@ impl<'a> Prover<'a> {
         };
         let mut locals = HashMap::default();
         locals.insert(param, item);
-        let site = super::Site { frame, span: expr.span };
+        let site = super::Site { frame, span };
         let pure = self.context.signature(&function).pure;
         let ty = self.result_type(inner);
         Ok(callback_result(self.run_body(inner, locals, state, &ty, pure, site)?))
