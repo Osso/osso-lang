@@ -54,6 +54,18 @@ For literal precision `p` from 0 through 38, `10^p` fits in `u128`. The string s
 
 The model does not compute digits, separators, or exact length in general. See the [proof contract](../specs/proofs.md#what-prove-knows). Tests are pending.
 
+## List pop and partial text joining
+
+`dde9200` models `List::pop` as a write of the sequence prefix before the last item. On nonempty input, it returns `Some` of the old last item. On empty input, the prefix remains empty and the result is `None`.
+
+`b451736` represents `List<str>.join` with a solver function of the list and separator. A join call constrains an empty list to `""` and a singleton to its sole item, for any separator. There is no general rule that computes the join of a longer list. The model adds these relations:
+
+- Outside callbacks, `str.split` checks that the separator is nonempty. Joining the parts with that same separator recovers the source. The source also equals the joined prefix followed by the separator if the prefix is nonempty, then the last part.
+- When a supported `List::map` callback translates to the item plus a literal text suffix, joining the mapped list with `""` gives the original items with that suffix after each item, including the last. This rule does not cover arbitrary callbacks, captured or computed suffixes, or a nonempty separator for the mapped result.
+- After `List<str>.push`, joining with `""` gives the old empty-separator join followed by the pushed item. There is no corresponding push rule for nonempty separators.
+
+`vcs::diff::split_lines` in `vcs_more` has a `proved` result for `result.join("") == text`. It splits on a newline, pops the last part, appends a literal newline to each remaining part, and pushes the last part only if it is nonempty. This result does not establish general joining. The regression test runs are pending.
+
 ## Partial text replacement
 
 At run time, `str.replace` replaces all matches. In `compiler/src/prove.rs`, each modeled call outside a callback creates a fresh SMT string term and records its source, pattern, and replacement text under that term. The only direct constraint on the result string is that it equals the source if SMT `str.contains` says the pattern is absent. Inside a callback, the prover cannot create the fresh symbol, so the call gives `unknown` if no failure is confirmed.

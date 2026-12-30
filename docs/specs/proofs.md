@@ -32,6 +32,9 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - [x] CHOSEN: `prove` checks that `num.fixed` precision is in `0..=u32::MAX` before it models the result. The result has at least `precision + 1` characters. For literal precision `0..=38`, the model determines exactly when the result starts with `-`. For larger valid literals and symbolic precision, a leading `-` requires a negative input, and an input at or below `-0.5` guarantees a leading `-`.
 
+- [ ] CHOSEN: for supported `List<T>` values, `pop` returns `None` and leaves an empty list unchanged, or returns `Some` of the old last item and leaves the preceding items in order. A proof that uses the model lists `List::pop` as trusted.
+- [ ] CHOSEN: `prove` models `List<str>.join` only for the cases below. A proof that uses the model lists `List::join` as trusted.
+
 ### What `prove` knows
 
 | Part | Known | `unknown` |
@@ -45,6 +48,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | `num.fixed` | Precision bounds, minimum character count, and [partial leading-minus reasoning](../wiki/proofs.md#partial-fixed-decimal-formatting) | Exact formatted text, exact length in general, and the exact leading-minus threshold for larger or symbolic precision |
 | `str.replace` | Unchanged text when the pattern is absent; partial single-character `contains` reasoning on tracked results outside callbacks | Calls inside callbacks; in general, exact result text, length, prefix, suffix, and substring changes after a match, including with empty or longer patterns |
 | `str.split` | Outside callbacks, with a nonempty separator: no match gives `[text]`; a match gives 2 to `text.char_count() + 1` parts. The result is always nonempty. | Return values inside callbacks; in general, exact part count and contents when the separator matches. A confirmed panic can still disprove a contract. |
+| `List<str>.join` | Any separator for empty and singleton lists. Joining `str.split` output with the same nonempty separator recovers the source. With an empty join separator, the model relates a `push` to the old join and the appended item, and a supported `map` of `item +` a literal text suffix to the original items with that suffix after each item. | General multi-item joining, recovery with a different split separator, nonempty join separators for the push and map rules, and callbacks other than the literal-suffix form for the map rule. `str.split` return values are not modeled inside callbacks. |
 | Map literals and `Map::from` with a literal list of pairs | Empty and single-entry literals with supported types, including in callbacks; literals with two or more entries outside callbacks for keys with modeled equality | Literals with two or more entries inside callbacks or with keys without modeled equality |
 | `Map::from` with a nonliteral list outside callbacks | The entries equal the input list, or the map is nonempty and shorter. Empty and single-entry lists therefore keep all entries. | Which keys repeat and which values survive when the map is shorter; construction from a nonliteral list inside callbacks |
 | Map writes | Outside callbacks for keys with modeled equality, `m[key] = value` and `m.insert(key, value)` replace the entry in place if the key exists, or append at the end and increase the length by one if it does not. `insert` returns the old value as `Some`, or `None` for a new key. `remove` returns the old value as `Some`, decreases the length by one, and preserves the order of the remaining entries, or returns `None` without changing the map for a missing key. Compound assignment and writes through an entry require that key to exist. | Writes inside callbacks or for keys without modeled equality |
@@ -54,6 +58,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - [Proofs](../wiki/proofs.md)
 - [Binary integer reads](../wiki/proofs.md#binary-integer-reads)
+- [List pop and partial text joining](../wiki/proofs.md#list-pop-and-partial-text-joining)
 
 ## Implementation inventory
 
@@ -70,6 +75,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - `compiler/src/prove/solver.rs`: `reads_byte_witnesses` checks empty and nested byte sequences, hexadecimal and binary byte literals, and rejection of invalid witness terms.
 - `compiler/tests/prove_command.rs`: `invalid_slices_and_non_utf8_inputs_are_replayed` checks that solver inputs reproduce an out-of-bounds inclusive list slice and a false byte contract with `b"\xff\x00"`, even though `osso test` does not find either failure.
 - `compiler/tests/contracts/laws.osl`: `byte_at` checks `get`, indexing, byte values from 0 to 255, and emptiness; `byte_slice` and `list_slice` check slice length, first item, and equivalent direct ranges with omitted or inclusive bounds. `map_entries` checks the ordered views; `assign_key` checks the written value and conditional length change; `overwrite` checks replacement in place during construction; `insert_key` checks the previous and written values with named arguments in reverse parameter order; `remove_key` checks the previous value, key absence, conditional length decrease, and unchanged entries on a miss; `escape_text` checks removal of three characters and retention of `é` through a replacement chain
+
+- Pending runs (`4b89cae`): `compiler/tests/contracts/laws.osl` adds `pop_leaves_prefix` and `split_join`. `compiler/tests/prove_command.rs` checks their proof verdicts and trusted model names, checks the `vcs_more` proof, and checks replay when the final text is dropped.
 
 ## Known gaps (current cycle)
 
