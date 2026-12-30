@@ -424,6 +424,65 @@ fn a_large_negative_float_keeps_the_contract_failure_during_reduction() {
 }
 
 #[test]
+fn compare_and_tuple_relations_follow_sorting_order() {
+    let file = "compare_order.osl";
+    write_program(
+        file,
+        r#"struct Rank: Ord {
+    value: int,
+
+    pure fn compare(self, other: Rank) -> int { self.value - other.value }
+}
+pure fn nan_order(nan: float) -> bool
+    requires nan.is_nan()
+    ensures result
+{
+    !(0f < nan) && 0f.compare(nan) == -1 && nan.compare(nan) == 0
+        && (0f, 1) < (nan, 0) && (nan, 1) > (nan, 0)
+}
+pure fn zero_order() -> bool
+    ensures result
+{
+    let left = (-0f, 2);
+    let right = (0f, 2);
+    !(-0f < 0f) && (-0f).compare(0f) == 0
+        && left.compare(right) == 0 && left <= right && left >= right
+        && left.compare((0f, 3)) == -1 && left < (0f, 3)
+}
+pure fn user_compare() -> int
+    ensures result == 5
+{ let high = Rank { value: 8 }; high.compare(Rank { value: 3 }) }
+pure fn wrong_tie(index: int) -> bool
+    ensures index != 700000 || result
+{ (-0f, index) > (0f, 700000) }
+pure fn byte_compare(left: bytes, right: bytes) -> int
+    ensures result >= -1 && result <= 1
+{ left.compare(right) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: compare_order "nan_order""#,
+            r#"proved: compare_order "zero_order""#,
+            r#"proved: compare_order "user_compare""#,
+            r#"disproved: compare_order "wrong_tie""#,
+            r#"unknown: compare_order "byte_compare""#,
+        ],
+        "{report}"
+    );
+    assert!(
+        report.contains("the contract does not hold: ensures index != 700000 || result"),
+        "{report}"
+    );
+    assert!(report.contains("index = 700000"), "{report}");
+    assert!(report.contains("`prove` does not know `bytes::compare`"), "{report}");
+}
+
+#[test]
 fn a_counterexample_is_run() {
     check(
         "disproved",
