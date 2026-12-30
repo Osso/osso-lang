@@ -2517,17 +2517,12 @@ impl<'a> Prover<'a> {
                 self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
                 self.list_contains(a, b)
             }
-            "bytes::starts_with" | "bytes::ends_with" => {
-                let start = if path == "bytes::starts_with" {
-                    let start = &values[2];
-                    self.require(state, format!("(<= 0 {start} (seq.len {a}))"), site)?;
-                    start.clone()
-                } else {
-                    format!("(- (seq.len {a}) (seq.len {b}))")
-                };
-                // A short or out-of-range extract cannot equal a longer part.
-                format!("(= (seq.extract {a} {start} (seq.len {b})) {b})")
+            "bytes::starts_with" => {
+                let start = &values[2];
+                self.require(state, format!("(<= 0 {start} (seq.len {a}))"), site)?;
+                bytes_match_at(a, b, start)
             }
+            "bytes::ends_with" => bytes_match_at(a, b, &format!("(- (seq.len {a}) (seq.len {b}))")),
             "bytes::get" => self.option_value(ty, &self.has_index(a, b), byte_at(a, b))?,
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
@@ -2615,6 +2610,11 @@ fn byte_at(data: &str, index: &str) -> Term {
 /// then a false contract is `proved` (https://github.com/Z3Prover/z3/issues/11545).
 fn one_item(item: &str) -> Term {
     format!("(seq.unit (box {item}))")
+}
+
+/// A short or out-of-range extract cannot equal a longer part.
+fn bytes_match_at(data: &str, part: &str, start: &str) -> Term {
+    format!("(= (seq.extract {data} {start} (seq.len {part})) {part})")
 }
 
 /// Concatenate the items with a separator after each, including the last.
