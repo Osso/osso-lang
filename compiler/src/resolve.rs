@@ -566,6 +566,55 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_module_does_not_suggest_a_test_file() {
+        for (source, missing) in
+            [("use app::a_test::{read_cost};", "app::a_test"), ("use a_test;", "a_test")]
+        {
+            let program = program(&[("app", source), ("app::a", ""), ("app::a.test", "")]);
+            let errors = resolve(&program).errors;
+            assert_eq!(errors.len(), 1, "{source}");
+            let (_, error) = &errors[0];
+            assert_eq!(error.code, "E0200");
+            assert_eq!(error.message, format!("there is no module `{missing}`"));
+            let replacement = error.fix.as_ref().map_or("", |fix| fix.replacement.as_str());
+            assert_ne!(replacement, "app::a.test", "{source}");
+            assert!(!error.help.as_deref().unwrap_or_default().contains("app::a.test"), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_missing_import_suggests_a_module_instead_of_a_test_file() {
+        let program = program(&[
+            ("app", "use app::store::read_cost;"),
+            ("app::a", ""),
+            ("app::a.test", "pub fn read_cost() {}"),
+            ("app::store", ""),
+            ("app::z", "pub fn read_cost() {}"),
+        ]);
+        let errors = resolve(&program).errors;
+        assert_eq!(errors.len(), 1);
+        let (_, error) = &errors[0];
+        assert_eq!(error.code, "E0201");
+        assert_eq!(
+            error.help.as_deref(),
+            Some("it is in another module: `use app::z::read_cost;`")
+        );
+    }
+
+    #[test]
+    fn a_missing_import_does_not_suggest_importing_from_itself() {
+        let program = program(&[
+            ("app", "use app::store::read_cost;\npub fn read_cost() {}"),
+            ("app::store", ""),
+        ]);
+        let errors = resolve(&program).errors;
+        assert_eq!(errors.len(), 1);
+        let (_, error) = &errors[0];
+        assert_eq!(error.code, "E0201");
+        assert!(!error.help.as_deref().unwrap_or_default().contains("app::read_cost"));
+    }
+
+    #[test]
     fn an_unknown_module_of_std_gives_the_known_ones() {
         for import in ["std::path", "std::path::{join}", "std::path::join"] {
             let program = program(&[("app", &format!("use {import};"))]);
