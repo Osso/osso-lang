@@ -12,4 +12,49 @@ fn main() {
     print("abc".split_once("bcd"));
     print("lower é É ABC".lower());
     print(b"a\xffb".to_str_lossy());
+    check_shared_decodes();
+    check_shared_encode();
+    check_owned_decodes();
+}
+
+fn check_shared_decodes() {
+    let original = b"a\xc3\xa9\xe2\x82\xac";
+    let mut data = original.repeat(1);
+    let shared = data;
+    let strict = data.to_str();
+    let lossy = data.to_str_lossy();
+    assert(data == original);
+    data[0] = b'!';
+    assert(data == b"!\xc3\xa9\xe2\x82\xac");
+    assert(shared == original);
+    assert(strict == Some("aé€"));
+    assert(lossy == "aé€");
+}
+
+fn check_shared_encode() {
+    for append_to_text in [true, false] {
+        let mut text = "aé€".repeat(1);
+        let mut data = text.to_bytes();
+        if append_to_text {
+            text += "!";
+            assert(text == "aé€!");
+            assert(data == b"a\xc3\xa9\xe2\x82\xac");
+        } else {
+            data[0] = b'!';
+            assert(data == b"!\xc3\xa9\xe2\x82\xac");
+            assert(text == "aé€");
+        }
+    }
+}
+
+fn check_owned_decodes() {
+    for (data, strict, lossy) in [
+        (b"\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", Some("é€😀"), "é€😀"),
+        (b"\xc3\xa9\xe2\x82Z", None, "é�Z"),
+        (b"\xc3\xa9\xf0\x9f\x98", None, "é�"),
+    ] {
+        // Give each decoder its own buffer, not a shared literal.
+        assert(data.repeat(1).to_str() == strict);
+        assert(data.repeat(1).to_str_lossy() == lossy);
+    }
 }
