@@ -139,8 +139,17 @@ impl Inference {
         }
     }
 
+    /// Follow solutions only where the type mentions a variable. No resolved copy is needed.
+    fn occurs(&self, index: u32, ty: &Type) -> bool {
+        let ty = self.shallow(ty);
+        match ty {
+            Type::Variable(found) => *found == index,
+            _ => any_variable(ty, &|other| self.occurs(index, &Type::Variable(other))),
+        }
+    }
+
     fn solve(&mut self, index: u32, ty: Type) -> bool {
-        if contains_variable(&self.resolve(&ty), index) {
+        if self.occurs(index, &ty) {
             return false;
         }
         self.solutions[index as usize] = Some(ty);
@@ -190,10 +199,25 @@ impl Inference {
     }
 }
 
-pub fn contains_variable(ty: &Type, index: u32) -> bool {
-    any_variable(ty, &|found| found == index)
-}
-
 pub fn any_variable(ty: &Type, accept: &impl Fn(u32) -> bool) -> bool {
     ty.any(&|ty| matches!(ty, Type::Variable(index) if accept(*index)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indirect_cycle_rejects_the_solution_and_leaves_the_variable_open() {
+        let mut inference = Inference::default();
+        let a = inference.fresh();
+        let b = inference.fresh();
+        let c = inference.fresh();
+        let pair = |ty: &Type| Type::Tuple([Type::unit(), ty.clone()].into());
+        assert!(inference.unify(&a, &pair(&b)));
+        assert!(inference.unify(&b, &c));
+        assert!(!inference.unify(&c, &pair(&a)));
+        assert!(inference.unify(&c, &Type::unit()));
+        assert_eq!(inference.resolve(&a), pair(&Type::unit()));
+    }
 }
