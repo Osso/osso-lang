@@ -108,7 +108,7 @@ pub struct Position {
     pub operation: u32,
     pub span: Span,
     /// The variables that have a value, as indexes into `Function::names`.
-    pub variables: Vec<u32>,
+    pub variables: Vec<std::ops::Range<u32>>,
 }
 
 /// A function of the runtime that is declared in `std` without a body.

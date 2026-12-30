@@ -380,9 +380,12 @@ impl Emitter<'_> {
         self.own(&Ownership::new(function).owned);
         // Only the parameters have a value, also when the first position is after a `let`.
         if let Some(mut position) = function.positions.first().cloned() {
-            position
-                .variables
-                .retain(|index| function.names[*index as usize].0.0 < function.params);
+            let params =
+                function.names.partition_point(|(slot, _)| slot.0 < function.params) as u32;
+            position.variables.retain_mut(|run| {
+                run.end = run.end.min(params);
+                !run.is_empty()
+            });
             self.place(&position);
         }
         self.call_entry(Entry::StackOverflow);
@@ -409,11 +412,7 @@ impl Emitter<'_> {
     }
 
     fn place(&mut self, position: &Position) {
-        let live = position
-            .variables
-            .chunk_by(|a, b| *a + 1 == *b)
-            .map(|run| run[0]..run[0] + run.len() as u32)
-            .collect();
+        let live = position.variables.clone();
         let at = self.bytes.len() as u32;
         // Only the last position before an operation counts.
         self.places.pop_if(|place| place.at == at);

@@ -4,6 +4,7 @@ mod counted;
 mod cursor;
 mod equality;
 mod length;
+mod live;
 mod optional;
 mod pairs;
 mod pattern;
@@ -21,7 +22,7 @@ use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
 use crate::ir::{
     Callee, Constant, Function, FunctionId, Helper, Items, Label, Native, Op, Operand, Operands,
-    Position, Slot, Slots,
+    Position, Slot,
 };
 use crate::last_use::{Kept, take_at_last_use};
 use crate::literal;
@@ -533,7 +534,7 @@ struct Builder<'s, 'a> {
     /// Variables whose slot holds the address of the value.
     by_address: Vec<LocalId>,
     /// The slots that hold a value now, in the order in which they were filled.
-    live: Vec<Slot>,
+    live: live::Live,
     loops: Vec<Loop>,
     result: Slot,
     /// Whether `result` gets an opened `Option`.
@@ -561,7 +562,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             parts: HashMap::default(),
             present: HashMap::default(),
             by_address: Vec::new(),
-            live: Vec::new(),
+            live: live::Live::default(),
             loops: Vec::new(),
             result: Slot(0),
             opens: false,
@@ -661,18 +662,8 @@ impl<'s, 'a> Builder<'s, 'a> {
     fn at(&mut self, span: Span) {
         self.span = span;
         let operation = self.code.len() as u32;
-        let variables =
-            if self.shared.context.show_variables { self.live_names() } else { Vec::new() };
+        let variables = self.live.snapshot();
         self.positions.push(Position { operation, span, variables });
-    }
-
-    fn live_names(&self) -> Vec<u32> {
-        let mut live = Slots::new(self.slots);
-        for &slot in &self.live {
-            live.insert(slot);
-        }
-        let names = self.names.iter().enumerate();
-        names.filter(|(_, (slot, _))| live.contains(*slot)).map(|(index, _)| index as u32).collect()
     }
 
     /// Adds an operation that fills a new slot with a value.
@@ -763,6 +754,9 @@ impl<'s, 'a> Builder<'s, 'a> {
         }
         // `_` is the hidden variable of a pipe step.
         if &**name != "_" {
+            if self.shared.context.show_variables {
+                self.live.name(slot);
+            }
             self.names.push((slot, name.clone()));
         }
         slot
@@ -2069,7 +2063,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.op(Op::Label(passed));
         }
         let depth = matched.start;
-        let slots: Vec<_> = self.live.drain(matched).collect();
+        let slots = self.live.drain(matched);
         self.code.extend(slots.iter().rev().map(|slot| Op::Drop { slot: *slot }));
         self.branch(target, &arm.body, depth);
         self.live.extend(slots);
@@ -2116,7 +2110,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         } else {
             let parts: Vec<_> = (0..count).map(|_| self.slot()).collect();
             self.fill_parts(value, &parts);
-            self.live.extend(&parts);
+            self.live.extend(parts.iter().copied());
             parts
         };
         let slot = self.slot();
