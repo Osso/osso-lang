@@ -1163,6 +1163,7 @@ impl Parser<'_> {
             let error = Diagnostic::new("E0100", span, message);
             let help = self.open_brace_help();
             self.report(error.help(help.unwrap_or("a `}` is missing before this line".into())));
+            self.brace_search_start = span.start;
         }
     }
 

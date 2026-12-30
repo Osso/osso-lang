@@ -7,7 +7,7 @@ use crate::ast::{Module, Name, Path};
 use crate::diagnostic::Diagnostic;
 use crate::habits;
 use crate::lexer::{BRACE_HELP, Lexeme, RAW_BYTES_HELP, Token, lex, lex_range};
-use crate::span::Span;
+use crate::span::{Lines, Span};
 
 pub struct Parsed {
     pub module: Module,
@@ -61,6 +61,9 @@ struct Parser<'a> {
     has_try: bool,
     /// Look up indentation only when recovering from a missing closing brace.
     function_start: Span,
+    /// A previously reported missing brace cannot explain a later declaration's error.
+    brace_search_start: u32,
+    lines: std::cell::OnceCell<Lines<'a>>,
     /// Whether the parser left a wrong type and now reads the rest of it as items.
     is_in_wrong_type: bool,
     /// The keywords that the program uses as names. The error at the first use says so.
@@ -79,6 +82,8 @@ impl<'a> Parser<'a> {
             holes: None,
             has_try: false,
             function_start: Span::new(0, 0),
+            brace_search_start: 0,
+            lines: std::cell::OnceCell::new(),
             is_in_wrong_type: false,
             keyword_names: Vec::new(),
         }
@@ -157,9 +162,11 @@ impl<'a> Parser<'a> {
     /// is: a `}` belongs to a line that starts in the same column or a later one.
     fn open_brace_help(&self) -> Option<String> {
         let mut open: Vec<Span> = Vec::new();
-        let mut before = 0;
+        let mut before = self.brace_search_start as usize;
         let mut unclosed = None;
-        for Lexeme { token, span } in &self.lexemes[..self.position] {
+        let tokens = &self.lexemes[..self.position];
+        let first = tokens.partition_point(|token| token.span.start < self.brace_search_start);
+        for Lexeme { token, span } in &tokens[first..] {
             match token {
                 Token::OpenBrace => open.push(*span),
                 Token::CloseBrace => {
@@ -174,8 +181,8 @@ impl<'a> Parser<'a> {
             before = span.end as usize;
         }
         let last = open.pop()?;
-        let start = unclosed.unwrap_or(last).start as usize;
-        let line = self.source[..start].matches('\n').count() + 1;
+        let lines = self.lines.get_or_init(|| Lines::new(self.source));
+        let (line, _) = lines.line_column(unclosed.unwrap_or(last).start);
         Some(format!("the `{{` in line {line} has no `}}`"))
     }
 
