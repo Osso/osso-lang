@@ -1326,12 +1326,21 @@ fn csv_rejects_invalid_separators_before_reading_or_writing() {
 }
 
 #[test]
-fn bytes_starts_with_panics_on_invalid_offsets() {
-    for start in [-1, 4] {
-        let source = format!(r#"fn main() {{ print(b"abc".starts_with(b"", {start})); }}"#);
-        let (out, message) = panic_message("bytes_starts_with_offset", &source);
-        assert!(out.is_empty(), "offset {start}: {out}");
-        assert_eq!(message, format!("the position {start} is outside a length of 3"));
+fn starts_with_panics_on_invalid_byte_offsets() {
+    for (call, expected) in [
+        (r#"b"abc".starts_with(b"", -1)"#, "the position -1 is outside a length of 3"),
+        (r#"b"abc".starts_with(b"", 4)"#, "the position 4 is outside a length of 3"),
+        (r#""é".starts_with("é", 1)"#, "the position 1 is inside a character"),
+        (r#""é".starts_with("", 1)"#, "the position 1 is inside a character"),
+        (r#""é".starts_with("é", -1)"#, "the position -1 is outside a length of 2"),
+        (r#""é".starts_with("", -1)"#, "the position -1 is outside a length of 2"),
+        (r#""é".starts_with("é", 3)"#, "the position 3 is outside a length of 2"),
+        (r#""é".starts_with("", 3)"#, "the position 3 is outside a length of 2"),
+    ] {
+        let source = format!("fn main() {{ print({call}); }}");
+        let (out, message) = panic_message("starts_with_offset", &source);
+        assert!(out.is_empty(), "{call}: {out}");
+        assert_eq!(message, expected, "{call}");
     }
 }
 

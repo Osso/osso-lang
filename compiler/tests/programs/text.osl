@@ -20,6 +20,12 @@ fn main() {
     assert(face.to_bytes().count(b"") == 17);
     assert("".count("a") == 0);
     assert("aaa".count("aa") == 1);
+    let text = "é😀語";
+    assert(text.starts_with("é"));
+    assert(!text.starts_with("語", 2));
+    assert(text.starts_with("😀語", start: 2));
+    assert(text.starts_with("", 9));
+    assert(!text.starts_with("語x", 6));
     assert("aaa".split_n("aa", 2) == ["", "a"]);
     assert("aaa".rsplit_n(max_parts: 2, separator: "aa") == ["a", ""]);
     assert("a:é:🎯".rsplit_n(":", 2) == ["a:é", "🎯"]);
