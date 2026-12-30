@@ -157,31 +157,7 @@ impl<'a> Checker<'a> {
     fn target(&mut self, path: &ast::Path, lookup: Lookup<'_>) -> Option<Target<'a>> {
         let (last, before) = path.segments.split_last().expect("a path has a segment");
         if before.is_empty() {
-            if let Some(local) = self.local(&last.text) {
-                return Some(Target::Local(local));
-            }
-            if let "Some" | "None" = &*last.text {
-                return Some(Target::Variant(
-                    self.builtin().option,
-                    usize::from(&*last.text == "Some"),
-                ));
-            }
-            if let Some(item) = self.type_at(&path.segments) {
-                return Some(Target::Type(item));
-            }
-            return match self.meaning(&last.text) {
-                Some(Meaning::Item(item)) => self.item_target(item, last.span),
-                Some(Meaning::Module(_)) => {
-                    let message = format!("`{}` is a module, not a value", last.text);
-                    let help = format!("write a name in it: `{}::name`", last.text);
-                    self.report(Diagnostic::new("E0400", last.span, message).help(help));
-                    None
-                }
-                None => {
-                    self.unknown_name(last, !matches!(lookup, Lookup::Value));
-                    None
-                }
-            };
+            return self.single_target(last, lookup);
         }
         if let Some(item) = self.type_at(before) {
             return self.type_member(item, last, lookup);
@@ -194,42 +170,7 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let Some(Meaning::Module(module)) = module else {
-            if let Some(error) = full_path_error(self.shared.program, self.module, before) {
-                self.report(error);
-                return None;
-            }
-            // In `fs::Writer::append` without `use std::fs;`, only `fs` is missing.
-            let missing = match (self.meaning(&before[0].text), before) {
-                (Some(Meaning::Module(module)), [_, name]) => {
-                    self.report(not_in_module(self.shared.program, module, name));
-                    return None;
-                }
-                (Some(_), _) => &before[before.len() - 1],
-                (None, _) => &before[0],
-            };
-            let span = before[0].span.to(missing.span);
-            let name = self.text(span);
-            let message = format!("there is no type or module `{name}` here");
-            // A type of the project can have a name that other languages use for something else.
-            if let Some(help) = possible_imports(self.shared.program, self.module, name, true) {
-                self.report(Diagnostic::new("E0400", span, message).help(help));
-                return None;
-            }
-            if let Some(replacement) = habits::type_name(name) {
-                self.report(Diagnostic::new("E0400", span, message).fix(span, replacement));
-                return None;
-            }
-            let is_generic = self.generics.iter().any(|generic| *generic.name.text == *name);
-            let help = if is_generic {
-                "a type parameter has no functions; take a function as a parameter, such as `make: fn() -> T`"
-                    .to_string()
-            } else {
-                habits::replacement(name).map_or_else(
-                    || import_help(self.shared.program, self.module, name, true),
-                    str::to_string,
-                )
-            };
-            self.report(Diagnostic::new("E0400", span, message).help(help));
+            self.missing_prefix(before);
             return None;
         };
         if let Some(Meaning::Item(item)) = self.visible_item(module, &last.text) {
@@ -247,6 +188,73 @@ impl<'a> Checker<'a> {
         }
         self.report(error);
         None
+    }
+
+    fn single_target(&mut self, last: &Name, lookup: Lookup<'_>) -> Option<Target<'a>> {
+        if let Some(local) = self.local(&last.text) {
+            return Some(Target::Local(local));
+        }
+        if let "Some" | "None" = &*last.text {
+            return Some(Target::Variant(
+                self.builtin().option,
+                usize::from(&*last.text == "Some"),
+            ));
+        }
+        if let Some(item) = self.type_at(std::slice::from_ref(last)) {
+            return Some(Target::Type(item));
+        }
+        match self.meaning(&last.text) {
+            Some(Meaning::Item(item)) => self.item_target(item, last.span),
+            Some(Meaning::Module(_)) => {
+                let message = format!("`{}` is a module, not a value", last.text);
+                let help = format!("write a name in it: `{}::name`", last.text);
+                self.report(Diagnostic::new("E0400", last.span, message).help(help));
+                None
+            }
+            None => {
+                self.unknown_name(last, !matches!(lookup, Lookup::Value));
+                None
+            }
+        }
+    }
+
+    fn missing_prefix(&mut self, before: &[Name]) {
+        if let Some(error) = full_path_error(self.shared.program, self.module, before) {
+            self.report(error);
+            return;
+        }
+        // In `fs::Writer::append` without `use std::fs;`, only `fs` is missing.
+        let missing = match (self.meaning(&before[0].text), before) {
+            (Some(Meaning::Module(module)), [_, name]) => {
+                self.report(not_in_module(self.shared.program, module, name));
+                return;
+            }
+            (Some(_), _) => &before[before.len() - 1],
+            (None, _) => &before[0],
+        };
+        let span = before[0].span.to(missing.span);
+        let name = self.text(span);
+        let message = format!("there is no type or module `{name}` here");
+        // A type of the project can have a name that other languages use for something else.
+        if let Some(help) = possible_imports(self.shared.program, self.module, name, true) {
+            self.report(Diagnostic::new("E0400", span, message).help(help));
+            return;
+        }
+        if let Some(replacement) = habits::type_name(name) {
+            self.report(Diagnostic::new("E0400", span, message).fix(span, replacement));
+            return;
+        }
+        let is_generic = self.generics.iter().any(|generic| *generic.name.text == *name);
+        let help = if is_generic {
+            "a type parameter has no functions; take a function as a parameter, such as `make: fn() -> T`"
+                    .to_string()
+        } else {
+            habits::replacement(name).map_or_else(
+                || import_help(self.shared.program, self.module, name, true),
+                str::to_string,
+            )
+        };
+        self.report(Diagnostic::new("E0400", span, message).help(help));
     }
 
     /// A function or a constant. An alias has no values of its own.
