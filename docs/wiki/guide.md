@@ -112,7 +112,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - `for i in 0..n` counts up, and `0..=n` includes `n`. `(0..n).reversed()` goes down, and `(0..n).step_by(4)` takes steps. A `while` loop is for the other cases.
 - On a list, `items.enumerate()` pairs each zero-based index with its item. On `bytes`, `data.enumerate()` returns a `List<(int, int)>` of zero-based byte offsets and byte values in order. For example, `b"A\xff".enumerate()` gives `[(0, 65), (1, 255)]` without decoding text. Use `for (offset, byte) in data.enumerate()` to read the bytes without building that list.
 - To pair items from two lists, use `left.zip(right)`. It stops at the end of the shorter list. `bytes` has `enumerate()`, not `zip()`.
-- `+` and `+=` also join lists: `all += part;`. `push` adds one item.
+- `+` and `+=` also join lists: `all += part;`. `push` adds one item. To replace items instead of adding them, use [`items.overwrite(at, part)`](../specs/language.md#types-and-traits). For example, `items.overwrite(1, [8, 9])` changes `[1, 2, 3, 4]` to `[1, 8, 9, 4]`.
 - `type ClassId = int;` gives a type a second name, which tells the reader what a number means: `Map<ClassId, str>`. It is the same type: the compiler accepts each `int` for it.
 - A constant stands outside the functions and needs its type: `const LIMIT: int = 10;`. In a pattern it stands for its value: `match n { FIRST..=LAST => ... }`.
 - A range pattern `first..=last` includes both ends. The compiler reports `E0427` if earlier arms without guards together cover every value that matches the later arm. For an `int`, `1..=2` and `3..=4` cover `1..=4`. For a `num`, the later arm can still match `2.5`. For a tuple, an earlier arm covers a value only if it matches every item.
