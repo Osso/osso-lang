@@ -87,6 +87,7 @@ After a dev build of the compiler, run `gdb -nx -batch -x bench/heap.gdb target/
 Compiled code does the usual case of these operations itself. All other cases go to the runtime.
 
 - Arithmetic and comparisons of two small ints. `-x` is `0 - x`, except for a `float`.
+- For `<`, `<=`, `>` and `>=` against an integer constant outside the small-int range (`-2^62` through `2^62 - 1`), lowering puts the bound on the right and reverses the operator if it swaps the operands. Both the dev x86-64 and release LLVM emitters use a fixed Boolean result when the other operand is a tagged small int: it is below every positive bound and above every negative bound outside that range. For a boxed integer, both use the runtime comparison with the original signed bound.
 - An item of a list, and a field: to read it, or to change it when the object has a count of 1. The place of the address and the length in a `Vec` comes from `value::list_layout`.
 - A `for` loop over a range that is written in the loop. It counts with the operations above and makes no iterator.
 - A `for` loop over a list or `bytes`. It reads each item at its index. When the list has no other reference, the item moves out and `()` takes its place, so the body can change the item without a copy.
