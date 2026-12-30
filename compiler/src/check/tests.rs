@@ -2761,7 +2761,7 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("[1].for_each(x => print(x));", "for x in list"),
         ("print(\"1\".to_int());", "int::parse(text)"),
         ("for (i, x) in [1] { print(x + i); }", "list.enumerate()"),
-        ("for (i, x) in b\"ab\".enumerate() { print(x + i); }", "`for at in 0..data.len()"),
+        ("print(b\"ab\".map(x => x + 1));", "data.enumerate()"),
         ("if 1 { }", "x != 0"),
         ("return 1;", "`-> int`"),
         ("if true { 1 }", "add `else { ... }`"),

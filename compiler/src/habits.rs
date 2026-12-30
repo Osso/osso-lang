@@ -117,9 +117,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("List", "group_by") => "write a loop that fills a `Map` with lists",
         ("List", "chunks" | "windows") => "write a loop with `list.slice(start..end)`",
-        ("bytes", "enumerate" | "map") => {
-            "write a loop with the index: `for at in 0..data.len() { let byte = data[at]; }`"
-        }
+        ("bytes", "map") => "write a loop with `for (at, byte) in data.enumerate() { ... }`",
         ("str", "rindex" | "last_index_of") => return Some(Habit::Name("rfind")),
         ("str", "rsplit" | "rpartition") => {
             "use `text.rsplit_once(sign)` for the parts before and after the last separator; for a path, use `fs::parent` and `fs::file_name`"

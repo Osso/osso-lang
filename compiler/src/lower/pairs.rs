@@ -1,5 +1,5 @@
 //! `for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()`: compiled code goes
-//! through the lists themselves and builds no list of tuples.
+//! through the lists or bytes themselves and builds no list of tuples.
 
 use super::cursor::Cursor;
 use super::optional::method_call;
@@ -25,11 +25,13 @@ impl<'a> Builder<'_, 'a> {
         let [first, second] = &fields[..] else { return None };
         let context = self.shared.context;
         let mut is_zip = false;
-        let (list, args) = method_call(values, |callee| {
+        let (source, args) = method_call(values, |callee| {
             is_zip = callee.item == context.list && context.is_method(callee, "zip");
-            is_zip || callee.item == context.list && context.is_method(callee, "enumerate")
+            is_zip
+                || [context.list, context.bytes].contains(&callee.item)
+                    && context.is_method(callee, "enumerate")
         })?;
-        let items = self.loop_cursor(list);
+        let items = self.loop_cursor(source);
         let other = if is_zip {
             Other::Items(self.loop_cursor(&args[0].value))
         } else {

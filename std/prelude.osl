@@ -305,6 +305,15 @@ pub struct bytes: Show & Ord & Hash {
     /// Whether `part` occurs as consecutive bytes. An empty part always matches.
     pub pure fn contains(self, part: bytes) -> bool;
 
+    /// Each zero-based byte offset and the byte at that offset, in order.
+    pub pure fn enumerate(self) -> List<(int, int)> {
+        let mut pairs = [];
+        for index in 0..self.len() {
+            pairs.push((index, self[index]));
+        }
+        pairs
+    }
+
     /// The index of the first byte that matches.
     pub pure fn position(self, matches: fn(int) -> bool) -> Option<int> {
         for index in 0..self.len() {
