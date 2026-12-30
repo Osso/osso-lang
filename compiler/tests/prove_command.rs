@@ -33,8 +33,10 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 39, "{report}");
-    assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 41, "{report}");
+    for law in ["map_entries", "binary_integer_formats", "binary_read_at"] {
+        assert!(report.contains(&format!("proved: laws \"{law}\" at ")), "{report}");
+    }
     let trusts: Vec<_> = report
         .lines()
         .filter_map(|line| line.strip_prefix("  trusts the models of: "))
@@ -49,6 +51,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "bytes::is_empty",
         "bytes::get",
         "bytes::slice",
+        "std::binary::read",
         "List::slice",
         "List::push",
         "Map::insert",
@@ -66,7 +69,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("39 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("41 passed, 0 failed"), "{report}");
 }
 
 #[test]
@@ -96,6 +99,34 @@ fn main() {}
     assert!(report.contains("disproved: byte_slice_replay \"wrong_byte\" at "), "{report}");
     assert!(report.contains("the contract does not hold: ensures marker != 700000"), "{report}");
     assert!(report.contains(r#"data = b"\xff\x00""#), "{report}");
+}
+
+#[test]
+fn binary_read_replays_a_wrong_byte_order_claim() {
+    let file = "binary_read_replay.osl";
+    write_program(
+        file,
+        r#"use std::binary;
+use std::binary::{Format, Order};
+
+pure fn wrong_order(data: bytes, marker: int) -> Option<int>
+    ensures marker != 700000 || data != b"\x80\x01" || result == Some(384)
+{ binary::read(data, 0, Format::I16, Order::Big) }
+
+fn main() {}
+"#,
+    );
+    // The generated integers do not reach the marker that exposes the wrong byte order.
+    let (report, code) = osso(&["test", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.starts_with("1 passed, 0 failed"), "{report}");
+
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: binary_read_replay \"wrong_order\" at "), "{report}");
+    assert!(report.contains("the contract does not hold: ensures marker != 700000"), "{report}");
+    assert!(report.contains("marker = 700000"), "{report}");
+    assert!(report.contains(r#"data = b"\x80\x01""#), "{report}");
 }
 
 #[test]

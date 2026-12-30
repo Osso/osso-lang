@@ -1,6 +1,9 @@
 // Each function uses functions of the runtime that `prove` has a model of. `prove` must prove all
 // contracts, and the generated inputs of `osso test` must agree.
 
+use std::binary;
+use std::binary::{Format, Order};
+
 pure fn remainder(a: int, b: int) -> int
     requires b != 0
     ensures if b > 0 {
@@ -86,6 +89,38 @@ pure fn byte_slice(data: bytes, start: int, end: int) -> bytes
     ensures end != data.len() || result == data.slice(start..)
 {
     data.slice(start..end)
+}
+
+pure fn binary_integer_formats() -> bool
+    ensures result
+{
+    let data = b"\x7f\x80\x01\x02\x03\x04\x05\x06\xff";
+    binary::read(data, 1, Format::U8, Order::Big) == Some(0x80)
+        && binary::read(data, 1, Format::U8, Order::Little) == Some(0x80)
+        && binary::read(data, 1, Format::I8, Order::Big) == Some(-0x80)
+        && binary::read(data, 1, Format::I8, Order::Little) == Some(-0x80)
+        && binary::read(data, 1, Format::U16, Order::Big) == Some(0x8001)
+        && binary::read(data, 1, Format::U16, Order::Little) == Some(0x0180)
+        && binary::read(data, 1, Format::I16, Order::Big) == Some(-0x7fff)
+        && binary::read(data, 1, Format::I16, Order::Little) == Some(0x0180)
+        && binary::read(data, 1, Format::U32, Order::Big) == Some(0x80010203)
+        && binary::read(data, 1, Format::U32, Order::Little) == Some(0x03020180)
+        && binary::read(data, 1, Format::I32, Order::Big) == Some(-0x7ffefdfd)
+        && binary::read(data, 1, Format::I32, Order::Little) == Some(0x03020180)
+        && binary::read(data, 1, Format::U64, Order::Big) == Some(0x80010203040506ff)
+        && binary::read(data, 1, Format::U64, Order::Little) == Some(0xff06050403020180)
+        && binary::read(data, 1, Format::I64, Order::Big) == Some(-0x7ffefdfcfbfaf901)
+        && binary::read(data, 1, Format::I64, Order::Little) == Some(-0x00f9fafbfcfdfe80)
+}
+
+pure fn binary_read_at(data: bytes, at: int) -> Option<int>
+    ensures if at < 0 || at + 2 > data.len() {
+        result == None
+    } else {
+        result == Some(256 * data[at] + data[at + 1])
+    }
+{
+    binary::read(data, at, Format::U16, Order::Big)
 }
 
 pure fn list_slice(items: List<int>, start: int, end: int) -> List<int>
