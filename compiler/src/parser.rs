@@ -181,9 +181,13 @@ impl<'a> Parser<'a> {
             before = span.end as usize;
         }
         let last = open.pop()?;
+        Some(self.brace_line(unclosed.unwrap_or(last)))
+    }
+
+    fn brace_line(&self, brace: Span) -> String {
         let lines = self.lines.get_or_init(|| Lines::new(self.source));
-        let (line, _) = lines.line_column(unclosed.unwrap_or(last).start);
-        Some(format!("the `{{` in line {line} has no `}}`"))
+        let (line, _) = lines.line_column(brace.start);
+        format!("the `{{` in line {line} has no `}}`")
     }
 
     /// Whether this is a later use of a keyword as a name, which has an error already.

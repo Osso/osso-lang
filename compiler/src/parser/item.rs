@@ -476,9 +476,9 @@ impl Parser<'_> {
             let error = Diagnostic::new("E0100", self.span(), "the fields of a struct have names");
             return self.fail(error.help("write `struct Name { first: int, second: int }`"));
         }
-        self.expect(Token::OpenBrace)?;
+        let open = self.expect(Token::OpenBrace)?;
         let fields = self.members(Self::field)?;
-        let methods = self.methods(Some("field"))?;
+        let methods = self.methods(open, Some("field"))?;
         Ok(Struct { name, generics, traits, fields, methods })
     }
 
@@ -487,9 +487,9 @@ impl Parser<'_> {
         let name = self.name()?;
         let generics = self.generics()?;
         let traits = self.header_traits()?;
-        self.expect(Token::OpenBrace)?;
+        let open = self.expect(Token::OpenBrace)?;
         let variants = self.members(Self::variant)?;
-        let methods = self.methods(Some("variant"))?;
+        let methods = self.methods(open, Some("variant"))?;
         Ok(Enum { name, generics, traits, variants, methods })
     }
 
@@ -498,8 +498,8 @@ impl Parser<'_> {
         let name = self.name()?;
         let generics = self.generics()?;
         let parents = self.header_traits()?;
-        self.expect(Token::OpenBrace)?;
-        let methods = self.methods(None)?;
+        let open = self.expect(Token::OpenBrace)?;
+        let methods = self.methods(open, None)?;
         Ok(Trait { name, generics, parents, methods })
     }
 
@@ -525,8 +525,8 @@ impl Parser<'_> {
         }
         self.expect(Token::For)?;
         let target = self.ty()?;
-        self.expect(Token::OpenBrace)?;
-        let methods = self.methods(None)?;
+        let open = self.expect(Token::OpenBrace)?;
+        let methods = self.methods(open, None)?;
         Ok(Impl { generics, implemented, target, methods })
     }
 
@@ -584,7 +584,7 @@ impl Parser<'_> {
     }
 
     /// Methods up to and including `}`. `member` is what comes before them in this type.
-    fn methods(&mut self, member: Option<&str>) -> Parse<Vec<Method>> {
+    fn methods(&mut self, open: Span, member: Option<&str>) -> Parse<Vec<Method>> {
         let mut methods = Vec::new();
         while self.peek() != Token::CloseBrace {
             let start = self.span();
@@ -613,6 +613,12 @@ impl Parser<'_> {
                     // The rest of the item starts after its `pub`, which does not start another one.
                     self.eat(Token::Pub);
                     return Err(Failed);
+                }
+                if self.peek() == Token::End && open.start < self.brace_search_start {
+                    let message = "expected a method or `}`, found the end of the file";
+                    return self.fail(
+                        Diagnostic::new("E0100", start, message).help(self.brace_line(open)),
+                    );
                 }
                 return self.unexpected("a method or `}`");
             }

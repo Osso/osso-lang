@@ -232,6 +232,15 @@ fn last() {
 }
 
 #[test]
+fn a_recovered_method_does_not_close_its_type() {
+    let source = "struct X {\n    fn first() {\n        print(1);\n    fn next() {}\n";
+    let errors = parse(source).errors;
+    assert_eq!(errors.len(), 2);
+    assert_eq!(errors[0].help.as_deref(), Some("the `{` in line 2 has no `}`"));
+    assert_eq!(errors[1].help.as_deref(), Some("the `{` in line 1 has no `}`"));
+}
+
+#[test]
 fn rust_habits_name_the_replacement() {
     assert_eq!(body_codes("let a = [0; 5]; let b = f([[1]; n + 1]);"), ["E0100"; 2]);
     assert_eq!(codes("fn f(&self) {}"), ["E0111", "E0134"]);
