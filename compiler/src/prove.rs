@@ -294,6 +294,24 @@ fn all(terms: &[Term]) -> Term {
     }
 }
 
+fn float_operator(operator: BinaryOp, site: Site<'_>) -> Step<&'static str> {
+    Ok(match operator {
+        BinaryOp::Add => "fp.add RNE",
+        BinaryOp::Sub => "fp.sub RNE",
+        BinaryOp::Mul => "fp.mul RNE",
+        BinaryOp::Div => "fp.div RNE",
+        BinaryOp::Less => "fp.lt",
+        BinaryOp::LessEq => "fp.leq",
+        BinaryOp::Greater => "fp.gt",
+        BinaryOp::GreaterEq => "fp.geq",
+        _ => return unknown_operator(site),
+    })
+}
+
+fn unknown_operator<T>(site: Site<'_>) -> Step<T> {
+    unknown(format!("`prove` does not know `{}`", site.span.text(site.frame.source)))
+}
+
 fn division_term(operator: BinaryOp, is_int: bool, a: &str, b: &str) -> Term {
     match (operator, is_int) {
         (BinaryOp::Rem, true) => floor_remainder(a, b),
@@ -1398,10 +1416,7 @@ impl<'a> Prover<'a> {
             (BinaryOp::Add, Kind::Int | Kind::Num) => "+",
             (BinaryOp::Sub, Kind::Int | Kind::Num) => "-",
             (BinaryOp::Mul, Kind::Int | Kind::Num) => "*",
-            (BinaryOp::Add, Kind::Float) => "fp.add RNE",
-            (BinaryOp::Sub, Kind::Float) => "fp.sub RNE",
-            (BinaryOp::Mul, Kind::Float) => "fp.mul RNE",
-            (BinaryOp::Div, Kind::Float) => "fp.div RNE",
+            (_, Kind::Float) => float_operator(operator, site)?,
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
                 let is_int = matches!(kind, Kind::Int);
                 let zero = if is_int { "0" } else { "0.0" };
@@ -1412,16 +1427,7 @@ impl<'a> Prover<'a> {
             (BinaryOp::LessEq, Kind::Int | Kind::Num) => "<=",
             (BinaryOp::Greater, Kind::Int | Kind::Num) => ">",
             (BinaryOp::GreaterEq, Kind::Int | Kind::Num) => ">=",
-            (BinaryOp::Less, Kind::Float) => "fp.lt",
-            (BinaryOp::LessEq, Kind::Float) => "fp.leq",
-            (BinaryOp::Greater, Kind::Float) => "fp.gt",
-            (BinaryOp::GreaterEq, Kind::Float) => "fp.geq",
-            _ => {
-                return unknown(format!(
-                    "`prove` does not know `{}`",
-                    site.span.text(site.frame.source)
-                ));
-            }
+            _ => return unknown_operator(site),
         };
         let term = format!("({name} {a} {b})");
         if matches!(kind, Kind::Int) {
