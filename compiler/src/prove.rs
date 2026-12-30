@@ -87,6 +87,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         indexed_texts: foldhash::HashSet::default(),
         measured_texts: foldhash::HashSet::default(),
         utf16_positions: HashMap::default(),
+        pending_utf16: Some(Vec::new()),
         byte_views: HashMap::default(),
         pending_bytes: Some(Vec::new()),
         params: Vec::new(),
@@ -256,6 +257,8 @@ struct Prover<'a> {
     measured_texts: foldhash::HashSet<Term>,
     /// Unit positions converted on the same text, for comparing their byte offsets.
     utf16_positions: HashMap<Term, Vec<Term>>,
+    /// Unrelated length facts can stall quantified list proofs in Z3.
+    pending_utf16: Option<Vec<Term>>,
     /// A conversion and its aliases have the same text source. A write makes a new term.
     byte_views: HashMap<Term, Term>,
     /// Delay literal byte sequences until an operation needs them. Then emit new ones immediately.
@@ -2398,7 +2401,7 @@ impl<'a> Prover<'a> {
             return Ok(term);
         }
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
-        self.tell(&format!("(assert (= (utf16_len {term}) {}))", text.encode_utf16().count()))?;
+        self.utf16_fact(format!("(= (utf16_len {term}) {})", text.encode_utf16().count()))?;
         if text.len() <= INDEXED_LITERAL_BYTES && !text.is_ascii() {
             self.index_literal(text, &term)?;
         }
@@ -2434,8 +2437,8 @@ impl<'a> Prover<'a> {
         let text = format!("(str.++ {left} {right})");
         let (first, second) = (self.byte_len(left)?, self.byte_len(right)?);
         self.tell(&format!("(assert (= (byte_len {text}) (+ {first} {second})))"))?;
-        self.tell(&format!(
-            "(assert (= (utf16_len {text}) (+ (utf16_len {left}) (utf16_len {right}))))"
+        self.utf16_fact(format!(
+            "(= (utf16_len {text}) (+ (utf16_len {left}) (utf16_len {right})))"
         ))?;
         Ok(text)
     }
@@ -2450,13 +2453,26 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(assert (<= (str.len {text}) {bytes} (* 4 (str.len {text}))))"))?;
         let ascii = r#"(str.in_re {} (re.* (re.range "\u{0}" "\u{7f}")))"#.replacen("{}", text, 1);
         self.tell(&format!("(assert (= {ascii} (= {bytes} (str.len {text}))))"))?;
-        self.tell(&format!("(assert (= (utf16_index {text} 0) 0))"))?;
-        self.tell(&format!("(assert (= (utf16_index {text} {bytes}) (utf16_len {text})))"))?;
+        self.utf16_fact(format!("(= (utf16_index {text} 0) 0)"))?;
+        self.utf16_fact(format!("(= (utf16_index {text} {bytes}) (utf16_len {text}))"))?;
         self.measured_texts.insert(text.to_owned());
         Ok(bytes)
     }
 
+    fn utf16_fact(&mut self, fact: Term) -> Step<()> {
+        if let Some(pending) = &mut self.pending_utf16 {
+            pending.push(fact);
+            return Ok(());
+        }
+        self.tell(&format!("(assert {fact})"))
+    }
+
     fn utf16_len(&mut self, text: &str) -> Step<Term> {
+        if let Some(pending) = self.pending_utf16.take() {
+            for fact in pending {
+                self.utf16_fact(fact)?;
+            }
+        }
         let units = format!("(utf16_len {text})");
         let chars = format!("(str.len {text})");
         // Each extra code unit identifies one four-byte scalar. The rest use 1–3 bytes.
