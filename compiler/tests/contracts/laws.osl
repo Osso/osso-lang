@@ -578,6 +578,16 @@ pure fn sorted_three(a: num, b: num, c: num) -> List<num>
     [a, b, c].sorted()
 }
 
+pure fn stable_keys(a: int, b: int) -> List<(int, int)>
+    ensures result == if a <= b {
+        [(a, 0), (a, 2), (b, 1)]
+    } else {
+        [(b, 1), (a, 0), (a, 2)]
+    }
+{
+    [(a, 0), (a, 2), (b, 1)].sorted_by(pair => pair.0)
+}
+
 pure fn keyed_extrema(a: int, b: int) -> (Option<(int, int)>, Option<(int, int)>)
     ensures result.0 == Some(if a <= b { (a, 0) } else { (b, 1) })
     ensures result.1 == Some(if a >= b { (a, 0) } else { (b, 1) })
