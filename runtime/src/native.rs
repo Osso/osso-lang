@@ -1032,15 +1032,6 @@ fn byte_transforms(method: &str) -> Option<Native> {
             bytes_mut(&mut data).make_ascii_uppercase();
             data
         }),
-        "to_str_lossy" => {
-            native!(|a| {
-                let data = a.value(0);
-                match std::str::from_utf8(bytes(&data)) {
-                    Ok(text) => Value::str(text),
-                    Err(_) => Value::str(String::from_utf8_lossy(bytes(&data))),
-                }
-            })
-        }
         "push" => native!(|a| {
             let byte = byte_of(&a.value(1));
             bytes_mut(a.place(0)).push(byte);
@@ -1084,6 +1075,15 @@ fn byte_conversions(method: &str) -> Option<Native> {
         "to_list" => native!(|a| {
             Value::list(bytes(&a.value(0)).iter().map(|byte| Value::int((*byte).into())).collect())
         }),
+        "to_str_lossy" => {
+            native!(|a| {
+                let data = a.value(0);
+                match std::str::from_utf8(bytes(&data)) {
+                    Ok(text) => Value::str(text),
+                    Err(_) => Value::str(String::from_utf8_lossy(bytes(&data))),
+                }
+            })
+        }
         "to_str" => {
             optional!(|a| std::str::from_utf8(bytes(&a.value(0))).ok().map(Value::str))
         }
