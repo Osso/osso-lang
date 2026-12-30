@@ -8,7 +8,9 @@ use super::{Builder, FALSE, NONE, ONE, SOME, TRUE, Target, UNIT, ZERO};
 use crate::ast::BinaryOp;
 use crate::effect;
 use crate::hir::{self, ExprKind};
-use crate::ir::{Callee, Constant, FunctionId, Helper, Items, Label, Op, Operand, Operands, Slot};
+use crate::ir::{
+    Callee, Constant, FunctionId, Helper, Items, Label, Native, Op, Operand, Operands, Slot,
+};
 use crate::types::Type;
 
 /// The word of an opened `None`. No value has it.
@@ -84,6 +86,24 @@ impl<'a> Builder<'_, 'a> {
         Some(Change { call: expr, option, change: &args[0].value })
     }
 
+    /// `text.chars().get(i)` needs only the scalar at `i`, not a list.
+    fn character_lookup(&self, expr: &'a hir::Expr) -> Option<(&'a hir::Expr, &'a hir::Expr)> {
+        let context = self.shared.context;
+        let (chars, args) = method_call(expr, |callee| {
+            callee.item == context.list && context.is_method(callee, "get")
+        })?;
+        let (text, _) = method_call(chars, |callee| {
+            callee.item == context.str && context.is_method(callee, "chars")
+        })?;
+        Some((text, &args[0].value))
+    }
+
+    fn char_at(&self, is_opened: bool) -> Callee {
+        let context = self.shared.context;
+        let method = Some(context.method(context.str, "char_at"));
+        Callee::Native(Native { item: context.str, method, is_opened })
+    }
+
     fn item_or_call(&self, expr: &'a hir::Expr) -> Option<GetKind<'a>> {
         let context = self.shared.context;
         let mut method = "";
@@ -101,6 +121,9 @@ impl<'a> Builder<'_, 'a> {
         });
         Some(match item {
             Some(_) if method == "pop" => GetKind::Call(expr, Callee::Helper(Helper::Pop)),
+            Some(_) if self.character_lookup(expr).is_some() => {
+                GetKind::Call(expr, self.char_at(true))
+            }
             Some((collection, args)) => {
                 let index = match method {
                     "first" => Index::First,
@@ -206,8 +229,11 @@ impl<'a> Builder<'_, 'a> {
         Source::Map(map, Box::new(option), early)
     }
 
-    /// A map or search where the program needs the whole `Option`.
+    /// An optimized call where the program needs the whole `Option`.
     pub(super) fn whole_option(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        if self.character_lookup(expr).is_some() {
+            return Some(self.option_call(expr, self.char_at(false)));
+        }
         let source = if let Some(map) = self.map_of(expr) {
             self.map_source(map)
         } else {
@@ -389,7 +415,7 @@ impl<'a> Builder<'_, 'a> {
             return false;
         };
         let end = self.label();
-        let found = self.opened_call(call, opened);
+        let found = self.option_call(call, opened);
         self.op(Op::IsItem { value: found, otherwise: end });
         self.drop(found);
         self.op(Op::Label(end));
@@ -468,7 +494,7 @@ impl<'a> Builder<'_, 'a> {
                 self.move_to(to, found);
             }
             Source::Call(call, opened) => {
-                let found = self.opened_call(call, opened.clone());
+                let found = self.option_call(call, opened.clone());
                 self.op(Op::IsItem { value: found, otherwise: missing });
                 self.move_to(to, found);
             }
@@ -504,13 +530,17 @@ impl<'a> Builder<'_, 'a> {
         self.span = outer;
     }
 
-    fn opened_call(&mut self, call: &'a hir::Expr, opened: Callee) -> Slot {
+    fn option_call(&mut self, call: &'a hir::Expr, target: Callee) -> Slot {
         let ExprKind::Call { callee, receiver, args } = &call.kind else {
             unreachable!("`get_of` accepts only calls")
         };
         let outer = std::mem::replace(&mut self.span, call.span);
-        let args = self.arguments(callee, receiver.as_deref(), args, call.span);
-        let found = self.call(opened, args);
+        let args = if let Some((text, index)) = self.character_lookup(call) {
+            vec![self.value(text), self.value(index)]
+        } else {
+            self.arguments(callee, receiver.as_deref(), args, call.span)
+        };
+        let found = self.call(target, args);
         self.span = outer;
         found
     }
