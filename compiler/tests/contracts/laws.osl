@@ -111,6 +111,15 @@ pure fn assign_key(m: Map<int, int>, key: int, n: int) -> Map<int, int>
     out
 }
 
+pure fn insert_key(m: Map<int, str>, key: int, value: str) -> (Option<str>, Map<int, str>)
+    ensures result.0 == m.get(key)
+    ensures result.1[key] == value
+{
+    let mut out = m;
+    let old = out.insert(value: value, key: key);
+    (old, out)
+}
+
 pure fn overwrite(a: int, b: int) -> Map<int, int>
     ensures result[a] == 3
     ensures result.len() == (if a == b { 1 } else { 2 })

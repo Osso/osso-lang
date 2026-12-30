@@ -1560,7 +1560,7 @@ impl<'a> Prover<'a> {
         if let (Callee::Native(native), Some(true)) = (&code, signature.receiver) {
             let path = path_in_module(&self.analysis.signatures, native.item, native.method);
             let place = receiver.expect("a method has a receiver");
-            return self.change_list(frame, &path, place, args, state);
+            return self.change_collection(frame, &path, place, args, &ty, state);
         }
         if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
@@ -1832,30 +1832,60 @@ impl<'a> Prover<'a> {
         Ok(vec![(State { path: callee.path, locals: state.locals }, Exit::Value(result))])
     }
 
-    /// `push` on a list, the only change of a value by the runtime that `prove` knows.
-    fn change_list(
+    fn change_collection(
         &mut self,
         frame: Frame<'a>,
         path: &str,
         place: &'a Expr,
         args: &'a [Arg],
+        ty: &Type,
         state: State,
     ) -> Step<Flows<Term>> {
-        if path != "List::push" {
+        if !matches!(path, "List::push" | "Map::insert") {
             return unknown(format!("`prove` does not know `{path}`"));
         }
+        self.trust(path);
         let mut parts = Vec::new();
         indexes(place, &mut parts);
-        parts.push(&args[0].value);
-        let unit = self.data(&Type::unit(), 0, &[])?;
+        let count = parts.len();
+        parts.extend(args.iter().map(|arg| &arg.value));
         let flows = self.eval_all(frame, &parts, state)?;
         self.then(flows, |this, mut state, mut values| {
-            let item = values.pop().expect("the item is the last part");
-            let list = this.read(frame, place, &values, &mut state)?;
-            let list = format!("(seq.++ {list} {})", one_item(&item));
-            this.write(frame, place, &values, list, &mut state)?;
-            Ok(vec![(state, Exit::Value(unit.clone()))])
+            let (indexes, arguments) = values.split_at_mut(count);
+            let old = this.read(frame, place, indexes, &mut state)?;
+            let (new, result) = if path == "List::push" {
+                let item = one_item(&arguments[0]);
+                (format!("(seq.++ {old} {item})"), this.data(ty, 0, &[])?)
+            } else {
+                // Reorder named arguments only after evaluating them in source order.
+                if args[0].param == 1 {
+                    arguments.swap(0, 1);
+                }
+                this.insert_map_entry(&this.ty(frame, &place.ty), &old, arguments, ty)?
+            };
+            this.write(frame, place, indexes, new, &mut state)?;
+            Ok(vec![(state, Exit::Value(result))])
         })
+    }
+
+    fn insert_map_entry(
+        &mut self,
+        of: &Type,
+        map: &str,
+        args: &[Term],
+        ty: &Type,
+    ) -> Step<(Term, Term)> {
+        let Kind::Map(pair) = self.kind(of)? else { unreachable!("map receiver") };
+        let (present, value) = self.map_lookup(of, map, &args[0])?;
+        let previous = self.option_value(ty, &present, value)?;
+        let entry = self.data(&pair, 0, args)?;
+        Ok((self.put_entry(of, map, &args[0], &entry)?, previous))
+    }
+
+    fn option_value(&mut self, ty: &Type, present: &str, value: Term) -> Step<Term> {
+        let found = self.data(ty, SOME as usize, &[value])?;
+        let none = self.data(ty, NONE as usize, &[])?;
+        Ok(format!("(ite {present} {found} {none})"))
     }
 
     fn literal(&mut self, text: &str) -> Step<Term> {
@@ -1886,7 +1916,6 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let a = values.first().map_or("", |value| value);
         let b = values.get(1).map_or("", |value| value);
-        let some = |this: &mut Self, value: Term| this.data(ty, SOME as usize, &[value]);
         Ok(match path {
             "int::div" => {
                 self.require(state, format!("(not (= {b} 0))"), site)?;
@@ -1919,9 +1948,7 @@ impl<'a> Prover<'a> {
                 if path == "Map::has" {
                     return Ok(present);
                 }
-                let found = some(self, value)?;
-                let none = self.data(ty, NONE as usize, &[])?;
-                format!("(ite {present} {found} {none})")
+                self.option_value(ty, &present, value)?
             }
             "List::len" | "Map::len" => self.length(a),
             "List::is_empty" | "Map::is_empty" => format!("(= (seq.len {a}) 0)"),
@@ -1936,9 +1963,7 @@ impl<'a> Prover<'a> {
                     _ => format!("(- (seq.len {a}) 1)"),
                 };
                 let item = self.item(a, &index);
-                let found = some(self, item)?;
-                let none = self.data(ty, NONE as usize, &[])?;
-                format!("(ite {} {found} {none})", self.has_index(a, &index))
+                self.option_value(ty, &self.has_index(a, &index), item)?
             }
             // A count outside the list means all items or none.
             "List::take" => format!("(seq.extract {a} 0 {b})"),
