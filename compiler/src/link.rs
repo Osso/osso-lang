@@ -145,16 +145,15 @@ pub fn build_tests(
     mode: Mode,
 ) -> Result<(Image, Vec<Test>), String> {
     let context = mode.context(program, analysis);
-    let functions = lower_all(&context, analysis);
-    // The keys come from this code in both modes.
-    let codes = emit_all(&functions);
-    let implementations = context.implementations();
     let mut tests = find_tests(program);
-    let linker = Linker::new(program, analysis);
+    let mut linker = Linker::new(program, analysis);
     if context.contracts {
         tests.extend(linker.find_contracts());
     }
     let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
+    let (functions, implementations) = linker.lower_reachable(&context, &entries);
+    // The keys come from dev code in both modes.
+    let codes = emit_all(&functions);
     let keys = keys(program, analysis, &codes, &implementations, &entries);
     let (image, offsets) = match mode {
         Mode::Dev => linker.link(codes, &implementations, &entries),
@@ -167,13 +166,6 @@ pub fn build_tests(
         test.offset = offset;
     }
     Ok((image, tests))
-}
-
-fn lower_all(context: &Context, analysis: &Analysis) -> Vec<Function> {
-    let functions = map_parallel(&analysis.bodies, |(id, body)| lower(context, *id, body));
-    let mut functions: Vec<_> = functions.into_iter().flatten().collect();
-    add_opened(context, analysis, &mut functions);
-    functions
 }
 
 fn emit_all(functions: &[Function]) -> Vec<Code> {
@@ -515,16 +507,27 @@ impl<'a> Linker<'a> {
         entries: &[FunctionId],
     ) -> Result<(Image, Vec<usize>), String> {
         let context = mode.context(self.program, self.analysis);
-        let mut functions = lower_all(&context, self.analysis);
-        let implementations = context.implementations();
-        let roots = self.entry_table(entries, &implementations);
-        self.retain_reachable(&mut functions, roots);
+        let (functions, implementations) = self.lower_reachable(&context, entries);
         match mode {
             Mode::Dev => Ok(self.link(emit_all(&functions), &implementations, entries)),
             Mode::Release { .. } => {
                 self.link_release(functions, &context, &implementations, entries)
             }
         }
+    }
+
+    fn lower_reachable(
+        &mut self,
+        context: &Context,
+        entries: &[FunctionId],
+    ) -> (Vec<Function>, Vec<Implementation>) {
+        let functions = map_parallel(&self.analysis.bodies, |(id, body)| lower(context, *id, body));
+        let mut functions: Vec<_> = functions.into_iter().flatten().collect();
+        add_opened(context, self.analysis, &mut functions);
+        let implementations = context.implementations();
+        let roots = self.entry_table(entries, &implementations);
+        self.retain_reachable(&mut functions, roots);
+        (functions, implementations)
     }
 
     /// Entry points that can be called without a direct reference from another function.
