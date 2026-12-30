@@ -800,7 +800,7 @@ impl<'a> Collector<'a> {
                         Some(item)
                     }
                     _ => {
-                        self.report(not_in_module(self.program, module, name));
+                        self.report(not_in_module(self.program, self.module, module, name));
                         None
                     }
                 }

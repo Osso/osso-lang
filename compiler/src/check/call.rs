@@ -252,7 +252,7 @@ impl<'a> Checker<'a> {
                 None => self.item_target(item, path.span),
             };
         }
-        self.report(not_in_module(self.shared.program, module, last));
+        self.report(not_in_module(self.shared.program, self.module, module, last));
         None
     }
 
@@ -292,7 +292,7 @@ impl<'a> Checker<'a> {
         // In `fs::Writer::append` without `use std::fs;`, only `fs` is missing.
         let missing = match (self.meaning(&before[0].text), before) {
             (Some(Meaning::Module(module)), [_, name]) => {
-                self.report(not_in_module(self.shared.program, module, name));
+                self.report(not_in_module(self.shared.program, self.module, module, name));
                 return;
             }
             (Some(_), _) => &before[before.len() - 1],

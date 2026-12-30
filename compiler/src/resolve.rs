@@ -75,7 +75,12 @@ pub fn declared_name(kind: &ItemKind) -> Option<&Name> {
 }
 
 /// The error for a name that other modules cannot use from this module: it is private or missing.
-pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagnostic {
+pub fn not_in_module(
+    program: &Program,
+    from: ModuleId,
+    module: ModuleId,
+    name: &Name,
+) -> Diagnostic {
     let declares = |module: ModuleId| {
         let items = program.module(module).tree.items.iter();
         items.filter_map(|item| Some((&*declared_name(&item.kind)?.text, item.public)))
@@ -116,7 +121,11 @@ pub fn not_in_module(program: &Program, module: ModuleId, name: &Name) -> Diagno
     if let Some(help) = in_a_type(program, module, name) {
         return error.help(help);
     }
-    if let Some(other) = program.ids().find(declares_publicly) {
+    if declares(from).any(|(declared, _)| declared == &*name.text) {
+        return error
+            .help(format!("this module already declares `{}`; no import is needed", name.text));
+    }
+    if let Some(other) = program.importable_modules().find(declares_publicly) {
         let other = &program.module(other).source.name;
         return error.help(match &**other {
             PRELUDE => {
@@ -325,7 +334,7 @@ impl<'a> Resolver<'a> {
             let span = segments[0].span.to(segments[length - 1].span);
             let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
             let full = self.full_names(&name);
-            match closest(&name, self.program.names().chain(standard::names())) {
+            match closest(&name, self.program.importable_names().chain(standard::names())) {
                 _ if full.len() == 1 => error.fix(span, full[0]),
                 _ if full.len() > 1 => {
                     error.help(format!("write the full path: `{}`", full.join("` or `")))
@@ -346,7 +355,7 @@ impl<'a> Resolver<'a> {
         while let Some(("crate" | "super", after)) = rest.split_once("::") {
             rest = after;
         }
-        let own = self.program.names().filter(|known| !standard::is_standard(known));
+        let own = self.program.importable_names().filter(|known| !standard::is_standard(known));
         let ending = format!("::{rest}");
         let all: Vec<_> = own.chain(standard::names()).collect();
         let exact: Vec<_> = all.iter().copied().filter(|known| known.ends_with(&ending)).collect();
@@ -371,12 +380,12 @@ impl<'a> Resolver<'a> {
             if parsed.tree.items[index as usize].public || self.program.sees_private(from, module) {
                 return Ok(Meaning::Item(ItemId { module, index }));
             }
-            return Err(not_in_module(self.program, module, name));
+            return Err(not_in_module(self.program, from, module, name));
         }
         if let Some(child) = self.program.find(&format!("{module_name}::{}", name.text)) {
             return Ok(Meaning::Module(child));
         }
-        Err(not_in_module(self.program, module, name))
+        Err(not_in_module(self.program, from, module, name))
     }
 }
 
@@ -611,7 +620,10 @@ mod tests {
         assert_eq!(errors.len(), 1);
         let (_, error) = &errors[0];
         assert_eq!(error.code, "E0201");
-        assert!(!error.help.as_deref().unwrap_or_default().contains("app::read_cost"));
+        assert_eq!(
+            error.help.as_deref(),
+            Some("this module already declares `read_cost`; no import is needed")
+        );
     }
 
     #[test]

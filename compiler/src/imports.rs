@@ -356,10 +356,10 @@ fn declaring_modules(
     is_module: bool,
 ) -> Vec<Import> {
     let mut found = Vec::new();
-    for id in program.ids() {
+    for id in program.importable_modules() {
         let module = program.module(id);
         let name = &module.source.name;
-        if from == Some(id) || name == standard::PRELUDE || name.ends_with(TEST_SUFFIX) {
+        if from == Some(id) || name == standard::PRELUDE {
             continue;
         }
         let private = from.is_some_and(|from| program.sees_private(from, id));

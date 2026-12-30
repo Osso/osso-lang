@@ -71,8 +71,12 @@ impl Program {
         from == module || name(from).strip_suffix(TEST_SUFFIX) == Some(name(module))
     }
 
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.modules.iter().map(|module| module.source.name.as_str())
+    pub fn importable_modules(&self) -> impl Iterator<Item = ModuleId> {
+        self.ids().filter(|&id| !self.module(id).source.name.ends_with(TEST_SUFFIX))
+    }
+
+    pub fn importable_names(&self) -> impl Iterator<Item = &str> {
+        self.importable_modules().map(|id| self.module(id).source.name.as_str())
     }
 }
 
