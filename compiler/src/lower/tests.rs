@@ -452,9 +452,16 @@ fn a_single_character_lookup_emits_no_list_construction() {
                 .collect::<Vec<_>>()
         })
     };
-    let options = |expr: &str| forms(&format!("print([{expr}]); print({expr}.unwrap_or(\"x\"));"));
-    assert_eq!(options("text.chars().get(1)"), options("text.char_at(1)"));
-    assert_eq!(options("text.chars().first()"), options("text.char_at(0)"));
+    let options = |expr: &str, fallback: &str| {
+        [
+            forms(&format!("print([{expr}]);")),
+            forms(&format!("print({expr}.unwrap_or({fallback}));")),
+        ]
+    };
+    let char_options = |expr: &str| options(expr, r#""x""#);
+    assert_eq!(char_options("text.chars().get(1)"), char_options("text.char_at(1)"));
+    assert_eq!(char_options("text.chars().first()"), char_options("text.char_at(0)"));
+    assert_eq!(options("text.to_bytes().get(1)", "0"), options("text.byte_at(1)", "0"));
     assert_eq!(forms("print(text.chars().len());"), forms("print(text.char_count());"));
     assert_eq!(forms("print(text.chars()[1]);"), forms("print(text);"));
     assert_ne!(forms("let list = text.chars(); print(list[1]);"), forms("print(text);"));

@@ -27,6 +27,29 @@ fn check_char_get_order() {
     }
 }
 
+fn check_byte_get_order() {
+    let mut text = "aé";
+    let found = text.to_bytes().get({
+        text = "b界";
+        1
+    });
+    assert(found == Some(195));
+    assert(text == "b界");
+
+    for (index, expected) in [(1, 169), (2, 0)] {
+        let mut seen = [];
+        let found = record(mut seen, "é").to_bytes().get({
+            seen.push("index");
+            index
+        }).unwrap_or({
+            seen.push("fallback");
+            0
+        });
+        assert(found == expected);
+        assert(seen == ["é", "index", "fallback"]);
+    }
+}
+
 fn check_char_index_order() {
     let mut text = "a🎯";
     let found = text.chars()[{
@@ -185,6 +208,7 @@ fn main() {
         }
     }
     check_char_get_order();
+    check_byte_get_order();
     check_char_index_order();
     check_char_take_join(text);
     check_char_slice_join(text);
