@@ -22,6 +22,38 @@ pub fn decode(text: &str, interpolates: bool) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Converts the contents of single quotes to a text literal without interpolation.
+pub(crate) fn quote_as_text(mut rest: &str) -> Option<String> {
+    let mut quoted = String::from("\"");
+    let mut decoded = Vec::new();
+    while let Some(ch) = rest.chars().next() {
+        if let Some(tail) = rest.strip_prefix(r"\'") {
+            rest = tail;
+            quoted.push('\'');
+            decoded.push(b'\'');
+            continue;
+        }
+        let tail = &rest[ch.len_utf8()..];
+        if ch == '\\' {
+            let after = escape(tail, &mut decoded).ok()?;
+            quoted.push_str(&rest[..rest.len() - after.len()]);
+            rest = after;
+            continue;
+        }
+        match ch {
+            '{' | '}' => quoted.push(ch),
+            '"' => quoted.push('\\'),
+            _ => {}
+        }
+        quoted.push(ch);
+        decoded.extend(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        rest = tail;
+    }
+    std::str::from_utf8(&decoded).ok()?;
+    quoted.push('"');
+    Some(quoted)
+}
+
 /// Decodes one escape after its `\\` and returns the text after it.
 fn escape<'a>(text: &'a str, out: &mut Vec<u8>) -> Result<&'a str, String> {
     let kind = text.chars().next().unwrap_or(' ');

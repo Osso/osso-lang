@@ -252,8 +252,16 @@ impl Lexer<'_> {
 
     fn find_quote_before_lf(rest: &str) -> Option<usize> {
         let bytes = rest.as_bytes();
-        let end = memchr::memchr2(b'\'', b'\n', bytes)?;
-        (bytes[end] == b'\'').then_some(end)
+        for end in memchr::memchr2_iter(b'\'', b'\n', bytes) {
+            if bytes[end] == b'\n' {
+                return None;
+            }
+            let slashes = bytes[..end].iter().rev().take_while(|&&byte| byte == b'\\').count();
+            if slashes.is_multiple_of(2) {
+                return Some(end);
+            }
+        }
+        None
     }
 
     /// The length of the one character before the `'` that ends it.
@@ -302,12 +310,10 @@ impl Lexer<'_> {
         if let Some(length) = self.quoted_length().or_else(|| self.quoted_text_length()) {
             self.position += length + 1;
             let span = Span::new(start, self.position);
-            let mut text = rest[..length].replace("\\'", "'").replace('"', "\\\"");
-            if !text.contains("\\u{") {
-                text = text.replace('{', "{{").replace('}', "}}");
+            let mut error = Diagnostic::new("E0004", span, "a text has double quotes");
+            if let Some(text) = literal::quote_as_text(&rest[..length]) {
+                error = error.fix(span, text);
             }
-            let error = Diagnostic::new("E0004", span, "a text has double quotes");
-            let error = error.fix(span, format!("\"{text}\""));
             let byte = format!("b{}", span.text(self.source));
             self.out.errors.push(match literal::byte(&byte) {
                 Some(_) => error.help(format!(
@@ -734,6 +740,21 @@ mod tests {
             fixes(r"'\x41' '\u{e9}'"),
             [r#""\x41""#, r#""\u{e9}""#].map(|text| ("E0004", text.into()))
         );
+        for (source, expected) in [
+            (r"'literal { and \u{41} }'", r#""literal {{ and \u{41} }}""#),
+            (r"'\\u{41}'", r#""\\u{{41}}""#),
+            (r#"'can\'t \"x\"'"#, r#""can't \"x\"""#),
+            (r"'\xc3\xa9'", r#""\xc3\xa9""#),
+        ] {
+            assert_eq!(fixes(source), [("E0004", expected.into())]);
+            assert!(lex(expected).errors.is_empty());
+        }
+        for source in [r"'\xff'", r"'\u{110000}'", r"'\{'"] {
+            let errors = lex(source).errors;
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, "E0004");
+            assert!(errors[0].fix.is_none());
+        }
         assert_eq!(fixes("x: &'a str"), [("E0005", String::new())]);
         assert_eq!(fixes("<'a>(&'a str)"), [("E0005", String::new()), ("E0005", String::new())]);
         for line_end in ["\n", "\r\n"] {
