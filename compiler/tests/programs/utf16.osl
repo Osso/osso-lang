@@ -50,7 +50,7 @@ fn check_byte_get_order() {
     }
 }
 
-fn check_char_index_order() {
+fn check_index_order() {
     let mut text = "a🎯";
     let found = text.chars()[{
         text = "b界";
@@ -65,6 +65,22 @@ fn check_char_index_order() {
         1
     }];
     assert(found == "🎯");
+    assert(seen == ["é🎯", "index"]);
+
+    let mut text = "aé";
+    let found = text.to_bytes()[{
+        text = "b界";
+        1
+    }];
+    assert(found == 195);
+    assert(text == "b界");
+
+    let mut seen = [];
+    let found = record(mut seen, "é🎯").to_bytes()[{
+        seen.push("index");
+        5
+    }];
+    assert(found == 175);
     assert(seen == ["é🎯", "index"]);
 }
 
@@ -181,7 +197,11 @@ fn main() {
     ] {
         let bytes = sample.to_bytes();
         for offset in -1..=sample.byte_len() {
-            assert(sample.byte_at(offset) == bytes.get(offset));
+            let found = sample.byte_at(offset);
+            assert(found == bytes.get(offset));
+            if let Some(byte) = found {
+                assert(sample.to_bytes()[offset] == byte);
+            }
         }
         assert(sample.byte_at(18446744073709551616) == None);
         let chars = sample.chars();
@@ -209,7 +229,7 @@ fn main() {
     }
     check_char_get_order();
     check_byte_get_order();
-    check_char_index_order();
+    check_index_order();
     check_char_take_join(text);
     check_char_slice_join(text);
     check_char_loops(text);

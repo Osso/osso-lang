@@ -1261,35 +1261,46 @@ fn bytes_starts_with_panics_on_invalid_offsets() {
 
 #[test]
 fn a_char_list_index_outside_the_text_panics_in_both_modes() {
-    let name = "char_list_index";
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
-    for index in ["2", "-1", "18446744073709551616"] {
-        let source = format!(
-            "fn main() {{
+    let check = |name: &str, method: &str, collection: &str, length: &str| {
+        let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+        for index in [length, "-1", "18446744073709551616"] {
+            let source = format!(
+                "fn main() {{
     let text = \"é🎯\";
     let index = {index};
-    print(text.chars()[index]);
+    print(text.{method}()[index]);
 }}
 "
-        );
-        let expected_message = format!("panic: the index {index} is outside a list of length 2");
-        let expected_frame = "  at char_list_index.osl:4:11 in main";
+            );
+            let expected_release = format!(
+                "panic: the index {index} is outside {collection} of length {length}\n  at {name}.osl:4:11 in main\n"
+            );
+            let expected_dev = format!("{expected_release}       index = {index}\n");
 
-        let (out, report, code) = run(name, &source);
-        let release = run_release(name, file.to_str().unwrap(), &[]);
-        let reports = [
-            ("dev", out, report, Some(code)),
-            ("release", text(&release.stdout), text(&release.stderr), release.status.code()),
-        ];
-        for (mode, out, report, code) in reports {
-            assert_eq!((out.as_str(), code), ("", Some(101)), "{mode}, index {index}: {report}");
-            let mut expected = format!("{expected_message}\n{expected_frame}\n");
-            if mode == "dev" {
-                expected += &format!("       index = {index}\n");
+            let (out, report, code) = run(name, &source);
+            let release = run_release(name, file.to_str().unwrap(), &[]);
+            let reports = [
+                ("dev", out, report, Some(code), expected_dev),
+                (
+                    "release",
+                    text(&release.stdout),
+                    text(&release.stderr),
+                    release.status.code(),
+                    expected_release,
+                ),
+            ];
+            for (mode, out, report, code, expected) in reports {
+                assert_eq!(
+                    (out.as_str(), code),
+                    ("", Some(101)),
+                    "{name}, {mode}, index {index}: {report}"
+                );
+                assert_eq!(report, expected, "{name}, {mode}, index {index}");
             }
-            assert_eq!(report, expected, "{mode}, index {index}");
         }
-    }
+    };
+    check("char_list_index", "chars", "a list", "2");
+    check("byte_list_index", "to_bytes", "bytes", "6");
 }
 
 #[test]
