@@ -156,6 +156,11 @@ impl Lexer<'_> {
         self.position += end.unwrap_or(rest.len());
     }
 
+    fn skip_line(&mut self) {
+        let rest = self.rest();
+        self.position += rest.find('\n').unwrap_or(rest.len());
+    }
+
     // Keep the cursor in registers across tokens in both scanning loops.
     #[inline(always)]
     fn next(&mut self) -> bool {
@@ -167,7 +172,7 @@ impl Lexer<'_> {
         }
         match self.byte(0) {
             b'/' if self.byte(1) == b'/' => {
-                self.skip_while(|byte| byte != b'\n');
+                self.skip_line();
                 self.out.comments.push(Span::new(start, self.position));
             }
             b'"' => self.string(start, Token::Str),
@@ -446,7 +451,7 @@ impl Lexer<'_> {
         match string_end(self.source, self.position, token == Token::Str) {
             Ok(end) => self.position = end,
             Err(is_interpolation) => {
-                self.skip_while(|byte| byte != b'\n');
+                self.skip_line();
                 let (message, help) = if is_interpolation {
                     ("`{` starts a value in this string, and the value has no end", BRACE_HELP)
                 } else {
