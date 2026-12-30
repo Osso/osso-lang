@@ -64,4 +64,5 @@ entries! {
     CharacterPrefix = helper::character_prefix(),
     CharacterSlice = helper::character_slice(),
     TextByte = helper::text_byte(),
+    FirstSliceChar = helper::first_slice_char(),
 }

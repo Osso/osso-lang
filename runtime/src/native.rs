@@ -289,11 +289,22 @@ fn part(whole: Value, start: &Value, end: Option<&Value>) -> Value {
         Some(Data::Bytes(bytes)) => bytes.len(),
         _ => whole.as_str().len(),
     };
-    let range = match (index_of(start), end.map_or(Some(length), index_of)) {
+    let range = checked_range(start, end, length);
+    slice(whole, range, length)
+}
+
+/// The positions of a slice in a collection of this length, or a panic.
+fn checked_range(start: &Value, end: Option<&Value>, length: usize) -> std::ops::Range<usize> {
+    match (index_of(start), end.map_or(Some(length), index_of)) {
         (Some(start), Some(end)) if start <= end && end <= length => start..end,
         _ => outside_range(start, end, length),
-    };
-    slice(whole, range, length)
+    }
+}
+
+/// The text at these bytes, or a panic if a bound is inside a character.
+fn text_range(text: &str, range: std::ops::Range<usize>) -> &str {
+    text.get(range.clone())
+        .unwrap_or_else(|| panic(format!("{}..{} splits a character", range.start, range.end)))
 }
 
 fn outside_range(start: &Value, end: Option<&Value>, length: usize) -> ! {
@@ -350,11 +361,16 @@ fn slice(mut whole: Value, range: std::ops::Range<usize>, length: usize) -> Valu
     match whole.data() {
         Some(Data::List(items)) => Value::list(items[range].to_vec()),
         Some(Data::Bytes(bytes)) => Value::object(Data::Bytes(bytes[range].into())),
-        _ => match whole.as_str().get(range.clone()) {
-            Some(part) => Value::str(part),
-            None => panic(format!("{}..{} splits a character", range.start, range.end)),
-        },
+        _ => Value::str(text_range(whole.as_str(), range)),
     }
+}
+
+/// The first character of a byte slice of text, without the slice or its list of characters.
+fn first_slice_character(whole: Value, start: &Value, end: Option<&Value>) -> Value {
+    let text = whole.as_str();
+    let part = text_range(text, checked_range(start, end, text.len()));
+    let first = part.chars().next().map(character);
+    first.unwrap_or_else(|| outside_list(&Value::int(0), 0))
 }
 
 /// `slice` with a range that is a value.
@@ -1487,6 +1503,10 @@ pub mod helper {
 
     pub fn character_slice() -> Code {
         native!(|a| direct_slice(a, character_part)).code
+    }
+
+    pub fn first_slice_char() -> Code {
+        native!(|a| direct_slice(a, first_slice_character)).code
     }
 
     pub fn character_prefix() -> Code {
