@@ -31,6 +31,14 @@ fn main() {
     assert(b"aaaaa".count(b"aa") == 2);
     assert(b"".count(b"") == 1);
     assert(data.count(b"") == 8);
+    assert(data.rfind(part: b"ab") == Some(4));
+    assert(data.rfind(b"\xffa") == Some(0));
+    assert(data.rfind(b"\0a") == Some(3));
+    assert(b"dir/\xff//".rfind(b"/") == Some(6));
+    assert(b"ababa".rfind(b"aba") == Some(2));
+    assert(b"ab".rfind(b"abc") == None);
+    assert(b"".rfind(b"") == Some(0));
+    assert(data.rfind(b"") == Some(7));
     print(data.find(b"ab"));
     print(data.find(b"ab", 2));
     print(data.find(b"\n", 3));

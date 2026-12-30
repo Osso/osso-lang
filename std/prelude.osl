@@ -297,6 +297,8 @@ pub struct bytes: Show & Ord & Hash {
     /// The first match at or after `start`, as a zero-based byte offset from the beginning.
     /// An empty part gives `Some(start)`. Panics if `start` is outside `0..=self.len()`.
     pub pure fn find(self, part: bytes, start: int = 0) -> Option<int>;
+    /// The last byte offset where `part` starts. An empty part gives `Some(self.len())`.
+    pub pure fn rfind(self, part: bytes) -> Option<int>;
     /// Count non-overlapping matches from left to right. An empty part matches at
     /// each byte boundary, including the end: `len() + 1`.
     pub pure fn count(self, part: bytes) -> int;

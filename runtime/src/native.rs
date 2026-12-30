@@ -964,6 +964,9 @@ fn byte_functions(method: &str) -> Option<Native> {
             let found = find_part(&data[start..], bytes(&part));
             found.map(|at| len(start + at))
         }),
+        "rfind" => {
+            optional!(|a| memchr::memmem::rfind(bytes(&a.value(0)), bytes(&a.value(1))).map(len))
+        }
         "count" => native!(|a| count_parts(bytes(&a.value(0)), bytes(&a.value(1)))),
         "contains" => native!(|a| {
             Value::bool(find_part(bytes(&a.value(0)), bytes(&a.value(1))).is_some())
