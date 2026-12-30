@@ -56,6 +56,12 @@ A function of the program whose declared result is `Option<T>` can have a second
 
 A list or tuple with only literals, such as `[(6, "a"), (7, "b")]`, is a constant like a text (`Constant::List`, `Constant::Tuple`): all uses share one value, and a change copies it. A `const` with a literal value is the literal itself at each use (`Context::literals` in `lower.rs`), so `HALF * x` costs the same as `0.5f * x`.
 
+## Heap comparisons
+
+In [MinHeap](../../std/heap.osl), index `i` is at depth `floor(log₂(i + 1))`. A push to a heap of size `n` starts at index `n`. Each comparison either stops the search or moves to the parent. A pop leaves `n - 1` items when `n > 0`. At each level with children it compares the children if both exist, then compares the smaller child with the displaced value. It stops or descends one level. Thus a push makes at most `floor(log₂(n + 1))` comparisons and a pop at most `2 × floor(log₂(max(1, n - 1)))`. Neither bound covers copying shared storage or the cost of one comparison.
+
+After a dev build of the compiler, run `gdb -nx -batch -x bench/heap.gdb target/debug/osso` with Python-enabled GDB. The [probe](../../bench/heap.gdb) counts calls to the runtime's `order` function between output markers. Its descending integers force each push to reach the root. It checks each removal and the comparison bound at every size, including the empty heap. This is a separate dev check, not a dependency of the compiler or the default test run.
+
 ## Direct paths
 
 Compiled code does the usual case of these operations itself. All other cases go to the runtime.
