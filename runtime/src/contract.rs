@@ -8,6 +8,7 @@ use crate::number;
 use crate::operations::{describe, type_info};
 use crate::reflect::Shape;
 use crate::value::{Data, TypeId, Value};
+use num_traits::{Signed, Zero};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::{Duration, Instant};
 
@@ -319,10 +320,8 @@ impl Source<'_> {
 fn smaller<'a>(shape: &Shape, value: &'a Value) -> Box<dyn Iterator<Item = Value> + 'a> {
     match (shape, value.data()) {
         (Shape::Bool, _) if value.is_true() => Box::new(std::iter::once(Value::FALSE)),
-        (Shape::Int | Shape::Num, None) => {
-            Box::new(smaller_ints(value.as_small().unwrap_or(0)).into_iter().map(Value::int))
-        }
         (Shape::Num, Some(Data::Ratio(_))) => Box::new(std::iter::once(number::floor(value))),
+        (Shape::Int | Shape::Num, _) => Box::new(smaller_ints(value).into_iter()),
         (Shape::Float, _) => {
             let number = value.as_float().expect("the shape is the one of the value");
             Box::new(smaller_floats(number).into_iter().map(Value::float))
@@ -380,13 +379,15 @@ fn smaller_record<'a>(
 }
 
 /// Closer to 0, and positive before negative.
-fn smaller_ints(number: i64) -> Vec<i64> {
-    let mut found = match number {
-        0 => Vec::new(),
-        _ => vec![0, number / 2, number - number.signum()],
-    };
-    if number < 0 {
-        found.push(-number);
+fn smaller_ints(value: &Value) -> Vec<Value> {
+    let number = number::to_big(value);
+    if number.is_zero() {
+        return Vec::new();
+    }
+    let mut found =
+        vec![Value::int(0), Value::big(&*number / 2), Value::big(&*number - number.signum())];
+    if number.is_negative() {
+        found.push(Value::big(-&*number));
     }
     found
 }

@@ -421,9 +421,9 @@ fn main() {}
 }
 
 #[test]
-fn an_integral_num_does_not_block_reduction_of_the_next_argument() {
+fn a_wide_integral_num_and_the_next_argument_both_shrink() {
     let main = "pure fn wide(x: num, y: int) -> bool
-    requires x == 9223372036854775807
+    requires x >= 9223372036854775806
     ensures result
 { false }
 fn main() {}
@@ -431,7 +431,7 @@ fn main() {}
     let project = Project::new("simplify_num", &[("main.osl", main)]);
     let (report, code) = project.test(&[]);
     assert_eq!(code, 1, "{report}");
-    assert!(report.contains("x = 9223372036854775807"), "{report}");
+    assert!(report.contains("x = 9223372036854775806"), "{report}");
     assert!(report.lines().any(|line| line.trim() == "y = 0"), "{report}");
 }
 
