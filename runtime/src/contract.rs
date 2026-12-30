@@ -331,9 +331,8 @@ fn smaller<'a>(shape: &Shape, value: &'a Value) -> Box<dyn Iterator<Item = Value
         (Shape::Bytes, Some(Data::Bytes(bytes))) => {
             Box::new(shorter(bytes).map(|bytes| Value::object(Data::Bytes(bytes))))
         }
-        (Shape::Option(item), Some(Data::Record { fields, .. })) => {
-            let inner = smaller(item, &fields[0]).map(Value::some);
-            Box::new(std::iter::once(Value::option(None)).chain(inner))
+        (_, Some(Data::Record { ty, variant, fields })) => {
+            smaller_record(shape, *ty, *variant, fields)
         }
         (Shape::List(item), Some(Data::List(items))) => {
             let shapes = std::iter::repeat((**item).clone());
@@ -347,20 +346,34 @@ fn smaller<'a>(shape: &Shape, value: &'a Value) -> Box<dyn Iterator<Item = Value
             let entries: Vec<_> = entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             Box::new(shorter(entries).map(|entries| Value::map(entries.into_iter().collect())))
         }
-        (Shape::Tuple(shapes), Some(Data::Record { ty, fields, .. })) => {
-            let shapes = shapes.clone().into_iter();
-            Box::new(one_smaller(shapes, fields).map(move |fields| Value::record(*ty, 0, fields)))
+        _ => Box::new(std::iter::empty()),
+    }
+}
+
+fn smaller_record<'a>(
+    shape: &Shape,
+    ty: TypeId,
+    variant: u32,
+    fields: &'a [Value],
+) -> Box<dyn Iterator<Item = Value> + 'a> {
+    let record = move |fields| Value::record(ty, variant, fields);
+    match shape {
+        Shape::Option(item) => {
+            let inner = smaller(item, &fields[0]).map(Value::some);
+            Box::new(std::iter::once(Value::option(None)).chain(inner))
         }
-        (Shape::Declared(ty, args), Some(Data::Record { variant, fields, .. })) => {
-            let ty = *ty;
+        Shape::Tuple(shapes) => {
+            Box::new(one_smaller(shapes.clone().into_iter(), fields).map(record))
+        }
+        Shape::Declared(_, args) => {
             let variants = &type_info(ty).variants;
             let empty = (0..variants.len())
                 .filter(move |index| variants[*index].shapes.is_empty())
                 .map(move |index| Value::tag(ty, index as u32));
-            let shapes = &variants[*variant as usize].shapes;
+            let shapes = &variants[variant as usize].shapes;
             let shapes: Vec<_> = shapes.iter().map(|shape| shape.substitute(args)).collect();
             let inner = one_smaller(shapes.into_iter(), fields);
-            Box::new(empty.chain(inner.map(move |fields| Value::record(ty, *variant, fields))))
+            Box::new(empty.chain(inner.map(record)))
         }
         _ => Box::new(std::iter::empty()),
     }
