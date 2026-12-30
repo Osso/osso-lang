@@ -31,7 +31,7 @@ enum Position {
     Other,
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord, Default)]
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Parameters {
     members: BTreeSet<Parameter>,
     pairs: BTreeSet<(ItemId, BTreeSet<Parameter>)>,
