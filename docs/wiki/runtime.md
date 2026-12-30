@@ -46,6 +46,8 @@ Both backends replace these direct calls on `text.chars()` with text operations:
 
 For `text.chars().take(n).join("")`, `CharacterPrefix` clamps the count as `List.take` does. It finds the byte offset after that many scalars, or the end of the text if there are fewer. For `text.chars().slice(a..b).join("")`, `CharacterSlice` converts scalar bounds to byte offsets. It counts all scalars only if it needs the length for a range error. Both operations can reuse the text buffer. A stored range or a computed separator still uses the list operations.
 
+`utf16_len()` checks the whole text for ASCII, while `byte_offset_from_char(n)` and `byte_offset_from_utf16(n)` check only the first `n` bytes for an in-range request; if the check passes, none of these operations decodes UTF-8 scalars.
+
 For `for c in text.chars()`, the iterator keeps the original text and the byte offset of the next scalar. It advances by the UTF-8 length of each scalar it reads. A `break` leaves the rest unread. The same rule applies to each direct `chars()` input of a loop that unpacks a pair from list `enumerate()` or list `zip()`.
 
 `unwrap_or` and `or_error` of an `Option` are a branch, not a call. When the argument has no effect, the program calculates it only when the value is missing. `effect.rs` decides that from the signatures: each function in the argument is `pure`, and none, also not `show` for a text or `compare`, gets an impure closure or a value that can hold a function. A type parameter counts as such a value. `prove` uses the same rule, and so does the error for a lost value. Any other argument is evaluated first. The same is true for `unwrap_or` and `map_err` of a fallible value and for `map` of an `Option`.
