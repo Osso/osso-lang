@@ -68,20 +68,22 @@ fn position(offset: usize) -> Value {
     Value::int(offset as i64)
 }
 
-fn spans(_: &str, captures: &Captures) -> Value {
-    let bounds = |span: Span| pair(position(span.start), position(span.end));
+fn parts(captures: &Captures, convert: impl Fn(Span) -> Value) -> (Span, Value) {
     let whole = captures.get_match().expect("the pattern matched").span();
-    let groups = captures.iter().skip(1).map(|group| Value::option(group.map(bounds)));
-    let fields = [position(whole.start), position(whole.end), Value::list(groups.collect())];
+    let groups = captures.iter().skip(1).map(|group| Value::option(group.map(&convert)));
+    (whole, Value::list(groups.collect()))
+}
+
+fn spans(_: &str, captures: &Captures) -> Value {
+    let (whole, groups) = parts(captures, |span| pair(position(span.start), position(span.end)));
+    let fields = [position(whole.start), position(whole.end), groups];
     Value::record(*SPANS, 0, fields.into())
 }
 
 fn found(text: &str, captures: &Captures) -> Value {
     let part = |span: Span| Value::str(&text[span.range()]);
-    let whole = captures.get_match().expect("the pattern matched").span();
-    let groups = captures.iter().skip(1).map(|group| Value::option(group.map(part)));
-    let fields =
-        [part(whole), position(whole.start), position(whole.end), Value::list(groups.collect())];
+    let (whole, groups) = parts(captures, part);
+    let fields = [part(whole), position(whole.start), position(whole.end), groups];
     Value::record(*MATCH, 0, fields.into())
 }
 
