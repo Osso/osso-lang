@@ -1163,6 +1163,35 @@ fn main() {
 }
 
 #[test]
+fn cli_parse_bytes_reports_invalid_words_without_losing_bytes() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_word_diagnostics.osl");
+    let source = r#"use std::cli;
+use std::env;
+
+struct Args { path: bytes }
+
+fn main() {
+    let _ = cli::parse_bytes::<Args>("raw-tool", "", env::args_bytes());
+}"#;
+    std::fs::write(&file, source).unwrap();
+    let cases: &[(&[&[u8]], &str)] = &[
+        (&[b"a", b"b\xff"], r"the argument `b\xff` is one too many"),
+        (&[b"a", b"b\xfe"], r"the argument `b\xfe` is one too many"),
+        (&[b"a", "bé".as_bytes()], "the argument `bé` is one too many"),
+        (&[b"--b\xff"], r"there is no option `--b\xff`"),
+        (&["--bé".as_bytes()], "there is no option `--bé`"),
+    ];
+    for &(args, expected) in cases {
+        let result = run_cli_with_raw_args(&file, args);
+        let message = text(&result.stderr);
+        assert_eq!(result.status.code(), Some(2), "{args:?}: {message}");
+        assert!(result.stdout.is_empty(), "{args:?}: {:?}", text(&result.stdout));
+        assert_eq!(message.lines().next(), Some(expected), "{args:?}: {message}");
+    }
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
 fn cli_read_bytes_parses_explicit_input_in_a_pure_function() {
     let source = r#"use std::cli;
 use std::cli::CliError;

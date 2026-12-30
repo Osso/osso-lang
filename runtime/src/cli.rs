@@ -346,7 +346,7 @@ impl Types {
             } else {
                 return Err(wrong(format!(
                     "the argument `{}` is one too many",
-                    String::from_utf8_lossy(&word)
+                    format_word(&word)
                 )));
             }
         }
@@ -455,7 +455,7 @@ impl Args {
         }
         let Some((index, attached)) = find_option(fields, word) else {
             if is_option(word) {
-                return Err(format!("there is no option `{}`", String::from_utf8_lossy(word)));
+                return Err(format!("there is no option `{}`", format_word(word)));
             }
             return Ok(None);
         };
@@ -476,6 +476,10 @@ impl Args {
             .ok_or_else(|| format!("the option `--{}` needs a value", field.name))?;
         Ok(Some((index, read_value(field, data)?)))
     }
+}
+
+fn format_word(word: &[u8]) -> String {
+    str::from_utf8(word).map_or_else(|_| word.escape_ascii().to_string(), str::to_owned)
 }
 
 fn is_help(word: &[u8]) -> bool {
