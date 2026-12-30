@@ -64,12 +64,10 @@ pub fn build(
     let mut functions = lower_all(&context, analysis);
     let mut linker = Linker::new(program, analysis);
     let implementations = context.implementations();
+    let roots = linker.entry_table(&[main], &implementations);
+    linker.retain_reachable(&mut functions, roots);
     let (mut image, offsets) = match mode {
-        Mode::Dev => {
-            let roots = linker.entry_table(&[main], &implementations);
-            linker.retain_reachable(&mut functions, roots);
-            linker.link(emit_all(&functions), &implementations, &[main])
-        }
+        Mode::Dev => linker.link(emit_all(&functions), &implementations, &[main]),
         Mode::Release { .. } => {
             linker.link_release(functions, &context, &implementations, &[main])?
         }
@@ -541,8 +539,8 @@ impl<'a> Linker<'a> {
         table
     }
 
-    /// Only dev programs omit unreachable bodies before machine code emission. Native
-    /// references still opt the program into runtime behavior such as raw arguments.
+    /// Omit unreachable bodies before machine code emission or LLVM optimization.
+    /// Native references still opt the program into runtime behavior such as raw arguments.
     fn retain_reachable(&mut self, functions: &mut Vec<Function>, mut pending: Vec<FunctionId>) {
         let mut unseen: HashMap<_, _> =
             functions.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
