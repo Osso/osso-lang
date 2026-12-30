@@ -118,6 +118,19 @@ pure fn text_byte_offset(text: str, n: int)
     }
 }
 
+pure fn text_scalar(text: str, i: int) -> Option<str>
+    ensures result == text.char_at(i)
+    ensures result.is_some() == (0 <= i && i < text.char_count())
+{
+    let Some(start) = text.byte_offset_from_char(i) else {
+        return None;
+    };
+    let Some(end) = text.byte_offset_from_char(i + 1) else {
+        return None;
+    };
+    Some(text.slice(start..end))
+}
+
 pure fn text_section(text: str, start: int, end: int) -> str
     ensures if 0 <= start && start <= end && end <= text.char_count() {
         result.char_count() == end - start

@@ -2321,6 +2321,10 @@ impl<'a> Prover<'a> {
             "num::ceil" => format!("(- (to_int (- {a})))"),
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
+            "str::char_at" => {
+                let present = format!("(and (<= 0 {b}) (< {b} (str.len {a})))");
+                self.option_value(ty, &present, format!("(str.at {a} {b})"))?
+            }
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
             "str::byte_offset_from_char" => self.byte_offset_from_char(a, b, ty)?,

@@ -47,6 +47,32 @@ pure fn wrong(s: str) -> bool
 }
 
 #[test]
+fn char_at_counts_combining_marks_separately() {
+    let file = "scalar_index.osl";
+    write_program(
+        file,
+        r#"pure fn scalar(s: str) -> Option<str>
+    requires s == "é😃"
+    ensures result == Some("́")
+{ s.char_at(1) }
+
+pure fn mistaken_grapheme(s: str) -> Option<str>
+    requires s == "é😃"
+    ensures result == Some("😃")
+{ s.char_at(1) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"proved: scalar_index "scalar""#, r#"disproved: scalar_index "mistaken_grapheme""#,],
+        "{report}"
+    );
+    assert!(report.contains(r#"s = "é😃""#), "{report}");
+}
+
+#[test]
 fn literal_offset_limit_counts_bytes_not_characters() {
     let file = "literal_limit.osl";
     let text = format!("é{}", "a".repeat(254));
