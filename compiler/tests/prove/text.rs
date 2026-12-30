@@ -55,6 +55,15 @@ pure fn wrong(s: str) -> bool
     ensures result
 { s.is_char_boundary(5) }
 
+pure fn collections(n: int) -> bool
+    ensures result
+{
+    let data = "é".to_bytes();
+    let list = [n];
+    let map = Map::from([(n, 1)]);
+    data.len() == 2 && list[0] == n && map.len() == 1
+}
+
 pure fn wrong_continuation_byte(s: str) -> Option<int>
     requires s == "aé😀"
     ensures result == None
@@ -72,6 +81,7 @@ pure fn wrong_continuation_byte(s: str) -> Option<int>
             r#"proved: literal_utf8 "ascii_bytes""#,
             r#"proved: literal_utf8 "middle""#,
             r#"disproved: literal_utf8 "wrong""#,
+            r#"proved: literal_utf8 "collections""#,
             r#"disproved: literal_utf8 "wrong_continuation_byte""#,
         ],
         "{report}"

@@ -1072,7 +1072,7 @@ impl<'a> Prover<'a> {
         let Some((first, rest)) = entries.split_first() else {
             return Ok(format!("(as seq.empty {})", self.sort(ty)?));
         };
-        let mut map = one_item(first);
+        let mut map = sequence(&self.sort(ty)?, std::iter::once(one_item(first)));
         for entry in rest {
             let key = self.field(&pair, 0, 0, entry)?;
             let at = self.map_position(&pair, &map, &key)?;
@@ -2708,11 +2708,11 @@ fn byte_sequence(data: &[u8]) -> Term {
 }
 
 fn sequence(sort: &str, units: impl Iterator<Item = Term>) -> Term {
-    match &units.collect::<Vec<_>>()[..] {
-        [] => format!("(as seq.empty {sort})"),
-        [unit] => unit.clone(),
-        many => format!("(seq.++ {})", many.join(" ")),
-    }
+    // Give Z3 the element sort before the first polymorphic `box`. Otherwise
+    // a literal of a new type is ambiguous once two other Box sorts exist.
+    let empty = format!("(as seq.empty {sort})");
+    let parts = units.collect::<Vec<_>>();
+    if parts.is_empty() { empty } else { format!("(seq.++ {empty} {})", parts.join(" ")) }
 }
 
 fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Term {
