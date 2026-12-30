@@ -6,7 +6,7 @@ use super::{
 };
 use crate::hir::Callee;
 use crate::types::union_members;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 type Group = Arc<[Type]>;
@@ -19,10 +19,9 @@ enum Parameter {
 
 type Expansions<K> = BTreeSet<(K, Arc<[Parameter]>, u32)>;
 type Requirement<K> = (K, Group, Expansions<K>);
-type FieldGroups = BTreeSet<(Group, Expansions<ItemId>)>;
 
 #[derive(Default)]
-pub(super) struct Fields(HashMap<ItemId, FieldGroups>);
+pub(super) struct Fields(HashMap<ItemId, Vec<Group>>);
 
 impl Fields {
     /// A field can pass a parameter to a field of another type, including a recursive one.
@@ -49,11 +48,7 @@ impl Fields {
     }
 
     fn groups<'a>(&'a self, named: &'a Named) -> impl Iterator<Item = Vec<Type>> + 'a {
-        self.0
-            .get(&named.item)
-            .into_iter()
-            .flatten()
-            .map(|(group, _)| substitute(group, &named.args))
+        self.0.get(&named.item).into_iter().flatten().map(|group| substitute(group, &named.args))
     }
 
     pub fn check(
@@ -68,7 +63,7 @@ impl Fields {
 
 #[derive(Default)]
 struct FieldUses {
-    pending: Vec<Requirement<ItemId>>,
+    pending: VecDeque<Requirement<ItemId>>,
     parents: Parents<ItemId, Arc<[Type]>>,
 }
 
@@ -85,7 +80,7 @@ impl FieldUses {
     fn record(&mut self, item: ItemId, ty: &Type) {
         match ty {
             Type::Union(errors) | Type::Fallible { errors, .. } if has_parameter(errors) => {
-                self.pending.push((item, errors.clone(), Expansions::new()));
+                self.pending.push_back((item, errors.clone(), Expansions::new()));
             }
             Type::Named(named) if named.args.iter().any(is_open) => {
                 self.parents.entry(named.item).or_default().push((item, named.args.clone()));
@@ -96,16 +91,19 @@ impl FieldUses {
 
     fn requirements(mut self) -> Fields {
         let mut found = Fields::default();
-        while let Some((item, group, expanded)) = self.pending.pop() {
-            if !found.0.entry(item).or_default().insert((group.clone(), expanded.clone())) {
+        // Report the nearest conflict first, not the first one in type sort order.
+        let mut seen = HashSet::default();
+        while let Some((item, group, expanded)) = self.pending.pop_front() {
+            if !seen.insert((item, group.clone(), expanded.clone())) {
                 continue;
             }
+            found.0.entry(item).or_default().push(group.clone());
             for (parent, args) in self.parents.get(&item).into_iter().flatten() {
                 let (members, expanded) = forward(&group, args, item, &expanded, || {
                     recursive(&self.parents, *parent, item)
                 });
                 if needs_forwarding(&members) {
-                    self.pending.push((*parent, members.into(), expanded));
+                    self.pending.push_back((*parent, members.into(), expanded));
                 }
             }
         }
