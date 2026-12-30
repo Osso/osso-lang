@@ -405,6 +405,22 @@ fn main() {}
 }
 
 #[test]
+fn a_long_counterexample_can_simplify_without_changing_the_character_count() {
+    let main = "pure fn fail(s: str) -> int
+    requires s.char_count() == 1024
+    ensures result == 0
+{ s.byte_len() }
+fn main() {}
+";
+    let project = Project::new("simplify_text", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("the contract does not hold: ensures result == 0"), "{report}");
+    let input = format!("s = \"{}\"", "a".repeat(1024));
+    assert!(report.contains(&input), "{report}");
+}
+
+#[test]
 fn contracts_are_checked_on_generated_inputs() {
     let main = "struct Span { low: int, high: int }
 pure fn width(span: Span) -> int
