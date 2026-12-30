@@ -100,6 +100,14 @@ pure fn map_entries(names: Map<int, str>, key: int) -> List<(int, str)>
     names.entries()
 }
 
+pure fn overwrite(a: int, b: int) -> Map<int, int>
+    ensures result[a] == 3
+    ensures result.len() == (if a == b { 1 } else { 2 })
+    ensures result.entries()[0] == (a, 3)
+{
+    [a: 1, b: 2, a: 3]
+}
+
 pure fn floats(a: float) -> bool
     ensures result
 {

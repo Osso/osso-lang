@@ -935,10 +935,30 @@ impl<'a> Prover<'a> {
             ExprKind::Function(_) | ExprKind::Closure { .. } | ExprKind::CallValue { .. } => {
                 unknown("it uses a function as a value")
             }
-            ExprKind::Map(_) => unknown("it uses a map"),
+            ExprKind::Map(entries) => {
+                let parts: Vec<_> = entries.iter().flat_map(|(key, value)| [key, value]).collect();
+                let flows = self.eval_all(frame, &parts, state)?;
+                self.then(flows, |this, state, parts| one(state, this.map_literal(&ty, &parts)?))
+            }
             ExprKind::Range { .. } | ExprKind::Length => unknown("it uses a range"),
             ExprKind::Invalid => unreachable!("the program has no errors"),
         }
+    }
+
+    fn map_literal(&mut self, ty: &Type, parts: &[Term]) -> Step<Term> {
+        let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map literal") };
+        let mut entries = parts.chunks_exact(2);
+        let Some(first) = entries.next() else {
+            return Ok(format!("(as seq.empty {})", self.sort(ty)?));
+        };
+        let mut map = one_item(&self.data(&pair, 0, first)?);
+        for entry in entries {
+            let (present, position) = self.map_position(&pair, &map, &entry[0])?;
+            let index = format!("(ite {present} {position} (seq.len {map}))");
+            let item = self.data(&pair, 0, entry)?;
+            map = self.define(replace_item(&map, &index, &item), ty)?;
+        }
+        Ok(map)
     }
 
     fn constant(&mut self, constant: &Constant, ty: &Type) -> Step<Term> {
@@ -1420,12 +1440,7 @@ impl<'a> Prover<'a> {
                 let list = self.read(frame, value, rest, state)?;
                 let inside = self.has_index(&list, index);
                 self.require(state, inside, Site { frame, span: place.span })?;
-                let whole = format!(
-                    "(seq.++ (seq.extract {list} 0 {index}) {} \
-                     (seq.extract {list} (+ {index} 1) (seq.len {list})))",
-                    one_item(&new)
-                );
-                let whole = self.define(whole, &of)?;
+                let whole = self.define(replace_item(&list, index, &new), &of)?;
                 self.updates.insert(whole.clone(), (list, index.clone(), new));
                 self.write(frame, value, rest, whole, state)
             }
@@ -1880,6 +1895,15 @@ impl<'a> Prover<'a> {
 /// then a false contract is `proved` (https://github.com/Z3Prover/z3/issues/11545).
 fn one_item(item: &str) -> Term {
     format!("(seq.unit (box {item}))")
+}
+
+/// At the length, the prefix is the entire sequence and the suffix is empty: append.
+fn replace_item(list: &str, index: &str, item: &str) -> Term {
+    format!(
+        "(seq.++ (seq.extract {list} 0 {index}) {} \
+         (seq.extract {list} (+ {index} 1) (seq.len {list})))",
+        one_item(item)
+    )
 }
 
 fn item_at(list: &str, index: &str) -> Term {

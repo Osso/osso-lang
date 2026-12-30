@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 28, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 29, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -53,7 +53,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("28 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("29 passed, 0 failed"), "{report}");
 }
 
 #[test]
@@ -314,6 +314,22 @@ fn main() {}
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);
+}
+
+#[test]
+fn a_repeated_key_replaces_the_value_but_still_evaluates_it() {
+    let file = "map_literal.osl";
+    write_program(
+        file,
+        "pure fn literal(n: int) -> Map<int, int>
+    requires n == 700000
+    ensures result.len() == 1
+{ [n: 1.div(n - 700000), n: 2] }
+",
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("n = 700000"), "{report}");
 }
 
 #[test]
