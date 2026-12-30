@@ -83,6 +83,9 @@ impl Type {
 
     /// Replaces the generic parameters by `args`, and `Self` by `self_type`.
     pub fn substitute(&self, args: &[Type], self_type: Option<&Type>) -> Type {
+        if args.is_empty() && self_type.is_none() {
+            return self.clone();
+        }
         let one = |ty: &Type| ty.substitute(args, self_type);
         let all = |types: &[Type]| types.iter().map(one).collect::<Vec<_>>();
         match self {
@@ -133,6 +136,9 @@ impl Named {
     }
 
     pub fn substitute(&self, args: &[Type], self_type: Option<&Type>) -> Named {
+        if self.args.is_empty() {
+            return self.clone();
+        }
         let new_args = self.args.iter().map(|arg| arg.substitute(args, self_type));
         Named { item: self.item, args: new_args.collect() }
     }
