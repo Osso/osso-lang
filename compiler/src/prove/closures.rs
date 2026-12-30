@@ -1,7 +1,10 @@
 //! Direct calls of stored functions and methods that call a function for each item.
 //! For a method, execute the function once for an item that can be any of them.
 
-use super::{Exit, Flows, Frame, Kind, Prover, State, Step, Term, item_at, one_item, unknown};
+use super::{
+    Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, byte_at, item_at, one_item,
+    unknown,
+};
 use crate::hir::{Expr, ExprKind};
 use crate::ir::{Callee, FunctionId};
 use crate::types::Type;
@@ -326,8 +329,21 @@ impl<'a> Prover<'a> {
         Ok(view)
     }
 
-    /// At an observed index, the key must lead back to this position. Two equal keys
-    /// therefore cannot occur at different valid indices, without quantifying over all keys.
+    fn pair_fields(
+        &mut self,
+        source: PairSource,
+        index: &str,
+        state: &mut State,
+    ) -> Step<[Term; 2]> {
+        let mut read = |items: &str| self.list_read(items, index, state).map(|(_, item)| item);
+        Ok(match source {
+            PairSource::List(items) => [index.into(), read(&items)?],
+            PairSource::Bytes(data) => [index.into(), byte_at(&data, index)],
+            PairSource::Zip(left, right) => [read(&left)?, read(&right)?],
+        })
+    }
+
+    /// Relate each observed item to its source without quantifying over all indices.
     pub(super) fn list_read(
         &mut self,
         list: &str,
@@ -336,13 +352,9 @@ impl<'a> Prover<'a> {
     ) -> Step<(Term, Term)> {
         let inside = self.has_index(list, index);
         let item = self.item(list, index);
-        if let Some(view) = self.enumerations.get(list).cloned() {
-            let value = if view.bytes {
-                super::byte_at(&view.source, index)
-            } else {
-                self.list_read(&view.source, index, state)?.1
-            };
-            let pair = self.data(&view.pair, 0, &[index.into(), value])?;
+        if let Some((source, ty)) = self.pair_views.get(list).cloned() {
+            let fields = self.pair_fields(source, index, state)?;
+            let pair = self.data(&ty, 0, &fields)?;
             state.path.push(format!("(=> {inside} (= {item} {pair}))"));
         }
         if let Some(text) = self.character_source(list) {

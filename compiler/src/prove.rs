@@ -78,7 +78,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         updates: HashMap::default(),
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
-        enumerations: HashMap::default(),
+        pair_views: HashMap::default(),
         char_views: foldhash::HashSet::default(),
         callbacks: HashMap::default(),
         filters: HashMap::default(),
@@ -105,11 +105,12 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
 type Term = String;
 
 #[derive(Clone)]
-struct Enumeration {
-    source: Term,
-    pair: Type,
-    bytes: bool,
+enum PairSource {
+    List(Term),
+    Bytes(Term),
+    Zip(Term, Term),
 }
+
 /// The error ends the proof.
 type Step<T> = Result<T, Verdict>;
 
@@ -193,8 +194,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
-    /// Each enumeration refers to the sequence as it was when the pairs were made.
-    enumerations: HashMap<Term, Enumeration>,
+    /// Source sequences at the time of `enumerate` or `zip`, and the resulting pair type.
+    pair_views: HashMap<Term, (PairSource, Type)>,
     /// Lists of Unicode scalars whose empty join is their source text.
     char_views: foldhash::HashSet<Term>,
     /// Immutable bindings have one initializer per body, independent of the path.
@@ -431,11 +432,18 @@ impl<'a> Prover<'a> {
 
     // Lists
 
-    fn enumerate(&mut self, source: &str, ty: &Type, bytes: bool, state: &mut State) -> Step<Term> {
-        let Kind::List(pair) = self.kind(ty)? else { unreachable!("enumerate returns a list") };
+    fn pair_view(&mut self, source: PairSource, ty: &Type, state: &mut State) -> Step<Term> {
+        let Kind::List(pair) = self.kind(ty)? else { unreachable!("a list of pairs") };
         let view = self.symbol(ty)?;
-        state.path.push(format!("(= (seq.len {view}) {})", self.length(source)));
-        self.enumerations.insert(view.clone(), Enumeration { source: source.into(), pair, bytes });
+        let length = match &source {
+            PairSource::List(items) | PairSource::Bytes(items) => self.length(items),
+            PairSource::Zip(left, right) => {
+                let (a, b) = (self.length(left), self.length(right));
+                format!("(ite (<= {a} {b}) {a} {b})")
+            }
+        };
+        state.path.push(format!("(= (seq.len {view}) {length})"));
+        self.pair_views.insert(view.clone(), (source, pair));
         Ok(view)
     }
 
@@ -1821,7 +1829,7 @@ impl<'a> Prover<'a> {
         let path = path_in_module(&self.analysis.signatures, id.item, id.method);
         let result = match path.as_str() {
             "num::round_even" => nearest_integer(value, "(= (mod low 2) 1)"),
-            "bytes::enumerate" => self.enumerate(value, ty, true, state)?,
+            "bytes::enumerate" => self.pair_view(PairSource::Bytes(value.into()), ty, state)?,
             _ => return Ok(None),
         };
         self.trust(&path);
@@ -2481,7 +2489,8 @@ impl<'a> Prover<'a> {
             "bytes::is_empty" | "List::is_empty" | "Map::is_empty" => {
                 format!("(= (seq.len {a}) 0)")
             }
-            "List::enumerate" => self.enumerate(a, ty, false, state)?,
+            "List::enumerate" => self.pair_view(PairSource::List(a.into()), ty, state)?,
+            "List::zip" => self.pair_view(PairSource::Zip(a.into(), b.into()), ty, state)?,
             "List::contains" => {
                 self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
                 self.list_contains(a, b)
