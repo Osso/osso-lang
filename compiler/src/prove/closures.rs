@@ -1,5 +1,5 @@
 //! Direct calls of stored functions and methods that call a function for each item.
-//! For a method, execute the function once for an item that can be any of them.
+//! A fold visits items in order. Other methods use an item that can be any of them.
 
 use super::{
     Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, item_at, one_item, unknown,
@@ -100,6 +100,41 @@ impl<'a> Prover<'a> {
             };
             this.trust(path);
             Ok(vec![(state, Exit::Value(this.short(result, ty)?))])
+        })
+    }
+
+    pub(super) fn fold_list(
+        &mut self,
+        receiver: &'a Expr,
+        start: &'a Expr,
+        combine: Closure<'a>,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        // Arbitrary-item callbacks cannot give growing accumulator terms short names.
+        if self.in_closure {
+            return unknown("it folds a list inside an arbitrary-item callback");
+        }
+        let frame = combine.frame;
+        let flows = self.eval(frame, receiver, state)?;
+        self.then(flows, |this, state, list| {
+            let list = this.short(list, &this.ty(frame, &receiver.ty))?;
+            let Some(&length) = this.literal_lengths.get(&list) else {
+                return unknown("`prove` needs a list literal for `List::fold`");
+            };
+            this.trust("List::fold");
+            let mut sums = this.eval(frame, start, state)?;
+            for index in 0..length {
+                sums = this.then(sums, |this, state, sum| {
+                    // Bound total expansion across nested folds, not just one list.
+                    if this.fold_steps == 64 {
+                        return unknown("the proof needs more than 64 `List::fold` steps");
+                    }
+                    this.fold_steps += 1;
+                    let item = this.item(&list, &index.to_string());
+                    this.apply(combine, vec![sum, item], state)
+                })?;
+            }
+            Ok(sums)
         })
     }
 

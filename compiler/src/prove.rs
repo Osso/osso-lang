@@ -75,6 +75,8 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         open: 0,
         pending: Vec::new(),
         names: 0,
+        literal_lengths: HashMap::default(),
+        fold_steps: 0,
         updates: HashMap::default(),
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
@@ -234,6 +236,9 @@ struct Prover<'a> {
     /// Declarations that can refer to each other.
     pending: Vec<(String, String)>,
     names: usize,
+    /// Exact lengths of list literals and their aliases, for ordered folds.
+    literal_lengths: HashMap<Term, usize>,
+    fold_steps: usize,
     /// For a list that is a copy with one new item: the old list, the index and the item.
     updates: HashMap<Term, (Term, Term, Term)>,
     /// An observation after a list mutation also observes the original list at that index.
@@ -546,6 +551,9 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        if let Some(&length) = self.literal_lengths.get(&term) {
+            self.literal_lengths.insert(name.clone(), length);
+        }
         if let Some(text) = self.byte_views.get(&term).cloned() {
             self.byte_views.insert(name.clone(), text);
         }
@@ -989,8 +997,10 @@ impl<'a> Prover<'a> {
             ExprKind::List(items) => {
                 let flows = self.eval_all(frame, &items.iter().collect::<Vec<_>>(), state)?;
                 let sort = self.sort(&ty)?;
-                self.then(flows, |_, state, values| {
-                    one(state, sequence(&sort, values.iter().map(|value| one_item(value))))
+                self.then(flows, |this, state, values| {
+                    let list = sequence(&sort, values.iter().map(|value| one_item(value)));
+                    this.literal_lengths.insert(list.clone(), values.len());
+                    one(state, list)
                 })
             }
             ExprKind::Not(value) => {
@@ -1868,6 +1878,13 @@ impl<'a> Prover<'a> {
             return self.then(flows, |this, state, entries| {
                 Ok(vec![(state, Exit::Value(this.map_from(&ty, &entries)?))])
             });
+        }
+        if let (Some(receiver), [start, combine]) = (receiver, args)
+            && start.param == 0
+            && let Some(closure) = self.callback(frame, &combine.value)
+            && self.closure_path(&code).as_deref() == Some("List::fold")
+        {
+            return self.fold_list(receiver, &start.value, closure, state);
         }
         if let (Some(receiver), [arg]) = (receiver, args)
             && let Some(closure) = self.callback(frame, &arg.value)
