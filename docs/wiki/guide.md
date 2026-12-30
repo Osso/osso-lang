@@ -227,7 +227,7 @@ In Bash or Zsh, run `osso run raw_path.osl -- --path=$'a\xff' --count=2`. It pri
 
 The first `--` belongs to `osso run`. A built executable takes the program arguments directly. In both cases, the [launcher](../specs/tooling.md#build-run-eval) rejects non-UTF-8 arguments before `main` unless the program links `env::args_bytes()`, as this example does. Linking it does not change `cli::parse`: that function still panics on non-UTF-8 arguments. Use the pure `cli::read_bytes` to get help or errors without printing or exiting.
 
-To open a file whose name may not be UTF-8, use `fs::list_bytes(dir)?` to get the exact entry names, where `dir` is a `bytes` path. Select the name of the file you want, use `fs::join_bytes(dir, name)` to make its path, then pass that path to `Reader::open_bytes(path)?`. Keep the directory and name as bytes throughout. The list also includes directories, so do not treat every entry as a file.
+To inspect entries whose names may not be UTF-8, use `fs::list_bytes(dir)?` to get the exact entry names, then use `fs::join_bytes(dir, name)` to make each entry path. Keep the directory, name, and path as bytes. Check `fs::metadata_bytes(path)?.kind` to distinguish regular files, directories, symbolic links, and other entries. This lookup does not follow a symbolic link at the end of the path. For `FileKind::Link`, use `fs::read_link_bytes(path)?` to get the exact target bytes without resolving the target, even if it does not exist. Use `Reader::open_bytes(path)?` to open a file by its byte path. Inspection and opening are separate operations: the path can change between them, and the open can follow a symbolic link.
 
 ### Read from a file or standard input
 
