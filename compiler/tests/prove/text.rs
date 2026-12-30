@@ -97,6 +97,52 @@ fn text_chars_replays_a_wrong_byte_index_claim() {
 }
 
 #[test]
+fn stored_text_chars_prove_unicode_prefix_and_suffix() {
+    let file = "text_chars_parts.osl";
+    write_program(
+        file,
+        r#"pure fn prefix(text: str) -> str
+    requires text == "é😃!"
+    ensures result == "é"
+{
+    let chars = text.chars();
+    chars.take(2).join("")
+}
+
+pure fn suffix(text: str) -> List<str>
+    requires text == "é😃!"
+    ensures result.join("") == "😃!"
+    ensures result.get(0) == Some("😃")
+{
+    let chars = text.chars();
+    chars.skip(2)
+}
+
+pure fn wrong_prefix(text: str) -> str
+    requires text == "é😃!"
+    ensures result == "e😃"
+{
+    let chars = text.chars();
+    chars.take(2).join("")
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: text_chars_parts "prefix""#,
+            r#"proved: text_chars_parts "suffix""#,
+            r#"disproved: text_chars_parts "wrong_prefix""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains(r#"the contract does not hold: ensures result == "e😃""#), "{report}");
+    assert!(report.contains(r#"text = "é😃!""#), "{report}");
+}
+
+#[test]
 fn literal_offset_limit_counts_bytes_not_characters() {
     let file = "literal_limit.osl";
     let text = format!("é{}", "a".repeat(254));
