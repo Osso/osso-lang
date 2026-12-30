@@ -76,6 +76,25 @@ pub struct Regex {
     }
 }
 
+/// A regular expression for arbitrary bytes. Unicode mode is off by default.
+/// Use `\xFF` to match one byte with value 255.
+pub struct ByteRegex {
+    pub pattern: str,
+
+    /// Checks a byte pattern. An invalid unchecked pattern panics at first use.
+    pub pure fn new(pattern: str) -> ByteRegex ! PatternError {
+        match byte_problem(pattern) {
+            Some(message) => return Err(PatternError { message }),
+            None => ByteRegex { pattern },
+        }
+    }
+
+    /// The first match at or after a byte position. The input need not be UTF-8.
+    pub pure fn find(self, data: bytes, start: int = 0) -> Option<Spans> {
+        search_bytes(self.pattern, data, start)
+    }
+}
+
 pub struct Match {
     pub text: str,
     /// The positions in bytes, for `text.slice(start..end)`.
@@ -90,7 +109,7 @@ pub struct Match {
 pub struct Spans {
     pub start: int,
     pub end: int,
-    /// In `group_names()` order. `None` means the group did not participate.
+    /// In opening parenthesis order. `None` means the group did not participate.
     /// An empty capture at byte `i` is `Some((i, i))`.
     pub groups: List<Option<(int, int)>>,
 }
@@ -101,6 +120,10 @@ pure fn all_spans(pattern: str, text: str) -> List<Spans>;
 
 /// What is wrong with a pattern.
 pure fn problem(pattern: str) -> Option<str>;
+
+pure fn byte_problem(pattern: str) -> Option<str>;
+
+pure fn search_bytes(pattern: str, data: bytes, start: int) -> Option<Spans>;
 
 pure fn group_names(pattern: str) -> List<Option<str>>;
 
