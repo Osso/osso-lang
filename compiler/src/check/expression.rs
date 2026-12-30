@@ -1733,15 +1733,24 @@ impl<'a> Checker<'a> {
         };
         if !self.inference.unify(&result, &ty) {
             if divides_ints {
-                let (place, value) = (self.text(place.span), self.text(value.span));
-                let message = "`/=` gives an exact `num`, but the variable is an `int`";
-                let whole = format!("{place} = {place}.div({value});");
-                self.report(Diagnostic::new("E0401", span, message).fix(span, whole));
+                self.integer_division(&place, value.span, span);
             } else {
                 self.mismatch(&result, &ty, span);
             }
         }
         Statement::Assign { place, operator, value }
+    }
+
+    fn integer_division(&mut self, place: &hir::Expr, value: Span, span: Span) {
+        let message = "`/=` gives an exact `num`, but the variable is an `int`";
+        let error = Diagnostic::new("E0401", span, message);
+        if !crate::effect::has_no_effect(self, place) {
+            let help = "save the index in a variable first, then use `a[i] = a[i].div(b);` for integer division";
+            self.report(error.help(help));
+            return;
+        }
+        let (place, value) = (self.text(place.span), self.text(value));
+        self.report(error.fix(span, format!("{place} = {place}.div({value});")));
     }
 
     /// Reports a place that another function or a pattern cannot change.
