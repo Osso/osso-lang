@@ -1,7 +1,7 @@
 use super::{analyze_project, fail, one_path, take_mode, wrong_use};
 use crate::FAILURE;
 use foldhash::HashSet;
-use osso::link::{Mode, Test, build_tests};
+use osso::link::{Mode, Test, TestBuild, build_tests};
 use osso::load;
 use osso::project::{ARTIFACTS, load as load_project};
 use osso::test_run::{self, Failure};
@@ -52,38 +52,34 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
     let root = project.root.clone();
     project.include_tests();
     let (program, analysis, bindings) = analyze_project(project)?;
-    let (image, tests) = build_tests(&program, &analysis, mode).map_err(fail)?;
-    drop((program, analysis));
-
     let passes = Passes::load(root.as_deref(), bindings.object.as_deref(), mode).map_err(fail)?;
-    let is_wanted = |test: &Test| test.module.contains(only) || test.name.contains(only);
-    let wanted: Vec<usize> = (0..tests.len()).filter(|index| is_wanted(&tests[*index])).collect();
-    if wanted.is_empty() && !only.is_empty() {
+    let reuse = |test: &Test| test.uses.is_empty() && passes.known.contains(&passes.key(test));
+    let TestBuild { tests, pending } =
+        build_tests(&program, &analysis, mode, only, reuse).map_err(fail)?;
+    drop((program, analysis));
+    if tests.is_empty() && !only.is_empty() {
         eprintln!(
             "error: no test and no checked contract has `{only}` in its module or name\nhelp: \
              `osso test` checks only contracts of `pure` functions whose parameters are plain data"
         );
         return Err(ExitCode::from(FAILURE));
     }
-    let is_known = |index: &usize| {
-        let test = &tests[*index];
-        test.uses.is_empty() && passes.known.contains(&passes.key(test))
-    };
-    let (reused, open): (Vec<usize>, Vec<usize>) = wanted.iter().partition(|index| is_known(index));
-    let mut failures = Vec::new();
-    if !open.is_empty() {
+    let (ran, failures) = if let Some((image, open)) = pending {
         let address = load::load(image, &bindings.libraries).map_err(fail)?;
-        failures = test_run::run(&tests, &open, &address, limit).map_err(fail)?;
-    }
+        (open.len(), test_run::run(&tests, &open, &address, limit).map_err(fail)?)
+    } else {
+        (0, Vec::new())
+    };
     failures.iter().for_each(|failure| show(&tests[failure.test], failure));
-    let passed = open.len() - failures.len();
+    let passed = ran - failures.len();
     let failed = failures.iter().filter(|failure| !failure.is_undecided).count();
     let is_failed = |index: usize| failures.iter().any(|failure| failure.test == index);
-    let good = wanted.iter().filter(|index| !is_failed(**index)).map(|index| &tests[*index]);
+    let good =
+        tests.iter().enumerate().filter(|(index, _)| !is_failed(*index)).map(|(_, test)| test);
     passes.save(good, only.is_empty()).map_err(fail)?;
     println!(
         "{passed} passed, {failed} failed, {} unchanged since their last pass, in {} ms",
-        reused.len(),
+        tests.len() - ran,
         started.elapsed().as_millis()
     );
     Ok(failed == 0)

@@ -1,7 +1,7 @@
 use super::{analyze_project, fail, one_path, wrong_use};
 use foldhash::HashMap;
 use osso::check::BodyId;
-use osso::link::{Contract, Mode, Test, build_tests, contracts};
+use osso::link::{Contract, Test, build_contracts, contracts};
 use osso::load;
 use osso::project::load as load_project;
 use osso::prove::{Instance, Proof, Verdict, prove, read_value};
@@ -52,8 +52,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     let project = load_project(Path::new(path)).map_err(fail)?;
     let (program, analysis, bindings) = analyze_project(project)?;
-    let (image, mut tests) = build_tests(&program, &analysis, Mode::Dev).map_err(fail)?;
-    tests.retain(|test| test.inputs.is_some());
+    let (image, mut tests) = build_contracts(&program, &analysis).map_err(fail)?;
     let is_wanted = |module: &str, name: &str| {
         function == "--all" || name == function || format!("{module}::{name}") == function
     };

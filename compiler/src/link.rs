@@ -138,34 +138,70 @@ pub fn contracts(program: &Program, analysis: &Analysis) -> Vec<Contract> {
     Linker::new(program, analysis).contracts().collect()
 }
 
-/// Compiles all tests of a program.
+/// `prove` runs generated contracts without looking up saved passes.
+pub fn build_contracts(
+    program: &Program,
+    analysis: &Analysis,
+) -> Result<(Image, Vec<Test>), String> {
+    let linker = Linker::new(program, analysis);
+    let mut tests = linker.find_contracts();
+    let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
+    let (image, offsets) = linker.link_entries(Mode::Dev, &entries)?;
+    for (test, offset) in tests.iter_mut().zip(offsets) {
+        test.offset = offset;
+    }
+    Ok((image, tests))
+}
+
+pub struct TestBuild {
+    pub tests: Vec<Test>,
+    /// The image and indexes of the tests that need to run.
+    pub pending: Option<(Image, Vec<usize>)>,
+}
+
+/// Compute keys before linking so a cached run does not need LLVM.
 pub fn build_tests(
     program: &Program,
     analysis: &Analysis,
     mode: Mode,
-) -> Result<(Image, Vec<Test>), String> {
+    only: &str,
+    reuse: impl Fn(&Test) -> bool,
+) -> Result<TestBuild, String> {
     let context = mode.context(program, analysis);
     let mut tests = find_tests(program);
     let mut linker = Linker::new(program, analysis);
     if context.contracts {
         tests.extend(linker.find_contracts());
     }
+    tests.retain(|test| test.module.contains(only) || test.name.contains(only));
+    if tests.is_empty() {
+        return Ok(TestBuild { tests, pending: None });
+    }
     let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
     let (functions, implementations) = linker.lower_reachable(&context, &entries);
     // The keys come from dev code in both modes.
     let codes = emit_all(&functions);
     let keys = keys(program, analysis, &codes, &implementations, &entries);
+    let mut open = Vec::new();
+    for (index, (test, key)) in tests.iter_mut().zip(keys).enumerate() {
+        test.key = key;
+        if !reuse(test) {
+            open.push(index);
+        }
+    }
+    if open.is_empty() {
+        return Ok(TestBuild { tests, pending: None });
+    }
     let (image, offsets) = match mode {
         Mode::Dev => linker.link(codes, &implementations, &entries),
         Mode::Release { .. } => {
             linker.link_release(functions, &context, &implementations, &entries)?
         }
     };
-    for (test, (key, offset)) in tests.iter_mut().zip(keys.into_iter().zip(offsets)) {
-        test.key = key;
+    for (test, offset) in tests.iter_mut().zip(offsets) {
         test.offset = offset;
     }
-    Ok((image, tests))
+    Ok(TestBuild { tests, pending: Some((image, open)) })
 }
 
 fn emit_all(functions: &[Function]) -> Vec<Code> {
