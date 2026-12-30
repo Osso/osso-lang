@@ -2461,7 +2461,8 @@ impl<'a> Prover<'a> {
         self.tell(&format!(
             "(assert (=> {present} (and (=> {ascii} (< {byte} 128))
                 (= {boundary} (not (<= 128 {byte} 191)))
-                (=> {boundary} (= (char_index {text} (+ {index} {width})) (+ {scalar} 1)))
+                (=> {boundary} (let ((end (+ {index} {width})))
+                    (and (<= end (byte_len {text})) (= (char_index {text} end) (+ {scalar} 1)))))
                 (or (< {byte} 192) (<= 194 {byte} 244)))))"
         ))?;
         Ok((present, byte))

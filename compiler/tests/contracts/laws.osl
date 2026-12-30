@@ -255,6 +255,7 @@ pure fn read_scalar_at_byte(text: str, i: int) -> str
         4
     };
     let end = i + width;
+    assert(i < end && end <= text.byte_len());
     assert(text.is_char_boundary(end));
     let part = text.slice(i..end);
     assert(part.char_count() == 1);
