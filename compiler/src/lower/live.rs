@@ -3,7 +3,7 @@
 use crate::ir::Slot;
 use std::ops::{Deref, Range};
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Live {
     stack: Vec<Slot>,
     /// Named slots in declaration order. Temporaries do not have an index here.

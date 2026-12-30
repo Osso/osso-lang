@@ -542,6 +542,9 @@ struct Builder<'s, 'a> {
     exit: Label,
     /// The live slots that stay until the end of the function.
     exit_depth: usize,
+    /// Consecutive `?` expressions often leave the same locals plus a few new ones.
+    failure_slots: Vec<Slot>,
+    failure_paths: Vec<(Label, Vec<Slot>, Label)>,
 }
 
 impl<'s, 'a> Builder<'s, 'a> {
@@ -568,6 +571,8 @@ impl<'s, 'a> Builder<'s, 'a> {
             opens: false,
             exit: Label(0),
             exit_depth: 0,
+            failure_slots: Vec::new(),
+            failure_paths: Vec::new(),
         }
     }
 
@@ -592,6 +597,12 @@ impl<'s, 'a> Builder<'s, 'a> {
         let is_checked = contracts && body.result.is_some();
         self.opens = is_opened && !is_checked;
         self.leave(value);
+        // Newer paths jump to older ones after dropping their extra slots.
+        for (start, slots, next) in self.failure_paths.drain(..).rev() {
+            self.code.push(Op::Label(start));
+            self.code.extend(slots.into_iter().rev().map(|slot| Op::Drop { slot }));
+            self.code.push(Op::Jump(next));
+        }
         self.op(Op::Label(self.exit));
         self.live.push(self.result);
         if contracts && let Some(result) = body.result {
@@ -1002,11 +1013,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.op(Op::Jump(end));
                 self.op(Op::Label(failed));
                 // The failure is already the result that the function returns.
-                let position = self.live.iter().position(|slot| *slot == value);
-                let live = self.live.clone();
-                self.leave_with(value);
-                self.live = live;
-                debug_assert!(position.is_some());
+                self.op(Op::Move { to: self.result, from: value });
+                self.leave_failure(value);
                 self.op(Op::Label(end));
                 value
             }
@@ -1072,6 +1080,29 @@ impl<'s, 'a> Builder<'s, 'a> {
     fn leave_with(&mut self, value: Slot) {
         self.move_to(self.result, value);
         self.jump_to_exit();
+    }
+
+    /// Only the failing path takes the expression result. The success path keeps it live.
+    fn leave_failure(&mut self, value: Slot) {
+        debug_assert_eq!(self.live.last(), Some(&value));
+        let slots = &self.live[self.exit_depth..self.live.len() - 1];
+        let mut next = self.exit;
+        let mut extra = slots;
+        if let Some((previous, _, _)) = self.failure_paths.last()
+            && let Some(tail) = slots.strip_prefix(&self.failure_slots[..])
+        {
+            next = *previous;
+            extra = tail;
+        }
+        if !extra.is_empty() {
+            let extra = extra.to_vec();
+            self.failure_slots.clear();
+            self.failure_slots.extend_from_slice(slots);
+            let start = self.label();
+            self.failure_paths.push((start, extra, next));
+            next = start;
+        }
+        self.op(Op::Jump(next));
     }
 
     fn jump_to_exit(&mut self) {
