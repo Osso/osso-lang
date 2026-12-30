@@ -1323,7 +1323,7 @@ impl<'a> Prover<'a> {
                 return Ok(if operator == BinaryOp::Eq { equal } else { format!("(not {equal})") });
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
-            (BinaryOp::Add, Kind::List(_)) => "seq.++",
+            (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
             (BinaryOp::Add, Kind::Int | Kind::Num) => "+",
             (BinaryOp::Sub, Kind::Int | Kind::Num) => "-",
             (BinaryOp::Mul, Kind::Int | Kind::Num) => "*",
