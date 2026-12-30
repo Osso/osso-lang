@@ -514,7 +514,7 @@ impl<'a> Checker<'a> {
             self.scopes.push(Default::default());
             let mut pattern = self.pattern(choice, ty, mutable);
             let mut names = self.scopes.pop().expect("the scope is open").bindings;
-            names.sort_by(|(a, _), (b, _)| a.cmp(b));
+            names.sort_by_key(|(name, _)| *name);
             let Some(expected) = &first else {
                 first = Some(names);
                 patterns.push(pattern);
