@@ -138,6 +138,11 @@ struct ByteChecks {
 }
 
 impl State {
+    /// Z3 can lose the unchanged suffix after checking the prefix of a byte replacement.
+    fn preserve_byte_tail(&mut self, data: &str, changed: &str, end: &str) {
+        self.path.push(format!("(= {} {})", byte_tail(changed, end), byte_tail(data, end)));
+    }
+
     /// A search cannot skip a matching prefix at or after its start.
     fn check_byte_order(&mut self, data: &str, part: &str, at: &str, search: bool) {
         let checks = self.byte_checks.entry((data.into(), part.into())).or_default();
@@ -1696,12 +1701,12 @@ impl<'a> Prover<'a> {
             }
             kind @ (Kind::Bytes | Kind::List(_)) => {
                 self.require(state, self.has_index(&data, index), site)?;
-                let new = if matches!(kind, Kind::Bytes) {
-                    self.checked_byte(&new, state, site)?
-                } else {
-                    new
-                };
+                let is_bytes = matches!(kind, Kind::Bytes);
+                let new = if is_bytes { self.checked_byte(&new, state, site)? } else { new };
                 let list = self.define(splice_item(&data, index, Some(&new)), ty)?;
+                if is_bytes {
+                    state.preserve_byte_tail(&data, &list, &format!("(+ {index} 1)"));
+                }
                 self.record_read_source(&list, &data);
                 self.updates.insert(list.clone(), (data, index.clone(), new));
                 Ok(list)
@@ -2240,12 +2245,7 @@ impl<'a> Prover<'a> {
                 let end = format!("(+ {at} (seq.len {part}))");
                 self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
                 let changed = splice(data, at, &end, part);
-                // Z3 can lose the suffix equality after a prefix check on the replacement.
-                state.path.push(format!(
-                    "(= {} {})",
-                    byte_tail(&changed, &end),
-                    byte_tail(data, &end)
-                ));
+                state.preserve_byte_tail(data, &changed, &end);
                 Ok(changed)
             }
             _ => unreachable!("push takes one argument and overwrite takes two"),
