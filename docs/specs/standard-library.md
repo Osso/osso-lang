@@ -150,7 +150,7 @@ Equal items have no insertion-order guarantee.
 ### ASCII (`std::ascii`)
 
 - [x] CHOSEN: the predicates test one `int` without truncation. They return false for negative numbers and numbers above 127. `is_space` includes vertical tab. `is_letter` excludes `_`. Parsers can add their own rules for identifiers and whitespace.
-- [ ] CHOSEN: `hex_value(byte)` gives the value 0 through 15 of one ASCII digit `0`–`9`, `A`–`F` or `a`–`f`, and `None` for every other integer. A caller can read a single digit without building text or requiring a pair of digits.
+- [x] CHOSEN: `hex_value(byte)` gives the value 0 through 15 of one ASCII digit `0`–`9`, `A`–`F` or `a`–`f`, and `None` for every other integer. A caller can read a single digit without building text or requiring a pair of digits.
 
 ### UTF-8 (`std::utf8`)
 
