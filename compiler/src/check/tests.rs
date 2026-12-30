@@ -1374,6 +1374,45 @@ fn third_recursive_call_checks_growing_body_error_union_members() {
     assert_eq!(errors(&source("[c]")), NONE);
 }
 
+fn assert_masked_recursive_union_conflict(source: impl Fn(&str) -> String) {
+    // The first two recursive expansions have equal error types even with `str`.
+    assert_recursive_union_conflict(
+        &source("str"),
+        "E<(List<List<List<str>>>, List<List<List<int>>>, List<List<List<int>>>, List<List<List<int>>>)>",
+        "E<(List<List<List<int>>>, List<List<List<str>>>, List<List<List<int>>>, List<List<List<int>>>)>",
+    );
+    assert_eq!(errors(&source("int")), NONE);
+}
+
+#[test]
+fn recursive_fields_check_changing_comparisons_between_tuple_positions() {
+    assert_masked_recursive_union_conflict(|first| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+            struct Chain<X, A, B, C, D> {{
+                value: int ! X | E<(A, B, C, D)>,
+                next: Option<Chain<E<(List<C>, List<B>, List<D>, List<A>)>, List<B>, List<C>, List<D>, List<A>>>,
+            }}
+            fn take(x: Chain<Other, {first}, int, int, int>) {{}}"
+        )
+    });
+}
+
+#[test]
+fn recursive_body_calls_check_changing_comparisons_between_tuple_positions() {
+    assert_masked_recursive_union_conflict(|first| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+            fn chain<X, A, B, C, D>(x: X, a: A, b: B, c: C, d: D) {{
+                let result: int ! X | E<(A, B, C, D)> = Err(x);
+                print(result);
+                chain(E {{ v: ([c], [b], [d], [a]) }}, [b], [c], [d], [a]);
+            }}
+            fn take(a: {first}) {{ chain(Other {{}}, a, 1, 2, 3); }}"
+        )
+    });
+}
+
 #[test]
 fn a_field_gives_the_arguments_of_its_trait() {
     let start = "trait Get<T> { pure fn get(self) -> T; }
