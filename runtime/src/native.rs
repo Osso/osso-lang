@@ -254,23 +254,23 @@ enum TextUnit {
 }
 
 fn byte_offset(text: &str, mut units: usize, unit: TextUnit) -> Option<usize> {
-    // Bytes, scalars and UTF-16 units coincide up to the first non-ASCII byte.
-    if text.as_bytes().get(..units)?.is_ascii() {
-        return Some(units);
-    }
-    if matches!(unit, TextUnit::Scalar) {
-        // The empty prefix was ASCII. Skip through the last requested scalar.
-        let mut rest = text.chars();
-        rest.nth(units - 1)?;
-        return Some(text.len() - rest.as_str().len());
-    }
-    for (offset, scalar) in text.char_indices() {
-        if units == 0 {
-            return Some(offset);
+    let mut at = 0;
+    while units > 0 {
+        let rest = &text[at..];
+        if rest.as_bytes().get(..units)?.is_ascii() {
+            return Some(at + units);
         }
-        units = units.checked_sub(scalar.len_utf16())?;
+        // Before the final scalar of this chunk there are fewer than `units` bytes,
+        // hence fewer than `units` scalars or UTF-16 units. Only a pair can overshoot.
+        let chunk = &rest[..rest.ceil_char_boundary(units)];
+        let consumed = match unit {
+            TextUnit::Scalar => chunk.chars().count(),
+            TextUnit::Utf16 => utf16_len(chunk),
+        };
+        units = units.checked_sub(consumed)?;
+        at += chunk.len();
     }
-    (units == 0).then_some(text.len())
+    Some(at)
 }
 
 fn strings<'a>(parts: impl std::iter::Iterator<Item = &'a str>) -> Value {
