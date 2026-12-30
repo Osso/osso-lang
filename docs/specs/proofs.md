@@ -25,8 +25,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: each item of a list has a wrapper in the terms for Z3, because Z3 can call a possible case impossible when a sequence is directly in a sequence ([issue 11545](https://github.com/Z3Prover/z3/issues/11545)). Without it, 2 of 1,020 random contracts were `proved` but false. With it, none of about 10,000 was.
 - [x] CHOSEN: contradictory `requires` give `unknown`, not `proved`.
 - [x] CHOSEN: Outside callbacks, `prove` can show that `str.replace` returns the source unchanged when the pattern is absent. For a one-character pattern and a one-character `contains` query on a tracked result, it can use retention, removal, and introduction facts through replacement chains. A later step can put back a character that an earlier step removed. See [partial text replacement](../wiki/proofs.md#partial-text-replacement) for the limits of chain tracking.
-
-- CHOSEN: `str.split` panics on an empty separator. `prove` checks for this panic before modeling the return value.
+- [x] CHOSEN: `str.split` panics on an empty separator. `prove` checks for this panic before modeling the return value.
 
 ### What `prove` knows
 
