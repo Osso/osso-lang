@@ -117,6 +117,19 @@ enum Problem {
     Wrong(String),
 }
 
+impl Problem {
+    fn into_error(self, program: &str, version: &str) -> Value {
+        let (variant, text) = match self {
+            Self::Version => (0, format!("{program} {version}")),
+            Self::Help(text) if !version.is_empty() => (0, format!("{text}\n\nversion: {version}")),
+            Self::Help(text) => (0, text),
+            Self::Wrong(text) => (1, text),
+        };
+        let ty = type_named("std::cli", "CliError");
+        Value::err(Value::record(ty, variant, vec![Value::str(text)]))
+    }
+}
+
 type Read<T> = Result<T, Problem>;
 
 /// Whether each variant is only a name, so the enum is one value.
@@ -701,18 +714,7 @@ pub fn find(name: &str) -> Option<Native> {
                         &mut args,
                     )
                 })
-                .unwrap_or_else(|problem| {
-                    let (variant, text) = match problem {
-                        Problem::Version => (0, format!("{program} {version}")),
-                        Problem::Help(text) if !version.is_empty() => {
-                            (0, format!("{text}\n\nversion: {version}"))
-                        }
-                        Problem::Help(text) => (0, text),
-                        Problem::Wrong(text) => (1, text),
-                    };
-                    let ty = type_named("std::cli", "CliError");
-                    Value::err(Value::record(ty, variant, vec![Value::str(text)]))
-                })
+                .unwrap_or_else(|problem| problem.into_error(program, version))
         }),
         _ => return None,
     })
