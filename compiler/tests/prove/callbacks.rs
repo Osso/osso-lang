@@ -487,12 +487,27 @@ pure fn wrong_extrema() -> (Option<int>, Option<int>)
     let xs = [2, -4, 9];
     (xs.min(), xs.max())
 }
-pure fn arbitrary_min(xs: List<int>) -> Option<int>
-    ensures true
+pure fn arbitrary_min(xs: List<int>, index: int) -> Option<int>
+    requires 0 <= index && index < xs.len()
+    ensures match result {
+        Some(minimum) => minimum <= xs[index] && xs.contains(minimum),
+        None => false,
+    }
 { xs.min() }
 pure fn arbitrary_max(xs: List<int>) -> Option<int>
-    ensures true
+    ensures result.is_some() == (xs.len() > 0)
+    ensures match result {
+        Some(maximum) => xs.all(item => item <= maximum),
+        None => true,
+    }
 { xs.max() }
+pure fn arbitrary_min_strict_bound(xs: List<int>) -> Option<int>
+    requires xs.len() > 0
+    ensures match result {
+        Some(minimum) => minimum < xs[0],
+        None => false,
+    }
+{ xs.min() }
 pure fn float_min() -> Option<float>
     ensures true
 { [2f, -4f, 9f].min() }
@@ -525,8 +540,9 @@ fn main() {}
             r#"proved: exact_list_extrema "three""#,
             r#"proved: exact_list_extrema "empty""#,
             r#"disproved: exact_list_extrema "wrong_extrema""#,
-            r#"unknown: exact_list_extrema "arbitrary_min""#,
-            r#"unknown: exact_list_extrema "arbitrary_max""#,
+            r#"proved: exact_list_extrema "arbitrary_min""#,
+            r#"proved: exact_list_extrema "arbitrary_max""#,
+            r#"disproved: exact_list_extrema "arbitrary_min_strict_bound""#,
             r#"unknown: exact_list_extrema "float_min""#,
             r#"unknown: exact_list_extrema "float_max""#,
             r#"unknown: exact_list_extrema "sorted_integers""#,
