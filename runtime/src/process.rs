@@ -158,13 +158,7 @@ impl Process {
             streams.pipes.iter_mut().for_each(|pipe| pipe.source = None);
             return Ok(());
         }
-        if input {
-            streams.input.take_if(|input| !input.write());
-        }
-        for (pipe, _) in streams.pipes.iter_mut().zip([output, errors]).filter(|(_, ready)| *ready)
-        {
-            pipe.read()?;
-        }
+        streams.transfer(input, [output, errors])?;
         if end {
             let mut is_alive = lock(&self.is_alive);
             let status = streams.child.wait()?;
@@ -303,6 +297,18 @@ fn start(command: &Value, form: &Form) -> Result<Process, (String, io::Error)> {
 }
 
 impl Streams {
+    fn transfer(&mut self, writable: bool, readable: [bool; 2]) -> io::Result<()> {
+        if writable {
+            self.input.take_if(|input| !input.write());
+        }
+        for (pipe, ready) in self.pipes.iter_mut().zip(readable) {
+            if ready {
+                pipe.read()?;
+            }
+        }
+        Ok(())
+    }
+
     fn new(mut child: Child, input: &[u8]) -> io::Result<Self> {
         // SAFETY: the call has no pointers. The new descriptor has no other owner.
         let end = unsafe {
