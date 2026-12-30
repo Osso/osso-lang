@@ -156,7 +156,12 @@ impl<'a> Checker<'a> {
             })
     }
 
-    fn callable_name(&self, name: &str, args: &[(&ast::Argument, Type)]) -> bool {
+    fn callable_name(
+        &self,
+        name: &str,
+        written: &[ast::Type],
+        args: &[(&ast::Argument, Type)],
+    ) -> bool {
         if matches!(name, "Ok" | "Err") {
             return args.len() == 1;
         }
@@ -166,20 +171,38 @@ impl<'a> Checker<'a> {
         if name == "Some" {
             return matches!(args, [(arg, _)] if arg.name.is_none());
         }
-        self.callable_item(self.meaning(name), args)
+        self.callable_item(self.meaning(name), written, args)
     }
 
-    fn callable_item(&self, meaning: Option<Meaning>, args: &[(&ast::Argument, Type)]) -> bool {
+    fn callable_item(
+        &self,
+        meaning: Option<Meaning>,
+        written: &[ast::Type],
+        args: &[(&ast::Argument, Type)],
+    ) -> bool {
         let Some(Meaning::Item(item)) = meaning else { return false };
         match self.shared.signatures.get(item) {
-            Signature::Function(signature) => self.arguments_match(signature, args, None),
+            Signature::Function(signature) => {
+                if written.len() > signature.generics.len() {
+                    return false;
+                }
+                // Use only explicit arguments. Do not infer types or report errors for a guess.
+                let types: Vec<_> = written.iter().map(|ty| self.resolve_written(ty).0).collect();
+                self.arguments_match(signature, args, &types, None)
+            }
             Signature::Const(ty) => self.value_accepts(ty, args),
             _ => false,
         }
     }
 
     /// Check only a spelling edit for the final name, not a missing prefix or a method rewrite.
-    fn check_call_fix(&mut self, index: usize, path: &ast::Path, args: &[(&ast::Argument, Type)]) {
+    fn check_call_fix(
+        &mut self,
+        index: usize,
+        path: &ast::Path,
+        written: &[ast::Type],
+        args: &[(&ast::Argument, Type)],
+    ) {
         let Some(error) = self.errors.get(index) else { return };
         let Some(fix) = &error.fix else { return };
         let (name, before) = path.segments.split_last().expect("a path has a segment");
@@ -187,10 +210,10 @@ impl<'a> Checker<'a> {
             return;
         }
         let valid = match before {
-            [] => self.callable_name(&fix.replacement, args),
+            [] => self.callable_name(&fix.replacement, written, args),
             [prefix] if error.code == "E0201" => {
                 let Some(Meaning::Module(module)) = self.meaning(&prefix.text) else { return };
-                self.callable_item(self.visible_item(module, &fix.replacement), args)
+                self.callable_item(self.visible_item(module, &fix.replacement), written, args)
             }
             _ => return,
         };
@@ -791,10 +814,10 @@ impl<'a> Checker<'a> {
                 let mut checked = self.check_stray(others);
                 self.suggest_method_call(error, name, (&receiver.value, &value), &checked, span);
                 checked.insert(0, (receiver, value.ty));
-                self.check_call_fix(error, path, &checked);
+                self.check_call_fix(error, path, type_args, &checked);
             } else {
                 let checked = self.check_stray(args);
-                self.check_call_fix(error, path, &checked);
+                self.check_call_fix(error, path, type_args, &checked);
             }
             return self.invalid(span);
         };
@@ -1500,28 +1523,25 @@ impl<'a> Checker<'a> {
                 return false;
             }
         }
-        self.arguments_match(signature, args, Some(&method.callee))
+        let callee = &method.callee;
+        self.arguments_match(signature, args, &callee.type_args, callee.implementer.as_ref())
     }
 
     fn arguments_match(
         &self,
         signature: &FunctionSignature,
         args: &[(&ast::Argument, Type)],
-        method: Option<&Callee>,
+        types: &[Type],
+        implementer: Option<&Type>,
     ) -> bool {
         let mut given = vec![false; signature.params.len()];
         for (index, (arg, found)) in args.iter().enumerate() {
             let Some(position) = argument_position(signature, index, arg) else { return false };
             let param = &signature.params[position];
-            let target = method
-                .map(|callee| param.ty.substitute(&callee.type_args, callee.implementer.as_ref()));
+            let target = param.ty.substitute(types, implementer);
             if given[position]
                 || param.mutable != arg.mutable
-                || !self.argument_fits(
-                    Some(&arg.value),
-                    found,
-                    target.as_ref().unwrap_or(&param.ty),
-                )
+                || !self.argument_fits(Some(&arg.value), found, &target)
             {
                 return false;
             }

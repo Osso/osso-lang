@@ -1094,10 +1094,13 @@ impl<'a> Checker<'a> {
         self.is(ty, self.builtin().never)
     }
 
-    fn written(&mut self, ty: &ast::Type) -> Type {
+    fn resolve_written(&self, ty: &ast::Type) -> (Type, Vec<u32>, Vec<Diagnostic>) {
         let Shared { program, resolved, .. } = self.shared;
-        let (ty, collapsed, errors) =
-            written_type(program, resolved, self.module, ty, &self.generics, self.self_type);
+        written_type(program, resolved, self.module, ty, &self.generics, self.self_type)
+    }
+
+    fn written(&mut self, ty: &ast::Type) -> Type {
+        let (ty, collapsed, errors) = self.resolve_written(ty);
         self.error_uses.collapsed(&collapsed);
         self.errors.extend(errors);
         ty
