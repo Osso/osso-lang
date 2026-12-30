@@ -719,15 +719,7 @@ impl<'a> Prover<'a> {
                 let value = self.constant(value, &ty)?;
                 one(state, value)
             }
-            ExprKind::String(parts) => match &parts[..] {
-                [] => one(state, "\"\"".into()),
-                [hir::Part::Text(span)] => {
-                    let text = literal::decode(span.text(frame.source), true);
-                    let text = String::from_utf8(text.expect("the checker checked it"));
-                    one(state, self.literal(&text.expect("the checker checked it"))?)
-                }
-                _ => unknown("it puts values into a text"),
-            },
+            ExprKind::String(parts) => self.string(frame, parts, &ty, state),
             ExprKind::Local(local) => {
                 let value = state.locals[local].clone();
                 one(state, value)
@@ -1001,6 +993,53 @@ impl<'a> Prover<'a> {
         Ok(map)
     }
 
+    fn string(
+        &mut self,
+        frame: Frame<'a>,
+        parts: &'a [hir::Part],
+        ty: &Type,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        for part in parts {
+            if let hir::Part::Value(value) = part
+                && self.ty(frame, &value.ty) != *ty
+            {
+                return unknown("it puts values into a text");
+            }
+        }
+        let Some((first, rest)) = parts.split_first() else {
+            return Ok(vec![(state, Exit::Value(self.literal("")?))]);
+        };
+        let mut flows = self.string_part(frame, first, state)?;
+        for part in rest {
+            flows = self.then(flows, |this, state, prefix| {
+                let next = this.string_part(frame, part, state)?;
+                this.then(next, |this, state, suffix| {
+                    let text = this.concat_text(&prefix, &suffix)?;
+                    Ok(vec![(state, Exit::Value(text))])
+                })
+            })?;
+        }
+        Ok(flows)
+    }
+
+    fn string_part(
+        &mut self,
+        frame: Frame<'a>,
+        part: &'a hir::Part,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        match part {
+            hir::Part::Text(span) => {
+                let Constant::Str(text) = literal::string(span.text(frame.source)) else {
+                    unreachable!("a text part is a string")
+                };
+                Ok(vec![(state, Exit::Value(self.literal(&text)?))])
+            }
+            hir::Part::Value(value) => self.eval(frame, value, state),
+        }
+    }
+
     fn constant(&mut self, constant: &Constant, ty: &Type) -> Step<Term> {
         match constant {
             Constant::Bool(value) => Ok(value.to_string()),
@@ -1164,12 +1203,7 @@ impl<'a> Prover<'a> {
                 let equal = self.equality(a, b, ty, &kind, state)?;
                 return Ok(if operator == BinaryOp::Eq { equal } else { format!("(not {equal})") });
             }
-            (BinaryOp::Add, Kind::Str) => {
-                let sum = format!("(str.++ {a} {b})");
-                let (first, second) = (self.byte_len(a)?, self.byte_len(b)?);
-                self.tell(&format!("(assert (= (byte_len {sum}) (+ {first} {second})))"))?;
-                return Ok(sum);
-            }
+            (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_)) => "seq.++",
             (BinaryOp::Add, Kind::Int | Kind::Num) => "+",
             (BinaryOp::Sub, Kind::Int | Kind::Num) => "-",
@@ -1923,6 +1957,13 @@ impl<'a> Prover<'a> {
         let term = text_term(text)?;
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
         Ok(term)
+    }
+
+    fn concat_text(&mut self, left: &str, right: &str) -> Step<Term> {
+        let text = format!("(str.++ {left} {right})");
+        let (first, second) = (self.byte_len(left)?, self.byte_len(right)?);
+        self.tell(&format!("(assert (= (byte_len {text}) (+ {first} {second})))"))?;
+        Ok(text)
     }
 
     /// The solver counts characters, so it only knows facts about the bytes: each character has 1 to 4,

@@ -722,3 +722,33 @@ fn the_command_names_what_is_missing() {
     let nothing = "no function has `requires` or `ensures`, so there is nothing to prove\n";
     assert_eq!(osso(&["prove", "--all", "no_contract.osl"]), (nothing.to_string(), 0));
 }
+
+#[test]
+fn interpolated_str_expressions_are_proved_and_replayed() {
+    let file = "interpolation.osl";
+    write_program(
+        file,
+        r#"pure fn wrap(text: str, tail: str) -> str
+    ensures result == "(" + text + ")\n" + tail
+    ensures result.byte_len() == text.byte_len() + tail.byte_len() + 3
+{ "({text})\n{tail}" }
+pure fn echo(text: str) -> str
+    ensures result == text
+{ "{text}" }
+pure fn first(items: List<str>) -> str
+    ensures true
+{ "({items[0]})" }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    for verdict in [
+        "proved: interpolation \"wrap\" at ",
+        "proved: interpolation \"echo\" at ",
+        "disproved: interpolation \"first\" at ",
+    ] {
+        assert!(report.lines().any(|line| line.starts_with(verdict)), "{report}");
+    }
+    assert!(report.contains("the index 0 is outside a list of length 0"), "{report}");
+}
