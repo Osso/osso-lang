@@ -2518,7 +2518,8 @@ impl<'a> Prover<'a> {
                 self.list_contains(a, b)
             }
             "bytes::starts_with" => {
-                let start = &values[2];
+                // Native calls pass only explicit arguments. The prelude defaults start to zero.
+                let start = values.get(2).map_or("0", String::as_str);
                 self.require(state, format!("(<= 0 {start} (seq.len {a}))"), site)?;
                 bytes_match_at(a, b, start)
             }
