@@ -129,6 +129,10 @@ pure fn text_byte_offset(text: str, n: int)
     assert(n != text.char_count() || offset == Some(text.byte_len()));
     if let Some(at) = offset {
         assert(text.is_char_boundary(at));
+        assert(n <= at && at <= 4 * n);
+        let remaining = text.char_count() - n;
+        let suffix_bytes = text.byte_len() - at;
+        assert(remaining <= suffix_bytes && suffix_bytes <= 4 * remaining);
     }
 }
 
