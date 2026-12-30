@@ -635,6 +635,25 @@ pure fn arbitrary_minimum(xs: List<int>) -> Option<int>
 pure fn arbitrary_maximum(xs: List<int>) -> Option<int>
     ensures true
 { xs.max_by(squared) }
+pure fn stable_sort(reverse: bool) -> List<int>
+    ensures result == if reverse { [3, -3, -2, 2] } else { [-2, 2, 3, -3] }
+{
+    let direction = if reverse { -1 } else { 1 };
+    let key = (item: int) => direction * item * item;
+    [3, -2, -3, 2].sorted_by(key)
+}
+pure fn reversed_ties() -> List<int>
+    ensures result == [2, -2, -3, 3]
+{ [3, -2, -3, 2].sorted_by(squared) }
+pure fn sort_second_callback(sort_marker: int) -> List<(int, bool)>
+    ensures true
+{
+    let key = checked_key;
+    [(2, false), (3, sort_marker == 700002)].sorted_by(key)
+}
+pure fn arbitrary_sort(xs: List<int>) -> List<int>
+    ensures true
+{ xs.sorted_by(squared) }
 fn main() {}
 "#,
     );
@@ -650,11 +669,16 @@ fn main() {}
             r#"proved: keyed_list_extrema "second_callback_control""#,
             r#"unknown: keyed_list_extrema "arbitrary_minimum""#,
             r#"unknown: keyed_list_extrema "arbitrary_maximum""#,
+            r#"proved: keyed_list_extrema "stable_sort""#,
+            r#"disproved: keyed_list_extrema "reversed_ties""#,
+            r#"disproved: keyed_list_extrema "sort_second_callback""#,
+            r#"unknown: keyed_list_extrema "arbitrary_sort""#,
         ],
         "{report}"
     );
     assert!(report.contains("key callback reached the second item"), "{report}");
     assert!(report.contains("marker = 700001"), "{report}");
+    assert!(report.contains("sort_marker = 700002"), "{report}");
 }
 
 #[test]
