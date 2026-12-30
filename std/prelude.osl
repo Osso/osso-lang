@@ -489,6 +489,9 @@ pub struct List<T> {
     pub pure fn contains(self, value: T) -> bool;
     pub pure fn push(mut self, value: T);
     pub pure fn pop(mut self) -> Option<T>;
+    /// Replaces `part.len()` items starting at `at`. The length stays the same.
+    /// It panics if `at` is negative or the part does not fit. An empty part fits at the end.
+    pub pure fn overwrite(mut self, at: int, part: List<T>);
     /// Puts `value` before the item at `index`, or at the end when `index` is the length. It panics for a
     /// larger index.
     pub pure fn insert(mut self, index: int, value: T);

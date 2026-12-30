@@ -625,16 +625,41 @@ fn bytes_mut(value: &mut Value) -> &mut Vec<u8> {
     }
 }
 
-fn overwrite(whole: &mut Value, start: &Value, part: &[u8]) {
-    let length = bytes(whole).len();
-    let fits = |start: &usize| start.checked_add(part.len()).is_some_and(|end| end <= length);
+fn overwrite_range(
+    start: &Value,
+    count: usize,
+    length: usize,
+    unit: &str,
+) -> std::ops::Range<usize> {
+    let fits = |at: &usize| at.checked_add(count).is_some_and(|end| end <= length);
     let Some(at) = index_of(start).filter(fits) else {
-        let (start, count) = (show(start), part.len());
-        panic(format!("{count} bytes from position {start} do not fit into a length of {length}"))
+        let start = show(start);
+        panic(format!("{count} {unit} from position {start} do not fit into a length of {length}"))
     };
-    if !part.is_empty() {
-        bytes_mut(whole)[at..at + part.len()].copy_from_slice(part);
-    }
+    at..at + count
+}
+
+fn overwrite_method() -> Native {
+    native!(|a| {
+        let (start, part) = (a.value(1), a.value(2));
+        let whole = a.place(0);
+        match part.data() {
+            Some(Data::Bytes(bytes_part)) => {
+                let range = overwrite_range(&start, bytes_part.len(), bytes(whole).len(), "bytes");
+                if !range.is_empty() {
+                    bytes_mut(whole)[range].copy_from_slice(bytes_part);
+                }
+            }
+            Some(Data::List(items)) => {
+                let range = overwrite_range(&start, items.len(), whole.as_list().len(), "items");
+                if !range.is_empty() {
+                    list_mut(whole)[range].clone_from_slice(items);
+                }
+            }
+            _ => unreachable!("only bytes and lists have overwrite"),
+        }
+        changed()
+    })
 }
 
 /// Every byte that can have a meaning in an URL becomes `%XX`.
@@ -1176,11 +1201,7 @@ fn byte_transforms(method: &str) -> Option<Native> {
             bytes_mut(a.place(0)).push(byte);
             changed()
         }),
-        "overwrite" => native!(|a| {
-            let (start, part) = (a.value(1), a.value(2));
-            overwrite(a.place(0), &start, bytes(&part));
-            changed()
-        }),
+        "overwrite" => overwrite_method(),
         "repeat" => native!(|a| {
             let count = count_of(&a.value(1));
             Value::object(Data::Bytes(repeat(bytes(&a.value(0)), count, |size| {
@@ -1356,6 +1377,7 @@ fn list(method: &str) -> Option<Native> {
             changed()
         }),
         "pop" => optional!(|a| list_mut(a.place(0)).pop()),
+        "overwrite" => overwrite_method(),
         "insert" => native!(|a| {
             let (index, value) = (a.value(1), a.value(2));
             let items = list_mut(a.place(0));
