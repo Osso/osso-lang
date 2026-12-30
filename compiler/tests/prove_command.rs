@@ -251,6 +251,19 @@ unknown: proved "uses_weak" at proved.osl:22
 }
 
 #[test]
+fn a_named_proof_replays_its_dependency_without_reporting_other_roots() {
+    write_program(
+        "indirect.osl",
+        "pure fn bad(n: int) -> int ensures result == n { n + 1 }
+         pure fn good(n: int) -> int ensures result == n { n }
+         pure fn caller(n: int) -> int ensures result == n { bad(n) }
+",
+    );
+    let expected = "unknown: indirect \"caller\" at indirect.osl:3\n  it uses the contract of `bad`: it is disproved\n";
+    assert_eq!(osso(&["prove", "indirect::caller", "indirect.osl"]), (expected.into(), 3));
+}
+
+#[test]
 fn a_counterexample_is_run() {
     check(
         "disproved",

@@ -52,23 +52,16 @@ pub fn run(args: &[&str]) -> ExitCode {
 fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     let project = load_project(Path::new(path)).map_err(fail)?;
     let (program, analysis, bindings) = analyze_project(project)?;
-    let is_wanted = |module: &str, name: &str| {
-        function == "--all" || name == function || format!("{module}::{name}") == function
-    };
     let contracts = contracts(&program, &analysis);
-    let all: Vec<_> = contracts.iter().filter(|c| is_wanted(&c.module, &c.name)).collect();
-    if all.is_empty() && function == "--all" {
-        println!("no function has `requires` or `ensures`, so there is nothing to prove");
+    let selected = select_contracts(function, &contracts)?;
+    let mut wanted = Vec::new();
+    let mut unknown = Vec::new();
+    for contract in selected {
+        match contract.inputs {
+            Ok(_) => wanted.push(contract),
+            Err(reason) => unknown.push((contract, reason)),
+        }
     }
-    if all.is_empty() && function != "--all" {
-        return Err(fail(format!(
-            "there is no function `{function}` with `requires` or `ensures`"
-        )));
-    }
-    let wanted: Vec<_> = all.iter().copied().filter(|contract| contract.inputs.is_ok()).collect();
-    let unknown =
-        all.into_iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
-    let unknown: Vec<(&Contract, &str)> = unknown.collect();
 
     let mut proofs = HashMap::default();
     let mut dependencies = HashMap::default();
@@ -103,6 +96,25 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         println!("  {reason}");
     }
     Ok(Outcome { disproved: broken, unknown: failed - broken + unknown.len() })
+}
+
+fn select_contracts<'a>(
+    function: &str,
+    contracts: &'a [Contract],
+) -> Result<Vec<&'a Contract>, ExitCode> {
+    let matches = |c: &&Contract| {
+        function == "--all" || c.name == function || format!("{}::{}", c.module, c.name) == function
+    };
+    let selected: Vec<_> = contracts.iter().filter(matches).collect();
+    if selected.is_empty() {
+        if function != "--all" {
+            return Err(fail(format!(
+                "there is no function `{function}` with `requires` or `ensures`"
+            )));
+        }
+        println!("no function has `requires` or `ensures`, so there is nothing to prove");
+    }
+    Ok(selected)
 }
 
 const MAX_SPECIALIZATIONS: usize = 16;
@@ -204,17 +216,17 @@ struct Report<'a> {
 
 impl Report<'_> {
     /// Prints the result for a function and gives whether it is proved.
-    fn show(&self, test: &Contract) -> bool {
+    fn show(&self, contract: &Contract) -> bool {
         let title = |result: &str| {
-            println!("{result}: {} \"{}\" at {}", test.module, test.name, test.place);
+            println!("{result}: {} \"{}\" at {}", contract.module, contract.name, contract.place);
         };
-        if let Some(reason) = self.disproved.get(&test.body) {
+        if let Some(reason) = self.disproved.get(&contract.body) {
             title("disproved");
             reason.trim_end().lines().for_each(|line| println!("  {line}"));
             return false;
         }
-        let root = Instance::plain(test.body);
-        let used = match &self.dependencies[&test.body] {
+        let root = Instance::plain(contract.body);
+        let used = match &self.dependencies[&contract.body] {
             Dependencies::Checked(used) => used,
             Dependencies::TooMany(body) => {
                 title("unknown");
