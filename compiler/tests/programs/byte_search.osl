@@ -72,4 +72,11 @@ fn main() {
     let mut whole = data.split(b"missing");
     whole[0][0] = 65;
     print((whole[0][0], data[0]));
+
+    let binary = b"a\xff\0b\xff\0c";
+    let inclusive: List<bytes> = binary.split_inclusive(b"\xff\0");
+    assert(inclusive == [b"a\xff\0", b"b\xff\0", b"c"]);
+    assert(bytes::join(inclusive) == binary);
+    assert(b"ababa".split_inclusive(b"aba") == [b"aba", b"ba"]);
+    assert(data.split_inclusive(b"missing") == [data]);
 }

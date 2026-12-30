@@ -45,6 +45,8 @@ fn main() {
     print([data.to_str(), Some(data.to_str_lossy())]);
     print(data.split(b"--"));
     print(b"".split(b","));
+    assert(data.split_inclusive(b"--") == [b"a\xff--", b"b--", b"--"]);
+    assert(b"".split_inclusive(b",") == []);
     print([b"\x00\xffA".to_hex(), b"".to_hex()]);
     print([b"\x00\xffA".to_list(), b"".to_list()]);
     print(["a": 1, "b": 2] == ["b": 2, "a": 1]);

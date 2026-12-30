@@ -1193,6 +1193,13 @@ fn a_panic_ends_the_program_with_a_report() {
         failing("empty_separator", r#"print(b"abc".split(b""));"#).1,
         "`split` needs a separator that is not empty"
     );
+    for input in ["abc", ""] {
+        let body = format!(r#"print(b"{input}".split_inclusive(b""));"#);
+        assert_eq!(
+            failing("empty_inclusive_separator", &body).1,
+            "`split_inclusive` needs a separator that is not empty"
+        );
+    }
     for method in ["split_n", "rsplit_n"] {
         assert_eq!(
             failing(method, &format!(r#"print("abc".{method}("", 0));"#)).1,
