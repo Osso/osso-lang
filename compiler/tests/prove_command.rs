@@ -240,6 +240,34 @@ pure fn stale() ensures true {
 }
 
 #[test]
+fn fill_replays_invalid_counts_bytes_and_stale_reads() {
+    let file = "fill_replay.osl";
+    write_program(
+        file,
+        r#"pure fn negative() ensures true {
+    let mut items = [1, 2];
+    items.fill(1, -1, 3);
+}
+pure fn invalid_byte() ensures true {
+    let mut data = b"ab";
+    data.fill(2, 0, 256);
+}
+pure fn stale() ensures true {
+    let mut items = [1, 2, 3];
+    items.fill(value: 8, count: 2, at: 1);
+    assert(items[2] == 3);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(report.matches("disproved: fill_replay ").count(), 3, "{report}");
+    assert!(report.contains("cannot fill -1 items from position 1"), "{report}");
+    assert!(report.contains("256 is not a byte"), "{report}");
+    assert!(report.contains("items = [1, 8, 8]"), "{report}");
+}
+
+#[test]
 fn binary_read_replays_a_wrong_byte_order_claim() {
     let file = "binary_read_replay.osl";
     write_program(
