@@ -31,7 +31,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] CHOSEN: in a release build, a `float` variable or intermediate result that arithmetic or a comparison uses is a plain number, normally in a register. It becomes a value only where it goes to a field, a list, a call or a closure. CHOSEN: a float of a usual size is then in the 64-bit word and needs no object. Measured in cycles against one object for each float: a list of 90,000 floats 0.14, the `mp3` port 0.63, `lua` 0.78, `awk` 0.86, dev builds of `floats` 0.60; the release build of `floats`, which only changes fields of five structs, 1.48. Code that is generic over its type still uses the runtime.
 - [x] CHOSEN: when only the lowest bits of an `int` result have an effect, as in `(a * b).bit_and(0xFFFF)` and `(a + b) % 65536`, a release build does not test whether the result is a small int. The program gets the same value. Measured with the change that makes an int of up to 128 bits cheaper to store: the `lz4` port runs 23% fewer instructions to compress and 11% fewer to decompress.
 - [x] CHOSEN: dev and release builds give the same results for every program in the test suite, including panics, their positions and the exit codes.
-- [ ] CHOSEN: An immediate `text.chars().get(index)` does not build a temporary list in either backend. This does not guarantee that the result needs no allocation. See [runtime](../wiki/runtime.md).
+- [x] CHOSEN: An immediate `text.chars().get(index)` does not build a temporary list in either backend. This does not guarantee that the result needs no allocation. See [runtime](../wiki/runtime.md).
 
 ### Runtime
 
@@ -79,6 +79,7 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 - Test modules in `runtime/src/`
 - `compiler/tests/programs.rs`: every program in dev and release, panics in both
+- `compiler/src/lower/tests.rs`: `a_single_character_lookup_emits_no_list_construction` compares the emitted runtime targets with `char_at`. `compiler/tests/programs/utf16.osl` checks the values and evaluation order.
 - `compiler/tests/libraries.rs`: Rust libraries in both
 - `compiler/examples/build_speed.rs`: a measurement, not a test
 
