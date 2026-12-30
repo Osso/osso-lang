@@ -143,6 +143,51 @@ pure fn wrong_prefix(text: str) -> str
 }
 
 #[test]
+fn direct_text_chars_slices_use_scalar_bounds() {
+    let file = "text_chars_slice.osl";
+    write_program(
+        file,
+        r#"pure fn inclusive_reads(text: str) -> (str, Option<str>)
+    requires text == "é😃!"
+    ensures result == ("́", Some("😃"))
+{
+    let part = text.chars().slice(1..=2);
+    (part[0], part.get(1))
+}
+
+pure fn omitted_start(text: str) -> str
+    requires text == "é😃!"
+    ensures result == "é"
+{ text.chars().slice(..2).join("") }
+
+pure fn omitted_end(text: str) -> str
+    requires text == "é😃!"
+    ensures result == "😃!"
+{ text.chars().slice(2..).join("") }
+
+pure fn outside(text: str) -> List<str>
+    requires text == "é😃!"
+    ensures true
+{ text.chars().slice(..=4) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: text_chars_slice "inclusive_reads""#,
+            r#"proved: text_chars_slice "omitted_start""#,
+            r#"proved: text_chars_slice "omitted_end""#,
+            r#"disproved: text_chars_slice "outside""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the range 0..5 is outside a length of 4"), "{report}");
+    assert!(report.contains(r#"text = "é😃!""#), "{report}");
+}
+
+#[test]
 fn literal_offset_limit_counts_bytes_not_characters() {
     let file = "literal_limit.osl";
     let text = format!("é{}", "a".repeat(254));
