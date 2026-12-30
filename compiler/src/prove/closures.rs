@@ -92,9 +92,9 @@ impl<'a> Prover<'a> {
                     let inner = &variants[SOME as usize][0];
                     this.option_result(path, &value, (&of, inner), closure, ty, &state)?
                 }
-                ("List::min_by" | "List::max_by", Kind::List(_)) => {
+                ("List::min_by" | "List::max_by" | "List::sorted_by", Kind::List(_)) => {
                     this.trust(path);
-                    return this.keyed_extreme(&value, path == "List::min_by", closure, ty, state);
+                    return this.keyed_order(&value, path, closure, ty, state);
                 }
                 (_, Kind::List(item)) => {
                     let each = this.list_item(path, &value, closure, &item, &state)?;
@@ -150,62 +150,106 @@ impl<'a> Prover<'a> {
     }
 
     pub(super) fn sorted_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
-        let Kind::List(item_ty) = self.kind(ty)? else { unreachable!("sorted list") };
-        let less = self.list_order(&item_ty)?;
         let Some(length) = self.fold_length(list, state) else {
             return unknown("`List::sorted` needs an exact list length");
         };
         let mut items = Vec::new();
         for index in 0..length {
             items.push(self.fold_item(list, index, state)?);
-            // Adjacent exchanges preserve the input order of equal keys.
+        }
+        self.sort_terms(ty, &mut items, None)
+    }
+
+    fn exchange(&mut self, items: &mut [Term], ty: &Type, right: usize, swap: &str) -> Step<()> {
+        let (a, b) = (&items[right - 1], &items[right]);
+        let low = self.define(format!("(ite {swap} {b} {a})"), ty)?;
+        let high = self.define(format!("(ite {swap} {a} {b})"), ty)?;
+        items[right - 1] = low;
+        items[right] = high;
+        Ok(())
+    }
+
+    fn sort_terms(
+        &mut self,
+        ty: &Type,
+        items: &mut [Term],
+        mut keys: Option<(&mut [Term], &Type)>,
+    ) -> Step<Term> {
+        let Kind::List(item_ty) = self.kind(ty)? else { unreachable!("sorted list") };
+        let less = self.list_order(keys.as_ref().map_or(&item_ty, |(_, ty)| *ty))?;
+        // Adjacent exchanges preserve the input order of equal keys.
+        for index in 1..items.len() {
             for right in (1..=index).rev() {
                 self.list_step()?;
-                let (a, b) = (&items[right - 1], &items[right]);
-                let swap = less(b, a);
-                let low = self.define(format!("(ite {swap} {b} {a})"), &item_ty)?;
-                let high = self.define(format!("(ite {swap} {a} {b})"), &item_ty)?;
-                items[right - 1] = low;
-                items[right] = high;
+                let order = keys.as_ref().map_or(&*items, |(values, _)| &**values);
+                let swap = less(&order[right], &order[right - 1]);
+                self.exchange(items, &item_ty, right, &swap)?;
+                if let Some((values, ty)) = &mut keys {
+                    self.exchange(values, ty, right, &swap)?;
+                }
             }
         }
         let sort = self.sort(ty)?;
-        Ok(self.list_literal(&sort, &items))
+        Ok(self.list_literal(&sort, items))
     }
 
-    fn keyed_extreme(
+    fn keyed_order(
         &mut self,
         list: &str,
-        minimum: bool,
+        path: &str,
         closure: Closure<'a>,
         ty: &Type,
         state: State,
     ) -> Step<Flows<Term>> {
+        if self.in_closure {
+            return unknown("keyed ordering inside arbitrary-item callbacks is unsupported");
+        }
         let Some(length) = self.fold_length(list, &state) else {
-            return unknown("keyed extrema need an exact list length");
+            return unknown("keyed ordering needs an exact list length");
         };
         let Type::Function { result, .. } = self.ty(closure.frame, &closure.arg.ty) else {
             unreachable!("a key function")
         };
-        let less = self.list_order(&result)?;
         let mut state = state;
-        let mut best_key: Option<Term> = None;
-        let mut best = self.data(ty, NONE as usize, &[])?;
+        let mut items = Vec::new();
+        let mut keys = Vec::new();
         for index in 0..length {
             let item = self.fold_item(list, index, &mut state)?;
-            let keys = self.apply(closure, vec![item.clone()], state)?;
-            let Some((next, mut key)) = callback_result(keys) else { return Ok(Vec::new()) };
+            let flows = self.apply(closure, vec![item.clone()], state)?;
+            let Some((next, key)) = callback_result(flows) else { return Ok(Vec::new()) };
             state = next;
+            items.push(item);
+            keys.push(key);
+        }
+        let value = if path == "List::sorted_by" {
+            self.sort_terms(ty, &mut items, Some((&mut keys, &result)))?
+        } else {
+            self.keyed_extreme(ty, &result, path == "List::min_by", keys.into_iter().zip(items))?
+        };
+        Ok(vec![(state, Exit::Value(value))])
+    }
+
+    fn keyed_extreme(
+        &mut self,
+        ty: &Type,
+        key_ty: &Type,
+        minimum: bool,
+        pairs: impl Iterator<Item = (Term, Term)>,
+    ) -> Step<Term> {
+        let less = self.list_order(key_ty)?;
+        let mut best_key: Option<Term> = None;
+        let mut best = self.data(ty, NONE as usize, &[])?;
+        for (mut key, item) in pairs {
             let mut value = self.data(ty, SOME as usize, &[item])?;
             if let Some(old) = best_key {
                 let wins = if minimum { less(&key, &old) } else { less(&old, &key) };
-                key = self.short(format!("(ite {wins} {key} {old})"), &result)?;
+                key = self.short(format!("(ite {wins} {key} {old})"), key_ty)?;
                 value = self.short(format!("(ite {wins} {value} {best})"), ty)?;
             }
             best_key = Some(key);
             best = value;
         }
-        Ok(vec![(state, Exit::Value(best))])
+        Ok(best)
     }
 
     pub(super) fn list_extreme(
