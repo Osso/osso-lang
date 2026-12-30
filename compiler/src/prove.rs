@@ -1937,6 +1937,11 @@ impl<'a> Prover<'a> {
         })
     }
 
+    fn is_text_list(&self, ty: &Type) -> Step<bool> {
+        let Kind::List(item) = self.kind(ty)? else { return Ok(false) };
+        Ok(matches!(self.kind(&item)?, Kind::Str))
+    }
+
     fn change_collection(
         &mut self,
         frame: Frame<'a>,
@@ -1962,7 +1967,14 @@ impl<'a> Prover<'a> {
             let (new, result) = match path {
                 "List::push" => {
                     let item = one_item(&arguments[0]);
-                    (format!("(seq.++ {old} {item})"), this.data(ty, 0, &[])?)
+                    let new = format!("(seq.++ {old} {item})");
+                    if this.is_text_list(&of)? {
+                        let value = &arguments[0];
+                        state.path.push(format!(
+                            r#"(= (join_text {new} "") (str.++ (join_text {old} "") {value}))"#
+                        ));
+                    }
+                    (new, this.data(ty, 0, &[])?)
                 }
                 "List::pop" => {
                     let (prefix, last) = split_last(&old);
@@ -2144,7 +2156,17 @@ impl<'a> Prover<'a> {
                 state.path.push(format!(
                     "(ite {found} (<= 2 {count} (+ (str.len {a}) 1)) (= {parts} {single}))"
                 ));
+                let (prefix, last) = split_last(&parts);
+                let start = with_separator(&prefix, b);
+                state.path.push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
                 parts
+            }
+            "List::join" if self.is_text_list(receiver.expect("a method"))? => {
+                let joined = format!("(join_text {a} {b})");
+                let first = item_at(a, "0");
+                state.path.push(format!(r#"(=> (= (seq.len {a}) 0) (= {joined} ""))"#));
+                state.path.push(format!("(=> (= (seq.len {a}) 1) (= {joined} {first}))"));
+                joined
             }
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
@@ -2244,13 +2266,18 @@ fn one_item(item: &str) -> Term {
     format!("(seq.unit (box {item}))")
 }
 
-/// At the length, the prefix is the entire sequence and the suffix is empty: append.
+/// Concatenate the items with a separator after each, including the last.
+fn with_separator(list: &str, sep: &str) -> Term {
+    format!(r#"(ite (= (seq.len {list}) 0) "" (str.++ (join_text {list} {sep}) {sep}))"#)
+}
+
 /// A negative extract count gives an empty sequence. The last item is valid only on a nonempty list.
 fn split_last(list: &str) -> (Term, Term) {
     let index = format!("(- (seq.len {list}) 1)");
     (format!("(seq.extract {list} 0 {index})"), item_at(list, &index))
 }
 
+/// At the length, the prefix is the entire sequence and the suffix is empty: append.
 fn splice_item(list: &str, index: &str, item: Option<&str>) -> Term {
     let middle = item.map(one_item).unwrap_or_default();
     format!(

@@ -37,6 +37,13 @@ fn callback_result(mut flows: Flows<Term>) -> Option<Term> {
 }
 
 impl ItemValue {
+    /// Only a literal suffix is independent of the item by construction.
+    fn literal_suffix(&self) -> Option<&str> {
+        let suffix =
+            self.value.strip_prefix(&format!("(str.++ {} ", self.item))?.strip_suffix(')')?;
+        suffix.starts_with('"').then_some(suffix)
+    }
+
     fn at(&self, item: &str) -> Term {
         format!("(let (({} {item})) {})", self.item, self.value)
     }
@@ -224,6 +231,12 @@ impl<'a> Prover<'a> {
         // Every list has such a result, so these are facts everywhere.
         for fact in facts {
             self.tell(&format!("(assert {fact})"))?;
+        }
+        if path == "List::map"
+            && let Some(suffix) = each.literal_suffix()
+        {
+            let joined = super::with_separator(list, suffix);
+            self.tell(&format!(r#"(assert (= (join_text {result} "") {joined}))"#))?;
         }
         if path == "List::filter" {
             self.filters.insert(result.clone(), (list.into(), each));
