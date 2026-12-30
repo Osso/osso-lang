@@ -1,4 +1,4 @@
-use std::regex::{Match, Regex, Spans};
+use std::regex::{ByteRegex, Match, PatternError, Regex, Spans};
 
 const YEAR: Regex = Regex { pattern: r"\b(19|20)\d{2}([a-z])?\b" };
 
@@ -53,4 +53,29 @@ fn main() {
         (nested.match_at_spans(repeated, 4), Regex { pattern: "^ab" }.match_at_spans(repeated, 3)),
     );
     print((nested.find_spans("é").map(span_tuple), nested.find_all_spans("é").map(span_tuple)));
+
+    let dot = ByteRegex { pattern: "." };
+    print(Regex { pattern: dot.pattern }.find_spans("é").map(span_tuple));
+    let data = b"\xc3\xa9\n";
+    print(dot.find(data).map(span_tuple));
+    print(dot.find(data, 1).map(span_tuple));
+    print(dot.find(data, 2).map(span_tuple));
+
+    let byte_word = ByteRegex { pattern: r"\w" };
+    print(byte_word.find(b"\xc3\xa9a").map(span_tuple));
+    print(Regex { pattern: byte_word.pattern }.find_spans("é").map(span_tuple));
+
+    match ByteRegex::new(r"(?P<raw>\xFF)(a)?") {
+        Ok(raw) => {
+            let data = b"\xc3\xa9\xff\xffa";
+            print(raw.find(data).map(span_tuple));
+            print(raw.find(data, 3).map(span_tuple));
+        }
+        Err(e) => print(e),
+    }
+    let invalid: ByteRegex ! PatternError = ByteRegex::new("(a");
+    match invalid {
+        Ok(_) => print("accepted"),
+        Err(e) => print(e.message.contains("unclosed group")),
+    }
 }
