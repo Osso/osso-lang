@@ -596,7 +596,12 @@ pub fn parse_digits(text: &str, radix: u32) -> Option<Value> {
 }
 
 /// A larger exponent in a text would make a number with millions of digits.
-const MAX_EXPONENT: u32 = 10_000;
+pub const MAX_EXPONENT: u32 = 10_000;
+
+/// The signed exponent of an exact decimal, after removing source separators.
+pub fn parse_exponent(text: &str) -> Option<i32> {
+    text.parse().ok().filter(|value: &i32| value.unsigned_abs() <= MAX_EXPONENT)
+}
 
 /// Reads `12`, `-0.5`, `1e-3` or `1/3`.
 pub fn parse_num(text: &str) -> Option<Value> {
@@ -605,10 +610,7 @@ pub fn parse_num(text: &str) -> Option<Value> {
         return divide(&parse_int(numerator)?, &denominator);
     }
     let (number, exponent) = match text.split_once(['e', 'E']) {
-        Some((number, exponent)) => (
-            number,
-            exponent.parse().ok().filter(|value: &i32| value.unsigned_abs() <= MAX_EXPONENT)?,
-        ),
+        Some((number, exponent)) => (number, parse_exponent(exponent)?),
         None => (text, 0),
     };
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));

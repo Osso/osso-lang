@@ -2,6 +2,7 @@ use crate::diagnostic::{Diagnostic, Fix};
 use crate::habits;
 use crate::literal::{self, radix};
 use crate::span::Span;
+use osso_runtime::number::{MAX_EXPONENT, parse_exponent};
 
 /// For an error in a string that perhaps has `{` as text.
 pub const BRACE_HELP: &str =
@@ -360,6 +361,13 @@ impl Lexer<'_> {
             self.error("E0002", suffix, format!("unknown number suffix `{text}`"));
             let last = self.out.errors.last_mut().unwrap();
             last.help = Some("numbers are `1` (int), `1.5` (num) or `1.5f` (float)".into());
+        } else if token == Token::Num
+            && let Some((_, exponent)) = self.source[start..suffix].split_once(['e', 'E'])
+            && parse_exponent(&exponent.replace('_', "")).is_none()
+        {
+            let message =
+                format!("an exact exponent must be from -{MAX_EXPONENT} to {MAX_EXPONENT}");
+            self.error("E0002", suffix - exponent.len(), message);
         }
         self.push(token, start);
     }
