@@ -584,6 +584,40 @@ panic: the index 7 is outside a list of length 1
 }
 
 #[test]
+fn dev_build_omits_dead_function_literals() {
+    const DEAD_LITERAL: &str = "dev-dead-literal-4e92d6b178cf";
+    let source = format!(
+        r#"pure fn twice(n: int) -> int {{ n * 2 }}
+const OFFSET: int = twice(10);
+fn unused() {{ print("{DEAD_LITERAL}"); }}
+fn main() {{
+    let offset = OFFSET;
+    print([1, 2].map(n => n + offset));
+}}
+"#
+    );
+    let name = format!("dev_dead_code_{}.osl", std::process::id());
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
+    let program = file.with_extension("dev");
+    std::fs::write(&file, source).unwrap();
+    let built = osso(&["build", &name, "-o", program.to_str().unwrap()]);
+    std::fs::remove_file(file).unwrap();
+    assert!(built.status.success(), "{}", text(&built.stderr));
+
+    let ran = Command::new(&program).output();
+    let bytes = std::fs::read(&program);
+    std::fs::remove_file(program).unwrap();
+    let ran = ran.unwrap();
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(text(&ran.stdout), "[21, 22]\n");
+    let dead_literal = DEAD_LITERAL.as_bytes();
+    assert!(
+        !bytes.unwrap().windows(dead_literal.len()).any(|part| part == dead_literal),
+        "the executable contains the dead function's literal"
+    );
+}
+
+#[test]
 fn built_programs_report_character_columns_without_source_text() {
     const MARKER: &str = "source-map-comment-2a8746e91f3b";
     let source =
@@ -703,7 +737,21 @@ fn only_a_program_using_byte_arguments_accepts_non_utf8_input() {
     let panic = Command::new(&program).arg(raw).output().unwrap();
     assert_eq!(panic.status.code(), Some(101));
     assert!(text(&panic.stderr).contains("use `env::args_bytes()`"));
+
+    std::fs::write(
+        &file,
+        "use std::env;
+        fn unused_byte_arguments() -> List<bytes> { env::args_bytes() }
+        fn main() { print(42); }",
+    )
+    .unwrap();
+    build();
+    let result = Command::new(&program).arg(raw).output();
     std::fs::remove_file(program).unwrap();
+    std::fs::remove_file(file).unwrap();
+    let result = result.unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(text(&result.stdout), "42\n");
 }
 
 #[test]
