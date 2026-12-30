@@ -276,6 +276,17 @@ pure fn byte_search(data: bytes, part: bytes, start: int, candidate: int)
     }
 }
 
+pure fn known_prefix(data: bytes, part: bytes, start: int, candidate: int) -> bool
+    requires 0 <= start && start <= candidate && candidate <= data.len()
+    requires data.starts_with(part, candidate)
+    ensures result
+{
+    let Some(at) = data.find(part, start) else {
+        return false;
+    };
+    at <= candidate
+}
+
 pure fn byte_enumerate(data: bytes, index: int)
     ensures true
 {

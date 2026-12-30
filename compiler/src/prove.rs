@@ -750,11 +750,16 @@ impl<'a> Prover<'a> {
     /// counts as its value.
     fn join(&mut self, start: &State, flows: Flows<Term>, ty: &Type) -> Step<Flows<Term>> {
         let known = start.path.len();
+        let mut joined = start.clone();
+        let single = flows.len() == 1;
         let mut ways = Vec::new();
         let mut result: Option<Term> = None;
         for (state, exit) in flows.into_iter().rev() {
             let (Exit::Value(value) | Exit::Return(value)) = exit;
             let way = all(&state.path[known..]);
+            if single {
+                joined.byte_checks = state.byte_checks;
+            }
             result = Some(match result {
                 None => value,
                 Some(rest) => format!("(ite {way} {value} {rest})"),
@@ -762,13 +767,8 @@ impl<'a> Prover<'a> {
             ways.push(way);
         }
         let Some(result) = result else { return Ok(Vec::new()) };
-        let mut state = start.clone();
-        state.path.push(if ways.len() == 1 {
-            ways.remove(0)
-        } else {
-            format!("(or {})", ways.join(" "))
-        });
-        Ok(vec![(state, Exit::Value(self.short(result, ty)?))])
+        joined.path.push(if single { ways.remove(0) } else { format!("(or {})", ways.join(" ")) });
+        Ok(vec![(joined, Exit::Value(self.short(result, ty)?))])
     }
 
     /// The selected list still contains one scalar per item only if both alternatives do.
