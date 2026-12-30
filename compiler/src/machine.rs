@@ -1023,6 +1023,7 @@ pub fn helper_entry(helper: Helper) -> Entry {
         Helper::CharacterSlice => Entry::CharacterSlice,
         Helper::FirstSliceChar => Entry::FirstSliceChar,
         Helper::SliceCharCount => Entry::SliceCharCount,
+        Helper::SplitLength => Entry::SplitLength,
         Helper::TextByte => Entry::TextByte,
         Helper::Iterate => Entry::Iterate,
         Helper::Next => Entry::Next,

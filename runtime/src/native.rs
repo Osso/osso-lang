@@ -497,17 +497,27 @@ fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Option<Value> {
     best(list, wanted, |item| call_value(key, [item.clone()]))
 }
 
-fn split_text(text: Value, separator: Value, limit: usize, from_right: bool) -> Value {
-    let (text, separator) = (text.as_str(), separator.as_str());
-    if separator.is_empty() {
+fn text_separator(separator: &Value) -> &str {
+    let part = separator.as_str();
+    if part.is_empty() {
         panic("`split` needs a separator that is not empty; use `chars()`");
     }
+    part
+}
+
+fn split_text(text: Value, separator: Value, limit: usize, from_right: bool) -> Value {
+    let (text, separator) = (text.as_str(), text_separator(&separator));
     if !from_right {
         return strings(text.splitn(limit, separator));
     }
     let mut parts: Vec<_> = text.rsplitn(limit, separator).map(Value::str).collect();
     parts.reverse();
     Value::list(parts)
+}
+
+fn empty_byte_separator(inclusive: bool) -> ! {
+    let method = if inclusive { "split_inclusive" } else { "split" };
+    panic(format!("`{method}` needs a separator that is not empty"))
 }
 
 fn split_bytes(data: Value, separator: &[u8], inclusive: bool) -> Value {
@@ -521,10 +531,7 @@ fn split_bytes(data: Value, separator: &[u8], inclusive: bool) -> Value {
         start = next;
     };
     match separator {
-        [] => {
-            let method = if inclusive { "split_inclusive" } else { "split" };
-            panic(format!("`{method}` needs a separator that is not empty"))
-        }
+        [] => empty_byte_separator(inclusive),
         [byte] => memchr::memchr_iter(*byte, all).for_each(take_part),
         _ => memchr::memmem::find_iter(all, separator).for_each(take_part),
     }
@@ -1000,15 +1007,26 @@ fn count_text(text: &str, part: &str) -> Value {
     if part.is_empty() {
         return len(text.chars().count() + 1);
     }
-    count_parts(text.as_bytes(), part.as_bytes())
+    len(count_parts(text.as_bytes(), part.as_bytes()))
 }
 
-fn count_parts(data: &[u8], part: &[u8]) -> Value {
-    len(match part {
+fn count_parts(data: &[u8], part: &[u8]) -> usize {
+    match part {
         [] => data.len() + 1,
         [byte] => memchr::memchr_iter(*byte, data).count(),
         _ => memchr::memmem::find_iter(data, part).count(),
-    })
+    }
+}
+
+fn split_length(source: &Value, separator: &Value) -> Value {
+    let (data, part) = match source.data() {
+        Some(Data::Str(text)) => (text.as_bytes(), text_separator(separator).as_bytes()),
+        _ => (bytes(source), bytes(separator)),
+    };
+    if part.is_empty() {
+        empty_byte_separator(false);
+    }
+    len(count_parts(data, part) + 1)
 }
 
 fn trim_text(text: Value, trim: fn(&str) -> &str) -> Value {
@@ -1121,7 +1139,7 @@ fn byte_functions(method: &str) -> Option<Native> {
         "rfind" => {
             optional!(|a| memchr::memmem::rfind(bytes(&a.value(0)), bytes(&a.value(1))).map(len))
         }
-        "count" => native!(|a| count_parts(bytes(&a.value(0)), bytes(&a.value(1)))),
+        "count" => native!(|a| len(count_parts(bytes(&a.value(0)), bytes(&a.value(1))))),
         "contains" => native!(|a| {
             Value::bool(find_part(bytes(&a.value(0)), bytes(&a.value(1))).is_some())
         }),
@@ -1582,6 +1600,10 @@ pub mod helper {
 
     pub fn first_slice_char() -> Code {
         native!(|a| direct_slice(a, first_slice_character)).code
+    }
+
+    pub fn split_length() -> Code {
+        native!(|a| super::split_length(&a.value(0), &a.value(1))).code
     }
 
     pub fn slice_char_count() -> Code {

@@ -186,6 +186,8 @@ pub enum Helper {
     FirstSliceChar,
     /// Count scalars in a checked text slice without copying it.
     SliceCharCount,
+    /// Count split fields without making the list or copying the fields.
+    SplitLength,
     /// Index the UTF-8 bytes of a text with the bounds check of `bytes`.
     TextByte,
     /// An iterator over text scalars, a map, a set or a range.

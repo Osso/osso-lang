@@ -5,9 +5,26 @@ use super::optional::method_call;
 use super::{Builder, ZERO};
 use crate::ast::BinaryOp;
 use crate::hir;
-use crate::ir::{Items, Op, Operands, Slot};
+use crate::ir::{Callee, Helper, Items, Op, Operands, Slot};
 
 impl<'a> Builder<'_, 'a> {
+    fn list_length_without_list(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let context = self.shared.context;
+        if let Some(text) = self.chars_source(expr) {
+            let method = context.method(context.str, "char_count");
+            let text = self.value(text);
+            return Some(self.call(context.code(context.str, Some(method)), vec![text]));
+        }
+        let (source, args) = method_call(expr, |callee| {
+            [context.str, context.bytes].contains(&callee.item)
+                && context.is_method(callee, "split")
+        })?;
+        let source = self.value(source);
+        let separator = self.value(&args[0].value);
+        self.at(expr.span);
+        Some(self.call(Callee::Helper(Helper::SplitLength), vec![source, separator]))
+    }
+
     /// The value of such a call, or `None` for another expression.
     pub(super) fn length(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
         let context = self.shared.context;
@@ -29,11 +46,9 @@ impl<'a> Builder<'_, 'a> {
         })?;
         if items == Items::List
             && !is_test
-            && let Some(text) = self.chars_source(value)
+            && let Some(length) = self.list_length_without_list(value)
         {
-            let method = context.method(context.str, "char_count");
-            let text = self.value(text);
-            return Some(self.call(context.code(context.str, Some(method)), vec![text]));
+            return Some(length);
         }
         let collection = self.operand(value);
         // In `x.slice(..x.len() - 1)` the receiver already holds x. Read its length there,
