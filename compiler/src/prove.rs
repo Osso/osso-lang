@@ -78,7 +78,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         updates: HashMap::default(),
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
-        char_views: HashMap::default(),
+        char_views: foldhash::HashSet::default(),
         callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
@@ -185,8 +185,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
-    /// A list of Unicode scalars refers to the text it came from.
-    char_views: HashMap<Term, Term>,
+    /// Lists of Unicode scalars whose empty join is their source text.
+    char_views: foldhash::HashSet<Term>,
     /// Immutable bindings have one initializer per body, independent of the path.
     /// Keep it unspecialized until the callback runs in its current frame.
     callbacks: HashMap<(BodyId, LocalId), &'a Expr>,
@@ -2242,10 +2242,15 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         let view = self.short(list, ty)?;
-        self.char_views.insert(view.clone(), text.into());
+        self.char_views.insert(view.clone());
         state.path.push(format!("(= (seq.len {view}) (str.len {text}))"));
         state.path.push(format!(r#"(= (join_text {view} "") {text})"#));
         Ok(view)
+    }
+
+    /// Refer to the existing equality instead of copying a nested substring at each use.
+    fn character_source(&self, list: &str) -> Option<Term> {
+        self.char_views.contains(list).then(|| format!(r#"(join_text {list} "")"#))
     }
 
     /// A sequence of characters and its source text use the same scalar positions.
@@ -2257,8 +2262,8 @@ impl<'a> Prover<'a> {
         state: &mut State,
         substring: impl FnOnce(&str) -> Term,
     ) -> Step<Term> {
-        let Some(text) = self.char_views.get(list) else { return Ok(part) };
-        self.character_view(part, &substring(text), ty, state)
+        let Some(text) = self.character_source(list) else { return Ok(part) };
+        self.character_view(part, &substring(&text), ty, state)
     }
 
     fn byte_offset_from_char(&mut self, text: &str, count: &str, ty: &Type) -> Step<Term> {

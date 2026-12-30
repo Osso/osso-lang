@@ -143,6 +143,25 @@ pure fn wrong_prefix(text: str) -> str
 }
 
 #[test]
+fn chained_character_suffixes_keep_their_source() {
+    let file = "character_suffixes.osl";
+    let steps = ".skip(n)".repeat(10);
+    write_program(
+        file,
+        &format!(
+            r#"pure fn suffix(text: str, n: int) -> str
+    requires n == 0
+    ensures result == text
+{{ text.chars(){steps}.join("") }}
+"#
+        ),
+    );
+    let (report, code) = osso(&["prove", "suffix", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains(r#"proved: character_suffixes "suffix""#), "{report}");
+}
+
+#[test]
 fn direct_text_chars_slices_use_scalar_bounds() {
     let file = "text_chars_slice.osl";
     write_program(
