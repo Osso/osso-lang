@@ -23,6 +23,11 @@ struct Settings {
 struct Place {
     x: int,
     y: int = 7,
+
+    fn move_by(mut self, mut value: int, amount: int = 3) {
+        self.x += amount;
+        value += self.x;
+    }
 }
 
 struct Pair<T> {
@@ -66,6 +71,11 @@ fn greeting(greeter: Greeter) -> str {
     greeter.greet()
 }
 
+fn record_index(mut order: List<int>, index: int) -> int {
+    order.push(index);
+    index
+}
+
 fn main() -> () ! DecodeError {
     let settings = Settings { name: "a" };
     print(settings);
@@ -76,6 +86,12 @@ fn main() -> () ! DecodeError {
     print([Event::Start, Event::Move { y: 2 }, Event::Wait {}]);
     print(seven_more(1));
     print([greeting(Polite {}), Polite {}.greet()]);
+
+    let mut places = [Place { x: 1 }, Place { x: 2 }];
+    let mut values = [10, 20];
+    let mut order = [];
+    places[record_index(mut order, 1)].move_by(mut values[record_index(mut order, 0)]);
+    assert((places[0].x, places[1].x, values, order) == (1, 5, [15, 20], [1, 0]));
 
     print(json::decode::<Settings>(r#"{"name": "c", "note": null, "place": {"x": 5}}"#)?);
     print(json::decode::<List<Event>>(r#"["Start", {"Move": {"y": 3}}, {"Wait": {}}]"#)?);
