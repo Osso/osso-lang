@@ -27,7 +27,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 - [x] CHOSEN: `Received` is plain data, so a test calls the code that answers without a server.
 - [x] CHOSEN: a request has a limit of 30 seconds, which `timeout_seconds` changes. A body over 1 GiB is an error.
 - [x] CHOSEN: `http::escape_html(text)` is for content and for values between quotes. Five programs that give pages had this function.
-- [x] CHOSEN: `http::format_date(unix)` and `http::parse_date(text)` are the dates of headers such as `last-modified`. Three servers had their own table of months for it. `parse_date` also reads the two old forms, as RFC 9110 asks.
+- [x] CHOSEN: `http::format_date(unix)` and `http::parse_date(text)` are the dates of headers such as `last-modified`. Three servers had their own table of months for it. `parse_date` also reads the two old forms, as RFC 9110 asks. In all three forms the hour, minute and second each need two digits. A leap second (`:60`) is valid.
 
 ### Priority queue (`std::heap`)
 

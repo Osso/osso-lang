@@ -217,11 +217,17 @@ pure fn seconds_of(clock: str) -> Option<int> {
     if clock.byte_len() != 8 {
         return None;
     }
-    let parts = clock.split(":").map(part => int::parse(part).unwrap_or(99));
-    if parts.len() != 3 || parts[0] > 23 || parts[1] > 59 || parts[2] > 60 {
+    let parts = clock.split(":");
+    if parts.len() != 3 || parts.any(part => part.byte_len() != 2) {
         return None;
     }
-    Some(parts[0] * 3600 + parts[1] * 60 + parts[2])
+    let hour = int::parse(parts[0])?;
+    let minute = int::parse(parts[1])?;
+    let second = int::parse(parts[2])?;
+    if hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    Some(hour * 3600 + minute * 60 + second)
 }
 
 /// A server for local tools, such as a preview or the end of a login in the browser. It has no TLS and
