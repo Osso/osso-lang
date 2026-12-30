@@ -204,6 +204,34 @@ pure fn map_entries(names: Map<int, str>, key: int) -> List<(int, str)>
     names.entries()
 }
 
+pure fn distinct_entry_keys(m: Map<int, str>, left: int, right: int) -> bool
+    requires left >= 0 && left < m.len()
+    requires right >= 0 && right < m.len()
+    requires left != right
+    ensures result
+{
+    let entries = m.entries();
+    entries[left].0 != entries[right].0
+}
+
+pure fn distinct_keys(m: Map<int, str>, left: int, right: int) -> bool
+    requires left >= 0 && left < m.len()
+    requires right >= 0 && right < m.len()
+    requires left != right
+    ensures result
+{
+    let keys = m.keys();
+    keys[left] != keys[right]
+}
+
+pure fn distinct_key_reads(m: Map<int, str>, left: int, right: int) -> bool
+    requires left != right
+    ensures result == ((left >= 0 && left < m.len()) || (right >= 0 && right < m.len()))
+{
+    let keys = m.keys();
+    keys.get(left) != keys.get(right)
+}
+
 pure fn assign_key(m: Map<int, int>, key: int, n: int) -> Map<int, int>
     ensures result[key] == n
     ensures result.len() == m.len() + (if m.has(key) { 0 } else { 1 })

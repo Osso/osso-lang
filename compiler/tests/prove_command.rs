@@ -34,9 +34,12 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 46, "{report}");
+    assert_eq!(proved, 49, "{report}");
     for law in [
         "map_entries",
+        "distinct_entry_keys",
+        "distinct_keys",
+        "distinct_key_reads",
         "binary_integer_formats",
         "binary_read_at",
         "pop_leaves_prefix",
@@ -233,18 +236,35 @@ pure fn unchanged(text: str) -> str
 }
 
 #[test]
-fn a_duplicate_key_model_is_not_a_successful_replay() {
-    check(
-        "distinct",
+fn key_uniqueness_applies_only_to_map_key_views() {
+    let file = "map_key_uniqueness.osl";
+    write_program(
+        file,
         "pure fn distinct(m: Map<int, int>) -> int
     requires m.len() == 2
     ensures m.entries()[0] != m.entries()[1]
 { m.len() }
+
+pure fn repeated_values(m: Map<int, int>) -> bool
+    requires m.entries() == [(700000, 8), (700001, 8)]
+    ensures result
+{ m.values()[0] != m.values()[1] }
+
+pure fn repeated_pairs(pairs: List<(int, int)>) -> bool
+    requires pairs == [(700000, 8), (700000, 8)]
+    ensures result
+{ pairs[0] != pairs[1] }
 ",
-        r#"unknown: distinct "distinct" at distinct.osl:2
-  the solver's example cannot be represented as an Osso input
-"#,
     );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    for verdict in [
+        r#"proved: map_key_uniqueness "distinct" at "#,
+        r#"disproved: map_key_uniqueness "repeated_values" at "#,
+        r#"disproved: map_key_uniqueness "repeated_pairs" at "#,
+    ] {
+        assert!(report.lines().any(|line| line.starts_with(verdict)), "{report}");
+    }
 }
 
 #[test]
