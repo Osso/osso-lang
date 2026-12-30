@@ -3,6 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "prove/maps.rs"]
+mod maps;
+
 fn osso(args: &[&str]) -> (String, i32) {
     let output = Command::new(env!("CARGO_BIN_EXE_osso"))
         .args(args)
@@ -233,38 +236,6 @@ pure fn unchanged(text: str) -> str
     assert_eq!(code, 1, "{report}");
     assert!(report.contains("disproved: replace_text \"reintroduced\""), "{report}");
     assert!(report.contains("proved: replace_text \"unchanged\""), "{report}");
-}
-
-#[test]
-fn key_uniqueness_applies_only_to_map_key_views() {
-    let file = "map_key_uniqueness.osl";
-    write_program(
-        file,
-        "pure fn distinct(m: Map<int, int>) -> int
-    requires m.len() == 2
-    ensures m.entries()[0] != m.entries()[1]
-{ m.len() }
-
-pure fn repeated_values(m: Map<int, int>) -> bool
-    requires m.entries() == [(700000, 8), (700001, 8)]
-    ensures result
-{ m.values()[0] != m.values()[1] }
-
-pure fn repeated_pairs(pairs: List<(int, int)>) -> bool
-    requires pairs == [(700000, 8), (700000, 8)]
-    ensures result
-{ pairs[0] != pairs[1] }
-",
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    for verdict in [
-        r#"proved: map_key_uniqueness "distinct" at "#,
-        r#"disproved: map_key_uniqueness "repeated_values" at "#,
-        r#"disproved: map_key_uniqueness "repeated_pairs" at "#,
-    ] {
-        assert!(report.lines().any(|line| line.starts_with(verdict)), "{report}");
-    }
 }
 
 #[test]
@@ -510,182 +481,6 @@ fn main() {}
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);
-}
-
-#[test]
-fn a_repeated_key_replaces_the_value_but_still_evaluates_it() {
-    let file = "map_literal.osl";
-    write_program(
-        file,
-        "pure fn literal(n: int) -> Map<int, int>
-    requires n == 700000
-    ensures result.len() == 1
-{ [n: 1.div(n - 700000), n: 2] }
-",
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert!(report.contains("n = 700000"), "{report}");
-}
-
-#[test]
-fn variable_map_inputs_may_have_repeated_keys() {
-    let file = "map_pairs.osl";
-    write_program(
-        file,
-        "pure fn repeated(pairs: List<(int, int)>) -> int
-    requires pairs == [(700000, 1), (700000, 2)]
-    ensures result == 2
-{ Map::from(pairs).len() }
-pure fn distinct(pairs: List<(int, int)>) -> int
-    requires pairs == [(700000, 1), (700001, 2)]
-    ensures result == 2
-{ Map::from(pairs).len() }
-",
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert!(report.contains("disproved: map_pairs \"repeated\""), "{report}");
-    assert!(report.contains("pairs = [(700000, 1), (700000, 2)]"), "{report}");
-    assert!(report.contains("unknown: map_pairs \"distinct\""), "{report}");
-    assert!(report.contains("replay did not confirm a failure"), "{report}");
-}
-
-#[test]
-fn map_views_keep_insertion_order_and_repeated_values() {
-    let file = "map_views.osl";
-    write_program(
-        file,
-        "pure fn wrong_order(n: int) -> int
-    requires n == 700000
-    ensures result == 1
-{ [n: 8, 1: 8].keys()[0] }
-pure fn wrong_count(n: int) -> int
-    requires n == 700000
-    ensures result == 1
-{ [n: 8, 1: 8].values().len() }
-",
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert_eq!(report.matches("disproved: map_views").count(), 2, "{report}");
-    assert_eq!(report.matches("n = 700000").count(), 2, "{report}");
-}
-
-#[test]
-fn removing_an_entry_preserves_the_order_of_the_others() {
-    let file = "map_remove.osl";
-    write_program(
-        file,
-        "pure fn order(n: int) -> List<(int, int)>
-    requires n == 700000
-    ensures result == [(5, 8), (1, 5)]
-{ let mut m = [5: 8, n: 9, 1: 5]; let _ = m.remove(n); m.entries() }
-pure fn wrong(m: Map<int, int>) -> Option<int>
-    requires m.get(7) == Some(700000)
-    ensures result.is_none()
-{ let mut out = m; out.remove(7) }
-",
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert!(report.starts_with("proved: map_remove \"order\""), "{report}");
-    assert!(report.contains("disproved: map_remove \"wrong\""), "{report}");
-    assert!(report.contains("7: 700000"), "{report}");
-}
-
-#[test]
-fn only_direct_assignment_can_add_a_map_key() {
-    let file = "map_write.osl";
-    write_program(
-        file,
-        "pure fn increment(m: Map<int, int>) -> int
-    requires !m.has(700000)
-    ensures true
-{ let mut out = m; out[700000] += 1; 0 }
-pure fn nested(m: Map<int, List<int>>) -> int
-    requires !m.has(700000)
-    ensures true
-{ let mut out = m; out[700000].push(1); 0 }
-",
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert_eq!(report.matches("the map has no key 700000").count(), 2, "{report}");
-}
-
-#[test]
-fn an_absent_map_key_panics_on_replay() {
-    let file = "map_access.osl";
-    write_program(
-        file,
-        "pure fn absent(m: Map<int, int>, key: int) -> int
-    requires key == 700000 && !m.has(key)
-    ensures true
-{ m[key] }
-",
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert!(report.contains("the map has no key 700000"), "{report}");
-}
-
-#[test]
-fn a_false_map_size_claim_is_disproved_by_replay() {
-    let file = "map_replay.osl";
-    // Generated keys cannot reach 700000. The solver must supply the singleton map.
-    let source = "\
-pure fn wrong_size(names: Map<int, str>) -> int
-    ensures result != 1 || names.entries()[0].0 != 700000
-{ names.len() }
-fn main() {}
-";
-    write_program(file, source);
-    let (report, code) = osso(&["test", file]);
-    assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("1 passed, 0 failed"), "{report}");
-
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert!(report.contains("disproved: map_replay \"wrong_size\" at "), "{report}");
-    assert!(report.contains("the contract does not hold: ensures result != 1"), "{report}");
-    assert!(report.contains("names = [700000:"), "{report}");
-}
-
-#[test]
-fn map_comparisons_are_unknown() {
-    let file = "map_unknown.osl";
-    let source = r#"
-pure fn same_maps(left: Map<int, str>, right: Map<int, str>) -> bool
-    ensures result == (right == left)
-{ left == right }
-pure fn same_map_lists(left: List<Map<int, str>>, right: List<Map<int, str>>) -> bool
-    ensures result == (right == left)
-{ left == right }
-pure fn same_optional_maps(left: Option<Map<int, str>>, right: Option<Map<int, str>>) -> bool
-    ensures result == (right == left)
-{ left == right }
-pure fn membership(items: List<Map<int, str>>, item: Map<int, str>) -> bool
-    ensures !result || !items.is_empty()
-{ items.contains(item) }
-fn main() {}
-"#;
-    write_program(file, source);
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 3, "{report}");
-    let order = "equality ignores entry order";
-    let expected = [
-        ("same_maps", order),
-        ("same_map_lists", order),
-        ("same_optional_maps", order),
-        ("membership", order),
-    ];
-    for (name, reason) in expected {
-        let title = format!("unknown: map_unknown \"{name}\" at ");
-        let mut lines = report.lines().skip_while(|line| !line.starts_with(&title));
-        assert!(lines.next().is_some(), "missing {title}: {report}");
-        assert!(lines.next().is_some_and(|line| line.contains(reason)), "{name}: {report}");
-    }
 }
 
 #[test]
