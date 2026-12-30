@@ -1000,9 +1000,12 @@ fn byte_functions(method: &str) -> Option<Native> {
         "contains" => native!(|a| {
             Value::bool(find_part(bytes(&a.value(0)), bytes(&a.value(1))).is_some())
         }),
-        "starts_with" => {
-            native!(|a| Value::bool(bytes(&a.value(0)).starts_with(bytes(&a.value(1)))))
-        }
+        "starts_with" => native!(|a| {
+            let data = a.value(0);
+            let data = bytes(&data);
+            let start = byte_position(&a.value(2), data.len());
+            Value::bool(data[start..].starts_with(bytes(&a.value(1))))
+        }),
         "ends_with" => {
             native!(|a| Value::bool(bytes(&a.value(0)).ends_with(bytes(&a.value(1)))))
         }

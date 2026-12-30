@@ -337,7 +337,9 @@ pub struct bytes: Show & Ord & Hash {
         true
     }
 
-    pub pure fn starts_with(self, part: bytes) -> bool;
+    /// Whether `part` matches exactly at byte offset `start`, without searching ahead.
+    /// An empty part matches even at the end. Panics if `start` is outside `0..=self.len()`.
+    pub pure fn starts_with(self, part: bytes, start: int = 0) -> bool;
     pub pure fn ends_with(self, part: bytes) -> bool;
 
     /// Removes one matching prefix. An empty prefix matches without removing bytes.
