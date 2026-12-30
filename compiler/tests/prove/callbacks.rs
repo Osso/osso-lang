@@ -540,8 +540,18 @@ pure fn text_min() -> Option<str>
 { ["z", "a"].min() }
 pure fn sorted_integers(xs: List<int>) -> List<int>
     requires xs.len() == 3
+    ensures result[0] <= result[1] && result[1] <= result[2]
+{ xs.sorted() }
+pure fn sorted_without_duplicate() -> List<int>
+    ensures result == [1, 2]
+{ [2, 1, 2].sorted() }
+pure fn sorted_arbitrary_length(xs: List<int>) -> List<int>
     ensures true
 { xs.sorted() }
+pure fn sorted_first_zero() -> float
+    ensures result == 0f
+    ensures 1f / result > 0f
+{ [0f, -0f, -1f].sorted()[1] }
 struct Shifted {
     value: int,
     pure fn min(self) -> Option<int> { Some(self.value + 1) }
@@ -572,7 +582,10 @@ fn main() {}
             r#"proved: exact_list_extrema "float_max""#,
             r#"disproved: exact_list_extrema "wrong_float_max""#,
             r#"unknown: exact_list_extrema "text_min""#,
-            r#"unknown: exact_list_extrema "sorted_integers""#,
+            r#"proved: exact_list_extrema "sorted_integers""#,
+            r#"disproved: exact_list_extrema "sorted_without_duplicate""#,
+            r#"unknown: exact_list_extrema "sorted_arbitrary_length""#,
+            r#"proved: exact_list_extrema "sorted_first_zero""#,
             r#"proved: exact_list_extrema "custom""#,
         ],
         "{report}"
