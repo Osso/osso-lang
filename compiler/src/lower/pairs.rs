@@ -53,7 +53,7 @@ impl<'a> Builder<'_, 'a> {
                 self.bind_owned(second, partner);
             }
             Other::Index(index) => {
-                item = self.read_item(&items, finished);
+                item = self.read_cursor(&items, finished);
                 let index = self.count_on(*index);
                 self.bind_owned(first, index);
                 self.bind_owned(second, item);

@@ -57,7 +57,7 @@ impl<'a> Builder<'_, 'a> {
 
     /// The next item. At `finished`, its slot has no value.
     pub(super) fn next_item(&mut self, cursor: &Cursor, finished: Label) -> Slot {
-        let item = self.read_item(cursor, finished);
+        let item = self.read_cursor(cursor, finished);
         if let Cursor::Index { index, .. } = *cursor {
             let one = self.word(ONE);
             self.move_by(index, BinaryOp::Add, one);
@@ -66,7 +66,7 @@ impl<'a> Builder<'_, 'a> {
     }
 
     /// An indexed cursor leaves the increment to the caller so `enumerate` can use its index.
-    pub(super) fn read_item(&mut self, cursor: &Cursor, finished: Label) -> Slot {
+    pub(super) fn read_cursor(&mut self, cursor: &Cursor, finished: Label) -> Slot {
         match *cursor {
             Cursor::Index { items, collection, index, has_numbers } => {
                 self.op(Op::HasItem { items, collection, index, otherwise: finished });
