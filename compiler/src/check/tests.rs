@@ -1734,6 +1734,9 @@ fn direct_call_spelling_respects_explicit_type_arguments() {
     let check = |call: &str| errors(&format!("fn load<T>(value: T) {{}} fn main() {{ {call}; }}"));
     assert_eq!(check("loadd::<int>(\"text\")"), LOADD_NO_EDIT);
     assert_eq!(check("loadd::<int>(1)"), LOADD_EDIT);
+    assert_eq!(check("loadd::<int, int>(1)"), LOADD_NO_EDIT);
+    let partial = "fn load<T, U>(x: T, y: U) {} fn main() { loadd::<int>(1, true); }";
+    assert_eq!(errors(partial), LOADD_EDIT);
 }
 
 #[test]
