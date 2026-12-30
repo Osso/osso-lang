@@ -78,6 +78,29 @@ impl Field {
     fn is_list(&self) -> bool {
         matches!(self.shape, Shape::List(_))
     }
+
+    fn finish(&self, value: Option<Value>, list: Vec<Value>) -> Result<Value, String> {
+        if let Some(value) = value {
+            return Ok(value);
+        }
+        if !list.is_empty() {
+            return Ok(Value::list(list));
+        }
+        if let Some(default) = &self.default {
+            return Ok(default.clone());
+        }
+        if self.is_list() && !self.required {
+            return Ok(Value::list(list));
+        }
+        match self.form {
+            Form::Flag => Ok(Value::FALSE),
+            Form::Command => Err("a command is missing".into()),
+            _ if matches!(self.shape, Shape::Option(_)) => Ok(Value::option(None)),
+            Form::Option => Err(format!("the option `--{}` is missing", self.name)),
+            Form::Value => Err(format!("the argument `<{}>` is missing", self.name)),
+            Form::Rest => Err(format!("the argument `<{}...>` is missing", self.name)),
+        }
+    }
 }
 
 /// One command: the program itself or a variant of an enum.
@@ -297,30 +320,8 @@ impl Types {
             if !args.only_values && is_help(&word) {
                 return Err(Problem::Help(self.usage(command)));
             }
-            let option = find_option(fields, &word);
-            if !args.only_values && (option.is_some() || is_option(&word)) {
-                let (index, attached) = option.ok_or_else(|| {
-                    wrong(format!("there is no option `{}`", String::from_utf8_lossy(&word)))
-                })?;
-                let field = &fields[index];
-                if values[index].is_some() {
-                    return Err(wrong(format!("the option `--{}` is there twice", field.name)));
-                }
-                if field.form == Form::Flag {
-                    if let Some(attached) = attached {
-                        let joined = joined_option(fields, &word, &attached).ok_or_else(|| {
-                            wrong(format!("the option `--{}` has no value", field.name))
-                        })?;
-                        args.words.push_front(joined);
-                    }
-                    values[index] = Some(Value::TRUE);
-                    continue;
-                }
-                let text = attached.or_else(|| args.words.pop_front());
-                let text = text
-                    .ok_or_else(|| wrong(format!("the option `--{}` needs a value", field.name)))?;
-                let value = read_value(field, text).map_err(wrong)?;
-                if field.is_list() {
+            if let Some((index, value)) = args.read_option(fields, &values, &word).map_err(wrong)? {
+                if fields[index].is_list() {
                     lists[index].push(value);
                 } else {
                     values[index] = Some(value);
@@ -349,29 +350,12 @@ impl Types {
                 )));
             }
         }
-        let finish = |((field, value), list): ((&Field, Option<Value>), Vec<Value>)| {
-            if let Some(value) = value {
-                return Ok(value);
-            }
-            if !list.is_empty() {
-                return Ok(Value::list(list));
-            }
-            if let Some(default) = &field.default {
-                return Ok(default.clone());
-            }
-            if field.is_list() && !field.required {
-                return Ok(Value::list(list));
-            }
-            match field.form {
-                Form::Flag => Ok(Value::FALSE),
-                Form::Command => Err(wrong("a command is missing".into())),
-                _ if matches!(field.shape, Shape::Option(_)) => Ok(Value::option(None)),
-                Form::Option => Err(wrong(format!("the option `--{}` is missing", field.name))),
-                Form::Value => Err(wrong(format!("the argument `<{}>` is missing", field.name))),
-                Form::Rest => Err(wrong(format!("the argument `<{}...>` is missing", field.name))),
-            }
-        };
-        fields.iter().zip(values).zip(lists).map(finish).collect()
+        fields
+            .iter()
+            .zip(values)
+            .zip(lists)
+            .map(|((field, value), list)| field.finish(value, list).map_err(wrong))
+            .collect()
     }
 
     // Help
@@ -457,6 +441,41 @@ struct Args {
     words: VecDeque<Vec<u8>>,
     /// After `--`, a word that starts with `-` is a value.
     only_values: bool,
+}
+
+impl Args {
+    fn read_option(
+        &mut self,
+        fields: &[Field],
+        values: &[Option<Value>],
+        word: &[u8],
+    ) -> Result<Option<(usize, Value)>, String> {
+        if self.only_values {
+            return Ok(None);
+        }
+        let Some((index, attached)) = find_option(fields, word) else {
+            if is_option(word) {
+                return Err(format!("there is no option `{}`", String::from_utf8_lossy(word)));
+            }
+            return Ok(None);
+        };
+        let field = &fields[index];
+        if values[index].is_some() {
+            return Err(format!("the option `--{}` is there twice", field.name));
+        }
+        if field.form == Form::Flag {
+            if let Some(rest) = attached {
+                let joined = joined_option(fields, word, &rest)
+                    .ok_or_else(|| format!("the option `--{}` has no value", field.name))?;
+                self.words.push_front(joined);
+            }
+            return Ok(Some((index, Value::TRUE)));
+        }
+        let data = attached
+            .or_else(|| self.words.pop_front())
+            .ok_or_else(|| format!("the option `--{}` needs a value", field.name))?;
+        Ok(Some((index, read_value(field, data)?)))
+    }
 }
 
 fn is_help(word: &[u8]) -> bool {
