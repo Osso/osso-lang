@@ -51,7 +51,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 83, "{report}");
+    assert_eq!(proved, 84, "{report}");
     for law in [
         "nearest_integer",
         "text_slice",
@@ -87,6 +87,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "byte_enumerate",
         "list_enumerate",
         "list_reverse",
+        "sorted_three",
         "exact_bounds",
         "float_bounds",
         "list_bounds",
@@ -133,6 +134,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "bytes::overwrite",
         "std::binary::read",
         "List::reversed",
+        "List::sorted",
         "List::min",
         "List::max",
         "List::fold",

@@ -569,6 +569,15 @@ pure fn exact_bounds(items: List<num>) -> (Option<num>, Option<num>)
     (items.min(), items.max())
 }
 
+pure fn sorted_three(a: num, b: num, c: num) -> List<num>
+    ensures result.len() == 3
+    ensures result[0] == a.min(b).min(c)
+    ensures result[2] == a.max(b).max(c)
+    ensures result[0] + result[1] + result[2] == a + b + c
+{
+    [a, b, c].sorted()
+}
+
 pure fn list_extrema(a: int, b: int, c: int) -> (Option<int>, Option<int>)
     ensures result == (Some(a.min(b).min(c)), Some(a.max(b).max(c)))
 {
