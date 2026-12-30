@@ -13,3 +13,5 @@ strip = "symbols"
 [profile.release.package.osso]
 # Spend more time on the Rust release build to shrink every standalone Osso program.
 codegen-units = 1
+# Cargo 1.100.1 left symbols in this package with only the profile-wide setting.
+strip = "symbols"
