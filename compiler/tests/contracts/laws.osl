@@ -188,6 +188,18 @@ pure fn text_chars(text: str, i: int)
     assert(chars.join("") == text);
 }
 
+pure fn text_utf16(text: str, suffix: str)
+    ensures true
+{
+    let units = text.utf16_len();
+    assert(text.char_count() <= units);
+    assert(units <= 2 * text.char_count());
+    assert(units <= text.byte_len());
+    assert(text.byte_len() <= 3 * units);
+    assert((text + suffix).utf16_len() == units + suffix.utf16_len());
+    assert("Aé€😀".utf16_len() == 5);
+}
+
 pure fn text_parts(text: str, n: int) -> str
     ensures text.starts_with(result)
     ensures n > 0 || result == ""
