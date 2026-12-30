@@ -15,6 +15,7 @@ type Group = Arc<[Type]>;
 enum Parameter {
     Error(u32),
     Argument(u32),
+    Compared(u32, u32),
 }
 
 type Expansions<K> = BTreeSet<(K, Arc<[Parameter]>, u32)>;
@@ -228,6 +229,23 @@ fn substitute(group: &[Type], args: &[Type]) -> Vec<Type> {
     union_members(group.iter().map(|ty| ty.substitute(args, None)).collect())
 }
 
+/// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree. Follow
+/// corresponding positions through ordered constructors, not through sorted unions.
+fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
+    let (left, right) = match (left, right) {
+        (Type::Param(a), Type::Param(b)) if a != b => {
+            found.insert(Parameter::Compared(*a.min(b), *a.max(b)));
+            return;
+        }
+        (Type::Named(a), Type::Named(b)) if a.item == b.item => (&a.args, &b.args),
+        (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => (a, b),
+        _ => return,
+    };
+    for (a, b) in left.iter().zip(right.iter()) {
+        comparisons(a, b, found);
+    }
+}
+
 /// X | E<A> can become E<List<B>> | E<List<A>>. Even if A keeps growing, a change
 /// from B to C can still expose a conflict. Keep the set finite by ignoring nesting depth.
 fn parameters(group: &[Type]) -> Arc<[Parameter]> {
@@ -244,10 +262,13 @@ fn parameters(group: &[Type]) -> Arc<[Parameter]> {
             false
         });
     }
+    if let Some([left, right]) = same_declaration(group) {
+        comparisons(left, right, &mut found);
+    }
     found.into_iter().collect()
 }
 
-/// Stop repeated growth only with the same error parameters and argument parameters.
+/// Stop repeated growth only with the same parameters and comparisons.
 fn forward<K: Copy + Ord>(
     group: &[Type],
     args: &[Type],
