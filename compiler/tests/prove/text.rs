@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use super::{osso, write_program};
 
 #[test]
@@ -540,6 +542,45 @@ fn main() {}
     assert!(report.contains("disproved: text_byte_offset_replay \"wrong_offset\" at "), "{report}");
     assert!(report.contains("the contract does not hold: ensures"), "{report}");
     assert!(report.contains(r#"text = "é!""#), "{report}");
+}
+
+#[test]
+fn proves_240_utf16_offset_sums_and_ordered_selection() {
+    let file = "count240.osl";
+    let mut source = String::from(
+        "pure fn offsets(text: str) -> int\n    ensures result >= 0\n{\n    let mut total = 0;\n",
+    );
+    for units in 0..240 {
+        writeln!(source, "    total += text.byte_offset_from_utf16({units}).unwrap_or(0);")
+            .unwrap();
+    }
+    source.push_str(
+        r#"    total
+}
+
+pure fn selection(text: str, start: int, end: int)
+    requires start <= end
+    ensures true
+{
+    let Some(first) = text.byte_offset_from_utf16(start) else {
+        return;
+    };
+    let Some(last) = text.byte_offset_from_utf16(end) else {
+        return;
+    };
+    assert(text.slice(first..last).utf16_len() == end - start);
+}
+"#,
+    );
+    write_program(file, &source);
+
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"proved: count240 "offsets""#, r#"proved: count240 "selection""#],
+        "{report}"
+    );
 }
 
 #[test]
