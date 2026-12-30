@@ -451,9 +451,6 @@ pure fn caller(n: int) -> int
 pure fn joined(items: List<str>) -> int
     ensures result < 3
 { items.len() }
-pure fn rare(n: int) -> int
-    requires n * n == 15241578750190521
-{ n }
 pure fn sealed(key: bytes, nonce: bytes) -> int
     requires key.len() == 32 && nonce.len() == 12
 { key.len() }
@@ -489,12 +486,9 @@ failed: app "contract of joined" at src/main.osl:13
     at src/main.osl:13:13 in joined
          items = ["", "", ""]
 
-too few inputs: app "contract of rare" at src/main.osl:16
-  too few generated inputs meet `requires`: 0; only a test that calls the function checks its contract
-
-failed: app "contract of stops" at src/main.osl:30
+failed: app "contract of stops" at src/main.osl:27
   the contract does not hold: requires n > 0
-    at src/main.osl:31:3 in stops
+    at src/main.osl:28:3 in stops
          n = 0
 
 4 passed, 4 failed, 0 unchanged since their last pass"#;
@@ -502,6 +496,35 @@ failed: app "contract of stops" at src/main.osl:30
     // A release build has no contracts unless it asks for them.
     let nothing = "0 passed, 0 failed, 0 unchanged since their last pass";
     assert_eq!(project.test(&["--release"]), (nothing.to_string(), 0));
+}
+
+#[test]
+fn panic_text_does_not_make_a_test_undecided() {
+    let main = r#"pure fn stops(n: int) -> int
+    ensures true
+{ panic("too few generated inputs meet `requires`: from a panic"); }
+pure fn rare(n: int) -> int
+    requires n * n == 15241578750190521
+{ n }
+fn main() {}
+"#;
+    let tests = r#"test "stops" { panic("too few generated inputs meet `requires`: from a panic"); }
+"#;
+    let project = Project::new("panic_status", &[("main.osl", main), ("main.test.osl", tests)]);
+
+    for args in [&[][..], &["--release", "--contracts"][..]] {
+        let (report, code) = project.test(args);
+        assert_eq!(code, 1, "{args:?}: {report}");
+        for header in [
+            "failed: app \"stops\" at ",
+            "failed: app \"contract of stops\" at ",
+            "too few inputs: app \"contract of rare\" at ",
+        ] {
+            assert!(report.lines().any(|line| line.starts_with(header)), "{args:?}: {report}");
+        }
+        let summary = "0 passed, 2 failed, 0 unchanged since their last pass";
+        assert!(report.ends_with(summary), "{args:?}: {report}");
+    }
 }
 
 /// The types in `Chain<int>` have no end, but its values have one.
