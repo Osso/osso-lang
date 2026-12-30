@@ -1,5 +1,5 @@
 use std::cli;
-use std::cli::{AtLeast, AtMost, CliError, Help, Named, Positional, Required, Short};
+use std::cli::{Argument, AtLeast, AtMost, CliError, Help, Named, Positional, Required, Short};
 
 enum Sort {
     New,
@@ -92,7 +92,51 @@ fn try(line: str) {
     }
 }
 
+fn test_scan_bytes() {
+    let cluster = b"-aa\xfe";
+    let mut scanner = cli::scan_bytes([
+        b"\xff",
+        cluster,
+        b"--tag",
+        b"--tag=",
+        b"--\xff=left=\x00",
+        b"-",
+        b"--",
+        b"-B",
+        b"--tag=x",
+        b"--",
+    ]);
+    assert(scanner.next() == Some(Argument::Operand(b"\xff")));
+    assert(scanner.next() == Some(Argument::Short(b"a", cluster)));
+    assert(scanner.next() == Some(Argument::Short(b"a", cluster)));
+    assert(scanner.next() == Some(Argument::Short(b"\xfe", cluster)));
+    assert(scanner.next() == Some(Argument::Long(b"--tag", None)));
+    assert(scanner.next() == Some(Argument::Long(b"--tag", Some(b""))));
+    assert(scanner.next() == Some(Argument::Long(b"--\xff", Some(b"left=\x00"))));
+    assert(scanner.next() == Some(Argument::Operand(b"-")));
+    assert(scanner.next() == Some(Argument::Operand(b"-B")));
+    assert(scanner.next() == Some(Argument::Operand(b"--tag=x")));
+    assert(scanner.next() == Some(Argument::Operand(b"--")));
+    assert(scanner.next() == None);
+}
+
+fn test_scanner_take_value() {
+    let mut scanner = cli::scan_bytes([b"-aB56", b"--input", b"-xy", b"-o", b"--", b"-n"]);
+    assert(scanner.next() == Some(Argument::Short(b"a", b"-aB56")));
+    assert(scanner.next() == Some(Argument::Short(b"B", b"-aB56")));
+    assert(scanner.take_value() == Some(b"56"));
+    assert(scanner.next() == Some(Argument::Long(b"--input", None)));
+    assert(scanner.take_value() == Some(b"-xy"));
+    assert(scanner.next() == Some(Argument::Short(b"o", b"-o")));
+    assert(scanner.take_value() == Some(b"--"));
+    assert(scanner.next() == Some(Argument::Short(b"n", b"-n")));
+    assert(scanner.take_value() == None);
+    assert(scanner.next() == None);
+}
+
 fn main() {
+    test_scan_bytes();
+    test_scanner_take_value();
     match cli::read::<Defaults>("tool", "", ["--label", "given", "one"]) {
         Ok(args) => assert(args.label == "given" && args.words == ["one"]),
         _ => panic("expected explicit arguments"),
