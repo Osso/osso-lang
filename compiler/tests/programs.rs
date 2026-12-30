@@ -402,6 +402,27 @@ fn the_compiler_works_under_a_memory_limit() {
 }
 
 #[test]
+fn an_address_limit_just_above_one_gib_leaves_room_for_main() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let file = dir.join("arena.osl");
+    let program = dir.join("arena");
+    std::fs::write(&file, "fn main() { print(42); }").unwrap();
+    let build = osso(&["build", file.to_str().unwrap(), "-o", program.to_str().unwrap()]);
+    assert!(build.status.success(), "{build:?}");
+    for executable in [Path::new(env!("CARGO_BIN_EXE_osso")), &program] {
+        let mut command = Command::new("prlimit");
+        command.arg("--as=1207959552").arg(executable);
+        if executable != program {
+            command.args(["eval", "6 * 7"]);
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{executable:?}: {output:?}");
+        assert_eq!(text(&output.stdout), "42\n");
+    }
+    std::fs::remove_file(program).unwrap();
+}
+
+#[test]
 fn commands_share_one_stack_with_the_program_and_tests() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("one_stack.osl");
     std::fs::write(

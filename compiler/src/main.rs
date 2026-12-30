@@ -29,6 +29,20 @@ Use `osso <command> --help` for options and examples.";
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+// Rust allocates before main. A 1 GiB first arena can leave no room for the 256 MiB stack.
+// SAFETY: this ELF entry points to a no-argument initializer that does not unwind.
+#[used]
+#[unsafe(link_section = ".init_array")]
+static ARENA_SIZE: extern "C" fn() = {
+    extern "C" fn set_arena_size() {
+        // SAFETY: the option takes a size in KiB. An explicit environment setting wins.
+        unsafe {
+            mimalloc::sys::mi_option_set_default(mimalloc::sys::mi_option_arena_reserve, 64 * 1024)
+        }
+    }
+    set_arena_size
+};
+
 /// Wrong usage, unreadable files and compile errors.
 const FAILURE: u8 = 2;
 
