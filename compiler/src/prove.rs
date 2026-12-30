@@ -64,6 +64,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         pending: Vec::new(),
         names: 0,
         updates: HashMap::default(),
+        positions: HashMap::default(),
         filters: HashMap::default(),
         params: Vec::new(),
         stack: vec![id],
@@ -158,6 +159,8 @@ struct Prover<'a> {
     names: usize,
     /// For a list that is a copy with one new item: the old list, the index and the item.
     updates: HashMap<Term, (Term, Term, Term)>,
+    /// The first position for a map and a key. Negative means absent.
+    positions: HashMap<(Term, Term), Term>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     params: Vec<Term>,
@@ -954,17 +957,27 @@ impl<'a> Prover<'a> {
         };
         let mut map = one_item(first);
         for entry in rest {
-            let next = self.put_entry(&pair, &map, entry)?;
-            map = self.define(next, ty)?;
+            let key = self.field(&pair, 0, 0, entry)?;
+            map = self.put_entry(ty, &map, &key, entry)?;
         }
         Ok(map)
     }
 
-    fn put_entry(&mut self, pair: &Type, map: &str, entry: &str) -> Step<Term> {
-        let key = self.field(pair, 0, 0, entry)?;
-        let (present, position) = self.map_position(pair, map, &key)?;
-        let index = format!("(ite {present} {position} (seq.len {map}))");
-        Ok(replace_item(map, &index, entry))
+    fn put_entry(&mut self, ty: &Type, map: &str, key: &str, entry: &str) -> Step<Term> {
+        let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map update") };
+        let (present, position) = self.map_position(&pair, map, key)?;
+        let index = self.unused_name();
+        self.tell(&format!(
+            "(define-fun {index} () Int (ite {present} {position} (seq.len {map})))"
+        ))?;
+        let result = self.define(replace_item(map, &index, entry), ty)?;
+        // Z3 struggles to recover these facts from the two sequence extracts.
+        self.tell(&format!(
+            "(assert (= (seq.len {result}) (+ (seq.len {map}) (ite {present} 0 1))))"
+        ))?;
+        self.tell(&format!("(assert (= {} {entry}))", item_at(&result, &index)))?;
+        self.positions.insert((result.clone(), key.into()), index);
+        Ok(result)
     }
 
     /// Without a literal list we do not know which keys repeat. If no entry was
@@ -1467,23 +1480,35 @@ impl<'a> Prover<'a> {
                 let of = self.ty(frame, &value.ty);
                 let (index, rest) = indexes.split_last().expect("each index has a value");
                 let data = self.read(frame, value, rest, state)?;
-                let whole = match self.kind(&of)? {
-                    Kind::Map(pair) => {
-                        let entry = self.data(&pair, 0, &[index.clone(), new])?;
-                        self.put_entry(&pair, &data, &entry)?
-                    }
-                    Kind::List(_) => {
-                        let inside = self.has_index(&data, index);
-                        self.require(state, inside, Site { frame, span: place.span })?;
-                        let list = self.define(replace_item(&data, index, &new), &of)?;
-                        self.updates.insert(list.clone(), (data, index.clone(), new));
-                        list
-                    }
-                    _ => return unknown("it indexes an unsupported type"),
-                };
+                let site = Site { frame, span: place.span };
+                let whole = self.write_index(&of, data, index, new, state, site)?;
                 self.write(frame, value, rest, whole, state)
             }
             _ => unreachable!("the checker allows only variables and their parts"),
+        }
+    }
+
+    fn write_index(
+        &mut self,
+        ty: &Type,
+        data: Term,
+        index: &Term,
+        new: Term,
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<Term> {
+        match self.kind(ty)? {
+            Kind::Map(pair) => {
+                let entry = self.data(&pair, 0, &[index.clone(), new])?;
+                self.put_entry(ty, &data, index, &entry)
+            }
+            Kind::List(_) => {
+                self.require(state, self.has_index(&data, index), site)?;
+                let list = self.define(replace_item(&data, index, &new), ty)?;
+                self.updates.insert(list.clone(), (data, index.clone(), new));
+                Ok(list)
+            }
+            _ => unknown("it indexes an unsupported type"),
         }
     }
 

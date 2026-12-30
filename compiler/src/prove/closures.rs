@@ -278,6 +278,10 @@ impl<'a> Prover<'a> {
         self.symbol_allowed()?;
         let Type::Tuple(fields) = pair else { unreachable!("entry pair") };
         self.check_equality(&fields[0], &mut Vec::new())?;
+        let query = (map.to_owned(), key.to_owned());
+        if let Some(position) = self.positions.get(&query) {
+            return Ok((format!("(>= {position} 0)"), position.clone()));
+        }
         let item = self.unused_name();
         let value = format!("(= {} {key})", self.field(pair, 0, 0, &item)?);
         let position = self.unused_name();
@@ -287,6 +291,7 @@ impl<'a> Prover<'a> {
             format!("(= {position} {index})")
         })?;
         self.tell(&format!("(assert {fact})"))?;
+        self.positions.insert(query, position.clone());
         Ok((present, position))
     }
 
