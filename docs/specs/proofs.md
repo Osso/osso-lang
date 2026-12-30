@@ -25,6 +25,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: each item of a list has a wrapper in the terms for Z3, because Z3 can call a possible case impossible when a sequence is directly in a sequence ([issue 11545](https://github.com/Z3Prover/z3/issues/11545)). Without it, 2 of 1,020 random contracts were `proved` but false. With it, none of about 10,000 was.
 - [x] CHOSEN: contradictory `requires` give `unknown`, not `proved`.
 
+- CHOSEN: Outside callbacks, `str.replace` leaves the source unchanged if the pattern is absent. For a one-character pattern, the prover tracks which individual characters remain or are introduced through a chain of replacements. It does not model the full result text.
+
 ### What `prove` knows
 
 | Part | Known | `unknown` |

@@ -154,6 +154,13 @@ pure fn from_list(pairs: List<(int, str)>) -> Map<int, str>
     Map::from(pairs)
 }
 
+pure fn escape_text(text: str) -> str
+    ensures !result.contains("<") && !result.contains(">") && !result.contains("\"")
+    ensures result.contains("é") == text.contains("é")
+{
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
 pure fn floats(a: float) -> bool
     ensures result
 {

@@ -66,6 +66,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         updates: HashMap::default(),
         position_sorts: Vec::new(),
         filters: HashMap::default(),
+        replacements: HashMap::default(),
         params: Vec::new(),
         stack: vec![id],
         assumes: false,
@@ -163,6 +164,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
+    /// Replacement result to source, pattern and replacement text.
+    replacements: HashMap<Term, (Term, Term, Term)>,
     params: Vec<Term>,
     /// The functions that are being executed.
     stack: Vec<BodyId>,
@@ -1932,6 +1935,18 @@ impl<'a> Prover<'a> {
         Ok(bytes)
     }
 
+    /// One character cannot straddle the boundary between a replacement and the source.
+    fn text_contains(&self, text: &str, part: &str) -> Term {
+        let contains = format!("(str.contains {text} {part})");
+        let Some((source, old, new)) = self.replacements.get(text) else { return contains };
+        let kept = self.text_contains(source, part);
+        format!(
+            "(ite (and (= (str.len {old}) 1) (= (str.len {part}) 1)) \
+             (or (and (not (= {part} {old})) {kept}) \
+             (and (str.contains {source} {old}) (str.contains {new} {part}))) {contains})"
+        )
+    }
+
     /// What a runtime function gives.
     fn native(
         &mut self,
@@ -1962,7 +1977,13 @@ impl<'a> Prover<'a> {
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
             "str::byte_len" => self.byte_len(a)?,
-            "str::contains" => format!("(str.contains {a} {b})"),
+            "str::contains" => self.text_contains(a, b),
+            "str::replace" => {
+                let result = self.symbol(ty)?;
+                self.tell(&format!("(assert (=> (not (str.contains {a} {b})) (= {result} {a})))"))?;
+                self.replacements.insert(result.clone(), (a.into(), b.into(), values[2].clone()));
+                result
+            }
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
             "Map::from" => self.map_from_list(ty, a)?,

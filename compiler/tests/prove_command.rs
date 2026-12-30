@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 34, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 35, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -43,6 +43,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     for model in [
         "Option::and_then",
         "Option::is_some_and",
+        "str::replace",
         "List::push",
         "Map::insert",
         "Map::remove",
@@ -59,7 +60,28 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("34 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("35 passed, 0 failed"), "{report}");
+}
+
+#[test]
+fn a_replacement_can_reintroduce_a_character() {
+    let file = "replace_text.osl";
+    write_program(
+        file,
+        r#"pure fn reintroduced(text: str) -> str
+    requires text == "é"
+    ensures !result.contains("é")
+{ text.replace("é", "a").replace("a", "é!") }
+pure fn unchanged(text: str) -> str
+    requires !text.contains("ab")
+    ensures result == text
+{ text.replace("ab", "cd") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: replace_text \"reintroduced\""), "{report}");
+    assert!(report.contains("proved: replace_text \"unchanged\""), "{report}");
 }
 
 #[test]
