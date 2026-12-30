@@ -28,9 +28,51 @@ struct Region {
     name: String,
     /// Index into `files`.
     file: usize,
+    #[serde(with = "positions")]
     places: Vec<Place>,
     variables: Vec<(Box<str>, i32)>,
     owned: Owned,
+}
+
+/// Calls are close in machine code and often in the source. Source positions can go
+/// backwards, for example at the stack overflow handler at the end of a function.
+mod positions {
+    use super::Place;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::ops::Range;
+
+    #[derive(Serialize, Deserialize)]
+    struct Gap<L> {
+        code: u32,
+        line: i64,
+        column: i64,
+        live: L,
+    }
+
+    pub fn serialize<S: Serializer>(places: &[Place], out: S) -> Result<S::Ok, S::Error> {
+        let mut previous = (0, 0, 0);
+        out.collect_seq(places.iter().map(|place| {
+            let (line, column) = (place.source.0 as i64, i64::from(place.source.1));
+            let (at, row, col) = std::mem::replace(&mut previous, (place.at, line, column));
+            Gap { code: place.at - at, line: line - row, column: column - col, live: &place.live }
+        }))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<Place>, D::Error> {
+        let gaps = Vec::<Gap<Vec<Range<u32>>>>::deserialize(input)?;
+        let (mut at, mut line, mut column) = (0u32, 0usize, 0u32);
+        gaps.into_iter()
+            .map(|gap| {
+                let overflow = || serde::de::Error::custom("panic position overflow");
+                at = at.checked_add(gap.code).ok_or_else(overflow)?;
+                line = line.checked_add_signed(gap.line as isize).ok_or_else(overflow)?;
+                column =
+                    u32::try_from(i64::from(column).checked_add(gap.column).ok_or_else(overflow)?)
+                        .map_err(|_| overflow())?;
+                Ok(Place { at, source: (line, column), live: gap.live })
+            })
+            .collect()
+    }
 }
 
 /// Temporary indexes for dev panic reports and release debug information.

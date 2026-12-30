@@ -713,6 +713,24 @@ fn main() {{
 }
 
 #[test]
+fn dev_trace_preserves_positions_that_move_backwards() {
+    let name = format!("trace_order_{}.osl", std::process::id());
+    let source = "fn main() {\n    let first = 7;\n    let value = call(\n        first + 2\n    );\n    print(value);\n}\nfn call(n: int) -> int { print(\"🙂\"); panic(\"stop\"); }\n";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
+    let program = file.with_extension("dev");
+    std::fs::write(&file, source).unwrap();
+    let built = osso(&["build", &name, "-o", program.to_str().unwrap()]);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    std::fs::remove_file(file).unwrap();
+    let result = Command::new(&program).output().unwrap();
+    std::fs::remove_file(program).unwrap();
+    assert_eq!(result.status.code(), Some(101));
+    let trace = text(&result.stderr);
+    assert!(trace.contains(&format!("{name}:8:38 in call")), "{trace}");
+    assert!(trace.contains(&format!("{name}:3:17 in main")), "{trace}");
+}
+
+#[test]
 fn dev_trace_size_ignores_comment_width() {
     let name = format!("trace_size_{}.osl", std::process::id());
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
