@@ -682,6 +682,46 @@ fn main() {}
 }
 
 #[test]
+fn known_length_lists_order_numeric_tuple_keys() {
+    let file = "numeric_tuple_keys.osl";
+    write_program(
+        file,
+        r#"pure fn sorted_float_ties() -> (int, int, int, int)
+    ensures result == (1, 2, 0, 3)
+{
+    let nan = 0f / 0f;
+    let sorted = [(nan, 3), (0f, 2), (-0f, 1), (nan, 0)].sorted_by(entry => entry);
+    (sorted[0].1, sorted[1].1, sorted[2].1, sorted[3].1)
+}
+pure fn wrong_tuple_maximum(marker: int)
+    requires marker == 700001
+{
+    let nan = 0f / 0f;
+    let maximum = [1, 2].max_by(item => (nan, item));
+    assert(maximum == Some(1));
+}
+pure fn text_tuple_key() -> List<(int, str)>
+    ensures true
+{ [(1, "z"), (1, "a")].sorted_by(entry => entry) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: numeric_tuple_keys "sorted_float_ties""#,
+            r#"disproved: numeric_tuple_keys "wrong_tuple_maximum""#,
+            r#"unknown: numeric_tuple_keys "text_tuple_key""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the assertion is false: assert(maximum == Some(1))"), "{report}");
+    assert!(report.contains("marker = 700001"), "{report}");
+}
+
+#[test]
 fn dynamic_list_fold_is_unknown_even_with_a_true_postcondition() {
     let file = "dynamic_list_fold.osl";
     write_program(
