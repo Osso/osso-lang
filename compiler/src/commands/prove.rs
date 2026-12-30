@@ -76,6 +76,28 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         all.into_iter().filter_map(|contract| Some((contract, *contract.inputs.as_ref().err()?)));
     let unknown: Vec<(&Contract, &str)> = unknown.collect();
 
+    let mut proofs = prove_dependencies(&program, &analysis, &wanted).map_err(fail)?;
+    let disproved =
+        check_examples(image, &bindings.libraries, &mut tests, &mut proofs).map_err(fail)?;
+
+    let report =
+        Report { tests: &tests, contracts: &contracts, proofs: &proofs, disproved: &disproved };
+    let broken = wanted.iter().filter(|body| disproved.contains_key(body)).count();
+    let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
+    // Every function gets its lines, also after one that is not proved.
+    let failed = wanted.map(|test| report.show(test)).filter(|is_proved| !is_proved).count();
+    for (contract, reason) in &unknown {
+        println!("unknown: {} \"{}\" at {}", contract.module, contract.name, contract.place);
+        println!("  {reason}");
+    }
+    Ok(Outcome { disproved: broken, unknown: failed - broken + unknown.len() })
+}
+
+fn prove_dependencies(
+    program: &osso::program::Program,
+    analysis: &osso::analysis::Analysis,
+    wanted: &[BodyId],
+) -> Result<HashMap<Instance, Proof>, String> {
     let mut proofs = HashMap::default();
     let mut open: Vec<_> = wanted.iter().map(|&body| (Instance::plain(body), Vec::new())).collect();
     while let Some((instance, mut path)) = open.pop() {
@@ -91,28 +113,14 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
             });
             continue;
         }
-        let proof = prove(&program, &analysis, instance).map_err(fail)?;
+        let proof = prove(program, analysis, instance)?;
         if !instance.types.is_empty() {
             path.push(instance.body);
         }
         open.extend(proof.uses.iter().cloned().map(|used| (used, path.clone())));
         entry.insert(proof);
     }
-
-    let disproved =
-        check_examples(image, &bindings.libraries, &mut tests, &mut proofs).map_err(fail)?;
-
-    let report =
-        Report { tests: &tests, contracts: &contracts, proofs: &proofs, disproved: &disproved };
-    let broken = wanted.iter().filter(|body| disproved.contains_key(body)).count();
-    let wanted = tests.iter().filter(|test| wanted.contains(&test.body));
-    // Every function gets its lines, also after one that is not proved.
-    let failed = wanted.map(|test| report.show(test)).filter(|is_proved| !is_proved).count();
-    for (contract, reason) in &unknown {
-        println!("unknown: {} \"{}\" at {}", contract.module, contract.name, contract.place);
-        println!("  {reason}");
-    }
-    Ok(Outcome { disproved: broken, unknown: failed - broken + unknown.len() })
+    Ok(proofs)
 }
 
 /// Without an answer from the solver, run generated inputs as in `osso test`.
@@ -193,13 +201,9 @@ impl Report<'_> {
         }
         title("proved");
         if !used.is_empty() {
-            let mut names = Vec::new();
-            for instance in &used {
-                let name = self.name_of(instance.body);
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
+            let mut seen = foldhash::HashSet::default();
+            let names: Vec<_> =
+                used.iter().filter(|i| seen.insert(i.body)).map(|i| self.name_of(i.body)).collect();
             println!("  with the contracts of: {}", names.join(", "));
             println!("  assumes: every call ends, and the stack is large enough");
         }
