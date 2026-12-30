@@ -132,6 +132,25 @@ pure fn text_byte_offset(text: str, n: int)
     }
 }
 
+pure fn adjacent_boundaries(text: str, at: int)
+    ensures true
+{
+    let next = text.next_char_boundary(at);
+    let previous = text.previous_char_boundary(at);
+    assert(next.is_some() == (text.is_char_boundary(at) && at < text.byte_len()));
+    assert(previous.is_some() == (text.is_char_boundary(at) && at > 0));
+    if let Some(end) = next {
+        assert(at < end && end <= at + 4);
+        assert(text.slice(at..end).char_count() == 1);
+        assert(text.previous_char_boundary(end) == Some(at));
+    }
+    if let Some(start) = previous {
+        assert(at - 4 <= start && start < at);
+        assert(text.slice(start..at).char_count() == 1);
+        assert(text.next_char_boundary(start) == Some(at));
+    }
+}
+
 pure fn text_scalar(text: str, i: int) -> Option<str>
     ensures result == text.char_at(i)
     ensures result.is_some() == (0 <= i && i < text.char_count())

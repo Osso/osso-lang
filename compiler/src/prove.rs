@@ -2552,6 +2552,24 @@ impl<'a> Prover<'a> {
         self.option_value(ty, &present, offset)
     }
 
+    fn adjacent_boundary(&mut self, text: &str, at: &str, forward: bool, ty: &Type) -> Step<Term> {
+        let index = self.char_index(text, at)?;
+        let (op, room) = if forward {
+            ("+", format!("(< {at} (byte_len {text}))"))
+        } else {
+            ("-", format!("(> {at} 0)"))
+        };
+        let present = format!("(and (>= {index} 0) {room})");
+        let neighbor = format!("({op} {index} 1)");
+        let offset = format!("(byte_offset {text} {neighbor})");
+        let position = self.char_index(text, &offset)?;
+        let (first, last) = if forward { (at, offset.as_str()) } else { (offset.as_str(), at) };
+        self.tell(&format!(
+            "(assert (=> {present} (and (= {position} {neighbor}) (<= 1 (- {last} {first}) 4))))"
+        ))?;
+        self.option_value(ty, &present, offset)
+    }
+
     fn text_slice(
         &mut self,
         text: &str,
@@ -2673,6 +2691,8 @@ impl<'a> Prover<'a> {
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
             "str::byte_offset_from_char" => self.byte_offset_from_char(a, b, ty)?,
+            "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
+            "str::previous_char_boundary" => self.adjacent_boundary(a, b, false, ty)?,
             "str::contains" => self.text_contains(a, b),
             "str::replace" => {
                 let result = self.symbol(ty)?;
