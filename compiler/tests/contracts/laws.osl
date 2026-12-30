@@ -813,6 +813,14 @@ pure fn escape_text(text: str) -> str
     text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }
 
+pure fn float_bounds(items: List<float>) -> (float, float)
+    requires !items.is_empty()
+    requires items.all(n => !n.is_nan())
+    ensures items.all(n => result.0 <= n && n <= result.1)
+{
+    (items.min().unwrap_or(0f), items.max().unwrap_or(0f))
+}
+
 pure fn floats(a: float) -> bool
     ensures result
 {
