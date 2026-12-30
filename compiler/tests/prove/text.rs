@@ -584,6 +584,33 @@ pure fn selection(text: str, start: int, end: int)
 }
 
 #[test]
+fn utf16_offset_sum_replays_a_negative_default_inside_a_surrogate_pair() {
+    let file = "utf16_offset_sum_replay.osl";
+    write_program(
+        file,
+        r#"pure fn offset_sum(text: str) -> int
+    requires text == "😀!"
+    ensures result >= 0
+{
+    let offset = text.byte_offset_from_utf16(1);
+    let mut total = offset.unwrap_or(0);
+    total += offset.unwrap_or(-1);
+    total
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"disproved: utf16_offset_sum_replay "offset_sum""#],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result >= 0"), "{report}");
+    assert!(report.contains(r#"text = "😀!""#), "{report}");
+}
+
+#[test]
 fn splitting_with_an_empty_separator_panics_before_returning() {
     let file = "split_text.osl";
     write_program(
