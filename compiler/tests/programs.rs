@@ -855,6 +855,61 @@ fn reader_metadata_follows_the_open_file_without_moving_the_cursor() {
 }
 
 #[test]
+fn metadata_allocated_bytes_matches_linux_stat() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{MetadataExt, symlink};
+
+    const STAT_BLOCK_BYTES: u64 = 512;
+    const SPARSE_LEN: u64 = 8 * 1024 * 1024;
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("allocated-bytes");
+    std::fs::create_dir(&directory).unwrap();
+    let raw = directory.join(std::ffi::OsStr::from_bytes(b"sparse-\xff"));
+    let small = directory.join("small");
+    let subdir = directory.join("dir");
+    let link = directory.join("link");
+    {
+        let mut sparse = std::fs::File::create(&raw).unwrap();
+        sparse.write_all(b"data").unwrap();
+        sparse.set_len(SPARSE_LEN).unwrap();
+        sparse.sync_all().unwrap();
+        let mut file = std::fs::File::create(&small).unwrap();
+        file.write_all(b"abc").unwrap();
+        file.sync_all().unwrap();
+    }
+    std::fs::create_dir(&subdir).unwrap();
+    symlink("small", &link).unwrap();
+
+    let source = r#"use std::fs;
+        use std::fs::{IoError, Reader};
+        fn main() -> () ! IoError {
+            let raw = b"allocated-bytes/sparse-\xff";
+            let allocated: int = fs::metadata_bytes(raw)?.allocated_bytes;
+            print([allocated, Reader::open_bytes(raw)?.metadata()?.allocated_bytes]);
+            for name in ["small", "dir", "link"] {
+                let path = fs::join("allocated-bytes", name);
+                print([
+                    fs::metadata_bytes(path.to_bytes())?.allocated_bytes,
+                    fs::metadata(path)?.allocated_bytes,
+                    Reader::open(path)?.metadata()?.allocated_bytes,
+                ]);
+            }
+        }"#;
+    let (out, err, code) = run("metadata_allocated_bytes", source);
+
+    let allocated_bytes = |info: std::fs::Metadata| info.blocks() * STAT_BLOCK_BYTES;
+    let raw_bytes = allocated_bytes(std::fs::symlink_metadata(raw).unwrap());
+    let mut expected = format!("{:?}\n", [raw_bytes; 2]);
+    for path in [small, subdir, link] {
+        let path_bytes = allocated_bytes(std::fs::symlink_metadata(&path).unwrap());
+        let reader_bytes = allocated_bytes(std::fs::metadata(path).unwrap());
+        writeln!(expected, "{:?}", [path_bytes, path_bytes, reader_bytes]).unwrap();
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+    assert_eq!((err.as_str(), code), ("", 0));
+    assert_eq!(out, expected);
+}
+
+#[test]
 fn a_program_reads_input_that_is_not_text() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_bytes.osl");
     let source = "use std::fs::IoError; use std::io;
