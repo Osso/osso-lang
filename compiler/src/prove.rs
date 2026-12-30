@@ -1966,14 +1966,7 @@ impl<'a> Prover<'a> {
             let of = this.ty(frame, &place.ty);
             let (new, result) = match path {
                 "List::push" => {
-                    let item = one_item(&arguments[0]);
-                    let new = format!("(seq.++ {old} {item})");
-                    if this.is_text_list(&of)? {
-                        let value = &arguments[0];
-                        state.path.push(format!(
-                            r#"(= (join_text {new} "") (str.++ (join_text {old} "") {value}))"#
-                        ));
-                    }
+                    let new = this.push_item(&of, &old, &arguments[0], &mut state)?;
                     (new, this.data(ty, 0, &[])?)
                 }
                 "List::pop" => {
@@ -1992,6 +1985,17 @@ impl<'a> Prover<'a> {
             this.write(frame, place, indexes, new, &mut state)?;
             Ok(vec![(state, Exit::Value(result))])
         })
+    }
+
+    fn push_item(&self, of: &Type, list: &str, value: &str, state: &mut State) -> Step<Term> {
+        let item = one_item(value);
+        let new = format!("(seq.++ {list} {item})");
+        if self.is_text_list(of)? {
+            state.path.push(format!(
+                r#"(= (join_text {new} "") (str.++ (join_text {list} "") {value}))"#
+            ));
+        }
+        Ok(new)
     }
 
     fn change_map(

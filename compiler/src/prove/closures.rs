@@ -211,12 +211,7 @@ impl<'a> Prover<'a> {
         }
         let result = self.symbol(ty)?;
         let facts = match path {
-            "List::map" => vec![
-                format!("(= (seq.len {result}) {})", self.length(list)),
-                self.for_items(list, |index, item| {
-                    format!("(= {} {})", item_at(&result, index), each.at(item))
-                }),
-            ],
+            "List::map" => self.map_facts(list, &each, &result),
             "List::filter" => self.filter_facts(list, &each, &result)?,
             "List::find" | "List::position" => {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
@@ -232,16 +227,24 @@ impl<'a> Prover<'a> {
         for fact in facts {
             self.tell(&format!("(assert {fact})"))?;
         }
-        if path == "List::map"
-            && let Some(suffix) = each.literal_suffix()
-        {
-            let joined = super::with_separator(list, suffix);
-            self.tell(&format!(r#"(assert (= (join_text {result} "") {joined}))"#))?;
-        }
         if path == "List::filter" {
             self.filters.insert(result.clone(), (list.into(), each));
         }
         Ok(result)
+    }
+
+    fn map_facts(&self, list: &str, each: &ItemValue, result: &str) -> Vec<Term> {
+        let mut facts = vec![
+            format!("(= (seq.len {result}) {})", self.length(list)),
+            self.for_items(list, |index, item| {
+                format!("(= {} {})", item_at(result, index), each.at(item))
+            }),
+        ];
+        if let Some(suffix) = each.literal_suffix() {
+            let joined = super::with_separator(list, suffix);
+            facts.push(format!(r#"(= (join_text {result} "") {joined})"#));
+        }
+        facts
     }
 
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.
