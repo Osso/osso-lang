@@ -25,6 +25,24 @@ fn main() {
     let none: List<int> = [];
     print([none.max(), none.min(), [3, 9, 4].max_by(n => -n)]);
     assert(none.sorted() == none);
+    assert(none.reversed() == []);
+    assert([1, 2, 3].reversed() == [3, 2, 1]);
+    assert([1, 2, 3, 4].reversed() == [4, 3, 2, 1]);
+
+    let shared = [1];
+    let mut nested = [shared, shared, [2]];
+    let mut reversed = nested.reversed();
+    reversed[1].push(3);
+    assert(nested == [[1], [1], [2]]);
+    nested[2].push(4);
+    assert(nested == [[1], [1], [2, 4]]);
+    assert(reversed == [[2], [1, 3], [1]]);
+
+    // XSLT descending sort: keep input order among items with equal keys.
+    let keyed = [(2, "a"), (1, "b"), (2, "c"), (3, "d"), (1, "e")];
+    let descending = keyed.reversed().sorted_by(((key, _)) => key).reversed();
+    assert(descending == [(3, "d"), (2, "a"), (2, "c"), (1, "b"), (1, "e")]);
+
     assert(none.count(n => 1.div(n) == 0) == 0);
     assert(words.repeat(2).count(word => wanted.contains(word)) == 4);
     assert(words.count(word => word.is_empty()) == 0);
