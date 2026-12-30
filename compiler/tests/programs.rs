@@ -1790,6 +1790,53 @@ fn main() -> () ! fs::IoError {
 }
 
 #[test]
+fn question_mark_releases_accumulated_file_locks() {
+    let source = r#"use std::fs;
+use std::fs::FileLock;
+
+fn lock_then_read(first: str, second: str, input: str) -> str ! fs::IoError {
+    let first_lock = FileLock::take(first)?;
+    assert(FileLock::try_take(first)?.is_none());
+    let second_lock = FileLock::take(second)?;
+    assert(FileLock::try_take(first)?.is_none());
+    assert(FileLock::try_take(second)?.is_none());
+    return fs::read_text(input)?;
+}
+
+fn main() -> () ! fs::IoError {
+    let dir = fs::create_temp_dir()?;
+    let first = fs::join(dir, "first");
+    let second = fs::join(dir, "second");
+    fs::write_text(first, "read succeeded")?;
+    fs::write_text(second, "")?;
+    let missing_lock = fs::join(dir, "missing-lock");
+    let missing_input = fs::join(dir, "missing-input");
+    for (lock_path, input) in [(missing_lock, first), (second, missing_input), (second, first)] {
+        match lock_then_read(first, lock_path, input) {
+            Err(error) => print("{error.kind} {fs::file_name(error.path).unwrap_or("")}"),
+            Ok(contents) => print(contents),
+        }
+        assert(FileLock::try_take(first)?.is_some());
+        assert(FileLock::try_take(second)?.is_some());
+    }
+    fs::remove_dir_all(dir)?;
+}"#;
+    let expected =
+        "IoErrorKind::NotFound missing-lock\nIoErrorKind::NotFound missing-input\nread succeeded\n";
+    for (profile, program) in build_both_profiles_and_remove_source("fallible_locks.osl", source) {
+        let result = Command::new(&program).output();
+        std::fs::remove_file(program).unwrap();
+        let result = result.unwrap();
+        assert_eq!(
+            (text(&result.stderr).as_str(), result.status.code()),
+            ("", Some(0)),
+            "{profile}"
+        );
+        assert_eq!(text(&result.stdout), expected, "{profile}");
+    }
+}
+
+#[test]
 fn a_panic_releases_file_locks_in_nested_scopes() {
     let source = r#"use std::fs;
 use std::fs::FileLock;
