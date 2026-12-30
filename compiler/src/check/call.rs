@@ -147,7 +147,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Resolves a path and reports a name that does not exist.
-    fn target(&mut self, path: &ast::Path) -> Option<Target<'a>> {
+    fn target(&mut self, path: &ast::Path, empty_call: Option<(Span, Want)>) -> Option<Target<'a>> {
         let (last, before) = path.segments.split_last().expect("a path has a segment");
         if before.is_empty() {
             if let Some(local) = self.local(&last.text) {
@@ -177,7 +177,7 @@ impl<'a> Checker<'a> {
             };
         }
         if let Some(item) = self.type_at(before) {
-            return self.type_member(item, last);
+            return self.type_member(item, last, empty_call);
         }
         if let Some(item) = self.item_at(before) {
             return self.item_target(item, before[0].span.to(before[before.len() - 1].span));
@@ -252,7 +252,12 @@ impl<'a> Checker<'a> {
     }
 
     /// `Type::Variant` or `Type::function`.
-    fn type_member(&mut self, item: ItemId, name: &Name) -> Option<Target<'a>> {
+    fn type_member(
+        &mut self,
+        item: ItemId,
+        name: &Name,
+        empty_call: Option<(Span, Want)>,
+    ) -> Option<Target<'a>> {
         let signature = self.type_signature(item)?;
         let sees_private = self.shared.program.sees_private(self.module, item.module);
         let functions = signature
@@ -285,15 +290,26 @@ impl<'a> Checker<'a> {
         let message = format!("`{}` has no `{}`", signature.name, name.text);
         let error = Diagnostic::new("E0404", name.span, message);
         let builtin = self.builtin();
+        let collection = |help, replacement| {
+            let error = error.clone().help(help);
+            let Some((span, Want::Type(want))) = empty_call else { return error };
+            let call = format!("{}::{}()", signature.name, name.text);
+            if self.text(span) == call && self.known_collection(want, item) {
+                error.fix(span, replacement)
+            } else {
+                error
+            }
+        };
         self.report(match &*name.text {
             "new" | "empty" if item == builtin.map => {
-                error.help("the empty map is `[:]`: `let mut map: Map<str, int> = [:];`")
+                collection("the empty map is `[:]`: `let mut map: Map<str, int> = [:];`", "[:]")
             }
-            "new" | "empty" if item == builtin.set => {
-                error.help("write `Set::from([])`: `let mut set: Set<int> = Set::from([]);`")
-            }
+            "new" | "empty" if item == builtin.set => collection(
+                "write `Set::from([])`: `let mut set: Set<int> = Set::from([]);`",
+                "Set::from([])",
+            ),
             "new" | "empty" if item == builtin.list => {
-                error.help("the empty list is `[]`: `let mut list: List<int> = [];`")
+                collection("the empty list is `[]`: `let mut list: List<int> = [];`", "[]")
             }
             word => match habits::function(&signature.name, word) {
                 Some(help) if item.module == builtin.str.module => error.help(help),
@@ -301,6 +317,14 @@ impl<'a> Checker<'a> {
             },
         });
         None
+    }
+
+    fn known_collection(&self, want: &Type, item: ItemId) -> bool {
+        let ty = self.inference.resolve(self.inference.plain(want));
+        let Type::Named(named) = &ty else { return false };
+        named.item == item
+            && !ty.any(&|part| matches!(part, Type::Variable(_) | Type::Unknown))
+            && self.wrong_arguments(named).next().is_none()
     }
 
     fn check_method_access(&mut self, item: ItemId, method: &FunctionSignature, name: &Name) {
@@ -316,7 +340,7 @@ impl<'a> Checker<'a> {
         &mut self,
         path: &ast::Path,
     ) -> Option<(ItemId, Option<usize>)> {
-        match self.target(path)? {
+        match self.target(path, None)? {
             Target::Variant(item, index) => Some((item, Some(index))),
             Target::Type(item)
                 if matches!(self.type_signature(item)?.body, TypeBody::Struct(_)) =>
@@ -437,7 +461,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn name_value(&mut self, name: &'a Name) -> hir::Expr {
         let path = ast::Path { segments: vec![name.clone()], span: name.span };
-        match self.target(&path) {
+        match self.target(&path, None) {
             Some(target) => self.target_value(target, &path, &[], Want::Any),
             None => self.invalid(name.span),
         }
@@ -456,7 +480,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0422", name.span, message));
             return self.invalid(path.span);
         }
-        match self.target(path) {
+        match self.target(path, None) {
             Some(target) => self.target_value(target, path, type_args, want),
             None => self.invalid(path.span),
         }
@@ -685,7 +709,8 @@ impl<'a> Checker<'a> {
             return self.result_value(name, args, span, want);
         }
         let error = self.errors.len();
-        let Some(target) = self.target(path) else {
+        let empty_call = (args.is_empty() && type_args.is_empty()).then_some((span, want));
+        let Some(target) = self.target(path, empty_call) else {
             if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
                 && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
             {
