@@ -350,6 +350,9 @@ impl<'a> Prover<'a> {
         index: &str,
         state: &mut State,
     ) -> Step<(Term, Term)> {
+        if let Some(source) = self.read_sources.get(list).cloned() {
+            self.list_read(&source, index, state)?;
+        }
         let inside = self.has_index(list, index);
         let item = self.item(list, index);
         if let Some((source, ty)) = self.pair_views.get(list).cloned() {

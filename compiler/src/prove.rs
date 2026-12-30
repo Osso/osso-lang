@@ -76,6 +76,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         pending: Vec::new(),
         names: 0,
         updates: HashMap::default(),
+        read_sources: HashMap::default(),
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
         pair_views: HashMap::default(),
@@ -190,6 +191,8 @@ struct Prover<'a> {
     names: usize,
     /// For a list that is a copy with one new item: the old list, the index and the item.
     updates: HashMap<Term, (Term, Term, Term)>,
+    /// An observation after a list mutation also observes the original list at that index.
+    read_sources: HashMap<Term, Term>,
     /// Entry sorts with a declared key position function.
     position_sorts: Vec<String>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
@@ -1658,6 +1661,7 @@ impl<'a> Prover<'a> {
             Kind::List(_) => {
                 self.require(state, self.has_index(&data, index), site)?;
                 let list = self.define(splice_item(&data, index, Some(&new)), ty)?;
+                self.record_read_source(&list, &data);
                 self.updates.insert(list.clone(), (data, index.clone(), new));
                 Ok(list)
             }
@@ -2144,8 +2148,8 @@ impl<'a> Prover<'a> {
                     (new, this.data(ty, 0, &[])?)
                 }
                 "List::pop" => {
-                    let (prefix, last) = split_last(&old);
-                    let present = format!("(> (seq.len {old}) 0)");
+                    let (prefix, index) = split_prefix(&old);
+                    let (present, last) = this.list_read(&old, &index, &mut state)?;
                     (prefix, this.option_value(ty, &present, last)?)
                 }
                 _ => {
@@ -2156,9 +2160,26 @@ impl<'a> Prover<'a> {
                     this.change_map(&of, &old, arguments, ty, &mut state)?
                 }
             };
+            let new = if matches!(path, "List::push" | "List::pop") {
+                let list = this.define(new, &of)?;
+                this.record_read_source(&list, &old);
+                list
+            } else {
+                new
+            };
             this.write(frame, place, indexes, new, &mut state)?;
             Ok(vec![(state, Exit::Value(result))])
         })
+    }
+
+    fn record_read_source(&mut self, list: &str, old: &str) {
+        let source = self.read_sources.get(old).map_or(old, String::as_str);
+        if self.pair_views.contains_key(source)
+            || self.char_views.contains(source)
+            || self.key_views.contains_key(source)
+        {
+            self.read_sources.insert(list.into(), source.into());
+        }
     }
 
     fn push_item(&self, of: &Type, list: &str, value: &str, state: &mut State) -> Step<Term> {
@@ -2460,7 +2481,8 @@ impl<'a> Prover<'a> {
                 state.path.push(format!(
                     "(ite {found} (<= 2 {count} (+ (str.len {a}) 1)) (= {parts} {single}))"
                 ));
-                let (prefix, last) = split_last(&parts);
+                let (prefix, index) = split_prefix(&parts);
+                let last = item_at(&parts, &index);
                 let start = with_separator(&prefix, b);
                 state.path.push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
                 parts
@@ -2590,9 +2612,9 @@ fn with_separator(list: &str, sep: &str) -> Term {
 }
 
 /// A negative extract count gives an empty sequence. The last item is valid only on a nonempty list.
-fn split_last(list: &str) -> (Term, Term) {
+fn split_prefix(list: &str) -> (Term, Term) {
     let index = format!("(- (seq.len {list}) 1)");
-    (format!("(seq.extract {list} 0 {index})"), item_at(list, &index))
+    (format!("(seq.extract {list} 0 {index})"), index)
 }
 
 /// At the length, the prefix is the entire sequence and the suffix is empty: append.
