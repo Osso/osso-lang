@@ -59,6 +59,18 @@ fn main() {
         ("", [(0, None)]),
     ] {
         let chars = sample.chars();
+        let mut seen = [];
+        assert(record(mut seen, sample).chars().first() == chars.first());
+        assert(seen == [sample]);
+        assert(
+            record(mut seen, sample).chars().first().unwrap_or("fallback")
+                == chars.first().unwrap_or("fallback"),
+        );
+        assert(seen == [sample, sample]);
+        let length = record(mut seen, sample).chars().len();
+        assert(length == chars.len());
+        assert(length == sample.char_count());
+        assert(seen == [sample, sample, sample]);
         for (index, expected) in cases {
             let found = get_char(sample, index);
             assert(found == chars.get(index));
