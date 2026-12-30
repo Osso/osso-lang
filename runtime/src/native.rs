@@ -519,7 +519,15 @@ pub(crate) fn write_error(data: &[u8]) {
 }
 
 fn character_at(text: &str, index: &Value) -> Option<Value> {
-    let at = byte_offset(text, index_of(index)?, TextUnit::Scalar)?;
+    let index = index_of(index)?;
+    if index >= text.len() {
+        return None;
+    }
+    // On mixed text the iterator costs less than repeated chunk counts up to about 3K scalars.
+    if index < 3072 {
+        return text.chars().nth(index).map(character);
+    }
+    let at = byte_offset(text, index, TextUnit::Scalar)?;
     text[at..].chars().next().map(character)
 }
 
