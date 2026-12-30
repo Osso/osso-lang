@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "prove/callbacks.rs"]
+mod callbacks;
 #[path = "prove/maps.rs"]
 mod maps;
 
@@ -27,6 +29,14 @@ fn check(name: &str, source: &str, expected: &str) {
 fn write_program(file: &str, source: &str) {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(file);
     std::fs::write(path, source).unwrap();
+}
+
+fn verdicts_without_locations(report: &str) -> Vec<&str> {
+    report
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .map(|line| line.split_once(" at ").unwrap().0)
+        .collect()
 }
 
 /// Compare the proof models with the same contracts on generated inputs.
@@ -410,101 +420,6 @@ fn main() {}
 }
 
 #[test]
-fn named_callbacks_use_their_own_parameters() {
-    let source = "pure fn positive(n: int) -> bool { n > 0 }
-pure fn keep(n: int) -> Option<int> { if n > 0 { Some(n) } else { None } }
-pure fn choose(x: Option<int>) -> Option<int>
-    ensures result.is_some() == x.is_some_and(positive)
-{ x.and_then(keep) }
-pure fn any(xs: List<int>) -> bool
-    ensures result == xs.any(n => n > 0)
-{ xs.any(positive) }
-pure fn wrong(x: Option<int>) -> Option<int>
-    ensures result == x
-{ x.and_then(keep) }
-pure fn checked(n: int) -> bool
-    ensures result == (n > 0)
-{ positive(n) }
-pure fn partial(x: Option<int>) -> bool
-    ensures result == x.is_some_and(positive)
-{ x.is_some_and(checked) }
-fn main() {}
-";
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("named.osl");
-    std::fs::write(file, source).unwrap();
-    let (report, code) = osso(&["prove", "--all", "named.osl"]);
-    let verdicts: Vec<_> = report.lines().filter(|line| !line.starts_with(' ')).collect();
-    let expected = [
-        "proved: named \"choose\" at named.osl:4",
-        "proved: named \"any\" at named.osl:7",
-        "disproved: named \"wrong\" at named.osl:10",
-        "proved: named \"checked\" at named.osl:13",
-        "unknown: named \"partial\" at named.osl:16",
-    ];
-    assert_eq!(verdicts, expected, "{report}");
-    assert!(report.contains("needed to evaluate the callback"), "{report}");
-    assert_eq!(code, 1);
-}
-
-fn verdicts_without_locations(report: &str) -> Vec<&str> {
-    report
-        .lines()
-        .filter(|line| !line.starts_with(' '))
-        .map(|line| line.split_once(" at ").unwrap().0)
-        .collect()
-}
-
-#[test]
-fn local_named_callbacks_resolve_by_scope() {
-    let file = "local_named_callbacks.osl";
-    write_program(
-        file,
-        r#"pure fn positive(n: int) -> bool { n > 0 }
-pure fn negative(n: int) -> bool { n < 0 }
-pure fn scoped(xs: List<int>, use_positive: bool) -> bool
-    ensures result == if use_positive { xs.all(n => n > 0) } else { xs.all(n => n < 0) }
-{
-    if use_positive {
-        let f = positive;
-        xs.all(f)
-    } else {
-        let f = negative;
-        xs.all(f)
-    }
-}
-pure fn present(x: Option<int>) -> bool
-    ensures result == x.is_some_and(n => n > 0)
-{ let f = positive; x.is_some_and(f) }
-pure fn wrong(x: Option<int>) -> bool
-    ensures x != Some(123456) || result
-{ let f = negative; x.is_some_and(f) }
-pure fn assigned(xs: List<int>) -> bool
-    ensures result == xs.all(n => n < 0)
-{ let mut f = positive; f = negative; xs.all(f) }
-pure fn alias(x: Option<int>) -> bool
-    ensures result == x.is_some_and(n => n > 0)
-{ let f = positive; let callback = f; x.is_some_and(callback) }
-fn main() {}
-"#,
-    );
-    let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 1, "{report}");
-    assert_eq!(
-        verdicts_without_locations(&report),
-        [
-            "proved: local_named_callbacks \"scoped\"",
-            "proved: local_named_callbacks \"present\"",
-            "disproved: local_named_callbacks \"wrong\"",
-            "unknown: local_named_callbacks \"assigned\"",
-            "unknown: local_named_callbacks \"alias\"",
-        ],
-        "{report}"
-    );
-    assert!(report.contains("the contract does not hold: ensures"), "{report}");
-    assert!(report.contains("x = Some(123456)"), "{report}");
-}
-
-#[test]
 fn a_list_comparison_checks_length_and_each_item() {
     let source = "pure fn identity(n: int) -> int { n }
 pure fn same(xs: List<int>) -> List<int>
@@ -716,9 +631,6 @@ pure fn count(n: int) -> int { if n <= 0 { 0 } else { count(n - 1) } }
 pure fn counted(n: int) -> int
     ensures result == 0
 { count(n) }
-pure fn all(items: List<int>) -> bool
-    ensures result
-{ let same = (n: int) => n == n; items.all(same) }
 trait One {
     pure fn one(self) -> int
         ensures result == 1
@@ -741,15 +653,13 @@ unknown: unknown "looped" at unknown.osl:5
   it has a loop; `prove` knows only recursion with a contract
 unknown: unknown "counted" at unknown.osl:9
   `count` is recursive; give it an `ensures`
-unknown: unknown "all" at unknown.osl:12
-  it uses a function as a value
-unknown: unknown "change" at unknown.osl:26
+unknown: unknown "change" at unknown.osl:23
   it changes a part of a value with `match mut` or `= mut`
-unknown: unknown "One::one" at unknown.osl:16
+unknown: unknown "One::one" at unknown.osl:13
   it is a method of a trait, for every type that implements it
-unknown: unknown "call" at unknown.osl:20
+unknown: unknown "call" at unknown.osl:17
   it has a parameter that is not plain data, such as a function, a trait value or a union of errors
-unknown: unknown "show" at unknown.osl:23
+unknown: unknown "show" at unknown.osl:20
   it is not a `pure fn`
 "#,
     );
