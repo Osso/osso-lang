@@ -101,6 +101,40 @@ fn main() {}
 }
 
 #[test]
+fn integer_reflexivity_does_not_prove_float_reflexivity() {
+    let file = "generic_equality.osl";
+    write_program(
+        file,
+        r#"pure fn equal<T>(x: T) -> bool
+    ensures result
+{ x == x }
+pure fn mixed(n: int, f: float) -> bool
+    ensures result
+{ equal(f) && equal(n) }
+pure fn integer(n: int) -> bool
+    ensures result
+{ equal(n) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"unknown: generic_equality "mixed""#,
+            r#"proved: generic_equality "integer""#,
+            r#"unknown: generic_equality "equal""#,
+        ],
+        "{report}"
+    );
+    assert!(
+        report.contains("it uses the contract of `equal`: the solver found a possible failure"),
+        "{report}"
+    );
+}
+
+#[test]
 fn recursive_list_specialization_returns_unknown() {
     let file = "generic_growth.osl";
     // The precondition makes the recursive branch unreachable for valid inputs.
