@@ -5,6 +5,8 @@ use std::process::Command;
 
 #[path = "prove/callbacks.rs"]
 mod callbacks;
+#[path = "prove/generics.rs"]
+mod generics;
 #[path = "prove/maps.rs"]
 mod maps;
 
