@@ -295,6 +295,10 @@ fn literal_offset_limit_counts_bytes_not_characters() {
     ensures result == Some(2)
 {{ s.byte_offset_from_char(1) }}
 
+pure fn last_byte() -> Option<int>
+    ensures result == Some(90)
+{{ "{text}Z".byte_at(256) }}
+
 pure fn longer(s: str) -> Option<int>
     requires s == "{text}a"
     ensures result == Some(2)
@@ -306,7 +310,11 @@ pure fn longer(s: str) -> Option<int>
     assert_eq!(code, 3, "{report}");
     assert_eq!(
         super::verdicts_without_locations(&report),
-        [r#"proved: literal_limit "fits""#, r#"unknown: literal_limit "longer""#,],
+        [
+            r#"proved: literal_limit "fits""#,
+            r#"proved: literal_limit "last_byte""#,
+            r#"unknown: literal_limit "longer""#,
+        ],
         "{report}"
     );
 }

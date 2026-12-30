@@ -84,7 +84,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
-        indexed_texts: foldhash::HashSet::default(),
+        literal_texts: HashMap::default(),
         params: Vec::new(),
         stack: vec![instance.body],
         assumes: false,
@@ -246,8 +246,8 @@ struct Prover<'a> {
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
-    /// Short literals whose exact UTF-8 positions are already in the solver.
-    indexed_texts: foldhash::HashSet<Term>,
+    /// Decoded literals for single-byte reads, including texts too long to index in full.
+    literal_texts: HashMap<Term, Box<str>>,
     params: Vec<Term>,
     /// The functions that are being executed.
     stack: Vec<BodyId>,
@@ -2355,9 +2355,13 @@ impl<'a> Prover<'a> {
 
     fn literal(&mut self, text: &str) -> Step<Term> {
         let term = text_term(text)?;
+        if self.literal_texts.contains_key(&term) {
+            return Ok(term);
+        }
+        self.literal_texts.insert(term.clone(), text.into());
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
         // Bound the facts per literal. ASCII positions already follow from the length.
-        if text.len() <= 256 && self.indexed_texts.insert(term.clone()) {
+        if text.len() <= 256 {
             let bytes = byte_sequence(text.as_bytes());
             self.tell(&format!("(assert (= (text_bytes {term}) {bytes}))"))?;
             if !text.is_ascii() {
@@ -2395,6 +2399,24 @@ impl<'a> Prover<'a> {
         let ascii = r#"(str.in_re {} (re.* (re.range "\u{0}" "\u{7f}")))"#.replacen("{}", text, 1);
         self.tell(&format!("(assert (= {ascii} (= {bytes} (str.len {text}))))"))?;
         Ok(bytes)
+    }
+
+    fn text_byte(&mut self, text: &str, index: &str, ty: &Type) -> Step<Term> {
+        // A distant seq.nth can make Z3 construct the entire unknown prefix.
+        if let Some(literal) = self.literal_texts.get(text)
+            && let Ok(at) = index.parse::<usize>()
+        {
+            return match literal.as_bytes().get(at) {
+                Some(byte) => self.data(ty, SOME as usize, &[byte.to_string()]),
+                None => self.data(ty, NONE as usize, &[]),
+            };
+        }
+        let data = self.text_bytes(text)?;
+        self.get_byte(&data, index, ty)
+    }
+
+    fn get_byte(&mut self, data: &str, index: &str, ty: &Type) -> Step<Term> {
+        self.option_value(ty, &self.has_index(data, index), self.byte_at(data, index))
     }
 
     fn text_bytes(&mut self, text: &str) -> Step<Term> {
@@ -2579,10 +2601,8 @@ impl<'a> Prover<'a> {
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?
             }
             "str::to_bytes" => self.text_bytes(a)?,
-            "str::byte_at" | "bytes::get" => {
-                let data = if path == "str::byte_at" { &self.text_bytes(a)? } else { a };
-                self.option_value(ty, &self.has_index(data, b), self.byte_at(data, b))?
-            }
+            "str::byte_at" => self.text_byte(a, b, ty)?,
+            "bytes::get" => self.get_byte(a, b, ty)?,
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
             "str::byte_offset_from_char" => self.byte_offset_from_char(a, b, ty)?,
