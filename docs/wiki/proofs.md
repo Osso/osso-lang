@@ -62,6 +62,12 @@ After the bounds check for `find` or `starts_with`, `State::check_byte_order` re
 
 For each pair, the prover adds a conditional fact: if `start <= candidate` and the byte slice at `candidate` matches `part`, then `start <= seq.indexof(data, part, start) <= candidate`. In particular, the result cannot be `None` when that condition holds. The candidate can be symbolic. The join for a contract condition keeps the exit's observations if there is one exit. If there are multiple exits, it keeps only the observations that existed before the condition. Observations made inside a called body do not pass back to the caller. This rule does not add facts for unobserved offsets or track `contains` or `ends_with` as observations.
 
+### Nonnegative sums of UTF-16 byte offsets
+
+The prover marks `text.byte_offset_from_utf16(units).unwrap_or(0)` as nonnegative: `Some(at)` supplies a nonnegative byte offset, and `None` supplies zero. This fact does not require a check for `Some`. The prover retains the fact through aliases and integer addition when both operands are known nonnegative (including literal zero). It can then resolve `sum >= 0` or `0 <= sum` without splitting the proof into cases for each conversion.
+
+This sign fact does not establish that any input position has a corresponding byte offset. It does not give the sum the boundary or order facts of a successful conversion.
+
 ## Binary integer reads
 
 `compiler/src/prove.rs` recognizes the native `read` in `std::binary` by module and name. It uses `FORMATS` from `runtime/src/binary.rs` for each format's byte width and signedness. A literal format selects one case directly. A symbolic format uses a conditional term that selects the case by enum variant.
