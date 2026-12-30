@@ -34,7 +34,6 @@ use osso_runtime::operations::show;
 use osso_runtime::value::{NONE, SOME};
 pub use solver::read_value;
 use solver::{Answer, Solver};
-use std::rc::Rc;
 
 pub enum Verdict {
     /// Holds if the contracts of the functions in `Proof::uses` hold.
@@ -85,7 +84,8 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
-        literal_texts: HashMap::default(),
+        indexed_texts: foldhash::HashSet::default(),
+        pending_bytes: Some(Vec::new()),
         params: Vec::new(),
         stack: vec![instance.body],
         assumes: false,
@@ -248,8 +248,9 @@ struct Prover<'a> {
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
-    /// Decoded literals for single-byte reads, including texts too long to index in full.
-    literal_texts: HashMap<Term, Rc<str>>,
+    indexed_texts: foldhash::HashSet<Term>,
+    /// Delay literal byte sequences until an operation needs them. Then emit new ones immediately.
+    pending_bytes: Option<Vec<(Term, Box<str>)>>,
     params: Vec<Term>,
     /// The functions that are being executed.
     stack: Vec<BodyId>,
@@ -467,9 +468,6 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
-        if let Some(text) = self.literal_texts.get(&term) {
-            self.literal_texts.insert(name.clone(), text.clone());
-        }
         if self.char_views.contains(&term) {
             self.char_views.insert(name.clone());
         }
@@ -505,13 +503,6 @@ impl<'a> Prover<'a> {
     }
 
     fn byte_at(&self, data: &str, index: &str) -> Term {
-        // A distant seq.nth can make Z3 construct the entire unknown prefix.
-        if let Some(text) = self.literal_texts.get(data)
-            && let Ok(at) = index.parse::<usize>()
-            && let Some(byte) = text.as_bytes().get(at)
-        {
-            return byte.to_string();
-        }
         format!("(bv2int {})", self.item(data, index))
     }
 
@@ -2367,18 +2358,17 @@ impl<'a> Prover<'a> {
 
     fn literal(&mut self, text: &str) -> Step<Term> {
         let term = text_term(text)?;
-        if self.literal_texts.contains_key(&term) {
+        if !self.indexed_texts.insert(term.clone()) {
             return Ok(term);
         }
-        self.literal_texts.insert(term.clone(), text.into());
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
-        // Bound the facts per literal. ASCII positions already follow from the length.
-        if text.len() <= INDEXED_LITERAL_BYTES {
-            let bytes = byte_sequence(text.as_bytes());
-            self.tell(&format!("(assert (= (text_bytes {term}) {bytes}))"))?;
-            if !text.is_ascii() {
-                self.index_literal(text, &term)?;
-            }
+        if text.len() <= INDEXED_LITERAL_BYTES && !text.is_ascii() {
+            self.index_literal(text, &term)?;
+        }
+        if let Some(pending) = &mut self.pending_bytes {
+            pending.push((term.clone(), text.into()));
+        } else {
+            self.literal_bytes(&term, text)?;
         }
         Ok(term)
     }
@@ -2417,19 +2407,19 @@ impl<'a> Prover<'a> {
         self.option_value(ty, &self.has_index(data, index), self.byte_at(data, index))
     }
 
+    fn literal_bytes(&mut self, term: &str, text: &str) -> Step<()> {
+        let bytes = byte_sequence(text.as_bytes());
+        self.tell(&format!("(assert (= (text_bytes {term}) {bytes}))"))
+    }
+
     fn text_bytes(&mut self, text: &str) -> Step<Term> {
-        let data = format!("(text_bytes {text})");
-        if let Some(literal) = self.literal_texts.get(text).cloned() {
-            // A long sequence constrained only by length can exhaust Z3 during model construction.
-            // Encode its contents once, only if the proof actually uses its bytes.
-            if self.literal_texts.insert(data.clone(), literal.clone()).is_none()
-                && literal.len() > INDEXED_LITERAL_BYTES
-            {
-                let bytes = byte_sequence(literal.as_bytes());
-                self.tell(&format!("(assert (= {data} {bytes}))"))?;
+        // Equal texts have equal bytes, even if only a path condition connects them.
+        if let Some(pending) = self.pending_bytes.take() {
+            for (term, literal) in pending {
+                self.literal_bytes(&term, &literal)?;
             }
-            return Ok(data);
         }
+        let data = format!("(text_bytes {text})");
         let length = self.byte_len(text)?;
         self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;
         Ok(data)

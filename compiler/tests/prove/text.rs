@@ -305,6 +305,11 @@ pure fn last_byte() -> Option<int>
     last
 }}
 
+pure fn constrained(s: str) -> Option<int>
+    requires s == "{text}Z"
+    ensures result == Some(90)
+{{ s.byte_at(256) }}
+
 pure fn longer(s: str) -> Option<int>
     requires s == "{text}a"
     ensures result == Some(2)
@@ -319,6 +324,7 @@ pure fn longer(s: str) -> Option<int>
         [
             r#"proved: literal_limit "fits""#,
             r#"proved: literal_limit "last_byte""#,
+            r#"proved: literal_limit "constrained""#,
             r#"unknown: literal_limit "longer""#,
         ],
         "{report}"
