@@ -1224,10 +1224,15 @@ fn a_char_list_index_outside_the_text_panics_in_both_modes() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
     for index in ["2", "-1", "18446744073709551616"] {
         let source = format!(
-            "fn main() {{\n    let text = \"é🎯\";\n    print(text.chars()[{index}]);\n}}\n"
+            "fn main() {{
+    let text = \"é🎯\";
+    let index = {index};
+    print(text.chars()[index]);
+}}
+"
         );
         let expected_message = format!("panic: the index {index} is outside a list of length 2");
-        let expected_frame = "  at char_list_index.osl:3:11 in main";
+        let expected_frame = "  at char_list_index.osl:4:11 in main";
 
         let (out, report, code) = run(name, &source);
         let release = run_release(name, file.to_str().unwrap(), &[]);
