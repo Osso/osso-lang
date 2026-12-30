@@ -1,4 +1,4 @@
-//! A Rust program that uses libraries from `osso build --library`.
+//! Rust and C hosts for libraries from `osso build --library`.
 
 use osso_host::{Bytes, Function, Library, Live, data};
 use std::collections::BTreeMap;
@@ -165,6 +165,33 @@ fn a_library_works_in_both_modes() {
         check_errors(library);
         check_threads(library);
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_release_library_loads_without_a_global_unwinder() {
+    let root = project("local_unwind", SOURCE);
+    let library = build_library(&root, &["--library", "--release"]);
+    let host = root.join("host");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/local_unwind.c");
+    let compiled = Command::new("clang")
+        .arg(fixture)
+        .args(["-ldl", "-o"])
+        .arg(&host)
+        .output()
+        .expect("start clang");
+    assert!(compiled.status.success(), "clang: {}", String::from_utf8_lossy(&compiled.stderr));
+    let output = Command::new(host)
+        .arg(library)
+        .env_remove("LD_PRELOAD")
+        .output()
+        .expect("start the C host");
+    assert!(
+        output.status.success(),
+        "C host {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
