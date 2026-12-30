@@ -65,6 +65,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         names: 0,
         updates: HashMap::default(),
         position_sorts: Vec::new(),
+        key_views: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
         params: Vec::new(),
@@ -163,6 +164,8 @@ struct Prover<'a> {
     updates: HashMap<Term, (Term, Term, Term)>,
     /// Entry sorts with a declared key position function.
     position_sorts: Vec<String>,
+    /// An entries or keys view refers to the map snapshot that produced it and its pair type.
+    key_views: HashMap<Term, (Term, Type)>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
@@ -1457,7 +1460,7 @@ impl<'a> Prover<'a> {
         site: Site<'a>,
     ) -> Step<Term> {
         let (inside, value) = match self.kind(ty)? {
-            Kind::List(_) => (self.has_index(data, index), self.item(data, index)),
+            Kind::List(_) => self.list_read(data, index, state)?,
             Kind::Bytes => (self.has_index(data, index), byte_at(data, index)),
             Kind::Map(_) => self.map_lookup(ty, data, index)?,
             _ => return unknown("it indexes an unsupported type"),
@@ -2175,10 +2178,8 @@ impl<'a> Prover<'a> {
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
             "Map::from" => self.map_from_list(ty, a)?,
-            "Map::entries" => a.to_owned(),
-            "Map::keys" | "Map::values" => {
-                let field = usize::from(path == "Map::values");
-                self.map_view(receiver.expect("a method"), a, field, ty)?
+            "Map::entries" | "Map::keys" | "Map::values" => {
+                self.map_view(receiver.expect("a method"), a, path, ty)?
             }
             "Map::has" | "Map::get" => {
                 let (present, value) = self.map_lookup(receiver.expect("a method"), a, b)?;
@@ -2202,8 +2203,8 @@ impl<'a> Prover<'a> {
                     "List::first" => "0".into(),
                     _ => format!("(- (seq.len {a}) 1)"),
                 };
-                let item = self.item(a, &index);
-                self.option_value(ty, &self.has_index(a, &index), item)?
+                let (inside, item) = self.list_read(a, &index, state)?;
+                self.option_value(ty, &inside, item)?
             }
             // A count outside the list means all items or none.
             "List::take" => format!("(seq.extract {a} 0 {b})"),

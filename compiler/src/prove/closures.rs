@@ -276,11 +276,42 @@ impl<'a> Prover<'a> {
         ])
     }
 
-    pub(super) fn map_view(&mut self, of: &Type, map: &str, field: usize, ty: &Type) -> Step<Term> {
+    pub(super) fn map_view(&mut self, of: &Type, map: &str, path: &str, ty: &Type) -> Step<Term> {
         let Kind::Map(pair) = self.kind(of)? else { unreachable!("map receiver") };
-        let item = self.unused_name();
-        let value = self.field(&pair, 0, field, &item)?;
-        self.list_result("List::map", map, Some(ItemValue { item, value }), ty)
+        let view = if path == "Map::entries" {
+            self.short(map.into(), ty)?
+        } else {
+            let item = self.unused_name();
+            let field = usize::from(path == "Map::values");
+            let value = self.field(&pair, 0, field, &item)?;
+            self.list_result("List::map", map, Some(ItemValue { item, value }), ty)?
+        };
+        let Type::Tuple(fields) = &pair else { unreachable!("entry pair") };
+        if path != "Map::values"
+            && !self.in_closure
+            && self.check_equality(&fields[0], &mut Vec::new()).is_ok()
+        {
+            self.key_views.insert(view.clone(), (map.into(), pair));
+        }
+        Ok(view)
+    }
+
+    /// At an observed index, the key must lead back to this position. Two equal keys
+    /// therefore cannot occur at different valid indices, without quantifying over all keys.
+    pub(super) fn list_read(
+        &mut self,
+        list: &str,
+        index: &str,
+        state: &mut State,
+    ) -> Step<(Term, Term)> {
+        let inside = self.has_index(list, index);
+        let item = self.item(list, index);
+        if let Some((map, pair)) = self.key_views.get(list).cloned() {
+            let key = self.field(&pair, 0, 0, &self.item(&map, index))?;
+            let position = self.position_term(&pair, &map, &key)?;
+            state.path.push(format!("(=> {inside} (= {position} {index}))"));
+        }
+        Ok((inside, item))
     }
 
     pub(super) fn map_lookup(&mut self, ty: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
