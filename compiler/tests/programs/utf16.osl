@@ -264,6 +264,15 @@ fn main() {
     assert(!"".chars().any(c => panic("empty chars")));
     assert("".chars().all(c => panic("empty chars")));
     assert("".chars().count(c => panic("empty chars")) == 0);
+    let long_text = "a".repeat(4097) + "🎯b";
+    assert(
+        (4096..4101).map(n => long_text.byte_offset_from_char(n))
+            == [Some(4096), Some(4097), Some(4101), Some(4102), None],
+    );
+    assert(
+        (4096..4102).map(n => long_text.byte_offset_from_utf16(n))
+            == [Some(4096), Some(4097), None, Some(4101), Some(4102), None],
+    );
     print(text.utf16_len());
     for units in -1..7 {
         print(text.byte_offset_from_utf16(units));
