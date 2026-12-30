@@ -970,7 +970,7 @@ impl<'a> Prover<'a> {
         self.tell(&format!(
             "(define-fun {index} () Int (ite {present} {position} (seq.len {map})))"
         ))?;
-        let result = self.define(replace_item(map, &index, entry), ty)?;
+        let result = self.define(splice_item(map, &index, Some(entry)), ty)?;
         // Z3 struggles to recover these facts from the two sequence extracts.
         self.tell(&format!(
             "(assert (= (seq.len {result}) (+ (seq.len {map}) (ite {present} 0 1))))"
@@ -1505,7 +1505,7 @@ impl<'a> Prover<'a> {
             }
             Kind::List(_) => {
                 self.require(state, self.has_index(&data, index), site)?;
-                let list = self.define(replace_item(&data, index, &new), ty)?;
+                let list = self.define(splice_item(&data, index, Some(&new)), ty)?;
                 self.updates.insert(list.clone(), (data, index.clone(), new));
                 Ok(list)
             }
@@ -1842,7 +1842,7 @@ impl<'a> Prover<'a> {
         ty: &Type,
         state: State,
     ) -> Step<Flows<Term>> {
-        if !matches!(path, "List::push" | "Map::insert") {
+        if !matches!(path, "List::push" | "Map::insert" | "Map::remove") {
             return unknown(format!("`prove` does not know `{path}`"));
         }
         self.trust(path);
@@ -1862,25 +1862,44 @@ impl<'a> Prover<'a> {
                 if args[0].param == 1 {
                     arguments.swap(0, 1);
                 }
-                this.insert_map_entry(&this.ty(frame, &place.ty), &old, arguments, ty)?
+                this.change_map(&this.ty(frame, &place.ty), &old, arguments, ty, &mut state)?
             };
             this.write(frame, place, indexes, new, &mut state)?;
             Ok(vec![(state, Exit::Value(result))])
         })
     }
 
-    fn insert_map_entry(
+    fn change_map(
         &mut self,
         of: &Type,
         map: &str,
         args: &[Term],
         ty: &Type,
+        state: &mut State,
     ) -> Step<(Term, Term)> {
         let Kind::Map(pair) = self.kind(of)? else { unreachable!("map receiver") };
-        let (present, value) = self.map_lookup(of, map, &args[0])?;
+        let key = &args[0];
+        let (present, position) = self.map_position(&pair, map, key)?;
+        let value = self.field(&pair, 0, 1, &self.item(map, &position))?;
         let previous = self.option_value(ty, &present, value)?;
-        let entry = self.data(&pair, 0, args)?;
-        Ok((self.put_entry(of, map, &args[0], &entry)?, previous))
+        let changed = match args {
+            [_, _] => {
+                let entry = self.data(&pair, 0, args)?;
+                self.put_entry(of, map, key, &entry)?
+            }
+            [_] => {
+                let shorter = splice_item(map, &position, None);
+                let result = self.define(format!("(ite {present} {shorter} {map})"), of)?;
+                let after = self.position_term(&pair, &result, key)?;
+                state.path.push(format!("(< {after} 0)"));
+                state.path.push(format!(
+                    "(= (seq.len {result}) (- (seq.len {map}) (ite {present} 1 0)))"
+                ));
+                result
+            }
+            _ => unreachable!("insert or remove"),
+        };
+        Ok((changed, previous))
     }
 
     fn option_value(&mut self, ty: &Type, present: &str, value: Term) -> Step<Term> {
@@ -2003,11 +2022,11 @@ fn one_item(item: &str) -> Term {
 }
 
 /// At the length, the prefix is the entire sequence and the suffix is empty: append.
-fn replace_item(list: &str, index: &str, item: &str) -> Term {
+fn splice_item(list: &str, index: &str, item: Option<&str>) -> Term {
+    let middle = item.map(one_item).unwrap_or_default();
     format!(
-        "(seq.++ (seq.extract {list} 0 {index}) {} \
-         (seq.extract {list} (+ {index} 1) (seq.len {list})))",
-        one_item(item)
+        "(seq.++ (seq.extract {list} 0 {index}) {middle} \
+         (seq.extract {list} (+ {index} 1) (seq.len {list})))"
     )
 }
 

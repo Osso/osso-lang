@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 33, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 34, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -45,6 +45,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::is_some_and",
         "List::push",
         "Map::insert",
+        "Map::remove",
         "Map::from",
         "Map::entries",
         "Map::keys",
@@ -58,7 +59,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("33 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("34 passed, 0 failed"), "{report}");
 }
 
 #[test]
@@ -379,6 +380,28 @@ pure fn wrong_count(n: int) -> int
     assert_eq!(code, 1, "{report}");
     assert_eq!(report.matches("disproved: map_views").count(), 2, "{report}");
     assert_eq!(report.matches("n = 700000").count(), 2, "{report}");
+}
+
+#[test]
+fn removing_an_entry_preserves_the_order_of_the_others() {
+    let file = "map_remove.osl";
+    write_program(
+        file,
+        "pure fn order(n: int) -> List<(int, int)>
+    requires n == 700000
+    ensures result == [(5, 8), (1, 5)]
+{ let mut m = [5: 8, n: 9, 1: 5]; let _ = m.remove(n); m.entries() }
+pure fn wrong(m: Map<int, int>) -> Option<int>
+    requires m.get(7) == Some(700000)
+    ensures result.is_none()
+{ let mut out = m; out.remove(7) }
+",
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.starts_with("proved: map_remove \"order\""), "{report}");
+    assert!(report.contains("disproved: map_remove \"wrong\""), "{report}");
+    assert!(report.contains("7: 700000"), "{report}");
 }
 
 #[test]

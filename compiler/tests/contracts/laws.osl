@@ -120,6 +120,17 @@ pure fn insert_key(m: Map<int, str>, key: int, value: str) -> (Option<str>, Map<
     (old, out)
 }
 
+pure fn remove_key(m: Map<int, int>, key: int) -> (Option<int>, Map<int, int>)
+    ensures result.0 == m.get(key)
+    ensures !result.1.has(key)
+    ensures result.1.len() == m.len() - (if m.has(key) { 1 } else { 0 })
+    ensures m.has(key) || result.1.entries() == m.entries()
+{
+    let mut out = m;
+    let old = out.remove(key);
+    (old, out)
+}
+
 pure fn overwrite(a: int, b: int) -> Map<int, int>
     ensures result[a] == 3
     ensures result.len() == (if a == b { 1 } else { 2 })
