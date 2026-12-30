@@ -258,7 +258,11 @@ pub fn wrong_main(
     Some((module, Diagnostic::new("E0314", function.name.span, message).help(help)))
 }
 
-fn find_main(program: &Program, analysis: &Analysis, name: &str) -> Result<BodyId, String> {
+pub(crate) fn find_main(
+    program: &Program,
+    analysis: &Analysis,
+    name: &str,
+) -> Result<BodyId, String> {
     let module = program.find(name).ok_or_else(|| format!("there is no module `{name}`"))?;
     let item = match analysis.resolved.scopes[module.0 as usize].get("main") {
         Some(Meaning::Item(item)) if item.module == module => item,

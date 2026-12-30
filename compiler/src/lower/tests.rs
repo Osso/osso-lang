@@ -1,18 +1,23 @@
 use super::{Context, add_opened, lower};
 use crate::analysis::analyze;
 use crate::bindings::Bindings;
-use crate::ir::{Callee, Function, Helper, Op, verify};
+use crate::ir::{Callee, Function, FunctionId, Helper, Op, verify};
 use crate::parts::split;
 use crate::program::{Program, Source};
 use crate::standard;
 
 /// Lowers a whole program and checks the ownership in every function.
 fn lowered(source: &str) -> Vec<Function> {
-    both_forms(source).0
+    both_forms(source).dev
 }
 
-/// The code of a dev build, and of a release build.
-fn both_forms(source: &str) -> (Vec<Function>, Vec<Function>) {
+struct Forms {
+    dev: Vec<Function>,
+    release: Vec<Function>,
+    main: Result<FunctionId, String>,
+}
+
+fn both_forms(source: &str) -> Forms {
     let mut sources: Vec<_> = standard::sources().collect();
     sources.push(Source { name: "app".into(), file: "app.osl".into(), text: source.into() });
     let program = Program::parse(sources);
@@ -31,7 +36,8 @@ fn both_forms(source: &str) -> (Vec<Function>, Vec<Function>) {
     let mut in_parts = functions.clone();
     // It checks its result itself.
     split(&mut in_parts, &context);
-    (functions, in_parts)
+    let main = crate::link::find_main(&program, &analysis, "app").map(FunctionId::Body);
+    Forms { dev: functions, release: in_parts, main }
 }
 
 fn check(functions: &[Function]) {
@@ -418,7 +424,7 @@ fn an_option_of_the_runtime_that_nothing_needs_whole_has_no_object() {
             "fn rest(text: str) -> Option<str> {{ text.strip_prefix(\"a\") }}
             fn main() {{ let found = rest(\"ab\"); {end} }}"
         );
-        let functions = both_forms(&source).1;
+        let functions = both_forms(&source).release;
         let is_opened = |op: &&Op| matches!(op, Op::Call { callee: Callee::Native(native), .. } if native.is_opened);
         functions.iter().flat_map(|function| &function.code).filter(is_opened).count()
     };
@@ -426,11 +432,10 @@ fn an_option_of_the_runtime_that_nothing_needs_whole_has_no_object() {
     assert_eq!(opened("if let Some(text) = found { print(text); }"), whole + 1);
 }
 
-/// The objects that release code makes for the function with the variable `start` and for all that it calls.
+/// The objects that release code makes in `main` and all functions it calls.
 fn objects(source: &str) -> usize {
-    let (lowered, functions) = both_forms(source);
-    let is_start = |function: &&Function| function.names.iter().any(|(_, name)| &**name == "start");
-    let mut reached = vec![lowered.iter().find(is_start).unwrap().id];
+    let Forms { release: functions, main, .. } = both_forms(source);
+    let mut reached = vec![main.unwrap()];
     let (mut next, mut count) = (0, 0);
     while let Some(id) = reached.get(next).copied() {
         next += 1;
