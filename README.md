@@ -17,7 +17,7 @@ fn main() -> () ! HttpError {
 1. Build the command: `cargo build --release`. The result is `target/release/osso`.
 2. Run a file: `osso run examples/words.osl`.
 3. Start a project: make a directory with `osso.toml`, which has the line `name = "app"`, and with `src/main.osl`, which has `fn main()`. In that directory, `osso run` runs it. Use `osso run -- one two` to pass two arguments.
-4. Make an executable: `osso build --release`. This needs `clang`.
+4. Make an executable: `osso build --release`. Release builds need `clang` and a linker that can find `libgcc_s` (`-lgcc_s`).
 
 Run `osso --help` to list commands. Run `osso <command> --help` for usage, options and examples, such as `osso build --help`.
 
