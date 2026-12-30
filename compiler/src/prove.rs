@@ -2640,6 +2640,9 @@ impl<'a> Prover<'a> {
         self.require(state, format!("(<= {start} {end})"), site)?;
         let part = format!("(str.substr {text} {first} (- {last} {first}))");
         state.path.push(format!("(= (byte_len {part}) (- {end} {start}))"));
+        state
+            .path
+            .push(format!("(=> (= {start} 0) (= (utf16_offset {text} (utf16_len {part})) {end}))"));
         Ok(part)
     }
 
