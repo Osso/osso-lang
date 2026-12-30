@@ -347,7 +347,7 @@ fn union_error(errors: &[Type], span: Span, show: impl Fn(&Type) -> String) -> O
     if let Some(error) = invalid_error_type(errors, span) {
         return Some(error);
     }
-    let [first, second] = same_declaration(errors)?.map(show);
+    let [first, second] = conflicting_pairs(errors).next()?.map(show);
     let message = format!(
         "`match` cannot tell the errors `{first}` and `{second}` apart: a value does not know its type arguments"
     );
@@ -356,16 +356,12 @@ fn union_error(errors: &[Type], span: Span, show: impl Fn(&Type) -> String) -> O
 }
 
 /// Two errors of a union that come from one struct or enum with different arguments.
-fn same_declaration(errors: &[Type]) -> Option<[&Type; 2]> {
-    let item = |ty: &Type| match ty {
-        Type::Named(named) => Some(named.item),
-        _ => None,
-    };
-    errors.iter().enumerate().find_map(|(index, second)| {
-        let known = errors[..index]
-            .iter()
-            .find(|first| item(first).is_some() && item(first) == item(second) && *first != second);
-        known.map(|first| [first, second])
+fn conflicting_pairs(errors: &[Type]) -> impl Iterator<Item = [&Type; 2]> {
+    errors.iter().enumerate().flat_map(|(index, second)| {
+        errors[..index].iter().filter_map(move |first| {
+            let (Type::Named(a), Type::Named(b)) = (first, second) else { return None };
+            (a.item == b.item && a.args != b.args).then_some([first, second])
+        })
     })
 }
 

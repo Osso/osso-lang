@@ -2,7 +2,7 @@
 
 use super::{
     BodyId, Checker, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Shared,
-    Signatures, Span, Type, same_declaration, union_error,
+    Signatures, Span, Type, conflicting_pairs, union_error,
 };
 use crate::hir::Callee;
 use crate::types::union_members;
@@ -168,7 +168,11 @@ fn is_open(ty: &Type) -> bool {
 }
 
 fn needs_forwarding(group: &[Type]) -> bool {
-    has_parameter(group) || same_declaration(group).is_some() && group.iter().any(is_open)
+    has_parameter(group) || has_open_conflict(group)
+}
+
+fn has_open_conflict(group: &[Type]) -> bool {
+    conflicting_pairs(group).next().is_some() && group.iter().any(is_open)
 }
 
 /// After an intermediate substitution E<A> and E<B> may still become identical.
@@ -178,7 +182,7 @@ fn substituted_error(
     span: Span,
     show: impl Fn(&Type) -> String,
 ) -> Option<Diagnostic> {
-    if same_declaration(group).is_some() && group.iter().any(is_open) {
+    if has_open_conflict(group) {
         let known = group.iter().filter(|ty| !matches!(ty, Type::Named(_)) || !is_open(ty));
         return union_error(&known.cloned().collect::<Vec<_>>(), span, show);
     }
@@ -262,7 +266,7 @@ fn parameters(group: &[Type]) -> Arc<[Parameter]> {
             false
         });
     }
-    if let Some([left, right]) = same_declaration(group) {
+    for [left, right] in conflicting_pairs(group) {
         comparisons(left, right, &mut found);
     }
     found.into_iter().collect()
