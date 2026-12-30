@@ -33,5 +33,11 @@ fn main() {
     }
     assert("aaa".rsplit_once("aa") == Some(("a", "")));
     assert("é🎯🎯🎯".rfind("🎯🎯") == Some(6));
+
+    let mut operands = ["🎯", "é🎯🎯"];
+    assert(operands.pop().unwrap().split(operands.pop().unwrap()).len() == 3);
+    assert(operands.is_empty());
+    assert("🎯🎯🎯".split("🎯🎯").len() == 2);
+    assert("".split("é").len() == 1);
     print(found);
 }

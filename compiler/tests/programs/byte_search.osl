@@ -73,6 +73,12 @@ fn main() {
     whole[0][0] = 65;
     print((whole[0][0], data[0]));
 
+    let mut operands = [b"\xff\0", b"a\xff\0\xff\0"];
+    assert(operands.pop().unwrap().split(operands.pop().unwrap()).len() == 3);
+    assert(operands.is_empty());
+    assert(b"\xff\0\xff\0\xff".split(b"\xff\0\xff").len() == 2);
+    assert(b"".split(b"\xff").len() == 1);
+
     let binary = b"a\xff\0b\xff\0c";
     assert(binary.split_once(b"\xff\0") == Some((b"a", b"b\xff\0c")));
     assert(b"ababa".split_once(b"aba") == Some((b"", b"ba")));
