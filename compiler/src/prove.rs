@@ -2452,12 +2452,16 @@ impl<'a> Prover<'a> {
             return Ok((present, byte));
         };
         let ascii = format!("(= (byte_len {text}) (str.len {text}))");
-        let boundary = format!("(>= {} 0)", self.char_index(&text, index)?);
+        let scalar = self.char_index(&text, index)?;
+        let boundary = format!("(>= {scalar} 0)");
+        let width =
+            format!("(ite (< {byte} 128) 1 (ite (< {byte} 224) 2 (ite (< {byte} 240) 3 4)))");
         // Only continuation bytes (0x80..0xbf) are inside a scalar. A leading
         // byte cannot be 0xc0, 0xc1 or greater than 0xf4 in valid UTF-8.
         self.tell(&format!(
             "(assert (=> {present} (and (=> {ascii} (< {byte} 128))
                 (= {boundary} (not (<= 128 {byte} 191)))
+                (=> {boundary} (= (char_index {text} (+ {index} {width})) (+ {scalar} 1)))
                 (or (< {byte} 192) (<= 194 {byte} 244)))))"
         ))?;
         Ok((present, byte))

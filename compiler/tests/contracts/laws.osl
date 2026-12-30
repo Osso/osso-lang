@@ -236,6 +236,31 @@ pure fn text_byte_at(s: str, i: int) -> Option<int>
     s.byte_at(i)
 }
 
+pure fn read_scalar_at_byte(text: str, i: int) -> str
+    ensures result.char_count() <= 1
+{
+    let Some(b) = text.byte_at(i) else {
+        return "";
+    };
+    if b >= 128 && b < 192 {
+        return "";
+    }
+    let width = if b < 128 {
+        1
+    } else if b < 224 {
+        2
+    } else if b < 240 {
+        3
+    } else {
+        4
+    };
+    let end = i + width;
+    assert(text.is_char_boundary(end));
+    let part = text.slice(i..end);
+    assert(part.char_count() == 1);
+    part
+}
+
 pure fn text_byte_views(s: str, i: int)
     ensures true
 {
