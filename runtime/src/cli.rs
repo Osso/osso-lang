@@ -237,6 +237,7 @@ impl Types {
             let short = attribute(attributes, self.short);
             let (least, most) = (limit(self.at_least), limit(self.at_most));
             let required = has(self.required);
+            let default = default.filter(|_| !(required && matches!(shape, Shape::List(_))));
             let name = kebab(name);
             vec![Field { name, shape, form, help, required, default, short, least, most }]
         };

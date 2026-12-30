@@ -30,7 +30,7 @@ pub struct Named {}
 /// Makes an `Option`, or a field with a default, a value in order: `[url]` instead of `--url <value>`.
 pub struct Positional {}
 
-/// A `List` with this attribute needs at least one value.
+/// A `List` with this attribute needs at least one value from the command line, even with a default.
 pub struct Required {}
 
 pub enum CliError {

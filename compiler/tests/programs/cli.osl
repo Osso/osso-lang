@@ -44,13 +44,13 @@ enum Action {
     Mark {
         files: List<str>,
         #[Named] #[Short { letter: "t" }] #[Help { text: "A word to add" }] tag: List<str>,
-        #[Named] #[Required] size: List<int>,
+        #[Named] #[Required] size: List<int> = [],
     },
 }
 
 enum Sms {
     #[Help { text: "Send a message" }]
-    Send { number: str, #[Required] words: List<str> },
+    Send { number: str, #[Required] words: List<str> = ["default"] },
     Move { x: num, y: num },
 }
 
