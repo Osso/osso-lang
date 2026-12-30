@@ -5,7 +5,7 @@ use crate::operations::type_named;
 use crate::value::{Data, Value};
 
 /// The variants of `Format` in their order: the number of bytes, and whether there is a sign.
-const FORMATS: [(usize, bool); 8] =
+pub const FORMATS: [(usize, bool); 8] =
     [(1, false), (1, true), (2, false), (2, true), (4, false), (4, true), (8, false), (8, true)];
 
 fn variant(value: &Value) -> usize {

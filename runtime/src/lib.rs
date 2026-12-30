@@ -1,7 +1,7 @@
 //! The runtime that compiled programs call. See `docs/wiki/runtime.md` for the value format.
 
 mod base64;
-mod binary;
+pub mod binary;
 mod cli;
 pub mod code;
 pub mod contract;

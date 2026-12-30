@@ -1664,10 +1664,19 @@ impl<'a> Prover<'a> {
                     this.require(&mut state, "false".into(), site)?;
                     return Ok(Vec::new());
                 }
-                let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
-                let value =
-                    this.native(&path, &values, receiver.as_ref(), &ty, &mut state, site)?;
-                this.trust(&path);
+                let (model, value) = if path == "read"
+                    && this.program.module(native.item.module).source.name == "std::binary"
+                {
+                    let params = &signature.params;
+                    (
+                        "std::binary::read",
+                        this.binary_read(&values, &params[2].ty, &params[3].ty, &ty)?,
+                    )
+                } else {
+                    let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
+                    (&*path, this.native(&path, &values, receiver.as_ref(), &ty, &mut state, site)?)
+                };
+                this.trust(model);
                 return Ok(vec![(state, Exit::Value(this.short(value, &ty)?))]);
             }
             let Callee::Function(FunctionId::Body(id)) = code else {
@@ -1990,6 +1999,23 @@ impl<'a> Prover<'a> {
         Ok(format!("(ite {present} {found} {none})"))
     }
 
+    fn binary_read(&mut self, args: &[Term], format: &Type, order: &Type, ty: &Type) -> Step<Term> {
+        let [data, at, kind, endian] = args else { unreachable!() };
+        let big = self.is_variant(order, 1, endian)?;
+        let mut result = self.data(ty, NONE as usize, &[])?;
+        for (index, (size, signed)) in osso_runtime::binary::FORMATS.into_iter().enumerate() {
+            let selected = self.data(format, index, &[])?;
+            let fits = format!("(<= 0 {at} (- (seq.len {data}) {size}))");
+            let word = binary_word(data, at, size, signed, &big);
+            let read = self.option_value(ty, &fits, word)?;
+            if kind == &selected {
+                return Ok(read);
+            }
+            result = format!("(ite (= {kind} {selected}) {read} {result})");
+        }
+        Ok(result)
+    }
+
     fn literal(&mut self, text: &str) -> Step<Term> {
         let term = text_term(text)?;
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
@@ -2141,6 +2167,23 @@ fn sequence(sort: &str, units: impl Iterator<Item = Term>) -> Term {
         [unit] => unit.clone(),
         many => format!("(seq.++ {})", many.join(" ")),
     }
+}
+
+fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Term {
+    let mut bytes = (0..size).map(|i| item_at(data, &format!("(+ {at} {i})")));
+    let first = bytes.next().expect("every binary format has at least one byte");
+    let mut forward = first.clone();
+    let mut reverse = first;
+    for byte in bytes {
+        forward = format!("(concat {forward} {byte})");
+        reverse = format!("(concat {byte} {reverse})");
+    }
+    let word = format!("(bv2int (ite {big} {forward} {reverse}))");
+    if !signed {
+        return word;
+    }
+    let modulus = 1u128 << (8 * size);
+    format!("(let ((w {word})) (ite (< w {}) w (- w {modulus})))", modulus / 2)
 }
 
 fn byte_at(data: &str, index: &str) -> Term {
