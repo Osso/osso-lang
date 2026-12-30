@@ -2517,6 +2517,17 @@ impl<'a> Prover<'a> {
                 self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
                 self.list_contains(a, b)
             }
+            "bytes::starts_with" | "bytes::ends_with" => {
+                let start = if path == "bytes::starts_with" {
+                    let start = &values[2];
+                    self.require(state, format!("(<= 0 {start} (seq.len {a}))"), site)?;
+                    start.clone()
+                } else {
+                    format!("(- (seq.len {a}) (seq.len {b}))")
+                };
+                // A short or out-of-range extract cannot equal a longer part.
+                format!("(= (seq.extract {a} {start} (seq.len {b})) {b})")
+            }
             "bytes::get" => self.option_value(ty, &self.has_index(a, b), byte_at(a, b))?,
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
