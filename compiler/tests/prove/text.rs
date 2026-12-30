@@ -337,9 +337,12 @@ pure fn longer(s: str) -> Option<int>
 #[test]
 fn fixed_byte_length_proves_presence_without_assuming_ascii() {
     let file = "length_witness.osl";
+    // Restrict the false postcondition, not the precondition: the proof must still
+    // consider non-ASCII input, and the solver example must meet the byte length.
+    let witness = format!("{}Z", "é".repeat(128));
     write_program(
         file,
-        r#"pure fn present(s: str) -> Option<int>
+        &r#"pure fn present(s: str) -> Option<int>
     requires s.byte_len() == 257
     ensures result.is_some()
 { s.byte_at(256) }
@@ -351,7 +354,7 @@ pure fn reversed(s: str) -> Option<int>
 
 pure fn not_ascii(s: str) -> int
     requires s.byte_len() == 257
-    ensures result == 257
+    ensures s != "WITNESS" || result == 257
 { s.char_count() }
 
 pure fn shorter(s: str) -> int
@@ -364,11 +367,13 @@ pure fn impossible(s: str) -> bool
     requires s.byte_len() == 0
     ensures result
 { true }
-"#,
+"#
+        .replace("WITNESS", &witness),
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
     assert!(report.contains(r#"disproved: length_witness "not_ascii""#), "{report}");
+    assert!(report.contains(&format!("s = \"{witness}\"")), "{report}");
     // A partial length model may give a candidate that fails the precondition on replay.
     assert!(
         report.contains(r#"unknown: length_witness "shorter""#)
