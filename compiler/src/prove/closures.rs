@@ -140,11 +140,11 @@ impl<'a> Prover<'a> {
             return unknown("list extrema inside arbitrary-item callbacks are unsupported");
         }
         let less: fn(&str, &str) -> Term = match self.kind(item_ty)? {
-            Kind::Int => |a, b| format!("(< {a} {b})"),
+            Kind::Int | Kind::Num => |a, b| format!("(< {a} {b})"),
             Kind::Float => {
                 |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
             }
-            _ => return unknown("list extrema need integers or floats"),
+            _ => return unknown("list extrema need int, num or float items"),
         };
         let better = |a: &str, b: &str| if minimum { less(a, b) } else { less(b, a) };
         let Some(length) = self.fold_length(list, state) else {
