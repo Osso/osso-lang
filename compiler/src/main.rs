@@ -139,6 +139,7 @@ Example: osso build --release -o app",
             "Run tests and generated contract checks. Reuse unchanged passes when possible.
   --only <text>      Select tests whose module or name contains this text.
   --limit <seconds>  Set a positive time limit for each test. The default is 60 seconds.
+  --counts           Show accepted input counts for generated checks that ran and passed.
   --release          Optimize with LLVM. Add --contracts to include contract checks.
 
 Example: osso test --only 'empty list' --limit 5",

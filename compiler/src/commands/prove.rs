@@ -190,9 +190,9 @@ fn check_examples(
     let not_proved: Vec<_> = (0..tests.len()).collect();
     let mut disproved = HashMap::default();
     let address = load::load(image, libraries)?;
-    for failure in test_run::run(tests, &not_proved, &address, test_run::LIMIT)
-        .map_err(|error| error.to_string())?
-    {
+    let report = test_run::run(tests, &not_proved, &address, test_run::LIMIT)
+        .map_err(|error| error.to_string())?;
+    for failure in report.failures {
         let test = &tests[failure.test];
         if !failure.is_undecided {
             disproved.insert(test.body, failure.reason);

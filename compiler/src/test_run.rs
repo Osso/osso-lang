@@ -25,6 +25,35 @@ pub struct Failure {
     pub output: String,
 }
 
+#[derive(Default)]
+pub struct Report {
+    pub failures: Vec<Failure>,
+    /// Test index and number of generated inputs that met the preconditions.
+    pub counts: Vec<(usize, usize)>,
+}
+
+impl Report {
+    fn record(&mut self, mut run: Running, outcome: Checked) -> io::Result<()> {
+        let (reason, is_undecided) = match outcome {
+            Checked::Holds => return Ok(()),
+            Checked::Generated(count) => {
+                self.counts.push((run.test, count));
+                return Ok(());
+            }
+            Checked::Broken(reason) => (reason, false),
+            Checked::TooFew(count) => (
+                format!(
+                    "too few generated inputs meet `requires`: {count}; only a test that calls the function checks its contract"
+                ),
+                true,
+            ),
+        };
+        let output = read_all(&mut run.output)?;
+        self.failures.push(Failure { test: run.test, reason, is_undecided, output });
+        Ok(())
+    }
+}
+
 struct Running {
     test: usize,
     process: libc::pid_t,
@@ -49,15 +78,15 @@ pub fn run(
     indexes: &[usize],
     address: &Address,
     limit: Duration,
-) -> io::Result<Vec<Failure>> {
+) -> io::Result<Report> {
     let directory = create_temp_dir()?;
     // SAFETY: this process has only one thread.
     unsafe { std::env::set_var("TMPDIR", &directory) };
-    let failures = run_all(tests, indexes, address, limit);
+    let report = run_all(tests, indexes, address, limit);
     if let Err(error) = std::fs::remove_dir_all(&directory) {
         eprintln!("cannot remove the files of the tests in {directory}: {error}");
     }
-    failures
+    report
 }
 
 fn run_all(
@@ -65,11 +94,11 @@ fn run_all(
     indexes: &[usize],
     address: &Address,
     limit: Duration,
-) -> io::Result<Vec<Failure>> {
+) -> io::Result<Report> {
     let parallel = std::thread::available_parallelism().map_or(1, |count| count.get());
     let mut waiting = indexes.iter();
     let mut running: Vec<Running> = Vec::new();
-    let mut failures = Vec::new();
+    let mut report = Report::default();
     loop {
         while running.len() < parallel
             && let Some(&test) = waiting.next()
@@ -83,27 +112,14 @@ fn run_all(
         let mut index = 0;
         while index < running.len() {
             match running[index].finish()? {
-                Some(outcome) => {
-                    let mut test = running.swap_remove(index);
-                    let (reason, is_undecided) = match outcome {
-                        Checked::Holds => continue,
-                        Checked::Broken(reason) => (reason, false),
-                        Checked::TooFew(count) => (
-                            format!(
-                                "too few generated inputs meet `requires`: {count}; only a test that calls the function checks its contract"
-                            ),
-                            true,
-                        ),
-                    };
-                    let output = read_all(&mut test.output)?;
-                    failures.push(Failure { test: test.test, reason, is_undecided, output });
-                }
+                Some(outcome) => report.record(running.swap_remove(index), outcome)?,
                 None => index += 1,
             }
         }
     }
-    failures.sort_by_key(|failure| failure.test);
-    Ok(failures)
+    report.failures.sort_by_key(|failure| failure.test);
+    report.counts.sort_unstable();
+    Ok(report)
 }
 
 fn start(index: usize, test: &Test, address: &Address, limit: Duration) -> io::Result<Running> {

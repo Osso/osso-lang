@@ -21,6 +21,8 @@ pub struct Input {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Checked {
     Holds,
+    /// A successful check on this many inputs that met `requires`.
+    Generated(usize),
     /// The check had only this number of inputs that meet `requires`, so it says little.
     TooFew(usize),
     Broken(String),
@@ -77,7 +79,7 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
             break;
         }
     }
-    if accepted < LEAST { Checked::TooFew(accepted) } else { Checked::Holds }
+    if accepted < LEAST { Checked::TooFew(accepted) } else { Checked::Generated(accepted) }
 }
 
 /// Calls the function with one input. Gives the failure, if there is one.

@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 pub const USAGE: &str = "test [file or project] [--only <text in module or name>] [--limit <seconds>] \
-    [--release [--contracts]]";
+    [--counts] [--release [--contracts]]";
 
 pub fn run(args: &[&str]) -> ExitCode {
     let (mode, mut args) = take_mode(args);
@@ -26,11 +26,13 @@ pub fn run(args: &[&str]) -> ExitCode {
     if let Some(option) = args.iter().find(|arg| ["--only", "--limit"].contains(arg)) {
         return wrong_use(&format!("`{option}` needs a value"), USAGE);
     }
+    let counts = args.contains(&"--counts");
+    args.retain(|arg| *arg != "--counts");
     let path = match one_path(&args, USAGE) {
         Ok(path) => path,
         Err(code) => return code,
     };
-    match test(path, only.unwrap_or_default(), mode, limit) {
+    match test(path, only.unwrap_or_default(), mode, limit, counts) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(code) => code,
@@ -46,7 +48,13 @@ fn take_option<'a>(args: &mut Vec<&'a str>, name: &str) -> Option<&'a str> {
 }
 
 /// Whether all tests passed.
-fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, ExitCode> {
+fn test(
+    path: &str,
+    only: &str,
+    mode: Mode,
+    limit: Duration,
+    counts: bool,
+) -> Result<bool, ExitCode> {
     let started = Instant::now();
     let mut project = load_project(Path::new(path)).map_err(fail)?;
     let root = project.root.clone();
@@ -67,12 +75,19 @@ fn test(path: &str, only: &str, mode: Mode, limit: Duration) -> Result<bool, Exi
         );
         return Err(ExitCode::from(FAILURE));
     }
-    let (ran, failures) = if let Some((image, open)) = pending {
+    let (ran, report) = if let Some((image, open)) = pending {
         let address = load::load(image, &bindings.libraries).map_err(fail)?;
         (open.len(), test_run::run(&tests, &open, &address, limit).map_err(fail)?)
     } else {
-        (0, Vec::new())
+        (0, test_run::Report::default())
     };
+    if counts {
+        for (index, count) in report.counts {
+            let test = &tests[index];
+            println!("checked: {} \"{}\": {count} generated inputs", test.module, test.name);
+        }
+    }
+    let failures = report.failures;
     failures.iter().for_each(|failure| show(&tests[failure.test], failure));
     let passed = ran - failures.len();
     let failed = failures.iter().filter(|failure| !failure.is_undecided).count();
