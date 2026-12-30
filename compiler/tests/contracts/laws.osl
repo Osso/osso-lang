@@ -884,6 +884,13 @@ pure fn split_join(text: str, separator: str) -> str
     text.split(separator).join(separator)
 }
 
+pure fn replacement_count(text: str, old: str, new: str) -> int
+    ensures result == text.replace(old, new).split("\n").len() - 1
+    ensures old != new || result == text.count("\n")
+{
+    text.replace(old, new).count("\n")
+}
+
 pure fn escape_text(text: str) -> str
     ensures !result.contains("<") && !result.contains(">") && !result.contains("\"")
     ensures result.contains("é") == text.contains("é")
