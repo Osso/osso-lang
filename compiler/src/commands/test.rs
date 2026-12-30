@@ -81,17 +81,10 @@ fn test(
     } else {
         (0, test_run::Report::default())
     };
-    if counts {
-        for (index, count) in report.counts {
-            let test = &tests[index];
-            println!("checked: {} \"{}\": {count} generated inputs", test.module, test.name);
-        }
-    }
-    let failures = report.failures;
-    failures.iter().for_each(|failure| show(&tests[failure.test], failure));
-    let passed = ran - failures.len();
-    let failed = failures.iter().filter(|failure| !failure.is_undecided).count();
-    passes.save(&tests, &failures, &unselected).map_err(fail)?;
+    show_results(&tests, &report, counts);
+    let passed = ran - report.failures.len();
+    let failed = report.failures.iter().filter(|failure| !failure.is_undecided).count();
+    passes.save(&tests, &report.failures, &unselected).map_err(fail)?;
     println!(
         "{passed} passed, {failed} failed, {} unchanged since their last pass, in {} ms",
         tests.len() - ran,
@@ -108,7 +101,19 @@ fn select_test(test: &Test, only: &str, unselected: &mut HashSet<u64>) -> bool {
     wanted
 }
 
-fn show(test: &Test, failure: &Failure) {
+fn show_results(tests: &[Test], report: &test_run::Report, counts: bool) {
+    if counts {
+        for &(index, count) in &report.counts {
+            let test = &tests[index];
+            println!("checked: {} \"{}\": {count} generated inputs", test.module, test.name);
+        }
+    }
+    for failure in &report.failures {
+        show_failure(&tests[failure.test], failure);
+    }
+}
+
+fn show_failure(test: &Test, failure: &Failure) {
     let result = if failure.is_undecided { "too few inputs" } else { "failed" };
     println!("{result}: {} \"{}\" at {}", test.module, test.name, test.place);
     let lines = |text: &str| text.trim_end().lines().for_each(|line| println!("  {line}"));
