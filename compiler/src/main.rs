@@ -164,7 +164,9 @@ No project is needed.
 
 Examples: osso doc bytes
           osso doc std::fs
-          osso doc std::io::Input",
+          osso doc std::io::Input
+          osso doc str::next_char_boundary
+          osso doc std::io::Input::read_record",
         ),
         "check" => (
             commands::check::USAGE,

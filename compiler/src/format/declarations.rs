@@ -6,21 +6,23 @@ use crate::standard;
 
 /// The public interface of an embedded module, or one of its declarations.
 pub fn standard_declarations(query: &str) -> Option<String> {
-    let (module, name) = match query.rsplit_once("::") {
-        None => (standard::PRELUDE, Some(query)),
-        Some(("std", _)) => (query, None),
-        Some((module, name)) => (module, Some(name)),
+    let mut parts = query.split("::");
+    let module = if query.starts_with("std::") {
+        format!("std::{}", parts.nth(1)?)
+    } else {
+        standard::PRELUDE.to_owned()
     };
+    let name = parts.next();
+    let method = parts.next();
+    if parts.next().is_some() {
+        return None;
+    }
     let source = standard::sources().find(|source| source.name == module)?.text;
     let mut parsed = parse(&source);
     assert!(parsed.errors.is_empty(), "invalid standard module {module}");
     let tree = &mut parsed.module;
     if name.is_some() {
         tree.uses.clear();
-    }
-    tree.items.retain(|item| visible(item, name));
-    if tree.items.is_empty() {
-        return None;
     }
     let mut comments: Vec<_> = parsed
         .comments
@@ -31,9 +33,17 @@ pub fn standard_declarations(query: &str) -> Option<String> {
     let mut document = |span: Span| {
         comments.extend_from_slice(leading_docs(&source, &parsed.comments, span.start));
     };
-    for item in &mut tree.items {
-        document(item.span);
-        expose(&mut item.kind, &mut document);
+    tree.items.retain_mut(|item| {
+        if !visible(item, name) {
+            return false;
+        }
+        if method.is_none() {
+            document(item.span);
+        }
+        expose(&mut item.kind, method, &mut document)
+    });
+    if tree.items.is_empty() {
+        return None;
     }
     Some(super::render(&source, tree, &comments))
 }
@@ -64,20 +74,23 @@ fn visible(item: &Item, query: Option<&str>) -> bool {
             .is_none_or(|name| declared_name(&item.kind).is_some_and(|n| n.text.as_ref() == name))
 }
 
-fn expose(kind: &mut ItemKind, document: &mut impl FnMut(Span)) {
+fn expose(kind: &mut ItemKind, selected: Option<&str>, document: &mut impl FnMut(Span)) -> bool {
     let methods = match kind {
         ItemKind::Function(f) => {
             f.body = None;
-            return;
+            return selected.is_none();
         }
         ItemKind::Struct(s) => {
-            s.fields.retain(|field| field.public);
+            s.fields.retain(|field| selected.is_none() && field.public);
             for field in &s.fields {
                 document(field.span);
             }
             public_methods(&mut s.methods)
         }
         ItemKind::Enum(e) => {
+            if selected.is_some() {
+                e.variants.clear();
+            }
             for variant in &e.variants {
                 document(variant.span);
                 for field in variant.fields() {
@@ -88,12 +101,19 @@ fn expose(kind: &mut ItemKind, document: &mut impl FnMut(Span)) {
         }
         ItemKind::Trait(t) => &mut t.methods,
         ItemKind::Impl(i) => &mut i.methods,
-        _ => return,
+        _ => return selected.is_none(),
     };
+    if let Some(name) = selected {
+        methods.retain(|method| method.function.name.text.as_ref() == name);
+        if methods.is_empty() {
+            return false;
+        }
+    }
     for method in methods {
         document(method.span);
         method.function.body = None;
     }
+    true
 }
 
 fn public_methods(methods: &mut Vec<Method>) -> &mut Vec<Method> {
