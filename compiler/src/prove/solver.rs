@@ -42,6 +42,7 @@ impl Solver {
         // Without `let` in the values of a model.
         solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
         solver.tell("(declare-fun byte_len (String) Int)")?;
+        solver.tell("(declare-fun text_count (String String) Int)")?;
         solver.tell("(declare-fun utf16_len (String) Int)")?;
         solver.tell("(declare-fun utf16_offset (String Int) Int)")?;
         solver.tell("(declare-fun utf16_index (String Int) Int)")?;

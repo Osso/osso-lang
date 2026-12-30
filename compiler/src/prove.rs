@@ -87,7 +87,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
-        indexed_texts: foldhash::HashSet::default(),
+        indexed_texts: foldhash::HashMap::default(),
         measured_texts: foldhash::HashSet::default(),
         utf16_texts: foldhash::HashSet::default(),
         nonnegative: foldhash::HashSet::default(),
@@ -261,7 +261,7 @@ struct Prover<'a> {
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
-    indexed_texts: foldhash::HashSet<Term>,
+    indexed_texts: foldhash::HashMap<Term, String>,
     /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
     measured_texts: foldhash::HashSet<Term>,
     /// Texts with observed UTF-16 conversions. Order only the offsets a proof compares.
@@ -2494,9 +2494,10 @@ impl<'a> Prover<'a> {
 
     fn literal(&mut self, text: &str) -> Step<Term> {
         let term = text_term(text)?;
-        if !self.indexed_texts.insert(term.clone()) {
+        if self.indexed_texts.contains_key(&term) {
             return Ok(term);
         }
+        self.indexed_texts.insert(term.clone(), text.to_owned());
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
         self.utf16_fact(format!("(= (utf16_len {term}) {})", text.encode_utf16().count()))?;
         if text.len() <= INDEXED_LITERAL_BYTES && !text.is_ascii() {
@@ -2828,6 +2829,23 @@ impl<'a> Prover<'a> {
         )
     }
 
+    fn text_count(&self, text: &str, part: &str, state: &mut State) -> Term {
+        let count = format!("(text_count {text} {part})");
+        if let (Some(source), Some(pattern)) =
+            (self.indexed_texts.get(text), self.indexed_texts.get(part))
+        {
+            let matches = source.matches(pattern.as_str()).count();
+            state.path.push(format!("(= {count} {matches})"));
+        } else {
+            let found = self.text_contains(text, part);
+            state.path.push(format!(
+                "(ite (= (str.len {part}) 0) (= {count} (+ (str.len {text}) 1)) \
+                 (ite {found} (<= 1 {count} (str.len {text})) (= {count} 0)))"
+            ));
+        }
+        count
+    }
+
     fn find_bytes(
         &mut self,
         data: &str,
@@ -2904,6 +2922,7 @@ impl<'a> Prover<'a> {
             "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
             "str::previous_char_boundary" => self.adjacent_boundary(a, b, false, ty)?,
             "str::contains" => self.text_contains(a, b),
+            "str::count" => self.text_count(a, b, state),
             "str::replace" => {
                 let result = self.symbol(ty)?;
                 self.tell(&format!("(assert (=> (not (str.contains {a} {b})) (= {result} {a})))"))?;
@@ -2914,11 +2933,10 @@ impl<'a> Prover<'a> {
                 self.require(state, format!("(> (str.len {b}) 0)"), site)?;
                 let parts = self.symbol(ty)?;
                 let count = self.length(&parts);
-                let found = self.text_contains(a, b);
+                let matches = self.text_count(a, b, state);
+                state.path.push(format!("(= {count} (+ {matches} 1))"));
                 let single = one_item(a);
-                state.path.push(format!(
-                    "(ite {found} (<= 2 {count} (+ (str.len {a}) 1)) (= {parts} {single}))"
-                ));
+                state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
                 let (prefix, index) = split_prefix(&parts);
                 let last = item_at(&parts, &index);
                 let start = with_separator(&prefix, b);
