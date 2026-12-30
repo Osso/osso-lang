@@ -1406,6 +1406,26 @@ fn main() {{
     );
     check(r#"text.chars().slice(fail_bound("start")..fail_bound("end")).join("")"#, "start");
     check(r#"text.chars().slice(-1..fail_bound("end")).join("")"#, "end");
+
+    for (range, message) in [
+        ("-1..2", "the range -1..2 is outside a length of 6"),
+        ("0..-1", "the range 0..-1 is outside a length of 6"),
+        ("2..1", "the range 2..1 is outside a length of 6"),
+        ("0..7", "the range 0..7 is outside a length of 6"),
+        ("..=6", "the range 0..7 is outside a length of 6"),
+        ("7..", "the range 7.. is outside a length of 6"),
+        ("1..6", "1..6 splits a character"),
+        ("1..", "1..6 splits a character"),
+        ("0..3", "0..3 splits a character"),
+        ("..=2", "0..3 splits a character"),
+        ("6..", "the index 0 is outside a list of length 0"),
+        ("6..6", "the index 0 is outside a list of length 0"),
+    ] {
+        check(&format!("text.slice({range}).chars()[0]"), message);
+    }
+    check(r#"fail_text().slice(fail_bound("start")..fail_bound("end")).chars()[0]"#, "receiver");
+    check(r#"text.slice(fail_bound("start")..fail_bound("end")).chars()[0]"#, "start");
+    check(r#"text.slice(-1..fail_bound("end")).chars()[0]"#, "end");
 }
 
 #[test]
