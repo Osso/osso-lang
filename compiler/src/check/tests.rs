@@ -300,10 +300,13 @@ fn earlier_numeric_patterns_make_an_arm_unreachable_only_with_full_coverage() {
     let covered: &[_] =
         &["E0427 this arm never matches, because earlier arms cover it [remove it]"];
     let tuple_arms = "(1..=2, 4..=5) => {} (3..=4, 4) => {}";
+    let paired_arms = "(1..=2 | 3..=4, (true, false) | (false, true)) => {}";
     for (ty, earlier, pattern, expected) in [
         ("int", "96..=97 => {}", "b'a'", covered),
         ("int", "1..=5 => {}", "2..=4", covered),
         ("int", "1..=2 => {} 3..=4 => {}", "1..=4", covered),
+        ("int", "1..=2 | 3..=4 => {}", "1..=4", covered),
+        ("int", "1..=2 | 3..=4 if x > 2 => {}", "1..=4", &NONE),
         ("int", "1 => {} 2 => {}", "1..=2", covered),
         ("num", "1..=2 => {}", "1.5", covered),
         ("num", "1.50 => {}", "1.5", covered),
@@ -313,6 +316,8 @@ fn earlier_numeric_patterns_make_an_arm_unreachable_only_with_full_coverage() {
         ("int", "2 => {}", "1..=3", &NONE),
         ("(int, int)", tuple_arms, "(1..=4, 4..=5)", &NONE),
         ("(int, int)", tuple_arms, "(1..=4, 4)", covered),
+        ("(int, (bool, bool))", paired_arms, "(1..=4, (true, false) | (false, true))", covered),
+        ("(int, (bool, bool))", paired_arms, "(1..=4, (true, false) | (true, true))", &NONE),
     ] {
         let source =
             format!("fn f(x: {ty}) {{ match x {{ {earlier} {pattern} => {{}} _ => {{}} }} }}");
