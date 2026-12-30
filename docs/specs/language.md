@@ -171,7 +171,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
   - For the third set, the compiler compares only the first pair it finds of different members from the same struct or enum declaration. It follows corresponding type arguments of named types from the same declaration and corresponding elements of tuples of the same length. It does not follow unions or other type forms. For example, `E<(A, C)> | E<(B, C)>` records `{A, B}`, not a pair for `C`.
   - If a recursive step replaces one or more parameters inside a named error with compound types that still contain parameters, the compiler drops the whole member if it already recorded growth for any of those parameters in the same declaration, with the same three sets, on the same path. A change in the compared pairs can let the compiler continue even when the first two sets stay the same. Parameter renaming and nonrecursive steps do not count as growth.
   - The limit can still stop before a conflict becomes concrete. In particular, a change confined to a later same-declaration pair, a type form the comparison does not follow, or the positions of unchanged pairs can leave the three sets unchanged.
-  - Observed with `096ddfc`: `target/round96/mask4.osl` and `target/round96/slot.osl` now report E0310. Both were accepted before that change. These observations do not establish coverage of all recursive unions.
+  - Tests: `recursive_fields_check_changing_comparisons_between_tuple_positions` and `recursive_body_calls_check_changing_comparisons_between_tuple_positions` check a conflict at the third expansion and an equal-type control.
 
 ## Decision log
 
