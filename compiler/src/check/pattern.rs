@@ -12,6 +12,8 @@ use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
 use osso_runtime::number::compare;
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 
 impl<'a> Checker<'a> {
@@ -540,19 +542,27 @@ impl<'a> Checker<'a> {
     /// Reports values that no arm covers, and arms that cannot match.
     pub(super) fn check_arms(&mut self, arms: &[(&Pattern, bool)], ty: &Type, span: Span) {
         let ty = self.inference.resolve(ty);
-        let space = |ty: &Type| self.space(ty);
+        // A case list includes every variant, even when an arm tests just one field.
+        let root = OnceCell::new();
+        let space = |part: &Type| {
+            if part == &ty {
+                Cow::Borrowed(root.get_or_init(|| self.space(&ty)))
+            } else {
+                Cow::Owned(self.space(part))
+            }
+        };
         let shapes: Vec<_> = arms.iter().map(|(pattern, _)| self.shape(pattern)).collect();
         let mut rows = Matrix::default();
         let mut unused = Vec::new();
         for ((pattern, guarded), row) in arms.iter().zip(&shapes) {
-            if !rows.is_useful(row, &ty, &space) {
+            if !rows.is_useful_in(row, &ty, &space) {
                 unused.push(pattern.span);
             }
             if !guarded {
                 rows.push(row);
             }
         }
-        let gap = rows.missing(&ty, &space);
+        let gap = rows.missing(&ty, &|part| self.space(part));
         for span in unused {
             let message = "this arm never matches, because earlier arms cover it";
             self.report(Diagnostic::new("E0427", span, message).help("remove it"));

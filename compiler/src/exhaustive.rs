@@ -6,7 +6,7 @@
 use crate::ir::Constant;
 use osso_runtime::number;
 use osso_runtime::value::Value;
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -99,6 +99,15 @@ impl<'a> Matrix<'a> {
         row: &Shape,
         ty: &T,
         space: &impl Fn(&T) -> Space<T>,
+    ) -> bool {
+        self.is_useful_in(row, ty, space)
+    }
+
+    pub(crate) fn is_useful_in<T: Clone, S: Borrow<Space<T>>>(
+        &self,
+        row: &Shape,
+        ty: &T,
+        space: &impl Fn(&T) -> S,
     ) -> bool {
         useful(&self.rows, &[row], std::slice::from_ref(ty), space)
     }
@@ -251,11 +260,11 @@ fn useful_interval(
     })
 }
 
-fn useful<T: Clone>(
+fn useful<T: Clone, S: Borrow<Space<T>>>(
     rows: &[Row],
     row: &[&Shape],
     types: &[T],
-    space: &impl Fn(&T) -> Space<T>,
+    space: &impl Fn(&T) -> S,
 ) -> bool {
     let Some((first, rest)) = types.split_first() else { return rows.is_empty() };
     let rows = expand(rows);
@@ -263,11 +272,13 @@ fn useful<T: Clone>(
         Shape::Or(choices) => choices
             .iter()
             .any(|choice| useful(&rows, &[&[choice], &row[1..]].concat(), types, space)),
-        Shape::Interval(start, end) => {
-            useful_interval(&rows, start, end, matches!(space(first), Space::Integer), |tails| {
-                useful(tails, &row[1..], rest, space)
-            })
-        }
+        Shape::Interval(start, end) => useful_interval(
+            &rows,
+            start,
+            end,
+            matches!(space(first).borrow(), Space::Integer),
+            |tails| useful(tails, &row[1..], rest, space),
+        ),
         Shape::Constructor(constructor, fields) => {
             let inner = specialize(&rows, constructor, fields.len());
             // No earlier arm can cover this constructor. Do not build its type's entire case list.
@@ -278,7 +289,7 @@ fn useful<T: Clone>(
                 return useful(&inner, &row[1..], rest, space);
             }
             let cases = space(first);
-            let field_types: &[T] = match (&cases, constructor) {
+            let field_types: &[T] = match (cases.borrow(), constructor) {
                 (Space::Sum(cases), Constructor::Variant(index)) => &cases[*index].fields,
                 (Space::Product { fields, .. }, _) => fields,
                 _ => &[],
@@ -297,9 +308,9 @@ fn useful<T: Clone>(
             if rows.iter().all(|row| *row[0] == Shape::Any) {
                 return useful(&defaults(&rows), &row[1..], rest, space);
             }
-            match space(first) {
+            match space(first).borrow() {
                 Space::Integer | Space::Open => useful(&defaults(&rows), &row[1..], rest, space),
-                Space::Product { fields, .. } => whole(Constructor::Product, &fields),
+                Space::Product { fields, .. } => whole(Constructor::Product, fields),
                 Space::Sum(cases) => cases
                     .iter()
                     .enumerate()
