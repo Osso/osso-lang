@@ -2410,9 +2410,16 @@ impl<'a> Prover<'a> {
     fn index_literal(&mut self, text: &str, term: &str) -> Step<()> {
         // Bind the string once instead of repeating it at every byte.
         let mut facts = format!("(assert (let ((s {term})) (and");
+        let mut units = 0;
         for (index, (byte, c)) in text.char_indices().enumerate() {
-            facts +=
-                &format!(" (= (char_index s {byte}) {index}) (= (byte_offset s {index}) {byte})");
+            facts += &format!(
+                " (= (char_index s {byte}) {index}) (= (byte_offset s {index}) {byte})
+                (= (utf16_offset s {units}) {byte})"
+            );
+            if c.len_utf16() == 2 {
+                facts += &format!(" (= (utf16_offset s {}) (- 1))", units + 1);
+            }
+            units += c.len_utf16();
             for inside in byte + 1..byte + c.len_utf8() {
                 facts += &format!(" (= (char_index s {inside}) (- 1))");
             }
@@ -2571,6 +2578,27 @@ impl<'a> Prover<'a> {
         self.option_value(ty, &present, offset)
     }
 
+    fn byte_offset_from_utf16(&mut self, text: &str, units: &str, ty: &Type) -> Step<Term> {
+        let length = self.utf16_len(text)?;
+        let bytes = self.byte_len(text)?;
+        let offset = format!("(utf16_offset {text} {units})");
+        let present = format!("(>= {offset} 0)");
+        let index = self.char_index(text, &offset)?;
+        self.tell(&format!("(assert (=> (= {units} 0) (= {offset} 0)))"))?;
+        self.tell(&format!("(assert (=> (= {units} {length}) (= {offset} {bytes})))"))?;
+        // Without surrogate pairs, every in-range code unit position is a scalar boundary.
+        self.tell(&format!(
+            "(assert (=> (and (= {length} (str.len {text})) (<= 0 {units} {length}))
+                (= {index} {units})))"
+        ))?;
+        self.tell(&format!(
+            "(assert (=> {present} (and (<= 0 {units} {length}) (>= {index} 0)
+                (<= {units} {offset} (* 3 {units}))
+                (= (utf16_len (str.substr {text} 0 {index})) {units}))))"
+        ))?;
+        self.option_value(ty, &present, offset)
+    }
+
     fn adjacent_boundary(&mut self, text: &str, at: &str, forward: bool, ty: &Type) -> Step<Term> {
         let index = self.char_index(text, at)?;
         let (op, room) = if forward {
@@ -2718,6 +2746,7 @@ impl<'a> Prover<'a> {
             "str::utf16_len" => self.utf16_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
             "str::byte_offset_from_char" => self.byte_offset_from_char(a, b, ty)?,
+            "str::byte_offset_from_utf16" => self.byte_offset_from_utf16(a, b, ty)?,
             "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
             "str::previous_char_boundary" => self.adjacent_boundary(a, b, false, ty)?,
             "str::contains" => self.text_contains(a, b),
