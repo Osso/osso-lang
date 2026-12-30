@@ -53,6 +53,8 @@ struct Parser<'a> {
     /// Byte position of the `=` left after a generic list consumed the `>` of `>=`.
     split_equals: Option<u32>,
     errors: Vec<Diagnostic>,
+    /// Byte offsets in lexer order for the current token stream only.
+    wrong_characters: Vec<u32>,
     /// False at the top level of an `if`, `while`, `match` or `for` head, where `{` opens the body.
     records_allowed: bool,
     /// Holes seen in the current pipe step; `None` outside a step.
@@ -70,6 +72,10 @@ struct Parser<'a> {
     keyword_names: Vec<&'a str>,
 }
 
+fn wrong_characters(errors: &[Diagnostic]) -> Vec<u32> {
+    errors.iter().filter(|e| e.code == "E0001").map(|e| e.span.start).collect()
+}
+
 impl<'a> Parser<'a> {
     fn new(source: &'a str, lexemes: Vec<Lexeme>, errors: Vec<Diagnostic>) -> Self {
         Self {
@@ -77,6 +83,7 @@ impl<'a> Parser<'a> {
             lexemes,
             position: 0,
             split_equals: None,
+            wrong_characters: wrong_characters(&errors),
             errors,
             records_allowed: true,
             holes: None,
@@ -149,8 +156,8 @@ impl<'a> Parser<'a> {
     /// Whether the lexer reported and left out a character just before the current token.
     fn is_after_wrong_character(&self) -> bool {
         let start = if self.position == 0 { 0 } else { self.previous().end };
-        let gap = start..self.span().start;
-        self.errors.iter().any(|error| error.code == "E0001" && gap.contains(&error.span.start))
+        let next = self.wrong_characters.partition_point(|at| *at < start);
+        self.wrong_characters.get(next).is_some_and(|at| *at < self.span().start)
     }
 
     fn fail<T>(&mut self, diagnostic: Diagnostic) -> Parse<T> {
@@ -548,6 +555,7 @@ impl<'a> Parser<'a> {
     /// Parses an expression embedded in a string literal, sharing errors and hole tracking.
     fn embedded<T>(&mut self, range: Span, parse: impl FnOnce(&mut Self) -> Parse<T>) -> Parse<T> {
         let lexed = lex_range(self.source, range);
+        let outer = std::mem::replace(&mut self.wrong_characters, wrong_characters(&lexed.errors));
         self.errors.extend(lexed.errors);
         let lexemes = std::mem::replace(&mut self.lexemes, lexed.lexemes);
         let position = std::mem::replace(&mut self.position, 0);
@@ -566,6 +574,7 @@ impl<'a> Parser<'a> {
             }
         });
         self.lexemes = lexemes;
+        self.wrong_characters = outer;
         self.position = position;
         result
     }
