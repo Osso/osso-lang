@@ -293,6 +293,12 @@ fn compare_parameter(i: u32, other: &Type, found: &mut BTreeSet<Parameter>) {
     }
 }
 
+fn named_positions(named: &Named, mut record: impl FnMut(Position, &Type)) {
+    for (n, arg) in named.args.iter().enumerate() {
+        record(Position::Argument(named.item, n), arg);
+    }
+}
+
 fn nested_positions(ty: &Type, path: &mut Vec<Position>, visit: &mut impl FnMut(&[Position], u32)) {
     let mut record = |position, child: &Type| {
         path.push(position);
@@ -300,11 +306,7 @@ fn nested_positions(ty: &Type, path: &mut Vec<Position>, visit: &mut impl FnMut(
         path.pop();
     };
     match ty {
-        Type::Named(named) => {
-            for (n, arg) in named.args.iter().enumerate() {
-                record(Position::Argument(named.item, n), arg);
-            }
-        }
+        Type::Named(named) => named_positions(named, record),
         Type::Tuple(items) => {
             for (n, item) in items.iter().enumerate() {
                 record(Position::Tuple(n), item);
@@ -330,9 +332,7 @@ fn nested_positions(ty: &Type, path: &mut Vec<Position>, visit: &mut impl FnMut(
         }
         Type::Traits(traits) => {
             for named in traits.iter() {
-                for (n, arg) in named.args.iter().enumerate() {
-                    record(Position::Argument(named.item, n), arg);
-                }
+                named_positions(named, &mut record);
             }
         }
         Type::SelfType | Type::Variable(_) | Type::Unknown => {}
