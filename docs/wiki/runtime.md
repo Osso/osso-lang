@@ -94,6 +94,10 @@ Compiled code does the usual case of these operations itself. All other cases go
 
 An operator or an index reads a variable in its slot and does not change the count (`Operand::is_kept`). This is safe for the left operand only when the right one cannot change a variable (`changes_nothing` in `lower.rs`). A runtime function always takes its arguments, so the path to the runtime first adds a reference.
 
+## Early returns with `?`
+
+On failure, `?` moves the failure value into the function's result slot and jumps to cleanup code. The success path keeps the expression result live and continues. In `lower.rs`, if the slots to drop start with the same slots in the same order as the last recorded failure path, the new path drops only the extra slots in reverse order, then jumps to the older path. If the lists are equal, it jumps directly to the older path. If the lists do not match this way, the path drops its own slots in reverse order and jumps to the common function exit. If there are no slots to drop, it jumps directly to that exit. This shares cleanup code without changing drop order or the result of `?`.
+
 ## Calls and panics
 
 For standalone executables, `osso build` copies the command, then appends the image (`compiler/src/image.rs`). The [`--library` mode](libraries.md) uses `libosso_library.so` as its base instead. Cargo builds the release `osso` package with one code generation unit and strips its symbols. This trades more Rust build time for a smaller copy in both Osso build modes. It does not limit parallel compilation of Osso modules. `compiler/build.rs` asks the linker to pack relative relocations in the command as `DT_RELR`. This reduces the size of every copy without removing unwind data or source positions. The flag does not apply to the shared object that Clang makes for release code.
