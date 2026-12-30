@@ -1,6 +1,52 @@
 use super::{osso, write_program};
 
 #[test]
+fn literal_utf8_offsets_match_unicode_scalars() {
+    let file = "literal_utf8.osl";
+    write_program(
+        file,
+        r#"pure fn boundaries(s: str, i: int) -> bool
+    requires s == "aé😀"
+    ensures result == (i == 0 || i == 1 || i == 3 || i == 7)
+{ s.is_char_boundary(i) }
+
+pure fn offsets(s: str, i: int) -> Option<int>
+    requires s == "aé😀"
+    ensures result == match i {
+        0 => Some(0),
+        1 => Some(1),
+        2 => Some(3),
+        3 => Some(7),
+        _ => None,
+    }
+{ s.byte_offset_from_char(i) }
+
+pure fn middle(s: str) -> str
+    requires s == "aé😀"
+    ensures result == "é"
+{ s.slice(1..=2) }
+
+pure fn wrong(s: str) -> bool
+    requires s == "aé😀"
+    ensures result
+{ s.is_char_boundary(5) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: literal_utf8 "boundaries""#,
+            r#"proved: literal_utf8 "offsets""#,
+            r#"proved: literal_utf8 "middle""#,
+            r#"disproved: literal_utf8 "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn text_slices_that_split_a_character_are_replayed() {
     let file = "text_slice_replay.osl";
     // Generated strings do not contain `!`, so only solver inputs can reach either slice.

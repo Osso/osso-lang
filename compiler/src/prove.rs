@@ -81,6 +81,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
+        indexed_texts: foldhash::HashSet::default(),
         params: Vec::new(),
         stack: vec![instance.body],
         assumes: false,
@@ -190,6 +191,8 @@ struct Prover<'a> {
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
+    /// Short literals whose exact UTF-8 positions are already in the solver.
+    indexed_texts: foldhash::HashSet<Term>,
     params: Vec<Term>,
     /// The functions that are being executed.
     stack: Vec<BodyId>,
@@ -2167,7 +2170,25 @@ impl<'a> Prover<'a> {
     fn literal(&mut self, text: &str) -> Step<Term> {
         let term = text_term(text)?;
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
+        // The solver already knows every ASCII position. Bound the extra facts
+        // for non-ASCII text, even in proofs which never inspect its offsets.
+        if text.len() <= 256 && !text.is_ascii() && self.indexed_texts.insert(term.clone()) {
+            self.index_literal(text, &term)?;
+        }
         Ok(term)
+    }
+
+    fn index_literal(&mut self, text: &str, term: &str) -> Step<()> {
+        // Bind the string once instead of repeating it at every byte.
+        let mut facts = format!("(assert (let ((s {term})) (and");
+        for (index, (byte, c)) in text.char_indices().enumerate() {
+            facts +=
+                &format!(" (= (char_index s {byte}) {index}) (= (byte_offset s {index}) {byte})");
+            for inside in byte + 1..byte + c.len_utf8() {
+                facts += &format!(" (= (char_index s {inside}) (- 1))");
+            }
+        }
+        self.tell(&(facts + ")))"))
     }
 
     fn concat_text(&mut self, left: &str, right: &str) -> Step<Term> {
