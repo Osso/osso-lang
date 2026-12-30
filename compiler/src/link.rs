@@ -200,13 +200,7 @@ pub fn build_tests(
     // The keys come from dev code in both modes.
     let codes = emit_all(&functions);
     let keys = keys(program, analysis, &codes, &implementations, &entries);
-    let mut open = Vec::new();
-    for (index, (test, key)) in tests.iter_mut().zip(keys).enumerate() {
-        test.key = key;
-        if !reuse(test) {
-            open.push(index);
-        }
-    }
+    let open = pending_tests(&mut tests, keys, reuse);
     if open.is_empty() {
         return Ok(TestBuild { tests, pending: None });
     }
@@ -226,6 +220,17 @@ pub fn build_tests(
         tests[index].offset = offset;
     }
     Ok(TestBuild { tests, pending: Some((image, open)) })
+}
+
+fn pending_tests(tests: &mut [Test], keys: Vec<u64>, reuse: impl Fn(&Test) -> bool) -> Vec<usize> {
+    let mut open = Vec::new();
+    for (index, (test, key)) in tests.iter_mut().zip(keys).enumerate() {
+        test.key = key;
+        if !reuse(test) {
+            open.push(index);
+        }
+    }
+    open
 }
 
 fn emit_all(functions: &[Function]) -> Vec<Code> {
