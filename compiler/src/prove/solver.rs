@@ -41,6 +41,7 @@ impl Solver {
         solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
         solver.tell("(declare-fun byte_len (String) Int)")?;
         solver.tell("(declare-fun char_index (String Int) Int)")?;
+        solver.tell("(declare-fun byte_offset (String Int) Int)")?;
         solver.tell("(declare-datatypes ((Box 1)) ((par (T) ((box (unbox T))))))")?;
         solver.tell("(declare-fun join_text ((Seq (Box String)) String) String)")?;
         Ok(solver)

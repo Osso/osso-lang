@@ -2016,10 +2016,10 @@ impl<'a> Prover<'a> {
                 Some(end) => end.clone(),
                 None => length.clone(),
             };
-            this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
             let part = if text {
                 this.text_slice(items, start, &end, &mut state, site)?
             } else {
+                this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
                 format!("(seq.extract {items} {start} (- {end} {start}))")
             };
             Ok(vec![(state, Exit::Value(part))])
@@ -2188,7 +2188,7 @@ impl<'a> Prover<'a> {
     }
 
     /// A byte offset maps to a character index, or a negative number inside a
-    /// character or outside the text. Only ASCII and the endpoints are exact.
+    /// character or outside the text. A valid index maps back to the same byte.
     fn char_index(&mut self, text: &str, at: &str) -> Step<Term> {
         let bytes = self.byte_len(text)?;
         let chars = format!("(str.len {text})");
@@ -2196,12 +2196,25 @@ impl<'a> Prover<'a> {
         self.tell(&format!(
             "(assert (=> (>= {index} 0) (and (<= 0 {at} {bytes}) (<= {index} {chars}))))"
         ))?;
+        self.tell(&format!("(assert (=> (>= {index} 0) (= (byte_offset {text} {index}) {at})))"))?;
         self.tell(&format!("(assert (=> (= {at} 0) (= {index} 0)))"))?;
         self.tell(&format!("(assert (=> (= {at} {bytes}) (= {index} {chars})))"))?;
         self.tell(&format!(
             "(assert (=> (and (= {bytes} {chars}) (<= 0 {at} {bytes})) (= {index} {at})))"
         ))?;
         Ok(index)
+    }
+
+    fn byte_offset_from_char(&mut self, text: &str, count: &str, ty: &Type) -> Step<Term> {
+        let bytes = self.byte_len(text)?;
+        let chars = format!("(str.len {text})");
+        let present = format!("(<= 0 {count} {chars})");
+        let offset = format!("(byte_offset {text} {count})");
+        let index = self.char_index(text, &offset)?;
+        self.tell(&format!("(assert (=> {present} (= {index} {count})))"))?;
+        self.tell(&format!("(assert (= (byte_offset {text} 0) 0))"))?;
+        self.tell(&format!("(assert (= (byte_offset {text} {chars}) {bytes}))"))?;
+        self.option_value(ty, &present, offset)
     }
 
     fn text_slice(
@@ -2215,6 +2228,9 @@ impl<'a> Prover<'a> {
         let first = self.char_index(text, start)?;
         let last = self.char_index(text, end)?;
         self.require(state, format!("(and (>= {first} 0) (>= {last} 0))"), site)?;
+        // Valid UTF-8 boundaries have the same order in bytes and in characters.
+        state.path.push(format!("(= (<= {start} {end}) (<= {first} {last}))"));
+        self.require(state, format!("(<= {start} {end})"), site)?;
         let part = format!("(str.substr {text} {first} (- {last} {first}))");
         state.path.push(format!("(= (byte_len {part}) (- {end} {start}))"));
         Ok(part)
@@ -2286,6 +2302,7 @@ impl<'a> Prover<'a> {
             "str::char_count" => format!("(str.len {a})"),
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
+            "str::byte_offset_from_char" => self.byte_offset_from_char(a, b, ty)?,
             "str::contains" => self.text_contains(a, b),
             "str::replace" => {
                 let result = self.symbol(ty)?;
