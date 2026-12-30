@@ -162,7 +162,7 @@ pub fn set_tracer(tracer: Tracer) {
     assert!(TRACER.set(tracer).is_ok(), "the tracer is already set");
 }
 
-type Owner = Box<dyn Fn(usize) -> &'static [i32] + Send + Sync>;
+type Owner = Box<dyn Fn(usize, &mut dyn FnMut(i32)) + Send + Sync>;
 static OWNER: OnceLock<Owner> = OnceLock::new();
 
 /// Sets the function that gives the slots that own a value in the frame of a call, as offsets from
@@ -193,10 +193,10 @@ pub unsafe extern "C" fn free_frame(
         // value during this call, and the frame ends without another use of them.
         unsafe {
             let base = _Unwind_GetGR(context, RBP);
-            for offset in owner(_Unwind_GetIP(context)) {
-                let slot = base.wrapping_add_signed(*offset as isize) as *const u64;
+            owner(_Unwind_GetIP(context), &mut |offset| {
+                let slot = base.wrapping_add_signed(offset as isize) as *const u64;
                 drop(Value::from_word(slot.read()));
-            }
+            });
         }
     }
     CONTINUE

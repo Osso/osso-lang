@@ -63,20 +63,22 @@ pub struct Code {
 /// The slots that own a value during the calls that can panic.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Owned {
-    /// Where the slots of a part of the code start and end in `offsets`. The part starts at the
-    /// first number and goes up to the next part.
-    parts: Vec<(u32, u32, u32)>,
-    /// From `rbp`.
-    offsets: Vec<i32>,
+    /// Code position and head of the cleanup list. Zero ends a list.
+    parts: Vec<(u32, u32)>,
+    /// Frame offset and one-based index of the next older value.
+    offsets: Vec<(i32, u32)>,
 }
 
 impl Owned {
     /// `at` is after the call.
-    pub fn during(&self, at: u32) -> &[i32] {
+    pub fn during(&self, at: u32, visit: &mut dyn FnMut(i32)) {
         let next = self.parts.partition_point(|part| part.0 < at);
-        self.parts[..next]
-            .last()
-            .map_or(&[], |part| &self.offsets[part.1 as usize..part.2 as usize])
+        let Some(&(_, mut head)) = self.parts[..next].last() else { return };
+        while head != 0 {
+            let (offset, older) = self.offsets[head as usize - 1];
+            visit(offset);
+            head = older;
+        }
     }
 }
 
@@ -137,6 +139,7 @@ struct Emitter<'a> {
     places: Vec<Place>,
     owned: Owned,
     last_owned: Slots,
+    cleanup: Vec<(Slot, u32)>,
     /// The slots of literals whose bytes are in the code. They have no value.
     literals: HashMap<Slot, Box<[u8]>>,
 }
@@ -150,7 +153,8 @@ pub fn emit(function: &Function) -> Code {
         jumps: Vec::new(),
         places: Vec::new(),
         owned: Owned::default(),
-        last_owned: Slots::default(),
+        last_owned: Slots::new(function.slots),
+        cleanup: Vec::new(),
         literals: compared_literals(function),
     };
     emitter.function();
@@ -390,18 +394,18 @@ impl Emitter<'_> {
     }
 
     fn own(&mut self, slots: &Slots) {
-        if self.last_owned != *slots {
-            let start = self.owned.offsets.len() as u32;
-            for slot in slots.iter() {
-                let offset = self.offset(slot);
-                self.owned.offsets.push(offset);
-            }
-            // A panic frees the newest value first, as in a release build.
-            self.owned.offsets[start as usize..].reverse();
-            let end = self.owned.offsets.len() as u32;
-            self.owned.parts.push((self.bytes.len() as u32, start, end));
-            self.last_owned.clone_from(slots);
+        let Some(first) = self.last_owned.first_change(slots) else { return };
+        // Older slots keep the same cleanup list. Link only the changed tail, newest first.
+        let kept = self.cleanup.partition_point(|(slot, _)| slot.0 < first.0);
+        self.cleanup.truncate(kept);
+        let mut head = self.cleanup.last().map_or(0, |&(_, index)| index);
+        for slot in slots.iter_from(first) {
+            self.owned.offsets.push((self.offset(slot), head));
+            head = self.owned.offsets.len() as u32;
+            self.cleanup.push((slot, head));
         }
+        self.owned.parts.push((self.bytes.len() as u32, head));
+        self.last_owned.clone_from(slots);
     }
 
     fn place(&mut self, position: &Position) {

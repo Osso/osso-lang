@@ -355,8 +355,10 @@ fn prepare(
             write_names(functions.map(|(start, end, name)| (start, end, name.into())), base)?;
         }
         code::set_tracer(Box::new(move |frames| trace.describe(base, frames)));
-        code::set_owner(Box::new(move |address| {
-            address.checked_sub(base).map_or(&[], |offset| trace.owned(offset))
+        code::set_owner(Box::new(move |address, visit| {
+            if let Some(offset) = address.checked_sub(base) {
+                trace.owned(offset, visit);
+            }
         }));
         Box::new(move |offset| base + offset)
     };

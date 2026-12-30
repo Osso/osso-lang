@@ -1042,10 +1042,24 @@ impl Slots {
         Some(slot)
     }
 
+    /// The first slot that belongs to only one of two sets in the same frame.
+    pub(crate) fn first_change(&self, other: &Self) -> Option<Slot> {
+        self.0.iter().zip(&other.0).enumerate().find_map(|(index, (a, b))| {
+            let changed = a ^ b;
+            (changed != 0).then(|| Slot(index as u32 * 64 + changed.trailing_zeros()))
+        })
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = Slot> {
-        self.0.iter().zip(0..).flat_map(|(word, index)| {
+        self.iter_from(Slot(0))
+    }
+
+    pub(crate) fn iter_from(&self, first: Slot) -> impl Iterator<Item = Slot> {
+        let start = first.0 / 64;
+        self.0[start as usize..].iter().zip(start..).flat_map(move |(word, index)| {
+            let word = if index == start { *word & (u64::MAX << (first.0 % 64)) } else { *word };
             // Each step removes the lowest bit.
-            let rest = std::iter::successors(Some(*word), |word| Some(word & word.wrapping_sub(1)));
+            let rest = std::iter::successors(Some(word), |word| Some(word & word.wrapping_sub(1)));
             rest.take_while(|word| *word != 0)
                 .map(move |word| Slot(index * 64 + word.trailing_zeros()))
         })

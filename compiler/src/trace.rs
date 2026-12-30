@@ -168,9 +168,10 @@ impl Trace {
     }
 
     /// The slots of a frame that own a value, as offsets from its `rbp`.
-    pub fn owned(&self, offset: usize) -> &[i32] {
-        let Some((region, at)) = self.region(offset) else { return &[] };
-        region.owned.during(at)
+    pub fn owned(&self, offset: usize, visit: &mut dyn FnMut(i32)) {
+        if let Some((region, at)) = self.region(offset) {
+            region.owned.during(at, visit);
+        }
     }
 
     /// The function at an offset of the image, and the offset in it.
