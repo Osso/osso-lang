@@ -294,18 +294,19 @@ fn all(terms: &[Term]) -> Term {
     }
 }
 
-fn float_operator(operator: BinaryOp, site: Site<'_>) -> Step<&'static str> {
-    Ok(match operator {
-        BinaryOp::Add => "fp.add RNE",
-        BinaryOp::Sub => "fp.sub RNE",
-        BinaryOp::Mul => "fp.mul RNE",
-        BinaryOp::Div => "fp.div RNE",
-        BinaryOp::Less => "fp.lt",
-        BinaryOp::LessEq => "fp.leq",
-        BinaryOp::Greater => "fp.gt",
-        BinaryOp::GreaterEq => "fp.geq",
+fn numeric_operator(operator: BinaryOp, kind: &Kind, site: Site<'_>) -> Step<&'static str> {
+    let (exact, float) = match operator {
+        BinaryOp::Add => ("+", "fp.add RNE"),
+        BinaryOp::Sub => ("-", "fp.sub RNE"),
+        BinaryOp::Mul => ("*", "fp.mul RNE"),
+        BinaryOp::Div if matches!(kind, Kind::Float) => return Ok("fp.div RNE"),
+        BinaryOp::Less => ("<", "fp.lt"),
+        BinaryOp::LessEq => ("<=", "fp.leq"),
+        BinaryOp::Greater => (">", "fp.gt"),
+        BinaryOp::GreaterEq => (">=", "fp.geq"),
         _ => return unknown_operator(site),
-    })
+    };
+    Ok(if matches!(kind, Kind::Float) { float } else { exact })
 }
 
 fn unknown_operator<T>(site: Site<'_>) -> Step<T> {
@@ -1413,20 +1414,13 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
-            (BinaryOp::Add, Kind::Int | Kind::Num) => "+",
-            (BinaryOp::Sub, Kind::Int | Kind::Num) => "-",
-            (BinaryOp::Mul, Kind::Int | Kind::Num) => "*",
-            (_, Kind::Float) => float_operator(operator, site)?,
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
                 let is_int = matches!(kind, Kind::Int);
                 let zero = if is_int { "0" } else { "0.0" };
                 self.require(state, format!("(not (= {b} {zero}))"), site)?;
                 return Ok(division_term(operator, is_int, a, b));
             }
-            (BinaryOp::Less, Kind::Int | Kind::Num) => "<",
-            (BinaryOp::LessEq, Kind::Int | Kind::Num) => "<=",
-            (BinaryOp::Greater, Kind::Int | Kind::Num) => ">",
-            (BinaryOp::GreaterEq, Kind::Int | Kind::Num) => ">=",
+            (_, Kind::Int | Kind::Num | Kind::Float) => numeric_operator(operator, &kind, site)?,
             _ => return unknown_operator(site),
         };
         let term = format!("({name} {a} {b})");
