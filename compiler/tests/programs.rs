@@ -1802,6 +1802,7 @@ fn lock_then_read(first: str, second: str, input: str) -> str ! fs::IoError {
     let second_lock = FileLock::take(second)?;
     assert(FileLock::try_take(first)?.is_none());
     assert(FileLock::try_take(second)?.is_none());
+    if input == second { return "early"; }
     let text = join_text("read ", fs::read_text(input)?);
     return join_text(text, fs::read_text(second)?);
 }
@@ -1814,7 +1815,7 @@ fn main() -> () ! fs::IoError {
     fs::write_text(second, "")?;
     let missing_lock = fs::join(dir, "missing-lock");
     let missing_input = fs::join(dir, "missing-input");
-    for (lock_path, input) in [(missing_lock, first), (second, missing_input), (second, first)] {
+    for (lock_path, input) in [(missing_lock, first), (second, missing_input), (second, second), (second, first)] {
         match lock_then_read(first, lock_path, input) {
             Err(error) => print("{error.kind} {fs::file_name(error.path).unwrap_or("")}"),
             Ok(contents) => print(contents),
@@ -1824,8 +1825,7 @@ fn main() -> () ! fs::IoError {
     }
     fs::remove_dir_all(dir)?;
 }"#;
-    let expected =
-        "IoErrorKind::NotFound missing-lock\nIoErrorKind::NotFound missing-input\nread succeeded\n";
+    let expected = "IoErrorKind::NotFound missing-lock\nIoErrorKind::NotFound missing-input\nearly\nread succeeded\n";
     for (profile, program) in build_both_profiles_and_remove_source("fallible_locks.osl", source) {
         let result = Command::new(&program).output();
         std::fs::remove_file(program).unwrap();

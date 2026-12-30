@@ -9,7 +9,7 @@ pub(super) struct Live {
     /// Named slots in declaration order. Temporaries do not have an index here.
     named: Vec<Slot>,
     visible: Vec<Range<u32>>,
-    /// Slots below this depth have not changed since the last `?`.
+    /// Slots below this depth have not changed since the last return path.
     shared: usize,
 }
 

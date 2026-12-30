@@ -94,9 +94,9 @@ Compiled code does the usual case of these operations itself. All other cases go
 
 An operator or an index reads a variable in its slot and does not change the count (`Operand::is_kept`). This is safe for the left operand only when the right one cannot change a variable (`changes_nothing` in `lower.rs`). A runtime function always takes its arguments, so the path to the runtime first adds a reference.
 
-## Early returns with `?`
+## Early returns with `return` and `?`
 
-On failure, `?` moves the failure value into the function's result slot and jumps to cleanup code. The success path keeps the expression result live and continues. Lowering tracks the oldest slots that stayed live since the previous `?`. The new path drops only the newer slots in reverse order, then joins the cleanup code for the shared slots. For example, in `add(a, read()?)`, a failure drops the temporary argument `a` before the older locals. With no slots to drop, the path jumps directly to the common function exit.
+On failure, `?` moves the failure value into the function's result slot and jumps to cleanup code. The success path keeps the expression result live and continues. Explicit `return` and `?` use the same cleanup code. Lowering tracks the oldest slots that stayed live since the previous return path. The new path drops only the newer slots in reverse order, then joins the cleanup code for the shared slots. For example, in `add(a, read()?)`, a failure drops the temporary argument `a` before the older locals. With no slots to drop, the path jumps directly to the common function exit.
 
 ## Calls and panics
 

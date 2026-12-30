@@ -510,8 +510,8 @@ struct Capture<'a> {
     fields: Vec<(u32, &'a Type)>,
 }
 
-/// A `?` exit drops a slot, then falls through to the preceding drop or jumps to an older chain.
-struct FailureDrop {
+/// A return drops a slot, then falls through to the preceding drop or jumps to an older chain.
+struct ExitDrop {
     slot: Slot,
     entry: Option<Label>,
     jump: Option<Label>,
@@ -549,9 +549,9 @@ struct Builder<'s, 'a> {
     exit: Label,
     /// The live slots that stay until the end of the function.
     exit_depth: usize,
-    /// Index of the cleanup step for each local or temporary at the last `?`.
-    failure_slots: Vec<usize>,
-    failure_paths: Vec<FailureDrop>,
+    /// Index of the cleanup step for each local or temporary at the last return.
+    exit_slots: Vec<usize>,
+    exit_paths: Vec<ExitDrop>,
 }
 
 impl<'s, 'a> Builder<'s, 'a> {
@@ -578,8 +578,8 @@ impl<'s, 'a> Builder<'s, 'a> {
             opens: false,
             exit: Label(0),
             exit_depth: 0,
-            failure_slots: Vec::new(),
-            failure_paths: Vec::new(),
+            exit_slots: Vec::new(),
+            exit_paths: Vec::new(),
         }
     }
 
@@ -604,7 +604,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         let is_checked = contracts && body.result.is_some();
         self.opens = is_opened && !is_checked;
         self.leave(value);
-        self.emit_failure_paths();
+        self.emit_exit_paths();
         self.op(Op::Label(self.exit));
         self.live.push(self.result);
         if contracts && let Some(result) = body.result {
@@ -1016,7 +1016,9 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.op(Op::Label(failed));
                 // The failure is already the result that the function returns.
                 self.op(Op::Move { to: self.result, from: value });
-                self.leave_failure(value);
+                // The success path still needs the top slot.
+                debug_assert_eq!(self.live.last(), Some(&value));
+                self.jump_to_exit(self.live.len() - 1);
                 self.op(Op::Label(end));
                 value
             }
@@ -1076,43 +1078,41 @@ impl<'s, 'a> Builder<'s, 'a> {
             return self.leave_with(value);
         }
         self.open_into(value, self.result);
-        self.jump_to_exit();
+        self.jump_to_exit(self.live.len());
     }
 
     fn leave_with(&mut self, value: Slot) {
         self.move_to(self.result, value);
-        self.jump_to_exit();
+        self.jump_to_exit(self.live.len());
     }
 
-    /// Only the failing path takes the expression result. The success path keeps it live.
-    fn leave_failure(&mut self, value: Slot) {
-        debug_assert_eq!(self.live.last(), Some(&value));
-        let depth = self.live.len() - 1;
+    /// Drop the new slots, then join the previous return path at the shared stack depth.
+    fn jump_to_exit(&mut self, depth: usize) {
         let shared = self.live.shared_depth(depth).max(self.exit_depth);
-        self.failure_slots.truncate(shared - self.exit_depth);
-        let older = self.failure_slots.last().map_or(0, |index| index + 1);
+        self.exit_slots.truncate(shared - self.exit_depth);
+        let older = self.exit_slots.last().map_or(0, |index| index + 1);
         let mut jump =
-            (older != self.failure_paths.len() && shared < depth).then(|| self.failure_target());
+            (older != self.exit_paths.len() && shared < depth).then(|| self.exit_target());
         for &slot in &self.live[shared..depth] {
-            self.failure_slots.push(self.failure_paths.len());
-            self.failure_paths.push(FailureDrop { slot, entry: None, jump: jump.take() });
+            self.exit_slots.push(self.exit_paths.len());
+            self.exit_paths.push(ExitDrop { slot, entry: None, jump: jump.take() });
         }
-        let target = self.failure_target();
+        let target = self.exit_target();
         self.op(Op::Jump(target));
     }
 
-    fn failure_target(&mut self) -> Label {
-        let Some(&index) = self.failure_slots.last() else { return self.exit };
-        if let Some(label) = self.failure_paths[index].entry {
+    fn exit_target(&mut self) -> Label {
+        let Some(&index) = self.exit_slots.last() else { return self.exit };
+        if let Some(label) = self.exit_paths[index].entry {
             return label;
         }
         let label = self.label();
-        self.failure_paths[index].entry = Some(label);
+        self.exit_paths[index].entry = Some(label);
         label
     }
 
-    fn emit_failure_paths(&mut self) {
-        for drop in self.failure_paths.drain(..).rev() {
+    fn emit_exit_paths(&mut self) {
+        for drop in self.exit_paths.drain(..).rev() {
             if let Some(entry) = drop.entry {
                 self.code.push(Op::Label(entry));
             }
@@ -1121,11 +1121,6 @@ impl<'s, 'a> Builder<'s, 'a> {
                 self.code.push(Op::Jump(target));
             }
         }
-    }
-
-    fn jump_to_exit(&mut self) {
-        self.drop_for_exit(self.exit_depth);
-        self.op(Op::Jump(self.exit));
     }
 
     /// A slot for the result of code that never ends. The code after it cannot run.
