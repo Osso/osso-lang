@@ -940,7 +940,8 @@ impl<'a> Prover<'a> {
                 let flows = self.eval_all(frame, &parts, state)?;
                 let Kind::Map(pair) = self.kind(&ty)? else { unreachable!("map literal") };
                 self.then(flows, |this, state, parts| {
-                    let entries = parts.chunks_exact(2).map(|fields| this.data(&pair, 0, fields));
+                    let (pairs, _) = parts.as_chunks::<2>();
+                    let entries = pairs.iter().map(|fields| this.data(&pair, 0, fields));
                     let entries = entries.collect::<Step<Vec<_>>>()?;
                     one(state, this.map_from(&ty, &entries)?)
                 })
