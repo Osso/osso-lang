@@ -787,6 +787,31 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
 }
 
 #[test]
+fn directory_kinds_with_raw_names_and_no_child_lookup() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(OsStr::from_bytes(b"kinds-\xfe"));
+    std::fs::create_dir(&directory).unwrap();
+    symlink("missing", directory.join("link")).unwrap();
+    std::fs::create_dir(directory.join("dir")).unwrap();
+    std::fs::write(directory.join(OsStr::from_bytes(b"\xff")), "data").unwrap();
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o400)).unwrap();
+    let source = r#"use std::fs;
+        fn main() -> () ! fs::IoError {
+            for entry in fs::entries_bytes(b"kinds-\xfe")? {
+                print("{entry.name.to_hex()} {entry.kind}");
+            }
+            assert(fs::entries_bytes(b"missing-\xff").is_err());
+        }"#;
+    let (out, err, code) = run("directory_kinds", source);
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+    assert_eq!((err.as_str(), code), ("", 0));
+    assert_eq!(out, "646972 FileKind::Dir\n6c696e6b FileKind::Link\nff FileKind::File\n");
+}
+
+#[test]
 fn reader_metadata_follows_the_open_file_without_moving_the_cursor() {
     use std::os::unix::ffi::OsStrExt;
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));

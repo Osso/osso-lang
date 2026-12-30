@@ -113,12 +113,31 @@ fn with_byte_path(path: &Value, action: impl FnOnce(&OsStr) -> io::Result<Value>
     action(path).unwrap_or_else(|error| io_error(&display_path(path), &error))
 }
 
+fn directory_items<T>(
+    path: &OsStr,
+    detail: impl Fn(&fs::DirEntry) -> io::Result<T>,
+    item: impl Fn(Vec<u8>, T) -> Value,
+) -> io::Result<Value> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        entries.push((entry.file_name().into_vec(), detail(&entry)?));
+    }
+    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(Value::list(entries.into_iter().map(|(name, info)| item(name, info)).collect()))
+}
+
 fn list_directory_bytes(path: &OsStr) -> io::Result<Value> {
-    let mut names = fs::read_dir(path)?
-        .map(|entry| entry.map(|entry| entry.file_name().into_vec()))
-        .collect::<io::Result<Vec<_>>>()?;
-    names.sort_unstable();
-    Ok(Value::list(names.into_iter().map(from_bytes).collect()))
+    directory_items(path, |_| Ok(()), |name, ()| from_bytes(name))
+}
+
+fn entries_bytes(path: &OsStr) -> io::Result<Value> {
+    let entry = type_named("std::fs", "DirEntry");
+    let kind = type_named("std::fs", "FileKind");
+    directory_items(path, fs::DirEntry::file_type, |name, file_type| {
+        let tag = Value::tag(kind, file_kind(file_type) as u32);
+        Value::record(entry, 0, vec![from_bytes(name), tag])
+    })
 }
 
 pub(crate) fn display_path(path: &OsStr) -> String {
@@ -134,13 +153,17 @@ enum FileKind {
     Other,
 }
 
-pub(crate) fn metadata(found: fs::Metadata) -> Value {
-    let kind = match found.file_type() {
+fn file_kind(file_type: fs::FileType) -> FileKind {
+    match file_type {
         kind if kind.is_file() => FileKind::File,
         kind if kind.is_dir() => FileKind::Dir,
         kind if kind.is_symlink() => FileKind::Link,
         _ => FileKind::Other,
-    };
+    }
+}
+
+pub(crate) fn metadata(found: fs::Metadata) -> Value {
+    let kind = file_kind(found.file_type());
     let nanoseconds = number::divide(&Value::int(found.mtime_nsec()), &Value::int(NANOSECONDS));
     let part = nanoseconds.expect("the divisor is not zero");
     let fields = vec![
@@ -349,6 +372,7 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "list_bytes" => {
             native!(Effect::Files, |a| with_byte_path(&a.value(0), list_directory_bytes))
         }
+        "entries_bytes" => native!(Effect::Files, |a| with_byte_path(&a.value(0), entries_bytes)),
         "create_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::create_dir_all(path.as_str()))
