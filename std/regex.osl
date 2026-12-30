@@ -38,6 +38,16 @@ pub struct Regex {
         search(self.pattern, text, start, false)
     }
 
+    /// Like `find`, but returns byte ranges instead of copies of the matched text.
+    pub pure fn find_spans(self, text: str, start: int = 0) -> Option<Spans> {
+        search_spans(self.pattern, text, start)
+    }
+
+    /// Like `find_all`, but returns the byte ranges of each match and its groups.
+    pub pure fn find_all_spans(self, text: str) -> List<Spans> {
+        all_spans(self.pattern, text)
+    }
+
     /// All matches in order. They do not overlap.
     pub pure fn find_all(self, text: str) -> List<Match> {
         matches(self.pattern, text)
@@ -70,6 +80,19 @@ pub struct Match {
     /// match does not use.
     pub groups: List<Option<str>>,
 }
+
+/// Byte ranges in the original text. Each end is exclusive.
+pub struct Spans {
+    pub start: int,
+    pub end: int,
+    /// In `group_names()` order. `None` means the group did not participate.
+    /// An empty capture at byte `i` is `Some((i, i))`.
+    pub groups: List<Option<(int, int)>>,
+}
+
+pure fn search_spans(pattern: str, text: str, start: int) -> Option<Spans>;
+
+pure fn all_spans(pattern: str, text: str) -> List<Spans>;
 
 /// What is wrong with a pattern.
 pure fn problem(pattern: str) -> Option<str>;
