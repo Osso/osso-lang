@@ -2220,6 +2220,25 @@ impl<'a> Prover<'a> {
         Ok(part)
     }
 
+    /// A matched prefix or suffix locates one UTF-8 boundary exactly, even if
+    /// the rest of the text is not ASCII.
+    fn text_edge(&mut self, text: &str, part: &str, prefix: bool) -> Step<Term> {
+        let bytes = self.byte_len(text)?;
+        let size = self.byte_len(part)?;
+        let (predicate, offset, index) = if prefix {
+            ("str.prefixof", size.clone(), format!("(str.len {part})"))
+        } else {
+            (
+                "str.suffixof",
+                format!("(- {bytes} {size})"),
+                format!("(- (str.len {text}) (str.len {part}))"),
+            )
+        };
+        let matched = format!("({predicate} {part} {text})");
+        self.tell(&format!("(assert (=> {matched} (and (<= {size} {bytes}) (= (char_index {text} {offset}) {index}))))"))?;
+        Ok(matched)
+    }
+
     /// One character cannot straddle the boundary between a replacement and the source.
     fn text_contains(&self, text: &str, part: &str) -> Term {
         let contains = format!("(str.contains {text} {part})");
@@ -2295,8 +2314,8 @@ impl<'a> Prover<'a> {
                 state.path.push(format!("(=> (= (seq.len {a}) 1) (= {joined} {first}))"));
                 joined
             }
-            "str::starts_with" => format!("(str.prefixof {b} {a})"),
-            "str::ends_with" => format!("(str.suffixof {b} {a})"),
+            "str::starts_with" => self.text_edge(a, b, true)?,
+            "str::ends_with" => self.text_edge(a, b, false)?,
             "Map::from" => self.map_from_list(ty, a)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
                 self.map_view(receiver.expect("a method"), a, path, ty)?

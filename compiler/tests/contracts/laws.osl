@@ -79,6 +79,17 @@ pure fn text_bytes(a: str, b: str) -> str
     a + "é-" + b
 }
 
+pure fn text_edges(text: str, part: str)
+    ensures true
+{
+    if text.starts_with(part) {
+        assert(text.slice(..part.byte_len()) == part);
+    }
+    if text.ends_with(part) {
+        assert(text.slice(text.byte_len() - part.byte_len()..) == part);
+    }
+}
+
 pure fn text_slice(s: str, start: int, end: int)
     ensures true
 {
