@@ -10,6 +10,7 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 ## Terms
 
 - Structs, enums, tuples and failures are SMT data types with one constructor per variant. `List<T>` is `(Seq (Box T))`.
+- A `Map<K, V>` uses the same sequence as its `entries()` list of `(K, V)` pairs. This gives exact lengths and preserves iteration order. The solver can also consider sequences with duplicate keys. Every real map is represented, but a model with duplicate keys is not a map and cannot serve as a counterexample. The prover does not use sequence equality for maps, even inside other values: two maps with different entry orders can be equal.
 - The two sides of an `if` become one way again when each has one result. Without this, the number of ways would double at each `if`.
 - A callback can be an inline closure or a named function. For `Option`, only the `Some` case needs its value. For a list, the prover executes it once, for an item at any index. If the callback returns a value, that value is a term that contains the name of this item, and `forall` over the indexes gives the facts about the result. So a part of such a term gets no name of its own: the name would mean one item, not each of them.
 - A search checks a possible panic after it knows the predicate. It requires that every earlier item continued the search. Nested searches add their own conditions. If no predicate result is available, the prover can still check the first item for a panic.

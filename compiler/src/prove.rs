@@ -138,6 +138,8 @@ enum Kind {
     Float,
     Str,
     List(Type),
+    /// A sequence of entry tuples. Map equality ignores their order, so it is not sequence equality.
+    Map(Type),
     /// The types of the fields of each variant.
     Data(Vec<Vec<Type>>),
 }
@@ -420,6 +422,7 @@ impl<'a> Prover<'a> {
                 "float" => return Ok(Kind::Float),
                 "str" => return Ok(Kind::Str),
                 "List" => return Ok(Kind::List(named.args[0].clone())),
+                "Map" => return Ok(Kind::Map(Type::Tuple(named.args.clone()))),
                 "Option" => {}
                 name => return unknown(format!("it uses `{name}`, which `prove` does not know")),
             }
@@ -446,7 +449,9 @@ impl<'a> Prover<'a> {
             Kind::Num => return Ok("Real".into()),
             Kind::Float => return Ok("Float64".into()),
             Kind::Str => return Ok("String".into()),
-            Kind::List(item) => return Ok(format!("(Seq (Box {}))", self.sort(&item)?)),
+            Kind::List(item) | Kind::Map(item) => {
+                return Ok(format!("(Seq (Box {}))", self.sort(&item)?));
+            }
             Kind::Data(variants) => variants,
         };
         if let Some((_, name)) = self.sorts.iter().find(|(known, _)| known == ty) {
@@ -1072,9 +1077,7 @@ impl<'a> Prover<'a> {
         if let Kind::Float = kind {
             return Ok(format!("(fp.eq {a} {b})"));
         }
-        if self.has_float(ty, &mut Vec::new())? {
-            return unknown("it compares values that contain a float");
-        }
+        self.check_equality(ty, &mut Vec::new())?;
         let equal = format!("(= {a} {b})");
         if matches!(kind, Kind::List(_)) && !self.in_closure {
             let same_items = self.lists_equal(a, b);
@@ -1143,26 +1146,22 @@ impl<'a> Prover<'a> {
         Ok(format!("({name} {a} {b})"))
     }
 
-    fn has_float(&self, ty: &Type, seen: &mut Vec<Type>) -> Step<bool> {
+    fn check_equality(&self, ty: &Type, seen: &mut Vec<Type>) -> Step<()> {
         if seen.contains(ty) {
-            return Ok(false);
+            return Ok(());
         }
         if seen.len() == MAX_FLOWS {
             return unknown("it uses too many types");
         }
         seen.push(ty.clone());
         match self.kind(ty)? {
-            Kind::Float => Ok(true),
-            Kind::List(item) => self.has_float(&item, seen),
+            Kind::Float => unknown("it compares values that contain a float"),
+            Kind::Map(_) => unknown("it compares maps, whose equality ignores entry order"),
+            Kind::List(item) => self.check_equality(&item, seen),
             Kind::Data(variants) => {
-                for field in variants.iter().flatten() {
-                    if self.has_float(field, seen)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
+                variants.iter().flatten().try_for_each(|field| self.check_equality(field, seen))
             }
-            _ => Ok(false),
+            _ => Ok(()),
         }
     }
 
@@ -1817,11 +1816,11 @@ impl<'a> Prover<'a> {
             "str::contains" => format!("(str.contains {a} {b})"),
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
-            "List::len" => self.length(a),
-            "List::is_empty" => format!("(= (seq.len {a}) 0)"),
-            "List::contains"
-                if !self.has_float(receiver.expect("a method"), &mut Vec::new())? =>
-            {
+            "Map::entries" => a.to_owned(),
+            "List::len" | "Map::len" => self.length(a),
+            "List::is_empty" | "Map::is_empty" => format!("(= (seq.len {a}) 0)"),
+            "List::contains" => {
+                self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
                 self.list_contains(a, b)
             }
             "List::get" | "List::first" | "List::last" => {
