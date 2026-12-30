@@ -1674,12 +1674,15 @@ fn direct_call_spelling_suggests_only_callable_names() {
     assert_eq!(errors("fn main() { let count = () => 1; counnt(); }"), [fix]);
 }
 
+const LOADD_NO_EDIT: [&str; 1] =
+    ["E0400 there is no `loadd` here [declare it, or import it with `use`]"];
+const LOADD_EDIT: [&str; 1] = ["E0400 there is no `loadd` here <load>"];
+
 #[test]
 fn direct_call_spelling_requires_matching_arguments() {
     let check = |body: &str| {
         errors(&format!("fn load(value: int, extra: int = 2) {{}} fn main() {{ {body} }}"))
     };
-    let no_edit = ["E0400 there is no `loadd` here [declare it, or import it with `use`]"];
     for body in [
         "loadd(extra: 1);",
         "loadd(1, other: 2);",
@@ -1687,25 +1690,34 @@ fn direct_call_spelling_requires_matching_arguments() {
         "let mut input = 1; loadd(mut input);",
         "loadd(\"x\");",
     ] {
-        assert_eq!(check(body), no_edit, "{body}");
+        assert_eq!(check(body), LOADD_NO_EDIT, "{body}");
     }
-    let edit = ["E0400 there is no `loadd` here <load>"];
-    assert_eq!(check("loadd(1);"), edit);
-    assert_eq!(check("loadd(extra: 3, value: 1);"), edit);
+    assert_eq!(check("loadd(1);"), LOADD_EDIT);
+    assert_eq!(check("loadd(extra: 3, value: 1);"), LOADD_EDIT);
 
     let check_local =
         |call: &str| body_errors(&format!("let load = (value: int) => value; {call};"));
-    assert_eq!(check_local("loadd()"), no_edit);
-    assert_eq!(check_local("loadd(\"x\")"), no_edit);
-    assert_eq!(check_local("loadd(1)"), edit);
+    assert_eq!(check_local("loadd()"), LOADD_NO_EDIT);
+    assert_eq!(check_local("loadd(\"x\")"), LOADD_NO_EDIT);
+    assert_eq!(check_local("loadd(1)"), LOADD_EDIT);
 
     for source in [
         "fn load(value: num) {} fn main() { loadd(1); }",
         "fn load<T>(value: T) {} fn main() { loadd(1); }",
         "fn load(callback: fn(int) -> int) {} fn main() { loadd(value => value); }",
     ] {
-        assert_eq!(errors(source), edit, "{source}");
+        assert_eq!(errors(source), LOADD_EDIT, "{source}");
     }
+}
+
+#[test]
+fn direct_call_spelling_distinguishes_option_constructors_from_factories() {
+    let definitions =
+        "fn load(value: Option<num>) {} fn wrap(value: int) -> Option<int> { Some(value) }";
+    let check = |call: &str| errors(&format!("{definitions} fn main() {{ {call}; }}"));
+    assert_eq!(check("loadd(Some(1))"), LOADD_EDIT);
+    assert_eq!(check("loadd(Option::Some(1))"), LOADD_EDIT);
+    assert_eq!(check("loadd(wrap(1))"), LOADD_NO_EDIT);
 }
 
 #[test]
