@@ -517,6 +517,38 @@ fn interpolations_are_parsed_in_place() {
 }
 
 #[test]
+fn a_wrong_character_outside_an_interpolation_does_not_hide_its_error() {
+    let source = r#"fn main() { let z = §; print("{;}"); }"#;
+    let errors = parse(source).errors;
+    let diagnostics: Vec<_> =
+        errors.iter().map(|error| (error.code, error.span, error.help.as_deref())).collect();
+    let wrong_character = source.find('§').unwrap();
+    let semicolon = source.find("{;}").unwrap() + 1;
+    assert_eq!(
+        diagnostics,
+        [
+            ("E0001", Span::new(wrong_character, wrong_character + '§'.len_utf8()), None),
+            ("E0100", Span::new(semicolon, semicolon + 1), Some(crate::lexer::BRACE_HELP)),
+        ]
+    );
+}
+
+#[test]
+fn a_wrong_character_in_an_interpolation_hides_only_the_adjacent_error() {
+    let source = r#"fn main() { print("{@;}"); print("{;}"); let z = ; }"#;
+    let errors = parse(source).errors;
+    let locations: Vec<_> =
+        errors.iter().map(|error| (error.code, error.span.start as usize)).collect();
+    let wrong_character = source.find('@').unwrap();
+    let later_interpolation = source.find("{;}").unwrap() + 1;
+    let later_statement = source.rfind(';').unwrap();
+    assert_eq!(
+        locations,
+        [("E0001", wrong_character), ("E0100", later_interpolation), ("E0100", later_statement)]
+    );
+}
+
+#[test]
 fn wrong_escapes_are_reported() {
     assert_eq!(body_codes(r#"print("a\q"); print(b"\x4"); print("\xff");"#), ["E0004"; 3]);
     assert_eq!(body_codes(r#"match a { "\q" => 1, _ => 2 }"#), ["E0004"]);
