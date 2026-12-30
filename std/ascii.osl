@@ -5,8 +5,7 @@ pub pure fn is_digit(byte: int) -> bool {
 }
 
 pub pure fn is_hex_digit(byte: int) -> bool {
-    // A scan needs only the test, not an Option for each digit.
-    is_digit(byte) || byte >= b'A' && byte <= b'F' || byte >= b'a' && byte <= b'f'
+    hex_value(byte).is_some()
 }
 
 /// The value of one hexadecimal digit, or `None` for any other input.

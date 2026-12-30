@@ -7,9 +7,9 @@ fn main() {
     assert(inputs.filter(ascii::is_digit) == "0123456789".code_points());
     assert(inputs.filter(ascii::is_hex_digit) == "0123456789ABCDEFabcdef".code_points());
     for byte in inputs {
-        let index = b"0123456789ABCDEFabcdef".position(digit => digit == byte);
-        let expected = index.map(i => if i < 16 { i } else { i - 6 });
-        assert(ascii::hex_value(byte) == expected);
+        let upper_digit = b"0123456789ABCDEF".position(digit => digit == byte);
+        let lower_digit = b"0123456789abcdef".position(digit => digit == byte);
+        assert(ascii::hex_value(byte) == upper_digit.or(lower_digit));
     }
     assert(inputs.filter(ascii::is_upper) == upper.code_points());
     assert(inputs.filter(ascii::is_lower) == lower.code_points());
