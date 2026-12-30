@@ -34,6 +34,7 @@ use osso_runtime::operations::show;
 use osso_runtime::value::{NONE, SOME};
 pub use solver::read_value;
 use solver::{Answer, Solver};
+use std::rc::Rc;
 
 pub enum Verdict {
     /// Holds if the contracts of the functions in `Proof::uses` hold.
@@ -247,7 +248,7 @@ struct Prover<'a> {
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
     /// Decoded literals for single-byte reads, including texts too long to index in full.
-    literal_texts: HashMap<Term, Box<str>>,
+    literal_texts: HashMap<Term, Rc<str>>,
     params: Vec<Term>,
     /// The functions that are being executed.
     stack: Vec<BodyId>,
@@ -465,6 +466,9 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        if let Some(text) = self.literal_texts.get(&term) {
+            self.literal_texts.insert(name.clone(), text.clone());
+        }
         if self.char_views.contains(&term) {
             self.char_views.insert(name.clone());
         }
@@ -500,6 +504,13 @@ impl<'a> Prover<'a> {
     }
 
     fn byte_at(&self, data: &str, index: &str) -> Term {
+        // A distant seq.nth can make Z3 construct the entire unknown prefix.
+        if let Some(text) = self.literal_texts.get(data)
+            && let Ok(at) = index.parse::<usize>()
+            && let Some(byte) = text.as_bytes().get(at)
+        {
+            return byte.to_string();
+        }
         format!("(bv2int {})", self.item(data, index))
     }
 
@@ -2401,26 +2412,15 @@ impl<'a> Prover<'a> {
         Ok(bytes)
     }
 
-    fn text_byte(&mut self, text: &str, index: &str, ty: &Type) -> Step<Term> {
-        // A distant seq.nth can make Z3 construct the entire unknown prefix.
-        if let Some(literal) = self.literal_texts.get(text)
-            && let Ok(at) = index.parse::<usize>()
-        {
-            return match literal.as_bytes().get(at) {
-                Some(byte) => self.data(ty, SOME as usize, &[byte.to_string()]),
-                None => self.data(ty, NONE as usize, &[]),
-            };
-        }
-        let data = self.text_bytes(text)?;
-        self.get_byte(&data, index, ty)
-    }
-
     fn get_byte(&mut self, data: &str, index: &str, ty: &Type) -> Step<Term> {
         self.option_value(ty, &self.has_index(data, index), self.byte_at(data, index))
     }
 
     fn text_bytes(&mut self, text: &str) -> Step<Term> {
         let data = format!("(text_bytes {text})");
+        if let Some(literal) = self.literal_texts.get(text) {
+            self.literal_texts.insert(data.clone(), literal.clone());
+        }
         let length = self.byte_len(text)?;
         self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;
         Ok(data)
@@ -2601,7 +2601,10 @@ impl<'a> Prover<'a> {
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?
             }
             "str::to_bytes" => self.text_bytes(a)?,
-            "str::byte_at" => self.text_byte(a, b, ty)?,
+            "str::byte_at" => {
+                let data = self.text_bytes(a)?;
+                self.get_byte(&data, b, ty)?
+            }
             "bytes::get" => self.get_byte(a, b, ty)?,
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),

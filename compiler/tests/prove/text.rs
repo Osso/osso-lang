@@ -297,7 +297,13 @@ fn literal_offset_limit_counts_bytes_not_characters() {
 
 pure fn last_byte() -> Option<int>
     ensures result == Some(90)
-{{ "{text}Z".byte_at(256) }}
+{{
+    let data = "{text}Z".to_bytes();
+    let last = "{text}Z".byte_at(256);
+    assert(last == data.get(256));
+    assert(data[256] == 90);
+    last
+}}
 
 pure fn longer(s: str) -> Option<int>
     requires s == "{text}a"
