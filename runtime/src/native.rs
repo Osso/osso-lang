@@ -1271,6 +1271,17 @@ fn fallible(method: &str) -> Option<Native> {
     })
 }
 
+fn reversed_list(mut list: Value) -> Value {
+    if !list.is_shared() {
+        let items = list_mut(&mut list);
+        if fits_buffer(items.len(), items.capacity()) {
+            items.reverse();
+            return list;
+        }
+    }
+    Value::list(list.as_list().iter().rev().cloned().collect())
+}
+
 fn list(method: &str) -> Option<Native> {
     Some(match method {
         "len" => native!(|a| len(a.value(0).as_list().len())),
@@ -1292,17 +1303,7 @@ fn list(method: &str) -> Option<Native> {
             let length = list.as_list().len();
             slice(list, count_of(&count).min(length)..length, length)
         }),
-        "reversed" => native!(|a| {
-            let mut list = a.value(0);
-            if !list.is_shared() {
-                let items = list_mut(&mut list);
-                if fits_buffer(items.len(), items.capacity()) {
-                    items.reverse();
-                    return list;
-                }
-            }
-            Value::list(list.as_list().iter().rev().cloned().collect())
-        }),
+        "reversed" => native!(|a| reversed_list(a.value(0))),
         "repeat" => {
             native!(|a| {
                 let count = count_of(&a.value(1));
