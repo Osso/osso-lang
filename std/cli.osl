@@ -74,8 +74,8 @@ pub struct Scanner {
                 self.operands = true;
                 return self.next();
             }
-            if let Some(i) = word.find(b"=") {
-                return Some(Argument::Long(word.slice(..i), Some(word.slice(i + 1..))));
+            if let Some((name, value)) = word.split_once(b"=") {
+                return Some(Argument::Long(name, Some(value)));
             }
             return Some(Argument::Long(word, None));
         }
