@@ -668,6 +668,19 @@ pure fn sorted_three(a: num, b: num, c: num) -> List<num>
     [a, b, c].sorted()
 }
 
+pure fn byte_keys(a: int, b: int)
+    ensures true
+{
+    let lines = [b"\x80", b"\x7f"];
+    assert(lines.sorted() == [lines[1], lines[0]]);
+    assert(lines.min() == Some(lines[1]));
+    assert(lines.max() == Some(lines[0]));
+    let rows = [(b"ab", a), (b"ab", b), (b"a", 0)];
+    assert(rows.sorted_by(row => row.0) == [rows[2], rows[0], rows[1]]);
+    assert(rows.min_by(row => row.0) == Some(rows[2]));
+    assert(rows.max_by(row => row.0) == Some(rows[0]));
+}
+
 pure fn stable_keys(a: int, b: int) -> List<(int, int)>
     ensures result == if a <= b {
         [(a, 0), (a, 2), (b, 1)]

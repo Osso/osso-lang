@@ -42,7 +42,21 @@ impl ItemValue {
 }
 
 type Less = fn(&str, &str) -> Term;
-type ListOrder = Box<dyn Fn(&str, &str) -> Term>;
+type StrictOrder = Box<dyn Fn(&str, &str) -> Term>;
+
+enum ListOrder {
+    Fixed(StrictOrder),
+    Bytes,
+}
+
+impl ListOrder {
+    fn less(&self, prover: &mut Prover<'_>, state: &mut State, a: &str, b: &str) -> Step<Term> {
+        match self {
+            Self::Fixed(before) => Ok(before(a, b)),
+            Self::Bytes => Ok(prover.byte_order(a, b, state)?.0),
+        }
+    }
+}
 
 /// A later field decides only when neither earlier value ranks before the other.
 fn tuple_less(sort: &str, fields: &[Less], left: &str, right: &str) -> Term {
@@ -178,10 +192,13 @@ impl<'a> Prover<'a> {
         if self.in_closure {
             return unknown("list ordering inside arbitrary-item callbacks is unsupported");
         }
-        self.value_order(ty)
+        if matches!(self.kind(ty)?, Kind::Bytes) {
+            return Ok(ListOrder::Bytes);
+        }
+        self.value_order(ty).map(ListOrder::Fixed)
     }
 
-    pub(super) fn value_order(&mut self, ty: &Type) -> Step<ListOrder> {
+    pub(super) fn value_order(&mut self, ty: &Type) -> Step<StrictOrder> {
         if let Type::Tuple(fields) = ty {
             let orders = fields.iter().map(|ty| self.scalar_order(ty)).collect::<Step<Vec<_>>>()?;
             let sort = self.sort(ty)?;
@@ -198,7 +215,7 @@ impl<'a> Prover<'a> {
         for index in 0..length {
             items.push(self.fold_item(list, index, state)?);
         }
-        self.sort_terms(ty, &mut items, None)
+        self.sort_terms(ty, &mut items, None, state)
     }
 
     fn exchange(&mut self, items: &mut [Term], ty: &Type, right: usize, swap: &str) -> Step<()> {
@@ -215,15 +232,16 @@ impl<'a> Prover<'a> {
         ty: &Type,
         items: &mut [Term],
         mut keys: Option<(&mut [Term], &Type)>,
+        state: &mut State,
     ) -> Step<Term> {
         let Kind::List(item_ty) = self.kind(ty)? else { unreachable!("sorted list") };
-        let less = self.list_order(keys.as_ref().map_or(&item_ty, |(_, ty)| *ty))?;
+        let rank = self.list_order(keys.as_ref().map_or(&item_ty, |(_, ty)| *ty))?;
         // Adjacent exchanges preserve the input order of equal keys.
         for index in 1..items.len() {
             for right in (1..=index).rev() {
                 self.list_step()?;
                 let order = keys.as_ref().map_or(&*items, |(values, _)| &**values);
-                let swap = less(&order[right], &order[right - 1]);
+                let swap = rank.less(self, state, &order[right], &order[right - 1])?;
                 self.exchange(items, &item_ty, right, &swap)?;
                 if let Some((values, ty)) = &mut keys {
                     self.exchange(values, ty, right, &swap)?;
@@ -263,9 +281,15 @@ impl<'a> Prover<'a> {
             keys.push(key);
         }
         let value = if path == "List::sorted_by" {
-            self.sort_terms(ty, &mut items, Some((&mut keys, &result)))?
+            self.sort_terms(ty, &mut items, Some((&mut keys, &result)), &mut state)?
         } else {
-            self.keyed_extreme(ty, &result, path == "List::min_by", keys.into_iter().zip(items))?
+            self.keyed_extreme(
+                ty,
+                &result,
+                path == "List::min_by",
+                keys.into_iter().zip(items),
+                &mut state,
+            )?
         };
         Ok(vec![(state, Exit::Value(value))])
     }
@@ -276,14 +300,16 @@ impl<'a> Prover<'a> {
         key_ty: &Type,
         minimum: bool,
         pairs: impl Iterator<Item = (Term, Term)>,
+        state: &mut State,
     ) -> Step<Term> {
-        let less = self.list_order(key_ty)?;
+        let rank = self.list_order(key_ty)?;
         let mut best_key: Option<Term> = None;
         let mut best = self.data(ty, NONE as usize, &[])?;
         for (mut key, item) in pairs {
             let mut value = self.data(ty, SOME as usize, &[item])?;
             if let Some(old) = best_key {
-                let wins = if minimum { less(&key, &old) } else { less(&old, &key) };
+                let (a, b) = if minimum { (&key, &old) } else { (&old, &key) };
+                let wins = rank.less(self, state, a, b)?;
                 key = self.short(format!("(ite {wins} {key} {old})"), key_ty)?;
                 value = self.short(format!("(ite {wins} {value} {best})"), ty)?;
             }
@@ -302,9 +328,12 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let Type::Named(option) = ty else { unreachable!("an extremum returns Option") };
         let item_ty = &option.args[0];
-        let less = self.list_order(item_ty)?;
-        let better = |a: &str, b: &str| if minimum { less(a, b) } else { less(b, a) };
+        let rank = self.list_order(item_ty)?;
         let Some(length) = self.fold_length(list, state) else {
+            let ListOrder::Fixed(less) = rank else {
+                return unknown("byte extrema need an exact list length");
+            };
+            let better = |a: &str, b: &str| if minimum { less(a, b) } else { less(b, a) };
             return self.extreme_witness(list, better, ty, state);
         };
         if length == 0 {
@@ -313,7 +342,8 @@ impl<'a> Prover<'a> {
         let mut best = self.fold_item(list, 0, state)?;
         for index in 1..length {
             let item = self.fold_item(list, index, state)?;
-            let improves = better(&item, &best);
+            let (a, b) = if minimum { (&item, &best) } else { (&best, &item) };
+            let improves = rank.less(self, state, a, b)?;
             best = self.short(format!("(ite {improves} {item} {best})"), item_ty)?;
         }
         self.data(ty, SOME as usize, &[best])
