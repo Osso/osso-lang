@@ -187,6 +187,19 @@ impl Types {
         [help, short, required, at_least, at_most, named, positional]
     }
 
+    fn form(self, shape: &Shape, attributes: &'static [Attribute], has_default: bool) -> Form {
+        let has = |ty| find_attribute(attributes, ty).is_some();
+        match shape {
+            Shape::Bool => Form::Flag,
+            Shape::List(_) if !has(self.named) => Form::Rest,
+            _ if has(self.positional) => Form::Value,
+            _ if is_command(shape) => Form::Command,
+            Shape::Option(_) => Form::Option,
+            _ if has_default || has(self.named) => Form::Option,
+            _ => Form::Value,
+        }
+    }
+
     fn fields(self, ty: TypeId, index: u32, args: &[Shape]) -> Vec<Field> {
         let variant = &type_info(ty).variants[index as usize];
         let names = variant.fields.iter().flatten().enumerate();
@@ -196,8 +209,9 @@ impl Types {
             &'static Vec<Attribute>,
         )| {
             let shape = shape.substitute(args);
-            let default = field_default(ty, index, position);
             let has = |ty| find_attribute(attributes, ty).is_some();
+            let required = matches!(shape, Shape::List(_)) && has(self.required);
+            let default = if required { None } else { field_default(ty, index, position) };
             if let Some((group, args)) = as_group(&shape) {
                 if default.is_some() || self.all().into_iter().any(has) {
                     panic(format!(
@@ -224,20 +238,10 @@ impl Types {
                 }
                 attribute.fields.first().map(Constant::value)
             };
-            let form = match &shape {
-                Shape::Bool => Form::Flag,
-                Shape::List(_) if !has(self.named) => Form::Rest,
-                _ if has(self.positional) => Form::Value,
-                shape if is_command(shape) => Form::Command,
-                Shape::Option(_) => Form::Option,
-                _ if default.is_some() || has(self.named) => Form::Option,
-                _ => Form::Value,
-            };
+            let form = self.form(&shape, attributes, default.is_some());
             let help = attribute(attributes, self.help).unwrap_or_default();
             let short = attribute(attributes, self.short);
             let (least, most) = (limit(self.at_least), limit(self.at_most));
-            let required = has(self.required);
-            let default = default.filter(|_| !(required && matches!(shape, Shape::List(_))));
             let name = kebab(name);
             vec![Field { name, shape, form, help, required, default, short, least, most }]
         };

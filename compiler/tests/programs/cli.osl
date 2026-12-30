@@ -48,9 +48,13 @@ enum Action {
     },
 }
 
+pure fn unused_words() -> List<str> {
+    panic("a required list must not evaluate its default");
+}
+
 enum Sms {
     #[Help { text: "Send a message" }]
-    Send { number: str, #[Required] words: List<str> = ["default"] },
+    Send { number: str, #[Required] words: List<str> = unused_words() },
     Move { x: num, y: num },
 }
 
