@@ -270,6 +270,12 @@ fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
         }
         (Type::Named(a), Type::Named(b)) if a.item == b.item => (&a.args, &b.args),
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => (a, b),
+        (Type::Function { params: a, result: x }, Type::Function { params: b, result: y })
+            if a.len() == b.len() =>
+        {
+            comparisons(x, y, found);
+            (a, b)
+        }
         _ => return,
     };
     for (a, b) in left.iter().zip(right.iter()) {
