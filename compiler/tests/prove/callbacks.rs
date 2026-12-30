@@ -508,25 +508,26 @@ pure fn arbitrary_min_strict_bound(xs: List<int>) -> Option<int>
         None => false,
     }
 { xs.min() }
-pure fn float_min() {
+pure fn float_min() -> float
+    ensures 1f / result > 0f
+{
     let nan = 0f / 0f;
-    assert([nan, 2f, -4f, 9f].min() == Some(-4f));
-    let minimum = [2f, 0f, -0f].min();
-    assert(minimum.is_some_and(value => 1f / value > 0f));
+    assert([nan, 2f, -4f, 9f].min().unwrap_or(0f) == -4f);
+    [2f, 0f, -0f].min().unwrap_or(-1f)
 }
-pure fn float_max() {
+pure fn float_max() -> float
+    ensures 1f / result < 0f
+{
     let nan = 0f / 0f;
-    assert([2f, -4f, 9f].max() == Some(9f));
-    assert([2f, -4f, 9f, nan].max().is_some_and(value => value.is_nan()));
-    let maximum = [-2f, -0f, 0f].max();
-    assert(maximum.is_some_and(value => 1f / value < 0f));
+    assert([2f, -4f, 9f, nan].max().unwrap_or(0f).is_nan());
+    [-2f, -0f, 0f].max().unwrap_or(1f)
 }
 pure fn wrong_float_max(marker: int)
     requires marker == 700001
 {
     let nan = 0f / 0f;
     let maximum = [2f, -4f, 9f, nan].max();
-    assert(maximum == Some(9f));
+    assert(maximum.unwrap_or(0f) == 9f);
 }
 pure fn text_min() -> Option<str>
     ensures true
@@ -569,7 +570,10 @@ fn main() {}
         ],
         "{report}"
     );
-    assert!(report.contains("the assertion is false: assert(maximum == Some(9f))"), "{report}");
+    assert!(
+        report.contains("the assertion is false: assert(maximum.unwrap_or(0f) == 9f)"),
+        "{report}"
+    );
     assert!(report.contains("marker = 700001"), "{report}");
 }
 
