@@ -60,18 +60,7 @@ pub fn build(
     mode: Mode,
 ) -> Result<Image, String> {
     let main = FunctionId::Body(find_main(program, analysis, name)?);
-    let context = mode.context(program, analysis);
-    let mut functions = lower_all(&context, analysis);
-    let mut linker = Linker::new(program, analysis);
-    let implementations = context.implementations();
-    let roots = linker.entry_table(&[main], &implementations);
-    linker.retain_reachable(&mut functions, roots);
-    let (mut image, offsets) = match mode {
-        Mode::Dev => linker.link(emit_all(&functions), &implementations, &[main]),
-        Mode::Release { .. } => {
-            linker.link_release(functions, &context, &implementations, &[main])?
-        }
-    };
+    let (mut image, offsets) = Linker::new(program, analysis).link_entries(mode, &[main])?;
     image.header.main = offsets[0];
     Ok(image)
 }
@@ -90,19 +79,11 @@ pub fn build_library(
         let message = format!("the module `{name}` has no `pub fn`, so the library would be empty");
         return Err(LibraryError::Other(message));
     }
-    let context = mode.context(program, analysis);
-    let functions = lower_all(&context, analysis);
     let linker = Linker::new(program, analysis);
     let entry = |item: &ItemId| FunctionId::Body(BodyId { item: *item, method: None });
     let entries: Vec<_> = exports.functions.iter().map(entry).collect();
     let mut offered: Vec<_> = exports.functions.iter().map(|item| linker.export(*item)).collect();
-    let implementations = context.implementations();
-    let (mut image, offsets) = match mode {
-        Mode::Dev => linker.link(emit_all(&functions), &implementations, &entries),
-        Mode::Release { .. } => linker
-            .link_release(functions, &context, &implementations, &entries)
-            .map_err(LibraryError::Other)?,
-    };
+    let (mut image, offsets) = linker.link_entries(mode, &entries).map_err(LibraryError::Other)?;
     for (function, code) in offered.iter_mut().zip(offsets) {
         function.code = code;
     }
@@ -524,6 +505,25 @@ impl<'a> Linker<'a> {
             }
             ty if ty >= TypeId::FIRST_DECLARED => Shape::Declared(ty, all(&named.args)),
             _ => Shape::Opaque,
+        }
+    }
+
+    /// A program starts at `main`. A library can start at any exported function.
+    fn link_entries(
+        mut self,
+        mode: Mode,
+        entries: &[FunctionId],
+    ) -> Result<(Image, Vec<usize>), String> {
+        let context = mode.context(self.program, self.analysis);
+        let mut functions = lower_all(&context, self.analysis);
+        let implementations = context.implementations();
+        let roots = self.entry_table(entries, &implementations);
+        self.retain_reachable(&mut functions, roots);
+        match mode {
+            Mode::Dev => Ok(self.link(emit_all(&functions), &implementations, entries)),
+            Mode::Release { .. } => {
+                self.link_release(functions, &context, &implementations, entries)
+            }
         }
     }
 
