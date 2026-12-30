@@ -966,6 +966,16 @@ impl<'a> Prover<'a> {
         Ok(map)
     }
 
+    /// Without a literal list we do not know which keys repeat. If no entry was
+    /// lost, every pair is still present in its original position.
+    fn map_from_list(&mut self, ty: &Type, pairs: &str) -> Step<Term> {
+        let map = self.symbol(ty)?;
+        let before = self.length(pairs);
+        let after = self.length(&map);
+        self.tell(&format!("(assert (or (= {map} {pairs}) (< 0 {after} {before})))"))?;
+        Ok(map)
+    }
+
     fn constant(&mut self, constant: &Constant, ty: &Type) -> Step<Term> {
         match constant {
             Constant::Bool(value) => Ok(value.to_string()),
@@ -1849,6 +1859,7 @@ impl<'a> Prover<'a> {
             "str::contains" => format!("(str.contains {a} {b})"),
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
+            "Map::from" => self.map_from_list(ty, a)?,
             "Map::entries" => a.to_owned(),
             "Map::has" | "Map::get" => {
                 let (present, value) = self.map_lookup(receiver.expect("a method"), a, b)?;

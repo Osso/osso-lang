@@ -114,6 +114,15 @@ pure fn from_pairs(pair: (int, int)) -> Map<int, int>
     Map::from([pair, (pair.0, 3)])
 }
 
+pure fn from_list(pairs: List<(int, str)>) -> Map<int, str>
+    ensures result.len() <= pairs.len()
+    ensures result.is_empty() == pairs.is_empty()
+    ensures result.len() != pairs.len() || result.entries() == pairs
+    ensures pairs.len() > 1 || result.entries() == pairs
+{
+    Map::from(pairs)
+}
+
 pure fn floats(a: float) -> bool
     ensures result
 {

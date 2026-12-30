@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 30, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 31, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -54,7 +54,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("30 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("31 passed, 0 failed"), "{report}");
 }
 
 #[test]
@@ -331,6 +331,29 @@ fn a_repeated_key_replaces_the_value_but_still_evaluates_it() {
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
     assert!(report.contains("n = 700000"), "{report}");
+}
+
+#[test]
+fn variable_map_inputs_may_have_repeated_keys() {
+    let file = "map_pairs.osl";
+    write_program(
+        file,
+        "pure fn repeated(pairs: List<(int, int)>) -> int
+    requires pairs == [(700000, 1), (700000, 2)]
+    ensures result == 2
+{ Map::from(pairs).len() }
+pure fn distinct(pairs: List<(int, int)>) -> int
+    requires pairs == [(700000, 1), (700001, 2)]
+    ensures result == 2
+{ Map::from(pairs).len() }
+",
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: map_pairs \"repeated\""), "{report}");
+    assert!(report.contains("pairs = [(700000, 1), (700000, 2)]"), "{report}");
+    assert!(report.contains("unknown: map_pairs \"distinct\""), "{report}");
+    assert!(report.contains("replay did not confirm a failure"), "{report}");
 }
 
 #[test]
