@@ -316,57 +316,53 @@ impl Source<'_> {
 }
 
 /// Values that are simpler than this one. No chain of them has a cycle.
-fn smaller(shape: &Shape, value: &Value) -> Vec<Value> {
+fn smaller<'a>(shape: &Shape, value: &'a Value) -> Box<dyn Iterator<Item = Value> + 'a> {
     match (shape, value.data()) {
-        (Shape::Bool, _) if value.is_true() => vec![Value::FALSE],
+        (Shape::Bool, _) if value.is_true() => Box::new(std::iter::once(Value::FALSE)),
         (Shape::Int | Shape::Num, None) => {
-            smaller_ints(value.as_small().unwrap_or(0)).into_iter().map(Value::int).collect()
+            Box::new(smaller_ints(value.as_small().unwrap_or(0)).into_iter().map(Value::int))
         }
-        (Shape::Num, Some(_)) => vec![number::floor(value)],
+        (Shape::Num, Some(_)) => Box::new(std::iter::once(number::floor(value))),
         (Shape::Float, _) => {
             let number = value.as_float().expect("the shape is the one of the value");
-            smaller_floats(number).into_iter().map(Value::float).collect()
+            Box::new(smaller_floats(number).into_iter().map(Value::float))
         }
-        (Shape::Str, Some(Data::Str(text))) => {
-            let chars: Vec<char> = text.chars().collect();
-            shorter(&chars)
-                .chain(simpler_chars(&chars))
-                .map(|c| Value::str(String::from_iter(c)))
-                .collect()
-        }
+        (Shape::Str, Some(Data::Str(text))) => Box::new(smaller_text(text).map(Value::str)),
         (Shape::Bytes, Some(Data::Bytes(bytes))) => {
-            shorter(bytes).map(|bytes| Value::object(Data::Bytes(bytes))).collect()
+            Box::new(shorter(bytes).map(|bytes| Value::object(Data::Bytes(bytes))))
         }
         (Shape::Option(item), Some(Data::Record { fields, .. })) => {
-            let inner = smaller(item, &fields[0]).into_iter().map(Value::some);
-            std::iter::once(Value::option(None)).chain(inner).collect()
+            let inner = smaller(item, &fields[0]).map(Value::some);
+            Box::new(std::iter::once(Value::option(None)).chain(inner))
         }
         (Shape::List(item), Some(Data::List(items))) => {
-            let shapes = vec![(**item).clone(); items.len()];
-            shorter(items).chain(one_smaller(&shapes, items)).map(Value::list).collect()
+            let shapes = std::iter::repeat((**item).clone());
+            Box::new(shorter(items).chain(one_smaller(shapes, items)).map(Value::list))
         }
         (Shape::Set(_), Some(Data::Set(items))) => {
             let items: Vec<_> = items.keys().map(|item| (item.clone(), ())).collect();
-            shorter(&items).map(|i| Value::set(i.into_iter().collect())).collect()
+            Box::new(shorter(items).map(|i| Value::set(i.into_iter().collect())))
         }
         (Shape::Map(_), Some(Data::Map(entries))) => {
             let entries: Vec<_> = entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-            shorter(&entries).map(|entries| Value::map(entries.into_iter().collect())).collect()
+            Box::new(shorter(entries).map(|entries| Value::map(entries.into_iter().collect())))
         }
         (Shape::Tuple(shapes), Some(Data::Record { ty, fields, .. })) => {
-            one_smaller(shapes, fields).map(|fields| Value::record(*ty, 0, fields)).collect()
+            let shapes = shapes.clone().into_iter();
+            Box::new(one_smaller(shapes, fields).map(move |fields| Value::record(*ty, 0, fields)))
         }
         (Shape::Declared(ty, args), Some(Data::Record { variant, fields, .. })) => {
-            let variants = &type_info(*ty).variants;
+            let ty = *ty;
+            let variants = &type_info(ty).variants;
             let empty = (0..variants.len())
-                .filter(|index| variants[*index].shapes.is_empty())
-                .map(|index| Value::tag(*ty, index as u32));
+                .filter(move |index| variants[*index].shapes.is_empty())
+                .map(move |index| Value::tag(ty, index as u32));
             let shapes = &variants[*variant as usize].shapes;
             let shapes: Vec<_> = shapes.iter().map(|shape| shape.substitute(args)).collect();
-            let inner = one_smaller(&shapes, fields).map(|f| Value::record(*ty, *variant, f));
-            empty.chain(inner).collect()
+            let inner = one_smaller(shapes.into_iter(), fields);
+            Box::new(empty.chain(inner.map(move |fields| Value::record(ty, *variant, fields))))
         }
-        _ => Vec::new(),
+        _ => Box::new(std::iter::empty()),
     }
 }
 
@@ -394,30 +390,78 @@ fn smaller_floats(number: f64) -> Vec<f64> {
     }
 }
 
-fn simpler_chars(chars: &[char]) -> impl Iterator<Item = Vec<char>> {
-    (0..chars.len()).filter(|index| chars[*index] != 'a').map(move |index| {
-        let mut chars = chars.to_vec();
-        chars[index] = 'a';
-        chars
-    })
+fn smaller_text(text: &str) -> impl Iterator<Item = String> + '_ {
+    let len = text.chars().count();
+    let changes = len - text.bytes().filter(|&byte| byte == b'a').count();
+    let ascii_changes = text.bytes().filter(|&byte| byte.is_ascii() && byte != b'a').count();
+    let all_a = std::iter::once(len).filter(move |_| changes > 0).map(|len| "a".repeat(len));
+    let simplify_ascii = ascii_changes > 0 && ascii_changes < changes;
+    let ascii_a = std::iter::once(text).filter(move |_| simplify_ascii).map(|text| {
+        text.chars().map(|ch| if ch.is_ascii() { 'a' } else { ch }).collect::<String>()
+    });
+    let replacements = text.char_indices().filter(move |&(_, ch)| {
+        // If only one scalar changes, the bulk candidate already made this edit.
+        let bulk_changes = if ch.is_ascii() { ascii_changes } else { changes };
+        ch != 'a' && bulk_changes > 1
+    });
+    short_text_parts(text, len)
+        .map(str::to_owned)
+        .chain(all_a)
+        .chain(ascii_a)
+        .chain(text_deletions(text, len))
+        .chain(replacements.map(move |(start, ch)| edit_scalar(text, start, ch, "a")))
+}
+
+fn short_text_parts(text: &str, len: usize) -> impl Iterator<Item = &str> + '_ {
+    let parts = match len {
+        0 | 2 => [None; 3],
+        1 => [Some(""), None, None],
+        _ => {
+            let (middle, _) = text.char_indices().nth(len / 2).expect("the middle scalar exists");
+            let (first, last) = text.split_at(middle);
+            [Some(""), Some(first), (first != last).then_some(last)]
+        }
+    };
+    parts.into_iter().flatten()
+}
+
+fn text_deletions(text: &str, len: usize) -> impl Iterator<Item = String> + '_ {
+    let mut previous = None;
+    let distinct = text.char_indices().filter(move |&(_, ch)| previous.replace(ch) != Some(ch));
+    // Removing the first scalar already gave the empty string or the second half.
+    let skip = usize::from(len == 1 || len == 3);
+    distinct.skip(skip).map(move |(start, ch)| edit_scalar(text, start, ch, ""))
+}
+
+fn edit_scalar(text: &str, start: usize, ch: char, replacement: &str) -> String {
+    let end = start + ch.len_utf8();
+    let mut edited = String::with_capacity(text.len() - ch.len_utf8() + replacement.len());
+    edited.push_str(&text[..start]);
+    edited.push_str(replacement);
+    edited.push_str(&text[end..]);
+    edited
 }
 
 /// Nothing, each half, and all but one item. A long value would need too many calls without the
 /// first ones.
-fn shorter<T: Clone>(items: &[T]) -> impl Iterator<Item = Vec<T>> {
-    let middle = items.len() / 2;
-    let parts = [&items[..0], &items[..middle], &items[middle..]];
-    let parts = parts.into_iter().filter(|_| items.len() > 2).map(<[T]>::to_vec);
-    parts.chain((0..items.len()).map(move |index| {
-        let mut items = items.to_vec();
-        items.remove(index);
-        items
-    }))
+fn shorter<T: Clone>(items: impl AsRef<[T]>) -> impl Iterator<Item = Vec<T>> {
+    let len = items.as_ref().len();
+    let middle = len / 2;
+    let parts = [0..0, 0..middle, middle..len];
+    let halves = parts.into_iter().filter(move |_| len > 2).map(|part| (part, 0..0));
+    let deletions = (0..len).map(move |index| (0..index, index + 1..len));
+    halves.chain(deletions).map(move |(first, last)| {
+        let items = items.as_ref();
+        [&items[first], &items[last]].concat()
+    })
 }
 
-fn one_smaller(shapes: &[Shape], values: &[Value]) -> impl Iterator<Item = Vec<Value>> {
-    (0..values.len()).flat_map(move |index| {
-        smaller(&shapes[index], &values[index]).into_iter().map(move |value| {
+fn one_smaller<'a>(
+    shapes: impl Iterator<Item = Shape> + 'a,
+    values: &'a [Value],
+) -> impl Iterator<Item = Vec<Value>> + 'a {
+    values.iter().zip(shapes).enumerate().flat_map(move |(index, (value, shape))| {
+        smaller(&shape, value).map(move |value| {
             let mut values = values.to_vec();
             values[index] = value;
             values
