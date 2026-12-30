@@ -166,6 +166,10 @@ impl<'a> Checker<'a> {
 
     fn value_accepts(&self, ty: &Type, args: &[(&ast::Argument, Type)]) -> bool {
         let Type::Function { params, .. } = self.inference.shallow(ty) else { return false };
+        self.positional_arguments_fit(params, args)
+    }
+
+    fn positional_arguments_fit(&self, params: &[Type], args: &[(&ast::Argument, Type)]) -> bool {
         params.len() == args.len()
             && args.iter().zip(params.iter()).all(|((arg, found), param)| {
                 arg.name.is_none()
@@ -200,17 +204,46 @@ impl<'a> Checker<'a> {
     ) -> bool {
         let Some(Meaning::Item(item)) = meaning else { return false };
         match self.shared.signatures.get(item) {
-            Signature::Function(signature) => {
-                if written.len() > signature.generics.len() {
-                    return false;
-                }
-                // Use only explicit arguments. Do not infer types or report errors for a guess.
-                let types: Vec<_> = written.iter().map(|ty| self.resolve_written(ty).0).collect();
-                self.arguments_match(signature, args, &types, None)
-            }
+            Signature::Function(signature) => self.callable_function(signature, written, args),
             Signature::Const(ty) => self.value_accepts(ty, args),
             _ => false,
         }
+    }
+
+    fn callable_function(
+        &self,
+        signature: &FunctionSignature,
+        written: &[ast::Type],
+        args: &[(&ast::Argument, Type)],
+    ) -> bool {
+        if written.len() > signature.generics.len() {
+            return false;
+        }
+        // The explicit arguments follow the enclosing type's unwritten parameters.
+        let mut types = vec![Type::Unknown; signature.outer_generics];
+        types.extend(written.iter().map(|ty| self.resolve_written(ty).0));
+        self.arguments_match(signature, args, &types, None)
+    }
+
+    fn callable_member(
+        &self,
+        signature: &TypeSignature,
+        name: &str,
+        written: &[ast::Type],
+        args: &[(&ast::Argument, Type)],
+    ) -> bool {
+        if let TypeBody::Enum(variants) = &signature.body
+            && let Some((_, fields)) = variants.iter().find(|(variant, _)| &**variant == name)
+        {
+            let VariantFields::Tuple(params) = fields else { return false };
+            if written.len() > signature.generics.len() {
+                return false;
+            }
+            let types: Vec<_> = written.iter().map(|ty| self.resolve_written(ty).0).collect();
+            let params: Vec<_> = params.iter().map(|ty| ty.substitute(&types, None)).collect();
+            return self.positional_arguments_fit(&params, args);
+        }
+        signature.method(name).is_some_and(|method| self.callable_function(method, written, args))
     }
 
     /// Check only a spelling edit for the final name, not a missing prefix or a method rewrite.
@@ -232,6 +265,14 @@ impl<'a> Checker<'a> {
             [prefix] if error.code == "E0201" => {
                 let Some(Meaning::Module(module)) = self.meaning(&prefix.text) else { return };
                 self.callable_item(self.visible_item(module, &fix.replacement), written, args)
+            }
+            _ if error.code == "E0404" => {
+                let Some(signature) =
+                    self.type_at(before).and_then(|item| self.type_signature(item))
+                else {
+                    return;
+                };
+                self.callable_member(signature, &fix.replacement, written, args)
             }
             _ => return,
         };
