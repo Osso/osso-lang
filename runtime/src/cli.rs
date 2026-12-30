@@ -1,9 +1,9 @@
 //! `std::cli`: the arguments of a program as a typed value.
 
-use crate::code::{Constant, panic};
+use crate::code::{Constant, call, panic};
 use crate::native::{Native, native};
 use crate::number;
-use crate::operations::{VariantInfo, field_default, show, type_info, type_named};
+use crate::operations::{VariantInfo, field_default_code, show, type_info, type_named};
 use crate::reflect::{Attribute, Shape, find_attribute};
 use crate::system::from_bytes;
 use crate::value::{TypeId, Value};
@@ -65,7 +65,7 @@ struct Field {
     help: &'static str,
     /// A list needs at least one value.
     required: bool,
-    default: Option<Value>,
+    default_code: Option<usize>,
     short: Option<&'static str>,
     /// The smallest number.
     least: Option<Value>,
@@ -86,8 +86,8 @@ impl Field {
         if !list.is_empty() {
             return Ok(Value::list(list));
         }
-        if let Some(default) = &self.default {
-            return Ok(default.clone());
+        if let Some(code) = self.default_code {
+            return Ok(call(code, []));
         }
         if self.is_list() && !self.required {
             return Ok(Value::list(list));
@@ -225,9 +225,10 @@ impl Types {
             let shape = shape.substitute(args);
             let has = |ty| find_attribute(attributes, ty).is_some();
             let required = matches!(shape, Shape::List(_)) && has(self.required);
-            let default = if required { None } else { field_default(ty, index, position) };
+            let mut default_code =
+                if required { None } else { field_default_code(ty, index, position) };
             if let Some((group, args)) = as_group(&shape) {
-                if default.is_some() || self.all().into_iter().any(has) {
+                if default_code.is_some() || self.all().into_iter().any(has) {
                     panic(format!(
                         "`{name}` is not one argument: the fields of `{}` are; write attributes and default values there",
                         shape.show()
@@ -235,7 +236,9 @@ impl Types {
                 }
                 return self.fields(group, 0, args);
             }
-            if shape == Shape::Bool && default == Some(Value::TRUE) {
+            if shape == Shape::Bool
+                && default_code.take().is_some_and(|code| call(code, []) == Value::TRUE)
+            {
                 panic(format!(
                     "the option `--{}` makes the field true, so its default must be false",
                     kebab(name)
@@ -252,12 +255,12 @@ impl Types {
                 }
                 attribute.fields.first().map(Constant::value)
             };
-            let form = self.form(&shape, attributes, default.is_some());
+            let form = self.form(&shape, attributes, default_code.is_some());
             let help = attribute(attributes, self.help).unwrap_or_default();
             let short = attribute(attributes, self.short);
             let (least, most) = (limit(self.at_least), limit(self.at_most));
             let name = kebab(name);
-            vec![Field { name, shape, form, help, required, default, short, least, most }]
+            vec![Field { name, shape, form, help, required, default_code, short, least, most }]
         };
         let fields: Vec<_> = parts.flat_map(field).collect();
         check_names(&fields);
@@ -631,7 +634,7 @@ fn expected(shape: &Shape) -> String {
 }
 
 fn can_be_missing(field: &Field) -> bool {
-    field.default.is_some()
+    field.default_code.is_some()
         || matches!(field.shape, Shape::Option(_))
         || (field.is_list() && !field.required)
 }
@@ -650,7 +653,7 @@ fn help_text(field: &Field) -> String {
             write!(text, " ({words} {})", show(limit)).unwrap();
         }
     }
-    if let Some(default) = field.default.as_ref().and_then(default_text) {
+    if let Some(default) = default_text(field) {
         write!(text, " (default: {default})").unwrap();
     }
     text.trim_start().to_string()
@@ -658,11 +661,14 @@ fn help_text(field: &Field) -> String {
 
 /// The default as the user would write it. The text of `None`, a flag, a list or an
 /// empty text would not help.
-fn default_text(value: &Value) -> Option<String> {
+fn default_text(field: &Field) -> Option<String> {
+    if field.is_list() {
+        return None;
+    }
+    let value = call(field.default_code?, []);
     let value = match value.type_id() {
         TypeId::OPTION => value.fields().first()?,
-        TypeId::BOOL | TypeId::LIST => return None,
-        _ => value,
+        _ => &value,
     };
     let text = match value.as_tag() {
         Some((ty, variant)) => kebab(&type_info(ty).variants[variant as usize].name),

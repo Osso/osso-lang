@@ -49,13 +49,22 @@ enum Action {
 }
 
 pure fn unused_words() -> List<str> {
-    panic("a required list must not evaluate its default");
+    panic("an unused list default must not run");
 }
 
 enum Sms {
     #[Help { text: "Send a message" }]
     Send { number: str, #[Required] words: List<str> = unused_words() },
     Move { x: num, y: num },
+}
+
+pure fn unused_label() -> str {
+    panic("an explicit argument must not evaluate its default");
+}
+
+struct Defaults {
+    label: str = unused_label(),
+    words: List<str> = unused_words(),
 }
 
 struct Digits {
@@ -84,6 +93,10 @@ fn try(line: str) {
 }
 
 fn main() {
+    match cli::read::<Defaults>("tool", "", ["--label", "given", "one"]) {
+        Ok(args) => assert(args.label == "given" && args.words == ["one"]),
+        _ => panic("expected explicit arguments"),
+    }
     try("feed");
     try("-v --config=a.toml feed -l5 --sort-by most-voted");
     try("-vca.toml status");

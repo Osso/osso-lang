@@ -82,11 +82,15 @@ fn methods(value: &Value) -> Methods {
     find().unwrap_or_default()
 }
 
+/// Look up a field initializer without evaluating it.
+pub(crate) fn field_default_code(ty: TypeId, variant: u32, field: usize) -> Option<usize> {
+    let hook = Hook::Default { variant, field: field as u32 };
+    HOOKS.get()?.defaults.get(&(ty, hook)).copied()
+}
+
 /// The value of a field that has no other, or `None` when its declaration has no default.
 pub fn field_default(ty: TypeId, variant: u32, field: usize) -> Option<Value> {
-    let hook = Hook::Default { variant, field: field as u32 };
-    let code = HOOKS.get()?.defaults.get(&(ty, hook))?;
-    Some(call(*code, []))
+    field_default_code(ty, variant, field).map(|code| call(code, []))
 }
 
 /// Sets the declared types of the program, from `TypeId::FIRST_DECLARED` on. Call it once, before
