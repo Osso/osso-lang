@@ -332,6 +332,26 @@ pure fn longer(s: str) -> Option<int>
 }
 
 #[test]
+fn length_alone_does_not_fix_the_last_byte_or_stop_the_solver() {
+    let file = "symbolic_length.osl";
+    write_program(
+        file,
+        r#"pure fn last(s: str) -> Option<int>
+    requires s.byte_len() == 257
+    ensures result == Some(90)
+{ s.byte_at(256) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    match code {
+        1 => assert!(report.contains("the contract does not hold"), "{report}"),
+        3 => assert!(report.contains("the solver cannot decide"), "{report}"),
+        _ => panic!("unexpected exit {code}: {report}"),
+    }
+    assert!(!report.contains("(error"), "{report}");
+}
+
+#[test]
 fn converting_a_long_literal_preserves_the_original_after_a_write() {
     let file = "long_literal_bytes.osl";
     let text = "é".repeat(128);
