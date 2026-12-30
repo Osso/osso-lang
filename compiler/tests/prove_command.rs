@@ -49,8 +49,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 49, "{report}");
+    assert_eq!(proved, 50, "{report}");
     for law in [
+        "text_slice",
         "map_entries",
         "distinct_entry_keys",
         "distinct_keys",
@@ -71,6 +72,8 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::and_then",
         "Option::is_some_and",
         "num::fixed",
+        "str::is_char_boundary",
+        "str::slice",
         "str::replace",
         "str::split",
         "bytes::len",
@@ -127,6 +130,36 @@ fn main() {}
     assert!(report.contains("disproved: byte_slice_replay \"wrong_byte\" at "), "{report}");
     assert!(report.contains("the contract does not hold: ensures marker != 700000"), "{report}");
     assert!(report.contains(r#"data = b"\xff\x00""#), "{report}");
+}
+
+#[test]
+fn text_slices_that_split_a_character_are_replayed() {
+    let file = "text_slice_replay.osl";
+    // Generated strings do not contain `!`, so only solver inputs can reach either slice.
+    write_program(
+        file,
+        r#"pure fn invalid_end(s: str) -> str
+    requires s == "é!"
+    ensures true
+{
+    s.slice(0..1)
+}
+
+pure fn invalid_start(s: str) -> str
+    requires s == "é!"
+    ensures true
+{
+    s.slice(1..1)
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: text_slice_replay \"invalid_end\" at "), "{report}");
+    assert!(report.contains("0..1 splits a character"), "{report}");
+    assert!(report.contains("disproved: text_slice_replay \"invalid_start\" at "), "{report}");
+    assert!(report.contains("1..1 splits a character"), "{report}");
+    assert!(report.contains(r#"s = "é!""#), "{report}");
 }
 
 #[test]

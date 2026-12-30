@@ -79,6 +79,22 @@ pure fn text_bytes(a: str, b: str) -> str
     a + "é-" + b
 }
 
+pure fn text_slice(s: str, start: int, end: int)
+    ensures true
+{
+    let length = s.byte_len();
+    assert(s.is_char_boundary(0));
+    assert(s.is_char_boundary(length));
+    if start <= end && s.is_char_boundary(start) && s.is_char_boundary(end) {
+        let part = s.slice(start..end);
+        assert(part.byte_len() == end - start);
+        assert(part.is_empty() == (start == end));
+        assert(start == end || part == s.slice(start..=end - 1));
+        assert(start != 0 || part == s.slice(..end));
+        assert(end != length || part == s.slice(start..));
+    }
+}
+
 pure fn byte_at(data: bytes, index: int) -> Option<int>
     ensures data.is_empty() == (data.len() == 0)
     ensures if index >= 0 && index < data.len() {
