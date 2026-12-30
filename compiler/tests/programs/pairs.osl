@@ -1,4 +1,4 @@
-// `for` over `zip` and `enumerate` goes through the lists and builds no tuples.
+// `for` over `zip` and `enumerate` goes through the inputs and builds no tuples.
 
 struct Point {
     x: int,
@@ -60,6 +60,24 @@ fn main() {
         parts[1 - index] += part;
     }
     print(parts);
+
+    let empty: List<(int, int)> = b"".enumerate();
+    let mut data = b"a\x80\xffz";
+    let pairs: List<(int, int)> = data.enumerate();
+    print(empty);
+    for (index, byte) in data.enumerate() {
+        data[1] = 0;
+        if index == 0 {
+            continue;
+        }
+        print("{index} {byte}");
+        if index == 2 {
+            break;
+        }
+    }
+    print(data);
+    print(pairs);
+
     let mut inner: List<fn() -> str> = [];
     for (index, name) in ["m", "n"].enumerate() {
         for (a, b) in [index, 9].zip([name, name]) {
