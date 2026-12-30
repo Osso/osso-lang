@@ -104,6 +104,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
 }
 
 type Term = String;
+const BYTE_SEQUENCE: &str = "(Seq (Box (_ BitVec 8)))";
 
 #[derive(Clone)]
 enum PairSource {
@@ -569,7 +570,7 @@ impl<'a> Prover<'a> {
             Kind::Num => return Ok("Real".into()),
             Kind::Float => return Ok("Float64".into()),
             Kind::Str => return Ok("String".into()),
-            Kind::Bytes => return Ok("(Seq (Box (_ BitVec 8)))".into()),
+            Kind::Bytes => return Ok(BYTE_SEQUENCE.into()),
             Kind::List(item) | Kind::Map(item) => {
                 return Ok(format!("(Seq (Box {}))", self.sort(&item)?));
             }
@@ -1167,10 +1168,7 @@ impl<'a> Prover<'a> {
             Constant::Number(text) => Ok(number_term(text, matches!(self.kind(ty)?, Kind::Num))),
             Constant::Float(bits) => Ok(float_term(*bits)),
             Constant::Str(text) => self.literal(text),
-            Constant::Bytes(data) => {
-                let units = data.iter().map(|byte| one_item(&format!("#x{byte:02x}")));
-                Ok(sequence(&self.sort(ty)?, units))
-            }
+            Constant::Bytes(data) => Ok(byte_sequence(data)),
             _ => unknown("it uses an unsupported constant"),
         }
     }
@@ -2358,10 +2356,13 @@ impl<'a> Prover<'a> {
     fn literal(&mut self, text: &str) -> Step<Term> {
         let term = text_term(text)?;
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
-        // The solver already knows every ASCII position. Bound the extra facts
-        // for non-ASCII text, even in proofs which never inspect its offsets.
-        if text.len() <= 256 && !text.is_ascii() && self.indexed_texts.insert(term.clone()) {
-            self.index_literal(text, &term)?;
+        // Bound the facts per literal. ASCII positions already follow from the length.
+        if text.len() <= 256 && self.indexed_texts.insert(term.clone()) {
+            let bytes = byte_sequence(text.as_bytes());
+            self.tell(&format!("(assert (= (text_bytes {term}) {bytes}))"))?;
+            if !text.is_ascii() {
+                self.index_literal(text, &term)?;
+            }
         }
         Ok(term)
     }
@@ -2570,6 +2571,16 @@ impl<'a> Prover<'a> {
                 let present = format!("(and (<= 0 {b}) (< {b} (str.len {a})))");
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?
             }
+            "str::byte_at" | "str::to_bytes" => {
+                let data = format!("(text_bytes {a})");
+                let length = self.byte_len(a)?;
+                self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;
+                if path == "str::to_bytes" {
+                    data
+                } else {
+                    self.option_value(ty, &self.has_index(&data, b), self.byte_at(&data, b))?
+                }
+            }
             "str::byte_len" => self.byte_len(a)?,
             "str::is_char_boundary" => format!("(>= {} 0)", self.char_index(a, b)?),
             "str::byte_offset_from_char" => self.byte_offset_from_char(a, b, ty)?,
@@ -2689,6 +2700,10 @@ impl<'a> Prover<'a> {
             _ => return unknown(format!("`prove` does not know `{path}`")),
         })
     }
+}
+
+fn byte_sequence(data: &[u8]) -> Term {
+    sequence(BYTE_SEQUENCE, data.iter().map(|byte| one_item(&format!("#x{byte:02x}"))))
 }
 
 fn sequence(sort: &str, units: impl Iterator<Item = Term>) -> Term {
