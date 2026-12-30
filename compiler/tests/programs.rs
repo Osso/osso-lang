@@ -1345,6 +1345,26 @@ fn starts_with_panics_on_invalid_byte_offsets() {
 }
 
 #[test]
+fn split_length_keeps_the_empty_separator_panic_at_the_split() {
+    let name = "split_length_panic";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("split_length_panic.osl");
+    for prefix in ["", "b"] {
+        let source = format!(
+            "fn main() {{\n    print({prefix}\"abc\".split({prefix}\"\")\n        .len());\n}}\n"
+        );
+        let hint = if prefix.is_empty() { "; use `chars()`" } else { "" };
+        let expected = format!(
+            "panic: `split` needs a separator that is not empty{hint}\n  at {name}.osl:2:11 in main\n"
+        );
+        assert_eq!(run(name, &source), (String::new(), expected.clone(), 101));
+        let release = run_release(name, file.to_str().unwrap(), &[]);
+        assert_eq!(release.status.code(), Some(101));
+        assert!(release.stdout.is_empty());
+        assert_eq!(text(&release.stderr), expected);
+    }
+}
+
+#[test]
 fn a_char_list_index_outside_the_text_panics_in_both_modes() {
     let check = |name: &str, method: &str, collection: &str, length: &str| {
         let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
