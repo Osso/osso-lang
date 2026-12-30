@@ -41,11 +41,12 @@ pub(crate) fn quote_as_text(mut rest: &str) -> Option<String> {
             continue;
         }
         match ch {
-            '{' | '}' => quoted.push(ch),
-            '"' => quoted.push('\\'),
-            _ => {}
+            '{' => quoted.push_str("{{"),
+            '}' => quoted.push_str("}}"),
+            '"' => quoted.push_str("\\\""),
+            '\n' => quoted.push_str("\\n"),
+            _ => quoted.push(ch),
         }
-        quoted.push(ch);
         decoded.extend(ch.encode_utf8(&mut [0; 4]).as_bytes());
         rest = tail;
     }

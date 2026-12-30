@@ -741,6 +741,7 @@ mod tests {
             [r#""\x41""#, r#""\u{e9}""#].map(|text| ("E0004", text.into()))
         );
         for (source, expected) in [
+            ("'\n'", r#""\n""#),
             (r"'literal { and \u{41} }'", r#""literal {{ and \u{41} }}""#),
             (r"'\\u{41}'", r#""\\u{{41}}""#),
             (r#"'can\'t \"x\"'"#, r#""can't \"x\"""#),
