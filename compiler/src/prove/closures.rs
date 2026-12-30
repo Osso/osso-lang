@@ -337,7 +337,7 @@ impl<'a> Prover<'a> {
         let mut read = |items: &str| self.list_read(items, index, state).map(|(_, item)| item);
         Ok(match source {
             PairSource::List(items) => [index.into(), read(&items)?],
-            PairSource::Bytes(data) => [index.into(), self.byte_at(&data, index)],
+            PairSource::Bytes(data) => [index.into(), self.read_byte(&data, index)?.1],
             PairSource::Zip(left, right) => [read(&left)?, read(&right)?],
         })
     }

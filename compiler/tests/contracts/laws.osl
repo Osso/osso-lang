@@ -236,6 +236,20 @@ pure fn text_byte_at(s: str, i: int) -> Option<int>
     s.byte_at(i)
 }
 
+pure fn text_byte_views(s: str, i: int)
+    ensures true
+{
+    let mut data = s.to_bytes();
+    assert(data.get(s.byte_len()) == None);
+    if 0 <= i && i < s.byte_len() {
+        let saved = data;
+        data[i] = 255;
+        assert(data.get(i) == Some(255));
+        assert(saved[i] <= 244);
+        assert(s.is_char_boundary(i) == (saved[i] < 128 || saved[i] >= 192));
+    }
+}
+
 pure fn byte_at(data: bytes, index: int) -> Option<int>
     ensures data.is_empty() == (data.len() == 0)
     ensures if index >= 0 && index < data.len() {

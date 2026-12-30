@@ -415,6 +415,48 @@ pure fn following(s: str) -> bool
 }
 
 #[test]
+fn converted_byte_reads_keep_utf8_facts_until_a_write() {
+    let file = "converted_bytes.osl";
+    write_program(
+        file,
+        r#"pure fn optional(s: str) -> Option<int>
+    ensures match result {
+        Some(b) => b < 128 || b >= 194,
+        None => true,
+    }
+{ s.to_bytes().get(0) }
+
+pure fn pairs(s: str, i: int) -> int
+    requires 0 <= i && i < s.byte_len()
+    ensures result <= 244
+{
+    let (_, byte) = s.to_bytes().enumerate()[i];
+    byte
+}
+
+pure fn changed() -> int
+    ensures result <= 244
+{
+    let mut data = "é".to_bytes();
+    data[0] = 255;
+    data[0]
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: converted_bytes "optional""#,
+            r#"proved: converted_bytes "pairs""#,
+            r#"disproved: converted_bytes "changed""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn converting_a_long_literal_preserves_the_original_after_a_write() {
     let file = "long_literal_bytes.osl";
     let text = "é".repeat(128);
