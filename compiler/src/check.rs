@@ -38,7 +38,7 @@ const FALLIBLE_HELP: &str =
 const VARIANTS: [&str; 4] = ["None", "Some", "Ok", "Err"];
 
 /// Identifies a function body: a function, a method (by position), a constant or a test.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BodyId {
     pub item: ItemId,
     pub method: Option<u32>,

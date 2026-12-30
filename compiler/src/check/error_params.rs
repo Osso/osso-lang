@@ -11,8 +11,12 @@ use std::sync::Arc;
 
 type Group = Arc<[Type]>;
 
+type Expansions<K> = BTreeSet<(K, u32)>;
+type Requirement<K> = (K, Group, Expansions<K>);
+type FieldGroups = BTreeSet<(Group, Expansions<ItemId>)>;
+
 #[derive(Default)]
-pub(super) struct Fields(HashMap<ItemId, BTreeSet<(Group, bool)>>);
+pub(super) struct Fields(HashMap<ItemId, FieldGroups>);
 
 impl Fields {
     /// A field can pass a parameter to a field of another type, including a recursive one.
@@ -24,7 +28,8 @@ impl Fields {
                 let Some(sig) = signatures.of_type(item) else { continue };
                 if !sig.generics.is_empty() {
                     graph.pending.extend(
-                        collapsed_groups(&sig.collapsed_errors).map(|group| (item, group, false)),
+                        collapsed_groups(&sig.collapsed_errors)
+                            .map(|group| (item, group, Expansions::new())),
                     );
                     graph.add(item, sig.body.types());
                 }
@@ -57,7 +62,7 @@ impl Fields {
 
 #[derive(Default)]
 struct FieldUses {
-    pending: Vec<(ItemId, Group, bool)>,
+    pending: Vec<Requirement<ItemId>>,
     parents: Parents<ItemId, Arc<[Type]>>,
 }
 
@@ -74,7 +79,7 @@ impl FieldUses {
     fn record(&mut self, item: ItemId, ty: &Type) {
         match ty {
             Type::Union(errors) | Type::Fallible { errors, .. } if has_parameter(errors) => {
-                self.pending.push((item, errors.clone(), false));
+                self.pending.push((item, errors.clone(), Expansions::new()));
             }
             Type::Named(named) if named.args.iter().any(is_open) => {
                 self.parents.entry(named.item).or_default().push((item, named.args.clone()));
@@ -86,12 +91,13 @@ impl FieldUses {
     fn requirements(mut self) -> Fields {
         let mut found = Fields::default();
         while let Some((item, group, expanded)) = self.pending.pop() {
-            if !found.0.entry(item).or_default().insert((group.clone(), expanded)) {
+            if !found.0.entry(item).or_default().insert((group.clone(), expanded.clone())) {
                 continue;
             }
             for (parent, args) in self.parents.get(&item).into_iter().flatten() {
-                let (members, expanded) =
-                    forward(&group, args, expanded, || recursive(&self.parents, *parent, item));
+                let (members, expanded) = forward(&group, args, item, &expanded, || {
+                    recursive(&self.parents, *parent, item)
+                });
                 if needs_forwarding(&members) {
                     self.pending.push((*parent, members.into(), expanded));
                 }
@@ -198,33 +204,49 @@ fn recursive<K: Copy + Eq + std::hash::Hash, A>(
 }
 
 /// A recursive call can grow E<T> into E<List<T>>, E<List<List<T>>> and so on.
-fn expands_open_type(member: &Type, args: &[Type]) -> bool {
-    matches!(member, Type::Named(_))
-        && member.any(&|ty| {
-            let Type::Param(i) = ty else { return false };
-            let arg = &args[*i as usize];
-            !matches!(arg, Type::Param(_)) && is_open(arg)
-        })
+fn expanding_parameters(member: &Type, args: &[Type]) -> BTreeSet<u32> {
+    let mut indices = BTreeSet::new();
+    if !matches!(member, Type::Named(_)) {
+        return indices;
+    }
+    member.visit_until(&mut |ty| {
+        let Type::Param(i) = ty else { return false };
+        let arg = &args[*i as usize];
+        if !matches!(arg, Type::Param(_)) && is_open(arg) {
+            indices.insert(*i);
+        }
+        false
+    });
+    indices
 }
 
 fn substitute(group: &[Type], args: &[Type]) -> Vec<Type> {
     union_members(group.iter().map(|ty| ty.substitute(args, None)).collect())
 }
 
-/// Follow one expanding recursive step. Keep the resulting group through ordinary
-/// forwarding and permutations, but do not build an infinite series of nested types.
-fn forward(
+/// Follow growth through distinct parameters (A → List<B> → List<List<C>>).
+/// Stop a member before it expands the same declaration's parameter twice.
+fn forward<K: Copy + Ord>(
     group: &[Type],
     args: &[Type],
-    expanded: bool,
-    recursive: impl Fn() -> bool,
-) -> (Vec<Type>, bool) {
-    let grows = group.iter().any(|ty| expands_open_type(ty, args)) && recursive();
-    if expanded && grows {
-        let kept = group.iter().filter(|ty| !expands_open_type(ty, args));
-        return (union_members(kept.map(|ty| ty.substitute(args, None)).collect()), true);
+    owner: K,
+    expanded: &Expansions<K>,
+    recursive: impl FnOnce() -> bool,
+) -> (Vec<Type>, Expansions<K>) {
+    let mut next = expanded.clone();
+    let mut members = Vec::new();
+    let on_cycle = std::cell::LazyCell::new(recursive);
+    for member in group {
+        let growth = expanding_parameters(member, args);
+        if !growth.is_empty() && *on_cycle {
+            if growth.iter().any(|&i| expanded.contains(&(owner, i))) {
+                continue;
+            }
+            next.extend(growth.into_iter().map(|i| (owner, i)));
+        }
+        members.push(member.substitute(args, None));
     }
-    (substitute(group, args), expanded || grows)
+    (union_members(members), next)
 }
 
 /// Keep parameters of one union together. Errors in separate results need not be distinguishable.
@@ -235,7 +257,7 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
     let mut pending = Vec::new();
     let mut callers = HashMap::default();
     for (caller, uses) in uses {
-        pending.extend(uses.groups.into_iter().map(|group| (caller, group, false)));
+        pending.extend(uses.groups.into_iter().map(|group| (caller, group, Expansions::new())));
         for (callee, args, span) in uses.calls {
             callers.entry(callee).or_insert_with(Vec::new).push((caller, (args, span)));
         }
@@ -245,14 +267,14 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
 
 fn propagate(
     shared: &Shared,
-    mut pending: Vec<(BodyId, Group, bool)>,
+    mut pending: Vec<Requirement<BodyId>>,
     callers: &Parents<BodyId, (Vec<Type>, Span)>,
 ) -> Vec<(ModuleId, Diagnostic)> {
     let mut errors = Vec::new();
     let mut reported = HashSet::default();
     let mut seen = HashSet::default();
     while let Some((callee, group, expanded)) = pending.pop() {
-        if !seen.insert((callee, group.clone(), expanded)) {
+        if !seen.insert((callee, group.clone(), expanded.clone())) {
             continue;
         }
         for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
@@ -261,7 +283,7 @@ fn propagate(
                 continue;
             }
             let (members, expanded) =
-                forward(&group, args, expanded, || recursive(callers, *caller, callee));
+                forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
             let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);
             if let Some(error) = substituted_error(&members, *span, show) {
                 reported.insert((module, *span));
