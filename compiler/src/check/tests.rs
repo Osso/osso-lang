@@ -173,6 +173,25 @@ fn numbers_convert_only_where_it_is_exact() {
 }
 
 #[test]
+fn integer_division_assignment_edits_only_pure_indices() {
+    assert_eq!(
+        errors(
+            "fn next(mut i: int) -> int { i += 1; i }
+            fn main() {
+                let mut i = 0;
+                let mut z = [9, 12, 15];
+                z[next(mut i)] /= 3;
+                z[i + 1] /= 3;
+            }"
+        ),
+        [
+            "E0401 `/=` gives an exact `num`, but the variable is an `int` [save the index in a variable first, then use `a[i] = a[i].div(b);` for integer division]",
+            "E0401 `/=` gives an exact `num`, but the variable is an `int` <z[i + 1] = z[i + 1].div(3);>"
+        ]
+    );
+}
+
+#[test]
 fn a_mixed_list_names_the_trait_of_its_items() {
     let source = "trait Shape { fn area(self) -> int; }
         trait Same { fn same(self, other: Self) -> bool; }
