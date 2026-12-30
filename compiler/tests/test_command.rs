@@ -155,6 +155,51 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn filtered_edits_replace_saved_passes_and_keep_excluded_passes() {
+    let tests =
+        |value: u32| format!("test \"edited\" {{ print({value}); }}\ntest \"unchanged\" {{}}\n");
+    let project = Project::new(
+        "filtered_edits",
+        &[("main.osl", "fn main() {}\n"), ("main.test.osl", &tests(0))],
+    );
+    let initial = "2 passed, 0 failed, 0 unchanged since their last pass";
+    assert_eq!(project.test(&[]), (initial.into(), 0));
+    let passes = project.root.join(".osso/passes");
+    let initial_size = std::fs::metadata(&passes).unwrap().len();
+
+    let edited = "1 passed, 0 failed, 0 unchanged since their last pass";
+    for value in 1..=3 {
+        project.write("main.test.osl", &tests(value));
+        assert_eq!(project.test(&["--only", "edited"]), (edited.into(), 0), "edit {value}");
+    }
+    let edited_size = std::fs::metadata(&passes).unwrap().len();
+    let reused = "0 passed, 0 failed, 2 unchanged since their last pass";
+    assert_eq!(project.test(&[]), (reused.into(), 0));
+    assert_eq!(edited_size, initial_size);
+}
+
+#[test]
+fn filtered_renames_remove_old_passes() {
+    let tests = |name: &str| format!("test \"{name}\" {{}}\n");
+    let project = Project::new(
+        "filtered_renames",
+        &[("main.osl", "fn main() {}\n"), ("main.test.osl", &tests("alpha"))],
+    );
+    let passed = "1 passed, 0 failed, 0 unchanged since their last pass";
+    assert_eq!(project.test(&["--only", "alpha"]), (passed.into(), 0));
+    let passes = project.root.join(".osso/passes");
+    let initial_size = std::fs::metadata(&passes).unwrap().len();
+
+    for name in ["bravo", "delta", "alpha"] {
+        project.write("main.test.osl", &tests(name));
+        assert_eq!(project.test(&["--only", name]), (passed.into(), 0), "rename to {name}");
+        assert_eq!(std::fs::metadata(&passes).unwrap().len(), initial_size, "rename to {name}");
+    }
+    let reused = "0 passed, 0 failed, 1 unchanged since their last pass";
+    assert_eq!(project.test(&["--only", "alpha"]), (reused.into(), 0));
+}
+
+#[test]
 fn test_images_keep_the_dependencies_of_private_helpers() {
     let main = r#"pure fn seed() -> int { 6 }
 const OFFSET: int = seed() * 2;
