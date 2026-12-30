@@ -681,6 +681,8 @@ pure fn directory_keys(a: bool, b: bool)
     let rows = [(a, "é"), (b, "a")];
     let ordered = rows.sorted_by(row => (row.0, row.1));
     assert((a < b) == (!a && b));
+    assert((a.compare(b) < 0) == (a < b));
+    assert("a".compare("aa") == -1);
     assert(ordered[0] == if a < b { rows[0] } else { rows[1] });
     assert("a" < "aa" && "aa" <= "é" && "🙂" > "é");
 }
@@ -695,6 +697,16 @@ pure fn tuple_keys(a: int, b: int)
     assert(rows.min_by(row => (row.0, row.1)) == Some(ordered[0]));
     assert(rows.max_by(row => (row.0, row.1)) == Some(if a < b { rows[1] } else { rows[0] }));
     let pairs = [(a, 1), (b, 0)];
+    assert((pairs[0].compare(pairs[1]) >= 0) == (a >= b));
+    assert((pairs[0] < pairs[1]) == (a < b));
+    assert(a.compare(b) == if a == b {
+        0
+    } else if a < b {
+        -1
+    } else {
+        1
+    });
+    assert(0.25.compare(0.125) == 1);
     let sorted = pairs.sorted();
     assert(pairs.min() == Some(sorted[0]));
     assert(pairs.max() == Some(sorted[1]));

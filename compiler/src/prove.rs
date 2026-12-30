@@ -347,28 +347,14 @@ fn text_before(a: &str, b: &str) -> Term {
 
 fn ordered_comparison(
     operator: BinaryOp,
-    a: &str,
-    b: &str,
-    kind: &Kind,
-    state: &mut State,
+    (less, greater): (Term, Term),
     site: Site<'_>,
 ) -> Step<Term> {
-    let before = if matches!(kind, Kind::Bool) {
-        bool_before
-    } else {
-        // A proper prefix comes first even when neither text has a known order key.
-        for (part, text) in [(a, b), (b, a)] {
-            state.path.push(format!(
-                "(=> (str.prefixof {part} {text}) (= (text_before {part} {text}) (distinct {part} {text})))"
-            ));
-        }
-        text_before
-    };
     Ok(match operator {
-        BinaryOp::Less => before(a, b),
-        BinaryOp::Greater => before(b, a),
-        BinaryOp::LessEq => format!("(not {})", before(b, a)),
-        BinaryOp::GreaterEq => format!("(not {})", before(a, b)),
+        BinaryOp::Less => less,
+        BinaryOp::Greater => greater,
+        BinaryOp::LessEq => format!("(not {greater})"),
+        BinaryOp::GreaterEq => format!("(not {less})"),
         _ => return unknown_operator(site),
     })
 }
@@ -1560,9 +1546,8 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
-            (_, Kind::Bool | Kind::Str) => {
-                let (a, b) = self.strip_common_prefix(a, b);
-                return ordered_comparison(operator, a, b, &kind, state, site);
+            _ if matches!(kind, Kind::Bool | Kind::Str) || matches!(ty, Type::Tuple(_)) => {
+                return ordered_comparison(operator, self.order_terms(ty, a, b, state)?, site);
             }
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
                 let is_int = matches!(kind, Kind::Int);
@@ -2655,6 +2640,27 @@ impl<'a> Prover<'a> {
         self.tell(&(facts + ")))"))
     }
 
+    fn order_terms(
+        &mut self,
+        ty: &Type,
+        a: &str,
+        b: &str,
+        state: &mut State,
+    ) -> Step<(Term, Term)> {
+        if !matches!(self.kind(ty)?, Kind::Str) {
+            let before = self.value_order(ty)?;
+            return Ok((before(a, b), before(b, a)));
+        }
+        let (a, b) = self.strip_common_prefix(a, b);
+        // A proper prefix comes first even when neither text has a known order key.
+        for (part, text) in [(a, b), (b, a)] {
+            state.path.push(format!(
+                "(=> (str.prefixof {part} {text}) (= (text_before {part} {text}) (distinct {part} {text})))"
+            ));
+        }
+        Ok((text_before(a, b), text_before(b, a)))
+    }
+
     /// Lexicographic order ignores matching leading terms, but not matching suffixes.
     fn strip_common_prefix<'t>(&'t self, mut a: &'t str, mut b: &'t str) -> (&'t str, &'t str) {
         while let (Some((left, x)), Some((right, y))) =
@@ -3045,6 +3051,11 @@ impl<'a> Prover<'a> {
         let a = values.first().map_or("", |value| value);
         let b = values.get(1).map_or("", |value| value);
         Ok(match path {
+            "int::compare" | "num::compare" | "float::compare" | "str::compare"
+            | "bool::compare" | "Ord::compare" => {
+                let (less, greater) = self.order_terms(receiver.expect("a method"), a, b, state)?;
+                format!("(ite {less} (- 1) (ite {greater} 1 0))")
+            }
             "int::div" => {
                 self.require(state, format!("(not (= {b} 0))"), site)?;
                 format!(
