@@ -248,16 +248,27 @@ fn utf16_len(text: &str) -> usize {
     units
 }
 
-fn byte_offset(text: &str, mut units: usize, width: impl Fn(char) -> usize) -> Option<usize> {
+enum TextUnit {
+    Scalar,
+    Utf16,
+}
+
+fn byte_offset(text: &str, mut units: usize, unit: TextUnit) -> Option<usize> {
     // Bytes, scalars and UTF-16 units coincide up to the first non-ASCII byte.
     if text.as_bytes().get(..units)?.is_ascii() {
         return Some(units);
+    }
+    if matches!(unit, TextUnit::Scalar) {
+        // The empty prefix was ASCII. Skip through the last requested scalar.
+        let mut rest = text.chars();
+        rest.nth(units - 1)?;
+        return Some(text.len() - rest.as_str().len());
     }
     for (offset, scalar) in text.char_indices() {
         if units == 0 {
             return Some(offset);
         }
-        units = units.checked_sub(width(scalar))?;
+        units = units.checked_sub(scalar.len_utf16())?;
     }
     (units == 0).then_some(text.len())
 }
@@ -293,10 +304,14 @@ fn outside_range(start: &Value, end: Option<&Value>, length: usize) -> ! {
 /// Walk only as far as the requested end. Only a failed slice needs the scalar count.
 fn scalar_range(text: &str, start: &Value, end: Option<&Value>) -> Option<std::ops::Range<usize>> {
     let first = index_of(start)?;
-    let from = byte_offset(text, first, |_| 1)?;
+    let from = byte_offset(text, first, TextUnit::Scalar)?;
     let to = match end {
         Some(last) => {
-            from + byte_offset(&text[from..], index_of(last)?.checked_sub(first)?, |_| 1)?
+            from + byte_offset(
+                &text[from..],
+                index_of(last)?.checked_sub(first)?,
+                TextUnit::Scalar,
+            )?
         }
         None => text.len(),
     };
@@ -841,11 +856,13 @@ fn text(method: &str) -> Option<Native> {
         }),
         "utf16_len" => native!(|a| len(utf16_len(a.value(0).as_str()))),
         "byte_offset_from_char" => optional!(|a| {
-            index_of(&a.value(1)).and_then(|n| byte_offset(a.value(0).as_str(), n, |_| 1)).map(len)
+            index_of(&a.value(1))
+                .and_then(|n| byte_offset(a.value(0).as_str(), n, TextUnit::Scalar))
+                .map(len)
         }),
         "byte_offset_from_utf16" => optional!(|a| {
             index_of(&a.value(1))
-                .and_then(|n| byte_offset(a.value(0).as_str(), n, char::len_utf16))
+                .and_then(|n| byte_offset(a.value(0).as_str(), n, TextUnit::Utf16))
                 .map(len)
         }),
         "find" => optional!(|a| {
@@ -1468,7 +1485,7 @@ pub mod helper {
             let text = a.value(0);
             let count = count_of(&a.value(1));
             let length = text.as_str().len();
-            let end = byte_offset(text.as_str(), count, |_| 1).unwrap_or(length);
+            let end = byte_offset(text.as_str(), count, TextUnit::Scalar).unwrap_or(length);
             super::slice(text, 0..end, length)
         })
         .code
