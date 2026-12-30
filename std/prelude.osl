@@ -388,6 +388,9 @@ pub struct bytes: Show & Ord & Hash {
     /// Puts `part` in the place of the bytes from `at` on; the length stays the same. It panics when
     /// `part` does not fit there.
     pub pure fn overwrite(mut self, at: int, part: bytes);
+    /// Sets `count` bytes starting at `at` to `value`. It panics if the range does not fit,
+    /// `count` is negative, or `value` is outside 0 to 255, even for an empty range.
+    pub pure fn fill(mut self, at: int, count: int, value: int);
     /// All bytes, `count` times.
     pub pure fn repeat(self, count: int) -> bytes;
     pub pure fn to_list(self) -> List<int>;
@@ -492,6 +495,9 @@ pub struct List<T> {
     /// Replaces `part.len()` items starting at `at`. The length stays the same.
     /// It panics if `at` is negative or the part does not fit. An empty part fits at the end.
     pub pure fn overwrite(mut self, at: int, part: List<T>);
+    /// Sets `count` items starting at `at` to `value`. It panics if the range does not fit or
+    /// `count` is negative. A count of zero is valid at the end.
+    pub pure fn fill(mut self, at: int, count: int, value: T);
     /// Puts `value` before the item at `index`, or at the end when `index` is the length. It panics for a
     /// larger index.
     pub pure fn insert(mut self, index: int, value: T);

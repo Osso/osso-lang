@@ -625,18 +625,29 @@ fn bytes_mut(value: &mut Value) -> &mut Vec<u8> {
     }
 }
 
+fn write_range(start: &Value, count: usize, length: usize) -> Option<std::ops::Range<usize>> {
+    let at = index_of(start)?;
+    let end = at.checked_add(count)?;
+    (end <= length).then_some(at..end)
+}
+
 fn overwrite_range(
     start: &Value,
     count: usize,
     length: usize,
     unit: &str,
 ) -> std::ops::Range<usize> {
-    let fits = |at: &usize| at.checked_add(count).is_some_and(|end| end <= length);
-    let Some(at) = index_of(start).filter(fits) else {
+    write_range(start, count, length).unwrap_or_else(|| {
         let start = show(start);
         panic(format!("{count} {unit} from position {start} do not fit into a length of {length}"))
-    };
-    at..at + count
+    })
+}
+
+fn fill_range(start: &Value, count: &Value, length: usize, unit: &str) -> std::ops::Range<usize> {
+    index_of(count).and_then(|n| write_range(start, n, length)).unwrap_or_else(|| {
+        let (start, count) = (show(start), show(count));
+        panic(format!("cannot fill {count} {unit} from position {start} in a length of {length}"))
+    })
 }
 
 fn overwrite_method() -> Native {
@@ -1202,6 +1213,16 @@ fn byte_transforms(method: &str) -> Option<Native> {
             changed()
         }),
         "overwrite" => overwrite_method(),
+        "fill" => native!(|a| {
+            let (start, count, value) = (a.value(1), a.value(2), a.value(3));
+            let data = a.place(0);
+            let range = fill_range(&start, &count, bytes(data).len(), "bytes");
+            let byte = byte_of(&value);
+            if !range.is_empty() {
+                bytes_mut(data)[range].fill(byte);
+            }
+            changed()
+        }),
         "repeat" => native!(|a| {
             let count = count_of(&a.value(1));
             Value::object(Data::Bytes(repeat(bytes(&a.value(0)), count, |size| {
@@ -1378,6 +1399,15 @@ fn list(method: &str) -> Option<Native> {
         }),
         "pop" => optional!(|a| list_mut(a.place(0)).pop()),
         "overwrite" => overwrite_method(),
+        "fill" => native!(|a| {
+            let (start, count, value) = (a.value(1), a.value(2), a.value(3));
+            let data = a.place(0);
+            let range = fill_range(&start, &count, data.as_list().len(), "items");
+            if !range.is_empty() {
+                list_mut(data)[range].fill(value);
+            }
+            changed()
+        }),
         "insert" => native!(|a| {
             let (index, value) = (a.value(1), a.value(2));
             let items = list_mut(a.place(0));
