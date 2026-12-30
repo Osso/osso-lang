@@ -65,7 +65,9 @@ The model does not compute digits, separators, or exact length in general. See t
 
 ## List pop and partial text joining
 
-`dde9200` models `List::pop` as a write of the sequence prefix before the last item. On nonempty input, it returns `Some` of the old last item. On empty input, the prefix remains empty and the result is `None`.
+`List::pop` writes the sequence prefix before the last item. It uses `list_read` on the pre-write list at `len - 1`, so it returns `Some` of the old last item on nonempty input. On empty input, the prefix remains empty and the result is `None`.
+
+Since `bc10fc6`, a `push`, `pop`, or indexed assignment on a tracked pair, character, or map-key view records the original view against the new sequence term. A later `list_read` observes the original view at the same index, even after several of these writes. Each observation uses the original view's bounds. The prover still reads the item and checks the bounds on the changed sequence, so an appended or replaced item does not inherit the original item's facts.
 
 `b451736` represents `List<str>.join` with a solver function of the list and separator. A join call constrains an empty list to `""` and a singleton to its sole item, for any separator. There is no general rule that computes the join of a longer list. In addition to the empty-separator rule for [`str.chars()`](#byte-reads-and-direct-slices), the model adds these relations:
 
