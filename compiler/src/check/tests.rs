@@ -1474,6 +1474,27 @@ fn third_recursive_body_call_checks_a_rotated_tuple_error() {
 }
 
 #[test]
+fn recursive_fields_compare_a_parameter_with_changing_list_elements() {
+    let source = |last| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+        struct Slot<X, Y> {{ value: int ! X | Y }}
+        struct Node<A, B, C, D, F> {{
+            slot: Slot<E<(A, B, C, D, F)>, E<(List<B>, B, C, D, F)>>,
+            next: List<Node<A, C, D, B, List<F>>>,
+        }}
+        fn probe(root: Node<List<int>, int, int, {last}, int>) {{}}"
+        )
+    };
+    assert_recursive_union_conflict(
+        &source("str"),
+        "E<(List<int>, str, int, int, List<List<int>>)>",
+        "E<(List<str>, str, int, int, List<List<int>>)>",
+    );
+    assert_eq!(errors(&source("int")), NONE);
+}
+
+#[test]
 fn a_field_gives_the_arguments_of_its_trait() {
     let start = "trait Get<T> { pure fn get(self) -> T; }
         struct Three: Get<int> { pure fn get(self) -> int { 3 } }
