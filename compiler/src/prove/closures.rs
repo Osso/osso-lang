@@ -140,7 +140,7 @@ impl<'a> Prover<'a> {
             return unknown("list extrema need integers outside arbitrary-item callbacks");
         }
         let Some(length) = self.fold_length(list, state) else {
-            return unknown("list extrema need an exact list length");
+            return self.extreme_witness(list, comparison, ty, state);
         };
         if length == 0 {
             return self.data(ty, NONE as usize, &[]);
@@ -152,6 +152,24 @@ impl<'a> Prover<'a> {
                 self.short(format!("(ite ({comparison} {item} {best}) {item} {best})"), item_ty)?;
         }
         self.data(ty, SOME as usize, &[best])
+    }
+
+    /// A nonempty list has an item that no other item improves on.
+    fn extreme_witness(
+        &mut self,
+        list: &str,
+        comparison: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let index = self.unused_name();
+        self.tell(&format!("(declare-const {index} Int)"))?;
+        let (valid, best) = self.list_read(list, &index, state)?;
+        let present = format!("(> {} 0)", self.length(list));
+        let member = self.list_contains(list, &best);
+        let bound = self.for_items(list, |_, item| format!("(not ({comparison} {item} {best}))"));
+        state.path.push(format!("(=> {present} (and {valid} {member} {bound}))"));
+        self.option_value(ty, &present, best)
     }
 
     pub(super) fn fold_list(
