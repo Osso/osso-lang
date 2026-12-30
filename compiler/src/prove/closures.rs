@@ -22,10 +22,10 @@ pub(super) struct ItemValue {
     value: Term,
 }
 
-fn callback_result(mut flows: Flows<Term>) -> Option<Term> {
-    flows.pop().map(|(_, exit)| match exit {
-        Exit::Value(value) | Exit::Return(value) => value,
-    })
+/// A callback joins its paths before it returns. A panic can leave no result.
+fn callback_result(mut flows: Flows<Term>) -> Option<(State, Term)> {
+    let (state, Exit::Value(value) | Exit::Return(value)) = flows.pop()?;
+    Some((state, value))
 }
 
 impl ItemValue {
@@ -188,32 +188,24 @@ impl<'a> Prover<'a> {
             unreachable!("a key function")
         };
         let less = self.list_order(&result)?;
-        let mut flows: Flows<Option<(Term, Term)>> = vec![(state, Exit::Value(None))];
+        let mut state = state;
+        let mut best_key: Option<Term> = None;
+        let mut best = self.data(ty, NONE as usize, &[])?;
         for index in 0..length {
-            if flows.is_empty() {
-                break;
+            let item = self.fold_item(list, index, &mut state)?;
+            let keys = self.apply(closure, vec![item.clone()], state)?;
+            let Some((next, mut key)) = callback_result(keys) else { return Ok(Vec::new()) };
+            state = next;
+            let mut value = self.data(ty, SOME as usize, &[item])?;
+            if let Some(old) = best_key {
+                let wins = if minimum { less(&key, &old) } else { less(&old, &key) };
+                key = self.short(format!("(ite {wins} {key} {old})"), &result)?;
+                value = self.short(format!("(ite {wins} {value} {best})"), ty)?;
             }
-            flows = self.then(flows, |this, mut state, best| {
-                let item = this.fold_item(list, index, &mut state)?;
-                let keys = this.apply(closure, vec![item.clone()], state)?;
-                this.then(keys, |this, state, mut key| {
-                    let mut value = this.data(ty, SOME as usize, std::slice::from_ref(&item))?;
-                    if let Some((old_key, old_value)) = &best {
-                        let wins = if minimum { less(&key, old_key) } else { less(old_key, &key) };
-                        key = this.short(format!("(ite {wins} {key} {old_key})"), &result)?;
-                        value = this.short(format!("(ite {wins} {value} {old_value})"), ty)?;
-                    }
-                    Ok(vec![(state, Exit::Value(Some((key, value))))])
-                })
-            })?;
+            best_key = Some(key);
+            best = value;
         }
-        self.then(flows, |this, state, best| {
-            let value = match best {
-                Some((_, value)) => value,
-                None => this.data(ty, NONE as usize, &[])?,
-            };
-            Ok(vec![(state, Exit::Value(value))])
-        })
+        Ok(vec![(state, Exit::Value(best))])
     }
 
     pub(super) fn list_extreme(
@@ -342,7 +334,7 @@ impl<'a> Prover<'a> {
         let outer = std::mem::replace(&mut self.in_closure, true);
         let flows = self.apply(closure, vec![item.clone()], state);
         self.in_closure = outer;
-        Ok(callback_result(flows?).map(|value| ItemValue { item, value }))
+        Ok(callback_result(flows?).map(|(_, value)| ItemValue { item, value }))
     }
 
     fn apply(
