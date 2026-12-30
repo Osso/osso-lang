@@ -340,6 +340,23 @@ fn text_before(a: &str, b: &str) -> Term {
     format!("(text_before {a} {b})")
 }
 
+fn ordered_comparison(
+    operator: BinaryOp,
+    a: &str,
+    b: &str,
+    kind: &Kind,
+    site: Site<'_>,
+) -> Step<Term> {
+    let before = if matches!(kind, Kind::Bool) { bool_before } else { text_before };
+    Ok(match operator {
+        BinaryOp::Less => before(a, b),
+        BinaryOp::Greater => before(b, a),
+        BinaryOp::LessEq => format!("(not {})", before(b, a)),
+        BinaryOp::GreaterEq => format!("(not {})", before(a, b)),
+        _ => return unknown_operator(site),
+    })
+}
+
 fn numeric_operator(operator: BinaryOp, kind: &Kind, site: Site<'_>) -> Step<&'static str> {
     let (exact, float) = match operator {
         BinaryOp::Add => ("+", "fp.add RNE"),
@@ -1524,16 +1541,7 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
-            (_, Kind::Bool | Kind::Str) => {
-                let before = if matches!(kind, Kind::Bool) { bool_before } else { text_before };
-                return Ok(match operator {
-                    BinaryOp::Less => before(a, b),
-                    BinaryOp::Greater => before(b, a),
-                    BinaryOp::LessEq => format!("(not {})", before(b, a)),
-                    BinaryOp::GreaterEq => format!("(not {})", before(a, b)),
-                    _ => return unknown_operator(site),
-                });
-            }
+            (_, Kind::Bool | Kind::Str) => return ordered_comparison(operator, a, b, &kind, site),
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
                 let is_int = matches!(kind, Kind::Int);
                 let zero = if is_int { "0" } else { "0.0" };

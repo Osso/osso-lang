@@ -42,13 +42,7 @@ impl Solver {
         // Without `let` in the values of a model.
         solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
         solver.tell("(declare-fun byte_len (String) Int)")?;
-        solver.tell("(define-fun bool_before ((a Bool) (b Bool)) Bool (and (not a) b))")?;
-        // A symbolic scalar can rank above Z3's last character. Only fix keys for literals.
-        solver.tell("(declare-fun text_key (String) String)")?;
-        solver.tell(
-            "(define-fun text_before ((a String) (b String)) Bool
-                (ite (= (text_key a) (text_key b)) (str.< a b) (str.< (text_key a) (text_key b))))",
-        )?;
+        solver.declare_order()?;
         solver.tell("(declare-fun text_count (String String) Int)")?;
         solver.tell("(declare-fun replace_all (String String String) String)")?;
         solver.tell("(declare-fun utf16_len (String) Int)")?;
@@ -63,6 +57,16 @@ impl Solver {
         solver.tell("(declare-fun text_chars (String) (Seq (Box String)))")?;
         solver.tell("(declare-fun join_text ((Seq (Box String)) String) String)")?;
         Ok(solver)
+    }
+
+    // A symbolic scalar can rank above Z3's last character. Only fix keys for literals.
+    fn declare_order(&mut self) -> Result<(), String> {
+        self.tell(
+            "(define-fun bool_before ((a Bool) (b Bool)) Bool (and (not a) b))
+             (declare-fun text_key (String) String)
+             (define-fun text_before ((a String) (b String)) Bool
+                (ite (= (text_key a) (text_key b)) (str.< a b) (str.< (text_key a) (text_key b))))",
+        )
     }
 
     pub fn tell(&mut self, command: &str) -> Result<(), String> {

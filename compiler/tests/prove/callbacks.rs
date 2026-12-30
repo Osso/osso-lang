@@ -722,6 +722,31 @@ fn main() {}
 }
 
 #[test]
+fn text_order_does_not_assume_the_solver_alphabet_is_complete() {
+    let file = "text_order.osl";
+    write_program(
+        file,
+        r#"pure fn last(x: str) requires x.char_count() == 1 ensures true {
+    assert(x <= "𯿿");
+}
+pure fn beyond() ensures true { assert("a" < "𰀀"); }
+pure fn wrong() ensures true { assert("🙂" < "é"); }
+fn main() {}"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"unknown: text_order "last""#,
+            r#"unknown: text_order "beyond""#,
+            r#"disproved: text_order "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn dynamic_list_fold_is_unknown_even_with_a_true_postcondition() {
     let file = "dynamic_list_fold.osl";
     write_program(
