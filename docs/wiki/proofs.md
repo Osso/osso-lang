@@ -10,12 +10,12 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 ## Terms
 
 - Structs, enums, tuples and failures are SMT data types with one constructor per variant. `List<T>` is `(Seq (Box T))`.
-- A `Map<K, V>` uses the same sequence as its `entries()` list of `(K, V)` pairs. This gives exact lengths and preserves iteration order. The solver can also consider sequences with duplicate keys. Every real map is represented, but a model with duplicate keys is not a map and cannot serve as a counterexample. The prover does not use sequence equality for maps, even inside other values: two maps with different entry orders can be equal.
+- A `Map<K, V>` uses the same sequence as its `entries()` list of `(K, V)` pairs. For supported key and value types, `len()` is the sequence length, and `is_empty()` checks whether that length is zero. The sequence preserves iteration order, but the solver does not enforce unique keys. A sequence with duplicate keys is not a valid map witness. Map equality ignores entry order, so comparisons of maps or values that contain maps give `unknown`.
 - The two sides of an `if` become one way again when each has one result. Without this, the number of ways would double at each `if`.
 - A callback can be an inline closure or a named function. For `Option`, only the `Some` case needs its value. For a list, the prover executes it once, for an item at any index. If the callback returns a value, that value is a term that contains the name of this item, and `forall` over the indexes gives the facts about the result. So a part of such a term gets no name of its own: the name would mean one item, not each of them.
 - A search checks a possible panic after it knows the predicate. It requires that every earlier item continued the search. Nested searches add their own conditions. If no predicate result is available, the prover can still check the first item for a panic.
 - The prover distinguishes a callback with no normal exit from one it cannot translate. After it checks for panics, it uses the result for an empty list or `None` if the callback has no normal exit. A translation failure still gives `unknown` if the panic checks do not disprove the contract.
-- List comparisons use sequence equality. Outside a callback, the prover also tells Z3 that two lists are equal if their lengths and the items at each index agree. This lets Z3 use the facts about the items of `map`.
+- Supported list comparisons use sequence equality. Outside a callback, the prover also tells Z3 that two lists are equal if their lengths and the items at each index agree. This lets Z3 use the facts about the items of `map`.
 - Z3 often cannot decide what a list has at an index after a change. So the prover remembers each change and resolves the index itself.
 - `mod` and `div` of SMT-LIB round in another way than `%` and `div` for a negative divisor; the terms correct this.
 
