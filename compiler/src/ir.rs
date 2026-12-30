@@ -180,6 +180,8 @@ pub enum Helper {
     Slice,
     /// Text and the maximum number of Unicode scalars to keep.
     CharacterPrefix,
+    /// Like `Slice`, but with text bounds in Unicode scalars.
+    CharacterSlice,
     /// An iterator over text scalars, a map, a set or a range.
     Iterate,
     /// The next item of the iterator at an address, or the word 0, which is not a value.

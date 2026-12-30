@@ -262,11 +262,34 @@ fn part(whole: Value, start: &Value, end: Option<&Value>) -> Value {
     };
     let range = match (index_of(start), end.map_or(Some(length), index_of)) {
         (Some(start), Some(end)) if start <= end && end <= length => start..end,
-        _ => {
-            let (start, end) = (show(start), end.map_or(String::new(), show));
-            panic(format!("the range {start}..{end} is outside a length of {length}"))
-        }
+        _ => outside_range(start, end, length),
     };
+    slice(whole, range, length)
+}
+
+fn outside_range(start: &Value, end: Option<&Value>, length: usize) -> ! {
+    let (start, end) = (show(start), end.map_or(String::new(), show));
+    panic(format!("the range {start}..{end} is outside a length of {length}"))
+}
+
+/// Walk only as far as the requested end. Only a failed slice needs the scalar count.
+fn scalar_range(text: &str, start: &Value, end: Option<&Value>) -> Option<std::ops::Range<usize>> {
+    let first = index_of(start)?;
+    let from = byte_offset(text, first, |_| 1)?;
+    let to = match end {
+        Some(last) => {
+            from + byte_offset(&text[from..], index_of(last)?.checked_sub(first)?, |_| 1)?
+        }
+        None => text.len(),
+    };
+    Some(from..to)
+}
+
+fn character_part(whole: Value, start: &Value, end: Option<&Value>) -> Value {
+    let text = whole.as_str();
+    let length = text.len();
+    let range = scalar_range(text, start, end)
+        .unwrap_or_else(|| outside_range(start, end, text.chars().count()));
     slice(whole, range, length)
 }
 
@@ -1366,14 +1389,19 @@ pub mod helper {
         .code
     }
 
+    fn direct_slice(a: Args, take: fn(Value, &Value, Option<&Value>) -> Value) -> Value {
+        let (whole, start) = (a.value(0), a.value(1));
+        let end = a.value(2);
+        let end = (end != Value::UNIT).then(|| range_end(end, &a.value(3)));
+        take(whole, &start, end.as_ref())
+    }
+
     pub fn slice() -> Code {
-        native!(|a| {
-            let (whole, start) = (a.value(0), a.value(1));
-            let end = a.value(2);
-            let end = (end != Value::UNIT).then(|| range_end(end, &a.value(3)));
-            part(whole, &start, end.as_ref())
-        })
-        .code
+        native!(|a| direct_slice(a, part)).code
+    }
+
+    pub fn character_slice() -> Code {
+        native!(|a| direct_slice(a, character_part)).code
     }
 
     pub fn character_prefix() -> Code {

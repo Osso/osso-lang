@@ -459,8 +459,11 @@ fn a_single_character_lookup_emits_no_list_construction() {
     assert_eq!(forms("print(text.chars()[1]);"), forms("print(text);"));
     assert_ne!(forms("let list = text.chars(); print(list[1]);"), forms("print(text);"));
     assert_ne!(forms(r#"print(text.chars().take(2).join("-"));"#), forms("print(text);"));
+    assert_ne!(forms(r#"print(text.chars().slice(..2).join("-"));"#), forms("print(text);"));
     for source in [
         r#"print(text.chars().take(1).join(""));"#,
+        r#"print(text.chars().slice(0..=1).join(""));"#,
+        r#"print(text.chars().slice(1..).join(""));"#,
         "print(text.chars().all(c => c == text));",
         "print(text.chars().any(c => c == text));",
         "print(text.chars().count(c => c == text));",

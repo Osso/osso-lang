@@ -44,7 +44,7 @@ A function of the program whose declared result is `Option<T>` can have a second
 
 Both backends replace these direct calls on `text.chars()` with text operations: `get(index)` becomes `text.char_at(index)`, `first()` becomes `text.char_at(0)`, and `len()` becomes `text.char_count()`. For `text.chars()[index]`, the runtime index operation reads the scalar from the text. It counts all the scalars only on a miss to report the same list length in the panic. The text value is evaluated before the index, so changing the original variable while evaluating the index does not change the lookup. A separately stored `chars()` result still makes a list.
 
-For `text.chars().take(n).join("")`, `CharacterPrefix` clamps the count as `List.take` does. It finds the byte offset after that many scalars, or the end of the text if there are fewer. The usual slice operation can reuse the text buffer. A computed separator still uses the list operations.
+For `text.chars().take(n).join("")`, `CharacterPrefix` clamps the count as `List.take` does. It finds the byte offset after that many scalars, or the end of the text if there are fewer. For `text.chars().slice(a..b).join("")`, `CharacterSlice` converts scalar bounds to byte offsets. It counts all scalars only if it needs the length for a range error. Both operations can reuse the text buffer. A stored range or a computed separator still uses the list operations.
 
 For `for c in text.chars()`, the iterator keeps the original text and the byte offset of the next scalar. It advances by the UTF-8 length of each scalar it reads. A `break` leaves the rest unread. The same rule applies to each direct `chars()` input of a `for (a, b)` loop over `enumerate()` or `zip()`.
 
