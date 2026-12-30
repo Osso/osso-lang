@@ -290,33 +290,41 @@ impl<'a> Checker<'a> {
         let message = format!("`{}` has no `{}`", signature.name, name.text);
         let error = Diagnostic::new("E0404", name.span, message);
         let builtin = self.builtin();
-        let collection = |help, replacement| {
-            let error = error.clone().help(help);
-            let Some((span, Want::Type(want))) = empty_call else { return error };
-            let call = format!("{}::{}()", signature.name, name.text);
-            if self.text(span) == call && self.known_collection(want, item) {
-                error.fix(span, replacement)
-            } else {
-                error
+        if let Some((help, replacement)) = self.empty_collection(item, &name.text) {
+            let mut error = error.help(help);
+            if let Some((span, Want::Type(want))) = empty_call
+                && self.text(span) == format!("{}::{}()", signature.name, name.text)
+                && self.known_collection(want, item)
+            {
+                error = error.fix(span, replacement);
             }
-        };
-        self.report(match &*name.text {
-            "new" | "empty" if item == builtin.map => {
-                collection("the empty map is `[:]`: `let mut map: Map<str, int> = [:];`", "[:]")
-            }
-            "new" | "empty" if item == builtin.set => collection(
-                "write `Set::from([])`: `let mut set: Set<int> = Set::from([]);`",
-                "Set::from([])",
-            ),
-            "new" | "empty" if item == builtin.list => {
-                collection("the empty list is `[]`: `let mut list: List<int> = [];`", "[]")
-            }
-            word => match habits::function(&signature.name, word) {
+            self.report(error);
+        } else {
+            self.report(match habits::function(&signature.name, &name.text) {
                 Some(help) if item.module == builtin.str.module => error.help(help),
                 _ => suggest(error, name, "names in it", &names),
-            },
-        });
+            });
+        }
         None
+    }
+
+    fn empty_collection(&self, item: ItemId, word: &str) -> Option<(&'static str, &'static str)> {
+        if !matches!(word, "new" | "empty") {
+            return None;
+        }
+        let builtin = self.builtin();
+        if item == builtin.map {
+            Some(("the empty map is `[:]`: `let mut map: Map<str, int> = [:];`", "[:]"))
+        } else if item == builtin.set {
+            Some((
+                "write `Set::from([])`: `let mut set: Set<int> = Set::from([]);`",
+                "Set::from([])",
+            ))
+        } else if item == builtin.list {
+            Some(("the empty list is `[]`: `let mut list: List<int> = [];`", "[]"))
+        } else {
+            None
+        }
     }
 
     fn known_collection(&self, want: &Type, item: ItemId) -> bool {
