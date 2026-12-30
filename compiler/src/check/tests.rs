@@ -326,6 +326,7 @@ fn missing_patterns_render_as_valid_match_arms() {
             "Event::Status { state: State { active: false }, .. }",
         ),
         ("(bool,)", "(true,) => {},", "(false,)"),
+        ("Option<((), bool)>", "None => {} Some(((), true)) => {}", "Some(((), false))"),
         ("Event", "Event::Status { .. } => {}, Event::Ping() => {},", "Event::Empty {}"),
         ("Event", "Event::Status { .. } => {}, Event::Empty {} => {},", "Event::Ping()"),
     ] {

@@ -67,7 +67,7 @@ impl fmt::Display for Missing {
             return fields[0].fmt(out);
         }
         out.write_str(name)?;
-        if fields.is_empty() || name.starts_with("e: ") {
+        if (!name.is_empty() && fields.is_empty()) || name.starts_with("e: ") {
             return Ok(());
         }
         if name.is_empty() && fields.len() == 1 {
