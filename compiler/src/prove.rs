@@ -2496,8 +2496,11 @@ impl<'a> Prover<'a> {
         let bytes = self.byte_len(text)?;
         let chars = format!("(str.len {text})");
         let index = format!("(char_index {text} {at})");
+        // At a boundary both halves are UTF-8, with one to four bytes per scalar.
+        let remaining = format!("(- {chars} {index})");
         self.tell(&format!(
-            "(assert (=> (>= {index} 0) (and (<= 0 {at} {bytes}) (<= {index} {chars}))))"
+            "(assert (=> (>= {index} 0) (and (<= {index} {at} (* 4 {index}))
+                (<= {remaining} (- {bytes} {at}) (* 4 {remaining})))))"
         ))?;
         self.tell(&format!("(assert (=> (>= {index} 0) (= (byte_offset {text} {index}) {at})))"))?;
         self.tell(&format!("(assert (= (= {at} 0) (= {index} 0)))"))?;
