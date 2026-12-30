@@ -500,9 +500,21 @@ fn find_option(fields: &[Field], word: &[u8]) -> Option<(usize, Option<Vec<u8>>)
     let short = word.strip_prefix(b"-")?;
     let matching = |field: &Field| {
         let rest = short.strip_prefix(field.short?.as_bytes())?;
+        if field.form == Form::Flag && is_longer_number(short) {
+            return None;
+        }
         is_named(field).then(|| (!rest.is_empty()).then(|| rest.to_vec()))
     };
     fields.iter().enumerate().find_map(|(index, field)| Some((index, matching(field)?)))
+}
+
+/// A digit flag wins for `-3`, but not for `-30`, `-3.5`, `-3e2` or `-3/4`.
+fn is_longer_number(short: &[u8]) -> bool {
+    if short.len() < 2 || !short[0].is_ascii_digit() {
+        return false;
+    }
+    let Ok(text) = str::from_utf8(short) else { return false };
+    text.parse::<f64>().is_ok() || (text.contains('/') && number::parse_num(text).is_some())
 }
 
 /// The next option in a word of joined letters: `-n5` after the `v` of `-vn5`.

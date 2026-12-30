@@ -124,5 +124,6 @@ fn main() {
     try("mark --size 1 --size x");
     try("mark --help");
     try_digits("-3 -4 5");
+    try_digits("-30 -33 -3.5 -3e2 -3/4");
     try_digits("-4 -- -3");
 }

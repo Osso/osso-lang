@@ -97,4 +97,5 @@ options:
   -t, --tag <value>...  A word to add
   --size <value>...     (required)
 Digits { numbers: [-4, 5], easy: true }
+Digits { numbers: [-30, -33, -3.5, -300, -0.75], easy: false }
 Digits { numbers: [-4, -3], easy: false }
