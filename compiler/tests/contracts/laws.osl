@@ -670,7 +670,9 @@ pure fn stable_keys(a: int, b: int) -> List<(int, int)>
     [(a, 0), (a, 2), (b, 1)].sorted_by(pair => pair.0)
 }
 
-pure fn tuple_keys(a: int, b: int) ensures true {
+pure fn tuple_keys(a: int, b: int)
+    ensures true
+{
     let rows = [(a, 1, 0), (b, 0, 1), (a, 1, 2)];
     let ordered = rows.sorted_by(row => (row.0, row.1));
     assert(ordered[0].2 == if a < b { 0 } else { 1 });
