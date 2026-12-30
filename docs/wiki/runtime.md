@@ -139,6 +139,8 @@ A failed exact read can leave many records in a file or socket reader. `input.rs
 
 ## Tasks
 
+The `osso` command and standalone programs use 64 MiB as the base size for automatic mimalloc arena reservations. This reserves virtual address space, not 64 MiB of resident memory, and leaves more address space for stacks. To override the default, set `MIMALLOC_ARENA_RESERVE` before launch (for example, `MIMALLOC_ARENA_RESERVE=128MiB`).
+
 The launcher handles compiler help, version and unknown command names before it reserves the 256 MiB main stack. For a built program, `--help` is an argument to the program. Compiler arguments must be UTF-8. A built program and `osso run` after `--` accept non-UTF-8 arguments only if the program links `std::env::args_bytes`. The loader checks the image's native functions before starting `main`. A test process inherits this stack. The runtime reads the lower bound from the thread attributes so it accounts for stack space already used by the command.
 
 A task is a thread. Reference counts are not atomic, so no counted object is shared: a message, the closure of `spawn` and the result of a task are deep copies. Channels and tasks are the exception; they are atomic references to one object. When `main` returns, the process ends and stops all tasks.
