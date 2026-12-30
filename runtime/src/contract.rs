@@ -238,6 +238,21 @@ impl Source<'_> {
         count
     }
 
+    fn string(&mut self) -> String {
+        let count = self.count();
+        if count <= MAX_ITEMS || self.below(2) == 0 {
+            return (0..count).map(|_| CHARS[self.below(CHARS.len())]).collect();
+        }
+        let mut text = String::with_capacity(count);
+        while text.len() < count {
+            let remaining = count - text.len();
+            let ch = CHARS[self.below(CHARS.len())];
+            let ch = if ch.len_utf8() <= remaining { ch } else { 'a' };
+            text.push(ch);
+        }
+        text
+    }
+
     /// `None` when the value would have too many levels.
     fn value(&mut self, shape: &Shape, depth: usize) -> Option<Value> {
         if depth > MAX_DEPTH {
@@ -257,10 +272,7 @@ impl Source<'_> {
                 2 => f64::NEG_INFINITY,
                 _ => self.int() as f64 / [1.0, 2.0, 10.0][self.below(3)],
             }),
-            Shape::Str => {
-                let count = self.count();
-                Value::str((0..count).map(|_| CHARS[self.below(CHARS.len())]).collect::<String>())
-            }
+            Shape::Str => Value::str(self.string()),
             Shape::Bytes => {
                 let count = self.count();
                 Value::object(Data::Bytes((0..count).map(|_| self.next() as u8).collect()))
