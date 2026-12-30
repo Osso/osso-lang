@@ -41,6 +41,24 @@ impl ItemValue {
     }
 }
 
+type Less = fn(&str, &str) -> Term;
+type ListOrder = Box<dyn Fn(&str, &str) -> Term>;
+
+/// A later field decides only when neither earlier value ranks before the other.
+fn tuple_less(sort: &str, fields: &[Less], left: &str, right: &str) -> Term {
+    let mut result = None;
+    for (i, less) in fields.iter().enumerate().rev() {
+        let a = super::project(sort, 0, i, left);
+        let b = super::project(sort, 0, i, right);
+        let before = less(&a, &b);
+        result = Some(match result {
+            None => before,
+            Some(rest) => format!("(or {before} (and (not {}) {rest}))", less(&b, &a)),
+        });
+    }
+    result.unwrap_or_else(|| "false".into())
+}
+
 impl<'a> Prover<'a> {
     pub(super) fn callback(&self, frame: Frame<'a>, arg: &'a Expr) -> Option<Closure<'a>> {
         let expr = match &arg.kind {
@@ -136,17 +154,27 @@ impl<'a> Prover<'a> {
         Ok(item)
     }
 
-    fn list_order(&self, ty: &Type) -> Step<fn(&str, &str) -> Term> {
-        if self.in_closure {
-            return unknown("list ordering inside arbitrary-item callbacks is unsupported");
-        }
+    fn numeric_order(&self, ty: &Type) -> Step<Less> {
         Ok(match self.kind(ty)? {
             Kind::Int | Kind::Num => |a, b| format!("(< {a} {b})"),
             Kind::Float => {
                 |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
             }
-            _ => return unknown("list ordering needs int, num or float items"),
+            _ => return unknown("list ordering needs numbers or flat tuples of numbers"),
         })
+    }
+
+    fn list_order(&mut self, ty: &Type) -> Step<ListOrder> {
+        if self.in_closure {
+            return unknown("list ordering inside arbitrary-item callbacks is unsupported");
+        }
+        if let Type::Tuple(fields) = ty {
+            let orders =
+                fields.iter().map(|ty| self.numeric_order(ty)).collect::<Step<Vec<_>>>()?;
+            let sort = self.sort(ty)?;
+            return Ok(Box::new(move |a, b| tuple_less(&sort, &orders, a, b)));
+        }
+        Ok(Box::new(self.numeric_order(ty)?))
     }
 
     pub(super) fn sorted_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {

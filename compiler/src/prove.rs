@@ -117,6 +117,10 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
 
 type Term = String;
 
+fn project(sort: &str, variant: usize, index: usize, value: &str) -> Term {
+    format!("(f{sort}_{variant}_{index} {value})")
+}
+
 enum Replacement {
     Item(Term),
     Range(Term),
@@ -788,7 +792,7 @@ impl<'a> Prover<'a> {
 
     fn field(&mut self, ty: &Type, variant: usize, index: usize, value: &str) -> Step<Term> {
         let name = self.sort(ty)?;
-        Ok(format!("(f{name}_{variant}_{index} {value})"))
+        Ok(project(&name, variant, index, value))
     }
 
     /// Changes a fallible or union value to a type with more errors. The variants of both types

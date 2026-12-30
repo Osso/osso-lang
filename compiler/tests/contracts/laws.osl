@@ -670,6 +670,19 @@ pure fn stable_keys(a: int, b: int) -> List<(int, int)>
     [(a, 0), (a, 2), (b, 1)].sorted_by(pair => pair.0)
 }
 
+pure fn tuple_keys(a: int, b: int) ensures true {
+    let rows = [(a, 1, 0), (b, 0, 1), (a, 1, 2)];
+    let ordered = rows.sorted_by(row => (row.0, row.1));
+    assert(ordered[0].2 == if a < b { 0 } else { 1 });
+    assert(ordered[2].2 == if a < b { 1 } else { 2 });
+    assert(rows.min_by(row => (row.0, row.1)) == Some(ordered[0]));
+    assert(rows.max_by(row => (row.0, row.1)) == Some(if a < b { rows[1] } else { rows[0] }));
+    let pairs = [(a, 1), (b, 0)];
+    let sorted = pairs.sorted();
+    assert(pairs.min() == Some(sorted[0]));
+    assert(pairs.max() == Some(sorted[1]));
+}
+
 pure fn keyed_extrema(a: int, b: int) -> (Option<(int, int)>, Option<(int, int)>)
     ensures result.0 == Some(if a <= b { (a, 0) } else { (b, 1) })
     ensures result.1 == Some(if a >= b { (a, 0) } else { (b, 1) })
