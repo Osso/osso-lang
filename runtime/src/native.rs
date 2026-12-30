@@ -927,9 +927,9 @@ fn text(method: &str) -> Option<Native> {
                 })
             })
         }
-        "trim" => native!(|a| Value::str(a.value(0).as_str().trim())),
-        "trim_start" => native!(|a| Value::str(a.value(0).as_str().trim_start())),
-        "trim_end" => native!(|a| Value::str(a.value(0).as_str().trim_end())),
+        "trim" => native!(|a| trim_text(a.value(0), str::trim)),
+        "trim_start" => native!(|a| trim_text(a.value(0), str::trim_start)),
+        "trim_end" => native!(|a| trim_text(a.value(0), str::trim_end)),
         "lower" => native!(|a| {
             let text = a.value(0);
             let is_lower = |byte: u8| byte.is_ascii() && !byte.is_ascii_uppercase();
@@ -984,6 +984,12 @@ fn count_parts(data: &[u8], part: &[u8]) -> Value {
         [byte] => memchr::memchr_iter(*byte, data).count(),
         _ => memchr::memmem::find_iter(data, part).count(),
     })
+}
+
+fn trim_text(text: Value, trim: fn(&str) -> &str) -> Value {
+    let original = text.as_str();
+    let part = trim(original);
+    if part.len() == original.len() { text } else { Value::str(part) }
 }
 
 /// Where a part starts. This is much faster than `str::find` for the short texts of most programs.
