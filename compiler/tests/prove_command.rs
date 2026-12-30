@@ -51,7 +51,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 87, "{report}");
+    assert_eq!(proved, 88, "{report}");
     for law in [
         "nearest_integer",
         "text_prefix_at",
@@ -98,6 +98,8 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "list_fold",
         "list_zip",
         "pop_leaves_prefix",
+        "text_count",
+        "pieces",
         "split_join",
     ] {
         assert!(report.contains(&format!("proved: laws \"{law}\" at ")), "{report}");
@@ -116,7 +118,10 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "str::byte_at",
         "str::byte_offset_from_char",
         "str::char_at",
+        "str::char_count",
         "str::chars",
+        "str::contains",
+        "str::count",
         "str::is_char_boundary",
         "str::next_char_boundary",
         "str::previous_char_boundary",

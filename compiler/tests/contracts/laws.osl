@@ -821,9 +821,22 @@ pure fn from_list(pairs: List<(int, str)>) -> Map<int, str>
     Map::from(pairs)
 }
 
+pure fn text_count(text: str, part: str) -> int
+    ensures !part.is_empty() || result == text.char_count() + 1
+    ensures (result > 0) == text.contains(part)
+    ensures part.is_empty() || result <= text.char_count()
+{
+    let overlap = "ééé";
+    assert(overlap.count("") == 4);
+    assert(overlap.count("éé") == 1);
+    assert(overlap.split("éé").len() == 2);
+    text.count(part)
+}
+
 pure fn pieces(text: str, separator: str) -> List<str>
     requires !separator.is_empty()
     ensures !result.is_empty()
+    ensures result.len() == text.count(separator) + 1
     ensures result.len() <= text.char_count() + 1
     ensures text.contains(separator) || result == [text]
     ensures !text.contains(separator) || result.len() >= 2
