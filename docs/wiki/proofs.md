@@ -29,8 +29,6 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 
 ## Byte reads and direct slices
 
-Coverage at `f8abf32`, from source inspection:
-
 | Operation | Proof model |
 |---|---|
 | `bytes` inputs, literals, `==`, `!=`, `len`, `is_empty` | Bytes use `(Seq (Box (_ BitVec 8)))`. Literals use one boxed 8-bit value per byte. Equality compares the full sequence in order. Length and emptiness use `seq.len`. |
@@ -38,7 +36,7 @@ Coverage at `f8abf32`, from source inspection:
 | `bytes.slice` and `List.slice` | The argument must be a direct range in the typed tree. An omitted start becomes zero. An omitted end becomes the receiver length; an explicit inclusive end becomes `end + 1`. The prover checks `0 <= start <= exclusive_end <= len` before using `seq.extract` with length `exclusive_end - start`. Equal bounds give an empty slice. |
 | Byte assignment, `str.slice`, stored ranges | These give `unknown`; they do not use the direct slice model. |
 
-The solver can prove a contract on symbolic bytes without decoding a witness. At `f8abf32`, the replay decoder did not handle `Shape::Bytes`. A solver example that requires decoding bytes, including bytes inside another input, cannot by itself give `disproved` at that revision. A generated input can still confirm a failure. The existing `contracts_are_checked_on_generated_inputs` fixture includes a 20-byte slice with explicit exclusive bounds. It is not evidence of byte witness replay. Replay support and focused tests are separate work from this audit.
+For replay, `compiler/src/prove/solver.rs` decodes `seq.empty`, boxed `seq.unit` values, and `seq.++` into Osso `bytes`, including byte values nested in other inputs. Each boxed byte is an eight-bit hexadecimal or binary literal. The decoder preserves byte order and does not interpret the bytes as UTF-8. If it cannot decode a witness, it does not run that witness. See the [test coverage](../specs/proofs.md#tests-asserting-this-spec).
 
 ## Partial text replacement
 
