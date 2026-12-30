@@ -45,6 +45,41 @@ fn check_char_index_order() {
     assert(seen == ["é🎯", "index"]);
 }
 
+fn first_non_a(text: str) -> Option<str> {
+    for c in text.chars() {
+        if c == "a" {
+            continue;
+        }
+        return Some(c);
+    }
+    None
+}
+
+fn check_char_loops(text: str) {
+    let mut original = text + "!";
+    let mut seen = [];
+    for c in original.chars() {
+        original = "";
+        seen.push(c);
+    }
+    assert(seen == ["a", "é", "🎯", "界", "!"]);
+    assert(original == "");
+
+    let mut indexed = [];
+    for (i, c) in text.chars().enumerate() {
+        indexed.push((i, c));
+    }
+    assert(indexed == [(0, "a"), (1, "é"), (2, "🎯"), (3, "界")]);
+
+    let mut pairs = [];
+    for (c, n) in text.chars().zip([1, 2]) {
+        pairs.push((c, n));
+    }
+    assert(pairs == [("a", 1), ("é", 2)]);
+    assert(first_non_a(text) == Some("é"));
+    assert(first_non_a("") == None);
+}
+
 fn main() {
     let text = "aé🎯界";
     assert((-1..12).filter(at => text.is_char_boundary(at)) == [0, 1, 3, 7, 10]);
@@ -101,6 +136,7 @@ fn main() {
     }
     check_char_get_order();
     check_char_index_order();
+    check_char_loops(text);
     print(text.utf16_len());
     for units in -1..7 {
         print(text.byte_offset_from_utf16(units));
