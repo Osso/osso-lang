@@ -291,6 +291,15 @@ fn all(terms: &[Term]) -> Term {
     }
 }
 
+fn division_term(operator: BinaryOp, is_int: bool, a: &str, b: &str) -> Term {
+    match (operator, is_int) {
+        (BinaryOp::Rem, true) => floor_remainder(a, b),
+        (BinaryOp::Rem, false) => format!("(- {a} (* {b} (to_real (to_int (/ {a} {b})))))"),
+        (_, true) => format!("(/ (to_real {a}) (to_real {b}))"),
+        (_, false) => format!("(/ {a} {b})"),
+    }
+}
+
 fn utf16_order(text: &str, a: &str, b: &str) -> Term {
     format!(
         "(=> (and (>= (char_index {text} {a}) 0) (>= (char_index {text} {b}) 0))
@@ -1391,14 +1400,7 @@ impl<'a> Prover<'a> {
                 let is_int = matches!(kind, Kind::Int);
                 let zero = if is_int { "0" } else { "0.0" };
                 self.require(state, format!("(not (= {b} {zero}))"), site)?;
-                return Ok(match (operator, is_int) {
-                    (BinaryOp::Rem, true) => floor_remainder(a, b),
-                    (BinaryOp::Rem, false) => {
-                        format!("(- {a} (* {b} (to_real (to_int (/ {a} {b})))))")
-                    }
-                    (_, true) => format!("(/ (to_real {a}) (to_real {b}))"),
-                    (_, false) => format!("(/ {a} {b})"),
-                });
+                return Ok(division_term(operator, is_int, a, b));
             }
             (BinaryOp::Less, Kind::Int | Kind::Num) => "<",
             (BinaryOp::LessEq, Kind::Int | Kind::Num) => "<=",
@@ -2630,7 +2632,13 @@ impl<'a> Prover<'a> {
                 (= (utf16_index {text} {offset}) {units}))))"
         ))?;
         self.utf16_texts.insert(text.into());
-        self.option_value(ty, &present, offset)
+        let result = self.option_value(ty, &present, offset)?;
+        // Give arithmetic a lower bound without splitting a sum into every
+        // combination of present and missing positions.
+        let some = self.is_variant(ty, SOME as usize, &result)?;
+        let value = self.field(ty, SOME as usize, 0, &result)?;
+        self.tell(&format!("(assert (>= (ite {some} {value} 0) 0))"))?;
+        Ok(result)
     }
 
     fn adjacent_boundary(&mut self, text: &str, at: &str, forward: bool, ty: &Type) -> Step<Term> {
