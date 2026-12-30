@@ -9,3 +9,7 @@ debug = false
 [profile.release]
 # Every executable is a copy of `osso`, so its size counts for each project.
 strip = "symbols"
+
+[profile.release.package.osso]
+# Spend more time on the Rust release build to shrink every standalone Osso program.
+codegen-units = 1
