@@ -581,6 +581,19 @@ mod tests {
     }
 
     #[test]
+    fn path_tails_cross_comments_and_include_interpolations() {
+        let source = concat!(
+            "let value = std;\n",
+            "use std // café\n",
+            "    :: // 雪\n",
+            "    math;\n",
+            "let label = \"温度 {std::time}\";",
+        );
+        let tails: Vec<_> = path_tails(source, "std").collect();
+        assert_eq!(tails, ["math;\nlet label = \"温度 {std::time}\";", "time}\";"]);
+    }
+
+    #[test]
     fn line_comments_keep_byte_spans_at_crlf_and_eof() {
         let lexed = lex("// é\r\nlet // 終");
         assert_eq!(lexed.errors, []);
