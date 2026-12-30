@@ -2517,12 +2517,18 @@ impl<'a> Prover<'a> {
                 self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
                 self.list_contains(a, b)
             }
-            "bytes::starts_with" => {
+            "bytes::starts_with" | "bytes::find" => {
                 // Native calls pass only explicit arguments. The prelude defaults start to zero.
                 let start = values.get(2).map_or("0", String::as_str);
                 self.require(state, format!("(<= 0 {start} (seq.len {a}))"), site)?;
-                bytes_match_at(a, b, start)
+                if path == "bytes::starts_with" {
+                    bytes_match_at(a, b, start)
+                } else {
+                    let index = format!("(seq.indexof {a} {b} {start})");
+                    self.option_value(ty, &format!("(>= {index} 0)"), index)?
+                }
             }
+            "bytes::contains" => format!("(>= (seq.indexof {a} {b} 0) 0)"),
             "bytes::ends_with" => bytes_match_at(a, b, &format!("(- (seq.len {a}) (seq.len {b}))")),
             "bytes::get" => self.option_value(ty, &self.has_index(a, b), byte_at(a, b))?,
             "List::get" | "List::first" | "List::last" => {
