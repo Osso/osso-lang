@@ -35,7 +35,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - [x] CHOSEN: `prove` models `std::binary::read`. The call returns `Some` with the decoded integer when the complete word fits at the zero-based byte offset. It returns `None` without panicking for a negative offset or insufficient bytes. A proof that uses this model lists `std::binary::read` among its trusted functions.
 
-- [ ] CHOSEN: `prove` models `num.round()` and `num.round_even()` as nearest integers. At a half, the first rounds away from zero and the second chooses the even neighbor. The proof lists the method it trusts. This does not model rounding a `float`.
+- [x] CHOSEN: `prove` models `num.round()` and `num.round_even()` as nearest integers. At a half, the first rounds away from zero and the second chooses the even neighbor. The proof lists the method it trusts. This does not model rounding a `float`.
 - [x] CHOSEN: `prove` checks that `num.fixed` precision is in `0..=u32::MAX` before it models the result. The result has at least `precision + 1` characters. For literal precision `0..=38`, the model determines exactly when the result starts with `-`. For larger valid literals and symbolic precision, a leading `-` requires a negative input, and an input at or below `-0.5` guarantees a leading `-`.
 
 - [x] CHOSEN: for supported `List<T>` values, `pop` returns `None` and leaves an empty list unchanged, or returns `Some` of the old last item and leaves the preceding items in order. A proof that uses the model lists `List::pop` as trusted.
