@@ -1445,48 +1445,38 @@ impl<'s, 'a> Builder<'s, 'a> {
     ) -> Vec<Slot> {
         let signature = self.shared.context.signature(callee);
         // Values first, in the written order. The addresses follow when no other code can run.
-        let changes_receiver = signature.receiver == Some(true);
-        let mut slots: Vec<Option<Slot>> = vec![None; signature.params.len()];
+        let first = usize::from(receiver.is_some());
+        let mut slots = vec![None; first + signature.params.len()];
         let mut places = Vec::new();
-        let mut receiver_slot = None;
-        let mut receiver_place = None;
-        if let Some(receiver) = receiver {
-            if changes_receiver {
-                receiver_place = Some(self.place(receiver));
+        let mut argument = |index, mutable, value| {
+            if mutable {
+                places.push((index, self.place(value)));
             } else {
-                receiver_slot = Some(self.value(receiver));
+                slots[index] = Some(self.value(value));
             }
+        };
+        if let Some(receiver) = receiver {
+            argument(0, signature.receiver == Some(true), receiver);
         }
         for arg in args {
-            if arg.mutable {
-                places.push((arg.param, self.place(&arg.value)));
-            } else {
-                slots[arg.param as usize] = Some(self.value(&arg.value));
-            }
+            argument(first + arg.param as usize, arg.mutable, &arg.value);
         }
-        for (index, slot) in slots.iter_mut().enumerate() {
-            let is_place = places.iter().any(|(param, _)| *param == index as u32);
-            if slot.is_none() && !is_place {
-                let owner = self.default_owner(callee);
-                let id = FunctionId::Default(owner, index as u32);
-                let shapes = self.shapes(callee);
-                *slot = Some(self.call(Callee::Function(id), shapes));
-            }
+        if args.len() < signature.params.len() {
+            self.fill_defaults(callee, &mut slots[first..]);
         }
         let shapes = self.shapes(callee);
         self.span = span;
         // Computing an address can panic before the call records its position.
-        if receiver_place.is_some() || !places.is_empty() {
+        if !places.is_empty() {
             self.at(span);
         }
-        if let Some(place) = receiver_place {
-            receiver_slot = Some(self.address(place, false));
+        for (index, place) in places {
+            slots[index] = Some(self.address(place, false));
         }
-        for (param, place) in places {
-            slots[param as usize] = Some(self.address(place, false));
-        }
-        let slots = slots.into_iter().flatten().chain(shapes);
-        receiver_slot.into_iter().chain(slots).collect()
+        let mut values: Vec<_> =
+            slots.into_iter().map(|slot| slot.expect("a checked argument")).collect();
+        values.extend(shapes);
+        values
     }
 
     /// The hidden arguments: the type for each `T: Reflect` of the function.
@@ -1523,9 +1513,17 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.call(Callee::Helper(Helper::Shape), slots)
     }
 
-    /// The body that has the default values. For a trait method, the trait declares them.
-    fn default_owner(&self, callee: &hir::Callee) -> BodyId {
-        BodyId { item: callee.item, method: callee.method }
+    /// For a trait method the trait declares the defaults. Mutable arguments have no default.
+    fn fill_defaults(&mut self, callee: &hir::Callee, slots: &mut [Option<Slot>]) {
+        let owner = BodyId { item: callee.item, method: callee.method };
+        let params = &self.shared.context.signature(callee).params;
+        for (index, slot) in slots.iter_mut().enumerate() {
+            if slot.is_none() && params[index].has_default {
+                let id = FunctionId::Default(owner, index as u32);
+                let shapes = self.shapes(callee);
+                *slot = Some(self.call(Callee::Function(id), shapes));
+            }
+        }
     }
 
     /// Shows both sides when a comparison is false.
