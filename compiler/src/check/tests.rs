@@ -584,6 +584,49 @@ fn f(x: F) { match x { Err(e: B) => {} _ => {} } }";
 }
 
 #[test]
+fn repeated_bindings_in_one_scope_use_the_latest_name() {
+    let source = r#"
+        fn f() -> str {
+            let value = true;
+            let value = if value { 1 } else { 0 };
+            let value = if value == 1 { "one" } else { "zero" };
+            value
+        }
+    "#;
+    assert_eq!(errors(source), NONE);
+}
+
+#[test]
+fn leaving_nested_blocks_restores_each_shadowed_binding() {
+    let source = r#"
+        fn f() -> bool {
+            let value = true;
+            let _: int = {
+                let value = 1;
+                let _: str = {
+                    let value = "inner";
+                    value
+                };
+                value
+            };
+            value
+        }
+    "#;
+    assert_eq!(errors(source), NONE);
+}
+
+#[test]
+fn an_or_pattern_binding_shadows_a_name_in_the_same_scope() {
+    let source = "enum Choice { Left(int), Right(int) }
+        fn f(choice: Choice) -> int {
+            let value = true;
+            let Choice::Left(value) | Choice::Right(value) = choice;
+            value
+        }";
+    assert_eq!(errors(source), NONE);
+}
+
+#[test]
 fn a_variable_of_an_ended_block_is_named() {
     let help = "ended with its block: declare it before that block, or give the value of the \
                 block to a variable";
