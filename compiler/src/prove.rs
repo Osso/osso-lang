@@ -252,7 +252,7 @@ struct Prover<'a> {
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
     indexed_texts: foldhash::HashSet<Term>,
-    /// Byte bounds and ASCII equivalence are unconditional facts in this solver.
+    /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
     measured_texts: foldhash::HashSet<Term>,
     /// Unit positions converted on the same text, for comparing their byte offsets.
     utf16_positions: HashMap<Term, Vec<Term>>,
@@ -2450,6 +2450,8 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(assert (<= (str.len {text}) {bytes} (* 4 (str.len {text}))))"))?;
         let ascii = r#"(str.in_re {} (re.* (re.range "\u{0}" "\u{7f}")))"#.replacen("{}", text, 1);
         self.tell(&format!("(assert (= {ascii} (= {bytes} (str.len {text}))))"))?;
+        self.tell(&format!("(assert (= (utf16_index {text} 0) 0))"))?;
+        self.tell(&format!("(assert (= (utf16_index {text} {bytes}) (utf16_len {text})))"))?;
         self.measured_texts.insert(text.to_owned());
         Ok(bytes)
     }
@@ -2664,7 +2666,6 @@ impl<'a> Prover<'a> {
         let from = format!("(utf16_index {text} {start})");
         let to = format!("(utf16_index {text} {end})");
         state.path.push(format!("(= (utf16_len {part}) (- {to} {from}))"));
-        state.path.push(format!("(=> (= {start} 0) (= {from} 0))"));
         state.path.push(format!("(= (utf16_offset {text} {to}) {end})"));
         Ok(part)
     }
