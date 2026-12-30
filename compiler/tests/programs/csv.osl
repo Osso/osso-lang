@@ -22,6 +22,18 @@ fn main() -> () ! SyntaxError {
     let text = csv::write(rows);
     print(text);
     assert(csv::parse(text)?.map(row => row.fields) == rows);
+    for fields in [["\u{feff}date", "text"], ["\u{feff}"]] {
+        let rows = [fields];
+        assert(csv::parse(csv::write(rows))?.map(row => row.fields) == rows);
+    }
+    assert(csv::parse("\u{feff}date,text\n")?.map(row => row.fields) == [["date", "text"]]);
+
+    let wide = "left,right,".repeat(1024) + "\"say \"\"x\"\"\",\r\n";
+    let mut fields = ["left", "right"].repeat(1024);
+    fields.push("say \"x\"");
+    fields.push("");
+    assert(csv::parse(wide)?.map(row => row.fields) == [fields]);
+
     // In quotes, a line end of Windows is text.
     print(csv::parse("a,b\r\n\"1\r\n2\",\r\n\r\n\"x\"\r\n")?);
     print(csv::parse("ab,\"cd\"\n".repeat(200000))?.len());
