@@ -597,12 +597,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         let is_checked = contracts && body.result.is_some();
         self.opens = is_opened && !is_checked;
         self.leave(value);
-        // Newer paths jump to older ones after dropping their extra slots.
-        for (start, slots, next) in self.failure_paths.drain(..).rev() {
-            self.code.push(Op::Label(start));
-            self.code.extend(slots.into_iter().rev().map(|slot| Op::Drop { slot }));
-            self.code.push(Op::Jump(next));
-        }
+        self.emit_failure_paths();
         self.op(Op::Label(self.exit));
         self.live.push(self.result);
         if contracts && let Some(result) = body.result {
@@ -1103,6 +1098,15 @@ impl<'s, 'a> Builder<'s, 'a> {
             next = start;
         }
         self.op(Op::Jump(next));
+    }
+
+    /// Newer paths jump to older ones after dropping their extra slots.
+    fn emit_failure_paths(&mut self) {
+        for (start, slots, next) in self.failure_paths.drain(..).rev() {
+            self.code.push(Op::Label(start));
+            self.code.extend(slots.into_iter().rev().map(|slot| Op::Drop { slot }));
+            self.code.push(Op::Jump(next));
+        }
     }
 
     fn jump_to_exit(&mut self) {
