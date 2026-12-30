@@ -273,6 +273,11 @@ fn main() {
         (4096..4102).map(n => long_text.byte_offset_from_utf16(n))
             == [Some(4096), Some(4097), None, Some(4101), Some(4102), None],
     );
+    let mixed = "aé€🎯".repeat(1025);
+    assert(mixed.byte_offset_from_char(4097) == Some(10241));
+    assert(mixed.byte_offset_from_char(4099) == Some(10246));
+    assert(mixed.chars().slice(4097..4099).join("") == "é€");
+    assert(mixed.chars().slice(4099..).join("") == "🎯");
     print(text.utf16_len());
     for units in -1..7 {
         print(text.byte_offset_from_utf16(units));
