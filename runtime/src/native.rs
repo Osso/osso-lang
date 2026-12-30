@@ -809,6 +809,18 @@ fn text(method: &str) -> Option<Native> {
             let text = a.value(0);
             Value::bool(index_of(&a.value(1)).is_some_and(|at| text.as_str().is_char_boundary(at)))
         }),
+        "next_char_boundary" => optional!(|a| {
+            let text = a.value(0);
+            let at = index_of(&a.value(1))?;
+            let next = text.as_str().get(at..)?.chars().next()?;
+            Some(len(at + next.len_utf8()))
+        }),
+        "previous_char_boundary" => optional!(|a| {
+            let text = a.value(0);
+            let at = index_of(&a.value(1))?;
+            let (previous, _) = text.as_str().get(..at)?.char_indices().next_back()?;
+            Some(len(previous))
+        }),
         "utf16_len" => native!(|a| len(a.value(0).as_str().encode_utf16().count())),
         "byte_offset_from_char" => optional!(|a| {
             index_of(&a.value(1)).and_then(|n| byte_offset(a.value(0).as_str(), n, |_| 1)).map(len)
