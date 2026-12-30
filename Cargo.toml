@@ -2,11 +2,8 @@
 resolver = "3"
 members = ["binding", "compiler", "host", "library", "runtime", "std-bindings"]
 
-[profile.dev.package."*"]
-debug = false
-
-[profile.test]
-# Each executable built by the integration tests copies the compiler, including its Rust debug data.
+[profile.dev]
+# The test profile inherits this. Each Osso executable copies the compiler, including Rust debug data.
 debug = false
 
 [profile.release]
