@@ -311,6 +311,23 @@ fn a_named_proof_replays_its_dependency_without_reporting_other_roots() {
 }
 
 #[test]
+fn a_large_negative_float_keeps_the_contract_failure_during_reduction() {
+    let file = "wide_float.osl";
+    write_program(
+        file,
+        "pure fn wide(x: float) -> bool
+    requires x == -9223372036854775808f
+    ensures result
+{ false }
+",
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("the contract does not hold: ensures result"), "{report}");
+    assert!(report.contains("x = -9.223372036854776e18"), "{report}");
+}
+
+#[test]
 fn a_counterexample_is_run() {
     check(
         "disproved",

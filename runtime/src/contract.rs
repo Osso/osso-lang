@@ -322,7 +322,7 @@ fn smaller<'a>(shape: &Shape, value: &'a Value) -> Box<dyn Iterator<Item = Value
         (Shape::Int | Shape::Num, None) => {
             Box::new(smaller_ints(value.as_small().unwrap_or(0)).into_iter().map(Value::int))
         }
-        (Shape::Num, Some(_)) => Box::new(std::iter::once(number::floor(value))),
+        (Shape::Num, Some(Data::Ratio(_))) => Box::new(std::iter::once(number::floor(value))),
         (Shape::Float, _) => {
             let number = value.as_float().expect("the shape is the one of the value");
             Box::new(smaller_floats(number).into_iter().map(Value::float))
@@ -386,7 +386,16 @@ fn smaller_floats(number: f64) -> Vec<f64> {
     } else if number.fract() != 0.0 {
         vec![number.trunc()]
     } else {
-        smaller_ints(number as i64).into_iter().map(|number| number as f64).collect()
+        let mut found = vec![0.0, (number / 2.0).trunc()];
+        // For large magnitudes, a step of one can round back to the same float.
+        let nearer = number - number.signum();
+        if nearer != number {
+            found.push(nearer);
+        }
+        if number < 0.0 {
+            found.push(-number);
+        }
+        found
     }
 }
 

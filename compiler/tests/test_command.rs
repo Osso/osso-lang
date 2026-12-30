@@ -421,6 +421,21 @@ fn main() {}
 }
 
 #[test]
+fn an_integral_num_does_not_block_reduction_of_the_next_argument() {
+    let main = "pure fn wide(x: num, y: int) -> bool
+    requires x == 9223372036854775807
+    ensures result
+{ false }
+fn main() {}
+";
+    let project = Project::new("simplify_num", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("x = 9223372036854775807"), "{report}");
+    assert!(report.lines().any(|line| line.trim() == "y = 0"), "{report}");
+}
+
+#[test]
 fn contracts_are_checked_on_generated_inputs() {
     let main = "struct Span { low: int, high: int }
 pure fn width(span: Span) -> int
