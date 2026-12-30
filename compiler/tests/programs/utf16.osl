@@ -45,6 +45,24 @@ fn check_char_index_order() {
     assert(seen == ["é🎯", "index"]);
 }
 
+fn check_char_take_join(text: str) {
+    assert(text.chars().take(3).join("") == "aé🎯");
+    assert("e\u{301}x".chars().take(2).join("") == "e\u{301}");
+    assert("".chars().take(2).join("") == "");
+    assert(text.chars().take(-1).join("") == "");
+    assert(text.chars().take(5).join("") == text);
+    assert(text.chars().take(18446744073709551616).join("") == text);
+    assert(text.chars().take(3).join("|") == "a|é|🎯");
+
+    let mut original = text;
+    let prefix = original.chars().take({
+        original = "b界";
+        2
+    }).join("");
+    assert(prefix == "aé");
+    assert(original == "b界");
+}
+
 fn first_non_a(text: str) -> Option<str> {
     for c in text.chars() {
         if c == "a" {
@@ -136,6 +154,7 @@ fn main() {
     }
     check_char_get_order();
     check_char_index_order();
+    check_char_take_join(text);
     check_char_loops(text);
     assert(text.chars().any(c => {
         if c == "界" {
