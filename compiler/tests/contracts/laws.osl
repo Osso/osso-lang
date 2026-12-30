@@ -250,6 +250,30 @@ pure fn byte_concat(left: bytes, right: bytes) -> bytes
     left + right
 }
 
+pure fn byte_assign(data: bytes, index: int, byte: int) -> bytes
+    requires 0 <= index && index < data.len()
+    requires 0 <= byte && byte <= 255
+    ensures result.len() == data.len()
+    ensures result[index] == byte
+    ensures result.slice(..index) == data.slice(..index)
+    ensures result.slice(index + 1..) == data.slice(index + 1..)
+{
+    let mut changed = data;
+    changed[index] = byte;
+    changed
+}
+
+pure fn byte_push(data: bytes, byte: int) -> bytes
+    requires 0 <= byte && byte <= 255
+    ensures result.len() == data.len() + 1
+    ensures result[data.len()] == byte
+    ensures result.slice(..data.len()) == data
+{
+    let mut changed = data;
+    changed.push(byte);
+    changed
+}
+
 pure fn byte_edges(data: bytes, part: bytes, start: int)
     requires 0 <= start && start <= data.len()
     ensures true
