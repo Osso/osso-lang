@@ -47,6 +47,17 @@ fn small_ratios(left: &Value, right: &Value) -> Option<[(i128, i128); 2]> {
     Some([to_small_ratio(left)?, to_small_ratio(right)?])
 }
 
+pub(crate) const NANOS_PER_SECOND: i64 = 1_000_000_000;
+
+/// Add the positive fractional part to signed Unix seconds or unsigned duration seconds.
+pub(crate) fn seconds(whole: i128, nanos: i64) -> Value {
+    if nanos == 0 {
+        return Value::wide(whole);
+    }
+    let scale = i128::from(NANOS_PER_SECOND);
+    from_small_ratio(whole * scale + i128::from(nanos), scale)
+}
+
 /// `from_ratio` without big numbers. The denominator is not zero.
 fn from_small_ratio(numerator: i128, denominator: i128) -> Value {
     // Most fractions are here, and operations with 64 bits are much faster.
@@ -624,6 +635,20 @@ mod tests {
 
     fn num(text: &str) -> Value {
         parse_num(text).unwrap_or_else(|| panic!("{text} is not a num"))
+    }
+
+    #[test]
+    fn timestamps_keep_nanoseconds_across_the_epoch_and_wide_seconds() {
+        for (whole, nanos, expected) in [
+            (-1, 999_999_999, "-0.000000001"),
+            (1_700_000_000, 500_000_000, "1700000000.5"),
+            (9_223_372_036, 854_775_809, "9223372036.854775809"),
+            (i128::from(i64::MIN), 1, "-9223372036854775807.999999999"),
+            (i128::from(u64::MAX), 0, "18446744073709551615"),
+            (i128::from(u64::MAX), 1, "18446744073709551615.000000001"),
+        ] {
+            assert_eq!(show(&seconds(whole, nanos)), expected);
+        }
     }
 
     #[test]

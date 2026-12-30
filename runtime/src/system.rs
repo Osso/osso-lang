@@ -163,12 +163,10 @@ fn file_kind(file_type: fs::FileType) -> FileKind {
 
 pub(crate) fn metadata(found: fs::Metadata) -> Value {
     let kind = file_kind(found.file_type());
-    let nanoseconds = number::divide(&Value::int(found.mtime_nsec()), &Value::int(NANOSECONDS));
-    let part = nanoseconds.expect("the divisor is not zero");
     let fields = vec![
         Value::tag(type_named("std::fs", "FileKind"), kind as u32),
         Value::int(found.len() as i64),
-        number::add(&Value::int(found.mtime()), &part),
+        number::seconds(found.mtime().into(), found.mtime_nsec()),
         Value::int(i64::from(found.mode() & 0o7777)),
         Value::int(i64::from(found.uid())),
         Value::int(i64::from(found.gid())),
@@ -258,7 +256,8 @@ fn set_mode(path: &str, mode: &Value) -> io::Result<()> {
 fn set_modified(path: &str, modified: &Value) -> io::Result<()> {
     let whole = number::floor(modified);
     let part = number::subtract(modified, &whole);
-    let nanoseconds = number::floor(&number::multiply(&part, &Value::int(NANOSECONDS)));
+    let nanoseconds =
+        number::floor(&number::multiply(&part, &Value::int(number::NANOS_PER_SECOND)));
     let (Some(seconds), Some(nanoseconds)) = (whole.as_small(), nanoseconds.as_small()) else {
         panic(format!("{} is not a valid time", show(modified)))
     };
@@ -561,13 +560,8 @@ pub fn find_io(name: &str) -> Option<Native> {
 
 // Time
 
-const NANOSECONDS: i64 = 1_000_000_000;
-
 fn seconds(duration: Duration) -> Value {
-    let whole = Value::int(duration.as_secs() as i64);
-    let part =
-        number::divide(&Value::int(duration.subsec_nanos().into()), &Value::int(NANOSECONDS));
-    number::add(&whole, &part.expect("the divisor is not zero"))
+    number::seconds(duration.as_secs().into(), duration.subsec_nanos().into())
 }
 
 /// `action` is what the program wants to do for this time.
