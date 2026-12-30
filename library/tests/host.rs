@@ -48,7 +48,9 @@ pub fn item(index: int) -> str { NAMES[index] }
 
 pub fn depth(value: int) -> int { if value == 0 { 0 } else { 1 + depth(value - 1) } }
 
-pub fn encode(id: int) -> str { json::encode(Row { id, text: "é".chars()[0] }) }
+fn row_text() -> str { "é".chars()[0] }
+
+pub fn encode(id: int) -> str { json::encode(Row { id, text: row_text() }) }
 
 pub fn prefix(text: str, n: int) -> str { text.chars().take(n).join("") }
 
@@ -79,11 +81,11 @@ fn build(root: &Path, options: &[&str]) -> Output {
     Command::new(osso()).arg("build").arg(root).args(options).output().unwrap()
 }
 
-fn open(root: &Path, options: &[&str]) -> Library {
+fn build_library(root: &Path, options: &[&str]) -> PathBuf {
     let output = build(root, options);
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{error}");
-    Library::open(Path::new(String::from_utf8(output.stdout).unwrap().trim_end())).unwrap()
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim_end())
 }
 
 fn check_calls(library: &Library) {
@@ -146,9 +148,18 @@ fn check_threads(library: &Library) {
 
 #[test]
 fn a_library_works_in_both_modes() {
-    let root = project("calls", SOURCE);
+    const UNUSED_LITERAL: &str = "unused-library-helper-7b0d3c861efa";
+    let source = format!("{SOURCE}\nfn unused() -> str {{ \"{UNUSED_LITERAL}\" }}\n");
+    let root = project("calls", &source);
+    let marker = UNUSED_LITERAL.as_bytes();
     // Both are in this process at the same time, each with its own runtime.
-    let libraries = [open(&root, &["--library"]), open(&root, &["--library", "--release"])];
+    let libraries = [["--library"].as_slice(), &["--library", "--release"]].map(|options| {
+        let path = build_library(&root, options);
+        let bytes = std::fs::read(&path).unwrap();
+        let contains_marker = bytes.windows(marker.len()).any(|part| part == marker);
+        assert!(!contains_marker, "{} contains the unused helper's literal", path.display());
+        Library::open(&path).unwrap()
+    });
     for library in &libraries {
         check_calls(library);
         check_errors(library);
@@ -160,7 +171,7 @@ fn a_library_works_in_both_modes() {
 #[test]
 fn the_types_of_both_languages_must_agree() {
     let root = project("types", SOURCE);
-    let library = open(&root, &["--library"]);
+    let library = Library::open(&build_library(&root, &["--library"])).unwrap();
     let error = library.function::<(i64,), f64>("half").err().unwrap();
     assert_eq!(error, "the program has `half(int) -> int`, but Rust has `half(int) -> float`");
     let error = library.function::<(), ()>("missing").err().unwrap();
