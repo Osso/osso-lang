@@ -99,25 +99,11 @@ fn prove_dependencies(
     wanted: &[BodyId],
 ) -> Result<HashMap<Instance, Proof>, String> {
     let mut proofs = HashMap::default();
-    let mut open: Vec<_> = wanted.iter().map(|&body| (Instance::plain(body), Vec::new())).collect();
-    while let Some((instance, mut path)) = open.pop() {
+    let mut open: Vec<_> = wanted.iter().copied().map(Instance::plain).collect();
+    while let Some(instance) = open.pop() {
         let Entry::Vacant(entry) = proofs.entry(instance) else { continue };
-        let instance = entry.key();
-        // An exact recursive call reuses the existing proof. Do not unfold a new
-        // specialization of the same body indefinitely, e.g. T -> List<T>.
-        if path.contains(&instance.body) {
-            entry.insert(Proof {
-                verdict: Verdict::Unknown("recursion changes the contract's type arguments".into()),
-                uses: Vec::new(),
-                trusts: Vec::new(),
-            });
-            continue;
-        }
-        let proof = prove(program, analysis, instance)?;
-        if !instance.types.is_empty() {
-            path.push(instance.body);
-        }
-        open.extend(proof.uses.iter().cloned().map(|used| (used, path.clone())));
+        let proof = prove(program, analysis, entry.key())?;
+        open.extend(proof.uses.iter().cloned());
         entry.insert(proof);
     }
     Ok(proofs)

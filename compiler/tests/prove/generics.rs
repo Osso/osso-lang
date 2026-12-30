@@ -135,6 +135,43 @@ fn main() {}
 }
 
 #[test]
+fn recursive_specialization_can_settle_on_a_fixed_type() {
+    let file = "generic_fixed.osl";
+    write_program(
+        file,
+        r#"pure fn step<T>(x: T, n: int) -> int
+    requires n >= 0
+    ensures result == 0
+{ if n == 0 { 0 } else { step(1, n - 1) } }
+pure fn integer(n: int) -> int
+    requires n >= 0
+    ensures result == 0
+{ step(3, n) }
+pure fn boolean(n: int) -> int
+    requires n >= 0
+    ensures result == 0
+{ step(true, n) }
+fn main() {}
+"#,
+    );
+    for name in ["integer", "boolean"] {
+        let (report, code) = osso(&["prove", name, file]);
+        assert_eq!(code, 0, "{report}");
+    }
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: generic_fixed "integer""#,
+            r#"proved: generic_fixed "boolean""#,
+            r#"unknown: generic_fixed "step""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn recursive_list_specialization_returns_unknown() {
     let file = "generic_growth.osl";
     // The precondition makes the recursive branch unreachable for valid inputs.
@@ -169,5 +206,5 @@ fn main() {}
         [r#"unknown: generic_growth "bounded_growth""#],
         "{report}"
     );
-    assert!(report.contains("recursion changes the contract's type arguments"), "{report}");
+    assert!(report.contains("the type arguments of `grow` exceed 32 type parts"), "{report}");
 }

@@ -1931,6 +1931,20 @@ impl<'a> Prover<'a> {
         is_pure: bool,
         site: Site<'a>,
     ) -> Step<Flows<Term>> {
+        // Bound recursive expansion such as T -> List<T> by the instance itself,
+        // not by which caller happened to request its proof first.
+        const MAX_TYPE_PARTS: usize = 32;
+        let mut parts = 0;
+        let mut too_large = |_: &Type| {
+            parts += 1;
+            parts > MAX_TYPE_PARTS
+        };
+        if inner.types.iter().any(|ty| ty.visit_until(&mut too_large)) {
+            return unknown(format!(
+                "the type arguments of `{}` exceed {MAX_TYPE_PARTS} type parts",
+                self.name_of(inner.id)
+            ));
+        }
         let dependency = Instance { body: inner.id, types: inner.types.to_vec() };
         if !self.uses.contains(&dependency) {
             self.uses.push(dependency);
