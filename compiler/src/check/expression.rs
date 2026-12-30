@@ -936,7 +936,7 @@ impl<'a> Checker<'a> {
                     self.report(if let Some(help) = unhandled {
                         error.help(help)
                     } else if self.is(&ty, builtin.str) {
-                        error.help("`text.char_at(index)` gives an `Option<str>`; use `text.to_bytes()[index]` for a byte")
+                        error.help("`text.char_at(index)` gives an `Option<str>`; `text.byte_at(index)` gives an `Option<int>`")
                     } else if self.is(&ty, builtin.option) {
                         error
                             .help("handle `None` first with `match`, `let ... else` or `unwrap_or`")

@@ -233,7 +233,6 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             return Some(Habit::Name("overwrite"));
         }
         ("str" | "bytes", "index_of" | "index") => return Some(Habit::Name("find")),
-        ("str", "byte_at") => "write `text.to_bytes()[index]`",
         ("List" | "str" | "bytes", "has" | "includes") => return Some(Habit::Name("contains")),
         ("Map" | "Set", "contains" | "contains_key" | "includes" | "has_key") => {
             return Some(Habit::Name("has"));

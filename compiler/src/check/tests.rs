@@ -647,7 +647,7 @@ fn text_access_distinguishes_characters_from_bytes() {
     assert_eq!(
         body_errors("let _ = \"é\"[0];"),
         [
-            "E0417 `str` has no `[index]` [`text.char_at(index)` gives an `Option<str>`; use `text.to_bytes()[index]` for a byte]"
+            "E0417 `str` has no `[index]` [`text.char_at(index)` gives an `Option<str>`; `text.byte_at(index)` gives an `Option<int>`]"
         ]
     );
     assert_eq!(
