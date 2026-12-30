@@ -167,6 +167,7 @@ fn the_programs_of_the_guide_run() {
         "[(\"c\", 0), (\"b\", 1), (\"a\", 1)]\n",
         "wrong line: milk\n",
         "Hello 0 people.\n",
+        "2d\n1\n",
         "",
         "",
         "42\n",
@@ -1122,6 +1123,7 @@ fn cli_parse_bytes_preserves_raw_options_and_positionals() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_parse_bytes.osl");
     let source = r#"use std::cli;
 use std::cli::Short;
+use std::env;
 
 struct Args {
     #[Short { letter: "v" }] verbose: bool,
@@ -1131,7 +1133,7 @@ struct Args {
 }
 
 fn main() {
-    let args = cli::parse_bytes::<Args>("raw-tool", "Read raw paths", version: "1.2.3");
+    let args = cli::parse_bytes::<Args>("raw-tool", "Read raw paths", env::args_bytes(), version: "1.2.3");
     print(args.verbose);
     print(args.output.map(value => value.to_hex()));
     print(args.paths.map(path => path.to_hex()));

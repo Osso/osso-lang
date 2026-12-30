@@ -48,16 +48,17 @@ pub enum CliError {
 /// arguments. A field whose type is a struct adds the fields of that struct to the same command, so
 /// several commands can share options: `Show { file: str, output: Output }`. With a `version`, the only argument `--version` prints it.
 pub fn parse<T: Reflect>(program: str, about: str, version: str = "") -> T {
-    parse_words::<T>(program, about, version, env::args().map(word => word.to_bytes()))
+    parse_bytes::<T>(program, about, env::args().map(word => word.to_bytes()), version)
 }
 
 /// Like `parse`, but accept non-UTF-8 arguments in `bytes`, `Option<bytes>` and `List<bytes>`.
-/// Use this for raw file names. Other fields still require UTF-8.
-pub fn parse_bytes<T: Reflect>(program: str, about: str, version: str = "") -> T {
-    parse_words::<T>(program, about, version, env::args_bytes())
-}
-
-fn parse_words<T: Reflect>(program: str, about: str, version: str, args: List<bytes>) -> T {
+/// Pass `env::args_bytes()` for raw file names. Other fields still require UTF-8.
+pub fn parse_bytes<T: Reflect>(
+    program: str,
+    about: str,
+    args: List<bytes>,
+    version: str = "",
+) -> T {
     if version != "" && args == [b"--version"] {
         print("{program} {version}");
         process::exit(0);
@@ -83,5 +84,5 @@ pub pure fn read<T: Reflect>(program: str, about: str, args: List<str>) -> T ! C
     read_bytes::<T>(program, about, args.map(word => word.to_bytes()))
 }
 
-/// As `parse_bytes`, but with these arguments, and without an effect.
+/// As `parse_bytes`, but returns help and errors without printing or exiting.
 pub pure fn read_bytes<T: Reflect>(program: str, about: str, args: List<bytes>) -> T ! CliError;

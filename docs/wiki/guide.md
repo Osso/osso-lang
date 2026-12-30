@@ -203,28 +203,27 @@ fn main() {
 
 Use `cli::parse_bytes` when a path can contain non-UTF-8 bytes. The fields `bytes`, `Option<bytes>`, and `List<bytes>` keep the original bytes. Other fields still require UTF-8 and use the usual typed parsing.
 
-Save this as `raw-path.osl`:
+Save this as `raw_path.osl`. The default path is `-`.
 
 ```osso
 use std::cli;
-use std::cli::Named;
+use std::env;
 
 struct Args {
-    #[Named {}]
-    path: bytes,
+    path: bytes = b"-",
     count: int = 1,
 }
 
 fn main() {
-    let args = cli::parse_bytes::<Args>("raw-path", "Shows the exact path bytes.");
+    let args = cli::parse_bytes::<Args>("raw_path", "Shows the exact path bytes.", env::args_bytes());
     print(args.path.to_hex());
     print(args.count);
 }
 ```
 
-In Bash or Zsh, run `osso run raw-path.osl -- --path=$'a\xff' --count=2`. It prints `61ff` and then `2`, on separate lines. It does not open the path. With `--count=$'\xff'` instead, `cli::parse_bytes` reports that `count` is not UTF-8 and exits with code 2.
+In Bash or Zsh, run `osso run raw_path.osl -- --path=$'a\xff' --count=2`. It prints `61ff` and then `2`, on separate lines. It does not open the path. With `--count=$'\xff'` instead, `cli::parse_bytes` reports that `count` is not UTF-8 and exits with code 2.
 
-The first `--` belongs to `osso run`. A built executable takes the program arguments directly. In both cases, the [launcher](../specs/tooling.md#build-run-eval) rejects non-UTF-8 arguments before `main` unless the program links `env::args_bytes()`, as `cli::parse_bytes` does. Linking it does not change `cli::parse`: that function still panics on non-UTF-8 arguments. Use the pure `cli::read_bytes` to parse an explicit `List<bytes>` without reading the environment.
+The first `--` belongs to `osso run`. A built executable takes the program arguments directly. In both cases, the [launcher](../specs/tooling.md#build-run-eval) rejects non-UTF-8 arguments before `main` unless the program links `env::args_bytes()`, as this example does. Linking it does not change `cli::parse`: that function still panics on non-UTF-8 arguments. Use the pure `cli::read_bytes` to parse an explicit `List<bytes>` without reading the environment.
 
 ### Read from a file or standard input
 
