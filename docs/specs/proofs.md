@@ -30,9 +30,10 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | Part | Known | `unknown` |
 |---|---|---|
 | Types | `bool`, `int`, `num`, `float`, `str`, `List`, read-only `Map` inputs, `Option`, tuples, structs, enums, errors and unions | sets, bytes, ranges, functions and traits as values, type parameters of the proved function, text literals with characters above U+2FFFF |
-| Control | `if`, `match` with all patterns and guards, `let`-`else`, `?`, `return`, assignment to fields and items, recursion with a contract | `for`, `while`, `loop`, `match mut`, `= mut` |
+| Control | `if`, `match` with all patterns and guards, `let`-`else`, `?`, `return`, assignment to fields and list items, recursion with a contract | `for`, `while`, `loop`, `match mut`, `= mut` |
 | Operators | all on `int` and `num`; `+ - * /` and comparison on `float`; `+` on text and lists; `==` and `!=` on text and on lists without floats or maps | `%` on `float`, order of text, `==` and `!=` on maps or on values that contain a float or a map, values inside a text |
-| Functions | `div abs min max floor ceil is_nan is_finite`, `is_empty char_count byte_len contains starts_with ends_with` of text, `len is_empty get first last take skip push` of lists, `contains` of lists without floats or maps, `len is_empty entries` of maps, `has get` and read indexing for keys with modeled equality outside callbacks, `is_some is_none unwrap_or or or_error`, `is_ok is_err`, the callback methods above | `fold`, `show` of a number, order after the first match and multiplicity of `filter` results |
+| Functions | `div abs min max floor ceil is_nan is_finite`, `is_empty char_count byte_len contains starts_with ends_with` of text, `len is_empty get first last take skip push` of lists, `contains` of lists without floats or maps, `is_some is_none unwrap_or or or_error`, `is_ok is_err`, the callback methods above | `fold`, `show` of a number, order after the first match and multiplicity of `filter` results |
+| Map access | `len`, `is_empty`, `entries`; `has`, `get` and read indexing outside callbacks for keys with modeled equality. To prove `m[key]` does not panic, the prover must show that the key is present, for example from a guard `m.has(key)`. | map literals and mutation; `has`, `get` and read indexing inside callbacks or for keys without modeled equality |
 
 ## How it works
 
@@ -53,7 +54,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 ## Known gaps (current cycle)
 
 - [ ] Loops need invariants, and the language has no form for them.
-- [ ] Map literals, key lookup inside callbacks and mutation are not modeled. A proof cannot rely on the keys of `entries()` being unique.
+- [ ] A proof cannot rely on the keys of `entries()` being unique.
 - [ ] `prove` does not know a function as a value outside the calls named above.
 
 ## Out of scope
