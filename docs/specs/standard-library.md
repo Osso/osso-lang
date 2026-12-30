@@ -134,7 +134,7 @@ Equal items have no insertion-order guarantee.
 - [x] CHOSEN: a wrong pattern in the program is a panic at its first use. `Regex::new(pattern)` gives an error, for patterns from users.
 - [x] CHOSEN: all functions are pure. A `Match` has its text, its positions in bytes and its groups.
 - [x] CHOSEN: `Regex.group_names()` returns one entry per capturing group in `Match.groups` order, even for optional groups. An unnamed group gives `None`. The whole match has no entry.
-- [ ] CHOSEN: `find_spans(text, start)` and `find_all_spans(text)` select the same matches as `find` and `find_all`. Each `Spans` gives the whole match's `start` and `end` and one optional `(start, end)` per group. All offsets are bytes from the start of the original text. Ends are exclusive. A skipped group gives `None`; an empty capture gives equal offsets.
+- [ ] CHOSEN: `Regex.find_spans(text, start = 0)` returns `Option<Spans>` for the same first match as `find`. `Regex.find_all_spans(text)` returns `List<Spans>` for the same ordered, non-overlapping matches as `find_all`. Neither method copies the matched text. Each `Spans` gives the whole match's `start` and `end`, and `groups` gives one optional `(start, end)` per capturing group in `Regex.group_names()` order, with no entry for the whole match. All offsets are UTF-8 byte offsets from the start of the original text. Ends are exclusive. A group that did not match gives `None`; an empty capture at byte `i` gives `Some((i, i))`.
 
 ### Compression (`std::deflate`)
 
