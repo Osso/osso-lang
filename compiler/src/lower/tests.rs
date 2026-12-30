@@ -456,6 +456,8 @@ fn a_single_character_lookup_emits_no_list_construction() {
     assert_eq!(options("text.chars().get(1)"), options("text.char_at(1)"));
     assert_eq!(options("text.chars().first()"), options("text.char_at(0)"));
     assert_eq!(forms("print(text.chars().len());"), forms("print(text.char_count());"));
+    assert_eq!(forms("print(text.chars()[1]);"), forms("print(text);"));
+    assert_ne!(forms("let list = text.chars(); print(list[1]);"), forms("print(text);"));
 }
 
 /// The objects that release code makes in `main` and all functions it calls.

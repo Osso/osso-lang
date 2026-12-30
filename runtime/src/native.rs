@@ -454,12 +454,19 @@ pub(crate) fn write_error(data: &[u8]) {
     let _ = std::io::stderr().lock().write_all(data);
 }
 
+fn character_at(text: &str, index: &Value) -> Option<Value> {
+    index_of(index).and_then(|i| text.chars().nth(i)).map(character)
+}
+
+fn outside_list(index: &Value, length: usize) -> ! {
+    panic(format!("the index {} is outside a list of length {length}", show(index)))
+}
+
 fn missing_item(collection: &Value, index: &Value) -> ! {
     match collection.data() {
         Some(Data::Map(_)) => panic(format!("the map has no key {}", show_quoted_value(index))),
-        Some(Data::List(items)) => {
-            panic(format!("the index {} is outside a list of length {}", show(index), items.len()))
-        }
+        Some(Data::List(items)) => outside_list(index, items.len()),
+        Some(Data::Str(text)) => outside_list(index, text.chars().count()),
         _ => {
             let length = bytes(collection).len();
             panic(format!("the index {} is outside bytes of length {length}", show(index)))
@@ -471,6 +478,7 @@ fn item_at(collection: &Value, index: &Value) -> Value {
     let found = match collection.data() {
         Some(Data::Map(entries)) => entries.get(index).cloned(),
         Some(Data::List(items)) => index_of(index).and_then(|index| items.get(index)).cloned(),
+        Some(Data::Str(text)) => character_at(text, index),
         _ => {
             index_of(index).and_then(|i| bytes(collection).get(i)).map(|b| Value::int((*b).into()))
         }
@@ -789,9 +797,7 @@ fn text(method: &str) -> Option<Native> {
         "count" => native!(|a| count_text(a.value(0).as_str(), a.value(1).as_str())),
         "rfind" => optional!(|a| a.value(0).as_str().rfind(a.value(1).as_str()).map(len)),
         "slice" => slice_method(),
-        "char_at" => optional!(|a| {
-            index_of(&a.value(1)).and_then(|i| a.value(0).as_str().chars().nth(i)).map(character)
-        }),
+        "char_at" => optional!(|a| character_at(a.value(0).as_str(), &a.value(1))),
         "chars" => native!(|a| {
             let text = a.value(0);
             Value::list(text.as_str().chars().map(character).collect())

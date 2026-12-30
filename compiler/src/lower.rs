@@ -946,6 +946,8 @@ impl<'s, 'a> Builder<'s, 'a> {
                 field
             }
             ExprKind::Index { value, index } => {
+                // The runtime can read a scalar directly, with the same bounds error as a list.
+                let value = self.chars_source(value).unwrap_or(value);
                 let (collection, index) = self.operands(value, index);
                 self.at(expr.span);
                 self.take_operand(collection);
