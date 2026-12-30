@@ -276,6 +276,9 @@ fn main() {
     let mixed = "aé€🎯".repeat(1025);
     assert(mixed.byte_offset_from_char(4097) == Some(10241));
     assert(mixed.byte_offset_from_char(4099) == Some(10246));
+    assert(mixed.char_at(4097) == Some("é"));
+    assert(mixed.chars()[4099] == "🎯");
+    assert(mixed.chars().get(4100) == None);
     assert(mixed.chars().slice(4097..4099).join("") == "é€");
     assert(mixed.chars().slice(4099..).join("") == "🎯");
     print(text.utf16_len());

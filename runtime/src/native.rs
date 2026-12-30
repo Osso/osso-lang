@@ -519,7 +519,8 @@ pub(crate) fn write_error(data: &[u8]) {
 }
 
 fn character_at(text: &str, index: &Value) -> Option<Value> {
-    index_of(index).and_then(|i| text.chars().nth(i)).map(character)
+    let at = byte_offset(text, index_of(index)?, TextUnit::Scalar)?;
+    text[at..].chars().next().map(character)
 }
 
 fn outside_list(index: &Value, length: usize) -> ! {
