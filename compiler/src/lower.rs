@@ -842,7 +842,6 @@ impl<'s, 'a> Builder<'s, 'a> {
         if let Some(text) = self.text_source(value, "to_bytes") {
             let text = self.value(text);
             let index = self.value(index);
-            self.at(self.span);
             return self.call(Callee::Helper(Helper::TextByte), vec![text, index]);
         }
         let (items, collection, index) = if let Some(text) = self.chars_source(value) {
@@ -992,7 +991,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             ExprKind::CallValue { callee, args } => {
                 let mut slots = vec![self.value(callee)];
                 slots.extend(args.iter().map(|arg| self.value(arg)).collect::<Vec<_>>());
-                self.at(expr.span);
+                self.span = expr.span;
                 self.call(Callee::Value, slots)
             }
             ExprKind::Try(value) => {
@@ -1199,7 +1198,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         }
         if let Some(compare) = self.own_order(operator, &left.ty) {
             let args = vec![self.value(left), self.value(right)];
-            self.at(span);
+            self.span = span;
             let order = self.call(compare, args);
             let zero = self.word(ZERO);
             return self.typed_operation(operator, Operands::Ints, order, zero);
@@ -1475,7 +1474,11 @@ impl<'s, 'a> Builder<'s, 'a> {
             }
         }
         let shapes = self.shapes(callee);
-        self.at(span);
+        self.span = span;
+        // Computing an address can panic before the call records its position.
+        if receiver_place.is_some() || !places.is_empty() {
+            self.at(span);
+        }
         if let Some(place) = receiver_place {
             receiver_slot = Some(self.address(place, false));
         }

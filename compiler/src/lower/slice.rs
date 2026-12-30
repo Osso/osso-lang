@@ -20,7 +20,7 @@ impl<'a> Builder<'_, 'a> {
         }) {
             let text = self.value(self.chars_source(chars)?);
             let count = self.value(&args[0].value);
-            self.at(expr.span);
+            self.span = expr.span;
             return Some(self.call(Callee::Helper(Helper::CharacterPrefix), vec![text, count]));
         }
         self.direct_slice(part, Helper::CharacterSlice)
@@ -46,7 +46,7 @@ impl<'a> Builder<'_, 'a> {
         let start = self.value(start);
         let end = self.value(end);
         let inclusive = self.word(if *inclusive { TRUE } else { FALSE });
-        self.at(expr.span);
+        self.span = expr.span;
         Some(self.call(Callee::Helper(helper), vec![items, start, end, inclusive]))
     }
 }

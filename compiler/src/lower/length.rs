@@ -21,7 +21,7 @@ impl<'a> Builder<'_, 'a> {
         })?;
         let source = self.value(source);
         let separator = self.value(&args[0].value);
-        self.at(expr.span);
+        self.span = expr.span;
         Some(self.call(Callee::Helper(Helper::SplitLength), vec![source, separator]))
     }
 
