@@ -269,13 +269,21 @@ fn useful<T: Clone>(
             })
         }
         Shape::Constructor(constructor, fields) => {
-            let field_types = match (space(first), constructor) {
-                (Space::Sum(cases), Constructor::Variant(index)) => cases[*index].fields.clone(),
-                (Space::Product { fields, .. }, _) => fields,
-                _ => Vec::new(),
-            };
             let inner = specialize(&rows, constructor, fields.len());
-            let types = [&field_types[..], rest].concat();
+            // No earlier arm can cover this constructor. Do not build its type's entire case list.
+            if inner.is_empty() {
+                return true;
+            }
+            if fields.is_empty() {
+                return useful(&inner, &row[1..], rest, space);
+            }
+            let cases = space(first);
+            let field_types: &[T] = match (&cases, constructor) {
+                (Space::Sum(cases), Constructor::Variant(index)) => &cases[*index].fields,
+                (Space::Product { fields, .. }, _) => fields,
+                _ => &[],
+            };
+            let types = [field_types, rest].concat();
             let mut fields: Row = fields.iter().collect();
             fields.extend(&row[1..]);
             useful(&inner, &fields, &types, space)
