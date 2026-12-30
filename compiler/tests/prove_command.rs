@@ -447,6 +447,61 @@ fn main() {}
 }
 
 #[test]
+fn local_named_callbacks_resolve_by_scope() {
+    let file = "local_named_callbacks.osl";
+    write_program(
+        file,
+        r#"pure fn positive(n: int) -> bool { n > 0 }
+pure fn negative(n: int) -> bool { n < 0 }
+pure fn scoped(xs: List<int>, use_positive: bool) -> bool
+    ensures result == if use_positive { xs.all(n => n > 0) } else { xs.all(n => n < 0) }
+{
+    if use_positive {
+        let f = positive;
+        xs.all(f)
+    } else {
+        let f = negative;
+        xs.all(f)
+    }
+}
+pure fn present(x: Option<int>) -> bool
+    ensures result == x.is_some_and(n => n > 0)
+{ let f = positive; x.is_some_and(f) }
+pure fn wrong(x: Option<int>) -> bool
+    ensures x != Some(123456) || result
+{ let f = negative; x.is_some_and(f) }
+pure fn assigned(xs: List<int>) -> bool
+    ensures result == xs.all(n => n < 0)
+{ let mut f = positive; f = negative; xs.all(f) }
+pure fn alias(x: Option<int>) -> bool
+    ensures result == x.is_some_and(n => n > 0)
+{ let f = positive; let callback = f; x.is_some_and(callback) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    let verdicts: Vec<_> = report
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .filter_map(|line| line.split_once(" at ").map(|(verdict, _)| verdict))
+        .collect();
+    assert_eq!(
+        verdicts,
+        [
+            "proved: local_named_callbacks \"scoped\"",
+            "proved: local_named_callbacks \"present\"",
+            "disproved: local_named_callbacks \"wrong\"",
+            "unknown: local_named_callbacks \"assigned\"",
+            "unknown: local_named_callbacks \"alias\"",
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures"), "{report}");
+    assert!(report.contains("x = Some(123456)"), "{report}");
+}
+
+#[test]
 fn a_list_comparison_checks_length_and_each_item() {
     let source = "pure fn identity(n: int) -> int { n }
 pure fn same(xs: List<int>) -> List<int>
