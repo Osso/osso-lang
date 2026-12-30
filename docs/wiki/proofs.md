@@ -38,6 +38,14 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 
 For replay, `compiler/src/prove/solver.rs` decodes `seq.empty`, boxed `seq.unit` values, and `seq.++` into Osso `bytes`, including byte values nested in other inputs. Each boxed byte is an eight-bit hexadecimal or binary literal. The decoder preserves byte order and does not interpret the bytes as UTF-8. If it cannot decode a witness, it does not run that witness. See the [test coverage](../specs/proofs.md#tests-asserting-this-spec).
 
+## Binary integer reads
+
+`compiler/src/prove.rs` recognizes the native `read` in `std::binary` by module and name. It uses `FORMATS` from `runtime/src/binary.rs` for each format's byte width and signedness. A literal format selects one case directly. A symbolic format uses a conditional term that selects the case by enum variant.
+
+For a width of `size` bytes, the result is `None` unless `0 <= at <= data.len() - size`. On a fit, the prover selects and unboxes `size` consecutive bytes. It concatenates them in input order for `Order::Big` and in reverse order for `Order::Little`. It converts the resulting bit vector to an unsigned integer `w`. For a signed format of `n` bits, it subtracts `2^n` when `w >= 2^(n - 1)`. The result is `Some` of that integer. A read that does not fit is not a panic condition.
+
+A proof that uses the model lists `std::binary::read` as a trusted function. See [binary read coverage](../specs/proofs.md#what-prove-knows) for the supported calls.
+
 ## Partial text replacement
 
 At run time, `str.replace` replaces all matches. In `compiler/src/prove.rs`, each modeled call outside a callback creates a fresh SMT string term and records its source, pattern, and replacement text under that term. The only direct constraint on the result string is that it equals the source if SMT `str.contains` says the pattern is absent. Inside a callback, the prover cannot create the fresh symbol, so the call gives `unknown` if no failure is confirmed.

@@ -15,7 +15,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: a counterexample is run through the compiled function before it is reported, and made smaller. If replay does not confirm a contract violation, the result is `unknown`. This includes inputs that do not meet `requires`. If the solver's example cannot be represented as an Osso input, the report says so instead of claiming that the function ran. When the solver gives no answer, the function runs with generated inputs as in `osso test`, and a failure is a counterexample too.
 - [x] CHOSEN: `prove` can replay solver inputs that contain `bytes`, including bytes that are not valid UTF-8.
 - [x] PROPOSED: unproved builds stay memory-safe. No optimization uses a contract as a fact, proved or not.
-- [x] PROPOSED: each result lists the trusted assumptions of the Rust wrappers that it depends on. CHOSEN: a `proved` result lists the functions whose models it trusts, including methods written in Osso and the modeled mutators `List::push`, `Map::insert`, and `Map::remove`. A call of a Rust library gives `unknown`.
+- [x] PROPOSED: each result lists the trusted assumptions of the Rust wrappers that it depends on. CHOSEN: a `proved` result lists the functions whose models it trusts, including methods written in Osso and the modeled mutators `List::push`, `Map::insert`, and `Map::remove`. A call of a Rust library gives `unknown` unless it has a proof model.
 - [x] PROPOSED: purity is visible in signatures, and panics and floats have exact definitions. CHOSEN: a proof also shows that the function does not panic when `requires` holds.
 - [x] CHOSEN: a call of a function with a contract uses only its contract, and `prove` proves that contract too. In a contract, a call of a function with a contract gives no facts, except that equal arguments give equal results; if not, a contract could prove itself. A recursive function needs a contract. The report then says that it assumes that every call ends and that the stack is large enough, because `prove` does not show this.
 - [x] CHOSEN: `prove` names every contract of the project. One that it cannot take, for example of a function that is not `pure`, is `unknown` with the reason.
@@ -28,6 +28,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: Outside callbacks, `prove` can show that `str.replace` returns the source unchanged when the pattern is absent. For a one-character pattern and a one-character `contains` query on a tracked result, it can use retention, removal, and introduction facts through replacement chains. A later step can put back a character that an earlier step removed. See [partial text replacement](../wiki/proofs.md#partial-text-replacement) for the limits of chain tracking.
 - [x] CHOSEN: `str.split` panics on an empty separator. `prove` checks for this panic before modeling the return value.
 
+- [ ] CHOSEN: `prove` models `std::binary::read`. The call returns `Some` with the decoded integer when the complete word fits at the zero-based byte offset. It returns `None` without panicking for a negative offset or insufficient bytes. A proof that uses this model lists `std::binary::read` among its trusted functions.
+
 ### What `prove` knows
 
 | Part | Known | `unknown` |
@@ -37,6 +39,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | Operators | all on `int` and `num`; `+ - * /` and comparison on `float`; `+` on text and lists; text interpolation of `str` expressions; `==` and `!=` on text and on lists without floats or maps | `%` on `float`, order of text, `==` and `!=` on maps or on values that contain a float or a map, interpolation of non-`str` values |
 | Functions | `div abs min max floor ceil is_nan is_finite`, `is_empty char_count byte_len contains starts_with ends_with` of text, `len is_empty get first last take skip push` of lists, `contains` of lists without floats or maps, `is_some is_none unwrap_or or or_error`, `is_ok is_err`, the callback methods above | `fold`, `show` of a number, order after the first match and multiplicity of `filter` results |
 | Byte sequences and slices | `bytes` literals, equality, `len`, `is_empty`, `get` and read indexing; `bytes.slice` and `List.slice` with a direct range, including omitted ends and inclusive upper bounds. Out-of-bounds indexing panics; `get` returns `None` for the same index. A slice outside `0 <= start <= exclusive_end <= len` panics. | Byte assignment, text slices, stored ranges |
+| `std::binary::read` (tests pending) | All eight integer formats: `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`. Both `Order::Little` and `Order::Big`, including symbolic format and order. Signed formats use two's complement. A word that ends at the last byte fits. | Other `std::binary` calls such as `pack` and `read_float` are not covered by this model. |
 | `str.replace` | Unchanged text when the pattern is absent; partial single-character `contains` reasoning on tracked results outside callbacks | Calls inside callbacks; in general, exact result text, length, prefix, suffix, and substring changes after a match, including with empty or longer patterns |
 | `str.split` | Outside callbacks, with a nonempty separator: no match gives `[text]`; a match gives 2 to `text.char_count() + 1` parts. The result is always nonempty. | Return values inside callbacks; in general, exact part count and contents when the separator matches. A confirmed panic can still disprove a contract. |
 | Map literals and `Map::from` with a literal list of pairs | Empty and single-entry literals with supported types, including in callbacks; literals with two or more entries outside callbacks for keys with modeled equality | Literals with two or more entries inside callbacks or with keys without modeled equality |
@@ -47,11 +50,13 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 ## How it works
 
 - [Proofs](../wiki/proofs.md)
+- [Binary integer reads](../wiki/proofs.md#binary-integer-reads)
 
 ## Implementation inventory
 
 - `compiler/src/lower.rs`: the checks at run time; `compiler/src/link.rs`: `Mode` and the functions to check
 - `runtime/src/contract.rs`: generated inputs
+- `std/binary.osl`: binary read signature and enums; `runtime/src/binary.rs`: runtime read and shared format table
 - `compiler/src/prove.rs`, `compiler/src/prove/closures.rs`, `compiler/src/prove/solver.rs`, `compiler/src/commands/prove.rs`: `prove`
 
 ## Tests asserting this spec
