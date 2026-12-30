@@ -296,6 +296,41 @@ fn a_match_covers_every_value() {
 }
 
 #[test]
+fn earlier_numeric_patterns_make_an_arm_unreachable_only_with_full_coverage() {
+    let covered: &[_] =
+        &["E0427 this arm never matches, because earlier arms cover it [remove it]"];
+    let tuple_arms = "(1..=2, 4..=5) => {} (3..=4, 4) => {}";
+    for (ty, earlier, pattern, expected) in [
+        ("int", "96..=97 => {}", "b'a'", covered),
+        ("int", "1..=5 => {}", "2..=4", covered),
+        ("int", "1..=2 => {} 3..=4 => {}", "1..=4", covered),
+        ("int", "1 => {} 2 => {}", "1..=2", covered),
+        ("num", "1..=2 => {}", "1.5", covered),
+        ("num", "1.50 => {}", "1.5", covered),
+        ("num", "1..=2 => {} 3..=4 => {}", "1..=4", &NONE),
+        ("int", "1..=4 if x > 1 => {}", "2", &NONE),
+        ("int", "1..=3 => {}", "3..=5", &NONE),
+        ("int", "2 => {}", "1..=3", &NONE),
+        ("(int, int)", tuple_arms, "(1..=4, 4..=5)", &NONE),
+        ("(int, int)", tuple_arms, "(1..=4, 4)", covered),
+    ] {
+        let source =
+            format!("fn f(x: {ty}) {{ match x {{ {earlier} {pattern} => {{}} _ => {{}} }} }}");
+        assert_eq!(errors(&source), expected, "{source}");
+    }
+}
+
+#[test]
+fn a_range_bound_with_a_mistyped_constant_reports_a_type_error() {
+    let source = "const BAD: int = \"text\"; fn f(x: int) { match x { BAD..=2 => {} _ => {} } }";
+    let found = errors(source);
+    assert!(
+        found.iter().any(|error| error.starts_with("E0401 expected `int`, found `str`")),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn a_pattern_does_not_decode_a_negated_string_as_a_number() {
     let source = "const X: int = - // invalid\n r#\"xyz\"#;
         fn main() { match 0 { X => {} _ => {} } }";
