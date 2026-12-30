@@ -53,7 +53,6 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | `Map::from` with a nonliteral list outside callbacks | The entries equal the input list, or the map is nonempty and shorter. Empty and single-entry lists therefore keep all entries. | Which keys repeat and which values survive when the map is shorter; construction from a nonliteral list inside callbacks |
 | Map writes | Outside callbacks for keys with modeled equality, `m[key] = value` and `m.insert(key, value)` replace the entry in place if the key exists, or append at the end and increase the length by one if it does not. `insert` returns the old value as `Some`, or `None` for a new key. `remove` returns the old value as `Some`, decreases the length by one, and preserves the order of the remaining entries, or returns `None` without changing the map for a missing key. Compound assignment and writes through an entry require that key to exist. | Writes inside callbacks or for keys without modeled equality |
 | Map access | `len`, `is_empty`, `entries`; `keys` and `values` outside callbacks: one item per entry, in insertion order, with repeated values kept; no key equality check for either view; `has`, `get` and read indexing outside callbacks for keys with modeled equality. To prove `m[key]` does not panic, the prover must show that the key is present, for example from a guard `m.has(key)`. | `keys` and `values` inside callbacks; `has`, `get` and read indexing inside callbacks or for keys without modeled equality |
-
 | Observed map key positions | Outside callbacks, for keys with modeled equality, a valid read of an `entries()` or `keys()` view through indexing, `get`, `first`, or `last` identifies the key's position in the map that produced the view. This lets `prove` rule out equal keys at distinct observed positions in that map. | Uniqueness at unobserved positions; no position fact for a missing item, `values()`, or keys without modeled equality |
 
 ## How it works
@@ -78,9 +77,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - `compiler/tests/prove_command.rs`: `invalid_slices_and_non_utf8_inputs_are_replayed` checks that solver inputs reproduce an out-of-bounds inclusive list slice and a false byte contract with `b"\xff\x00"`, even though `osso test` does not find either failure.
 - `compiler/tests/contracts/laws.osl`: `byte_at` checks `get`, indexing, byte values from 0 to 255, and emptiness; `byte_slice` and `list_slice` check slice length, first item, and equivalent direct ranges with omitted or inclusive bounds. `map_entries` checks the ordered views; `assign_key` checks the written value and conditional length change; `overwrite` checks replacement in place during construction; `insert_key` checks the previous and written values with named arguments in reverse parameter order; `remove_key` checks the previous value, key absence, conditional length decrease, and unchanged entries on a miss; `escape_text` checks removal of three characters and retention of `é` through a replacement chain
 
-- Pending runs (`4b89cae`): `compiler/tests/contracts/laws.osl` adds `pop_leaves_prefix` and `split_join`. `compiler/tests/prove_command.rs` checks their proof verdicts and trusted model names, checks the `vcs_more` proof, and checks replay when the final text is dropped.
-
-- Observed map key positions (`7dfb917`): two direct `osso prove` probes only. No regression tests cover this change yet.
+- `pop_leaves_prefix`, `split_join`, and `split_lines` in the same fixture check the removed item, the remaining prefix, and two ways to reconstruct split text. `split_lines_replays_dropped_final_text` checks the failure when the last part is missing.
+- `distinct_entry_keys`, `distinct_keys`, and `distinct_key_reads` check observed key positions. Repeated values and ordinary lists of pairs do not have a uniqueness guarantee.
 
 ## Known gaps (current cycle)
 
