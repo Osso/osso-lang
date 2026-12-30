@@ -978,6 +978,12 @@ fn trim_bytes(data: Value, set: &[u8], start: bool, end: bool) -> Value {
     slice(data, range, length)
 }
 
+fn byte_suffix<'a>(data: &'a Value, start: &Value) -> (usize, &'a [u8]) {
+    let data = bytes(data);
+    let at = byte_position(start, data.len());
+    (at, &data[at..])
+}
+
 fn byte_functions(method: &str) -> Option<Native> {
     Some(match method {
         "len" => native!(|a| len(bytes(&a.value(0)).len())),
@@ -987,11 +993,9 @@ fn byte_functions(method: &str) -> Option<Native> {
         }),
         "slice" => slice_method(),
         "find" => optional!(|a| {
-            let (data, part, start) = (a.value(0), a.value(1), a.value(2));
-            let data = bytes(&data);
-            let start = byte_position(&start, data.len());
-            let found = find_part(&data[start..], bytes(&part));
-            found.map(|at| len(start + at))
+            let data = a.value(0);
+            let (start, suffix) = byte_suffix(&data, &a.value(2));
+            find_part(suffix, bytes(&a.value(1))).map(|at| len(start + at))
         }),
         "rfind" => {
             optional!(|a| memchr::memmem::rfind(bytes(&a.value(0)), bytes(&a.value(1))).map(len))
@@ -1002,13 +1006,19 @@ fn byte_functions(method: &str) -> Option<Native> {
         }),
         "starts_with" => native!(|a| {
             let data = a.value(0);
-            let data = bytes(&data);
-            let start = byte_position(&a.value(2), data.len());
-            Value::bool(data[start..].starts_with(bytes(&a.value(1))))
+            let (_, suffix) = byte_suffix(&data, &a.value(2));
+            Value::bool(suffix.starts_with(bytes(&a.value(1))))
         }),
         "ends_with" => {
             native!(|a| Value::bool(bytes(&a.value(0)).ends_with(bytes(&a.value(1)))))
         }
+        "is_empty" => native!(|a| Value::bool(bytes(&a.value(0)).is_empty())),
+        _ => return byte_transforms(method),
+    })
+}
+
+fn byte_transforms(method: &str) -> Option<Native> {
+    Some(match method {
         "trim" => native!(|a| trim_bytes(a.value(0), bytes(&a.value(1)), true, true)),
         "trim_start" => native!(|a| trim_bytes(a.value(0), bytes(&a.value(1)), true, false)),
         "trim_end" => native!(|a| trim_bytes(a.value(0), bytes(&a.value(1)), false, true)),
@@ -1047,7 +1057,6 @@ fn byte_functions(method: &str) -> Option<Native> {
                 format!("{size} bytes")
             })))
         }),
-        "is_empty" => native!(|a| Value::bool(bytes(&a.value(0)).is_empty())),
         "split" => native!(|a| split_bytes(a.value(0), bytes(&a.value(1)))),
         "join" => native!(|a| {
             let (parts, separator) = (a.value(0), a.value(1));
