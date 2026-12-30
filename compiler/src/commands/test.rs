@@ -110,8 +110,13 @@ impl Passes {
     fn load(root: Option<&Path>, object: Option<&Path>, mode: Mode) -> io::Result<Self> {
         let command = std::fs::metadata("/proc/self/exe")?;
         let mut hasher = DefaultHasher::new();
-        (command.len(), command.mtime(), command.mtime_nsec(), object, mode).hash(&mut hasher);
-        let file = root.map(|root| root.join(ARTIFACTS).join("passes"));
+        (command.len(), command.mtime(), command.mtime_nsec(), object).hash(&mut hasher);
+        let name = match mode {
+            Mode::Dev => "passes",
+            Mode::Release { contracts: false } => "passes-release",
+            Mode::Release { contracts: true } => "passes-release-contracts",
+        };
+        let file = root.map(|root| root.join(ARTIFACTS).join(name));
         let known = match file.as_ref().map(std::fs::read) {
             Some(Ok(bytes)) => {
                 bytes.as_chunks().0.iter().map(|key| u64::from_le_bytes(*key)).collect()
