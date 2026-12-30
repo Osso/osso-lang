@@ -16,6 +16,8 @@ enum Parameter {
     Error(u32),
     Argument(u32),
     Compared(u32, u32),
+    AgainstClosed(u32),
+    AgainstNested(u32, u32),
 }
 
 type Expansions<K> = BTreeSet<(K, Arc<[Parameter]>, u32)>;
@@ -233,12 +235,37 @@ fn substitute(group: &[Type], args: &[Type]) -> Vec<Type> {
     union_members(group.iter().map(|ty| ty.substitute(args, None)).collect())
 }
 
+/// Record each parameter and report whether the type is open.
+fn record_parameters(ty: &Type, mut record: impl FnMut(u32)) -> bool {
+    let mut open = false;
+    ty.visit_until(&mut |part| {
+        if let Type::Param(i) = part {
+            open = true;
+            record(*i);
+        }
+        false
+    });
+    open
+}
+
 /// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree. Follow
 /// corresponding positions through ordered constructors, not through sorted unions.
 fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
     let (left, right) = match (left, right) {
-        (Type::Param(a), Type::Param(b)) if a != b => {
-            found.insert(Parameter::Compared(*a.min(b), *a.max(b)));
+        (Type::Param(a), Type::Param(b)) => {
+            if a != b {
+                found.insert(Parameter::Compared(*a.min(b), *a.max(b)));
+            }
+            return;
+        }
+        (Type::Param(i), other) | (other, Type::Param(i)) => {
+            // A can have to equal int, List<B>, then List<C> on successive edges.
+            let open = record_parameters(other, |j| {
+                found.insert(Parameter::AgainstNested(*i, j));
+            });
+            if !open {
+                found.insert(Parameter::AgainstClosed(*i));
+            }
             return;
         }
         (Type::Named(a), Type::Named(b)) if a.item == b.item => (&a.args, &b.args),
@@ -259,11 +286,8 @@ fn parameters(group: &[Type]) -> Arc<[Parameter]> {
             found.insert(Parameter::Error(*i));
             continue;
         }
-        member.visit_until(&mut |part| {
-            if let Type::Param(i) = part {
-                found.insert(Parameter::Argument(*i));
-            }
-            false
+        record_parameters(member, |i| {
+            found.insert(Parameter::Argument(i));
         });
     }
     for [left, right] in conflicting_pairs(group) {
