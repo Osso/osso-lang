@@ -244,6 +244,7 @@ pure fn byte_enumerate(data: bytes, index: int)
     ensures true
 {
     let pairs = data.enumerate();
+    assert(pairs == data.enumerate());
     assert(pairs.len() == data.len());
     if 0 <= index && index < data.len() {
         let pair = (index, data[index]);
@@ -313,6 +314,7 @@ pure fn list_enumerate(items: List<str>, index: int)
     ensures true
 {
     let pairs = items.enumerate();
+    assert(pairs == items.enumerate());
     assert(pairs.len() == items.len());
     if 0 <= index && index < items.len() {
         let pair = (index, items[index]);
@@ -327,6 +329,7 @@ pure fn list_zip(numbers: List<int>, names: List<str>, index: int)
     ensures true
 {
     let pairs = numbers.zip(names);
+    assert(pairs == numbers.zip(names));
     let number_count = numbers.len();
     let name_count = names.len();
     let shorter_len = if number_count < name_count {
