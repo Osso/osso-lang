@@ -1997,7 +1997,9 @@ impl<'a> Prover<'a> {
         ty: &Type,
         state: &mut State,
     ) -> Step<Option<Term>> {
-        if self.program.module(id.item.module).source.name != PRELUDE {
+        if self.program.module(id.item.module).source.name != PRELUDE
+            || !matches!(self.analysis.signatures.get(id.item), Signature::Type(_))
+        {
             return Ok(None);
         }
         let path = path_in_module(&self.analysis.signatures, id.item, id.method);
