@@ -1,6 +1,7 @@
 //! `for` over the items of a `std` collection.
 
-use super::{Builder, Loop, ZERO};
+use super::{Builder, Loop, ONE, ZERO};
+use crate::ast::BinaryOp;
 use crate::hir;
 use crate::ir::{Callee, Helper, Items, Label, Op, Operand, Slot};
 use crate::types::Type;
@@ -56,19 +57,26 @@ impl<'a> Builder<'_, 'a> {
 
     /// The next item. At `finished`, its slot has no value.
     pub(super) fn next_item(&mut self, cursor: &Cursor, finished: Label) -> Slot {
+        let item = self.read_item(cursor, finished);
+        if let Cursor::Index { index, .. } = *cursor {
+            let one = self.word(ONE);
+            self.move_by(index, BinaryOp::Add, one);
+        }
+        item
+    }
+
+    /// An indexed cursor leaves the increment to the caller so `enumerate` can use its index.
+    pub(super) fn read_item(&mut self, cursor: &Cursor, finished: Label) -> Slot {
         match *cursor {
             Cursor::Index { items, collection, index, has_numbers } => {
                 self.op(Op::HasItem { items, collection, index, otherwise: finished });
-                let item = self.fill(|to| {
+                self.fill(|to| {
                     if !has_numbers {
                         return Op::TakeItem { to, list: collection, index };
                     }
                     let (collection, index) = (Operand::kept(collection), Operand::kept(index));
                     Op::Item { to, items, collection, index, is_peek: false }
-                });
-                let position = self.count_on(index);
-                self.drop(position);
-                item
+                })
             }
             Cursor::Iterator(iterator) => {
                 let address = self.address_of(iterator);

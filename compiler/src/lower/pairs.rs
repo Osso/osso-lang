@@ -34,6 +34,8 @@ impl<'a> Builder<'_, 'a> {
         let items = self.loop_cursor(source);
         let other = if is_zip {
             Other::Items(self.loop_cursor(&args[0].value))
+        } else if let Cursor::Index { index, .. } = items {
+            Other::Index(index)
         } else {
             Other::Index(self.word(ZERO))
         };
@@ -42,14 +44,16 @@ impl<'a> Builder<'_, 'a> {
         let (finished, is_shorter) = (self.label(), self.label());
         let depth = self.live.len();
         self.op(Op::Label(next));
-        let item = self.next_item(&items, finished);
+        let item;
         match &other {
             Other::Items(other) => {
+                item = self.next_item(&items, finished);
                 let partner = self.next_item(other, is_shorter);
                 self.bind_owned(first, item);
                 self.bind_owned(second, partner);
             }
             Other::Index(index) => {
+                item = self.read_item(&items, finished);
                 let index = self.count_on(*index);
                 self.bind_owned(first, index);
                 self.bind_owned(second, item);
@@ -62,9 +66,10 @@ impl<'a> Builder<'_, 'a> {
         }
         self.op(Op::Label(finished));
         self.op(Op::Label(end));
-        match &other {
-            Other::Items(other) => self.drop_cursor(other),
-            Other::Index(index) => self.drop(*index),
+        match other {
+            Other::Items(other) => self.drop_cursor(&other),
+            Other::Index(index) if matches!(items, Cursor::Iterator(_)) => self.drop(index),
+            Other::Index(_) => {}
         }
         self.drop_cursor(&items);
         Some(self.unit())
