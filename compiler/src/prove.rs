@@ -1561,6 +1561,9 @@ impl<'a> Prover<'a> {
             _ => return unknown_operator(site),
         };
         let term = format!("({name} {a} {b})");
+        if matches!(kind, Kind::Bytes) {
+            self.concatenations.insert(term.clone(), (a.into(), b.into()));
+        }
         if matches!(kind, Kind::Int) {
             return Ok(self.integer_facts(operator, a, b, term, state));
         }
@@ -2672,6 +2675,7 @@ impl<'a> Prover<'a> {
         self.symbol_allowed()?;
         let at = self.unused_name();
         self.tell(&format!("(declare-const {at} Int)"))?;
+        let (a, b) = self.strip_common_prefix(a, b);
         let (m, n) = (self.length(a), self.length(b));
         let (x, y) = (item_at(a, &at), item_at(b, &at));
         state.path.push(format!(

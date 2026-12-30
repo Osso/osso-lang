@@ -401,7 +401,8 @@ pure fn byte_concat(left: bytes, right: bytes) -> bytes
     ensures result.strip_suffix(right) == Some(left)
     ensures left.compare(result) == if right.is_empty() { 0 } else { -1 }
 {
-    assert(b"\x7f" < b"\x80");
+    let low = left + b"\x7f\xff";
+    assert(low.compare(left + b"\x80\x00") == -1);
     left + right
 }
 
