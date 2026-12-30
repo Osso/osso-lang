@@ -240,6 +240,16 @@ pure fn byte_slice(data: bytes, start: int, end: int) -> bytes
     data.slice(start..end)
 }
 
+pure fn byte_concat(left: bytes, right: bytes) -> bytes
+    ensures result.len() == left.len() + right.len()
+    ensures result.slice(..left.len()) == left
+    ensures result.slice(left.len()..) == right
+    ensures result.strip_prefix(left) == Some(right)
+    ensures result.strip_suffix(right) == Some(left)
+{
+    left + right
+}
+
 pure fn byte_edges(data: bytes, part: bytes, start: int)
     requires 0 <= start && start <= data.len()
     ensures true
