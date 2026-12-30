@@ -151,6 +151,44 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn test_images_keep_the_dependencies_of_private_helpers() {
+    let main = r#"pure fn seed() -> int { 6 }
+const OFFSET: int = seed() * 2;
+fn score() -> int {
+    let offset = OFFSET;
+    let add_one = () => offset + 1;
+    add_one()
+}
+fn unused() -> int { 0 }
+fn main() {}
+"#;
+    let test = r#"use app::score;
+test "score" { assert(score() == 13); }
+"#;
+    let files = [("main.osl", main), ("main.test.osl", test)];
+    let dead_changed = main.replace("unused() -> int { 0 }", "unused() -> int { 1 }");
+    let live_changed = dead_changed.replace("seed() -> int { 6 }", "seed() -> int { 7 }");
+
+    for args in [&[][..], &["--release"][..]] {
+        let project = Project::new("test_image", &files);
+        let test = || project.test(args);
+        let passed = "1 passed, 0 failed, 0 unchanged since their last pass";
+        assert_eq!(test(), (passed.into(), 0), "{args:?}");
+        project.write("main.osl", &dead_changed);
+        let reused = "0 passed, 0 failed, 1 unchanged since their last pass";
+        assert_eq!(test(), (reused.into(), 0), "{args:?}");
+        project.write("main.osl", &live_changed);
+        let (report, code) = test();
+        assert_eq!(code, 1, "{args:?}: {report}");
+        assert!(report.contains("the assertion is false: assert(score() == 13)"), "{report}");
+        assert!(
+            report.ends_with("0 passed, 1 failed, 0 unchanged since their last pass"),
+            "{report}"
+        );
+    }
+}
+
+#[test]
 fn an_import_comes_before_a_similar_name_and_a_wrong_filter_is_an_error() {
     let store = "pub struct Hashed {}\npub fn prints() {}\n";
     let main = "fn main() { let x: Option<Hashed> = None; prints(); }\n";
