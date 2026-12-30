@@ -213,6 +213,8 @@ pub struct str: Show & Ord & Hash {
     pub pure fn utf16_len(self) -> int;
     /// The byte offset after `units` UTF-16 code units, or `None` outside the text or inside a surrogate pair.
     pub pure fn byte_offset_from_utf16(self, units: int) -> Option<int>;
+    /// The UTF-8 byte at a zero-based byte offset, even inside a character. Outside the text, `None`.
+    pub pure fn byte_at(self, index: int) -> Option<int>;
     /// The character at a zero-based Unicode scalar index, or `None` outside the text.
     pub pure fn char_at(self, index: int) -> Option<str>;
     pub pure fn chars(self) -> List<str>;

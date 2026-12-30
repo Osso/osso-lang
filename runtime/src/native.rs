@@ -828,6 +828,7 @@ fn text(method: &str) -> Option<Native> {
         "count" => native!(|a| count_text(a.value(0).as_str(), a.value(1).as_str())),
         "rfind" => optional!(|a| a.value(0).as_str().rfind(a.value(1).as_str()).map(len)),
         "slice" => slice_method(),
+        "byte_at" => optional!(|a| byte_at(a.value(0).as_str().as_bytes(), &a.value(1))),
         "char_at" => optional!(|a| character_at(a.value(0).as_str(), &a.value(1))),
         "chars" => native!(|a| {
             let text = a.value(0);
@@ -992,13 +993,15 @@ fn byte_suffix<'a>(data: &'a Value, start: &Value) -> (usize, &'a [u8]) {
     (at, &data[at..])
 }
 
+fn byte_at(data: &[u8], index: &Value) -> Option<Value> {
+    let byte = *data.get(index_of(index)?)?;
+    Some(Value::int(byte.into()))
+}
+
 fn byte_functions(method: &str) -> Option<Native> {
     Some(match method {
         "len" => native!(|a| len(bytes(&a.value(0)).len())),
-        "get" => optional!(|a| {
-            let found = index_of(&a.value(1)).and_then(|i| bytes(&a.value(0)).get(i).copied());
-            found.map(|byte| Value::int(byte.into()))
-        }),
+        "get" => optional!(|a| byte_at(bytes(&a.value(0)), &a.value(1))),
         "slice" => slice_method(),
         "find" => optional!(|a| {
             let data = a.value(0);

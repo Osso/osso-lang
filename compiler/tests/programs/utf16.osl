@@ -156,6 +156,11 @@ fn main() {
         ("e\u{301}", [(0, Some("e")), (1, Some("\u{301}")), (2, None)]),
         ("", [(0, None)]),
     ] {
+        let bytes = sample.to_bytes();
+        for offset in -1..=sample.byte_len() {
+            assert(sample.byte_at(offset) == bytes.get(offset));
+        }
+        assert(sample.byte_at(18446744073709551616) == None);
         let chars = sample.chars();
         let mut seen = [];
         assert(record(mut seen, sample).chars().first() == chars.first());
