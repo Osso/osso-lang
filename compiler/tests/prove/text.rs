@@ -207,6 +207,41 @@ pure fn outside(text: str) -> List<str>
 }
 
 #[test]
+fn conditional_character_lists_keep_scalar_reads_and_replay_replacements() {
+    let file = "conditional_chars.osl";
+    write_program(
+        file,
+        r#"pure fn selected(a: str, b: str, use_prefix: bool) -> Option<str>
+    requires a == "é🎯" && b == "x😃!"
+    ensures result == (if use_prefix { Some("é") } else { Some("😃") })
+{
+    let chars = if use_prefix { a.chars().take(1) } else { b.chars().skip(1) };
+    chars.get(0)
+}
+
+pure fn changed(a: str, b: str, replace: bool) -> str
+    requires a == "é🎯" && b == "xx"
+    requires replace
+    ensures result == "é"
+{
+    let mut chars = a.chars();
+    if replace { chars[0] = b; }
+    chars.take(1).join("")
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"proved: conditional_chars "selected""#, r#"disproved: conditional_chars "changed""#],
+        "{report}"
+    );
+    assert!(report.contains(r#"the contract does not hold: ensures result == "é""#), "{report}");
+    assert!(report.contains("replace = true"), "{report}");
+}
+
+#[test]
 fn literal_offset_limit_counts_bytes_not_characters() {
     let file = "literal_limit.osl";
     let text = format!("é{}", "a".repeat(254));
