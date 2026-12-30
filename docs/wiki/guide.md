@@ -201,6 +201,42 @@ fn main() {
 
 With `version: "1.2"`, the pure functions `cli::read` and `cli::read_bytes` return `Err(CliError::Help("greet 1.2"))` when they reach the `--version` option for `greet`, without printing or exiting.
 
+### Scan options in argument order
+
+Use `cli::scan_bytes(env::args_bytes())` when the order of options and operands matters. `next()` returns one item at a time, including repeated options, and returns `None` at the end. A short cluster gives one `Argument::Short` per byte, with its one-byte name and the original word. `Argument::Long` gives the name including `--` and the optional bytes after the first `=`. For example, `--tag=` gives `Some(b"")`, not `None`. A lone `-` is an operand. When `next()` reads `--`, it skips that word and returns all subsequent words as operands.
+
+The caller decides which options take values and which inputs are valid. For a short option or a long option without `=`, call `take_value()` to consume the rest of the short cluster or the next word verbatim, even `--`. It returns `None` if there is no value. For a long option with `=`, use the attached bytes instead.
+
+Save this as `scan.osl`. It takes a value only for `-n` and prints operands as hex so it can show any bytes.
+
+```osso
+use std::cli;
+use std::cli::Argument;
+use std::env;
+
+fn main() {
+    let mut scan = cli::scan_bytes(env::args_bytes());
+    while let Some(arg) = scan.next() {
+        match arg {
+            Argument::Short(name, _) => {
+                if name == b"n" {
+                    match scan.take_value() {
+                        Some(value) => print("n: {value.to_hex()}"),
+                        None => print("n: missing value"),
+                    }
+                } else {
+                    print("short: {name.to_hex()}");
+                }
+            },
+            Argument::Long(name, _) => print("long: {name.to_hex()}"),
+            Argument::Operand(word) => print("operand: {word.to_hex()}"),
+        }
+    }
+}
+```
+
+Run `osso run scan.osl -- -vvn5 - -- -v`. It prints `short: 76` twice, then `n: 35`, `operand: 2d`, and `operand: 2d76`, each on its own line.
+
 ### Keep raw path bytes
 
 Use `cli::parse_bytes` with an explicit `List<bytes>` when a path can contain non-UTF-8 bytes. The fields `bytes`, `Option<bytes>`, and `List<bytes>` keep the original bytes. Other fields still require UTF-8 and use the usual typed parsing.
