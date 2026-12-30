@@ -82,6 +82,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
         pair_views: HashMap::default(),
+        reversed: HashMap::default(),
         char_views: foldhash::HashSet::default(),
         callbacks: HashMap::default(),
         filters: HashMap::default(),
@@ -249,6 +250,8 @@ struct Prover<'a> {
     key_views: HashMap<Term, (Term, Type)>,
     /// Source sequences at the time of `enumerate` or `zip`, and the resulting pair type.
     pair_views: HashMap<Term, (PairSource, Type)>,
+    /// Reversed list to its source at the time of the call.
+    reversed: HashMap<Term, Term>,
     /// Lists of Unicode scalars whose empty join is their source text.
     char_views: foldhash::HashSet<Term>,
     /// Immutable bindings have one initializer per body, independent of the path.
@@ -594,11 +597,28 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn length(&self, list: &str) -> Term {
-        match self.updates.get(list) {
-            Some((old, ..)) => self.length(old),
-            None => format!("(seq.len {list})"),
+    fn reverse_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
+        if let Some(source) = self.reversed.get(list) {
+            return Ok(source.clone());
         }
+        let view = self.symbol(ty)?;
+        state.path.push(format!("(= (seq.len {view}) {})", self.length(list)));
+        self.reversed.insert(view.clone(), list.into());
+        Ok(view)
+    }
+
+    fn length_source<'b>(&'b self, list: &'b str) -> &'b str {
+        if let Some((old, ..)) = self.updates.get(list) {
+            return self.length_source(old);
+        }
+        match self.reversed.get(list) {
+            Some(source) => self.length_source(source),
+            None => list,
+        }
+    }
+
+    fn length(&self, list: &str) -> Term {
+        format!("(seq.len {})", self.length_source(list))
     }
 
     fn has_index(&self, list: &str, index: &str) -> Term {
@@ -2359,6 +2379,7 @@ impl<'a> Prover<'a> {
     fn record_read_source(&mut self, list: &str, old: &str) {
         let source = self.read_sources.get(old).map_or(old, String::as_str);
         if self.pair_views.contains_key(source)
+            || self.reversed.contains_key(source)
             || self.char_views.contains(source)
             || self.key_views.contains_key(source)
         {
@@ -2891,6 +2912,7 @@ impl<'a> Prover<'a> {
             "bytes::is_empty" | "List::is_empty" | "Map::is_empty" => {
                 format!("(= (seq.len {a}) 0)")
             }
+            "List::reversed" => self.reverse_list(a, ty, state)?,
             "List::enumerate" => self.pair_view(PairSource::List(a.into()), ty, state)?,
             "List::zip" => self.pair_view(PairSource::Zip(a.into(), b.into()), ty, state)?,
             "List::contains" => {

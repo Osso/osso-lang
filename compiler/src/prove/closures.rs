@@ -106,7 +106,7 @@ impl<'a> Prover<'a> {
     /// Only a complete equality on this path gives an exact count. A fact inside
     /// an implication, or one about a previous list before a push, does not.
     fn fold_length(&self, list: &str, state: &State) -> Option<usize> {
-        if let Some(&length) = self.literal_lengths.get(list) {
+        if let Some(&length) = self.literal_lengths.get(self.length_source(list)) {
             return Some(length);
         }
         let length = self.length(list);
@@ -142,13 +142,13 @@ impl<'a> Prover<'a> {
                 if !sums.iter().any(|(_, exit)| matches!(exit, Exit::Value(_))) {
                     break;
                 }
-                sums = this.then(sums, |this, state, sum| {
+                sums = this.then(sums, |this, mut state, sum| {
                     // Bound total expansion across nested folds, not just one list.
                     if this.fold_steps == 64 {
                         return unknown("the proof needs more than 64 `List::fold` steps");
                     }
                     this.fold_steps += 1;
-                    let item = this.item(&list, &index.to_string());
+                    let (_, item) = this.list_read(&list, &index.to_string(), &mut state)?;
                     this.apply(combine, vec![sum, item], state)
                 })?;
             }
@@ -407,6 +407,11 @@ impl<'a> Prover<'a> {
         }
         let inside = self.has_index(list, index);
         let item = self.item(list, index);
+        if let Some(source) = self.reversed.get(list).cloned() {
+            let mirror = format!("(- {} 1 {index})", self.length(&source));
+            let (_, original) = self.list_read(&source, &mirror, state)?;
+            state.path.push(format!("(=> {inside} (= {item} {original}))"));
+        }
         if let Some((source, ty)) = self.pair_views.get(list).cloned() {
             let fields = self.pair_fields(source, index, state)?;
             let pair = self.data(&ty, 0, &fields)?;
