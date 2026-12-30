@@ -28,7 +28,8 @@ enum Position {
     Tuple(usize),
     Input(usize),
     Result,
-    Other,
+    Success,
+    Member,
 }
 
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -271,15 +272,19 @@ fn record_parameters(ty: &Type, mut record: impl FnMut(u32)) -> bool {
 fn compare_errors(left: &[Type], right: &[Type], found: &mut Comparisons) {
     for a in left {
         for b in right {
-            comparisons(a, b, Position::Other, found);
+            comparisons(a, b, Position::Member, found);
         }
     }
+}
+
+fn compare_named(a: &Named, b: &Named, found: &mut Comparisons) {
+    compare_parts(&a.args, &b.args, |n| Position::Argument(a.item, n), found);
 }
 
 fn compare_traits(left: &[Named], right: &[Named], found: &mut Comparisons) {
     for a in left {
         for b in right.iter().filter(|b| a.item == b.item) {
-            compare_parts(&a.args, &b.args, |n| Position::Argument(a.item, n), found);
+            compare_named(a, b, found);
         }
     }
 }
@@ -328,14 +333,14 @@ fn nested_positions(ty: &Type, path: &mut Vec<Position>, visit: &mut impl FnMut(
         }
         Type::Param(j) => visit(path, *j),
         Type::Fallible { value, errors } => {
-            record(Position::Other, value);
+            record(Position::Success, value);
             for error in errors.iter() {
-                record(Position::Other, error);
+                record(Position::Member, error);
             }
         }
         Type::Union(items) => {
             for item in items.iter() {
-                record(Position::Other, item);
+                record(Position::Member, item);
             }
         }
         Type::Traits(traits) => {
@@ -358,9 +363,7 @@ fn comparisons(left: &Type, right: &Type, at: Position, found: &mut Comparisons)
         (Type::Param(i), other) | (other, Type::Param(i)) => {
             compare_parameter(*i, other, at, found);
         }
-        (Type::Named(a), Type::Named(b)) if a.item == b.item => {
-            compare_parts(&a.args, &b.args, |n| Position::Argument(a.item, n), found);
-        }
+        (Type::Named(a), Type::Named(b)) if a.item == b.item => compare_named(a, b, found),
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
             compare_parts(a, b, Position::Tuple, found)
         }
@@ -371,7 +374,7 @@ fn comparisons(left: &Type, right: &Type, at: Position, found: &mut Comparisons)
             compare_parts(a, b, Position::Input, found);
         }
         (Type::Fallible { value: x, errors: a }, Type::Fallible { value: y, errors: b }) => {
-            comparisons(x, y, Position::Other, found);
+            comparisons(x, y, Position::Success, found);
             compare_errors(a, b, found);
         }
         (Type::Union(a), Type::Union(b)) => compare_errors(a, b, found),
@@ -407,7 +410,7 @@ fn parameters(group: &[Type]) -> Arc<Parameters> {
     // An unchanged pair can contain every comparison of a second pair that is still changing.
     for (item, [left, right]) in conflicting_pairs(group) {
         let mut pair = BTreeSet::new();
-        comparisons(left, right, Position::Other, &mut pair);
+        comparisons(left, right, Position::Member, &mut pair);
         found.pairs.insert((item, pair));
     }
     Arc::new(found)
