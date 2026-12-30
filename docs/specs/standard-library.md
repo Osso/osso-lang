@@ -48,7 +48,7 @@ Equal items have no insertion-order guarantee.
 - [x] CHOSEN: `bytes.lower()` converts ASCII `A` to `Z` to lowercase. `bytes.upper()` converts ASCII `a` to `z` to uppercase. Neither method decodes text or changes any other byte.
 - [x] CHOSEN: `bytes.strip_prefix(part)` and `bytes.strip_suffix(part)` return `Some` of the remaining bytes after removing one exact match at the specified end. No match gives `None`. An empty part always matches and leaves the bytes unchanged. No text decoding is involved.
 - [x] CHOSEN: `bytes.contains(part)` tests for a contiguous byte sequence, including non-UTF-8 data. It gives the same boolean as `find(part).is_some()`. An empty part matches even empty input.
-- [ ] CHOSEN: `data.enumerate()` on `bytes` returns a `List<(int, int)>` of zero-based offsets and byte values in order. `for (at, byte) in data.enumerate()` reads the original bytes without building a list of pairs.
+- [x] CHOSEN: `data.enumerate()` on `bytes` returns a `List<(int, int)>` of zero-based offsets and byte values in order. `for (at, byte) in data.enumerate()` reads the original bytes without building a list of pairs.
 - [x] CHOSEN: `bytes.all`, `any` and `position` test bytes as integers from 0 to 255 in order, without building a list. `all` stops at the first failure. `any` and `position` stop at the first match. `position` returns its zero-based index as `Some(index)`. On empty input the results are `true`, `false` and `None` respectively.
 - [x] CHOSEN: `bytes` has `to_base64`, `to_base64_url` and `to_hex`, and the `from_` functions read them. Reading base64 is strict: each value has one text, so a wrong `=`, a space or needless bits give `None`.
 
