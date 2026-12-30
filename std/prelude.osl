@@ -262,7 +262,9 @@ pub struct str: Show & Ord & Hash {
     pub pure fn lower(self) -> str;
     pub pure fn upper(self) -> str;
     pub pure fn contains(self, part: str) -> bool;
-    pub pure fn starts_with(self, part: str) -> bool;
+    /// Does `part` start exactly at byte position `start`? An empty part matches at any
+    /// character boundary, including the end. An invalid position causes a panic.
+    pub pure fn starts_with(self, part: str, start: int = 0) -> bool;
     pub pure fn ends_with(self, part: str) -> bool;
     pub pure fn strip_prefix(self, part: str) -> Option<str>;
     pub pure fn strip_suffix(self, part: str) -> Option<str>;

@@ -965,9 +965,10 @@ fn text(method: &str) -> Option<Native> {
         "contains" => {
             native!(|a| Value::bool(find_part(a.value(0).as_str(), a.value(1).as_str()).is_some()))
         }
-        "starts_with" => {
-            native!(|a| Value::bool(a.value(0).as_str().starts_with(a.value(1).as_str())))
-        }
+        "starts_with" => native!(|a| {
+            let (text, part, start) = (a.value(0), a.value(1), a.value(2));
+            Value::bool(rest(text.as_str(), &start).starts_with(part.as_str()))
+        }),
         "ends_with" => native!(|a| Value::bool(a.value(0).as_str().ends_with(a.value(1).as_str()))),
         "strip_prefix" => {
             optional!(|a| { a.value(0).as_str().strip_prefix(a.value(1).as_str()).map(Value::str) })

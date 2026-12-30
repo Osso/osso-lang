@@ -122,7 +122,7 @@ pure fn quoted_row(lines: List<str>, first: int, separator: str) -> (List<str>, 
         if at == row_end(line) {
             return (fields, index + 1);
         }
-        if line.find(separator, at) != Some(at) {
+        if !line.starts_with(separator, at) {
             return Err(syntax_error(lines, index, at, "text after the closing quote of a field"));
         }
         at += separator.byte_len();

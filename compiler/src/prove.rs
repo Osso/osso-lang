@@ -2777,6 +2777,26 @@ impl<'a> Prover<'a> {
         Ok(part)
     }
 
+    fn text_prefix_at(
+        &mut self,
+        text: &str,
+        part: &str,
+        start: &str,
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<Term> {
+        if start == "0" {
+            return self.text_edge(text, part, true);
+        }
+        let end = self.byte_len(text)?;
+        let tail = self.text_slice(text, start, &end, state, site)?;
+        let matched = self.text_edge(&tail, part, true)?;
+        let after = format!("(+ {start} (byte_len {part}))");
+        let index = format!("(+ (char_index {text} {start}) (str.len {part}))");
+        state.path.push(format!("(=> {matched} (= (char_index {text} {after}) {index}))"));
+        Ok(matched)
+    }
+
     /// A matched prefix or suffix locates one UTF-8 boundary exactly, even if
     /// the rest of the text is not ASCII.
     fn text_edge(&mut self, text: &str, part: &str, prefix: bool) -> Step<Term> {
@@ -2912,7 +2932,10 @@ impl<'a> Prover<'a> {
                 state.path.push(format!("(=> (= (seq.len {a}) 1) (= {joined} {first}))"));
                 joined
             }
-            "str::starts_with" => self.text_edge(a, b, true)?,
+            "str::starts_with" => {
+                let start = values.get(2).map_or("0", String::as_str);
+                self.text_prefix_at(a, b, start, state, site)?
+            }
             "str::ends_with" => self.text_edge(a, b, false)?,
             "Map::from" => self.map_from_list(ty, a)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
