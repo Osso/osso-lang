@@ -199,6 +199,8 @@ fn main() {
 
 `greet Ann Bo -g Hi --loud` prints `Hi 2 people!`. `greet --help` shows each argument with its help, and a wrong argument ends the program with exit code 2. With `osso run`, the arguments come after `--`. For commands such as `shop add tea`, use an enum: the variant `Add { name: str }` is the command `add` with its arguments, and `#[Help { ... }]` stands before the variant.
 
+With `version: "1.2"`, the pure functions `cli::read` and `cli::read_bytes` return `Err(CliError::Help("greet 1.2"))` when they reach the `--version` option for `greet`, without printing or exiting.
+
 ### Keep raw path bytes
 
 Use `cli::parse_bytes` with an explicit `List<bytes>` when a path can contain non-UTF-8 bytes. The fields `bytes`, `Option<bytes>`, and `List<bytes>` keep the original bytes. Other fields still require UTF-8 and use the usual typed parsing.
