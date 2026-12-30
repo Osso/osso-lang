@@ -1088,13 +1088,13 @@ impl<'a> Checker<'a> {
         result
     }
 
-    fn arguments(
+    fn match_parameters(
         &mut self,
-        signature: &'a FunctionSignature,
+        signature: &FunctionSignature,
         params: &[Type],
-        args: &'a [ast::Argument],
+        args: &[ast::Argument],
         span: Span,
-    ) -> Vec<Arg> {
+    ) -> Option<Vec<Option<usize>>> {
         let mut positions = Vec::with_capacity(args.len());
         let mut given = vec![false; signature.params.len()];
         let mut locate = argument_positions(signature);
@@ -1113,11 +1113,20 @@ impl<'a> Checker<'a> {
             }
             positions.push(position);
         }
-        if !self.check_argument_count(signature, params, args, &given, span) {
-            // It is not clear which parameter each value belongs to.
+        self.check_argument_count(signature, params, args, &given, span).then_some(positions)
+    }
+
+    fn arguments(
+        &mut self,
+        signature: &'a FunctionSignature,
+        params: &[Type],
+        args: &'a [ast::Argument],
+        span: Span,
+    ) -> Vec<Arg> {
+        let Some(positions) = self.match_parameters(signature, params, args, span) else {
             self.check_stray(args);
             return Vec::new();
-        }
+        };
         let mut values: Vec<Option<Arg>> = args.iter().map(|_| None).collect();
         // Other arguments can determine both closure inputs and the errors of a callback.
         for callbacks in [false, true] {
@@ -1126,17 +1135,13 @@ impl<'a> Checker<'a> {
                 if needs_argument_types(arg, param) != callbacks {
                     continue;
                 }
-                values[index] = match positions[index] {
-                    Some(position) => {
-                        let param = &signature.params[position];
-                        let value = self.argument(arg, &params[position], param);
-                        Some(Arg { param: position as u32, mutable: param.mutable, value })
-                    }
-                    None => {
-                        self.check_stray(std::slice::from_ref(arg));
-                        None
-                    }
+                let Some(position) = positions[index] else {
+                    self.check_stray(std::slice::from_ref(arg));
+                    continue;
                 };
+                let param = &signature.params[position];
+                let value = self.argument(arg, &params[position], param);
+                values[index] = Some(Arg { param: position as u32, mutable: param.mutable, value });
             }
             self.solve_bounds();
         }
