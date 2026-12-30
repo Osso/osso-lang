@@ -419,11 +419,11 @@ fn sorted_by(mut list: Value, key: &Value) -> Value {
     if list.is_shared() {
         sort_items(list.as_list().iter().cloned(), keys)
     } else {
-        sort_items(std::mem::take(list_mut(&mut list)).into_iter(), keys)
+        sort_items(std::mem::take(list_mut(&mut list)), keys)
     }
 }
 
-fn sort_items(items: impl Iterator<Item = Value>, keys: Vec<Value>) -> Value {
+fn sort_items(items: impl IntoIterator<Item = Value>, keys: Vec<Value>) -> Value {
     if let Some(ranks) = keys.iter().map(number_rank).collect::<Option<Vec<_>>>() {
         drop(keys);
         // Half the memory of the general form below, which matters for millions of numbers.
