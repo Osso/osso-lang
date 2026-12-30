@@ -170,7 +170,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
 
 - `compiler/src/resolve.rs` (test module): imports, visibility
 - `compiler/tests/programs.rs`: the behavior of whole programs
-- `compiler/src/check/tests.rs`: bodies, conversions, errors, `match`, purity, mutation
+- `compiler/src/check/tests.rs`: bodies, conversions, errors, `match`, purity, mutation. `a_match_covers_every_value` asserts the E0426 patterns `Ok(false)`, `Err(E::Y(_))`, and `Err(e: S)`. No test here asserts the new syntax for structs, record variants, one-item tuples, or variants declared with `()`.
 - `compiler/src/exhaustive.rs` (test module): pattern coverage
 - `compiler/src/signature.rs` (test module): declared types, traits, `impl` placement
 
