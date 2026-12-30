@@ -23,8 +23,18 @@ use std::ops::Range;
 /// An empty call can also use the expected result type for a collection literal fix.
 enum Lookup<'t> {
     Value,
-    Call,
+    Call(&'t [ast::Argument]),
     EmptyCall(Span, Want<'t>),
+}
+
+impl<'t> Lookup<'t> {
+    fn arguments(&self) -> Option<&'t [ast::Argument]> {
+        match self {
+            Self::Value => None,
+            Self::Call(args) => Some(args),
+            Self::EmptyCall(..) => Some(&[]),
+        }
+    }
 }
 
 /// What a path in an expression names.
@@ -65,6 +75,29 @@ fn argument_position(
         None => (index < signature.params.len()).then_some(index),
         Some(name) => signature.params.iter().position(|param| param.name == name.text),
     }
+}
+
+/// Check the written slots of a proposed call without emitting new diagnostics.
+fn arguments_match<'a>(
+    signature: &FunctionSignature,
+    args: impl Iterator<Item = &'a ast::Argument>,
+    fits: impl Fn(usize, &Type) -> bool,
+) -> bool {
+    let mut given = vec![false; signature.params.len()];
+    for (index, arg) in args.enumerate() {
+        let Some(position) = argument_position(signature, index, arg) else { return false };
+        let param = &signature.params[position];
+        if given[position] || param.mutable != arg.mutable || !fits(index, &param.ty) {
+            return false;
+        }
+        given[position] = true;
+    }
+    signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
+}
+
+fn value_accepts(ty: &Type, args: &[ast::Argument]) -> bool {
+    matches!(ty, Type::Function { params, .. } if params.len() == args.len())
+        && args.iter().all(|arg| arg.name.is_none() && !arg.mutable)
 }
 
 /// A call with parameter names in place of the arguments. Omit trailing defaults.
@@ -153,6 +186,29 @@ impl<'a> Checker<'a> {
         (item.module == module && is_visible).then_some(meaning)
     }
 
+    pub(super) fn callable_name(&self, name: &str, args: &[ast::Argument]) -> bool {
+        if matches!(name, "Ok" | "Err") {
+            return args.len() == 1;
+        }
+        if let Some(id) = self.local(name) {
+            let ty = &self.locals[id.0 as usize].ty;
+            return value_accepts(self.inference.shallow(ty), args);
+        }
+        if name == "Some" {
+            return matches!(args, [ast::Argument { name: None, .. }]);
+        }
+        self.callable_item(self.meaning(name), args)
+    }
+
+    fn callable_item(&self, meaning: Option<Meaning>, args: &[ast::Argument]) -> bool {
+        let Some(Meaning::Item(item)) = meaning else { return false };
+        match self.shared.signatures.get(item) {
+            Signature::Function(signature) => arguments_match(signature, args.iter(), |_, _| true),
+            Signature::Const(ty) => value_accepts(ty, args),
+            _ => false,
+        }
+    }
+
     /// Resolves a path and reports a name that does not exist.
     fn target(&mut self, path: &ast::Path, lookup: Lookup<'_>) -> Option<Target<'a>> {
         let (last, before) = path.segments.split_last().expect("a path has a segment");
@@ -180,9 +236,9 @@ impl<'a> Checker<'a> {
             };
         }
         let mut error = not_in_module(self.shared.program, module, last);
-        if !matches!(lookup, Lookup::Value)
+        if let Some(args) = lookup.arguments()
             && let Some(fix) = &error.fix
-            && !self.callable_item(self.visible_item(module, &fix.replacement))
+            && !self.callable_item(self.visible_item(module, &fix.replacement), args)
         {
             error.fix = None;
         }
@@ -212,7 +268,7 @@ impl<'a> Checker<'a> {
                 None
             }
             None => {
-                self.unknown_name(last, !matches!(lookup, Lookup::Value));
+                self.unknown_name(last, lookup.arguments());
                 None
             }
         }
@@ -737,7 +793,7 @@ impl<'a> Checker<'a> {
         let lookup = if args.is_empty() && type_args.is_empty() {
             Lookup::EmptyCall(span, want)
         } else {
-            Lookup::Call
+            Lookup::Call(args)
         };
         let Some(target) = self.target(path, lookup) else {
             if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
@@ -1453,21 +1509,12 @@ impl<'a> Checker<'a> {
                 return false;
             }
         }
-        let mut given = vec![false; signature.params.len()];
-        for (index, (arg, found)) in args.iter().enumerate() {
-            let Some(position) = argument_position(signature, index, arg) else { return false };
-            let param = &signature.params[position];
-            let callee = &method.callee;
-            let target = param.ty.substitute(&callee.type_args, callee.implementer.as_ref());
-            if given[position]
-                || param.mutable != arg.mutable
-                || !self.argument_fits(Some(&arg.value), found, &target)
-            {
-                return false;
-            }
-            given[position] = true;
-        }
-        signature.params.iter().zip(given).all(|(param, given)| given || param.has_default)
+        let callee = &method.callee;
+        arguments_match(signature, args.iter().map(|(arg, _)| *arg), |index, ty| {
+            let (arg, found) = &args[index];
+            let target = ty.substitute(&callee.type_args, callee.implementer.as_ref());
+            self.argument_fits(Some(&arg.value), found, &target)
+        })
     }
 
     /// Widening needs an expression to convert. A list literal has one per item, but

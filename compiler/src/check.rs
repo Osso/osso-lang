@@ -1485,26 +1485,7 @@ impl<'a> Checker<'a> {
         ))
     }
 
-    fn callable_name(&self, name: &str) -> bool {
-        if let Some(id) = self.local(name) {
-            let ty = &self.locals[id.0 as usize].ty;
-            return matches!(self.inference.shallow(ty), Type::Function { .. });
-        }
-        if matches!(name, "Some" | "Ok" | "Err") {
-            return true;
-        }
-        self.callable_item(self.meaning(name))
-    }
-
-    fn callable_item(&self, meaning: Option<Meaning>) -> bool {
-        let Some(Meaning::Item(item)) = meaning else { return false };
-        matches!(
-            self.shared.signatures.get(item),
-            Signature::Function(_) | Signature::Const(Type::Function { .. })
-        )
-    }
-
-    fn unknown_name(&mut self, name: &Name, called: bool) {
+    fn unknown_name(&mut self, name: &Name, args: Option<&[ast::Argument]>) {
         let Shared { program, resolved, .. } = self.shared;
         let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
         let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
@@ -1514,7 +1495,7 @@ impl<'a> Checker<'a> {
         // Reject a bad repair rather than guessing a more distant spelling.
         let near = of_other_case
             .or_else(|| closest(&name.text, locals.chain(names)))
-            .filter(|candidate| !called || self.callable_name(candidate));
+            .filter(|candidate| args.is_none_or(|args| self.callable_name(candidate, args)));
         let error =
             Diagnostic::new("E0400", name.span, format!("there is no `{}` here", name.text));
         let known = habits::replacement(&name.text).map(String::from);
