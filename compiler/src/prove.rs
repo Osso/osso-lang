@@ -2650,6 +2650,8 @@ impl<'a> Prover<'a> {
         let text = format!("(str.++ {left} {right})");
         let (first, second) = (self.byte_len(left)?, self.byte_len(right)?);
         self.tell(&format!("(assert (= (byte_len {text}) (+ {first} {second})))"))?;
+        // Sorting can compare the joined value without a direct comparison in the source.
+        self.tell(&format!(r#"(assert (= (text_before {left} {text}) (distinct {right} "")))"#))?;
         self.utf16_fact(format!(
             "(= (utf16_len {text}) (+ (utf16_len {left}) (utf16_len {right})))"
         ))?;
