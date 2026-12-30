@@ -1511,6 +1511,43 @@ fn third_recursive_body_call_checks_a_rotated_tuple_error() {
     });
 }
 
+const MASKED_RECURSIVE_UNION_ERRORS: &str = "
+    struct Extra {}
+    type U<A, B, C> = Other | A | B | C;
+    type V<A, B, C> = Other | A | B | C | int;";
+
+#[test]
+fn recursive_fields_keep_error_pairs_separate() {
+    assert_masked_recursive_union_conflict(ROTATED_TUPLE_CONFLICT, |first| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS} {MASKED_RECURSIVE_UNION_ERRORS}
+            struct F<T> {{ v: T }}
+            struct Chain<X, Y, A, B, C, D> {{
+                value: int ! X | E<(A, B, C, D)> | Y | F<U<A, B, C>>,
+                next: Option<Chain<E<(int, C, A, List<D>)>, F<V<B, C, A>>, B, C, A, List<D>>>,
+            }}
+            fn take(x: Chain<Other, Extra, {first}, int, int, int>) {{}}"
+        )
+    });
+}
+
+#[test]
+fn recursive_calls_keep_error_pairs_separate() {
+    assert_masked_recursive_union_conflict(ROTATED_TUPLE_CONFLICT, |first| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS} {MASKED_RECURSIVE_UNION_ERRORS}
+            struct F<T> {{}}
+            fn chain<X, Y, A, B, C, D>(x: X, y: Y, a: A, b: B, c: C, d: D) {{
+                let result: int ! X | E<(A, B, C, D)> | Y | F<U<A, B, C>> = Err(x);
+                print(result);
+                let next: F<V<B, C, A>> = F {{}};
+                chain(E {{ v: (1, c, a, [d]) }}, next, b, c, a, [d]);
+            }}
+            fn take(a: {first}) {{ chain(Other {{}}, Extra {{}}, a, 2, 3, 4); }}"
+        )
+    });
+}
+
 #[test]
 fn third_recursive_field_expansion_checks_a_shifted_nested_parameter() {
     let cases = [
