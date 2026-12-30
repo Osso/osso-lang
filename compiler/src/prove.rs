@@ -86,7 +86,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         replacements: HashMap::default(),
         indexed_texts: foldhash::HashSet::default(),
         measured_texts: foldhash::HashSet::default(),
-        utf16_positions: HashMap::default(),
+        utf16_texts: foldhash::HashSet::default(),
         pending_utf16: Some(Vec::new()),
         byte_views: HashMap::default(),
         pending_bytes: Some(Vec::new()),
@@ -255,8 +255,8 @@ struct Prover<'a> {
     indexed_texts: foldhash::HashSet<Term>,
     /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
     measured_texts: foldhash::HashSet<Term>,
-    /// Unit positions converted on the same text, for comparing their byte offsets.
-    utf16_positions: HashMap<Term, Vec<Term>>,
+    /// Texts with observed UTF-16 conversions. Order only the offsets a proof compares.
+    utf16_texts: foldhash::HashSet<Term>,
     /// Unrelated length facts can stall quantified list proofs in Z3.
     pending_utf16: Option<Vec<Term>>,
     /// A conversion and its aliases have the same text source. A write makes a new term.
@@ -289,6 +289,13 @@ fn all(terms: &[Term]) -> Term {
         [one] => one.clone(),
         _ => format!("(and {})", terms.join(" ")),
     }
+}
+
+fn utf16_order(text: &str, a: &str, b: &str) -> Term {
+    format!(
+        "(=> (and (>= (char_index {text} {a}) 0) (>= (char_index {text} {b}) 0))
+            (= (< {a} {b}) (< (utf16_index {text} {a}) (utf16_index {text} {b}))))"
+    )
 }
 
 fn number_term(text: &str, is_num: bool) -> Term {
@@ -1408,6 +1415,11 @@ impl<'a> Prover<'a> {
                 ));
             }
         };
+        if matches!(kind, Kind::Int) && matches!(name, "<" | "<=" | ">" | ">=") {
+            for text in &self.utf16_texts {
+                state.path.push(utf16_order(text, a, b));
+            }
+        }
         Ok(format!("({name} {a} {b})"))
     }
 
@@ -2617,25 +2629,8 @@ impl<'a> Prover<'a> {
                 (<= {units} {offset} (* 3 {units}))
                 (= (utf16_index {text} {offset}) {units}))))"
         ))?;
-        self.order_utf16_offsets(text, units, &offset)?;
+        self.utf16_texts.insert(text.into());
         self.option_value(ty, &present, offset)
-    }
-
-    fn order_utf16_offsets(&mut self, text: &str, units: &str, offset: &str) -> Step<()> {
-        let seen = self.utf16_positions.entry(text.into()).or_default();
-        if seen.iter().any(|old| old == units) {
-            return Ok(());
-        }
-        for old in seen.iter() {
-            let other = format!("(utf16_offset {text} {old})");
-            let fact = format!(
-                "(assert (=> (and (>= {offset} 0) (>= {other} 0))
-                    (= (< {offset} {other}) (< {units} {old}))))"
-            );
-            self.solver.tell(&fact).map_err(Verdict::Unknown)?;
-        }
-        seen.push(units.into());
-        Ok(())
     }
 
     fn adjacent_boundary(&mut self, text: &str, at: &str, forward: bool, ty: &Type) -> Step<Term> {
@@ -2676,6 +2671,9 @@ impl<'a> Prover<'a> {
         self.require(state, format!("(and (>= {first} 0) (>= {last} 0))"), site)?;
         // Valid UTF-8 boundaries have the same order in bytes and in characters.
         state.path.push(format!("(= (<= {start} {end}) (<= {first} {last}))"));
+        if self.utf16_texts.contains(text) {
+            state.path.push(utf16_order(text, start, end));
+        }
         self.require(state, format!("(<= {start} {end})"), site)?;
         let part = format!("(str.substr {text} {first} (- {last} {first}))");
         state.path.push(format!("(= (byte_len {part}) (- {end} {start}))"));
