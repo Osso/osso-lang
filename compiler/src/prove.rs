@@ -18,7 +18,7 @@ use crate::hir::{
     self, Arg, Body, Condition, Conversion, Expr, ExprKind, LocalId, Pattern, PatternKind,
     Statement,
 };
-use crate::ir::{Callee, FunctionId};
+use crate::ir::{Callee, FunctionId, Native};
 use crate::literal;
 use crate::lower::Context;
 use crate::program::Program;
@@ -1658,26 +1658,9 @@ impl<'a> Prover<'a> {
                 all[arg.param as usize] = Some(value);
             }
             if let Callee::Native(native) = &code {
-                let path = path_in_module(&this.analysis.signatures, native.item, native.method);
                 let values: Vec<_> = first.into_iter().chain(all.into_iter().flatten()).collect();
-                if path == "panic" {
-                    this.require(&mut state, "false".into(), site)?;
-                    return Ok(Vec::new());
-                }
-                let (model, value) = if path == "read"
-                    && this.program.module(native.item.module).source.name == "std::binary"
-                {
-                    let params = &signature.params;
-                    (
-                        "std::binary::read",
-                        this.binary_read(&values, &params[2].ty, &params[3].ty, &ty)?,
-                    )
-                } else {
-                    let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
-                    (&*path, this.native(&path, &values, receiver.as_ref(), &ty, &mut state, site)?)
-                };
-                this.trust(model);
-                return Ok(vec![(state, Exit::Value(this.short(value, &ty)?))]);
+                let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
+                return this.call_native(*native, &values, receiver.as_ref(), &ty, state, site);
             }
             let Callee::Function(FunctionId::Body(id)) = code else {
                 return unknown(format!(
@@ -1718,6 +1701,36 @@ impl<'a> Prover<'a> {
             }
             this.run_body(inner, locals, state, &ty, signature.pure, site)
         })
+    }
+
+    fn call_native(
+        &mut self,
+        native: Native,
+        values: &[Term],
+        receiver: Option<&Type>,
+        ty: &Type,
+        mut state: State,
+        site: Site<'a>,
+    ) -> Step<Flows<Term>> {
+        let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+        if path == "panic" {
+            self.require(&mut state, "false".into(), site)?;
+            return Ok(Vec::new());
+        }
+        let value = if path == "read"
+            && self.program.module(native.item.module).source.name == "std::binary"
+        {
+            self.trust("std::binary::read");
+            let Signature::Function(sig) = self.analysis.signatures.get(native.item) else {
+                unreachable!()
+            };
+            self.binary_read(values, &sig.params[2].ty, &sig.params[3].ty, ty)?
+        } else {
+            let value = self.native(&path, values, receiver, ty, &mut state, site)?;
+            self.trust(&path);
+            value
+        };
+        Ok(vec![(state, Exit::Value(self.short(value, ty)?))])
     }
 
     fn run_body(
