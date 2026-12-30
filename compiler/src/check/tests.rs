@@ -1456,6 +1456,11 @@ fn third_recursive_field_expansion_checks_a_rotated_tuple_error() {
             ["fn(int) -> int ! Other", "fn(int) -> str ! Other"],
         ),
         (
+            "fn() -> A ! Other | A | B | C",
+            "fn() -> int ! Other | B | C | A | int",
+            ["fn() -> int ! Other | int | str", "fn() -> str ! Other | int | str"],
+        ),
+        (
             "fn(int) -> int ! Fail<A>",
             "fn(int) -> int ! Fail<int>",
             ["fn(int) -> int ! Fail<int>", "fn(int) -> int ! Fail<str>"],
@@ -1569,13 +1574,9 @@ fn recursive_expansions_distinguish_comparisons_within_one_error_pair() {
             let probe = probe.replace("FIRST", first);
             format!("{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {chain} {probe}")
         };
-        let expected = format!(
-            "E0310 `match` cannot tell the errors `E<(int, int, int, List<List<List<int>>>, {tail})>` and \
-            `E<(str, int, int, List<List<List<int>>>, {tail})>` apart: a value does not know its type arguments \
-            [use another struct or enum for one of them, such as with `map_err`]"
-        );
-        assert_eq!(errors(&source("str")), [expected], "{chain}");
-        assert_eq!(errors(&source("int")), NONE, "{chain}");
+        let [left, right] = ["int", "str"]
+            .map(|head| format!("E<({head}, int, int, List<List<List<int>>>, {tail})>"));
+        assert_masked_recursive_union_conflict([&left, &right], source);
     }
 }
 
