@@ -194,6 +194,19 @@ enum Exit<T> {
 /// The ways through a part of the program. Exactly one is taken, or none after a panic.
 type Flows<T> = Vec<(State, Exit<T>)>;
 
+/// Evaluate in source order before placing arguments in parameter order. Omitted defaults stay None.
+fn parameter_order<T: Default + Clone>(
+    args: &[Arg],
+    values: impl Iterator<Item = T>,
+    count: usize,
+) -> Vec<T> {
+    let mut ordered = vec![T::default(); count];
+    for (arg, value) in args.iter().zip(values) {
+        ordered[arg.param as usize] = value;
+    }
+    ordered
+}
+
 /// Evaluates what follows a condition that holds or does not hold.
 type Side<'s, S> = &'s mut dyn FnMut(&mut S, State, bool) -> Step<Flows<Term>>;
 
@@ -1966,10 +1979,7 @@ impl<'a> Prover<'a> {
         let flows = self.eval_all(frame, &exprs, state)?;
         self.then(flows, |this, mut state, mut values| {
             let first = receiver.map(|_| values.remove(0));
-            let mut all: Vec<Option<Term>> = vec![None; signature.params.len()];
-            for (arg, value) in args.iter().zip(values) {
-                all[arg.param as usize] = Some(value);
-            }
+            let all = parameter_order(args, values.into_iter().map(Some), signature.params.len());
             if let Callee::Native(native) = &code {
                 let values: Vec<_> = first.into_iter().chain(all.into_iter().flatten()).collect();
                 let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
@@ -2361,13 +2371,8 @@ impl<'a> Prover<'a> {
         parts.extend(args.iter().map(|arg| &arg.value));
         let flows = self.eval_all(frame, &parts, state)?;
         self.then(flows, |this, mut state, mut values| {
-            let (indexes, arguments) = values.split_at_mut(count);
-            // Evaluate in source order, then put named arguments in parameter order.
-            let mut ordered = vec![Term::new(); args.len()];
-            for (arg, value) in args.iter().zip(arguments) {
-                ordered[arg.param as usize] = std::mem::take(value);
-            }
-            let arguments = ordered.as_slice();
+            let arguments = parameter_order(args, values.drain(count..), args.len());
+            let indexes = values.as_slice();
             let old = this.read(frame, place, indexes, &mut state)?;
             let of = this.ty(frame, &place.ty);
             let (new, result) = match path {
@@ -2376,7 +2381,7 @@ impl<'a> Prover<'a> {
                     (format!("(seq.++ {old} {unit})"), this.data(ty, 0, &[])?)
                 }
                 "bytes::overwrite" | "List::overwrite" | "bytes::fill" | "List::fill" => {
-                    let new = this.overwrite(&of, &old, arguments, &mut state, site)?;
+                    let new = this.overwrite(&of, &old, &arguments, &mut state, site)?;
                     (new, this.data(ty, 0, &[])?)
                 }
                 "List::push" => {
@@ -2388,7 +2393,7 @@ impl<'a> Prover<'a> {
                     let (present, last) = this.list_read(&old, &index, &mut state)?;
                     (prefix, this.option_value(ty, &present, last)?)
                 }
-                _ => this.change_map(&of, &old, arguments, ty, &mut state)?,
+                _ => this.change_map(&of, &old, &arguments, ty, &mut state)?,
             };
             let new = if matches!(path, "List::push" | "List::pop") {
                 let list = this.define(new, &of)?;
