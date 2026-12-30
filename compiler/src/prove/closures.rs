@@ -437,6 +437,9 @@ impl<'a> Prover<'a> {
         let same =
             self.for_items(left, |index, item| format!("(= {item} {})", self.item(right, index)));
         let by_index = format!("(and (= {} {}) {same})", self.length(left), self.length(right));
+        if let Some(same_sources) = self.same_pair_sources(left, right) {
+            return format!("(or {same_sources} {by_index})");
+        }
         let (Some((xs, a)), Some((ys, b))) = (self.filters.get(left), self.filters.get(right))
         else {
             return by_index;
@@ -444,6 +447,20 @@ impl<'a> Prover<'a> {
         // Identical decisions on equal input sequences keep the same occurrences in order.
         let decisions = self.for_items(xs, |_, item| format!("(= {} {})", a.at(item), b.at(item)));
         format!("(or {by_index} (and (= {xs} {ys}) {decisions}))")
+    }
+
+    /// Equal sources suffice. Zip can also ignore a different suffix on the longer side.
+    fn same_pair_sources(&self, left: &str, right: &str) -> Option<Term> {
+        let (a, _) = self.pair_views.get(left)?;
+        let (b, _) = self.pair_views.get(right)?;
+        match (a, b) {
+            (PairSource::List(x), PairSource::List(y))
+            | (PairSource::Bytes(x), PairSource::Bytes(y)) => Some(format!("(= {x} {y})")),
+            (PairSource::Zip(x, y), PairSource::Zip(u, v)) => {
+                Some(format!("(and (= {x} {u}) (= {y} {v}))"))
+            }
+            _ => None,
+        }
     }
 
     /// That `condition`, which gets an index and its item, holds for the whole list.
