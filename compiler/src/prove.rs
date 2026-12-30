@@ -2027,7 +2027,11 @@ impl<'a> Prover<'a> {
                 this.text_slice(items, start, &end, &mut state, site)?
             } else {
                 this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
-                this.list_part(items, start, &format!("(- {end} {start})"), &ty, &mut state)?
+                let length = format!("(- {end} {start})");
+                let part = format!("(seq.extract {items} {start} {length})");
+                this.list_part(items, part, &ty, &mut state, |text| {
+                    format!("(str.substr {text} {start} {length})")
+                })?
             };
             Ok(vec![(state, Exit::Value(part))])
         })
@@ -2248,15 +2252,13 @@ impl<'a> Prover<'a> {
     fn list_part(
         &mut self,
         list: &str,
-        start: &str,
-        length: &str,
+        part: Term,
         ty: &Type,
         state: &mut State,
+        substring: impl FnOnce(&str) -> Term,
     ) -> Step<Term> {
-        let part = format!("(seq.extract {list} {start} {length})");
         let Some(text) = self.char_views.get(list) else { return Ok(part) };
-        let substring = format!("(str.substr {text} {start} {length})");
-        self.character_view(part, &substring, ty, state)
+        self.character_view(part, &substring(text), ty, state)
     }
 
     fn byte_offset_from_char(&mut self, text: &str, count: &str, ty: &Type) -> Step<Term> {
@@ -2421,11 +2423,17 @@ impl<'a> Prover<'a> {
                 let (inside, item) = self.list_read(a, &index, state)?;
                 self.option_value(ty, &inside, item)?
             }
-            // A count outside the list means all items or none.
-            "List::take" => self.list_part(a, "0", b, ty, state)?,
+            // Split the boundary cases explicitly: the solver otherwise has to infer the
+            // clipping rules of two different sequence theories to rejoin the parts.
+            "List::take" => self.list_part(a, format!("(seq.extract {a} 0 {b})"), ty, state, |s| {
+                format!(r#"(ite (<= {b} 0) "" (ite (>= {b} (str.len {s})) {s} (str.substr {s} 0 {b})))"#)
+            })?,
             "List::skip" => {
-                let count = format!("(ite (< {b} 0) 0 {b})");
-                self.list_part(a, &count, &format!("(seq.len {a})"), ty, state)?
+                let part = format!("(seq.extract {a} (ite (< {b} 0) 0 {b}) (seq.len {a}))");
+                self.list_part(a, part, ty, state, |s| {
+                    let tail = format!("(str.substr {s} {b} (- (str.len {s}) {b}))");
+                    format!(r#"(ite (<= {b} 0) {s} (ite (>= {b} (str.len {s})) "" {tail}))"#)
+                })?
             }
             "Option::is_some" | "Option::is_none" => {
                 let variant = if path == "Option::is_some" { SOME } else { NONE };
