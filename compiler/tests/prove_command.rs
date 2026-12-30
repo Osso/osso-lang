@@ -16,9 +16,14 @@ fn osso(args: &[&str]) -> (String, i32) {
 /// Checks what `prove` says about the functions of a program.
 fn check(name: &str, source: &str, expected: &str) {
     let code = if expected.contains("disproved: ") { 1 } else { 3 };
-    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
-    std::fs::write(&file, source).unwrap();
-    assert_eq!(osso(&["prove", "--all", &format!("{name}.osl")]), (expected.to_string(), code));
+    let file = format!("{name}.osl");
+    write_program(&file, source);
+    assert_eq!(osso(&["prove", "--all", &file]), (expected.to_string(), code));
+}
+
+fn write_program(file: &str, source: &str) {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(file);
+    std::fs::write(path, source).unwrap();
 }
 
 /// Compare the proof models with the same contracts on generated inputs.
@@ -28,11 +33,36 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 27, "{report}");
-    assert!(report.contains("trusts the models of: Option::and_then"), "{report}");
-    assert!(report.contains("Option::is_some_and"), "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 28, "{report}");
+    assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
+    let trusts: Vec<_> = report
+        .lines()
+        .filter_map(|line| line.strip_prefix("  trusts the models of: "))
+        .flat_map(|names| names.split(", "))
+        .collect();
+    for model in
+        ["Option::and_then", "Option::is_some_and", "Map::entries", "Map::is_empty", "Map::len"]
+    {
+        assert!(trusts.contains(&model), "missing {model}: {report}");
+    }
     let (report, code) = osso(&["test", laws]);
-    assert!(report.starts_with("27 passed, 0 failed") && code == 0, "{report}");
+    assert_eq!(code, 0, "{report}");
+    assert!(report.starts_with("28 passed, 0 failed"), "{report}");
+}
+
+#[test]
+fn a_duplicate_key_model_is_not_a_successful_replay() {
+    check(
+        "distinct",
+        "pure fn distinct(m: Map<int, int>) -> int
+    requires m.len() == 2
+    ensures m.entries()[0] != m.entries()[1]
+{ m.len() }
+",
+        r#"unknown: distinct "distinct" at distinct.osl:2
+  the solver's example cannot be represented as an Osso input
+"#,
+    );
 }
 
 #[test]
@@ -278,6 +308,68 @@ fn main() {}
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);
+}
+
+#[test]
+fn a_false_map_size_claim_is_disproved_by_replay() {
+    let file = "map_replay.osl";
+    // Generated keys cannot reach 700000. The solver must supply the singleton map.
+    let source = "\
+pure fn wrong_size(names: Map<int, str>) -> int
+    ensures result != 1 || names.entries()[0].0 != 700000
+{ names.len() }
+fn main() {}
+";
+    write_program(file, source);
+    let (report, code) = osso(&["test", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.starts_with("1 passed, 0 failed"), "{report}");
+
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: map_replay \"wrong_size\" at "), "{report}");
+    assert!(report.contains("the contract does not hold: ensures result != 1"), "{report}");
+    assert!(report.contains("names = [700000:"), "{report}");
+}
+
+#[test]
+fn map_comparisons_and_lookup_are_unknown() {
+    let file = "map_unknown.osl";
+    let source = r#"
+pure fn same_maps(left: Map<int, str>, right: Map<int, str>) -> bool
+    ensures result == (right == left)
+{ left == right }
+pure fn same_map_lists(left: List<Map<int, str>>, right: List<Map<int, str>>) -> bool
+    ensures result == (right == left)
+{ left == right }
+pure fn same_optional_maps(left: Option<Map<int, str>>, right: Option<Map<int, str>>) -> bool
+    ensures result == (right == left)
+{ left == right }
+pure fn lookup(names: Map<int, str>) -> Option<str>
+    ensures result.is_none() == names.is_empty()
+{ if names.is_empty() { None } else { names.get(names.entries()[0].0) } }
+pure fn index(names: Map<int, str>) -> str
+    ensures names.is_empty() || result == names.entries()[0].1
+{ if names.is_empty() { "" } else { names[names.entries()[0].0] } }
+fn main() {}
+"#;
+    write_program(file, source);
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    let order = "equality ignores entry order";
+    let expected = [
+        ("same_maps", order),
+        ("same_map_lists", order),
+        ("same_optional_maps", order),
+        ("lookup", "`Map::get`"),
+        ("index", "it uses a map"),
+    ];
+    for (name, reason) in expected {
+        let title = format!("unknown: map_unknown \"{name}\" at ");
+        let mut lines = report.lines().skip_while(|line| !line.starts_with(&title));
+        assert!(lines.next().is_some(), "missing {title}: {report}");
+        assert!(lines.next().is_some_and(|line| line.contains(reason)), "{name}: {report}");
+    }
 }
 
 #[test]

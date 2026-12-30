@@ -102,8 +102,13 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         for failure in
             test_run::run(&tests, &not_proved, &address, test_run::LIMIT).map_err(fail)?
         {
+            let test = &tests[failure.test];
             if !failure.is_undecided {
-                disproved.insert(tests[failure.test].body, failure.reason);
+                disproved.insert(test.body, failure.reason);
+            } else if test.example.is_some() {
+                proofs.get_mut(&test.body).expect("a solver example").verdict = Verdict::Unknown(
+                    "the solver's example cannot be represented as an Osso input".into(),
+                );
             }
         }
     }
