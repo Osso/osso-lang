@@ -1447,25 +1447,38 @@ const ROTATED_TUPLE_CONFLICT: [&str; 2] =
 #[test]
 fn third_recursive_field_expansion_checks_a_rotated_tuple_error() {
     let cases = [
-        ("A", "int", "str"),
-        ("fn(A) -> int", "fn(int) -> int", "fn(str) -> int"),
-        ("fn(int) -> A", "fn(int) -> int", "fn(int) -> str"),
-        ("fn(int) -> A ! Other", "fn(int) -> int ! Other", "fn(int) -> str ! Other"),
-        ("fn(int) -> int ! Fail<A>", "fn(int) -> int ! Fail<int>", "fn(int) -> int ! Fail<str>"),
+        ("A", "int", ["int", "str"]),
+        ("fn(A) -> int", "fn(int) -> int", ["fn(int) -> int", "fn(str) -> int"]),
+        ("fn(int) -> A", "fn(int) -> int", ["fn(int) -> int", "fn(int) -> str"]),
+        (
+            "fn(int) -> A ! Other",
+            "fn(int) -> int ! Other",
+            ["fn(int) -> int ! Other", "fn(int) -> str ! Other"],
+        ),
+        (
+            "fn(int) -> int ! Fail<A>",
+            "fn(int) -> int ! Fail<int>",
+            ["fn(int) -> int ! Fail<int>", "fn(int) -> int ! Fail<str>"],
+        ),
         (
             "fn(int) -> int ! Other | Fail<A>",
             "fn(int) -> int ! Fail<int> | Other",
-            "fn(int) -> int ! Fail<str> | Other",
+            ["fn(int) -> int ! Fail<int> | Other", "fn(int) -> int ! Fail<str> | Other"],
         ),
+        ("Get<A>", "Get<int>", ["Get<int>", "Get<str>"]),
+        ("Get<A> & Extra", "Extra & Get<int>", ["Extra & Get<int>", "Extra & Get<str>"]),
+        ("Failures<A>", "Failures<int>", ["Fail<int> | Other", "Fail<str> | Other"]),
     ];
     let error = |head| format!("E<({head}, int, int, List<List<List<int>>>)>");
-    for (field_head, next_head, expanded_head) in cases {
-        let initial_error = error(next_head);
-        let expanded_error = error(expanded_head);
+    for (field_head, next_head, expected_heads) in cases {
+        let [initial_error, expanded_error] = expected_heads.map(error);
         assert_masked_recursive_union_conflict([&initial_error, &expanded_error], |first| {
             format!(
                 "{RECURSIVE_EXPANSION_ERRORS}
+                trait Get<T> {{ pure fn get(self) -> T; }}
+                trait Extra {{}}
                 struct Fail<T> {{ v: T }}
+                type Failures<T> = Fail<T> | Other;
                 struct Chain<X, A, B, C, D> {{
                     value: int ! X | E<({field_head}, B, C, D)>,
                     next: Option<Chain<E<({next_head}, C, A, List<D>)>, B, C, A, List<D>>>,
