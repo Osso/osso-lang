@@ -201,7 +201,7 @@ fn main() {
 
 ### Keep raw path bytes
 
-Use `cli::parse_bytes` when a path can contain non-UTF-8 bytes. The fields `bytes`, `Option<bytes>`, and `List<bytes>` keep the original bytes. Other fields still require UTF-8 and use the usual typed parsing.
+Use `cli::parse_bytes` with an explicit `List<bytes>` when a path can contain non-UTF-8 bytes. The fields `bytes`, `Option<bytes>`, and `List<bytes>` keep the original bytes. Other fields still require UTF-8 and use the usual typed parsing.
 
 Save this as `raw_path.osl`. The default path is `-`.
 
@@ -223,7 +223,7 @@ fn main() {
 
 In Bash or Zsh, run `osso run raw_path.osl -- --path=$'a\xff' --count=2`. It prints `61ff` and then `2`, on separate lines. It does not open the path. With `--count=$'\xff'` instead, `cli::parse_bytes` reports that `count` is not UTF-8 and exits with code 2.
 
-The first `--` belongs to `osso run`. A built executable takes the program arguments directly. In both cases, the [launcher](../specs/tooling.md#build-run-eval) rejects non-UTF-8 arguments before `main` unless the program links `env::args_bytes()`, as this example does. Linking it does not change `cli::parse`: that function still panics on non-UTF-8 arguments. Use the pure `cli::read_bytes` to parse an explicit `List<bytes>` without reading the environment.
+The first `--` belongs to `osso run`. A built executable takes the program arguments directly. In both cases, the [launcher](../specs/tooling.md#build-run-eval) rejects non-UTF-8 arguments before `main` unless the program links `env::args_bytes()`, as this example does. Linking it does not change `cli::parse`: that function still panics on non-UTF-8 arguments. Use the pure `cli::read_bytes` to get help or errors without printing or exiting.
 
 ### Read from a file or standard input
 
