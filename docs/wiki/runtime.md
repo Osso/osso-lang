@@ -96,7 +96,7 @@ An operator or an index reads a variable in its slot and does not change the cou
 
 ## Calls and panics
 
-`osso build` copies the command into each standalone program, then appends the image (`compiler/src/image.rs`). Cargo builds the release `osso` package with one code generation unit and strips its symbols. This trades more Rust build time for a smaller copy in both Osso build modes. It does not limit parallel compilation of Osso modules.
+`osso build` copies the command into each standalone program, then appends the image (`compiler/src/image.rs`). Cargo builds the release `osso` package with one code generation unit and strips its symbols. This trades more Rust build time for a smaller copy in both Osso build modes. It does not limit parallel compilation of Osso modules. `compiler/build.rs` asks the linker to pack relative relocations in the command as `DT_RELR`. This reduces the size of every copy without removing unwind data or source positions. The flag does not apply to the shared object that Clang makes for release code.
 
 - A caller puts the arguments at the bottom of its frame. They are the parameter slots of the called function, so nothing is copied. A runtime function gets a pointer to the same place.
 - `r15` points to the `Thread`: the stack limit, this thread's constants (literals, types, and each `const` that is more than a literal, which its function computes at the first use), and the addresses of the runtime functions for the language itself (`Entry`).
