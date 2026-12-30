@@ -2423,6 +2423,21 @@ impl<'a> Prover<'a> {
         )
     }
 
+    fn find_bytes(
+        &mut self,
+        data: &str,
+        part: &str,
+        start: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let index = format!("(seq.indexof {data} {part} {start})");
+        // Link the search to the direct slice comparison without unfolding the search.
+        let matches = bytes_match_at(data, part, start);
+        state.path.push(format!("(= (= {index} {start}) {matches})"));
+        self.option_value(ty, &format!("(>= {index} 0)"), index)
+    }
+
     /// What a runtime function gives.
     fn native(
         &mut self,
@@ -2524,8 +2539,7 @@ impl<'a> Prover<'a> {
                 if path == "bytes::starts_with" {
                     bytes_match_at(a, b, start)
                 } else {
-                    let index = format!("(seq.indexof {a} {b} {start})");
-                    self.option_value(ty, &format!("(>= {index} 0)"), index)?
+                    self.find_bytes(a, b, start, ty, state)?
                 }
             }
             "bytes::contains" => format!("(>= (seq.indexof {a} {b} 0) 0)"),
