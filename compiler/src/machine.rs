@@ -82,9 +82,10 @@ impl Owned {
 
 /// The source position of the code from `at` on, for panic reports.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Place {
+pub struct Place<P = u32> {
     pub at: u32,
-    pub source_offset: u32,
+    /// Byte offset during emission, then line and scalar column in the linked trace.
+    pub source: P,
     /// Runs of live entries in the function's variable table.
     pub live: Vec<std::ops::Range<u32>>,
 }
@@ -412,7 +413,7 @@ impl Emitter<'_> {
         let at = self.bytes.len() as u32;
         // Only the last position before an operation counts.
         self.places.pop_if(|place| place.at == at);
-        self.places.push(Place { at, source_offset: position.span.start, live });
+        self.places.push(Place { at, source: position.span.start, live });
     }
 
     // Reference counts

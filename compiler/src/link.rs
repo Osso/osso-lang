@@ -637,14 +637,17 @@ impl<'a> Linker<'a> {
                 self.natives.number(native);
             }
         }
-        let mut trace = Trace::new(self.program);
         let mut end = 8 * self.natives.known.len();
-        for code in &mut codes {
+        for code in &codes {
             let start = end.next_multiple_of(16);
             self.offsets.insert(code.id, start);
-            trace.add(code, start, &self.analysis.signatures);
             end = start + code.bytes.len();
         }
+        let located = codes.iter_mut().map(|code| {
+            let start = self.offsets[&code.id];
+            (code, start)
+        });
+        let trace = Trace::new(self.program, &self.analysis.signatures, located);
         let mut bytes = vec![0; end];
         for code in codes {
             let start = self.offsets[&code.id];

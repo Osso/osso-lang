@@ -3,7 +3,7 @@
 use crate::check::BodyId;
 use crate::ir::{FunctionId, Original};
 use crate::lower::UNIT;
-use crate::machine::{Code, Owned, Place};
+use crate::machine::{Code, Owned, Place as MachinePlace};
 use crate::program::Program;
 use crate::signature::{Signature, Signatures};
 use osso_runtime::code::Frame;
@@ -18,6 +18,8 @@ pub const MAX_CALLS: usize = 10;
 /// The characters of a value that a report shows.
 const MAX_VALUE: usize = 200;
 
+type Place = MachinePlace<(usize, u32)>;
+
 /// The code of one function, as offsets in the image.
 #[derive(Serialize, Deserialize)]
 struct Region {
@@ -31,43 +33,18 @@ struct Region {
     owned: Owned,
 }
 
-/// Byte offsets needed for panic reports, without a copy of the source text.
-#[derive(Serialize, Deserialize)]
+/// Temporary indexes for dev panic reports and release debug information.
 pub struct SourceMap {
     pub file: String,
-    #[serde(with = "distances")]
     starts: Vec<u32>,
-    #[serde(with = "distances")]
     continuations: Vec<u32>,
 }
 
-/// Postcard needs only one byte for a gap below 128, even far into a file.
-mod distances {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S: Serializer>(offsets: &[u32], out: S) -> Result<S::Ok, S::Error> {
-        let mut previous = 0;
-        out.collect_seq(offsets.iter().map(|&offset| {
-            let gap = offset - previous;
-            previous = offset;
-            gap
-        }))
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<u32>, D::Error> {
-        let mut offsets = Vec::<u32>::deserialize(input)?;
-        let mut previous = 0u32;
-        for offset in &mut offsets {
-            previous = previous
-                .checked_add(*offset)
-                .ok_or_else(|| serde::de::Error::custom("source offset overflow"))?;
-            *offset = previous;
-        }
-        Ok(offsets)
-    }
-}
-
 impl SourceMap {
+    fn resolve(&self, place: MachinePlace) -> Place {
+        Place { at: place.at, source: self.line_column(place.source), live: place.live }
+    }
+
     /// One-based line and Unicode scalar column at a character boundary.
     pub fn line_column(&self, offset: u32) -> (usize, u32) {
         crate::span::indexed_position(&self.starts, &self.continuations, offset)
@@ -91,26 +68,35 @@ pub fn source_maps(program: &Program) -> Vec<SourceMap> {
 pub struct Trace {
     /// In the order of the code.
     regions: Vec<Region>,
-    files: Vec<SourceMap>,
+    files: Vec<String>,
 }
 
 impl Trace {
-    pub fn new(program: &Program) -> Self {
-        Self { regions: Vec::new(), files: source_maps(program) }
-    }
-
-    /// Adds the code of a function, which comes after the code of the others.
-    pub fn add(&mut self, code: &mut Code, start: usize, signatures: &Signatures) {
-        let Some(body) = body_of(code.id) else { return };
-        self.regions.push(Region {
-            start,
-            end: start + code.bytes.len(),
-            name: function_name(code.id, body, signatures),
-            file: body.item.module.0 as usize,
-            places: std::mem::take(&mut code.places),
-            variables: std::mem::take(&mut code.variables),
-            owned: std::mem::take(&mut code.owned),
-        });
+    pub fn new<'a>(
+        program: &Program,
+        signatures: &Signatures,
+        codes: impl Iterator<Item = (&'a mut Code, usize)>,
+    ) -> Self {
+        let maps = source_maps(program);
+        let mut regions = Vec::new();
+        for (code, start) in codes {
+            let Some(body) = body_of(code.id) else { continue };
+            let file = body.item.module.0 as usize;
+            let places = std::mem::take(&mut code.places)
+                .into_iter()
+                .map(|place| maps[file].resolve(place))
+                .collect();
+            regions.push(Region {
+                start,
+                end: start + code.bytes.len(),
+                name: function_name(code.id, body, signatures),
+                file,
+                places,
+                variables: std::mem::take(&mut code.variables),
+                owned: std::mem::take(&mut code.owned),
+            });
+        }
+        Self { regions, files: maps.into_iter().map(|map| map.file).collect() }
     }
 
     /// The compiled frames, the newest first, with the image at address `base`. Only the newest one shows its variables.
@@ -124,9 +110,9 @@ impl Trace {
                 out.push_str("  ...\n");
                 break;
             }
-            let source = &self.files[region.file];
-            let (line, column) = source.line_column(place.source_offset);
-            writeln!(out, "  at {}:{line}:{column} in {}", source.file, region.name).unwrap();
+            let file = &self.files[region.file];
+            let (line, column) = place.source;
+            writeln!(out, "  at {file}:{line}:{column} in {}", region.name).unwrap();
             if index == 0 {
                 show_variables(frame, region, place, &mut out);
             }
@@ -222,12 +208,13 @@ fn stored_positions_count_characters_even_in_dense_unicode() {
     let text = format!("{prefix}\r\n//aé\t界e\u{301}\n//{}\n", "x".repeat(256));
     let source = Source { name: "app".into(), file: "app.osl".into(), text: text.clone() };
     let maps = source_maps(&Program::parse(vec![source]));
-    let bytes = postcard::to_stdvec(&maps[0]).unwrap();
-    assert!(bytes.len() < text.len());
-    let stored: SourceMap = postcard::from_bytes(&bytes).unwrap();
     let lines = crate::span::Lines::new(&text);
     for offset in (prefix.len()..=text.len()).filter(|&at| text.is_char_boundary(at)) {
-        let (line, column) = stored.line_column(offset as u32);
+        let place =
+            maps[0].resolve(MachinePlace { at: 0, source: offset as u32, live: Vec::new() });
+        let bytes = postcard::to_stdvec(&place).unwrap();
+        let stored: Place = postcard::from_bytes(&bytes).unwrap();
+        let (line, column) = stored.source;
         let expected = crate::span::line_column(&text, offset as u32);
         assert_eq!((line, column as usize), expected);
         assert_eq!(lines.line_column(offset as u32), expected);
