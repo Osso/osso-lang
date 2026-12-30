@@ -292,6 +292,9 @@ pub struct bytes: Show & Ord & Hash {
     /// If there is no match, returns `[self]`, even if `self` is empty.
     /// Panics if `separator` is empty.
     pub pure fn split(self, separator: bytes) -> List<bytes>;
+    /// Like `split`, but keeps each separator at the end of its part and omits an empty tail.
+    /// Empty input gives no parts. An empty separator panics.
+    pub pure fn split_inclusive(self, separator: bytes) -> List<bytes>;
     /// The parts one after the other, with `separator` between them.
     pub pure fn join(parts: List<bytes>, separator: bytes = b"") -> bytes;
     /// The first match at or after `start`, as a zero-based byte offset from the beginning.

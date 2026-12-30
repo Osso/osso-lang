@@ -437,18 +437,26 @@ fn split_text(text: Value, separator: Value, limit: usize, from_right: bool) -> 
     Value::list(parts)
 }
 
-fn split_bytes(data: Value, separator: &[u8]) -> Value {
+fn split_bytes(data: Value, separator: &[u8], inclusive: bool) -> Value {
     let all = bytes(&data);
     let mut parts = Vec::new();
     let mut start = 0;
     let take_part = |at: usize| {
-        parts.push(from_bytes(all[start..at].to_vec()));
-        start = at + separator.len();
+        let next = at + separator.len();
+        let end = if inclusive { next } else { at };
+        parts.push(from_bytes(all[start..end].to_vec()));
+        start = next;
     };
     match separator {
-        [] => panic("`split` needs a separator that is not empty"),
+        [] => {
+            let method = if inclusive { "split_inclusive" } else { "split" };
+            panic(format!("`{method}` needs a separator that is not empty"))
+        }
         [byte] => memchr::memchr_iter(*byte, all).for_each(take_part),
         _ => memchr::memmem::find_iter(all, separator).for_each(take_part),
+    }
+    if inclusive && start == all.len() {
+        return Value::list(parts);
     }
     if parts.is_empty() {
         return Value::list(vec![data]);
@@ -1048,7 +1056,8 @@ fn byte_transforms(method: &str) -> Option<Native> {
                 format!("{size} bytes")
             })))
         }),
-        "split" => native!(|a| split_bytes(a.value(0), bytes(&a.value(1)))),
+        "split" => native!(|a| split_bytes(a.value(0), bytes(&a.value(1)), false)),
+        "split_inclusive" => native!(|a| split_bytes(a.value(0), bytes(&a.value(1)), true)),
         "join" => native!(|a| {
             let (parts, separator) = (a.value(0), a.value(1));
             let parts: Vec<_> = parts.as_list().iter().map(bytes).collect();
