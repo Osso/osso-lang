@@ -536,7 +536,7 @@ pure fn wrong_float_max(marker: int)
     assert(maximum.unwrap_or(0f) == 9f);
 }
 pure fn text_min() -> Option<str>
-    ensures true
+    ensures result == Some("a")
 { ["z", "a"].min() }
 pure fn sorted_integers(xs: List<int>) -> List<int>
     requires xs.len() == 3
@@ -581,7 +581,7 @@ fn main() {}
             r#"proved: exact_list_extrema "float_min""#,
             r#"proved: exact_list_extrema "float_max""#,
             r#"disproved: exact_list_extrema "wrong_float_max""#,
-            r#"unknown: exact_list_extrema "text_min""#,
+            r#"proved: exact_list_extrema "text_min""#,
             r#"proved: exact_list_extrema "sorted_integers""#,
             r#"disproved: exact_list_extrema "sorted_without_duplicate""#,
             r#"unknown: exact_list_extrema "sorted_arbitrary_length""#,
@@ -701,7 +701,7 @@ pure fn wrong_tuple_maximum(marker: int)
     assert(maximum == Some(1));
 }
 pure fn text_tuple_key() -> List<(int, str)>
-    ensures true
+    ensures result == [(1, "a"), (1, "z")]
 { [(1, "z"), (1, "a")].sorted_by(entry => entry) }
 fn main() {}
 "#,
@@ -713,7 +713,7 @@ fn main() {}
         [
             r#"proved: numeric_tuple_keys "sorted_float_ties""#,
             r#"disproved: numeric_tuple_keys "wrong_tuple_maximum""#,
-            r#"unknown: numeric_tuple_keys "text_tuple_key""#,
+            r#"proved: numeric_tuple_keys "text_tuple_key""#,
         ],
         "{report}"
     );

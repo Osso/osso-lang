@@ -670,6 +670,16 @@ pure fn stable_keys(a: int, b: int) -> List<(int, int)>
     [(a, 0), (a, 2), (b, 1)].sorted_by(pair => pair.0)
 }
 
+pure fn directory_keys(a: bool, b: bool)
+    ensures true
+{
+    let rows = [(a, "é"), (b, "a")];
+    let ordered = rows.sorted_by(row => (row.0, row.1));
+    assert((a < b) == (!a && b));
+    assert(ordered[0] == if a < b { rows[0] } else { rows[1] });
+    assert("a" < "aa" && "aa" <= "é" && "🙂" > "é");
+}
+
 pure fn tuple_keys(a: int, b: int)
     ensures true
 {

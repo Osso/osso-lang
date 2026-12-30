@@ -332,6 +332,14 @@ fn all(terms: &[Term]) -> Term {
     }
 }
 
+fn bool_before(a: &str, b: &str) -> Term {
+    format!("(bool_before {a} {b})")
+}
+
+fn text_before(a: &str, b: &str) -> Term {
+    format!("(text_before {a} {b})")
+}
+
 fn numeric_operator(operator: BinaryOp, kind: &Kind, site: Site<'_>) -> Step<&'static str> {
     let (exact, float) = match operator {
         BinaryOp::Add => ("+", "fp.add RNE"),
@@ -1516,6 +1524,16 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
+            (_, Kind::Bool | Kind::Str) => {
+                let before = if matches!(kind, Kind::Bool) { bool_before } else { text_before };
+                return Ok(match operator {
+                    BinaryOp::Less => before(a, b),
+                    BinaryOp::Greater => before(b, a),
+                    BinaryOp::LessEq => format!("(not {})", before(b, a)),
+                    BinaryOp::GreaterEq => format!("(not {})", before(a, b)),
+                    _ => return unknown_operator(site),
+                });
+            }
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
                 let is_int = matches!(kind, Kind::Int);
                 let zero = if is_int { "0" } else { "0.0" };
@@ -2573,6 +2591,7 @@ impl<'a> Prover<'a> {
             return Ok(term);
         }
         self.indexed_texts.insert(term.clone(), text.into());
+        self.tell(&format!("(assert (= (text_key {term}) {term}))"))?;
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
         self.utf16_fact(format!("(= (utf16_len {term}) {})", text.encode_utf16().count()))?;
         if text.len() <= INDEXED_LITERAL_BYTES && !text.is_ascii() {

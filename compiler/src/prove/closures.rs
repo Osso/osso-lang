@@ -154,13 +154,15 @@ impl<'a> Prover<'a> {
         Ok(item)
     }
 
-    fn numeric_order(&self, ty: &Type) -> Step<Less> {
+    fn scalar_order(&self, ty: &Type) -> Step<Less> {
         Ok(match self.kind(ty)? {
             Kind::Int | Kind::Num => |a, b| format!("(< {a} {b})"),
             Kind::Float => {
                 |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
             }
-            _ => return unknown("list ordering needs numbers or flat tuples of numbers"),
+            Kind::Str => super::text_before,
+            Kind::Bool => super::bool_before,
+            _ => return unknown("list ordering needs numbers, bool, str or flat tuples of these"),
         })
     }
 
@@ -169,12 +171,11 @@ impl<'a> Prover<'a> {
             return unknown("list ordering inside arbitrary-item callbacks is unsupported");
         }
         if let Type::Tuple(fields) = ty {
-            let orders =
-                fields.iter().map(|ty| self.numeric_order(ty)).collect::<Step<Vec<_>>>()?;
+            let orders = fields.iter().map(|ty| self.scalar_order(ty)).collect::<Step<Vec<_>>>()?;
             let sort = self.sort(ty)?;
             return Ok(Box::new(move |a, b| tuple_less(&sort, &orders, a, b)));
         }
-        Ok(Box::new(self.numeric_order(ty)?))
+        Ok(Box::new(self.scalar_order(ty)?))
     }
 
     pub(super) fn sorted_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
