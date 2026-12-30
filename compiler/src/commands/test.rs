@@ -82,15 +82,18 @@ fn test(
         (0, test_run::Report::default())
     };
     show_results(&tests, &report, counts);
-    let passed = ran - report.failures.len();
-    let failed = report.failures.iter().filter(|failure| !failure.is_undecided).count();
     passes.save(&tests, &report.failures, &unselected).map_err(fail)?;
+    Ok(show_summary(&report.failures, ran, tests.len() - ran, started.elapsed()))
+}
+
+fn show_summary(failures: &[Failure], ran: usize, unchanged: usize, elapsed: Duration) -> bool {
+    let passed = ran - failures.len();
+    let failed = failures.iter().filter(|failure| !failure.is_undecided).count();
     println!(
-        "{passed} passed, {failed} failed, {} unchanged since their last pass, in {} ms",
-        tests.len() - ran,
-        started.elapsed().as_millis()
+        "{passed} passed, {failed} failed, {unchanged} unchanged since their last pass, in {} ms",
+        elapsed.as_millis()
     );
-    Ok(failed == 0)
+    failed == 0
 }
 
 fn select_test(test: &Test, only: &str, unselected: &mut HashSet<u64>) -> bool {
