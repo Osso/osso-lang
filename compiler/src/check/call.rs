@@ -20,10 +20,12 @@ use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
 use std::ops::Range;
 
+type CheckedArgument<'a> = (&'a ast::Argument, hir::Expr);
+
 #[derive(Clone, Copy)]
 struct CallEdit<'a> {
     written: &'a [ast::Type],
-    args: &'a [(&'a ast::Argument, Type)],
+    args: &'a [CheckedArgument<'a>],
     grouped: bool,
 }
 
@@ -171,15 +173,15 @@ impl<'a> Checker<'a> {
         (item.module == module && is_visible).then_some(meaning)
     }
 
-    fn value_accepts(&self, ty: &Type, args: &[(&ast::Argument, Type)]) -> bool {
+    fn value_accepts(&self, ty: &Type, args: &[CheckedArgument<'_>]) -> bool {
         let Type::Function { params, .. } = self.inference.shallow(ty) else { return false };
         self.positional_arguments_fit(params, args)
     }
 
-    fn positional_arguments_fit(&self, params: &[Type], args: &[(&ast::Argument, Type)]) -> bool {
+    fn positional_arguments_fit(&self, params: &[Type], args: &[CheckedArgument<'_>]) -> bool {
         params.len() == args.len()
             && args.iter().zip(params.iter()).all(|((arg, found), param)| {
-                arg.is_plain() && self.argument_fits(Some(&arg.value), found, param)
+                arg.is_plain() && self.argument_fits(Some(&arg.value), &found.ty, param)
             })
     }
 
@@ -870,7 +872,7 @@ impl<'a> Checker<'a> {
                 let value = self.infer(&receiver.value, Want::Any);
                 let mut checked = self.check_stray(others);
                 self.suggest_method_call(error, name, (&receiver.value, &value), &checked, span);
-                checked.insert(0, (receiver, value.ty));
+                checked.insert(0, (receiver, value));
                 checked
             } else {
                 self.check_stray(args)
@@ -1303,10 +1305,8 @@ impl<'a> Checker<'a> {
 
     /// Finds the errors in arguments that have no parameter. A type that only the parameter gives,
     /// such as the one of a closure parameter, is not another error.
-    fn check_stray(&mut self, args: &'a [ast::Argument]) -> Vec<(&'a ast::Argument, Type)> {
-        args.iter()
-            .map(|arg| (arg, self.infer(&arg.value, Want::Type(&Type::Unknown)).ty))
-            .collect()
+    fn check_stray(&mut self, args: &'a [ast::Argument]) -> Vec<CheckedArgument<'a>> {
+        args.iter().map(|arg| (arg, self.infer(&arg.value, Want::Type(&Type::Unknown)))).collect()
     }
 
     /// The habit `f(a, b)` for a method `a.f(b)`: changes the error about the unknown function.
@@ -1315,7 +1315,7 @@ impl<'a> Checker<'a> {
         error: usize,
         name: &Name,
         (receiver, value): (&ast::Expr, &hir::Expr),
-        others: &[(&ast::Argument, Type)],
+        others: &[CheckedArgument<'_>],
         span: Span,
     ) {
         let ty = self.inference.resolve(&value.ty);
@@ -1339,7 +1339,7 @@ impl<'a> Checker<'a> {
         &self,
         receiver: &ast::Expr,
         name: &Name,
-        others: &[(&ast::Argument, Type)],
+        others: &[CheckedArgument<'_>],
         span: Span,
     ) -> String {
         let (prefix, others) = match others {
@@ -1537,7 +1537,7 @@ impl<'a> Checker<'a> {
         receiver: &hir::Expr,
         ty: &Type,
         name: &Name,
-        args: &[(&ast::Argument, Type)],
+        args: &[CheckedArgument<'_>],
         span: Span,
     ) {
         let ty_text = self.show(ty);
@@ -1588,19 +1588,21 @@ impl<'a> Checker<'a> {
         self.report(error);
     }
 
+    fn mutable_argument(&self, value: &hir::Expr) -> bool {
+        let ExprKind::Local(local) = value.root().kind else { return false };
+        let index = local.0 as usize;
+        self.locals[index].mutable && self.depths[index] == self.depth && !self.is_byte_index(value)
+    }
+
     fn can_suggest_call(
         &self,
         receiver: &hir::Expr,
         method: &Method,
-        args: &[(&ast::Argument, Type)],
+        args: &[CheckedArgument<'_>],
     ) -> bool {
         let signature = method.signature;
-        if signature.receiver == Some(true) {
-            let ExprKind::Local(local) = receiver.root().kind else { return false };
-            let index = local.0 as usize;
-            if !self.locals[index].mutable || self.depths[index] != self.depth {
-                return false;
-            }
+        if signature.receiver == Some(true) && !self.mutable_argument(receiver) {
+            return false;
         }
         let callee = &method.callee;
         self.arguments_match(signature, args, &callee.type_args, callee.implementer.as_ref())
@@ -1609,7 +1611,7 @@ impl<'a> Checker<'a> {
     fn arguments_match(
         &self,
         signature: &FunctionSignature,
-        args: &[(&ast::Argument, Type)],
+        args: &[CheckedArgument<'_>],
         types: &[Type],
         implementer: Option<&Type>,
     ) -> bool {
@@ -1621,7 +1623,8 @@ impl<'a> Checker<'a> {
             let target = param.ty.substitute(types, implementer);
             if given[position]
                 || param.mutable != arg.mutable
-                || !self.argument_fits(Some(&arg.value), found, &target)
+                || (arg.mutable && !self.mutable_argument(found))
+                || !self.argument_fits((!arg.mutable).then_some(&arg.value), &found.ty, &target)
             {
                 return false;
             }
@@ -1717,7 +1720,7 @@ impl<'a> Checker<'a> {
         mut error: Diagnostic,
         receiver: &hir::Expr,
         ty: &Type,
-        args: &[(&ast::Argument, Type)],
+        args: &[CheckedArgument<'_>],
     ) -> Diagnostic {
         let Some(fix) = &error.fix else { return error };
         if fix.span != error.span {

@@ -1753,11 +1753,13 @@ impl<'a> Checker<'a> {
         self.report(error.fix(span, format!("{place} = {place}.div({value});")));
     }
 
+    pub(super) fn is_byte_index(&self, place: &hir::Expr) -> bool {
+        matches!(&place.kind, ExprKind::Index { value, .. } if self.is(&value.ty, self.builtin().bytes))
+    }
+
     /// Reports a place that another function or a pattern cannot change.
     pub(super) fn check_mutable(&mut self, place: &hir::Expr) {
-        if let ExprKind::Index { value, .. } = &place.kind
-            && self.is(&value.ty, self.builtin().bytes)
-        {
+        if self.is_byte_index(place) {
             let message = "only an assignment can change one byte";
             let help = "copy the byte to a `let mut` variable, and assign it after the change";
             self.report(Diagnostic::new("E0408", place.span, message).help(help));

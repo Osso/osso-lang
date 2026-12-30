@@ -1947,6 +1947,22 @@ fn direct_call_spelling_requires_matching_arguments() {
 }
 
 #[test]
+fn spelling_edits_require_a_mutable_place_without_conversion() {
+    let check = |ty: &str, body: &str| {
+        errors(&format!("fn load(mut x: {ty}) {{ x = 1; }} fn main() {{ {body} }}"))
+    };
+    for body in [
+        "loadd(mut 3);",
+        "let n = 2; loadd(mut n);",
+        "let mut data = b\"abc\"; loadd(mut data[0]);",
+    ] {
+        assert_eq!(check("int", body), LOADD_NO_EDIT, "{body}");
+    }
+    assert_eq!(check("num", "let mut x = 1; loadd(mut x);"), LOADD_NO_EDIT);
+    assert_eq!(check("int", "let mut xs = [1]; loadd(mut xs[0]);"), LOADD_EDIT);
+}
+
+#[test]
 fn direct_call_spelling_distinguishes_option_constructors_from_factories() {
     let definitions =
         "fn load(value: Option<num>) {} fn wrap(value: int) -> Option<int> { Some(value) }";
