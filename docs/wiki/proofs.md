@@ -27,4 +27,17 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 - Z3 often cannot decide what a list has at an index after a change. So the prover remembers each change and resolves the index itself.
 - `mod` and `div` of SMT-LIB round in another way than `%` and `div` for a negative divisor; the terms correct this.
 
+## Partial text replacement
+
+At run time, `str.replace` replaces all matches. In `compiler/src/prove.rs`, each modeled call outside a callback creates a fresh SMT string term and records its source, pattern, and replacement text under that term. The only direct constraint on the result string is that it equals the source if SMT `str.contains` says the pattern is absent. Inside a callback, the prover cannot create the fresh symbol, so the call gives `unknown` if no failure is confirmed.
+
+When `result.contains(part)` receives a recorded term, the prover tests whether both the pattern and `part` have SMT length one. If so, the character is present if either of these conditions holds:
+
+- The source contains the character, and the character is not the pattern.
+- The source contains the pattern, and the replacement text contains the character. This can put back a character that this step or an earlier step removed.
+
+Only the first condition follows the recorded source chain recursively. The second uses plain SMT `str.contains` for both tests, as does the assertion for an absent pattern. The character rule does not follow equality between different SMT terms. Other `contains` queries, including queries for longer substrings, use plain SMT containment on the result term. Equality, length, and prefix and suffix checks also use that term without a replacement rule. Thus the model can prove exact equality on a miss, but does not in general determine the output, its length, or the order or count of characters after a match.
+
+For example, `text.replace("é", "a").replace("a", "é!")` can put `é` back when `text` is `"é"`. In contrast, a call such as `"ab".replace("ab", "cd")` has a known match but no constraint that makes the result equal to `"cd"`. A solver example that depends on this incomplete model gives `unknown` if replay does not confirm a violation.
+
 A wrong model of a function could make a false proof. A `proved` report names the models it trusts. `compiler/tests/contracts/laws.osl` uses every model, and its contracts are also checked on generated inputs.
