@@ -105,7 +105,9 @@ pure fn text_prefix_at(text: str, part: str, start: int) -> bool
 pure fn text_edges(text: str, part: str)
     ensures true
 {
+    assert((text < text + part) == !part.is_empty());
     if text.starts_with(part) {
+        assert(part <= text);
         assert(text.slice(..part.byte_len()) == part);
     }
     if text.ends_with(part) {

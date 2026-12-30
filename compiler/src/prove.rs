@@ -345,9 +345,20 @@ fn ordered_comparison(
     a: &str,
     b: &str,
     kind: &Kind,
+    state: &mut State,
     site: Site<'_>,
 ) -> Step<Term> {
-    let before = if matches!(kind, Kind::Bool) { bool_before } else { text_before };
+    let before = if matches!(kind, Kind::Bool) {
+        bool_before
+    } else {
+        // A proper prefix comes first even when neither text has a known order key.
+        for (part, text) in [(a, b), (b, a)] {
+            state.path.push(format!(
+                "(=> (str.prefixof {part} {text}) (= (text_before {part} {text}) (distinct {part} {text})))"
+            ));
+        }
+        text_before
+    };
     Ok(match operator {
         BinaryOp::Less => before(a, b),
         BinaryOp::Greater => before(b, a),
@@ -1541,7 +1552,9 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
-            (_, Kind::Bool | Kind::Str) => return ordered_comparison(operator, a, b, &kind, site),
+            (_, Kind::Bool | Kind::Str) => {
+                return ordered_comparison(operator, a, b, &kind, state, site);
+            }
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
                 let is_int = matches!(kind, Kind::Int);
                 let zero = if is_int { "0" } else { "0.0" };
