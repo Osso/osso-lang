@@ -92,6 +92,10 @@ impl<'a> Prover<'a> {
                     let inner = &variants[SOME as usize][0];
                     this.option_result(path, &value, (&of, inner), closure, ty, &state)?
                 }
+                ("List::min_by" | "List::max_by", Kind::List(_)) => {
+                    this.trust(path);
+                    return this.keyed_extreme(&value, path == "List::min_by", closure, ty, state);
+                }
                 (_, Kind::List(item)) => {
                     let each = this.list_item(path, &value, closure, &item, &state)?;
                     this.list_result(path, &value, each, ty)?
@@ -167,6 +171,49 @@ impl<'a> Prover<'a> {
         }
         let sort = self.sort(ty)?;
         Ok(self.list_literal(&sort, &items))
+    }
+
+    fn keyed_extreme(
+        &mut self,
+        list: &str,
+        minimum: bool,
+        closure: Closure<'a>,
+        ty: &Type,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        let Some(length) = self.fold_length(list, &state) else {
+            return unknown("keyed extrema need an exact list length");
+        };
+        let Type::Function { result, .. } = self.ty(closure.frame, &closure.arg.ty) else {
+            unreachable!("a key function")
+        };
+        let less = self.list_order(&result)?;
+        let mut flows: Flows<Option<(Term, Term)>> = vec![(state, Exit::Value(None))];
+        for index in 0..length {
+            if flows.is_empty() {
+                break;
+            }
+            flows = self.then(flows, |this, mut state, best| {
+                let item = this.fold_item(list, index, &mut state)?;
+                let keys = this.apply(closure, vec![item.clone()], state)?;
+                this.then(keys, |this, state, mut key| {
+                    let mut value = this.data(ty, SOME as usize, std::slice::from_ref(&item))?;
+                    if let Some((old_key, old_value)) = &best {
+                        let wins = if minimum { less(&key, old_key) } else { less(old_key, &key) };
+                        key = this.short(format!("(ite {wins} {key} {old_key})"), &result)?;
+                        value = this.short(format!("(ite {wins} {value} {old_value})"), ty)?;
+                    }
+                    Ok(vec![(state, Exit::Value(Some((key, value))))])
+                })
+            })?;
+        }
+        self.then(flows, |this, state, best| {
+            let value = match best {
+                Some((_, value)) => value,
+                None => this.data(ty, NONE as usize, &[])?,
+            };
+            Ok(vec![(state, Exit::Value(value))])
+        })
     }
 
     pub(super) fn list_extreme(
