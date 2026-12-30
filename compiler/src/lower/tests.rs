@@ -432,6 +432,35 @@ fn an_option_of_the_runtime_that_nothing_needs_whole_has_no_object() {
     assert_eq!(opened("if let Some(text) = found { print(text); }"), whole + 1);
 }
 
+#[test]
+fn a_single_character_lookup_emits_no_list_construction() {
+    let forms = |lookup: &str| {
+        let source = format!(
+            "fn main() {{
+                let text = \"é🎯\";
+                print([{lookup}]);
+                print({lookup}.unwrap_or(\"x\"));
+            }}"
+        );
+        let Forms { dev, release, main } = both_forms(&source);
+        let main = main.unwrap();
+        [dev, release].map(|functions| {
+            let entry = functions.iter().find(|f| f.id == main).unwrap();
+            entry
+                .code
+                .iter()
+                .filter_map(|op| match op {
+                    Op::Call { callee: Callee::Native(native), .. } => {
+                        Some((native.item, native.method))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(forms("text.chars().get(1)"), forms("text.char_at(1)"));
+}
+
 /// The objects that release code makes in `main` and all functions it calls.
 fn objects(source: &str) -> usize {
     let Forms { release: functions, main, .. } = both_forms(source);
