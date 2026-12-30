@@ -132,7 +132,7 @@ pure fn text_byte_offset(text: str, n: int)
     }
 }
 
-pure fn adjacent_boundaries(text: str, at: int)
+pure fn adjacent_boundaries(text: str, at: int, probe: int)
     ensures true
 {
     let next = text.next_char_boundary(at);
@@ -143,11 +143,17 @@ pure fn adjacent_boundaries(text: str, at: int)
         assert(at < end && end <= at + 4);
         assert(text.slice(at..end).char_count() == 1);
         assert(text.previous_char_boundary(end) == Some(at));
+        if at < probe && probe < end {
+            assert(!text.is_char_boundary(probe));
+        }
     }
     if let Some(start) = previous {
         assert(at - 4 <= start && start < at);
         assert(text.slice(start..at).char_count() == 1);
         assert(text.next_char_boundary(start) == Some(at));
+        if start < probe && probe < at {
+            assert(!text.is_char_boundary(probe));
+        }
     }
 }
 
