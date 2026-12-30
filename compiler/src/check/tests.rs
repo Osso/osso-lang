@@ -1654,6 +1654,26 @@ fn predicate_and_chain_errors_name_the_matching_method() {
 }
 
 #[test]
+fn direct_call_spelling_suggests_only_callable_names() {
+    let no_match = "[declare it, or import it with `use`]";
+    for (source, name) in [
+        ("struct Printer {} fn main() { printer(); }", "printer"),
+        ("enum Colour { Red } fn main() { colour(); }", "colour"),
+        ("fn main() { let count = 1; counnt(); }", "counnt"),
+        ("fn count() {} fn main() { let count = 1; counnt(); }", "counnt"),
+    ] {
+        assert_eq!(
+            errors(source),
+            [format!("E0400 there is no `{name}` here {no_match}")],
+            "{source}"
+        );
+    }
+    let fix = "E0400 there is no `counnt` here <count>";
+    assert_eq!(errors("fn count() {} fn main() { counnt(); }"), [fix]);
+    assert_eq!(errors("fn main() { let count = () => 1; counnt(); }"), [fix]);
+}
+
+#[test]
 fn a_variable_can_hide_a_function() {
     let start = "fn rows(n: int) -> int { n }";
     assert_eq!(
