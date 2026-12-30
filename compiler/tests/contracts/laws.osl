@@ -362,6 +362,13 @@ pure fn list_zip(numbers: List<int>, names: List<str>, index: int)
         let pair = (numbers[index], names[index]);
         assert(pairs.get(index) == Some(pair));
         assert(pairs[index] == pair);
+        let mut changed = pairs;
+        changed[0] = (-1, "changed");
+        if index == 0 {
+            assert(changed[index] == (-1, "changed"));
+        } else {
+            assert(changed[index] == pair);
+        }
     } else {
         assert(pairs.get(index) == None);
     }
