@@ -15,6 +15,9 @@ fn main() {
         "Thu, 31 Feb 1994 08:49:37 GMT",
         "Sun, 06 Nov 1994 24:00:00 GMT",
         "Sun, 06 Nov 1994 8:49:37 GMT",
+        "Sun, 06 Nov 1994 8:049:37 GMT",
+        "Sun, 06 Nov 1994 08:4:037 GMT",
+        "Sun, 06 Nov 1994 08:049:7 GMT",
         "0",
         "",
     ] {
