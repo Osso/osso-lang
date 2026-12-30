@@ -131,6 +131,20 @@ pure fn text_scalar(text: str, i: int) -> Option<str>
     Some(text.slice(start..end))
 }
 
+pure fn text_chars(text: str, i: int)
+    ensures true
+{
+    let chars = text.chars();
+    assert(chars.len() == text.char_count());
+    assert(chars.get(i) == text.char_at(i));
+    assert(chars.first() == text.char_at(0));
+    assert(chars.last() == text.char_at(text.char_count() - 1));
+    if 0 <= i && i < chars.len() {
+        assert(Some(chars[i]) == text.char_at(i));
+    }
+    assert(chars.join("") == text);
+}
+
 pure fn text_section(text: str, start: int, end: int) -> str
     ensures if 0 <= start && start <= end && end <= text.char_count() {
         result.char_count() == end - start

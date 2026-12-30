@@ -73,6 +73,30 @@ pure fn mistaken_grapheme(s: str) -> Option<str>
 }
 
 #[test]
+fn text_chars_replays_a_wrong_byte_index_claim() {
+    let file = "text_chars_replay.osl";
+    // The emoji starts at byte offset 2, but its scalar index is 1.
+    write_program(
+        file,
+        r#"pure fn wrong_byte_index(text: str) -> Option<str>
+    requires text == "é😀!"
+    ensures result == Some("😀")
+{
+    text.chars().get(2)
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "wrong_byte_index", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: text_chars_replay \"wrong_byte_index\" at "), "{report}");
+    assert!(
+        report.contains(r#"the contract does not hold: ensures result == Some("😀")"#),
+        "{report}"
+    );
+    assert!(report.contains(r#"text = "é😀!""#), "{report}");
+}
+
+#[test]
 fn literal_offset_limit_counts_bytes_not_characters() {
     let file = "literal_limit.osl";
     let text = format!("é{}", "a".repeat(254));
