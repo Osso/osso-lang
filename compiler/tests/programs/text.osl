@@ -42,8 +42,37 @@ fn main() {
     for padded in ["  a b \n", "", "\t\u{a0}é", "x"] {
         print([padded.trim(), padded.trim_start(), padded.trim_end()]);
     }
+    for (padded, expected) in [
+        ("\t\u{a0}é 😀\u{2003}\r\n", ["é 😀", "é 😀\u{2003}\r\n", "\t\u{a0}é 😀"]),
+        ("\t\u{a0}\u{2003}\n", ["", "", ""]),
+        (
+            "\t\u{200b} é \u{200b}\u{a0}",
+            ["\u{200b} é \u{200b}", "\u{200b} é \u{200b}\u{a0}", "\t\u{200b} é \u{200b}"],
+        ),
+    ] {
+        assert([padded.trim(), padded.trim_start(), padded.trim_end()] == expected);
+    }
+    check_trim_alias(text => text.trim());
+    check_trim_alias(text => text.trim_start());
+    check_trim_alias(text => text.trim_end());
     let mut seen: Set<int> = Set::from([]);
     print(seen.is_empty());
     seen.insert(1);
     print(seen.is_empty());
+}
+
+fn check_trim_alias(trim: fn(str) -> str) {
+    for append_to_original in [true, false] {
+        let mut original = "é😀".repeat(2);
+        let mut trimmed = trim(original);
+        if append_to_original {
+            original += "!";
+            assert(original == "é😀é😀!");
+            assert(trimmed == "é😀é😀");
+        } else {
+            trimmed += "!";
+            assert(original == "é😀é😀");
+            assert(trimmed == "é😀é😀!");
+        }
+    }
 }
