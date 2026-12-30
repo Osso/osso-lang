@@ -388,6 +388,23 @@ fn release_filter_needs_clang_only_for_selected_uncached_tests() {
 }
 
 #[test]
+fn generated_text_targets_both_byte_and_character_counts() {
+    let main = "pure fn by_bytes(s: str) -> int
+    requires s.byte_len() == 257 && s.char_count() < 257
+{ s.char_count() }
+pure fn by_chars(s: str) -> int
+    requires s.char_count() == 257 && s.byte_len() > 257
+{ s.byte_len() }
+fn main() {}
+";
+    let project = Project::new("text_lengths", &[("main.osl", main)]);
+    assert_eq!(
+        project.test(&[]),
+        ("2 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+    );
+}
+
+#[test]
 fn contracts_are_checked_on_generated_inputs() {
     let main = "struct Span { low: int, high: int }
 pure fn width(span: Span) -> int

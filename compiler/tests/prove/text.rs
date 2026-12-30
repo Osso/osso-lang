@@ -347,15 +347,9 @@ pure fn following(s: str) -> bool
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
-    match code {
-        1 => assert!(report.contains("the contract does not hold"), "{report}"),
-        3 => assert!(
-            report.contains("the solver cannot decide")
-                || report.contains("Z3 stopped because it ran out of memory"),
-            "{report}"
-        ),
-        _ => panic!("unexpected exit {code}: {report}"),
-    }
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#"disproved: symbolic_length "last""#), "{report}");
+    assert!(report.contains("the contract does not hold: ensures result == Some(90)"), "{report}");
     assert!(report.contains(r#"proved: symbolic_length "following""#), "{report}");
     assert!(!report.contains("(error"), "{report}");
 }
