@@ -78,6 +78,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         updates: HashMap::default(),
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
+        enumerations: HashMap::default(),
         char_views: foldhash::HashSet::default(),
         callbacks: HashMap::default(),
         filters: HashMap::default(),
@@ -185,6 +186,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
+    /// Each enumeration refers to the sequence as it was when the pairs were made.
+    enumerations: HashMap<Term, Enumeration>,
     /// Lists of Unicode scalars whose empty join is their source text.
     char_views: foldhash::HashSet<Term>,
     /// Immutable bindings have one initializer per body, independent of the path.
@@ -420,6 +423,14 @@ impl<'a> Prover<'a> {
     }
 
     // Lists
+
+    fn enumerate(&mut self, source: &str, ty: &Type, bytes: bool, state: &mut State) -> Step<Term> {
+        let Kind::List(pair) = self.kind(ty)? else { unreachable!("enumerate returns a list") };
+        let view = self.symbol(ty)?;
+        state.path.push(format!("(= (seq.len {view}) {})", self.length(source)));
+        self.enumerations.insert(view.clone(), Enumeration { source: source.into(), pair, bytes });
+        Ok(view)
+    }
 
     /// Z3 often cannot decide what a changed list has at an index, so this looks at the change.
     fn item(&self, list: &str, index: &str) -> Term {
@@ -1751,12 +1762,17 @@ impl<'a> Prover<'a> {
             };
             if let Some(value) = &first
                 && this.program.module(id.item.module).source.name == PRELUDE
-                && path_in_module(&this.analysis.signatures, id.item, id.method)
-                    == "num::round_even"
             {
-                this.trust("num::round_even");
-                let rounded = nearest_integer(value, "(= (mod low 2) 1)");
-                return Ok(vec![(state, Exit::Value(this.short(rounded, &ty)?))]);
+                let path = path_in_module(&this.analysis.signatures, id.item, id.method);
+                let result = match path.as_str() {
+                    "num::round_even" => Some(nearest_integer(value, "(= (mod low 2) 1)")),
+                    "bytes::enumerate" => Some(this.enumerate(value, &ty, true, &mut state)?),
+                    _ => None,
+                };
+                if let Some(result) = result {
+                    this.trust(&path);
+                    return Ok(vec![(state, Exit::Value(this.short(result, &ty)?))]);
+                }
             }
             let types = this.method_types(&callee, id);
             // A proof is short, so the few lists stay until the end of the process.
@@ -2446,6 +2462,7 @@ impl<'a> Prover<'a> {
             "bytes::is_empty" | "List::is_empty" | "Map::is_empty" => {
                 format!("(= (seq.len {a}) 0)")
             }
+            "List::enumerate" => self.enumerate(a, ty, false, state)?,
             "List::contains" => {
                 self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
                 self.list_contains(a, b)
@@ -2526,6 +2543,13 @@ fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Te
     }
     let modulus = 1u128 << (8 * size);
     format!("(let ((w {word})) (ite (< w {}) w (- w {modulus})))", modulus / 2)
+}
+
+#[derive(Clone)]
+struct Enumeration {
+    source: Term,
+    pair: Type,
+    bytes: bool,
 }
 
 fn byte_at(data: &str, index: &str) -> Term {

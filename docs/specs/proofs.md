@@ -33,6 +33,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - [x] CHOSEN: Outside callbacks, `prove` can show that `str.replace` returns the source unchanged when the pattern is absent. For a one-character pattern and a one-character `contains` query on a tracked result, it can use retention, removal, and introduction facts through replacement chains. A later step can put back a character that an earlier step removed. See [partial text replacement](../wiki/proofs.md#partial-text-replacement) for the limits of chain tracking.
 - [x] CHOSEN: `str.split` panics on an empty separator. `prove` checks for this panic before modeling the return value.
 
+- [ ] CHOSEN: `prove` models `List.enumerate()` and `bytes.enumerate()` as lists of the source length. At an observed valid index `i`, the pair is `(i, source[i])` from the time of the call. `get` gives `None` outside the list. This does not model a `for` loop.
 - [x] CHOSEN: `prove` models `std::binary::read`. The call returns `Some` with the decoded integer when the complete word fits at the zero-based byte offset. It returns `None` without panicking for a negative offset or insufficient bytes. A proof that uses this model lists `std::binary::read` among its trusted functions.
 
 - [x] CHOSEN: `prove` models `num.round()` and `num.round_even()` as nearest integers. At a half, the first rounds away from zero and the second chooses the even neighbor. The proof lists the method it trusts. This does not model rounding a `float`.

@@ -336,6 +336,15 @@ impl<'a> Prover<'a> {
     ) -> Step<(Term, Term)> {
         let inside = self.has_index(list, index);
         let item = self.item(list, index);
+        if let Some(view) = self.enumerations.get(list).cloned() {
+            let value = if view.bytes {
+                super::byte_at(&view.source, index)
+            } else {
+                self.list_read(&view.source, index, state)?.1
+            };
+            let pair = self.data(&view.pair, 0, &[index.into(), value])?;
+            state.path.push(format!("(=> {inside} (= {item} {pair}))"));
+        }
         if let Some(text) = self.character_source(list) {
             state.path.push(format!("(=> {inside} (= {item} (str.at {text} {index})))"));
         }
