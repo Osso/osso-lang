@@ -587,41 +587,11 @@ impl Parser<'_> {
     fn methods(&mut self, open: Span, member: Option<&str>) -> Parse<Vec<Method>> {
         let mut methods = Vec::new();
         while self.peek() != Token::CloseBrace {
-            let start = self.span();
             if !self.at_method() {
-                if self.peek() == Token::Semicolon {
-                    let span = self.span();
-                    let before = self.previous().text(self.source);
-                    if !matches!(before, "{" | "}" | ";") {
-                        let error =
-                            Diagnostic::new("E0100", span, "a field ends with `,`, not `;`");
-                        return self.fail(error.fix(span, ","));
-                    }
-                    let error = Diagnostic::new("E0100", span, "there is nothing before this `;`");
-                    self.report(error.fix(span, ""));
-                    self.advance();
-                    continue;
-                }
-                let name = usize::from(self.peek() == Token::Pub);
-                if let Some(member) = member
-                    && !methods.is_empty()
-                    && self.ahead(name) == Token::Ident
-                {
-                    let message = format!("a {member} comes before the methods");
-                    let help = format!("move this {member} before the first method");
-                    self.report(Diagnostic::new("E0164", self.span(), message).help(help));
-                    // The rest of the item starts after its `pub`, which does not start another one.
-                    self.eat(Token::Pub);
-                    return Err(Failed);
-                }
-                if self.peek() == Token::End && open.start < self.brace_search_start {
-                    let message = "expected a method or `}`, found the end of the file";
-                    return self.fail(
-                        Diagnostic::new("E0100", start, message).help(self.brace_line(open)),
-                    );
-                }
-                return self.unexpected("a method or `}`");
+                self.recover_method(open, member.filter(|_| !methods.is_empty()))?;
+                continue;
             }
+            let start = self.span();
             let attributes = self.attributes()?;
             let public = self.eat(Token::Pub);
             let function = self.function()?;
@@ -629,6 +599,36 @@ impl Parser<'_> {
         }
         self.advance();
         Ok(methods)
+    }
+
+    fn recover_method(&mut self, open: Span, late_member: Option<&str>) -> Parse<()> {
+        let span = self.span();
+        if self.peek() == Token::Semicolon {
+            if !matches!(self.previous().text(self.source), "{" | "}" | ";") {
+                let error = Diagnostic::new("E0100", span, "a field ends with `,`, not `;`");
+                return self.fail(error.fix(span, ","));
+            }
+            let error = Diagnostic::new("E0100", span, "there is nothing before this `;`");
+            self.report(error.fix(span, ""));
+            self.advance();
+            return Ok(());
+        }
+        let name = usize::from(self.peek() == Token::Pub);
+        if let Some(member) = late_member
+            && self.ahead(name) == Token::Ident
+        {
+            let message = format!("a {member} comes before the methods");
+            let help = format!("move this {member} before the first method");
+            self.report(Diagnostic::new("E0164", span, message).help(help));
+            // Do not let recovery treat this `pub` as the start of another item.
+            self.eat(Token::Pub);
+            return Err(Failed);
+        }
+        if self.peek() == Token::End && open.start < self.brace_search_start {
+            let message = "expected a method or `}`, found the end of the file";
+            return self.fail(Diagnostic::new("E0100", span, message).help(self.brace_line(open)));
+        }
+        self.unexpected("a method or `}`")
     }
 
     fn field(&mut self) -> Parse<Field> {
