@@ -1178,7 +1178,12 @@ fn take_buffer(value: &mut Value) -> Option<Vec<u8>> {
 
 fn decode_lossy(mut data: Value) -> Value {
     let Some(buffer) = take_buffer(&mut data) else {
-        return Value::str(String::from_utf8_lossy(bytes(&data)));
+        // Strict validation scans ASCII a word at a time. The lossy decoder visits each byte.
+        let input = bytes(&data);
+        return match std::str::from_utf8(input) {
+            Ok(text) => Value::str(text),
+            Err(_) => Value::str(String::from_utf8_lossy(input)),
+        };
     };
     match String::from_utf8(buffer) {
         Ok(text) => Value::str(text),
