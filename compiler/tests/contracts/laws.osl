@@ -578,6 +578,14 @@ pure fn sorted_three(a: num, b: num, c: num) -> List<num>
     [a, b, c].sorted()
 }
 
+pure fn keyed_extrema(a: int, b: int) -> (Option<(int, int)>, Option<(int, int)>)
+    ensures result.0 == Some(if a <= b { (a, 0) } else { (b, 1) })
+    ensures result.1 == Some(if a >= b { (a, 0) } else { (b, 1) })
+{
+    let items = [(a, 0), (b, 1)];
+    (items.min_by(pair => pair.0), items.max_by(pair => pair.0))
+}
+
 pure fn list_extrema(a: int, b: int, c: int) -> (Option<int>, Option<int>)
     ensures result == (Some(a.min(b).min(c)), Some(a.max(b).max(c)))
 {
