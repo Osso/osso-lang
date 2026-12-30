@@ -13,6 +13,7 @@ use crate::span::Span;
 use crate::types::Type;
 use foldhash::HashMap;
 use osso_runtime::value::{VecLayout, bytes_layout, list_layout};
+use smallvec::{SmallVec, smallvec};
 use std::fmt;
 use std::slice::from_ref;
 
@@ -992,11 +993,11 @@ impl Op {
 
 /// A set of slots.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
-pub struct Slots(Vec<u64>);
+pub struct Slots(SmallVec<[u64; 1]>);
 
 impl Slots {
     pub fn new(count: u32) -> Self {
-        Self(vec![0; (count as usize).div_ceil(64)])
+        Self(smallvec![0; (count as usize).div_ceil(64)])
     }
 
     pub fn insert(&mut self, slot: Slot) {
@@ -1057,7 +1058,7 @@ impl Ownership {
         {
             let known = self.at_label[label.0 as usize].take();
             self.is_reached = known.is_some();
-            self.owned = known.unwrap_or_else(|| Slots(vec![0; self.owned.0.len()]));
+            self.owned = known.unwrap_or_else(|| Slots(smallvec![0; self.owned.0.len()]));
         }
         op.takes().for_each(|slot| self.owned.remove(slot));
     }
