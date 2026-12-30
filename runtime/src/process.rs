@@ -33,7 +33,7 @@ struct Streams {
     input: Option<Input>,
     /// The output and the errors.
     pipes: [Pipe; 2],
-    deadline: Option<Instant>,
+    started: Instant,
     is_late: bool,
     code: Option<i32>,
 }
@@ -139,7 +139,8 @@ impl Process {
             watch(streams.pipes[1].source.as_ref().map(|pipe| pipe.as_raw_fd()), libc::POLLIN),
             watch((!is_open).then(|| streams.end.as_raw_fd()), libc::POLLIN),
         ];
-        let left = streams.deadline.map(|deadline| deadline.duration_since(Instant::now()));
+        let timeout = self.timeout.filter(|_| !streams.is_late);
+        let left = timeout.map(|limit| limit.saturating_sub(streams.started.elapsed()));
         let milliseconds = left
             .map_or(-1, |left| i32::try_from(left.as_micros().div_ceil(1000)).unwrap_or(i32::MAX));
         // SAFETY: the array lives during the call, and each descriptor in it is open.
@@ -149,9 +150,8 @@ impl Process {
             return if error.kind() == ErrorKind::Interrupted { Ok(()) } else { Err(error) };
         }
         let [input, output, errors, end] = watched.map(|watched| watched.revents != 0);
-        if !end && streams.deadline.is_some_and(|deadline| deadline <= Instant::now()) {
+        if !end && timeout.is_some_and(|limit| streams.started.elapsed() >= limit) {
             self.stop();
-            streams.deadline = None;
             streams.is_late = true;
             // A process that left the tree of the program can keep the pipes open.
             streams.input = None;
@@ -208,7 +208,8 @@ impl Process {
 
     fn too_late(&self) -> io::Error {
         let seconds = self.timeout.unwrap_or_default().as_secs_f64();
-        let message = format!("it did not end in {seconds} seconds");
+        let unit = if seconds == 1.0 { "second" } else { "seconds" };
+        let message = format!("it did not end in {seconds} {unit}");
         io::Error::new(ErrorKind::TimedOut, message)
     }
 
@@ -290,7 +291,7 @@ fn start(command: &Value, form: &Form) -> Result<Process, (String, io::Error)> {
             _ => (program.as_str().to_string(), error),
         }
     })?;
-    let streams = Streams::new(child, input, timeout);
+    let streams = Streams::new(child, input);
     let streams = streams.map_err(|error| (program.as_str().to_string(), error))?;
     Ok(Process {
         program: program.as_str().to_string(),
@@ -302,7 +303,7 @@ fn start(command: &Value, form: &Form) -> Result<Process, (String, io::Error)> {
 }
 
 impl Streams {
-    fn new(mut child: Child, input: &[u8], timeout: Option<Duration>) -> io::Result<Self> {
+    fn new(mut child: Child, input: &[u8]) -> io::Result<Self> {
         // SAFETY: the call has no pointers. The new descriptor has no other owner.
         let end = unsafe {
             let end = libc::syscall(libc::SYS_pidfd_open, child.id(), 0);
@@ -329,7 +330,7 @@ impl Streams {
             end,
             input,
             pipes: [output, errors],
-            deadline: timeout.map(|timeout| Instant::now() + timeout),
+            started: Instant::now(),
             is_late: false,
             code: None,
         })
