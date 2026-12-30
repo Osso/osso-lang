@@ -234,7 +234,19 @@ pub(crate) fn char_of(number: &Value) -> Option<char> {
     number.as_small().and_then(|number| u32::try_from(number).ok()).and_then(char::from_u32)
 }
 
+fn utf16_len(text: &str) -> usize {
+    if text.is_ascii() {
+        return text.len();
+    }
+    // Only four-byte UTF-8 scalars need a second UTF-16 code unit.
+    text.chars().count() + text.bytes().filter(|&b| b >= 0xf0).count()
+}
+
 fn byte_offset(text: &str, mut units: usize, width: impl Fn(char) -> usize) -> Option<usize> {
+    // Bytes, scalars and UTF-16 units coincide up to the first non-ASCII byte.
+    if text.as_bytes().get(..units)?.is_ascii() {
+        return Some(units);
+    }
     for (offset, scalar) in text.char_indices() {
         if units == 0 {
             return Some(offset);
@@ -821,7 +833,7 @@ fn text(method: &str) -> Option<Native> {
             let (previous, _) = text.as_str().get(..at)?.char_indices().next_back()?;
             Some(len(previous))
         }),
-        "utf16_len" => native!(|a| len(a.value(0).as_str().encode_utf16().count())),
+        "utf16_len" => native!(|a| len(utf16_len(a.value(0).as_str()))),
         "byte_offset_from_char" => optional!(|a| {
             index_of(&a.value(1)).and_then(|n| byte_offset(a.value(0).as_str(), n, |_| 1)).map(len)
         }),
