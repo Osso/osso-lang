@@ -1292,9 +1292,17 @@ fn list(method: &str) -> Option<Native> {
             let length = list.as_list().len();
             slice(list, count_of(&count).min(length)..length, length)
         }),
-        "reversed" => {
-            native!(|a| Value::list(a.value(0).as_list().iter().rev().cloned().collect()))
-        }
+        "reversed" => native!(|a| {
+            let mut list = a.value(0);
+            if !list.is_shared() {
+                let items = list_mut(&mut list);
+                if fits_buffer(items.len(), items.capacity()) {
+                    items.reverse();
+                    return list;
+                }
+            }
+            Value::list(list.as_list().iter().rev().cloned().collect())
+        }),
         "repeat" => {
             native!(|a| {
                 let count = count_of(&a.value(1));
@@ -1941,6 +1949,15 @@ mod tests {
         assert_eq!(["2F", "", "-1", "0x1"].map(hex), ["Some(47)", "None", "None", "None"]);
         let octal = |digits| show(&call("int::parse_octal", vec![text(digits)]));
         assert_eq!(["0644", "", "-1", "8"].map(octal), ["Some(420)", "None", "None", "None"]);
+    }
+
+    #[test]
+    fn reversal_reuses_an_owned_list_buffer() {
+        let items = ints(&[2, 3, 5]);
+        let original = items.as_list().as_ptr();
+        let reversed = call("List::reversed", vec![items]);
+        assert_eq!(reversed.as_list().as_ptr(), original);
+        assert_eq!(show(&reversed), "[5, 3, 2]");
     }
 
     #[test]
