@@ -2567,6 +2567,13 @@ impl<'a> Prover<'a> {
         self.tell(&format!(
             "(assert (=> {present} (and (= {position} {neighbor}) (<= 1 (- {last} {first}) 4))))"
         ))?;
+        // UTF-8 has at most three interior bytes. Describe them without a quantifier.
+        for delta in 1..=3 {
+            let inside = format!("(+ {first} {delta})");
+            self.tell(&format!(
+                "(assert (=> (and {present} (< {inside} {last})) (< (char_index {text} {inside}) 0)))"
+            ))?;
+        }
         self.option_value(ty, &present, offset)
     }
 
