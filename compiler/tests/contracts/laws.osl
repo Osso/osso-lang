@@ -106,6 +106,7 @@ pure fn text_edges(text: str, part: str)
     ensures true
 {
     let joined = text + part;
+    assert((joined < text + text) == (part < text));
     assert([joined, text].sorted()[0] == text);
     assert((text < joined) == !part.is_empty());
     if text.starts_with(part) {

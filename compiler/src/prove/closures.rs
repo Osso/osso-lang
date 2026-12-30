@@ -161,8 +161,11 @@ impl<'a> Prover<'a> {
                 |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
             }
             Kind::Str => {
-                for fact in std::mem::take(&mut self.pending_prefixes) {
-                    self.tell(&fact)?;
+                for text in std::mem::take(&mut self.pending_prefixes) {
+                    let (left, right) = &self.concatenations[&text];
+                    self.tell(&format!(
+                        r#"(assert (= (text_before {left} {text}) (distinct {right} "")))"#
+                    ))?;
                 }
                 super::text_before
             }

@@ -96,6 +96,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         nonnegative: foldhash::HashSet::default(),
         pending_utf16: Some(Vec::new()),
         pending_prefixes: Vec::new(),
+        concatenations: HashMap::default(),
         byte_views: HashMap::default(),
         pending_bytes: Some(Vec::new()),
         params: Vec::new(),
@@ -303,6 +304,7 @@ struct Prover<'a> {
     pending_utf16: Option<Vec<Term>>,
     /// Only list order needs these. Direct comparisons check the two operands themselves.
     pending_prefixes: Vec<Term>,
+    concatenations: HashMap<Term, (Term, Term)>,
     /// A conversion and its aliases have the same text source. A write makes a new term.
     byte_views: HashMap<Term, Term>,
     /// Delay literal byte sequences until an operation needs them. Then emit new ones immediately.
@@ -623,6 +625,9 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        if let Some(parts) = self.concatenations.get(&term).cloned() {
+            self.concatenations.insert(name.clone(), parts);
+        }
         if let Some(source) = self.slices.get(&term).cloned() {
             self.slices.insert(name.clone(), source);
         }
@@ -1556,6 +1561,7 @@ impl<'a> Prover<'a> {
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
             (_, Kind::Bool | Kind::Str) => {
+                let (a, b) = self.strip_common_prefix(a, b);
                 return ordered_comparison(operator, a, b, &kind, state, site);
             }
             (BinaryOp::Div | BinaryOp::Rem, Kind::Int | Kind::Num) => {
@@ -2649,12 +2655,24 @@ impl<'a> Prover<'a> {
         self.tell(&(facts + ")))"))
     }
 
+    /// Lexicographic order ignores matching leading terms, but not matching suffixes.
+    fn strip_common_prefix<'t>(&'t self, mut a: &'t str, mut b: &'t str) -> (&'t str, &'t str) {
+        while let (Some((left, x)), Some((right, y))) =
+            (self.concatenations.get(a), self.concatenations.get(b))
+            && left == right
+        {
+            (a, b) = (x, y);
+        }
+        (a, b)
+    }
+
     fn concat_text(&mut self, left: &str, right: &str) -> Step<Term> {
         let text = format!("(str.++ {left} {right})");
         let (first, second) = (self.byte_len(left)?, self.byte_len(right)?);
         self.tell(&format!("(assert (= (byte_len {text}) (+ {first} {second})))"))?;
-        self.pending_prefixes
-            .push(format!(r#"(assert (= (text_before {left} {text}) (distinct {right} "")))"#));
+        if self.concatenations.insert(text.clone(), (left.into(), right.into())).is_none() {
+            self.pending_prefixes.push(text.clone());
+        }
         self.utf16_fact(format!(
             "(= (utf16_len {text}) (+ (utf16_len {left}) (utf16_len {right})))"
         ))?;
