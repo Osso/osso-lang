@@ -1729,11 +1729,20 @@ impl<'a> Checker<'a> {
         Some(format!("`{name}` is a function, not a method: write `{name}({value}{others})`"))
     }
 
+    fn has_callable_field(&self, ty: &Type, name: &str) -> bool {
+        let Type::Named(named) = ty else { return false };
+        let Some(record) = self.shared.records.get(&(named.item, None)) else { return false };
+        let Some(&index) = record.positions.get(name) else { return false };
+        let field = &record.fields[index];
+        if !field.public && !self.shared.program.sees_private(self.module, named.item.module) {
+            return false;
+        }
+        let ty = field.ty.substitute(&named.args, None);
+        matches!(self.inference.shallow(&ty), Type::Function { .. })
+    }
+
     fn similar_method(&self, error: Diagnostic, ty: &Type, name: &Name) -> Diagnostic {
-        if let Type::Named(Named { item, .. }) = ty
-            && let Some(record) = self.shared.records.get(&(*item, None))
-            && record.positions.contains_key(&*name.text)
-        {
+        if self.has_callable_field(ty, &name.text) {
             return error.help(format!(
                 "to call the function in the field, write `(value.{})(...)`",
                 name.text

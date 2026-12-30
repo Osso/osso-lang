@@ -2497,6 +2497,26 @@ fn a_function_of_another_language_names_the_osso_form() {
 }
 
 #[test]
+fn a_method_error_only_suggests_calling_an_accessible_function_field() {
+    let source = "struct Box<T> { apply: T }
+        fn f(y: Box<int>, z: Box<fn(int) -> int>) { y.apply(3); z.apply(3); }";
+    assert_eq!(
+        errors(source),
+        [
+            "E0404 `Box<int>` has no method `apply`",
+            "E0404 `Box<fn(int) -> int>` has no method `apply` [to call the function in the field, write `(value.apply)(...)`]",
+        ]
+    );
+    assert_eq!(
+        check_all(&[
+            ("store", "pub struct Handler { apply: fn(int) -> int }"),
+            ("app", "use store; fn f(h: store::Handler) { h.apply(3); }"),
+        ]),
+        ["E0404 `Handler` has no method `apply`"]
+    );
+}
+
+#[test]
 fn private_parts_stay_in_their_module() {
     let store = (
         "store",
