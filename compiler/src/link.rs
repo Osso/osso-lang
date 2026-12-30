@@ -48,6 +48,7 @@ impl Mode {
     fn context<'a>(self, program: &'a Program, analysis: &'a Analysis) -> Context<'a> {
         let mut context = Context::new(program, analysis);
         context.contracts = self != Mode::Release { contracts: false };
+        context.show_variables = self == Mode::Dev;
         context
     }
 }

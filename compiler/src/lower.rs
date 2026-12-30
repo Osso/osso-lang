@@ -90,6 +90,8 @@ fn can_hold(ty: &Type, holders: &HashSet<ItemId>) -> bool {
 pub struct Context<'a> {
     /// Whether functions check their `requires` and `ensures`.
     pub contracts: bool,
+    /// Only dev panic reports show the values of local variables.
+    pub show_variables: bool,
     program: &'a Program,
     signatures: &'a Signatures,
     implementations: Vec<ItemId>,
@@ -150,6 +152,7 @@ impl<'a> Context<'a> {
             .collect();
         Self {
             contracts: true,
+            show_variables: true,
             program,
             signatures: &analysis.signatures,
             implementations,
@@ -657,17 +660,19 @@ impl<'s, 'a> Builder<'s, 'a> {
     /// Marks the source position of the next operation, which can panic.
     fn at(&mut self, span: Span) {
         self.span = span;
+        let operation = self.code.len() as u32;
+        let variables =
+            if self.shared.context.show_variables { self.live_names() } else { Vec::new() };
+        self.positions.push(Position { operation, span, variables });
+    }
+
+    fn live_names(&self) -> Vec<u32> {
         let mut live = Slots::new(self.slots);
         for &slot in &self.live {
             live.insert(slot);
         }
         let names = self.names.iter().enumerate();
-        let variables = names
-            .filter(|(_, (slot, _))| live.contains(*slot))
-            .map(|(index, _)| index as u32)
-            .collect();
-        let operation = self.code.len() as u32;
-        self.positions.push(Position { operation, span, variables });
+        names.filter(|(_, (slot, _))| live.contains(*slot)).map(|(index, _)| index as u32).collect()
     }
 
     /// Adds an operation that fills a new slot with a value.
@@ -680,8 +685,12 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     /// The next operation takes the value of this slot.
     fn take(&mut self, slot: Slot) {
-        let position = self.live.iter().rposition(|live| *live == slot);
-        self.live.remove(position.expect("only a live slot is taken"));
+        self.take_if_live(slot).expect("only a live slot is taken");
+    }
+
+    fn take_if_live(&mut self, slot: Slot) -> Option<Slot> {
+        let index = self.live.iter().rposition(|live| *live == slot)?;
+        Some(self.live.remove(index))
     }
 
     /// The next operation reads a field of this type, and can take it when it is the last use.
@@ -732,9 +741,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.at(self.span);
         for slot in &args {
             // Addresses are not in the list of live values.
-            if self.live.contains(slot) {
-                self.take(*slot);
-            }
+            self.take_if_live(*slot);
         }
         self.fill(|to| Op::Call { to, callee, args })
     }
