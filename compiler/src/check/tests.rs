@@ -1481,8 +1481,8 @@ fn third_recursive_field_expansion_checks_a_rotated_tuple_error() {
         assert_masked_recursive_union_conflict([&initial_error, &expanded_error], |first| {
             format!(
                 "{RECURSIVE_EXPANSION_ERRORS}
-                trait Get<T> {{ pure fn get(self) -> T; }}
                 trait Extra {{}}
+                trait Get<T> {{ pure fn get(self) -> T; }}
                 struct Fail<T> {{ v: T }}
                 type Failures<T> = Fail<T> | Other;
                 type Either<T> = T | Other;
