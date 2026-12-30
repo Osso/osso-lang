@@ -54,6 +54,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | Map writes | Outside callbacks for keys with modeled equality, `m[key] = value` and `m.insert(key, value)` replace the entry in place if the key exists, or append at the end and increase the length by one if it does not. `insert` returns the old value as `Some`, or `None` for a new key. `remove` returns the old value as `Some`, decreases the length by one, and preserves the order of the remaining entries, or returns `None` without changing the map for a missing key. Compound assignment and writes through an entry require that key to exist. | Writes inside callbacks or for keys without modeled equality |
 | Map access | `len`, `is_empty`, `entries`; `keys` and `values` outside callbacks: one item per entry, in insertion order, with repeated values kept; no key equality check for either view; `has`, `get` and read indexing outside callbacks for keys with modeled equality. To prove `m[key]` does not panic, the prover must show that the key is present, for example from a guard `m.has(key)`. | `keys` and `values` inside callbacks; `has`, `get` and read indexing inside callbacks or for keys without modeled equality |
 
+| Observed map key positions | Outside callbacks, for keys with modeled equality, a valid read of an `entries()` or `keys()` view through indexing, `get`, `first`, or `last` identifies the key's position in the map that produced the view. This lets `prove` rule out equal keys at distinct observed positions in that map. | Uniqueness at unobserved positions; no position fact for a missing item, `values()`, or keys without modeled equality |
+
 ## How it works
 
 - [Proofs](../wiki/proofs.md)
@@ -78,10 +80,12 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - Pending runs (`4b89cae`): `compiler/tests/contracts/laws.osl` adds `pop_leaves_prefix` and `split_join`. `compiler/tests/prove_command.rs` checks their proof verdicts and trusted model names, checks the `vcs_more` proof, and checks replay when the final text is dropped.
 
+- Observed map key positions (`7dfb917`): two direct `osso prove` probes only. No regression tests cover this change yet.
+
 ## Known gaps (current cycle)
 
 - [ ] Loops need invariants, and the language has no form for them.
-- [ ] The prover does not assume that the keys of a symbolic map input are unique.
+- [ ] The prover does not enforce uniqueness for unobserved keys of a symbolic map input. If it cannot represent a solver witness as an Osso input, or replay does not confirm a violation, the result remains `unknown`.
 - [ ] `prove` does not know a function as a value outside the calls named above.
 
 ## Out of scope
