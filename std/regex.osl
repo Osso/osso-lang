@@ -40,7 +40,12 @@ pub struct Regex {
 
     /// Like `find`, but returns byte ranges instead of copies of the matched text.
     pub pure fn find_spans(self, text: str, start: int = 0) -> Option<Spans> {
-        search_spans(self.pattern, text, start)
+        search_spans(self.pattern, text, start, false)
+    }
+
+    /// Like `match_at`, but returns byte ranges only if the match starts exactly at `start`.
+    pub pure fn match_at_spans(self, text: str, start: int) -> Option<Spans> {
+        search_spans(self.pattern, text, start, true)
     }
 
     /// Like `find_all`, but returns the byte ranges of each match and its groups.
@@ -90,7 +95,7 @@ pub struct Spans {
     pub groups: List<Option<(int, int)>>,
 }
 
-pure fn search_spans(pattern: str, text: str, start: int) -> Option<Spans>;
+pure fn search_spans(pattern: str, text: str, start: int, is_exact: bool) -> Option<Spans>;
 
 pure fn all_spans(pattern: str, text: str) -> List<Spans>;
 

@@ -48,5 +48,9 @@ fn main() {
     print(nested.find_spans(repeated).map(span_tuple));
     print(nested.find_spans(repeated, 4).map(span_tuple));
     print(nested.find_all_spans(repeated).map(span_tuple));
+    print(nested.match_at_spans(repeated, 3).map(span_tuple));
+    print(
+        (nested.match_at_spans(repeated, 4), Regex { pattern: "^ab" }.match_at_spans(repeated, 3)),
+    );
     print((nested.find_spans("é").map(span_tuple), nested.find_all_spans("é").map(span_tuple)));
 }

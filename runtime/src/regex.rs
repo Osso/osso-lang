@@ -105,7 +105,8 @@ fn matches(a: Args, emit: fn(&str, &Captures) -> Value) -> Value {
     Value::list(all)
 }
 
-fn search(a: Args, anchored: Anchored, emit: fn(&str, &Captures) -> Value) -> Option<Value> {
+fn search(a: Args, emit: fn(&str, &Captures) -> Value) -> Option<Value> {
+    let anchored = if a.value(3).is_true() { Anchored::Yes } else { Anchored::No };
     let (pattern, text, start) = (compiled(&a.value(0)), a.value(1), a.value(2));
     let text = text.as_str();
     let start = text.len() - rest(text, &start).len();
@@ -128,11 +129,8 @@ pub fn find(name: &str) -> Option<Native> {
         }
         "matches" => native!(|a| matches(a, found)),
         "all_spans" => native!(|a| matches(a, spans)),
-        "search_spans" => optional!(|a| search(a, Anchored::No, spans)),
-        "search" => optional!(|a| {
-            let anchored = if a.value(3).is_true() { Anchored::Yes } else { Anchored::No };
-            search(a, anchored, found)
-        }),
+        "search_spans" => optional!(|a| search(a, spans)),
+        "search" => optional!(|a| search(a, found)),
         _ => return None,
     })
 }
