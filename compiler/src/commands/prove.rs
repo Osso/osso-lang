@@ -122,7 +122,9 @@ fn check_examples(
         return Ok(disproved);
     }
     let address = load::load(image, libraries)?;
-    for failure in test_run::run(tests, &not_proved, &address, test_run::LIMIT)? {
+    for failure in test_run::run(tests, &not_proved, &address, test_run::LIMIT)
+        .map_err(|error| error.to_string())?
+    {
         let test = &tests[failure.test];
         if !failure.is_undecided {
             disproved.insert(test.body, failure.reason);
