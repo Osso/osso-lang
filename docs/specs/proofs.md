@@ -30,7 +30,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - [x] CHOSEN: `prove` models `std::binary::read`. The call returns `Some` with the decoded integer when the complete word fits at the zero-based byte offset. It returns `None` without panicking for a negative offset or insufficient bytes. A proof that uses this model lists `std::binary::read` among its trusted functions.
 
-- [ ] CHOSEN: `prove` checks that `num.fixed` precision is in `0..=u32::MAX` before it models the result. The result has at least `precision + 1` characters. For literal precision `0..=38`, the model determines exactly when the result starts with `-`. For larger valid literals and symbolic precision, a leading `-` requires a negative input, and an input at or below `-0.5` guarantees a leading `-`. Tests are pending.
+- [x] CHOSEN: `prove` checks that `num.fixed` precision is in `0..=u32::MAX` before it models the result. The result has at least `precision + 1` characters. For literal precision `0..=38`, the model determines exactly when the result starts with `-`. For larger valid literals and symbolic precision, a leading `-` requires a negative input, and an input at or below `-0.5` guarantees a leading `-`.
 
 ### What `prove` knows
 
