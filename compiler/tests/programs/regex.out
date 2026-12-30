@@ -17,3 +17,5 @@ Some([None])
 Some(("ab1", 3, 6))
 Some(("cd", 7, 9))
 (None, None, None)
+[Some("outer"), None, Some("tail")]
+[]
