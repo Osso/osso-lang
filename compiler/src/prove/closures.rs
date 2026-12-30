@@ -12,7 +12,7 @@ use osso_runtime::value::{NONE, SOME};
 pub(super) struct Closure<'a> {
     frame: Frame<'a>,
     expr: &'a Expr,
-    span: crate::span::Span,
+    arg: &'a Expr,
 }
 
 /// The value of a closure, as a term that contains the name of its item.
@@ -43,12 +43,15 @@ impl ItemValue {
 impl<'a> Prover<'a> {
     pub(super) fn callback(&self, frame: Frame<'a>, arg: &'a Expr) -> Option<Closure<'a>> {
         let expr = match &arg.kind {
-            ExprKind::Closure { params, .. } if params.len() == 1 => arg,
-            ExprKind::Function(_) => arg,
             ExprKind::Local(local) => *self.callbacks.get(&(frame.id, *local))?,
-            _ => return None,
+            _ => arg,
         };
-        Some(Closure { frame, expr, span: arg.span })
+        match &expr.kind {
+            ExprKind::Closure { params, .. } if params.len() == 1 => {}
+            ExprKind::Function(_) => {}
+            _ => return None,
+        }
+        Some(Closure { frame, expr, arg })
     }
 
     pub(super) fn call_with_closure(
@@ -130,9 +133,12 @@ impl<'a> Prover<'a> {
     }
 
     fn apply(&mut self, closure: Closure<'a>, item: Term, mut state: State) -> Step<Option<Term>> {
-        let Closure { frame, expr, span } = closure;
+        let Closure { frame, expr, arg } = closure;
         let function = match &expr.kind {
             ExprKind::Closure { params, body } => {
+                if let ExprKind::Local(local) = arg.kind {
+                    state.locals.clone_from(&state.captures[&local]);
+                }
                 state.locals.insert(params[0], item);
                 let flows = self.eval(frame, body, state.clone())?;
                 return Ok(callback_result(self.join(&state, flows, &body.ty)?));
@@ -149,7 +155,7 @@ impl<'a> Prover<'a> {
         };
         let mut locals = HashMap::default();
         locals.insert(param, item);
-        let site = super::Site { frame, span };
+        let site = super::Site { frame, span: arg.span };
         let pure = self.context.signature(&function).pure;
         let ty = self.result_type(inner);
         Ok(callback_result(self.run_body(inner, locals, state, &ty, pure, site)?))

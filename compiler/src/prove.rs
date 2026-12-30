@@ -95,11 +95,13 @@ fn unknown<T>(reason: impl Into<String>) -> Step<T> {
 }
 
 /// What is known at a point of the program.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct State {
     /// All these hold here.
     path: Vec<Term>,
     locals: HashMap<LocalId, Term>,
+    /// Stored closures read the values at binding time, not at the call.
+    captures: HashMap<LocalId, std::rc::Rc<HashMap<LocalId, Term>>>,
 }
 
 enum Exit<T> {
@@ -235,7 +237,7 @@ fn float_term(bits: u64) -> Term {
 impl<'a> Prover<'a> {
     fn function(&mut self, id: BodyId) -> Step<()> {
         let frame = self.frame(id, &[])?;
-        let mut state = State { path: Vec::new(), locals: HashMap::default() };
+        let mut state = State::default();
         for param in &frame.body.params {
             let value = self.symbol(&frame.body.locals[param.0 as usize].ty)?;
             self.params.push(value.clone());
@@ -748,7 +750,7 @@ impl<'a> Prover<'a> {
                 }
                 let owner = self.frame(BodyId { item: *item, method: None }, &[])?;
                 let value = owner.body.defaults[*index as usize].as_ref();
-                let start = State { path: state.path.clone(), locals: HashMap::default() };
+                let start = State { path: state.path.clone(), ..State::default() };
                 let (next, value) =
                     self.condition(owner, value.expect("it has a default"), start)?;
                 one(State { path: next.path, ..state }, value)
@@ -1443,13 +1445,16 @@ impl<'a> Prover<'a> {
         pattern: &'a Pattern,
         value: &'a Expr,
         otherwise: Option<&'a Expr>,
-        state: State,
+        mut state: State,
     ) -> Step<Flows<()>> {
         if let PatternKind::Binding(local) = pattern.kind
-            && matches!(value.kind, ExprKind::Function(_))
+            && matches!(value.kind, ExprKind::Function(_) | ExprKind::Closure { .. })
             && otherwise.is_none()
             && !frame.body.locals[local.0 as usize].mutable
         {
+            if matches!(value.kind, ExprKind::Closure { .. }) {
+                state.captures.insert(local, std::rc::Rc::new(state.locals.clone()));
+            }
             self.callbacks.insert((frame.id, local), value);
             return Ok(vec![(state, Exit::Value(()))]);
         }
@@ -1711,7 +1716,7 @@ impl<'a> Prover<'a> {
                             Err(_) => return unknown("a default value has no body"),
                         };
                         let value = owner.body.defaults[index].as_ref().expect("it has a default");
-                        let start = State { path: state.path.clone(), locals: HashMap::default() };
+                        let start = State { path: state.path.clone(), ..State::default() };
                         let (next, value) = this.condition(owner, value, start)?;
                         state.path = next.path;
                         value
@@ -1835,12 +1840,13 @@ impl<'a> Prover<'a> {
             return unknown(format!("`{name}` is recursive; give it an `ensures`"));
         }
         self.stack.push(frame.id);
-        let start = State { path: state.path, locals };
+        let start = State { path: state.path, locals, ..State::default() };
         let flows = self.eval(frame, &frame.body.value, start.clone())?;
         self.stack.pop();
         let mut flows = self.join(&start, flows, ty)?;
         for (inner, _) in &mut flows {
             inner.locals.clone_from(&state.locals);
+            inner.captures.clone_from(&state.captures);
         }
         Ok(flows)
     }
@@ -1895,7 +1901,7 @@ impl<'a> Prover<'a> {
         if !self.uses.contains(&inner.id) {
             self.uses.push(inner.id);
         }
-        let mut callee = State { path: state.path, locals };
+        let mut callee = State { path: state.path, locals, ..State::default() };
         if !self.assumes {
             if self.required.contains(&inner.id) {
                 let name = self.name_of(inner.id);
@@ -1911,10 +1917,7 @@ impl<'a> Prover<'a> {
         }
         if self.in_contract {
             let result = self.application(inner, &callee.locals, ty)?;
-            return Ok(vec![(
-                State { path: callee.path, locals: state.locals },
-                Exit::Value(result),
-            )]);
+            return Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))]);
         }
         let result = if is_pure {
             let result = self.application(inner, &callee.locals, ty)?;
@@ -1934,7 +1937,7 @@ impl<'a> Prover<'a> {
             callee.path.push(holds);
         }
         self.assumes = outer;
-        Ok(vec![(State { path: callee.path, locals: state.locals }, Exit::Value(result))])
+        Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))])
     }
 
     fn slice(
