@@ -93,6 +93,15 @@ pure fn text_bytes(a: str, b: str) -> str
     a + "é-" + b
 }
 
+pure fn text_prefix_at(text: str, part: str, start: int) -> bool
+    requires text.is_char_boundary(start)
+    ensures result == text.slice(start..).starts_with(part)
+    ensures !result || text.is_char_boundary(start + part.byte_len())
+    ensures !result || text.slice(start..start + part.byte_len()) == part
+{
+    text.starts_with(part, start)
+}
+
 pure fn text_edges(text: str, part: str)
     ensures true
 {

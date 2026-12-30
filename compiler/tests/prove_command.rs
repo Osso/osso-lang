@@ -51,9 +51,10 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 86, "{report}");
+    assert_eq!(proved, 87, "{report}");
     for law in [
         "nearest_integer",
+        "text_prefix_at",
         "text_slice",
         "text_byte_at",
         "text_byte_views",
@@ -127,6 +128,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "bytes::is_empty",
         "bytes::get",
         "bytes::slice",
+        "str::starts_with",
         "bytes::starts_with",
         "bytes::ends_with",
         "bytes::find",

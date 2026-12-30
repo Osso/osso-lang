@@ -508,6 +508,13 @@ pure fn invalid_start(s: str) -> str
 {
     s.slice(1..1)
 }
+
+pure fn invalid_prefix(s: str) -> bool
+    requires s == "é!"
+    ensures true
+{
+    s.starts_with("", 1)
+}
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -516,6 +523,8 @@ pure fn invalid_start(s: str) -> str
     assert!(report.contains("0..1 splits a character"), "{report}");
     assert!(report.contains("disproved: text_slice_replay \"invalid_start\" at "), "{report}");
     assert!(report.contains("1..1 splits a character"), "{report}");
+    assert!(report.contains("disproved: text_slice_replay \"invalid_prefix\" at "), "{report}");
+    assert!(report.contains("the position 1 is inside a character"), "{report}");
     assert!(report.contains(r#"s = "é!""#), "{report}");
 }
 
