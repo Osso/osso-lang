@@ -108,6 +108,12 @@ pure fn overwrite(a: int, b: int) -> Map<int, int>
     [a: 1, b: 2, a: 3]
 }
 
+pure fn from_pairs(pair: (int, int)) -> Map<int, int>
+    ensures result.entries() == [(pair.0, 3)]
+{
+    Map::from([pair, (pair.0, 3)])
+}
+
 pure fn floats(a: float) -> bool
     ensures result
 {

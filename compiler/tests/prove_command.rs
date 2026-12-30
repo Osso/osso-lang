@@ -33,7 +33,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let laws = laws.to_str().unwrap();
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 29, "{report}");
+    assert_eq!(report.lines().filter(|line| line.starts_with("proved: ")).count(), 30, "{report}");
     assert!(report.contains("proved: laws \"map_entries\" at "), "{report}");
     let trusts: Vec<_> = report
         .lines()
@@ -43,6 +43,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     for model in [
         "Option::and_then",
         "Option::is_some_and",
+        "Map::from",
         "Map::entries",
         "Map::is_empty",
         "Map::len",
@@ -53,7 +54,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     }
     let (report, code) = osso(&["test", laws]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.starts_with("29 passed, 0 failed"), "{report}");
+    assert!(report.starts_with("30 passed, 0 failed"), "{report}");
 }
 
 #[test]

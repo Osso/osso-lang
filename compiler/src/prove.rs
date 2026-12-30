@@ -938,25 +938,29 @@ impl<'a> Prover<'a> {
             ExprKind::Map(entries) => {
                 let parts: Vec<_> = entries.iter().flat_map(|(key, value)| [key, value]).collect();
                 let flows = self.eval_all(frame, &parts, state)?;
-                self.then(flows, |this, state, parts| one(state, this.map_literal(&ty, &parts)?))
+                let Kind::Map(pair) = self.kind(&ty)? else { unreachable!("map literal") };
+                self.then(flows, |this, state, parts| {
+                    let entries = parts.chunks_exact(2).map(|fields| this.data(&pair, 0, fields));
+                    let entries = entries.collect::<Step<Vec<_>>>()?;
+                    one(state, this.map_from(&ty, &entries)?)
+                })
             }
             ExprKind::Range { .. } | ExprKind::Length => unknown("it uses a range"),
             ExprKind::Invalid => unreachable!("the program has no errors"),
         }
     }
 
-    fn map_literal(&mut self, ty: &Type, parts: &[Term]) -> Step<Term> {
-        let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map literal") };
-        let mut entries = parts.chunks_exact(2);
-        let Some(first) = entries.next() else {
+    fn map_from(&mut self, ty: &Type, entries: &[Term]) -> Step<Term> {
+        let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map construction") };
+        let Some((first, rest)) = entries.split_first() else {
             return Ok(format!("(as seq.empty {})", self.sort(ty)?));
         };
-        let mut map = one_item(&self.data(&pair, 0, first)?);
-        for entry in entries {
-            let (present, position) = self.map_position(&pair, &map, &entry[0])?;
+        let mut map = one_item(first);
+        for entry in rest {
+            let key = self.field(&pair, 0, 0, entry)?;
+            let (present, position) = self.map_position(&pair, &map, &key)?;
             let index = format!("(ite {present} {position} (seq.len {map}))");
-            let item = self.data(&pair, 0, entry)?;
-            map = self.define(replace_item(&map, &index, &item), ty)?;
+            map = self.define(replace_item(&map, &index, entry), ty)?;
         }
         Ok(map)
     }
@@ -1500,6 +1504,16 @@ impl<'a> Prover<'a> {
         }
         if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
+        }
+        if let (Callee::Native(native), None, [arg]) = (&code, receiver, args)
+            && let ExprKind::List(entries) = &arg.value.kind
+            && path_in_module(&self.analysis.signatures, native.item, native.method) == "Map::from"
+        {
+            self.trust("Map::from");
+            let flows = self.eval_all(frame, &entries.iter().collect::<Vec<_>>(), state)?;
+            return self.then(flows, |this, state, entries| {
+                Ok(vec![(state, Exit::Value(this.map_from(&ty, &entries)?))])
+            });
         }
         if let (Some(receiver), [arg]) = (receiver, args)
             && let Some(closure) = Closure::new(frame, &arg.value)
