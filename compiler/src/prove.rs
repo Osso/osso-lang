@@ -64,7 +64,7 @@ pub fn prove(program: &Program, analysis: &Analysis, id: BodyId) -> Result<Proof
         pending: Vec::new(),
         names: 0,
         updates: HashMap::default(),
-        positions: HashMap::default(),
+        position_sorts: Vec::new(),
         filters: HashMap::default(),
         params: Vec::new(),
         stack: vec![id],
@@ -159,8 +159,8 @@ struct Prover<'a> {
     names: usize,
     /// For a list that is a copy with one new item: the old list, the index and the item.
     updates: HashMap<Term, (Term, Term, Term)>,
-    /// The first position for a map and a key. Negative means absent.
-    positions: HashMap<(Term, Term), Term>,
+    /// Entry sorts with a declared key position function.
+    position_sorts: Vec<String>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     params: Vec<Term>,
@@ -976,7 +976,8 @@ impl<'a> Prover<'a> {
             "(assert (= (seq.len {result}) (+ (seq.len {map}) (ite {present} 0 1))))"
         ))?;
         self.tell(&format!("(assert (= {} {entry}))", item_at(&result, &index)))?;
-        self.positions.insert((result.clone(), key.into()), index);
+        let updated = self.position_term(&pair, &result, key)?;
+        self.tell(&format!("(assert (= {updated} {index}))"))?;
         Ok(result)
     }
 

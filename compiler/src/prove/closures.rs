@@ -273,25 +273,31 @@ impl<'a> Prover<'a> {
         Ok((present, self.field(&pair, 0, 1, &self.item(map, &position))?))
     }
 
+    /// Equal sequences and keys must give the same position, even through a field access.
+    pub(super) fn position_term(&mut self, pair: &Type, map: &str, key: &str) -> Step<Term> {
+        let sort = self.sort(pair)?;
+        let name = format!("position_{sort}");
+        if !self.position_sorts.contains(&sort) {
+            let Type::Tuple(fields) = pair else { unreachable!("entry pair") };
+            self.check_equality(&fields[0], &mut Vec::new())?;
+            let key_sort = self.sort(&fields[0])?;
+            self.tell(&format!("(declare-fun {name} ((Seq (Box {sort})) {key_sort}) Int)"))?;
+            self.position_sorts.push(sort);
+        }
+        Ok(format!("({name} {map} {key})"))
+    }
+
     /// Search the ordered entries. A negative position means the key is absent.
     pub(super) fn map_position(&mut self, pair: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
         self.symbol_allowed()?;
-        let Type::Tuple(fields) = pair else { unreachable!("entry pair") };
-        self.check_equality(&fields[0], &mut Vec::new())?;
-        let query = (map.to_owned(), key.to_owned());
-        if let Some(position) = self.positions.get(&query) {
-            return Ok((format!("(>= {position} 0)"), position.clone()));
-        }
+        let position = self.position_term(pair, map, key)?;
         let item = self.unused_name();
         let value = format!("(= {} {key})", self.field(pair, 0, 0, &item)?);
-        let position = self.unused_name();
-        self.tell(&format!("(declare-const {position} Int)"))?;
         let present = format!("(>= {position} 0)");
         let fact = self.first_match(map, &ItemValue { item, value }, &present, |index, _| {
             format!("(= {position} {index})")
         })?;
         self.tell(&format!("(assert {fact})"))?;
-        self.positions.insert(query, position.clone());
         Ok((present, position))
     }
 
