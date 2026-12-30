@@ -1,11 +1,10 @@
-//! Methods that call a function for each item. The function is executed once, for an item that
-//! can be any of them, and the facts about the result hold for every item.
+//! Direct calls of stored functions and methods that call a function for each item.
+//! For a method, execute the function once for an item that can be any of them.
 
 use super::{Exit, Flows, Frame, Kind, Prover, State, Step, Term, item_at, one_item, unknown};
 use crate::hir::{Expr, ExprKind};
 use crate::ir::{Callee, FunctionId};
 use crate::types::Type;
-use foldhash::HashMap;
 use osso_runtime::value::{NONE, SOME};
 
 #[derive(Clone, Copy)]
@@ -47,11 +46,28 @@ impl<'a> Prover<'a> {
             _ => arg,
         };
         match &expr.kind {
-            ExprKind::Closure { params, .. } if params.len() == 1 => {}
-            ExprKind::Function(_) => {}
+            ExprKind::Closure { .. } | ExprKind::Function(_) => {}
             _ => return None,
         }
         Some(Closure { frame, expr, arg })
+    }
+
+    pub(super) fn call_value(
+        &mut self,
+        frame: Frame<'a>,
+        callee: &'a Expr,
+        args: &'a [Expr],
+        state: State,
+    ) -> Step<Flows<Term>> {
+        let Some(closure) = self.callback(frame, callee) else {
+            return unknown("it uses a function as a value");
+        };
+        // An immediate closure would capture before evaluating the arguments.
+        if !matches!(callee.kind, ExprKind::Local(_)) {
+            return unknown("it uses a function as a value");
+        }
+        let flows = self.eval_all(frame, &args.iter().collect::<Vec<_>>(), state)?;
+        self.then(flows, |this, state, values| this.apply(closure, values, state))
     }
 
     pub(super) fn call_with_closure(
@@ -127,21 +143,29 @@ impl<'a> Prover<'a> {
         let mut state = state.clone();
         state.path.extend(facts(&item, self));
         let outer = std::mem::replace(&mut self.in_closure, true);
-        let value = self.apply(closure, item.clone(), state);
+        let flows = self.apply(closure, vec![item.clone()], state);
         self.in_closure = outer;
-        Ok(value?.map(|value| ItemValue { item, value }))
+        Ok(callback_result(flows?).map(|value| ItemValue { item, value }))
     }
 
-    fn apply(&mut self, closure: Closure<'a>, item: Term, mut state: State) -> Step<Option<Term>> {
+    fn apply(
+        &mut self,
+        closure: Closure<'a>,
+        values: Vec<Term>,
+        state: State,
+    ) -> Step<Flows<Term>> {
         let Closure { frame, expr, arg } = closure;
         let function = match &expr.kind {
             ExprKind::Closure { params, body } => {
-                if let ExprKind::Local(local) = arg.kind {
-                    state.locals.clone_from(&state.captures[&local]);
-                }
-                state.locals.insert(params[0], item);
-                let flows = self.eval(frame, body, state.clone())?;
-                return Ok(callback_result(self.join(&state, flows, &body.ty)?));
+                let Type::Function { result, .. } = &expr.ty else { unreachable!() };
+                let frame = Frame { closure_result: Some(result), ..frame };
+                let mut locals = match arg.kind {
+                    ExprKind::Local(local) => (*state.captures[&local]).clone(),
+                    _ => state.locals.clone(),
+                };
+                locals.extend(params.iter().copied().zip(values));
+                let start = State { locals, captures: state.captures.clone(), ..State::default() };
+                return self.eval_body(frame, body, &self.ty(frame, result), start, state);
             }
             ExprKind::Function(function) => self.specialize(frame, function),
             _ => unreachable!("a closure or a named function"),
@@ -150,15 +174,14 @@ impl<'a> Prover<'a> {
             return unknown("the function passed as an argument has no Osso body");
         };
         let inner = self.frame(id, Vec::leak(self.method_types(&function, id)))?;
-        let [param] = inner.body.params[..] else {
-            return unknown("the function passed as an argument needs more than one parameter");
-        };
-        let mut locals = HashMap::default();
-        locals.insert(param, item);
+        if inner.body.params.len() != values.len() {
+            return unknown("the function value needs a different number of arguments");
+        }
+        let locals = inner.body.params.iter().copied().zip(values).collect();
         let site = super::Site { frame, span: arg.span };
         let pure = self.context.signature(&function).pure;
         let ty = self.result_type(inner);
-        Ok(callback_result(self.run_body(inner, locals, state, &ty, pure, site)?))
+        self.run_body(inner, locals, state, &ty, pure, site)
     }
 
     fn option_result(

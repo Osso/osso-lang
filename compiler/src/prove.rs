@@ -126,6 +126,8 @@ struct Frame<'a> {
     source: &'a str,
     /// The types for the type parameters.
     types: &'a [Type],
+    /// A closure shares its enclosing body but has its own return type for `?`.
+    closure_result: Option<&'a Type>,
 }
 
 /// A place in the source, for a message.
@@ -272,7 +274,7 @@ impl<'a> Prover<'a> {
             return unknown("a function has no body");
         };
         let source = &self.program.module(id.item.module).source.text;
-        Ok(Frame { id, body, source, types })
+        Ok(Frame { id, body, source, types, closure_result: None })
     }
 
     fn name_of(&self, id: BodyId) -> String {
@@ -932,7 +934,8 @@ impl<'a> Prover<'a> {
             | ExprKind::Continue => {
                 unknown("it has a loop; `prove` knows only recursion with a contract")
             }
-            ExprKind::Function(_) | ExprKind::Closure { .. } | ExprKind::CallValue { .. } => {
+            ExprKind::CallValue { callee, args } => self.call_value(frame, callee, args, state),
+            ExprKind::Function(_) | ExprKind::Closure { .. } => {
                 unknown("it uses a function as a value")
             }
             ExprKind::Map(entries) => {
@@ -1076,6 +1079,9 @@ impl<'a> Prover<'a> {
 
     /// The type of the values that the function returns.
     fn result_type(&self, frame: Frame) -> Type {
+        if let Some(result) = frame.closure_result {
+            return self.ty(frame, result);
+        }
         let method = frame.id.method.unwrap_or(0) as usize;
         let result = match self.analysis.signatures.get(frame.id.item) {
             Signature::Function(signature) => &signature.result,
@@ -1840,15 +1846,28 @@ impl<'a> Prover<'a> {
             return unknown(format!("`{name}` is recursive; give it an `ensures`"));
         }
         self.stack.push(frame.id);
-        let start = State { path: state.path, locals, ..State::default() };
-        let flows = self.eval(frame, &frame.body.value, start.clone())?;
+        let start = State { locals, ..State::default() };
+        let flows = self.eval_body(frame, &frame.body.value, ty, start, state);
         self.stack.pop();
-        let mut flows = self.join(&start, flows, ty)?;
-        for (inner, _) in &mut flows {
-            inner.locals.clone_from(&state.locals);
-            inner.captures.clone_from(&state.captures);
-        }
-        Ok(flows)
+        flows
+    }
+
+    /// A return leaves this body, not its caller. Only path facts cross the call boundary.
+    fn eval_body(
+        &mut self,
+        frame: Frame<'a>,
+        body: &'a Expr,
+        ty: &Type,
+        mut start: State,
+        mut caller: State,
+    ) -> Step<Flows<Term>> {
+        start.path = std::mem::take(&mut caller.path);
+        let flows = self.eval(frame, body, start.clone())?;
+        let Some((end, value)) = self.join(&start, flows, ty)?.pop() else {
+            return Ok(Vec::new());
+        };
+        caller.path = end.path;
+        Ok(vec![(caller, value)])
     }
 
     /// A condition of `requires` or `ensures`.
