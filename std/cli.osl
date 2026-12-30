@@ -40,6 +40,65 @@ pub enum CliError {
     Wrong(str),
 }
 
+/// One argument in command-line order. A short option gives its one-byte name and the
+/// original word for diagnostics. A long name includes `--`; `--name=` gives `Some(b"")`.
+pub enum Argument {
+    Operand(bytes),
+    Short(bytes, bytes),
+    Long(bytes, Option<bytes>),
+}
+
+/// Scan raw words when the order of options matters. Pass `env::args_bytes()` for the
+/// program's arguments. The caller decides which options take values and may repeat.
+pub pure fn scan_bytes(args: List<bytes>) -> Scanner {
+    Scanner { args }
+}
+
+pub struct Scanner {
+    args: List<bytes>,
+    at: int = 0,
+    offset: int = 0,
+    operands: bool = false,
+
+    /// Split short options one byte at a time. A lone `-` is an operand. After `--`,
+    /// all remaining words are operands, including another `--`.
+    pub pure fn next(mut self) -> Option<Argument> {
+        let word = self.args.get(self.at)?;
+        if self.operands || word.len() < 2 || !word.starts_with(b"-") {
+            self.at += 1;
+            return Some(Argument::Operand(word));
+        }
+        if word.starts_with(b"--") {
+            self.at += 1;
+            if word == b"--" {
+                self.operands = true;
+                return self.next();
+            }
+            if let Some(i) = word.find(b"=") {
+                return Some(Argument::Long(word.slice(..i), Some(word.slice(i + 1..))));
+            }
+            return Some(Argument::Long(word, None));
+        }
+        let start = self.offset.max(1);
+        self.offset = start + 1;
+        if self.offset == word.len() {
+            self.at += 1;
+            self.offset = 0;
+        }
+        Some(Argument::Short(word.slice(start..start + 1), word))
+    }
+
+    /// For a short option or a long option without `=`, take the rest of the short
+    /// word (`5` in `-vn5`) or the entire next word, even `--`. `None` means missing.
+    pub pure fn take_value(mut self) -> Option<bytes> {
+        let word = self.args.get(self.at)?;
+        self.at += 1;
+        let start = self.offset;
+        self.offset = 0;
+        Some(word.slice(start..))
+    }
+}
+
 /// Reads the arguments of the program. It ends the program after `--help` or wrong arguments.
 ///
 /// A field of the struct `T` is a value in order. A `bool`, an `Option` and a field with a default
