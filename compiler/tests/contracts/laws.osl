@@ -106,6 +106,44 @@ pure fn text_slice(s: str, start: int, end: int)
     }
 }
 
+pure fn text_byte_offset(text: str, n: int)
+    ensures true
+{
+    let offset = text.byte_offset_from_char(n);
+    assert(offset.is_some() == (0 <= n && n <= text.char_count()));
+    assert(n != 0 || offset == Some(0));
+    assert(n != text.char_count() || offset == Some(text.byte_len()));
+    if let Some(at) = offset {
+        assert(text.is_char_boundary(at));
+    }
+}
+
+pure fn text_section(text: str, start: int, end: int) -> str
+    ensures if 0 <= start && start <= end && end <= text.char_count() {
+        result.char_count() == end - start
+    } else {
+        true
+    }
+{
+    let size = text.char_count();
+    if start < 0 || start > end || end > size {
+        return "";
+    }
+    if start == 0 && end == size {
+        return text;
+    }
+    if text.byte_len() == size {
+        return text.slice(start..end);
+    }
+    let Some(first) = text.byte_offset_from_char(start) else {
+        panic("invalid start");
+    };
+    let Some(last) = text.byte_offset_from_char(end) else {
+        panic("invalid end");
+    };
+    text.slice(first..last)
+}
+
 pure fn byte_at(data: bytes, index: int) -> Option<int>
     ensures data.is_empty() == (data.len() == 0)
     ensures if index >= 0 && index < data.len() {

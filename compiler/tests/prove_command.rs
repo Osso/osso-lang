@@ -49,9 +49,11 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 51, "{report}");
+    assert_eq!(proved, 53, "{report}");
     for law in [
         "text_slice",
+        "text_byte_offset",
+        "text_section",
         "text_edges",
         "map_entries",
         "distinct_entry_keys",
@@ -73,6 +75,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::and_then",
         "Option::is_some_and",
         "num::fixed",
+        "str::byte_offset_from_char",
         "str::is_char_boundary",
         "str::slice",
         "str::replace",
@@ -161,6 +164,31 @@ pure fn invalid_start(s: str) -> str
     assert!(report.contains("disproved: text_slice_replay \"invalid_start\" at "), "{report}");
     assert!(report.contains("1..1 splits a character"), "{report}");
     assert!(report.contains(r#"s = "é!""#), "{report}");
+}
+
+#[test]
+fn text_byte_offset_replays_a_wrong_character_index_claim() {
+    let file = "text_byte_offset_replay.osl";
+    write_program(
+        file,
+        r#"pure fn wrong_offset(text: str) -> Option<int>
+    ensures text != "é!" || result == Some(text.char_count())
+{
+    text.byte_offset_from_char(text.char_count())
+}
+fn main() {}
+"#,
+    );
+    // Generated strings do not contain `!`, so only replay reaches the wrong claim.
+    let (report, code) = osso(&["test", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.starts_with("1 passed, 0 failed"), "{report}");
+
+    let (report, code) = osso(&["prove", "wrong_offset", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: text_byte_offset_replay \"wrong_offset\" at "), "{report}");
+    assert!(report.contains("the contract does not hold: ensures"), "{report}");
+    assert!(report.contains(r#"text = "é!""#), "{report}");
 }
 
 #[test]
