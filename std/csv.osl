@@ -54,8 +54,9 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
     let mut index = first;
     let mut line = lines[index];
     let mut at = 0;
+    // Keep the next quote across unquoted fields instead of scanning the same suffix again.
+    let mut quote = line.find("\"");
     loop {
-        let quote = line.find("\"", at);
         if quote != Some(at) {
             let end = line.find(",", at).unwrap_or(row_end(line));
             if quote.unwrap_or(end) < end {
@@ -80,13 +81,14 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
                 field += line.slice(at..end);
                 at = end + 1;
                 // Two quotes are one quote of the field.
-                if line.find("\"", at) != Some(at) {
+                if line.byte_at(at) != Some(b'"') {
                     break;
                 }
                 field += "\"";
                 at += 1;
             }
             fields.push(field);
+            quote = line.find("\"", at);
         }
         if at == row_end(line) {
             return (fields, index + 1);
