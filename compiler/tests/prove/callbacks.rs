@@ -150,16 +150,124 @@ fn main() {}
 }
 
 #[test]
-fn mutable_closure_bindings_and_direct_calls_are_unknown() {
+fn direct_closure_calls_restore_the_caller_and_replay_failures() {
+    let file = "direct_closure_calls.osl";
+    write_program(
+        file,
+        r#"struct Failed {}
+pure fn read(n: int) -> int ! Failed { if n < 0 { Err(Failed {}) } else { Ok(n) } }
+pure fn restored(seed: int) -> (int, int)
+    ensures result == (seed - 1, seed + 2)
+{
+    let mut offset = seed;
+    let calculate = (left: int, right: int) => offset + left - right;
+    offset += 1;
+    let value = calculate({
+        let before = offset;
+        offset += 1;
+        before
+    }, offset);
+    (value, offset)
+}
+pure fn early_return(n: int) -> int
+    ensures result == if n < 0 { 1 } else { n + 1 }
+{
+    let clamp = (value: int) => {
+        if value < 0 { return 0; }
+        value
+    };
+    clamp(n) + 1
+}
+pure fn fallible(n: int) -> bool
+    ensures result == (n >= 0)
+{
+    let twice = (value: int) => read(value)? * 2;
+    twice(n).is_ok()
+}
+pure fn wrong_snapshot(n: int) -> int
+    requires n == 700001
+    ensures result == n + 1
+{
+    let mut saved = n;
+    let add_saved = (value: int) => value + saved;
+    saved += 1;
+    add_saved(0)
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: direct_closure_calls "restored""#,
+            r#"proved: direct_closure_calls "early_return""#,
+            r#"proved: direct_closure_calls "fallible""#,
+            r#"disproved: direct_closure_calls "wrong_snapshot""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result == n + 1"), "{report}");
+    assert!(report.contains("n = 700001"), "{report}");
+}
+
+#[test]
+fn direct_named_calls_use_their_own_parameters_and_types() {
+    let file = "direct_named_calls.osl";
+    write_program(
+        file,
+        r#"pure fn subtract(left: int, right: int) -> int { left - right }
+pure fn identity<T>(value: T) -> T { value }
+pure fn difference(first: int, second: int) -> int
+    ensures result == first - second
+{
+    let difference = subtract;
+    difference(first, second)
+}
+pure fn specialized(n: int) -> int
+    ensures result == n
+{
+    let copy: fn(int) -> int = identity;
+    copy(n)
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: direct_named_calls "difference""#,
+            r#"proved: direct_named_calls "specialized""#
+        ],
+        "{report}"
+    );
+}
+
+#[test]
+fn mutable_and_aliased_closure_bindings_are_unknown() {
     let file = "unsupported_closure_calls.osl";
     write_program(
         file,
         r#"pure fn mutable(xs: List<int>) -> bool
     ensures result == xs.any(n => n > 0)
 { let mut positive = (n: int) => n > 0; xs.any(positive) }
-pure fn direct(n: int) -> int
+pure fn mutable_direct(n: int) -> int
+    ensures result == n + 2
+{
+    let mut next = (value: int) => value + 1;
+    next = (value: int) => value + 2;
+    next(n)
+}
+pure fn alias_direct(n: int) -> int
     ensures result == n + 1
-{ let next = (value: int) => value + 1; next(n) }
+{
+    let next = (value: int) => value + 1;
+    let alias = next;
+    alias(n)
+}
 fn main() {}
 "#,
     );
@@ -169,7 +277,8 @@ fn main() {}
         verdicts_without_locations(&report),
         [
             r#"unknown: unsupported_closure_calls "mutable""#,
-            r#"unknown: unsupported_closure_calls "direct""#
+            r#"unknown: unsupported_closure_calls "mutable_direct""#,
+            r#"unknown: unsupported_closure_calls "alias_direct""#,
         ],
         "{report}"
     );
