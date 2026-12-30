@@ -1,6 +1,6 @@
 //! Expressions and statements.
 
-use super::{Checker, InPlace, LoopContext, literal_value};
+use super::{Checker, InPlace, LoopContext, Record, literal_value};
 use crate::ast::{self, BinaryOp, Literal};
 use crate::diagnostic::Diagnostic;
 use crate::habits::Habit;
@@ -359,17 +359,18 @@ impl<'a> Checker<'a> {
         let ty = self.generic(item, args.clone());
         self.guide(&ty, want);
         let name = path.span.text(self.source);
-        let declared = match (&signature.body, variant) {
+        let record = match (&signature.body, variant) {
             (TypeBody::Struct(declared), _) => {
                 if declared.is_empty() && signature.has_hidden_data() {
                     self.report_hidden_data(signature, span);
                     return self.invalid(span);
                 }
-                self.check_field_access(item, declared, fields.iter().map(|field| &field.name));
-                declared
+                let record = &self.shared.records[&(item, None)];
+                self.check_field_access(item, record, fields.iter().map(|field| &field.name));
+                record
             }
             (TypeBody::Enum(variants), Some(index)) => match &variants[index].1 {
-                crate::signature::VariantFields::Record(declared) => declared,
+                VariantFields::Record(_) => &self.shared.records[&(item, variant)],
                 other => {
                     let form = super::pattern::variant_form(name, other);
                     let message = format!("this variant has no named fields; write `{form}`");
@@ -387,14 +388,12 @@ impl<'a> Checker<'a> {
             Box::new(self.expect(value, &ty))
         });
         let (mut fields, given) =
-            self.record_values(name, declared, &args, fields, spread.is_some(), span);
+            self.record_values(name, record, &args, fields, spread.is_some(), span);
         self.solve_bounds();
         if spread.is_none() {
-            let before = signature.body.records().into_iter().take(variant.unwrap_or(0));
-            let first = before.map(<[_]>::len).sum::<usize>();
-            for (index, field) in declared.iter().enumerate().filter(|(_, f)| f.has_default) {
-                if !given[index] {
-                    let kind = ExprKind::Default { item, index: (first + index) as u32 };
+            for (index, field) in record.fields.iter().enumerate() {
+                if field.has_default && !given[index] {
+                    let kind = ExprKind::Default { item, index: (record.first + index) as u32 };
                     let ty = field.ty.substitute(&args, None);
                     fields.push((index as u32, hir::Expr { kind, ty, span }));
                 }
@@ -433,17 +432,17 @@ impl<'a> Checker<'a> {
     fn record_values(
         &mut self,
         name: &str,
-        declared: &[FieldSignature],
+        record: &Record,
         args: &[Type],
         fields: &'a [ast::FieldInit],
         has_spread: bool,
         span: Span,
     ) -> (Vec<(u32, hir::Expr)>, Vec<bool>) {
-        let positions = super::index_names(declared.iter().map(|field| &*field.name));
+        let declared = record.fields;
         let mut values = Vec::with_capacity(fields.len());
         let mut given = vec![false; declared.len()];
         for field in fields {
-            let Some(&index) = positions.get(&*field.name.text) else {
+            let Some(&index) = record.positions.get(&*field.name.text) else {
                 self.unknown_field(&field.name, declared);
                 continue;
             };
@@ -493,14 +492,16 @@ impl<'a> Checker<'a> {
     pub(super) fn check_field_access<'n>(
         &mut self,
         item: crate::resolve::ItemId,
-        declared: &[FieldSignature],
+        record: &Record,
         names: impl Iterator<Item = &'n ast::Name>,
     ) {
         if self.shared.program.sees_private(self.module, item.module) {
             return;
         }
         for name in names {
-            if declared.iter().any(|field| field.name == name.text && !field.public) {
+            if let Some(&index) = record.positions.get(&*name.text)
+                && !record.fields[index].public
+            {
                 let message = format!("the field `{}` is private", name.text);
                 let help = "write `pub` before its declaration, or use a method of the type";
                 self.report(Diagnostic::new("E0202", name.span, message).help(help));
@@ -781,8 +782,9 @@ impl<'a> Checker<'a> {
             && let Some(signature) = self.type_signature(named.item)
             && let TypeBody::Struct(fields) = &signature.body
         {
-            if let Some(index) = fields.iter().position(|field| field.name == name.text) {
-                self.check_field_access(named.item, fields, std::iter::once(name));
+            let record = &self.shared.records[&(named.item, None)];
+            if let Some(&index) = record.positions.get(&*name.text) {
+                self.check_field_access(named.item, record, std::iter::once(name));
                 let ty = fields[index].ty.substitute(&named.args, None);
                 let kind = ExprKind::Field { value: Box::new(value), index: index as u32 };
                 return hir::Expr { kind, ty, span };

@@ -1731,9 +1731,8 @@ impl<'a> Checker<'a> {
 
     fn similar_method(&self, error: Diagnostic, ty: &Type, name: &Name) -> Diagnostic {
         if let Type::Named(Named { item, .. }) = ty
-            && let Some(signature) = self.type_signature(*item)
-            && let TypeBody::Struct(fields) = &signature.body
-            && fields.iter().any(|field| field.name == name.text)
+            && let Some(record) = self.shared.records.get(&(*item, None))
+            && record.positions.contains_key(&*name.text)
         {
             return error.help(format!(
                 "to call the function in the field, write `(value.{})(...)`",

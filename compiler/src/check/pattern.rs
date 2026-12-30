@@ -1,6 +1,6 @@
 //! Patterns: their types, their variables, and whether a `match` covers every value.
 
-use super::Checker;
+use super::{Checker, Record};
 use crate::ast::{self, Literal, Name};
 use crate::diagnostic::Diagnostic;
 use crate::exhaustive::{Case, Constructor, Matrix, Shape, Space};
@@ -282,7 +282,7 @@ impl<'a> Checker<'a> {
         self.same_type(&self.generic(item, args.clone()), ty, span);
         let name = path.span.text(self.source);
         match (&signature.body, variant) {
-            (TypeBody::Struct(declared), _) => {
+            (TypeBody::Struct(_), _) => {
                 let Fields::Record(patterns, rest) = fields else {
                     let help = format!("write `{name} {{ field, .. }}`");
                     let message = "a struct pattern needs its fields in braces";
@@ -290,8 +290,9 @@ impl<'a> Checker<'a> {
                     self.declare_all(&fields, mutable);
                     return PatternKind::Wildcard;
                 };
-                self.check_field_access(item, declared, patterns.iter().map(|field| &field.name));
-                let fields = self.record_fields(declared, &args, patterns, rest, span, mutable);
+                let record = &self.shared.records[&(item, None)];
+                self.check_field_access(item, record, patterns.iter().map(|field| &field.name));
+                let fields = self.record_fields(record, &args, patterns, rest, span, mutable);
                 PatternKind::Product(fields)
             }
             (TypeBody::Enum(variants), Some(index)) => {
@@ -305,8 +306,9 @@ impl<'a> Checker<'a> {
                         let pairs = patterns.iter().zip(&types);
                         pairs.map(|(pattern, ty)| self.pattern(pattern, ty, mutable)).collect()
                     }
-                    (VariantFields::Record(declared), Fields::Record(patterns, rest)) => {
-                        self.record_fields(declared, &args, patterns, rest, span, mutable)
+                    (VariantFields::Record(_), Fields::Record(patterns, rest)) => {
+                        let record = &self.shared.records[&(item, variant)];
+                        self.record_fields(record, &args, patterns, rest, span, mutable)
                     }
                     (expected, fields) => {
                         let form = variant_form(name, expected);
@@ -404,13 +406,13 @@ impl<'a> Checker<'a> {
 
     fn patterns_in_field_order(
         &mut self,
-        declared: &[FieldSignature],
+        record: &Record,
         patterns: &'a [ast::FieldPattern],
     ) -> Vec<Option<&'a ast::FieldPattern>> {
-        let positions = super::index_names(declared.iter().map(|field| &*field.name));
+        let declared = record.fields;
         let mut matched = vec![None; declared.len()];
         for field in patterns {
-            let Some(&index) = positions.get(&*field.name.text) else {
+            let Some(&index) = record.positions.get(&*field.name.text) else {
                 self.unknown_field(&field.name, declared);
                 continue;
             };
@@ -427,14 +429,15 @@ impl<'a> Checker<'a> {
 
     fn record_fields(
         &mut self,
-        declared: &[FieldSignature],
+        record: &Record,
         args: &[Type],
         patterns: &'a [ast::FieldPattern],
         rest: bool,
         span: Span,
         mutable: bool,
     ) -> Vec<Pattern> {
-        let matched = self.patterns_in_field_order(declared, patterns);
+        let declared = record.fields;
+        let matched = self.patterns_in_field_order(record, patterns);
         let mut result = Vec::with_capacity(declared.len());
         let mut omitted = Vec::new();
         for (field, found) in declared.iter().zip(matched) {

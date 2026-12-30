@@ -18,8 +18,8 @@ use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
-    FunctionSignature, GenericSignature, Signature, Signatures, TypeBody, TypeSignature,
-    invalid_error_type, written_type,
+    FieldSignature, FunctionSignature, GenericSignature, Signature, Signatures, TypeBody,
+    TypeSignature, invalid_error_type, written_type,
 };
 use crate::span::{Span, line_column};
 use crate::standard::{PRELUDE, is_standard};
@@ -68,10 +68,7 @@ pub struct Checked {
 
 /// Checks all bodies in parallel. The result does not depend on the number of processors.
 pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) -> Checked {
-    let builtin = Builtin::find(program, resolved);
-    let implementations = find_implementations(program, signatures);
-    let field_errors = error_params::Fields::collect(program, signatures);
-    let shared = Shared { program, resolved, signatures, builtin, implementations, field_errors };
+    let shared = Shared::new(program, resolved, signatures);
     let modules: Vec<_> = program.ids().collect();
     let results = map_parallel(&modules, |module| check_module(&shared, *module));
     let constants: Vec<_> = results.iter().flat_map(|(_, _, constants)| constants).collect();
@@ -180,19 +177,42 @@ struct Shared<'a> {
     /// All `impl Trait for Type` items.
     implementations: Vec<ItemId>,
     field_errors: error_params::Fields,
+    records: HashMap<(ItemId, Option<usize>), Record<'a>>,
 }
 
-fn find_implementations(program: &Program, signatures: &Signatures) -> Vec<ItemId> {
-    let mut found = Vec::new();
-    for module in program.ids() {
-        for index in 0..program.module(module).tree.items.len() as u32 {
-            let item = ItemId { module, index };
-            if matches!(signatures.get(item), Signature::Impl { .. }) {
-                found.push(item);
+struct Record<'a> {
+    fields: &'a [FieldSignature],
+    positions: HashMap<&'a str, usize>,
+    /// Default expressions are numbered across all variants of the same enum.
+    first: usize,
+}
+
+impl<'a> Shared<'a> {
+    fn new(program: &'a Program, resolved: &'a Resolved, signatures: &'a Signatures) -> Self {
+        let mut implementations = Vec::new();
+        let mut records = HashMap::default();
+        for module in program.ids() {
+            for index in 0..program.module(module).tree.items.len() as u32 {
+                let item = ItemId { module, index };
+                match signatures.get(item) {
+                    Signature::Impl { .. } => implementations.push(item),
+                    Signature::Type(ty) => {
+                        let mut first = 0;
+                        for (index, fields) in ty.body.records().into_iter().enumerate() {
+                            let variant = matches!(ty.body, TypeBody::Enum(_)).then_some(index);
+                            let positions = index_names(fields.iter().map(|field| &*field.name));
+                            records.insert((item, variant), Record { fields, positions, first });
+                            first += fields.len();
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
+        let builtin = Builtin::find(program, resolved);
+        let field_errors = error_params::Fields::collect(program, signatures);
+        Self { program, resolved, signatures, builtin, implementations, field_errors, records }
     }
-    found
 }
 
 /// Reports constants that need their own value, each in the module of the first one.
