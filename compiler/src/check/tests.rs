@@ -315,6 +315,43 @@ fn a_match_covers_every_value() {
 }
 
 #[test]
+fn missing_patterns_render_as_valid_match_arms() {
+    let types = "struct State { active: bool }
+        enum Event { Status { state: State, count: int }, Empty {}, Ping() }";
+    for (ty, arms, missing) in [
+        (
+            "Event",
+            "Event::Status { state: State { active: true }, .. } => {},
+             Event::Empty {} => {}, Event::Ping() => {},",
+            "Event::Status { state: State { active: false }, .. }",
+        ),
+        ("(bool,)", "(true,) => {},", "(false,)"),
+        ("Event", "Event::Status { .. } => {}, Event::Ping() => {},", "Event::Empty {}"),
+        ("Event", "Event::Status { .. } => {}, Event::Empty {} => {},", "Event::Ping()"),
+    ] {
+        let matching =
+            |arms: &str| errors(&format!("{types} fn f(x: {ty}) {{ match x {{ {arms} }} }}"));
+        assert_eq!(
+            matching(arms),
+            [format!(
+                "E0426 the match does not cover `{missing}` [add an arm: `{missing} => ...,`]"
+            )]
+        );
+        assert_eq!(matching(&format!("{arms} {missing} => {{}},")), NONE, "{missing}");
+    }
+}
+
+#[test]
+fn a_refutable_let_renders_its_missing_pattern() {
+    assert_eq!(
+        errors("fn f(x: (bool,)) { let (true,) = x; }"),
+        [
+            "E0426 this pattern does not match `(false,)` [add `else { ... }` to a `let`, or use `match`]"
+        ]
+    );
+}
+
+#[test]
 fn earlier_numeric_patterns_make_an_arm_unreachable_only_with_full_coverage() {
     let covered: &[_] =
         &["E0427 this arm never matches, because earlier arms cover it [remove it]"];
