@@ -61,11 +61,15 @@ pub fn build(
 ) -> Result<Image, String> {
     let main = FunctionId::Body(find_main(program, analysis, name)?);
     let context = mode.context(program, analysis);
-    let functions = lower_all(&context, analysis);
-    let linker = Linker::new(program, analysis);
+    let mut functions = lower_all(&context, analysis);
+    let mut linker = Linker::new(program, analysis);
     let implementations = context.implementations();
     let (mut image, offsets) = match mode {
-        Mode::Dev => linker.link(emit_all(&functions), &implementations, &[main]),
+        Mode::Dev => {
+            let roots = linker.entry_table(&[main], &implementations);
+            linker.retain_reachable(&mut functions, roots);
+            linker.link(emit_all(&functions), &implementations, &[main])
+        }
         Mode::Release { .. } => {
             linker.link_release(functions, &context, &implementations, &[main])?
         }
@@ -525,6 +529,53 @@ impl<'a> Linker<'a> {
         }
     }
 
+    /// Entry points that can be called without a direct reference from another function.
+    fn entry_table(
+        &self,
+        entries: &[FunctionId],
+        implementations: &[Implementation],
+    ) -> Vec<FunctionId> {
+        let mut table = entries.to_vec();
+        table.extend(implementations.iter().map(|(_, _, _, callee)| implementing_function(callee)));
+        table.extend(self.field_defaults().into_iter().map(|(_, _, function)| function));
+        table
+    }
+
+    /// Only dev programs omit unreachable bodies before machine code emission. Native
+    /// references still opt the program into runtime behavior such as raw arguments.
+    fn retain_reachable(&mut self, functions: &mut Vec<Function>, mut pending: Vec<FunctionId>) {
+        let mut unseen: HashMap<_, _> =
+            functions.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
+        while let Some(id) = pending.pop() {
+            // Native wrappers are added later. Other missing entries were already visited.
+            let Some(index) = unseen.remove(&id) else { continue };
+            for op in &functions[index].code {
+                match op {
+                    Op::Call { callee: Callee::Function(id), .. }
+                    | Op::Computed { function: id, .. }
+                    | Op::PeekComputed { function: id, .. }
+                    | Op::Closure { function: id, .. } => pending.push(*id),
+                    _ => {}
+                }
+            }
+        }
+        functions.retain(|function| {
+            let dead = unseen.contains_key(&function.id);
+            if dead {
+                self.register_natives(function);
+            }
+            !dead
+        });
+    }
+
+    fn register_natives(&mut self, function: &Function) {
+        for op in &function.code {
+            if let Op::Call { callee: Callee::Native(native), .. } = op {
+                self.natives.number(*native);
+            }
+        }
+    }
+
     /// The image starts with one word for each runtime function, and then has the code. Also gives
     /// the offsets of the entries.
     fn link(
@@ -570,16 +621,10 @@ impl<'a> Linker<'a> {
     ) -> Result<(Image, Vec<usize>), String> {
         parts::split(&mut functions, context);
         functions.extend(self.native_wrappers(implementations));
-        for op in functions.iter().flat_map(|function| &function.code) {
-            if let Op::Call { callee: Callee::Native(native), .. } = op {
-                self.natives.number(*native);
-            }
+        for function in &functions {
+            self.register_natives(function);
         }
-        let mut table = entries.to_vec();
-        for (_, _, _, callee) in implementations {
-            table.push(implementing_function(callee));
-        }
-        table.extend(self.field_defaults().into_iter().map(|(_, _, function)| function));
+        let mut table = self.entry_table(entries, implementations);
         for op in functions.iter().flat_map(|function| &function.code) {
             if let Op::Computed { function, .. } | Op::PeekComputed { function, .. } = op {
                 table.push(*function);
