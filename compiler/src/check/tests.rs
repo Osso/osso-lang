@@ -2278,6 +2278,12 @@ fn a_wrong_call_gives_no_errors_about_the_types_of_its_arguments() {
         assert_eq!(found.len(), 1, "{call}: {found:?}");
     }
     assert_eq!(codes("let l = [1]; l.sort_by(e => missing);"), ["E0404", "E0400"]);
+    let source = "struct Ranked { a: int, b: int }
+        fn f(rows: List<Ranked>) { let sorted = rows.sort_by(x => (x.a, x.b)); }";
+    let found = errors(source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`sorted_by(x => (x.a, x.b))`"), "{found:?}");
+    assert!(errors(&source.replace("sort_by", "sorted_by")).is_empty());
 }
 
 #[test]

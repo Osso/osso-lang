@@ -132,7 +132,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         }
         ("List", "tail") => "write `list.skip(1)`",
         ("List", "sort" | "sort_by" | "sort_by_key") => {
-            "`sorted()` gives a new list for items with `Ord`; use `sorted_by(item => key)` for a key"
+            "`sorted()` gives a new list for items with `Ord`; to sort by one or more keys, use `sorted_by(x => x.a)` or `sorted_by(x => (x.a, x.b))`"
         }
         ("List", "sorted" | "min" | "max") => {
             "the items need `Ord`; use `sorted_by`, `min_by` or `max_by` with a key that has `Ord`"
