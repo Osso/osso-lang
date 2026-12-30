@@ -30,6 +30,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 - [x] CHOSEN: `prove` models `std::binary::read`. The call returns `Some` with the decoded integer when the complete word fits at the zero-based byte offset. It returns `None` without panicking for a negative offset or insufficient bytes. A proof that uses this model lists `std::binary::read` among its trusted functions.
 
+- [ ] CHOSEN: `prove` checks that `num.fixed` precision is in `0..=u32::MAX` before it models the result. The result has at least `precision + 1` characters. For literal precision `0..=38`, the model determines exactly when the result starts with `-`. For larger valid literals and symbolic precision, a leading `-` requires a negative input, and an input at or below `-0.5` guarantees a leading `-`. Tests are pending.
+
 ### What `prove` knows
 
 | Part | Known | `unknown` |
@@ -40,6 +42,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 | Functions | `div abs min max floor ceil is_nan is_finite`, `is_empty char_count byte_len contains starts_with ends_with` of text, `len is_empty get first last take skip push` of lists, `contains` of lists without floats or maps, `is_some is_none unwrap_or or or_error`, `is_ok is_err`, the callback methods above | `fold`, `show` of a number, order after the first match and multiplicity of `filter` results |
 | Byte sequences and slices | `bytes` literals, equality, `len`, `is_empty`, `get` and read indexing; `bytes.slice` and `List.slice` with a direct range, including omitted ends and inclusive upper bounds. Out-of-bounds indexing panics; `get` returns `None` for the same index. A slice outside `0 <= start <= exclusive_end <= len` panics. | Byte assignment, text slices, stored ranges |
 | `std::binary::read` | All eight integer formats: `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`. Both `Order::Little` and `Order::Big`, including symbolic format and order. Signed formats use two's complement. A word that ends at the last byte fits. | Other `std::binary` calls such as `pack` and `read_float` are not covered by this model. |
+| `num.fixed` | Precision bounds, minimum character count, and [partial leading-minus reasoning](../wiki/proofs.md#partial-fixed-decimal-formatting) | Exact formatted text, exact length in general, and the exact leading-minus threshold for larger or symbolic precision |
 | `str.replace` | Unchanged text when the pattern is absent; partial single-character `contains` reasoning on tracked results outside callbacks | Calls inside callbacks; in general, exact result text, length, prefix, suffix, and substring changes after a match, including with empty or longer patterns |
 | `str.split` | Outside callbacks, with a nonempty separator: no match gives `[text]`; a match gives 2 to `text.char_count() + 1` parts. The result is always nonempty. | Return values inside callbacks; in general, exact part count and contents when the separator matches. A confirmed panic can still disprove a contract. |
 | Map literals and `Map::from` with a literal list of pairs | Empty and single-entry literals with supported types, including in callbacks; literals with two or more entries outside callbacks for keys with modeled equality | Literals with two or more entries inside callbacks or with keys without modeled equality |

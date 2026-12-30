@@ -46,6 +46,14 @@ For a width of `size` bytes, the result is `None` unless `0 <= at <= data.len() 
 
 A proof that uses the model lists `std::binary::read` as a trusted function. See [binary read coverage](../specs/proofs.md#what-prove-knows) for the supported calls.
 
+## Partial fixed decimal formatting
+
+In `53054cc`, `compiler/src/prove.rs` checks `0 <= precision <= u32::MAX` as a panic condition before it creates a fresh SMT string for `num.fixed`. It requires `str.len` to be greater than `precision`, so the string has at least `precision + 1` characters.
+
+For literal precision `p` from 0 through 38, `10^p` fits in `u128`. The string starts with `-` if and only if `2 × 10^p × value <= -1`. An exact negative half-unit rounds away from zero, so it retains the minus sign. For larger valid literals and symbolic precision, the prover uses two weaker facts: a leading `-` implies `value < 0`, and `value <= -0.5` implies a leading `-`.
+
+The model does not compute digits, separators, or exact length in general. See the [proof contract](../specs/proofs.md#what-prove-knows). Tests are pending.
+
 ## Partial text replacement
 
 At run time, `str.replace` replaces all matches. In `compiler/src/prove.rs`, each modeled call outside a callback creates a fresh SMT string term and records its source, pattern, and replacement text under that term. The only direct constraint on the result string is that it equals the source if SMT `str.contains` says the pattern is absent. Inside a callback, the prover cannot create the fresh symbol, so the call gives `unknown` if no failure is confirmed.
