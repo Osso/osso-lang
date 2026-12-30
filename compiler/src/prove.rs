@@ -2008,7 +2008,8 @@ impl<'a> Prover<'a> {
         inclusive: bool,
         state: State,
     ) -> Step<Flows<Term>> {
-        let text = matches!(self.kind(&self.ty(site.frame, &items.ty))?, Kind::Str);
+        let ty = self.ty(site.frame, &items.ty);
+        let text = matches!(self.kind(&ty)?, Kind::Str);
         let mut parts = vec![items, start];
         if !matches!(end.kind, ExprKind::Length) {
             parts.push(end);
@@ -2026,7 +2027,7 @@ impl<'a> Prover<'a> {
                 this.text_slice(items, start, &end, &mut state, site)?
             } else {
                 this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
-                format!("(seq.extract {items} {start} (- {end} {start}))")
+                this.list_part(items, start, &format!("(- {end} {start})"), &ty, &mut state)?
             };
             Ok(vec![(state, Exit::Value(part))])
         })

@@ -156,6 +156,14 @@ pure fn text_parts(text: str, n: int) -> str
     prefix
 }
 
+pure fn text_scalar_slice(text: str, start: int, end: int) -> str
+    requires 0 <= start && start <= end && end <= text.char_count()
+    ensures result.char_count() == end - start
+    ensures start == end || result.char_at(0) == text.char_at(start)
+{
+    text.chars().slice(start..end).join("")
+}
+
 pure fn text_section(text: str, start: int, end: int) -> str
     ensures if 0 <= start && start <= end && end <= text.char_count() {
         result.char_count() == end - start
