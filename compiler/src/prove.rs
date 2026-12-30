@@ -139,6 +139,7 @@ enum Kind {
     Num,
     Float,
     Str,
+    Bytes,
     List(Type),
     /// A sequence of entry tuples. Map equality ignores their order, so it is not sequence equality.
     Map(Type),
@@ -427,6 +428,7 @@ impl<'a> Prover<'a> {
                 "num" => return Ok(Kind::Num),
                 "float" => return Ok(Kind::Float),
                 "str" => return Ok(Kind::Str),
+                "bytes" => return Ok(Kind::Bytes),
                 "List" => return Ok(Kind::List(named.args[0].clone())),
                 "Map" => return Ok(Kind::Map(Type::Tuple(named.args.clone()))),
                 "Option" => {}
@@ -455,6 +457,7 @@ impl<'a> Prover<'a> {
             Kind::Num => return Ok("Real".into()),
             Kind::Float => return Ok("Float64".into()),
             Kind::Str => return Ok("String".into()),
+            Kind::Bytes => return Ok("(Seq (Box (_ BitVec 8)))".into()),
             Kind::List(item) | Kind::Map(item) => {
                 return Ok(format!("(Seq (Box {}))", self.sort(&item)?));
             }
@@ -778,15 +781,7 @@ impl<'a> Prover<'a> {
                 let flows = self.eval_all(frame, &items.iter().collect::<Vec<_>>(), state)?;
                 let sort = self.sort(&ty)?;
                 self.then(flows, |_, state, values| {
-                    let units: Vec<_> = values.iter().map(|value| one_item(value)).collect();
-                    one(
-                        state,
-                        match &units[..] {
-                            [] => format!("(as seq.empty {sort})"),
-                            [unit] => unit.clone(),
-                            _ => format!("(seq.++ {})", units.join(" ")),
-                        },
-                    )
+                    one(state, sequence(&sort, values.iter().map(|value| one_item(value))))
                 })
             }
             ExprKind::Not(value) => {
@@ -1046,7 +1041,11 @@ impl<'a> Prover<'a> {
             Constant::Number(text) => Ok(number_term(text, matches!(self.kind(ty)?, Kind::Num))),
             Constant::Float(bits) => Ok(float_term(*bits)),
             Constant::Str(text) => self.literal(text),
-            _ => unknown("it uses bytes"),
+            Constant::Bytes(data) => {
+                let units = data.iter().map(|byte| one_item(&format!("#x{byte:02x}")));
+                Ok(sequence(&self.sort(ty)?, units))
+            }
+            _ => unknown("it uses an unsupported constant"),
         }
     }
 
@@ -1459,6 +1458,7 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let (inside, value) = match self.kind(ty)? {
             Kind::List(_) => (self.has_index(data, index), self.item(data, index)),
+            Kind::Bytes => (self.has_index(data, index), byte_at(data, index)),
             Kind::Map(_) => self.map_lookup(ty, data, index)?,
             _ => return unknown("it indexes an unsupported type"),
         };
@@ -1610,6 +1610,15 @@ impl<'a> Prover<'a> {
         }
         if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
+        }
+        if let (Callee::Native(native), Some(items), [arg]) = (&code, receiver, args)
+            && let ExprKind::Range { start, end, inclusive } = &arg.value.kind
+        {
+            let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+            if matches!(&*path, "bytes::slice" | "List::slice") {
+                self.trust(&path);
+                return self.slice(site, items, start, end, *inclusive, state);
+            }
         }
         if let (Callee::Native(native), None, [arg]) = (&code, receiver, args)
             && let ExprKind::List(entries) = &arg.value.kind
@@ -1878,6 +1887,34 @@ impl<'a> Prover<'a> {
         Ok(vec![(State { path: callee.path, locals: state.locals }, Exit::Value(result))])
     }
 
+    fn slice(
+        &mut self,
+        site: Site<'a>,
+        items: &'a Expr,
+        start: &'a Expr,
+        end: &'a Expr,
+        inclusive: bool,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        let mut parts = vec![items, start];
+        if !matches!(end.kind, ExprKind::Length) {
+            parts.push(end);
+        }
+        let flows = self.eval_all(site.frame, &parts, state)?;
+        self.then(flows, |this, mut state, values| {
+            let (items, start) = (&values[0], &values[1]);
+            let length = this.length(items);
+            let end = match values.get(2) {
+                Some(end) if inclusive => format!("(+ {end} 1)"),
+                Some(end) => end.clone(),
+                None => length.clone(),
+            };
+            this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
+            let part = format!("(seq.extract {items} {start} (- {end} {start}))");
+            Ok(vec![(state, Exit::Value(part))])
+        })
+    }
+
     fn change_collection(
         &mut self,
         frame: Frame<'a>,
@@ -2051,12 +2088,15 @@ impl<'a> Prover<'a> {
                 }
                 self.option_value(ty, &present, value)?
             }
-            "List::len" | "Map::len" => self.length(a),
-            "List::is_empty" | "Map::is_empty" => format!("(= (seq.len {a}) 0)"),
+            "bytes::len" | "List::len" | "Map::len" => self.length(a),
+            "bytes::is_empty" | "List::is_empty" | "Map::is_empty" => {
+                format!("(= (seq.len {a}) 0)")
+            }
             "List::contains" => {
                 self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
                 self.list_contains(a, b)
             }
+            "bytes::get" => self.option_value(ty, &self.has_index(a, b), byte_at(a, b))?,
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
                     "List::get" => b.to_string(),
@@ -2093,6 +2133,18 @@ impl<'a> Prover<'a> {
             _ => return unknown(format!("`prove` does not know `{path}`")),
         })
     }
+}
+
+fn sequence(sort: &str, units: impl Iterator<Item = Term>) -> Term {
+    match &units.collect::<Vec<_>>()[..] {
+        [] => format!("(as seq.empty {sort})"),
+        [unit] => unit.clone(),
+        many => format!("(seq.++ {})", many.join(" ")),
+    }
+}
+
+fn byte_at(data: &str, index: &str) -> Term {
+    format!("(bv2int {})", item_at(data, index))
 }
 
 /// A list of one item. `Box` keeps the item apart, because Z3 has wrong answers for a sequence
