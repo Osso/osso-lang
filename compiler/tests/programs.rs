@@ -1243,6 +1243,16 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 }
 
 #[test]
+fn bytes_starts_with_panics_on_invalid_offsets() {
+    for start in [-1, 4] {
+        let source = format!(r#"fn main() {{ print(b"abc".starts_with(b"", {start})); }}"#);
+        let (out, message) = panic_message("bytes_starts_with_offset", &source);
+        assert!(out.is_empty(), "offset {start}: {out}");
+        assert_eq!(message, format!("the position {start} is outside a length of 3"));
+    }
+}
+
+#[test]
 fn a_char_list_index_outside_the_text_panics_in_both_modes() {
     let name = "char_list_index";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));

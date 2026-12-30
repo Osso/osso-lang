@@ -48,6 +48,11 @@ fn main() {
     print([data.contains(b"\xffa"), data.contains(b"b\0a"), data.contains(b"aa")]);
     print([b"".contains(b""), data.contains(b""), b"a".contains(b"ab")]);
     print("{data.starts_with(b"\xffa")} {data.starts_with(b"")} {b"a".starts_with(b"ab")}");
+    print(data.starts_with(b"ab", 1));
+    print(data.starts_with(b"ab", 2));
+    print(data.starts_with(b"", data.len()));
+    print(b"a\xff\0".starts_with(b"\xff\0", 1));
+    print(data.starts_with(b"ab\n", start: 4));
     print("{data.ends_with(b"b\n")} {data.ends_with(b"")} {b"b".ends_with(b"ab")}");
     print("{data.slice(5..)} {data.slice(7..)}");
 

@@ -7,6 +7,11 @@ Some(0)
 [true, true, false]
 [true, true, false]
 true true false
+true
+false
+true
+true
+true
 true true false
 b"b\n" b""
 [1, 4]
