@@ -543,6 +543,66 @@ fn main() {}
 }
 
 #[test]
+fn list_reversal_preserves_length_and_mirrors_order() {
+    let file = "list_reversal.osl";
+    write_program(
+        file,
+        r#"pure fn length(xs: List<int>) -> List<int>
+    ensures result.len() == xs.len()
+{ xs.reversed() }
+pure fn mirrored_index(xs: List<int>, i: int) -> List<int>
+    requires i >= 0 && i < xs.len()
+    ensures result[i] == xs[xs.len() - 1 - i]
+{ xs.reversed() }
+pure fn double_reversal(xs: List<int>) -> List<int>
+    ensures result == xs
+{ xs.reversed().reversed() }
+pure fn snapshot(xs: List<int>) -> List<int>
+    requires xs.len() > 0
+    ensures result[xs.len() - 1] == xs[0]
+{
+    let mut original = xs;
+    let reversed = original.reversed();
+    original[0] = xs[0] + 1;
+    reversed
+}
+pure fn reverse_fold(xs: List<int>) -> int
+    requires xs.len() == 3
+    ensures result == 100 * xs[2] + 10 * xs[1] + xs[0]
+{ xs.reversed().fold(0, (acc, item) => acc * 10 + item) }
+pure fn fold_without_exact_length(xs: List<int>) -> int
+    requires xs.len() >= 3
+    ensures true
+{ xs.reversed().fold(0, (acc, item) => acc * 10 + item) }
+pure fn wrong_orientation(xs: List<int>) -> int
+    requires xs.len() == 2
+    requires xs[0] == 2 && xs[1] == 3
+    ensures result == xs[0]
+{ xs.reversed()[0] }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: list_reversal "length""#,
+            r#"proved: list_reversal "mirrored_index""#,
+            r#"proved: list_reversal "double_reversal""#,
+            r#"proved: list_reversal "snapshot""#,
+            r#"proved: list_reversal "reverse_fold""#,
+            r#"unknown: list_reversal "fold_without_exact_length""#,
+            r#"disproved: list_reversal "wrong_orientation""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("`prove` needs an exact list length for `List::fold`"), "{report}");
+    assert!(report.contains("the contract does not hold: ensures result == xs[0]"), "{report}");
+    assert!(report.contains("xs = [2, 3]"), "{report}");
+}
+
+#[test]
 fn a_search_returns_the_first_match() {
     let source = "pure fn first(xs: List<int>) -> Option<int>
     ensures result == xs.first()
