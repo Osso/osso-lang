@@ -1286,6 +1286,26 @@ fn second_recursive_expansion_checks_field_error_unions() {
 }
 
 #[test]
+fn third_recursive_expansion_checks_growing_field_error_union_members() {
+    let source = |next_c| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+            struct Chain<X, A, B, C> {{
+                value: int ! X | E<A>,
+                next: Option<Chain<E<List<B>>, List<A>, List<C>, List<{next_c}>>>,
+            }}
+            fn take(x: Chain<Other, int, int, int>) {{}}"
+        )
+    };
+    assert_recursive_union_conflict(
+        &source("str"),
+        "E<List<List<List<int>>>>",
+        "E<List<List<List<str>>>>",
+    );
+    assert_eq!(errors(&source("C")), NONE);
+}
+
+#[test]
 fn recursive_growth_checks_the_error_parameter_after_a_swap() {
     let source = format!(
         "{RECURSIVE_EXPANSION_ERRORS}
@@ -1331,6 +1351,27 @@ fn third_recursive_expansion_checks_function_error_unions() {
         "E<Option<Option<Option<int>>>>",
     );
     assert_eq!(errors(&source("Other")), NONE);
+}
+
+#[test]
+fn third_recursive_call_checks_growing_body_error_union_members() {
+    let source = |next_c| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+            fn chain<X, A, B, C>(x: X, a: A, b: B, c: C) {{
+                let result: int ! X | E<A> = Err(x);
+                print(result);
+                chain(E {{ v: [b] }}, [a], [c], {next_c});
+            }}
+            fn main() {{ chain(Other {{}}, 1, 2, 3); }}"
+        )
+    };
+    assert_recursive_union_conflict(
+        &source(r#"["s"]"#),
+        "E<List<List<List<int>>>>",
+        "E<List<List<List<str>>>>",
+    );
+    assert_eq!(errors(&source("[c]")), NONE);
 }
 
 #[test]
