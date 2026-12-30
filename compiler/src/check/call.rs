@@ -978,8 +978,8 @@ impl<'a> Checker<'a> {
             if ty != Type::Unknown {
                 let message = format!("`{}` cannot be called", self.show(&ty));
                 let mut error = Diagnostic::new("E0434", callee.span, message);
-                let name = self.text(callee.span);
-                if let Some(Meaning::Item(item)) = self.meaning(name)
+                if let Some(name) = self.local_name(&callee)
+                    && let Some(Meaning::Item(item)) = self.meaning(name)
                     && let Signature::Function(_) = self.shared.signatures.get(item)
                 {
                     error = error.help(format!(
@@ -1424,12 +1424,14 @@ impl<'a> Checker<'a> {
         self.report(Diagnostic::new("E0403", part, message).help(help));
     }
 
+    fn local_name(&self, value: &hir::Expr) -> Option<&str> {
+        let ExprKind::Local(local) = value.kind else { return None };
+        Some(&self.locals[local.0 as usize].name)
+    }
+
     /// Where to write the type of a value.
     fn missing_type_help(&self, value: &hir::Expr) -> String {
-        let name = match value.kind {
-            ExprKind::Local(local) => &*self.locals[local.0 as usize].name,
-            _ => "_",
-        };
+        let name = self.local_name(value).unwrap_or("_");
         // The value often comes from a variable that starts empty, such as `let mut items = [];`.
         if let Type::Variable(wanted) = *self.inference.shallow(&value.ty)
             && let Some(source) = self.locals.iter().find(|local| {
