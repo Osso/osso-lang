@@ -342,6 +342,34 @@ fn missing_patterns_render_as_valid_match_arms() {
 }
 
 #[test]
+fn pattern_suggestions_use_an_imported_module_when_the_type_is_not_in_scope() {
+    let check = |arms: &str, errors: &str| {
+        let source = format!(
+            "use app::event;
+            fn take() -> int ! event::Failure | str {{ 1 }}
+            fn show(x: event::Item) {{ match x {{ {arms} }}
+                match take() {{ Ok(_) => {{}}, Err(e: str) => {{}}, {errors} }} }}"
+        );
+        check_all(&[
+            ("app", &source),
+            ("app::event", "pub enum Item { Skip, Set { ready: bool } } pub struct Failure {}"),
+        ])
+    };
+    let missing =
+        |pat: &str| format!("E0426 the match does not cover `{pat}` [add an arm: `{pat} => ...,`]");
+    assert_eq!(
+        check("event::Item::Skip => {}", ""),
+        [missing("event::Item::Set { .. }"), missing("Err(e: event::Failure)")]
+    );
+    let complete = "Err(e: event::Failure) => {}";
+    assert_eq!(
+        check("Skip => {}", complete),
+        ["E0420 `Skip` is a variant of `Item`, not a name here <event::Item::Skip>"]
+    );
+    assert_eq!(check("event::Item::Skip => {} event::Item::Set { .. } => {}", complete), NONE);
+}
+
+#[test]
 fn a_refutable_let_renders_its_missing_pattern() {
     assert_eq!(
         errors("fn f(x: (bool,)) { let (true,) = x; }"),

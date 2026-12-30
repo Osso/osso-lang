@@ -7,7 +7,7 @@ use crate::exhaustive::{Case, Constructor, Matrix, Missing, Shape, Space};
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::Constant;
 use crate::literal;
-use crate::resolve::{ItemId, suggest};
+use crate::resolve::{ItemId, Meaning, suggest};
 use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
@@ -202,7 +202,7 @@ impl<'a> Checker<'a> {
         let &index = self.shared.variants.get(&(named.item, &name.text))?;
         let declared = &signature.name;
         let message = format!("`{0}` is a variant of `{declared}`, not a name here", name.text);
-        let full = format!("{declared}::{}", name.text);
+        let full = format!("{}::{}", self.pattern_name(named.item, declared), name.text);
         self.report(Diagnostic::new("E0420", name.span, message).fix(name.span, full));
         Some((named.item, index))
     }
@@ -587,17 +587,32 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A module import permits `events::Item`, but does not put `Item` in scope.
+    fn pattern_name(&self, item: ItemId, name: &str) -> String {
+        let module = &self.shared.program.module(item.module).source.name;
+        let prefix = module.rsplit("::").next().expect("a module has a name");
+        if self.meaning(prefix) == Some(Meaning::Module(item.module))
+            && let Some(signature) = self.type_signature(item)
+            && self.meaning(&signature.name) != Some(Meaning::Item(item))
+        {
+            return format!("{prefix}::{name}");
+        }
+        name.into()
+    }
+
     fn missing_pattern(&self, rows: &Matrix<'_>, ty: &Type) -> Option<Missing> {
         rows.missing_with(ty, &|part| self.space(part), &|part, constructor, name, fields| {
             if let Type::Named(named) = part {
+                let name = self.pattern_name(named.item, name);
                 let variant = match constructor {
                     Constructor::Variant(index) => Some(*index),
                     _ => None,
                 };
                 if let Some(record) = self.shared.records.get(&(named.item, variant)) {
-                    let name = record_pattern(name, record.fields, &fields);
+                    let name = record_pattern(&name, record.fields, &fields);
                     return Missing::Built { name, fields: Vec::new() };
                 }
+                return Missing::Built { name, fields };
             }
             Missing::Built { name: name.into(), fields }
         })
@@ -643,9 +658,12 @@ impl<'a> Checker<'a> {
                 return Space::Sum(vec![case("Ok", Type::clone(value)), case("Err", error)]);
             }
             Type::Union(members) => {
-                let case = |member: &Type| Case {
-                    name: format!("e: {}", self.show(member)),
-                    fields: vec![member.clone()],
+                let case = |member: &Type| {
+                    let mut name = self.show(member);
+                    if let Type::Named(named) = member {
+                        name = self.pattern_name(named.item, &name);
+                    }
+                    Case { name: format!("e: {name}"), fields: vec![member.clone()] }
                 };
                 return Space::Sum(members.iter().map(case).collect());
             }
