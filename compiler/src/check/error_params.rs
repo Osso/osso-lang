@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 type Group = Arc<[Type]>;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Parameter {
     Error(u32),
     Argument(u32),
