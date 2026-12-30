@@ -150,11 +150,13 @@ fn a_library_works_in_both_modes() {
         check_errors(library);
         check_threads(library);
     }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn the_types_of_both_languages_must_agree() {
-    let library = open(&project("types", SOURCE), &["--library"]);
+    let root = project("types", SOURCE);
+    let library = open(&root, &["--library"]);
     let error = library.function::<(i64,), f64>("half").err().unwrap();
     assert_eq!(error, "the program has `half(int) -> int`, but Rust has `half(int) -> float`");
     let error = library.function::<(), ()>("missing").err().unwrap();
@@ -164,6 +166,7 @@ fn the_types_of_both_languages_must_agree() {
     }
     let error = library.function::<(other::Item,), Vec<other::Item>>("twice").err().unwrap();
     assert!(error.ends_with("but Rust has `struct Item { name: str }`"), "{error}");
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -192,6 +195,7 @@ fn a_change_gives_the_new_code_or_an_error() {
     std::fs::write(&file, source("4000")).unwrap();
     assert!(live.refresh());
     assert_eq!(value(&live), Ok(4000));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -216,4 +220,5 @@ fn a_library_needs_functions_that_a_host_can_call() {
     assert!(output.status.success());
     let error = Library::open(&root.join(".osso/dev/program")).err().unwrap();
     assert!(error.contains("dev/program: "), "{error}");
+    std::fs::remove_dir_all(root).unwrap();
 }
