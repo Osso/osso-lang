@@ -11,6 +11,7 @@ fn main() {
     print([(2, "x"), (1, "y"), (2, "a"), (1, "b")].sorted_by(((n, _)) => n));
     print([true, false, true].sorted_by(b => b));
     sort_by_start();
+    check_sort_ownership();
 }
 
 /// The start of a key decides first; the rest of the key decides between equal starts.
@@ -24,4 +25,17 @@ fn sort_by_start() {
     let pairs = [("same start 2", 1), ("same start 1", 2), ("same start 1", 1), ("", 9)];
     print(pairs.sorted_by(pair => pair));
     print(pairs.sorted_by(pair => ((pair.1, pair.0), 0)));
+}
+
+fn check_sort_ownership() {
+    let rows = [[2, 0, 20], [1, 2, 12], [1, 0, 11], [1, 0, 10]];
+    let original = rows;
+    let mut sorted = rows.sorted_by(row => row[1]).sorted_by(row => row[0]);
+    assert(sorted == [[1, 0, 11], [1, 0, 10], [1, 2, 12], [2, 0, 20]]);
+    sorted[0][2] = 99;
+    assert(sorted[0] == [1, 0, 99]);
+    assert(original == [[2, 0, 20], [1, 2, 12], [1, 0, 11], [1, 0, 10]]);
+
+    assert([14, 21, 11].sorted_by(n => n % 10) == [21, 11, 14]);
+    assert([14, 21, 11].sorted_by(n => (n % 10, n)) == [11, 21, 14]);
 }
