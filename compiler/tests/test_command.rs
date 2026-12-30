@@ -440,14 +440,26 @@ test \"quick\" {}
     let project =
         Project::new("endless", &[("main.osl", "fn main() {}\n"), ("main.test.osl", tests)]);
     let expected = "failed: app \"loop\" at src/main.test.osl:2
-  the test did not end in 1 seconds
+  the test did not end in 1 second
 
 failed: app \"child\" at src/main.test.osl:3
-  the test did not end in 1 seconds
+  the test did not end in 1 second
 
 1 passed, 2 failed, 0 unchanged since their last pass";
     assert_eq!(project.test(&["--limit", "1"]), (expected.to_string(), 1));
     assert_eq!(project.test(&["--limit", "0"]).1, 2);
+}
+
+#[test]
+fn test_time_limit_controls_pass_reuse() {
+    let files = [("main.osl", "fn main() {}\n"), ("main.test.osl", "test \"quick\" {}\n")];
+    let project = Project::new("test_time_limit", &files);
+    let passed = "1 passed, 0 failed, 0 unchanged since their last pass";
+    let reused = "0 passed, 0 failed, 1 unchanged since their last pass";
+    assert_eq!(project.test(&["--limit", "20"]), (passed.into(), 0));
+    assert_eq!(project.test(&["--limit", "1"]), (passed.into(), 0));
+    assert_eq!(project.test(&["--limit", "1"]), (reused.into(), 0));
+    assert_eq!(project.test(&["--limit", &u64::MAX.to_string()]), (passed.into(), 0));
 }
 
 #[test]
