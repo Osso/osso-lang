@@ -94,20 +94,26 @@ impl<'a> Builder<'_, 'a> {
         Some(text)
     }
 
-    /// `get` and `first` need one scalar, not a list.
-    fn character_lookup(&self, expr: &'a hir::Expr) -> Option<(&'a hir::Expr, Index<'a>)> {
+    /// Read a single scalar or byte without materializing the collection.
+    fn text_lookup(&self, expr: &'a hir::Expr) -> Option<(&'a hir::Expr, Index<'a>, &'static str)> {
         let context = self.shared.context;
-        let (chars, args) = method_call(expr, |callee| {
-            callee.item == context.list
-                && (context.is_method(callee, "get") || context.is_method(callee, "first"))
+        let (items, args) = method_call(expr, |callee| {
+            [context.list, context.bytes].contains(&callee.item) && context.is_method(callee, "get")
+                || callee.item == context.list && context.is_method(callee, "first")
         })?;
         let index = args.first().map_or(Index::First, |arg| Index::Expr(&arg.value));
-        Some((self.chars_source(chars)?, index))
+        if let Some(text) = self.chars_source(items) {
+            return Some((text, index, "char_at"));
+        }
+        let (text, _) = method_call(items, |callee| {
+            callee.item == context.str && context.is_method(callee, "to_bytes")
+        })?;
+        Some((text, index, "byte_at"))
     }
 
-    fn char_at(&self, is_opened: bool) -> Callee {
+    fn text_reader(&self, name: &str, is_opened: bool) -> Callee {
         let context = self.shared.context;
-        let method = Some(context.method(context.str, "char_at"));
+        let method = Some(context.method(context.str, name));
         Callee::Native(Native { item: context.str, method, is_opened })
     }
 
@@ -128,10 +134,10 @@ impl<'a> Builder<'_, 'a> {
         });
         Some(match item {
             Some(_) if method == "pop" => GetKind::Call(expr, Callee::Helper(Helper::Pop)),
-            Some(_) if self.character_lookup(expr).is_some() => {
-                GetKind::Call(expr, self.char_at(true))
-            }
             Some((collection, args)) => {
+                if let Some((_, _, name)) = self.text_lookup(expr) {
+                    return Some(GetKind::Call(expr, self.text_reader(name, true)));
+                }
                 let index = match method {
                     "first" => Index::First,
                     "last" => Index::Last,
@@ -238,8 +244,8 @@ impl<'a> Builder<'_, 'a> {
 
     /// An optimized call where the program needs the whole `Option`.
     pub(super) fn whole_option(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
-        if self.character_lookup(expr).is_some() {
-            return Some(self.option_call(expr, self.char_at(false)));
+        if let Some((_, _, name)) = self.text_lookup(expr) {
+            return Some(self.option_call(expr, self.text_reader(name, false)));
         }
         let source = if let Some(map) = self.map_of(expr) {
             self.map_source(map)
@@ -542,7 +548,7 @@ impl<'a> Builder<'_, 'a> {
             unreachable!("`get_of` accepts only calls")
         };
         let outer = std::mem::replace(&mut self.span, call.span);
-        let args = if let Some((text, index)) = self.character_lookup(call) {
+        let args = if let Some((text, index, _)) = self.text_lookup(call) {
             let text = self.value(text);
             vec![text, self.index(index, text).slot]
         } else {
