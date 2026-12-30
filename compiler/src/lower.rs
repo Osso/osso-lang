@@ -838,6 +838,26 @@ impl<'s, 'a> Builder<'s, 'a> {
         slot
     }
 
+    fn indexed_value(&mut self, value: &'a hir::Expr, index: &'a hir::Expr) -> Slot {
+        if let Some(text) = self.text_source(value, "to_bytes") {
+            let text = self.value(text);
+            let index = self.value(index);
+            self.at(self.span);
+            return self.call(Callee::Helper(Helper::TextByte), vec![text, index]);
+        }
+        let (items, collection, index) = if let Some(text) = self.chars_source(value) {
+            // Take the text just as `chars` did, including for last-use panic reports.
+            (Items::Other, self.value(text).into(), self.operand(index))
+        } else {
+            let (collection, index) = self.operands(value, index);
+            (self.shared.context.items(&value.ty), collection, index)
+        };
+        self.at(self.span);
+        self.take_operand(collection);
+        self.take_operand(index);
+        self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
+    }
+
     fn value_at(&mut self, expr: &'a hir::Expr) -> Slot {
         match &expr.kind {
             ExprKind::Literal(value) => self.literal(value.clone()),
@@ -944,25 +964,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                 }
                 field
             }
-            ExprKind::Index { value, index } => {
-                if let Some(text) = self.text_source(value, "to_bytes") {
-                    let text = self.value(text);
-                    let index = self.value(index);
-                    self.at(expr.span);
-                    return self.call(Callee::Helper(Helper::TextByte), vec![text, index]);
-                }
-                let (items, collection, index) = if let Some(text) = self.chars_source(value) {
-                    // Take the text just as `chars` did, including for last-use panic reports.
-                    (Items::Other, self.value(text).into(), self.operand(index))
-                } else {
-                    let (collection, index) = self.operands(value, index);
-                    (self.shared.context.items(&value.ty), collection, index)
-                };
-                self.at(expr.span);
-                self.take_operand(collection);
-                self.take_operand(index);
-                self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
-            }
+            ExprKind::Index { value, index } => self.indexed_value(value, index),
             ExprKind::Call { callee, receiver, args } => {
                 let inline = self
                     .or_other(expr)
