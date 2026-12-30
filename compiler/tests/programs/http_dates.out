@@ -3,8 +3,10 @@ Sun, 06 Nov 1994 08:49:37 GMT Some(784111777)
 Tue, 29 Feb 2000 00:00:00 GMT Some(951782400)
 Fri, 15 Jan 2027 08:00:00 GMT Some(1800000000)
 Wed, 31 Dec 1969 23:59:59 GMT Some(-1)
+Mon, 06 Nov 1994 08:49:37 GMT: Some(784111777)
 Sunday, 06-Nov-94 08:49:37 GMT: Some(784111777)
 Friday, 01-Jan-69 00:00:00 GMT: Some(3124224000)
+Thursday, 01-Jan-70 00:00:00 GMT: Some(0)
 Sun Nov  6 08:49:37 1994: Some(784111777)
 Sat, 31 Dec 2016 23:59:60 GMT: Some(1483228800)
 Sun, 06 Nov 1994 08:49:37 UTC: None
@@ -14,5 +16,16 @@ Sun, 06 Nov 1994 8:49:37 GMT: None
 Sun, 06 Nov 1994 8:049:37 GMT: None
 Sun, 06 Nov 1994 08:4:037 GMT: None
 Sun, 06 Nov 1994 08:049:7 GMT: None
+Sun, 06 Nov -1994 08:49:37 GMT: None
+Sun, 06 Nov 1994 -08:49:37 GMT: None
+Sun, 06 Nov 94 08:49:37 GMT: None
+Fry, 06 Nov 1994 08:49:37 GMT: None
+Sun, 6 Nov 1994 08:49:37 GMT: None
+Sunday, 06-Nov-1994 08:49:37 GMT: None
+Sun, 06-Nov-94 08:49:37 GMT: None
+Sunday, 6-Nov-94 08:49:37 GMT: None
+Sun Nov  6 08:49:37 94: None
+Sunday Nov  6 08:49:37 1994: None
+Sun Nov 6 08:49:37 1994: None
 0: None
 : None

@@ -7,8 +7,10 @@ fn main() {
         print("{format_date(unix)} {parse_date(format_date(unix))}");
     }
     for text in [
+        "Mon, 06 Nov 1994 08:49:37 GMT",
         "Sunday, 06-Nov-94 08:49:37 GMT",
         "Friday, 01-Jan-69 00:00:00 GMT",
+        "Thursday, 01-Jan-70 00:00:00 GMT",
         "Sun Nov  6 08:49:37 1994",
         "Sat, 31 Dec 2016 23:59:60 GMT",
         "Sun, 06 Nov 1994 08:49:37 UTC",
@@ -18,6 +20,17 @@ fn main() {
         "Sun, 06 Nov 1994 8:049:37 GMT",
         "Sun, 06 Nov 1994 08:4:037 GMT",
         "Sun, 06 Nov 1994 08:049:7 GMT",
+        "Sun, 06 Nov -1994 08:49:37 GMT",
+        "Sun, 06 Nov 1994 -08:49:37 GMT",
+        "Sun, 06 Nov 94 08:49:37 GMT",
+        "Fry, 06 Nov 1994 08:49:37 GMT",
+        "Sun, 6 Nov 1994 08:49:37 GMT",
+        "Sunday, 06-Nov-1994 08:49:37 GMT",
+        "Sun, 06-Nov-94 08:49:37 GMT",
+        "Sunday, 6-Nov-94 08:49:37 GMT",
+        "Sun Nov  6 08:49:37 94",
+        "Sunday Nov  6 08:49:37 1994",
+        "Sun Nov 6 08:49:37 1994",
         "0",
         "",
     ] {
