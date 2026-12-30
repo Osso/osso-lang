@@ -385,6 +385,34 @@ fn check_gives_errors_as_json() {
 }
 
 #[test]
+fn check_rejects_out_of_range_exact_exponents() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("exact_exponents.osl");
+    let args = ["check", "--json", file.to_str().unwrap()];
+    for source in [
+        "fn main() { print(match 1.0 { 1e10001 => true, _ => false }); }",
+        "const TINY: num = 1e-10_001;\nfn main() { print(TINY); }",
+        "fn main() { print(1e+99999999999999); }",
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let result = osso(&args);
+        assert_eq!(result.status.code(), Some(2), "{source}: {result:?}");
+        assert_eq!(text(&result.stderr), "", "{source}");
+        let stdout = text(&result.stdout);
+        let error: serde_json::Value = serde_json::from_str(&stdout)
+            .unwrap_or_else(|error| panic!("{source}: {error}: {stdout}"));
+        assert_eq!(error["code"], "E0002", "{source}: {stdout}");
+    }
+
+    std::fs::write(
+        &file,
+        "fn main() { print((1e10000, 1e-10000, 1e+10_000, 1e-10_000, 1e10001f)); }",
+    )
+    .unwrap();
+    let result = osso(&args);
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
 fn check_reports_trait_signature_errors_at_distinct_locations() {
     let source = concat!(
         "trait Named {} struct Box<T: Named> { item: T } trait Other {} ",
