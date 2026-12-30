@@ -583,9 +583,24 @@ panic: the index 7 is outside a list of length 1
     assert_eq!(text(&ran.stderr), expected);
 }
 
+fn build_both_profiles_and_remove_source(name: &str, source: &str) -> [(&'static str, PathBuf); 2] {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&file, source).unwrap();
+    let profiles = [("dev", &[][..]), ("release", &["--release"][..])];
+    let programs = profiles.map(|(profile, options)| {
+        let program = file.with_extension(profile);
+        let args = ["build", name, "-o", program.to_str().unwrap()];
+        let built = osso(&[&args, options].concat());
+        assert!(built.status.success(), "{profile}: {}", text(&built.stderr));
+        (profile, program)
+    });
+    std::fs::remove_file(file).unwrap();
+    programs
+}
+
 #[test]
-fn dev_build_omits_dead_function_literals() {
-    const DEAD_LITERAL: &str = "dev-dead-literal-4e92d6b178cf";
+fn build_omits_dead_function_literals() {
+    const DEAD_LITERAL: &str = "dead-literal-4e92d6b178cf";
     let source = format!(
         r#"pure fn twice(n: int) -> int {{ n * 2 }}
 const OFFSET: int = twice(10);
@@ -596,25 +611,20 @@ fn main() {{
 }}
 "#
     );
-    let name = format!("dev_dead_code_{}.osl", std::process::id());
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-    let program = file.with_extension("dev");
-    std::fs::write(&file, source).unwrap();
-    let built = osso(&["build", &name, "-o", program.to_str().unwrap()]);
-    std::fs::remove_file(file).unwrap();
-    assert!(built.status.success(), "{}", text(&built.stderr));
-
-    let ran = Command::new(&program).output();
-    let bytes = std::fs::read(&program);
-    std::fs::remove_file(program).unwrap();
-    let ran = ran.unwrap();
-    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert_eq!(text(&ran.stdout), "[21, 22]\n");
+    let name = format!("dead_code_{}.osl", std::process::id());
     let dead_literal = DEAD_LITERAL.as_bytes();
-    assert!(
-        !bytes.unwrap().windows(dead_literal.len()).any(|part| part == dead_literal),
-        "the executable contains the dead function's literal"
-    );
+    for (profile, program) in build_both_profiles_and_remove_source(&name, &source) {
+        let ran = Command::new(&program).output();
+        let bytes = std::fs::read(&program);
+        std::fs::remove_file(program).unwrap();
+        let ran = ran.unwrap();
+        assert_eq!(ran.status.code(), Some(0), "{profile}: {}", text(&ran.stderr));
+        assert_eq!(text(&ran.stdout), "[21, 22]\n", "{profile}");
+        assert!(
+            !bytes.unwrap().windows(dead_literal.len()).any(|part| part == dead_literal),
+            "the {profile} executable contains the dead function's literal"
+        );
+    }
 }
 
 #[test]
@@ -623,29 +633,17 @@ fn built_programs_report_character_columns_without_source_text() {
     let source =
         format!("// ~{MARKER} é🙂\nfn main() {{\n    print(\"é🙂\"); panic(\"source map\");\n}}\n");
     let name = format!("source_map_{}.osl", std::process::id());
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-    std::fs::write(&file, source).unwrap();
-
-    let profiles = [("dev", &[][..]), ("release", &["--release"][..])];
-    for (profile, options) in profiles {
-        let program = file.with_extension(profile);
-        let args = ["build", &name, "-o", program.to_str().unwrap()];
-        let built = osso(&[&args, options].concat());
-        assert!(built.status.success(), "{profile}: {}", text(&built.stderr));
-    }
-    std::fs::remove_file(&file).unwrap();
-
-    let results = profiles.map(|(profile, _)| {
-        let program = file.with_extension(profile);
-        let output = Command::new(&program).output().unwrap();
-        let bytes = std::fs::read(&program).unwrap();
-        let embeds_source = bytes
-            .split(|&byte| byte == b'~')
-            .skip(1)
-            .any(|part| part.starts_with(MARKER.as_bytes()));
-        std::fs::remove_file(program).unwrap();
-        (profile, output, embeds_source)
-    });
+    let results =
+        build_both_profiles_and_remove_source(&name, &source).map(|(profile, program)| {
+            let output = Command::new(&program).output().unwrap();
+            let bytes = std::fs::read(&program).unwrap();
+            let embeds_source = bytes
+                .split(|&byte| byte == b'~')
+                .skip(1)
+                .any(|part| part.starts_with(MARKER.as_bytes()));
+            std::fs::remove_file(program).unwrap();
+            (profile, output, embeds_source)
+        });
     let frame = format!("  at {name}:3:18 in main");
     for (profile, output, embeds_source) in results {
         let report = text(&output.stderr);
@@ -700,7 +698,8 @@ fn only_a_program_using_byte_arguments_accepts_non_utf8_input() {
     use std::os::unix::ffi::OsStrExt;
     let raw = std::ffi::OsStr::from_bytes(b"a\xff");
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let file = directory.join("byte_args.osl");
+    let name = "byte_args.osl";
+    let file = directory.join(name);
     let program = directory.join("byte_args");
     let compiler = || Command::new(env!("CARGO_BIN_EXE_osso"));
     let rejected = |output: Output| {
@@ -738,20 +737,17 @@ fn only_a_program_using_byte_arguments_accepts_non_utf8_input() {
     assert_eq!(panic.status.code(), Some(101));
     assert!(text(&panic.stderr).contains("use `env::args_bytes()`"));
 
-    std::fs::write(
-        &file,
-        "use std::env;
-        fn unused_byte_arguments() -> List<bytes> { env::args_bytes() }
-        fn main() { print(42); }",
-    )
-    .unwrap();
-    build();
-    let result = Command::new(&program).arg(raw).output();
     std::fs::remove_file(program).unwrap();
-    std::fs::remove_file(file).unwrap();
-    let result = result.unwrap();
-    assert!(result.status.success(), "{result:?}");
-    assert_eq!(text(&result.stdout), "42\n");
+    let source = "use std::env;
+        fn unused_byte_arguments() -> List<bytes> { env::args_bytes() }
+        fn main() { print(42); }";
+    for (profile, program) in build_both_profiles_and_remove_source(name, source) {
+        let result = Command::new(&program).arg(raw).output();
+        std::fs::remove_file(program).unwrap();
+        let result = result.unwrap();
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(text(&result.stdout), "42\n", "{profile}");
+    }
 }
 
 #[test]
