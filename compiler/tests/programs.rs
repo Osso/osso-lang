@@ -1307,6 +1307,55 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 }
 
 #[test]
+fn ordered_integer_comparisons_are_exact_beyond_the_tag_range() {
+    let limits = [
+        ("BELOW_TAG", "-4_611_686_018_427_387_905"),
+        ("ABOVE_TAG", "4_611_686_018_427_387_904"),
+        ("NEG_TWO_TO_63", "-9_223_372_036_854_775_808"),
+        ("TWO_TO_63", "9_223_372_036_854_775_808"),
+        ("NEG_TWO_TO_128", "-340_282_366_920_938_463_463_374_607_431_768_211_456"),
+        ("TWO_TO_128", "340_282_366_920_938_463_463_374_607_431_768_211_456"),
+    ];
+    let mut source =
+        String::from("fn count_call(mut calls: int, value: int) -> int { calls += 1; value }\n");
+    for (name, literal) in limits {
+        writeln!(source, "const {name}: int = {literal};").unwrap();
+    }
+    source.push_str("fn main() {\n");
+    let dynamic = "count_call(mut calls, value)";
+    for (name, literal) in limits {
+        writeln!(
+            source,
+            "for (value, less, greater) in [({name} - 1, true, false), ({name}, false, false), ({name} + 1, false, true)] {{\nlet mut calls = 0;"
+        )
+        .unwrap();
+        let mut calls = 0;
+        let comparisons = [literal, name].into_iter().flat_map(|fixed| {
+            [
+                (dynamic, fixed, ["less", "!greater", "greater", "!less"]),
+                (fixed, dynamic, ["greater", "!less", "less", "!greater"]),
+            ]
+        });
+        for (left, right, expected) in comparisons {
+            for (op, expected) in ["<", "<=", ">", ">="].into_iter().zip(expected) {
+                calls += 1;
+                writeln!(source, "assert(({left} {op} {right}) == {expected});").unwrap();
+                writeln!(source, "assert(calls == {calls});").unwrap();
+            }
+        }
+        source.push_str("}\n");
+    }
+    source.push_str("}\n");
+
+    let name = "ordered_integer_comparisons.osl";
+    for (profile, program) in build_both_profiles_and_remove_source(name, &source) {
+        let ran = Command::new(&program).output().unwrap();
+        std::fs::remove_file(program).unwrap();
+        assert_eq!((ran.status.code(), text(&ran.stderr).as_str()), (Some(0), ""), "{profile}");
+    }
+}
+
+#[test]
 fn list_overwrite_preserves_length_and_aliased_values() {
     let name = "list_overwrite_values";
     let source = r#"fn main() {
