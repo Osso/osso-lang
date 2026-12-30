@@ -86,6 +86,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         replacements: HashMap::default(),
         indexed_texts: foldhash::HashSet::default(),
         measured_texts: foldhash::HashSet::default(),
+        utf16_positions: HashMap::default(),
         byte_views: HashMap::default(),
         pending_bytes: Some(Vec::new()),
         params: Vec::new(),
@@ -253,6 +254,8 @@ struct Prover<'a> {
     indexed_texts: foldhash::HashSet<Term>,
     /// Byte bounds and ASCII equivalence are unconditional facts in this solver.
     measured_texts: foldhash::HashSet<Term>,
+    /// Unit positions converted on the same text, for comparing their byte offsets.
+    utf16_positions: HashMap<Term, Vec<Term>>,
     /// A conversion and its aliases have the same text source. A write makes a new term.
     byte_views: HashMap<Term, Term>,
     /// Delay literal byte sequences until an operation needs them. Then emit new ones immediately.
@@ -2594,9 +2597,27 @@ impl<'a> Prover<'a> {
         self.tell(&format!(
             "(assert (=> {present} (and (<= 0 {units} {length}) (>= {index} 0)
                 (<= {units} {offset} (* 3 {units}))
-                (= (utf16_len (str.substr {text} 0 {index})) {units}))))"
+                (= (utf16_index {text} {offset}) {units}))))"
         ))?;
+        self.order_utf16_offsets(text, units, &offset)?;
         self.option_value(ty, &present, offset)
+    }
+
+    fn order_utf16_offsets(&mut self, text: &str, units: &str, offset: &str) -> Step<()> {
+        let seen = self.utf16_positions.entry(text.into()).or_default();
+        if seen.iter().any(|old| old == units) {
+            return Ok(());
+        }
+        for old in seen.iter() {
+            let other = format!("(utf16_offset {text} {old})");
+            let fact = format!(
+                "(assert (=> (and (>= {offset} 0) (>= {other} 0))
+                    (= (< {offset} {other}) (< {units} {old}))))"
+            );
+            self.solver.tell(&fact).map_err(Verdict::Unknown)?;
+        }
+        seen.push(units.into());
+        Ok(())
     }
 
     fn adjacent_boundary(&mut self, text: &str, at: &str, forward: bool, ty: &Type) -> Step<Term> {
@@ -2640,9 +2661,11 @@ impl<'a> Prover<'a> {
         self.require(state, format!("(<= {start} {end})"), site)?;
         let part = format!("(str.substr {text} {first} (- {last} {first}))");
         state.path.push(format!("(= (byte_len {part}) (- {end} {start}))"));
-        state
-            .path
-            .push(format!("(=> (= {start} 0) (= (utf16_offset {text} (utf16_len {part})) {end}))"));
+        let from = format!("(utf16_index {text} {start})");
+        let to = format!("(utf16_index {text} {end})");
+        state.path.push(format!("(= (utf16_len {part}) (- {to} {from}))"));
+        state.path.push(format!("(=> (= {start} 0) (= {from} 0))"));
+        state.path.push(format!("(= (utf16_offset {text} {to}) {end})"));
         Ok(part)
     }
 

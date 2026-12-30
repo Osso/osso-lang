@@ -44,6 +44,7 @@ impl Solver {
         solver.tell("(declare-fun byte_len (String) Int)")?;
         solver.tell("(declare-fun utf16_len (String) Int)")?;
         solver.tell("(declare-fun utf16_offset (String Int) Int)")?;
+        solver.tell("(declare-fun utf16_index (String Int) Int)")?;
         solver.tell("(declare-fun char_index (String Int) Int)")?;
         solver.tell("(declare-fun byte_offset (String Int) Int)")?;
         solver.tell("(declare-datatypes ((Box 1)) ((par (T) ((box (unbox T))))))")?;
