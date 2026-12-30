@@ -26,7 +26,7 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm base-devel clang git rust z3
       - run: rustc --version && clang --version && z3 --version
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
