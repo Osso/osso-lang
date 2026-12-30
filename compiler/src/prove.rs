@@ -87,6 +87,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
+        replacement_checks: foldhash::HashSet::default(),
         indexed_texts: foldhash::HashMap::default(),
         byte_literals: foldhash::HashMap::default(),
         measured_texts: foldhash::HashSet::default(),
@@ -262,6 +263,7 @@ struct Prover<'a> {
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
+    replacement_checks: foldhash::HashSet<Term>,
     indexed_texts: foldhash::HashMap<Term, std::rc::Rc<str>>,
     byte_literals: foldhash::HashMap<Term, std::rc::Rc<[u8]>>,
     /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
@@ -2830,15 +2832,22 @@ impl<'a> Prover<'a> {
     }
 
     /// One character cannot straddle the boundary between a replacement and the source.
-    fn text_contains(&self, text: &str, part: &str) -> Term {
+    fn text_contains(&mut self, text: &str, part: &str) -> Step<Term> {
         let contains = format!("(str.contains {text} {part})");
-        let Some((source, old, new)) = self.replacements.get(text) else { return contains };
-        let kept = self.text_contains(source, part);
-        format!(
-            "(ite (and (= (str.len {old}) 1) (= (str.len {part}) 1)) \
-             (or (and (not (= {part} {old})) {kept}) \
-             (and (str.contains {source} {old}) (str.contains {new} {part}))) {contains})"
-        )
+        let Some((source, old, new)) = self.replacements.get(text) else { return Ok(contains) };
+        // A call can use the same earlier result as both source and replacement.
+        if !self.replacement_checks.insert(contains.clone()) {
+            return Ok(contains);
+        }
+        let (source, old, new) = (source.clone(), old.clone(), new.clone());
+        let kept = self.text_contains(&source, part)?;
+        let added = self.text_contains(&new, part)?;
+        self.tell(&format!(
+            "(assert (=> (and (= (str.len {old}) 1) (= (str.len {part}) 1)) \
+             (= {contains} (or (and (not (= {part} {old})) {kept}) \
+             (and (str.contains {source} {old}) {added})))))"
+        ))?;
+        Ok(contains)
     }
 
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
@@ -2851,15 +2860,21 @@ impl<'a> Prover<'a> {
         Some(memchr::memmem::find_iter(data, pattern).count())
     }
 
-    fn match_count(&self, source: &str, part: &str, text: bool, state: &mut State) -> Term {
+    fn match_count(
+        &mut self,
+        source: &str,
+        part: &str,
+        text: bool,
+        state: &mut State,
+    ) -> Step<Term> {
         let name = if text { "text_count" } else { "byte_count" };
         let count = format!("({name} {source} {part})");
         if let Some(matches) = self.literal_count(source, part, text) {
             state.path.push(format!("(= {count} {matches})"));
-            return count;
+            return Ok(count);
         }
         let (length, found) = if text {
-            ("str.len", self.text_contains(source, part))
+            ("str.len", self.text_contains(source, part)?)
         } else {
             ("seq.len", bytes_contain(source, part))
         };
@@ -2867,7 +2882,7 @@ impl<'a> Prover<'a> {
             "(ite (= ({length} {part}) 0) (= {count} (+ ({length} {source}) 1)) \
              (ite {found} (<= 1 {count} ({length} {source})) (= {count} 0)))"
         ));
-        count
+        Ok(count)
     }
 
     fn find_bytes(
@@ -2945,14 +2960,15 @@ impl<'a> Prover<'a> {
             "str::byte_offset_from_utf16" => self.byte_offset_from_utf16(a, b, ty)?,
             "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
             "str::previous_char_boundary" => self.adjacent_boundary(a, b, false, ty)?,
-            "str::contains" => self.text_contains(a, b),
-            "str::count" | "bytes::count" => self.match_count(a, b, path == "str::count", state),
+            "str::contains" => self.text_contains(a, b)?,
+            "str::count" | "bytes::count" => self.match_count(a, b, path == "str::count", state)?,
             "str::replace" => {
                 self.symbol_allowed()?;
                 let new = &values[2];
                 let result = self.define(format!("(replace_all {a} {b} {new})"), ty)?;
+                let found = self.text_contains(a, b)?;
                 self.tell(&format!(
-                    "(assert (=> (or (= {b} {new}) (not (str.contains {a} {b}))) (= {result} {a})))"
+                    "(assert (=> (or (= {b} {new}) (not {found})) (= {result} {a})))"
                 ))?;
                 self.replacements.insert(result.clone(), (a.into(), b.into(), new.clone()));
                 result
@@ -2963,7 +2979,7 @@ impl<'a> Prover<'a> {
                 self.require(state, format!("(> ({length} {b}) 0)"), site)?;
                 let parts = self.symbol(ty)?;
                 let count = self.length(&parts);
-                let matches = self.match_count(a, b, text, state);
+                let matches = self.match_count(a, b, text, state)?;
                 state.path.push(format!("(= {count} (+ {matches} 1))"));
                 let single = one_item(a);
                 state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
