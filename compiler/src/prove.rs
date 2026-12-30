@@ -78,6 +78,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         updates: HashMap::default(),
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
+        char_views: HashMap::default(),
         callbacks: HashMap::default(),
         filters: HashMap::default(),
         replacements: HashMap::default(),
@@ -184,6 +185,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
+    /// A list of Unicode scalars refers to the text it came from.
+    char_views: HashMap<Term, Term>,
     /// Immutable bindings have one initializer per body, independent of the path.
     /// Keep it unspecialized until the callback runs in its current frame.
     callbacks: HashMap<(BodyId, LocalId), &'a Expr>,
@@ -2321,6 +2324,13 @@ impl<'a> Prover<'a> {
             "num::ceil" => format!("(- (to_int (- {a})))"),
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
+            "str::chars" => {
+                let view = self.short(format!("(text_chars {a})"), ty)?;
+                self.char_views.insert(view.clone(), a.into());
+                state.path.push(format!("(= (seq.len {view}) (str.len {a}))"));
+                state.path.push(format!(r#"(= (join_text {view} "") {a})"#));
+                view
+            }
             "str::char_at" => {
                 let present = format!("(and (<= 0 {b}) (< {b} (str.len {a})))");
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?

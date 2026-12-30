@@ -43,6 +43,7 @@ impl Solver {
         solver.tell("(declare-fun char_index (String Int) Int)")?;
         solver.tell("(declare-fun byte_offset (String Int) Int)")?;
         solver.tell("(declare-datatypes ((Box 1)) ((par (T) ((box (unbox T))))))")?;
+        solver.tell("(declare-fun text_chars (String) (Seq (Box String)))")?;
         solver.tell("(declare-fun join_text ((Seq (Box String)) String) String)")?;
         Ok(solver)
     }

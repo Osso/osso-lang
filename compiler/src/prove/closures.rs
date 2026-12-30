@@ -336,6 +336,9 @@ impl<'a> Prover<'a> {
     ) -> Step<(Term, Term)> {
         let inside = self.has_index(list, index);
         let item = self.item(list, index);
+        if let Some(text) = self.char_views.get(list) {
+            state.path.push(format!("(=> {inside} (= {item} (str.at {text} {index})))"));
+        }
         if let Some((map, pair)) = self.key_views.get(list).cloned() {
             let key = self.field(&pair, 0, 0, &self.item(&map, index))?;
             let position = self.position_term(&pair, &map, &key)?;
