@@ -8,12 +8,14 @@ pub struct Row {
 
 /// The text is not CSV.
 pub struct SyntaxError: Show {
-    /// The line where the wrong row starts, from 1.
+    /// The physical line of the error, from 1.
     pub line: int,
+    /// The character in that line, from 1. A whole-row error points to the first character.
+    pub column: int = 1,
     pub message: str,
 
     pub pure fn show(self) -> str {
-        "line {self.line}: {self.message}"
+        "line {self.line}, column {self.column}: {self.message}"
     }
 }
 
@@ -46,10 +48,13 @@ pure fn row_end(line: str) -> int {
     line.byte_len() - if line.ends_with("\r") { 1 } else { 0 }
 }
 
+pure fn syntax_error(lines: List<str>, index: int, at: int, message: str) -> SyntaxError {
+    SyntaxError { line: index + 1, column: lines[index].slice(..at).char_count() + 1, message }
+}
+
 /// The fields of the row that starts at the line `first`, and the line after the row. A field in
 /// quotes can have several lines.
 pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxError {
-    let error = (message: str) => SyntaxError { line: first + 1, message };
     let mut fields = [];
     let mut index = first;
     let mut line = lines[index];
@@ -59,20 +64,36 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
     loop {
         if quote != Some(at) {
             let end = line.find(",", at).unwrap_or(row_end(line));
-            if quote.unwrap_or(end) < end {
-                return Err(error("a quote in a field that does not start with one"));
+            let position = quote.unwrap_or(end);
+            if position < end {
+                return Err(
+                    syntax_error(
+                        lines,
+                        index,
+                        position,
+                        "a quote in a field that does not start with one",
+                    ),
+                );
             }
             fields.push(line.slice(at..end));
             at = end;
         } else {
             let mut field = "";
+            let opening = (index, at);
             at += 1;
             loop {
                 let Some(end) = line.find("\"", at) else {
                     field += line.slice(at..) + "\n";
                     index += 1;
                     if index == lines.len() {
-                        return Err(error("a quoted field has no closing quote"));
+                        return Err(
+                            syntax_error(
+                                lines,
+                                opening.0,
+                                opening.1,
+                                "a quoted field has no closing quote",
+                            ),
+                        );
                     }
                     line = lines[index];
                     at = 0;
@@ -94,7 +115,7 @@ pure fn quoted_row(lines: List<str>, first: int) -> (List<str>, int) ! SyntaxErr
             return (fields, index + 1);
         }
         if line.find(",", at) != Some(at) {
-            return Err(error("text after the closing quote of a field"));
+            return Err(syntax_error(lines, index, at, "text after the closing quote of a field"));
         }
         at += 1;
     }
