@@ -1730,6 +1730,13 @@ fn direct_call_spelling_checks_fallible_callback_return_types() {
 }
 
 #[test]
+fn direct_call_spelling_respects_explicit_type_arguments() {
+    let check = |call: &str| errors(&format!("fn load<T>(value: T) {{}} fn main() {{ {call}; }}"));
+    assert_eq!(check("loadd::<int>(\"text\")"), LOADD_NO_EDIT);
+    assert_eq!(check("loadd::<int>(1)"), LOADD_EDIT);
+}
+
+#[test]
 fn a_module_call_spelling_edit_requires_a_callable_item() {
     let check = |body: &str| {
         let source = format!("use app::m; fn main() {{ {body} }}");
