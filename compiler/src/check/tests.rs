@@ -1939,13 +1939,21 @@ fn a_module_call_spelling_edit_requires_a_callable_item() {
 
 #[test]
 fn a_variable_can_hide_a_function() {
-    let start = "fn rows(n: int) -> int { n }";
-    assert_eq!(
-        errors(&format!("{start} fn main() {{ let rows = [1]; print(rows(2)); }}")),
-        [
-            "E0434 `List<int>` cannot be called [a variable `rows` hides the function `rows`: rename the variable]"
-        ]
-    );
+    let call_errors = |callee: &str| {
+        errors(&format!(
+            "fn rows(n: int) -> int {{ n }} fn main() {{ let rows = [1]; print({callee}(2)); }}"
+        ))
+    };
+    for callee in ["rows", "(rows)", "((rows))"] {
+        assert_eq!(
+            call_errors(callee),
+            [
+                "E0434 `List<int>` cannot be called [a variable `rows` hides the function `rows`: rename the variable]"
+            ],
+            "{callee}"
+        );
+    }
+    assert_eq!(call_errors("(rows[0])"), ["E0434 `int` cannot be called"]);
     assert_eq!(body_errors("let n = 1; print(n(2));"), ["E0434 `int` cannot be called"]);
 }
 
