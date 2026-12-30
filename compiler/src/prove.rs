@@ -85,6 +85,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         filters: HashMap::default(),
         replacements: HashMap::default(),
         indexed_texts: foldhash::HashSet::default(),
+        measured_texts: foldhash::HashSet::default(),
         pending_bytes: Some(Vec::new()),
         params: Vec::new(),
         stack: vec![instance.body],
@@ -249,6 +250,8 @@ struct Prover<'a> {
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
     indexed_texts: foldhash::HashSet<Term>,
+    /// Byte bounds and ASCII equivalence are unconditional facts in this solver.
+    measured_texts: foldhash::HashSet<Term>,
     /// Delay literal byte sequences until an operation needs them. Then emit new ones immediately.
     pending_bytes: Option<Vec<(Term, Box<str>)>>,
     params: Vec<Term>,
@@ -2425,9 +2428,13 @@ impl<'a> Prover<'a> {
     /// and 1 only in ASCII, a literal has its length, and a sum of texts has the sum of the lengths.
     fn byte_len(&mut self, text: &str) -> Step<Term> {
         let bytes = format!("(byte_len {text})");
+        if self.measured_texts.contains(text) {
+            return Ok(bytes);
+        }
         self.tell(&format!("(assert (<= (str.len {text}) {bytes} (* 4 (str.len {text}))))"))?;
         let ascii = r#"(str.in_re {} (re.* (re.range "\u{0}" "\u{7f}")))"#.replacen("{}", text, 1);
         self.tell(&format!("(assert (= {ascii} (= {bytes} (str.len {text}))))"))?;
+        self.measured_texts.insert(text.to_owned());
         Ok(bytes)
     }
 
