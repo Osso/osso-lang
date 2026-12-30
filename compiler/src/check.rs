@@ -21,7 +21,7 @@ use crate::signature::{
     FieldSignature, FunctionSignature, GenericSignature, Signature, Signatures, TypeBody,
     TypeSignature, invalid_error_type, written_type,
 };
-use crate::span::{Span, line_column};
+use crate::span::Span;
 use crate::standard::{PRELUDE, is_standard};
 use crate::types::{Named, Type};
 use expression::Want;
@@ -1566,8 +1566,7 @@ impl<'a> Checker<'a> {
     /// The help for a name that no open scope has, but an earlier block of this function.
     fn ended_variable(&self, name: &str) -> Option<String> {
         let variable = self.locals.iter().rfind(|local| &*local.name == name)?;
-        let source = &self.shared.program.module(self.module).source.text;
-        let (line, _) = line_column(source, variable.span.start);
+        let line = self.shared.program.line_number(self.module, variable.span.start);
         Some(format!(
             "the `{name}` of line {line} ended with its block: declare it before that block, or \
              give the value of the block to a variable"

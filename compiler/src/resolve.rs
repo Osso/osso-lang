@@ -3,7 +3,7 @@
 use crate::ast::{ItemKind, Name, Path, Use};
 use crate::diagnostic::Diagnostic;
 use crate::program::{ModuleId, Program, TEST_SUFFIX};
-use crate::span::{Span, line_column};
+use crate::span::Span;
 use crate::standard::{self, PRELUDE};
 use foldhash::HashMap;
 
@@ -212,7 +212,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn duplicate(&mut self, module: ModuleId, name: &Name, other: Span) {
-        let line = line_column(&self.program.module(module).source.text, other.start).0;
+        let line = self.program.line_number(module, other.start);
         let message = format!("`{}` is already defined in line {line} of this module", name.text);
         let help = "rename one of them";
         self.errors.push((module, Diagnostic::new("E0203", name.span, message).help(help)));

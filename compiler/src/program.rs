@@ -5,6 +5,7 @@ use crate::diagnostic::Diagnostic;
 use crate::parser::parse;
 use foldhash::HashMap;
 use osso_runtime::task::STACK;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -33,6 +34,8 @@ pub struct Program {
     /// Sorted by name, so ids do not depend on the order of the files.
     modules: Vec<ParsedModule>,
     by_name: HashMap<String, ModuleId>,
+    /// Parallel body checks can ask for locations in the same source file.
+    lines: Vec<OnceLock<Vec<u32>>>,
 }
 
 impl Program {
@@ -50,11 +53,18 @@ impl Program {
             .collect();
         let ids = (0..).map(ModuleId);
         let by_name = modules.iter().map(|module| module.source.name.clone()).zip(ids).collect();
-        Self { modules, by_name }
+        let lines = modules.iter().map(|_| OnceLock::new()).collect();
+        Self { modules, by_name, lines }
     }
 
     pub fn module(&self, id: ModuleId) -> &ParsedModule {
         &self.modules[id.0 as usize]
+    }
+
+    pub(crate) fn line_number(&self, id: ModuleId, offset: u32) -> usize {
+        let starts = self.lines[id.0 as usize]
+            .get_or_init(|| crate::span::line_starts(&self.module(id).source.text).collect());
+        starts.partition_point(|&start| start <= offset)
     }
 
     pub fn find(&self, name: &str) -> Option<ModuleId> {

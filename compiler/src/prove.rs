@@ -563,7 +563,7 @@ impl<'a> Prover<'a> {
 
     fn place_text(&self, Site { frame, span }: Site) -> String {
         let source = &self.program.module(frame.id.item.module).source;
-        let line = crate::span::line_column(&source.text, span.start).0;
+        let line = self.program.line_number(frame.id.item.module, span.start);
         format!("`{}` at {}:{line}", span.text(frame.source), source.file)
     }
 
