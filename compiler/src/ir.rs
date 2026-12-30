@@ -184,6 +184,8 @@ pub enum Helper {
     CharacterSlice,
     /// Read scalar zero from a checked text slice without copying the slice.
     FirstSliceChar,
+    /// Count scalars in a checked text slice without copying it.
+    SliceCharCount,
     /// Index the UTF-8 bytes of a text with the bounds check of `bytes`.
     TextByte,
     /// An iterator over text scalars, a map, a set or a range.

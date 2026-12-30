@@ -980,6 +980,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     .or_else(|| self.same_or(expr))
                     .or_else(|| self.tested(expr))
                     .or_else(|| self.direct_slice(expr, Helper::Slice))
+                    .or_else(|| self.slice_char_count(expr))
                     .or_else(|| self.character_part(expr))
                     .or_else(|| self.partition_point(expr))
                     .or_else(|| self.length(expr));

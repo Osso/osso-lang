@@ -26,6 +26,11 @@ impl<'a> Builder<'_, 'a> {
         self.direct_slice(part, Helper::CharacterSlice)
     }
 
+    pub(super) fn slice_char_count(&mut self, expr: &'a hir::Expr) -> Option<Slot> {
+        let text = self.text_source(expr, "char_count")?;
+        self.direct_slice(text, Helper::SliceCharCount)
+    }
+
     pub(super) fn direct_slice(&mut self, expr: &'a hir::Expr, helper: Helper) -> Option<Slot> {
         let context = self.shared.context;
         let (items, args) = method_call(expr, |callee| {

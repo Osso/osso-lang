@@ -1418,10 +1418,15 @@ fn main() {{
         ("1..", "1..6 splits a character"),
         ("0..3", "0..3 splits a character"),
         ("..=2", "0..3 splits a character"),
-        ("6..", "the index 0 is outside a list of length 0"),
-        ("6..6", "the index 0 is outside a list of length 0"),
     ] {
         check(&format!("text.slice({range}).chars()[0]"), message);
+        check(&format!("text.slice({range}).char_count()"), message);
+    }
+    for range in ["6..", "6..6"] {
+        check(
+            &format!("text.slice({range}).chars()[0]"),
+            "the index 0 is outside a list of length 0",
+        );
     }
     check(r#"fail_text().slice(fail_bound("start")..fail_bound("end")).chars()[0]"#, "receiver");
     check(r#"text.slice(fail_bound("start")..fail_bound("end")).chars()[0]"#, "start");
