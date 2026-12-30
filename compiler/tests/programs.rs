@@ -1307,6 +1307,72 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 }
 
 #[test]
+fn list_overwrite_preserves_length_and_aliased_values() {
+    let name = "list_overwrite_values";
+    let source = r#"fn main() {
+    let mut rows = (0..4).to_list().map(n => ["row {n}"]);
+    let original = rows;
+    rows.overwrite(part: rows.slice(..2), at: 1);
+    print(rows);
+    print(rows.len());
+    rows.overwrite(0, rows);
+    print(rows);
+    rows.overwrite(rows.len(), []);
+    print(rows);
+    rows[1].push("changed");
+    print(rows);
+    print(original);
+}"#;
+    let expected = concat!(
+        "[[\"row 0\"], [\"row 0\"], [\"row 1\"], [\"row 3\"]]\n",
+        "4\n",
+        "[[\"row 0\"], [\"row 0\"], [\"row 1\"], [\"row 3\"]]\n",
+        "[[\"row 0\"], [\"row 0\"], [\"row 1\"], [\"row 3\"]]\n",
+        "[[\"row 0\"], [\"row 0\", \"changed\"], [\"row 1\"], [\"row 3\"]]\n",
+        "[[\"row 0\"], [\"row 1\"], [\"row 2\"], [\"row 3\"]]\n",
+    );
+    assert_eq!(output(name, source), expected);
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    let release = run_release(name, file.to_str().unwrap(), &[]);
+    assert_eq!(release.status.code(), Some(0), "{}", text(&release.stderr));
+    assert!(release.stderr.is_empty());
+    assert_eq!(text(&release.stdout), expected);
+}
+
+#[test]
+fn list_overwrite_rejects_out_of_bounds_parts() {
+    let name = "list_overwrite_bounds";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    for (at, part, message) in [
+        ("-1", "[4, 5]", "2 items from position -1 do not fit into a length of 3"),
+        ("2", "[4, 5]", "2 items from position 2 do not fit into a length of 3"),
+        ("4", "[]", "0 items from position 4 do not fit into a length of 3"),
+        (
+            "2.pow(70)",
+            "[4, 5]",
+            "2 items from position 1180591620717411303424 do not fit into a length of 3",
+        ),
+    ] {
+        let source =
+            format!("fn main() {{ let mut items = [1, 2, 3]; items.overwrite({at}, {part}); }}");
+        let (out, panic) = panic_message(name, &source);
+        assert!(out.is_empty(), "dev: overwrite({at}, {part}): {out}");
+        assert_eq!(panic, message, "dev: overwrite({at}, {part})");
+
+        let release = run_release(name, file.to_str().unwrap(), &[]);
+        let report = text(&release.stderr);
+        assert_eq!(release.status.code(), Some(101), "release: overwrite({at}, {part}): {report}");
+        assert!(release.stdout.is_empty(), "release: overwrite({at}, {part})");
+        let expected = format!("panic: {message}");
+        assert_eq!(
+            report.lines().next(),
+            Some(expected.as_str()),
+            "release: overwrite({at}, {part})"
+        );
+    }
+}
+
+#[test]
 fn csv_rejects_invalid_separators_before_reading_or_writing() {
     for call in [
         r#"csv::parse("", "")?"#,
