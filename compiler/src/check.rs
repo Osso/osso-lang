@@ -187,31 +187,52 @@ struct Record<'a> {
     first: usize,
 }
 
+impl<'a> Record<'a> {
+    fn index(fields: &'a [FieldSignature], first: usize) -> Self {
+        let positions = index_names(fields.iter().map(|field| &*field.name));
+        Self { fields, positions, first }
+    }
+}
+
 impl<'a> Shared<'a> {
     fn new(program: &'a Program, resolved: &'a Resolved, signatures: &'a Signatures) -> Self {
-        let mut implementations = Vec::new();
-        let mut records = HashMap::default();
+        let mut shared = Self {
+            program,
+            resolved,
+            signatures,
+            builtin: Builtin::find(program, resolved),
+            field_errors: error_params::Fields::collect(program, signatures),
+            implementations: Vec::new(),
+            records: HashMap::default(),
+        };
         for module in program.ids() {
             for index in 0..program.module(module).tree.items.len() as u32 {
                 let item = ItemId { module, index };
                 match signatures.get(item) {
-                    Signature::Impl { .. } => implementations.push(item),
-                    Signature::Type(ty) => {
-                        let mut first = 0;
-                        for (index, fields) in ty.body.records().into_iter().enumerate() {
-                            let variant = matches!(ty.body, TypeBody::Enum(_)).then_some(index);
-                            let positions = index_names(fields.iter().map(|field| &*field.name));
-                            records.insert((item, variant), Record { fields, positions, first });
-                            first += fields.len();
-                        }
-                    }
+                    Signature::Impl { .. } => shared.implementations.push(item),
+                    Signature::Type(ty) => shared.index_records(item, &ty.body),
                     _ => {}
                 }
             }
         }
-        let builtin = Builtin::find(program, resolved);
-        let field_errors = error_params::Fields::collect(program, signatures);
-        Self { program, resolved, signatures, builtin, implementations, field_errors, records }
+        shared
+    }
+
+    fn index_records(&mut self, item: ItemId, body: &'a TypeBody) {
+        match body {
+            TypeBody::Struct(fields) => {
+                self.records.insert((item, None), Record::index(fields, 0));
+            }
+            TypeBody::Enum(variants) => {
+                let mut first = 0;
+                for (index, (_, variant)) in variants.iter().enumerate() {
+                    let crate::signature::VariantFields::Record(fields) = variant else { continue };
+                    self.records.insert((item, Some(index)), Record::index(fields, first));
+                    first += fields.len();
+                }
+            }
+            TypeBody::Trait => {}
+        }
     }
 }
 
