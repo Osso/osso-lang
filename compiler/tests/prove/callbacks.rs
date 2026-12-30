@@ -598,6 +598,66 @@ fn main() {}
 }
 
 #[test]
+fn keyed_list_extrema_prove_only_with_known_lengths() {
+    let file = "keyed_list_extrema.osl";
+    write_program(
+        file,
+        r#"pure fn squared(item: int) -> int { item * item }
+pure fn first_minimum(xs: List<int>) -> Option<int>
+    requires xs.len() == 3
+    requires xs[0] == 4 && xs[1] == -2 && xs[2] == 2
+    ensures result == Some(-2)
+{ xs.min_by(squared) }
+pure fn first_maximum(reverse: bool) -> Option<int>
+    ensures result == if reverse { Some(1) } else { Some(-3) }
+{
+    let key = (item: int) => if reverse { -(item * item) } else { item * item };
+    [1, -3, 3].max_by(key)
+}
+pure fn checked_key(entry: (int, bool)) -> int {
+    let (item, fail) = entry;
+    if fail { panic("key callback reached the second item"); }
+    item
+}
+pure fn empty(xs: List<(int, bool)>) -> bool
+    requires xs.len() == 0
+    ensures result
+{ xs.min_by(checked_key).is_none() && xs.max_by(checked_key).is_none() }
+pure fn second_callback(marker: int) -> Option<(int, bool)>
+    ensures true
+{ [(2, false), (3, marker == 700001)].max_by(checked_key) }
+pure fn second_callback_control() -> Option<(int, bool)>
+    ensures result == Some((3, false))
+{ [(2, false), (3, false)].max_by(checked_key) }
+pure fn arbitrary_minimum(xs: List<int>) -> Option<int>
+    ensures true
+{ xs.min_by(squared) }
+pure fn arbitrary_maximum(xs: List<int>) -> Option<int>
+    ensures true
+{ xs.max_by(squared) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: keyed_list_extrema "first_minimum""#,
+            r#"proved: keyed_list_extrema "first_maximum""#,
+            r#"proved: keyed_list_extrema "empty""#,
+            r#"disproved: keyed_list_extrema "second_callback""#,
+            r#"proved: keyed_list_extrema "second_callback_control""#,
+            r#"unknown: keyed_list_extrema "arbitrary_minimum""#,
+            r#"unknown: keyed_list_extrema "arbitrary_maximum""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("key callback reached the second item"), "{report}");
+    assert!(report.contains("marker = 700001"), "{report}");
+}
+
+#[test]
 fn dynamic_list_fold_is_unknown_even_with_a_true_postcondition() {
     let file = "dynamic_list_fold.osl";
     write_program(
