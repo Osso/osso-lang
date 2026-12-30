@@ -365,12 +365,20 @@ fn slice(mut whole: Value, range: std::ops::Range<usize>, length: usize) -> Valu
     }
 }
 
+fn checked_text_part<'a>(text: &'a str, start: &Value, end: Option<&Value>) -> &'a str {
+    text_range(text, checked_range(start, end, text.len()))
+}
+
 /// The first character of a byte slice of text, without the slice or its list of characters.
 fn first_slice_character(whole: Value, start: &Value, end: Option<&Value>) -> Value {
-    let text = whole.as_str();
-    let part = text_range(text, checked_range(start, end, text.len()));
+    let part = checked_text_part(whole.as_str(), start, end);
     let first = part.chars().next().map(character);
     first.unwrap_or_else(|| outside_list(&Value::int(0), 0))
+}
+
+fn count_slice_characters(whole: Value, start: &Value, end: Option<&Value>) -> Value {
+    let part = checked_text_part(whole.as_str(), start, end);
+    len(part.chars().count())
 }
 
 /// `slice` with a range that is a value.
@@ -1507,6 +1515,10 @@ pub mod helper {
 
     pub fn first_slice_char() -> Code {
         native!(|a| direct_slice(a, first_slice_character)).code
+    }
+
+    pub fn slice_char_count() -> Code {
+        native!(|a| direct_slice(a, count_slice_characters)).code
     }
 
     pub fn character_prefix() -> Code {
