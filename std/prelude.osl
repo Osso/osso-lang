@@ -542,17 +542,21 @@ pub trait OrderedList<T> {
 
 impl<T: Ord> OrderedList<T> for List<T> {
     pure fn min(self) -> Option<T> {
-        self.min_by(x => x)
+        min_ordered(self)
     }
 
     pure fn max(self) -> Option<T> {
-        self.max_by(x => x)
+        max_ordered(self)
     }
 
     pure fn sorted(self) -> List<T> {
         sort_ordered(self)
     }
 }
+
+pure fn min_ordered<T: Ord>(items: List<T>) -> Option<T>;
+
+pure fn max_ordered<T: Ord>(items: List<T>) -> Option<T>;
 
 pure fn sort_ordered<T: Ord>(items: List<T>) -> List<T>;
 

@@ -481,18 +481,20 @@ fn first_bytes(bytes: &[u8]) -> u64 {
 }
 
 /// The first item whose key has no better one: `wanted` is the order of a better key to the best.
-fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Value {
-    let mut items = list.as_list().iter();
-    let key_of = |item: &Value| call_value(key, [item.clone()]);
-    let first = items.next().map(|item| (key_of(item), item));
-    let best = items.fold(first, |best, item| {
-        let found = key_of(item);
-        match best {
-            Some((key, _)) if order(&found, &key) == wanted => Some((found, item)),
-            other => other,
-        }
-    });
-    Value::option(best.map(|(_, item)| item.clone()))
+fn best<'a, K: std::borrow::Borrow<Value>>(
+    list: &'a Value,
+    wanted: Ordering,
+    key: impl Fn(&'a Value) -> K,
+) -> Option<Value> {
+    let items = list.as_list().iter().map(|item| (key(item), item));
+    let (_, item) = items.reduce(|best, next| {
+        if order(next.0.borrow(), best.0.borrow()) == wanted { next } else { best }
+    })?;
+    Some(item.clone())
+}
+
+fn best_by(list: &Value, key: &Value, wanted: Ordering) -> Option<Value> {
+    best(list, wanted, |item| call_value(key, [item.clone()]))
 }
 
 fn split_text(text: Value, separator: Value, limit: usize, from_right: bool) -> Value {
@@ -720,6 +722,12 @@ fn prelude(name: &str) -> Option<Native> {
             Value::UNIT
         }),
         ("", "panic") => native!(|a| panic(a.value(0).as_str())),
+        ("", "min_ordered") => {
+            optional!(|a| best(&a.value(0), Ordering::Less, std::convert::identity))
+        }
+        ("", "max_ordered") => {
+            optional!(|a| best(&a.value(0), Ordering::Greater, std::convert::identity))
+        }
         ("", "sort_ordered") => native!(|a| sorted_by(a.value(0), None)),
         (_, "show") => native!(|a| Value::str(show(&a.value(0)))),
         (_, "compare") => native!(|a| Value::int(order(&a.value(0), &a.value(1)) as i64)),
@@ -1379,8 +1387,8 @@ fn list(method: &str) -> Option<Native> {
             let items = left.as_list().iter().zip(right.as_list());
             Value::list(items.map(|(a, b)| pair(a.clone(), b.clone())).collect())
         }),
-        "min_by" => native!(|a| best_by(&a.value(0), &a.value(1), Ordering::Less)),
-        "max_by" => native!(|a| best_by(&a.value(0), &a.value(1), Ordering::Greater)),
+        "min_by" => optional!(|a| best_by(&a.value(0), &a.value(1), Ordering::Less)),
+        "max_by" => optional!(|a| best_by(&a.value(0), &a.value(1), Ordering::Greater)),
         "any" => native!(|a| {
             let (list, matches) = (a.value(0), a.value(1));
             Value::bool(list.as_list().iter().any(|item| is_true(&matches, item)))
