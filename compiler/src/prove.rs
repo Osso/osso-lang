@@ -2229,6 +2229,14 @@ impl<'a> Prover<'a> {
         Ok(index)
     }
 
+    fn character_view(&mut self, text: &str, ty: &Type, state: &mut State) -> Step<Term> {
+        let view = self.short(format!("(text_chars {text})"), ty)?;
+        self.char_views.insert(view.clone(), text.into());
+        state.path.push(format!("(= (seq.len {view}) (str.len {text}))"));
+        state.path.push(format!(r#"(= (join_text {view} "") {text})"#));
+        Ok(view)
+    }
+
     fn byte_offset_from_char(&mut self, text: &str, count: &str, ty: &Type) -> Step<Term> {
         let bytes = self.byte_len(text)?;
         let chars = format!("(str.len {text})");
@@ -2324,13 +2332,7 @@ impl<'a> Prover<'a> {
             "num::ceil" => format!("(- (to_int (- {a})))"),
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
-            "str::chars" => {
-                let view = self.short(format!("(text_chars {a})"), ty)?;
-                self.char_views.insert(view.clone(), a.into());
-                state.path.push(format!("(= (seq.len {view}) (str.len {a}))"));
-                state.path.push(format!(r#"(= (join_text {view} "") {a})"#));
-                view
-            }
+            "str::chars" => self.character_view(a, ty, state)?,
             "str::char_at" => {
                 let present = format!("(and (<= 0 {b}) (< {b} (str.len {a})))");
                 self.option_value(ty, &present, format!("(str.at {a} {b})"))?
