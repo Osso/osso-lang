@@ -192,7 +192,12 @@ pub fn look_up(
     name: &str,
 ) -> Option<Meaning> {
     let scope = |id: ModuleId| &resolved.scopes[id.0 as usize];
-    scope(module).get(name).or_else(|| scope(program.find(PRELUDE)?).get(name))
+    scope(module).get(name).or_else(|| {
+        let prelude = program.find(PRELUDE)?;
+        let Meaning::Item(item) = scope(prelude).get(name)? else { return None };
+        let declared = &program.module(item.module).tree.items[item.index as usize];
+        (item.module == prelude && declared.public).then_some(Meaning::Item(item))
+    })
 }
 
 /// Resolves a type written in a body, with its collapsed error parameters and diagnostics.
@@ -828,8 +833,16 @@ impl<'a> Collector<'a> {
             return self.report(error.help(help));
         }
         let prelude = self.program.find(PRELUDE);
-        let modules = [Some(self.module), prelude].into_iter().flatten();
-        let items = modules.flat_map(|module| &self.program.module(module).tree.items);
+        let current = self.module;
+        let modules = [Some(current), prelude].into_iter().flatten();
+        let items = modules.flat_map(|module| {
+            self.program
+                .module(module)
+                .tree
+                .items
+                .iter()
+                .filter(move |item| module == current || item.public)
+        });
         let names = items.filter_map(|item| match &item.kind {
             ItemKind::Struct(item) => Some(&*item.name.text),
             ItemKind::Enum(item) => Some(&*item.name.text),

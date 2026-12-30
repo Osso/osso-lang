@@ -223,7 +223,11 @@ impl<'a> Resolver<'a> {
         let prelude = self.program.find(PRELUDE).filter(|prelude| *prelude != module);
         let Some(prelude) = prelude else { return false };
         let Some(index) = self.items[prelude.0 as usize].get(&*name.text) else { return false };
-        let kind = match &self.program.module(prelude).tree.items[*index as usize].kind {
+        let item = &self.program.module(prelude).tree.items[*index as usize];
+        if !item.public {
+            return false;
+        }
+        let kind = match &item.kind {
             ItemKind::Function(_) => "a function",
             ItemKind::Trait(_) => "a trait",
             ItemKind::Const(_) => "a constant",
@@ -536,6 +540,24 @@ mod tests {
                 "app::other E0206 `print` is a function of the prelude, which every module has",
             ]
         );
+    }
+
+    #[test]
+    fn private_prelude_names_are_local_to_the_prelude() {
+        let program = program(&[
+            (PRELUDE, "fn helper() {}"),
+            ("app", "fn helper() {}"),
+            ("app::other", "fn run() {}"),
+        ]);
+        let resolved = resolve(&program);
+        assert!(resolved.errors.is_empty());
+        let helper = |name| {
+            crate::signature::look_up(&program, &resolved, program.find(name).unwrap(), "helper")
+        };
+        assert!(helper(PRELUDE).is_some());
+        assert!(helper("app").is_some());
+        assert_ne!(helper(PRELUDE), helper("app"));
+        assert_eq!(helper("app::other"), None);
     }
 
     #[test]

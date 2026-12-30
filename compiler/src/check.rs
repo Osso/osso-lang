@@ -1472,10 +1472,14 @@ impl<'a> Checker<'a> {
     }
 
     /// A trait is never a value, so a value cannot be meant to have its name.
-    fn is_trait(&self, name: &str) -> bool {
-        let Some(Meaning::Item(item)) = self.meaning(name) else { return false };
+    fn is_value_name(&self, name: &str) -> bool {
+        let item = match self.meaning(name) {
+            None => return false,
+            Some(Meaning::Module(_)) => return true,
+            Some(Meaning::Item(item)) => item,
+        };
         let tree = &self.shared.program.module(item.module).tree;
-        matches!(tree.items[item.index as usize].kind, ItemKind::Trait(_))
+        !matches!(tree.items[item.index as usize].kind, ItemKind::Trait(_))
     }
 
     /// The help for a name that no open scope has, but an earlier block of this function.
@@ -1494,7 +1498,8 @@ impl<'a> Checker<'a> {
         let locals = self.scopes.iter().flatten().map(|(name, _)| &**name);
         let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
         let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
-        let names = scopes.into_iter().flat_map(|s| s.names()).filter(|name| !self.is_trait(name));
+        let names =
+            scopes.into_iter().flat_map(|s| s.names()).filter(|name| self.is_value_name(name));
         let of_other_case = VARIANTS.into_iter().find(|v| v.eq_ignore_ascii_case(&name.text));
         let near = of_other_case.or_else(|| closest(&name.text, locals.chain(names)));
         let error =
