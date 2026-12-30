@@ -83,9 +83,6 @@ impl Type {
 
     /// Replaces the generic parameters by `args`, and `Self` by `self_type`.
     pub fn substitute(&self, args: &[Type], self_type: Option<&Type>) -> Type {
-        if args.is_empty() && self_type.is_none() {
-            return self.clone();
-        }
         let one = |ty: &Type| ty.substitute(args, self_type);
         let all = |types: &[Type]| types.iter().map(one).collect::<Vec<_>>();
         match self {
@@ -93,6 +90,7 @@ impl Type {
             Type::Traits(traits) => {
                 Type::traits(traits.iter().map(|named| named.substitute(args, self_type)).collect())
             }
+            Type::Tuple(items) if items.is_empty() => self.clone(),
             Type::Tuple(items) => Type::Tuple(all(items).into()),
             Type::Function { params, result } => {
                 Type::Function { params: all(params).into(), result: Arc::new(one(result)) }
