@@ -50,7 +50,7 @@ For `for c in text.chars()`, the iterator keeps the original text and the byte o
 
 `len` and `is_empty` of a list or of `bytes`, and `byte_len` and `is_empty` of a `str`, read the number of items from the object: `Op::Length` (`compiler/src/lower/length.rs`). They make no call and no copy of the value. `len` of a map or a set is a call.
 
-`for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()` go through the lists themselves and build no list of tuples (`compiler/src/lower/pairs.rs`). With one name for the pair, or in another place, both methods build the list. In the same way, `for i in (a..b).reversed()` counts down and `for i in (a..b).step_by(4)` counts in steps (`compiler/src/lower/counted.rs`); a step that is not a literal builds the list.
+`for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()` read each input directly and build no list of tuples (`compiler/src/lower/pairs.rs`). The loop reads the left input of `zip` first. If the right input ends first, it discards one item from the left. With one name for the pair, or in another place, both methods build the list. In the same way, `for i in (a..b).reversed()` counts down and `for i in (a..b).step_by(4)` counts in steps (`compiler/src/lower/counted.rs`); a step that is not a literal builds the list.
 
 `all`, `any` and `position` on bytes and lists, and `count`, `find` and `partition_point` on lists, use a loop in the caller (`compiler/src/lower/search.rs`), so release code can put the code of the closure into it.
 
