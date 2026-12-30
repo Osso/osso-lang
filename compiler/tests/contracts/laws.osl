@@ -90,7 +90,9 @@ pure fn ends(items: List<int>) -> bool
         && items.first().unwrap_or(longer[0]) == longer[0]
 }
 
-pure fn map_entries(names: Map<int, str>) -> List<(int, str)>
+pure fn map_entries(names: Map<int, str>, key: int) -> List<(int, str)>
+    ensures names.has(key) == names.get(key).is_some()
+    ensures !names.has(key) || names.get(key) == Some(names[key])
     ensures result.len() == names.len()
     ensures result.is_empty() == names.is_empty()
     ensures names.is_empty() == (names.len() == 0)

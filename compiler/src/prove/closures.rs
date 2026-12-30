@@ -260,6 +260,24 @@ impl<'a> Prover<'a> {
         ])
     }
 
+    /// Search the ordered entries. A negative position means the key is absent.
+    pub(super) fn map_lookup(&mut self, ty: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
+        self.symbol_allowed()?;
+        let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map receiver") };
+        let Type::Tuple(fields) = &pair else { unreachable!("entry pair") };
+        self.check_equality(&fields[0], &mut Vec::new())?;
+        let item = self.unused_name();
+        let value = format!("(= {} {key})", self.field(&pair, 0, 0, &item)?);
+        let position = self.unused_name();
+        self.tell(&format!("(declare-const {position} Int)"))?;
+        let present = format!("(>= {position} 0)");
+        let fact = self.first_match(map, &ItemValue { item, value }, &present, |index, _| {
+            format!("(= {position} {index})")
+        })?;
+        self.tell(&format!("(assert {fact})"))?;
+        Ok((present, self.field(&pair, 0, 1, &self.item(map, &position))?))
+    }
+
     /// The first panic is reachable only if no earlier item stopped the search.
     fn visited(&self, list: &str, at: &str, each: &ItemValue, all: bool) -> Term {
         self.for_items(list, |index, value| {

@@ -835,13 +835,16 @@ impl<'a> Prover<'a> {
             }
             ExprKind::Index { value, index } => {
                 let of = self.ty(frame, &value.ty);
-                let Kind::List(_) = self.kind(&of)? else { return unknown("it uses a map") };
                 let flows = self.eval_all(frame, &[value, index], state)?;
                 self.then(flows, |this, mut state, values| {
                     let (list, index) = (&values[0], &values[1]);
-                    let inside = this.has_index(list, index);
+                    let (inside, value) = match this.kind(&of)? {
+                        Kind::List(_) => (this.has_index(list, index), this.item(list, index)),
+                        Kind::Map(_) => this.map_lookup(&of, list, index)?,
+                        _ => return unknown("it indexes an unsupported type"),
+                    };
                     this.require(&mut state, inside, Site { frame, span: expr.span })?;
-                    one(state, this.item(list, index))
+                    one(state, value)
                 })
             }
             ExprKind::Convert { conversion, value } => {
@@ -1817,6 +1820,15 @@ impl<'a> Prover<'a> {
             "str::starts_with" => format!("(str.prefixof {b} {a})"),
             "str::ends_with" => format!("(str.suffixof {b} {a})"),
             "Map::entries" => a.to_owned(),
+            "Map::has" | "Map::get" => {
+                let (present, value) = self.map_lookup(receiver.expect("a method"), a, b)?;
+                if path == "Map::has" {
+                    return Ok(present);
+                }
+                let found = some(self, value)?;
+                let none = self.data(ty, NONE as usize, &[])?;
+                format!("(ite {present} {found} {none})")
+            }
             "List::len" | "Map::len" => self.length(a),
             "List::is_empty" | "Map::is_empty" => format!("(= (seq.len {a}) 0)"),
             "List::contains" => {

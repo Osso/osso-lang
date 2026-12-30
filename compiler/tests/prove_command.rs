@@ -40,9 +40,15 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         .filter_map(|line| line.strip_prefix("  trusts the models of: "))
         .flat_map(|names| names.split(", "))
         .collect();
-    for model in
-        ["Option::and_then", "Option::is_some_and", "Map::entries", "Map::is_empty", "Map::len"]
-    {
+    for model in [
+        "Option::and_then",
+        "Option::is_some_and",
+        "Map::entries",
+        "Map::is_empty",
+        "Map::len",
+        "Map::has",
+        "Map::get",
+    ] {
         assert!(trusts.contains(&model), "missing {model}: {report}");
     }
     let (report, code) = osso(&["test", laws]);
@@ -311,6 +317,22 @@ fn main() {}
 }
 
 #[test]
+fn an_absent_map_key_panics_on_replay() {
+    let file = "map_access.osl";
+    write_program(
+        file,
+        "pure fn absent(m: Map<int, int>, key: int) -> int
+    requires key == 700000 && !m.has(key)
+    ensures true
+{ m[key] }
+",
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("the map has no key 700000"), "{report}");
+}
+
+#[test]
 fn a_false_map_size_claim_is_disproved_by_replay() {
     let file = "map_replay.osl";
     // Generated keys cannot reach 700000. The solver must supply the singleton map.
@@ -333,7 +355,7 @@ fn main() {}
 }
 
 #[test]
-fn map_comparisons_and_lookup_are_unknown() {
+fn map_comparisons_are_unknown() {
     let file = "map_unknown.osl";
     let source = r#"
 pure fn same_maps(left: Map<int, str>, right: Map<int, str>) -> bool
@@ -345,12 +367,9 @@ pure fn same_map_lists(left: List<Map<int, str>>, right: List<Map<int, str>>) ->
 pure fn same_optional_maps(left: Option<Map<int, str>>, right: Option<Map<int, str>>) -> bool
     ensures result == (right == left)
 { left == right }
-pure fn lookup(names: Map<int, str>) -> Option<str>
-    ensures result.is_none() == names.is_empty()
-{ if names.is_empty() { None } else { names.get(names.entries()[0].0) } }
-pure fn index(names: Map<int, str>) -> str
-    ensures names.is_empty() || result == names.entries()[0].1
-{ if names.is_empty() { "" } else { names[names.entries()[0].0] } }
+pure fn membership(items: List<Map<int, str>>, item: Map<int, str>) -> bool
+    ensures !result || !items.is_empty()
+{ items.contains(item) }
 fn main() {}
 "#;
     write_program(file, source);
@@ -361,8 +380,7 @@ fn main() {}
         ("same_maps", order),
         ("same_map_lists", order),
         ("same_optional_maps", order),
-        ("lookup", "`Map::get`"),
-        ("index", "it uses a map"),
+        ("membership", order),
     ];
     for (name, reason) in expected {
         let title = format!("unknown: map_unknown \"{name}\" at ");
