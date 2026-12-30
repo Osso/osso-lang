@@ -250,11 +250,12 @@ pure fn byte_concat(left: bytes, right: bytes) -> bytes
     left + right
 }
 
-pure fn byte_assign(data: bytes, index: int, byte: int) -> bytes
+pure fn byte_assign(data: bytes, index: int, byte: int, other: int) -> bytes
     requires 0 <= index && index < data.len()
     requires 0 <= byte && byte <= 255
     ensures result.len() == data.len()
     ensures result[index] == byte
+    ensures index == other || result.get(other) == data.get(other)
     ensures result.slice(..index) == data.slice(..index)
     ensures result.slice(index + 1..) == data.slice(index + 1..)
 {

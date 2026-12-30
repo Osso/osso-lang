@@ -493,6 +493,10 @@ impl<'a> Prover<'a> {
         }
     }
 
+    fn byte_at(&self, data: &str, index: &str) -> Term {
+        format!("(bv2int {})", self.item(data, index))
+    }
+
     fn length(&self, list: &str) -> Term {
         match self.updates.get(list) {
             Some((old, ..)) => self.length(old),
@@ -1600,7 +1604,7 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let (inside, value) = match self.kind(ty)? {
             Kind::List(_) => self.list_read(data, index, state)?,
-            Kind::Bytes => (self.has_index(data, index), byte_at(data, index)),
+            Kind::Bytes => (self.has_index(data, index), self.byte_at(data, index)),
             Kind::Map(_) => self.map_lookup(ty, data, index)?,
             _ => return unknown("it indexes an unsupported type"),
         };
@@ -1690,13 +1694,13 @@ impl<'a> Prover<'a> {
                 let at = self.map_position(&pair, &data, index)?;
                 self.put_entry(ty, &data, index, &entry, at)
             }
-            Kind::Bytes => {
+            kind @ (Kind::Bytes | Kind::List(_)) => {
                 self.require(state, self.has_index(&data, index), site)?;
-                let byte = self.checked_byte(&new, state, site)?;
-                Ok(splice_item(&data, index, Some(&byte)))
-            }
-            Kind::List(_) => {
-                self.require(state, self.has_index(&data, index), site)?;
+                let new = if matches!(kind, Kind::Bytes) {
+                    self.checked_byte(&new, state, site)?
+                } else {
+                    new
+                };
                 let list = self.define(splice_item(&data, index, Some(&new)), ty)?;
                 self.record_read_source(&list, &data);
                 self.updates.insert(list.clone(), (data, index.clone(), new));
@@ -2601,7 +2605,7 @@ impl<'a> Prover<'a> {
             }
             "bytes::contains" => format!("(>= (seq.indexof {a} {b} 0) 0)"),
             "bytes::ends_with" => bytes_match_at(a, b, &format!("(- (seq.len {a}) (seq.len {b}))")),
-            "bytes::get" => self.option_value(ty, &self.has_index(a, b), byte_at(a, b))?,
+            "bytes::get" => self.option_value(ty, &self.has_index(a, b), self.byte_at(a, b))?,
             "List::get" | "List::first" | "List::last" => {
                 let index = match path {
                     "List::get" => b.to_string(),
@@ -2677,10 +2681,6 @@ fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Te
     }
     let modulus = 1u128 << (8 * size);
     format!("(let ((w {word})) (ite (< w {}) w (- w {modulus})))", modulus / 2)
-}
-
-fn byte_at(data: &str, index: &str) -> Term {
-    format!("(bv2int {})", item_at(data, index))
 }
 
 /// A list of one item. `Box` keeps the item apart, because Z3 has wrong answers for a sequence

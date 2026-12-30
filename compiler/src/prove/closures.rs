@@ -2,8 +2,7 @@
 //! For a method, execute the function once for an item that can be any of them.
 
 use super::{
-    Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, byte_at, item_at, one_item,
-    unknown,
+    Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, item_at, one_item, unknown,
 };
 use crate::hir::{Expr, ExprKind};
 use crate::ir::{Callee, FunctionId};
@@ -338,7 +337,7 @@ impl<'a> Prover<'a> {
         let mut read = |items: &str| self.list_read(items, index, state).map(|(_, item)| item);
         Ok(match source {
             PairSource::List(items) => [index.into(), read(&items)?],
-            PairSource::Bytes(data) => [index.into(), byte_at(&data, index)],
+            PairSource::Bytes(data) => [index.into(), self.byte_at(&data, index)],
             PairSource::Zip(left, right) => [read(&left)?, read(&right)?],
         })
     }
