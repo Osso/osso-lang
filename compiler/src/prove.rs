@@ -119,6 +119,7 @@ type Term = String;
 enum Replacement {
     Item(Term),
     Range(Term),
+    Fill { end: Term, value: Term },
 }
 const BYTE_SEQUENCE: &str = "(Seq (Box (_ BitVec 8)))";
 const INDEXED_LITERAL_BYTES: usize = 256;
@@ -609,6 +610,9 @@ impl<'a> Prover<'a> {
         let (inside, value) = match replacement {
             Replacement::Item(item) if at == index => return item.clone(),
             Replacement::Item(item) => (format!("(= {index} {at})"), item.clone()),
+            Replacement::Fill { end, value } => {
+                (format!("(and (<= {at} {index}) (< {index} {end}))"), value.clone())
+            }
             Replacement::Range(part) => {
                 let offset = format!("(- {index} {at})");
                 (self.has_index(part, &offset), item_at(part, &offset))
@@ -2341,6 +2345,8 @@ impl<'a> Prover<'a> {
             "bytes::push"
                 | "bytes::overwrite"
                 | "List::overwrite"
+                | "bytes::fill"
+                | "List::fill"
                 | "List::push"
                 | "List::pop"
                 | "Map::insert"
@@ -2356,10 +2362,12 @@ impl<'a> Prover<'a> {
         let flows = self.eval_all(frame, &parts, state)?;
         self.then(flows, |this, mut state, mut values| {
             let (indexes, arguments) = values.split_at_mut(count);
-            // Two-argument mutators permit named arguments in either order.
-            if args.first().is_some_and(|arg| arg.param == 1) {
-                arguments.swap(0, 1);
+            // Evaluate in source order, then put named arguments in parameter order.
+            let mut ordered = vec![Term::new(); args.len()];
+            for (arg, value) in args.iter().zip(arguments) {
+                ordered[arg.param as usize] = std::mem::take(value);
             }
+            let arguments = ordered.as_slice();
             let old = this.read(frame, place, indexes, &mut state)?;
             let of = this.ty(frame, &place.ty);
             let (new, result) = match path {
@@ -2367,9 +2375,8 @@ impl<'a> Prover<'a> {
                     let unit = one_item(&this.checked_byte(&arguments[0], &mut state, site)?);
                     (format!("(seq.++ {old} {unit})"), this.data(ty, 0, &[])?)
                 }
-                "bytes::overwrite" | "List::overwrite" => {
-                    let new =
-                        this.overwrite(&of, &old, &arguments[0], &arguments[1], &mut state, site)?;
+                "bytes::overwrite" | "List::overwrite" | "bytes::fill" | "List::fill" => {
+                    let new = this.overwrite(&of, &old, arguments, &mut state, site)?;
                     (new, this.data(ty, 0, &[])?)
                 }
                 "List::push" => {
@@ -2399,18 +2406,30 @@ impl<'a> Prover<'a> {
         &mut self,
         ty: &Type,
         data: &str,
-        at: &str,
-        part: &str,
+        args: &[Term],
         state: &mut State,
         site: Site<'a>,
     ) -> Step<Term> {
-        let end = format!("(+ {at} (seq.len {part}))");
+        let at = &args[0];
+        let count = if args.len() == 2 { self.length(&args[1]) } else { args[1].clone() };
+        let end = format!("(+ {at} {count})");
         self.require(state, format!("(<= 0 {at} {end} (seq.len {data}))"), site)?;
-        let changed = self.define(splice(data, at, &end, part), ty)?;
+        let (part, replacement) = if let Some(value) = args.get(2) {
+            let value = match self.kind(ty)? {
+                Kind::Bytes => self.checked_byte(value, state, site)?,
+                _ => value.clone(),
+            };
+            // Only direct reads need the contents. Leave the whole span abstract.
+            let part = self.symbol(ty)?;
+            state.path.push(format!("(= (seq.len {part}) {count})"));
+            (part, Replacement::Fill { end: end.clone(), value })
+        } else {
+            (args[1].clone(), Replacement::Range(args[1].clone()))
+        };
+        let changed = self.define(splice(data, at, &end, &part), ty)?;
         state.preserve_tail(data, &changed, &end);
         self.record_read_source(&changed, data);
-        self.updates
-            .insert(changed.clone(), (data.into(), at.into(), Replacement::Range(part.into())));
+        self.updates.insert(changed.clone(), (data.into(), at.clone(), replacement));
         Ok(changed)
     }
 

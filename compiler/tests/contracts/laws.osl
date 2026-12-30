@@ -456,6 +456,35 @@ pure fn list_overwrite(data: List<int>, part: List<int>, at: int, i: int)
     }
 }
 
+pure fn byte_fill(data: bytes, at: int, n: int, byte: int, i: int)
+    requires 0 <= at && 0 <= n && at + n <= data.len()
+    requires 0 <= byte && byte <= 255
+    ensures true
+{
+    let mut out = data;
+    out.fill(count: n, value: byte, at: at);
+    assert(out.len() == data.len());
+    if at <= i && i < at + n {
+        assert(out[i] == byte);
+    } else {
+        assert(out.get(i) == data.get(i));
+    }
+}
+
+pure fn list_fill(data: List<int>, at: int, n: int, value: int, i: int)
+    requires 0 <= at && 0 <= n && at + n <= data.len()
+    ensures true
+{
+    let mut out = data;
+    out.fill(value: value, at: at, count: n);
+    assert(out.len() == data.len());
+    if at <= i && i < at + n {
+        assert(out[i] == value);
+    } else {
+        assert(out.get(i) == data.get(i));
+    }
+}
+
 pure fn byte_edges(data: bytes, part: bytes, start: int)
     requires 0 <= start && start <= data.len()
     ensures true
