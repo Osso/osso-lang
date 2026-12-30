@@ -851,6 +851,8 @@ pure fn text_count(text: str, part: str) -> int
     assert(overlap.count("") == 4);
     assert(overlap.count("éé") == 1);
     assert(overlap.split("éé").len() == 2);
+    let repeated = "ééééééé";
+    assert(repeated.count("éé") == 3);
     text.count(part)
 }
 

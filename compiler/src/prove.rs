@@ -262,8 +262,8 @@ struct Prover<'a> {
     filters: HashMap<Term, (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
-    indexed_texts: foldhash::HashMap<Term, String>,
-    byte_literals: foldhash::HashMap<Term, Vec<u8>>,
+    indexed_texts: foldhash::HashMap<Term, std::rc::Rc<str>>,
+    byte_literals: foldhash::HashMap<Term, std::rc::Rc<[u8]>>,
     /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
     measured_texts: foldhash::HashSet<Term>,
     /// Texts with observed UTF-16 conversions. Order only the offsets a proof compares.
@@ -556,6 +556,12 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        if let Some(text) = self.indexed_texts.get(&term).cloned() {
+            self.indexed_texts.insert(name.clone(), text);
+        }
+        if let Some(data) = self.byte_literals.get(&term).cloned() {
+            self.byte_literals.insert(name.clone(), data);
+        }
         if let Some(&length) = self.literal_lengths.get(&term) {
             self.literal_lengths.insert(name.clone(), length);
         }
@@ -1289,7 +1295,7 @@ impl<'a> Prover<'a> {
             Constant::Str(text) => self.literal(text),
             Constant::Bytes(data) => {
                 let term = byte_sequence(data);
-                self.byte_literals.entry(term.clone()).or_insert_with(|| data.to_vec());
+                self.byte_literals.entry(term.clone()).or_insert_with(|| data[..].into());
                 Ok(term)
             }
             _ => unknown("it uses an unsupported constant"),
@@ -2503,7 +2509,7 @@ impl<'a> Prover<'a> {
         if self.indexed_texts.contains_key(&term) {
             return Ok(term);
         }
-        self.indexed_texts.insert(term.clone(), text.to_owned());
+        self.indexed_texts.insert(term.clone(), text.into());
         self.tell(&format!("(assert (= (byte_len {term}) {}))", text.len()))?;
         self.utf16_fact(format!("(= (utf16_len {term}) {})", text.encode_utf16().count()))?;
         if text.len() <= INDEXED_LITERAL_BYTES && !text.is_ascii() {
@@ -2838,7 +2844,7 @@ impl<'a> Prover<'a> {
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
         if text {
             let pattern = self.indexed_texts.get(part)?;
-            return Some(self.indexed_texts.get(source)?.matches(pattern.as_str()).count());
+            return Some(self.indexed_texts.get(source)?.matches(pattern.as_ref()).count());
         }
         let data = self.byte_literals.get(source)?;
         let pattern = self.byte_literals.get(part)?;
