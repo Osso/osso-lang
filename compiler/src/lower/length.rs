@@ -5,7 +5,7 @@ use super::optional::method_call;
 use super::{Builder, ZERO};
 use crate::ast::BinaryOp;
 use crate::hir;
-use crate::ir::{Items, Op, Operand, Operands, Slot};
+use crate::ir::{Items, Op, Operands, Slot};
 
 impl<'a> Builder<'_, 'a> {
     /// The value of such a call, or `None` for another expression.
@@ -35,7 +35,7 @@ impl<'a> Builder<'_, 'a> {
             let text = self.value(text);
             return Some(self.call(context.code(context.str, Some(method)), vec![text]));
         }
-        let collection = self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
+        let collection = self.operand(value);
         // In `x.slice(..x.len() - 1)` the receiver already holds x. Read its length there,
         // so the receiver can take x at its last use. The range start is a literal word.
         let previous = self.code.iter().rev().find(|op| !matches!(op, Op::Word { .. }));

@@ -1242,11 +1242,11 @@ fn a_char_list_index_outside_the_text_panics_in_both_modes() {
         ];
         for (mode, out, report, code) in reports {
             assert_eq!((out.as_str(), code), ("", Some(101)), "{mode}, index {index}: {report}");
-            assert_eq!(
-                report.lines().take(2).collect::<Vec<_>>(),
-                [expected_message.as_str(), expected_frame],
-                "{mode}, index {index}: {report}"
-            );
+            let mut expected = format!("{expected_message}\n{expected_frame}\n");
+            if mode == "dev" {
+                expected += &format!("       index = {index}\n");
+            }
+            assert_eq!(report, expected, "{mode}, index {index}");
         }
     }
 }

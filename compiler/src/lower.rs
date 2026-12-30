@@ -917,8 +917,7 @@ impl<'s, 'a> Builder<'s, 'a> {
                     return self.fill(|to| Op::Negate { to, value });
                 }
                 // A subtraction of small ints has a direct path. For a `float`, `0 - 0` has the wrong sign.
-                let value =
-                    self.peek(value).map_or_else(|| self.value(value).into(), Operand::kept);
+                let value = self.operand(value);
                 let zero = self.word(ZERO);
                 self.at(expr.span);
                 let operands = self.known_operands(&expr.ty);
@@ -946,13 +945,16 @@ impl<'s, 'a> Builder<'s, 'a> {
                 field
             }
             ExprKind::Index { value, index } => {
-                // The runtime can read a scalar directly, with the same bounds error as a list.
-                let value = self.chars_source(value).unwrap_or(value);
-                let (collection, index) = self.operands(value, index);
+                let (items, collection, index) = if let Some(text) = self.chars_source(value) {
+                    // Take the text just as `chars` did, including for last-use panic reports.
+                    (Items::Other, self.value(text).into(), self.operand(index))
+                } else {
+                    let (collection, index) = self.operands(value, index);
+                    (self.shared.context.items(&value.ty), collection, index)
+                };
                 self.at(expr.span);
                 self.take_operand(collection);
                 self.take_operand(index);
-                let items = self.shared.context.items(&value.ty);
                 self.fill(|to| Op::Item { to, items, collection, index, is_peek: false })
             }
             ExprKind::Call { callee, receiver, args } => {
@@ -1223,11 +1225,11 @@ impl<'s, 'a> Builder<'s, 'a> {
     fn operands(&mut self, first: &'a hir::Expr, second: &'a hir::Expr) -> (Operand, Operand) {
         let kept = if self.changes_nothing(second) { self.peek(first) } else { None };
         let first = kept.map_or_else(|| self.value(first).into(), Operand::kept);
-        let second = match self.peek(second) {
-            Some(slot) => Operand::kept(slot),
-            None => self.value(second).into(),
-        };
-        (first, second)
+        (first, self.operand(second))
+    }
+
+    fn operand(&mut self, expr: &'a hir::Expr) -> Operand {
+        self.peek(expr).map_or_else(|| self.value(expr).into(), Operand::kept)
     }
 
     /// A variable, constant, field, list item, text or byte literal without its own reference.

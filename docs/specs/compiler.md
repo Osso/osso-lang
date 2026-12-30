@@ -79,7 +79,7 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 - Test modules in `runtime/src/`
 - `compiler/tests/programs.rs`: every program in dev and release, panics in both
-- `compiler/src/lower/tests.rs`: `a_single_character_lookup_emits_no_list_construction` compares the emitted runtime targets with `char_at` and `char_count`. `compiler/tests/programs/utf16.osl` checks the values and evaluation order.
+- `compiler/src/lower/tests.rs`: `a_single_character_lookup_emits_no_list_construction` compares the emitted runtime targets with `char_at` and `char_count`. `compiler/tests/programs/utf16.osl` checks the values and evaluation order. `a_char_list_index_outside_the_text_panics_in_both_modes` checks the list bounds message, source position, and visible variables.
 - `compiler/tests/libraries.rs`: Rust libraries in both
 - `compiler/examples/build_speed.rs`: a measurement, not a test
 
