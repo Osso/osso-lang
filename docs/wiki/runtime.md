@@ -46,13 +46,17 @@ Both backends replace these direct calls on `text.chars()` with text operations:
 
 For `text.chars().take(n).join("")`, `CharacterPrefix` clamps the count as `List.take` does. It finds the byte offset after that many scalars, or the end of the text if there are fewer. For `text.chars().slice(a..b).join("")`, `CharacterSlice` converts scalar bounds to byte offsets. It counts all scalars only if it needs the length for a range error. Both operations can reuse the text buffer. A stored range or a computed separator still uses the list operations.
 
-For `for c in text.chars()`, the iterator keeps the original text and the byte offset of the next scalar. It advances by the UTF-8 length of each scalar it reads. A `break` leaves the rest unread. The same rule applies to each direct `chars()` input of a `for (a, b)` loop over `enumerate()` or `zip()`.
+For `for c in text.chars()`, the iterator keeps the original text and the byte offset of the next scalar. It advances by the UTF-8 length of each scalar it reads. A `break` leaves the rest unread. The same rule applies to each direct `chars()` input of a loop that unpacks a pair from list `enumerate()` or list `zip()`.
 
 `unwrap_or` and `or_error` of an `Option` are a branch, not a call. When the argument has no effect, the program calculates it only when the value is missing. `effect.rs` decides that from the signatures: each function in the argument is `pure`, and none, also not `show` for a text or `compare`, gets an impure closure or a value that can hold a function. A type parameter counts as such a value. `prove` uses the same rule, and so does the error for a lost value. Any other argument is evaluated first. The same is true for `unwrap_or` and `map_err` of a fallible value and for `map` of an `Option`.
 
 `len` and `is_empty` of a list or of `bytes`, and `byte_len` and `is_empty` of a `str`, read the number of items from the object: `Op::Length` (`compiler/src/lower/length.rs`). They make no call and no copy of the value. `len` of a map or a set is a call.
 
-`for (a, b) in left.zip(right)` and `for (index, item) in items.enumerate()` read each input directly and build no list of tuples (`compiler/src/lower/pairs.rs`). The loop reads the left input of `zip` first. If the right input ends first, it discards one item from the left. With one name for the pair, or in another place, both methods build the list. In the same way, `for i in (a..b).reversed()` counts down and `for i in (a..b).step_by(4)` counts in steps (`compiler/src/lower/counted.rs`); a step that is not a literal builds the list.
+`for (index, item) in items.enumerate()` reads the original list. `for (offset, byte) in data.enumerate()` reads the original `bytes` in order, with zero-based byte offsets and integer values from 0 to 255. Neither loop builds a list of pairs (`compiler/src/lower/pairs.rs`).
+
+`zip()` takes two lists, not two `bytes` values. `for (a, b) in left.zip(right)` reads the two inputs directly and builds no list of pairs. It reads the left input first. If the right input ends first, it discards one item from the left. Both methods build the result list unless the call is the direct input to a loop that unpacks the pair.
+
+`for i in (a..b).reversed()` counts down and `for i in (a..b).step_by(4)` counts in steps (`compiler/src/lower/counted.rs`); a step that is not a literal builds the list.
 
 `all`, `any` and `position` on bytes and lists, and `count`, `find` and `partition_point` on lists, use a loop in the caller (`compiler/src/lower/search.rs`), so release code can put the code of the closure into it. On a direct `text.chars()` input, `all`, `any` and `count` use the same scalar iterator as `for`. `all` stops reading at the first false result and `any` at the first true result. `count` reads every scalar.
 
