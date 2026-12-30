@@ -8,7 +8,7 @@ use osso_runtime::contract::{self, Checked, Input};
 use osso_runtime::effect::allow_only;
 use osso_runtime::system::create_temp_dir;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 
@@ -33,13 +33,10 @@ struct Running {
     /// A test that still runs at this time has failed.
     started: Instant,
     limit: Duration,
-    /// `PASSED`, or the reason of the failure. Empty when the process ended early.
+    /// The serialized outcome. Empty when the process ended early.
     report: File,
     output: File,
 }
-
-const PASSED: &str = "passed";
-const TOO_FEW: &str = "too few generated inputs meet `requires`";
 
 /// Runs the tests with these indexes. `address` finds their code. A test
 /// that runs longer than `limit` has failed. This process must have
@@ -86,13 +83,20 @@ fn run_all(
         let mut index = 0;
         while index < running.len() {
             match running[index].finish()? {
-                Some(reason) => {
+                Some(outcome) => {
                     let mut test = running.swap_remove(index);
-                    if reason != PASSED {
-                        let output = read_all(&mut test.output)?;
-                        let is_undecided = reason.starts_with(TOO_FEW);
-                        failures.push(Failure { test: test.test, reason, is_undecided, output });
-                    }
+                    let (reason, is_undecided) = match outcome {
+                        Checked::Holds => continue,
+                        Checked::Broken(reason) => (reason, false),
+                        Checked::TooFew(count) => (
+                            format!(
+                                "too few generated inputs meet `requires`: {count}; only a test that calls the function checks its contract"
+                            ),
+                            true,
+                        ),
+                    };
+                    let output = read_all(&mut test.output)?;
+                    failures.push(Failure { test: test.test, reason, is_undecided, output });
                 }
                 None => index += 1,
             }
@@ -121,7 +125,7 @@ fn start(index: usize, test: &Test, address: &Address, limit: Duration) -> io::R
     }
 }
 
-fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File) -> ! {
+fn run_in_child(test: &Test, address: &Address, report: File, output: &File) -> ! {
     // SAFETY: the calls have valid arguments. The group makes it possible to end all processes that
     // the test starts.
     unsafe {
@@ -131,21 +135,23 @@ fn run_in_child(test: &Test, address: &Address, mut report: File, output: &File)
     }
     allow_only(test.uses.clone());
     let code = address(test.offset);
-    let reason = match &test.inputs {
+    let outcome = match &test.inputs {
         Some(inputs) => check_contract(code, inputs, test),
         None => match run_function(code) {
-            Outcome::Done => PASSED.to_string(),
-            Outcome::Failed(error) => format!("error: {error}"),
-            Outcome::Panicked(panic) => format!("{}\n{}", panic.message, panic.trace),
+            Outcome::Done => Checked::Holds,
+            Outcome::Failed(error) => Checked::Broken(format!("error: {error}")),
+            Outcome::Panicked(panic) => {
+                Checked::Broken(format!("{}\n{}", panic.message, panic.trace))
+            }
         },
     };
     // Without a report the parent sees a failure, so this error is not lost.
-    let written = report.write_all(reason.as_bytes());
+    let written = serde_json::to_writer(report, &outcome);
     // SAFETY: this ends the copy without the work that the parent still has to do at its end.
     unsafe { libc::_exit(i32::from(written.is_err())) }
 }
 
-fn check_contract(code: usize, inputs: &[Input], test: &Test) -> String {
+fn check_contract(code: usize, inputs: &[Input], test: &Test) -> Checked {
     let check = || {
         let Some(example) = &test.example else {
             return contract::check(code, inputs, &test.numbers);
@@ -154,14 +160,7 @@ fn check_contract(code: usize, inputs: &[Input], test: &Test) -> String {
         let Some(args) = args.collect() else { return Checked::TooFew(0) };
         contract::check_input(code, inputs, args).map_or(Checked::Holds, Checked::Broken)
     };
-    match in_main_thread(check) {
-        Ok(Checked::Holds) => PASSED.to_string(),
-        Ok(Checked::TooFew(count)) => {
-            format!("{TOO_FEW}: {count}; only a test that calls the function checks its contract")
-        }
-        Ok(Checked::Broken(reason)) => reason,
-        Err(panic) => panic.message,
-    }
+    in_main_thread(check).unwrap_or_else(|panic| Checked::Broken(panic.message))
 }
 
 fn memory_file() -> io::Result<File> {
@@ -206,7 +205,7 @@ impl Running {
     }
 
     /// The result, when the process ended.
-    fn finish(&mut self) -> io::Result<Option<String>> {
+    fn finish(&mut self) -> io::Result<Option<Checked>> {
         let is_late = self.remaining().is_zero();
         if is_late {
             self.end_group();
@@ -224,16 +223,18 @@ impl Running {
         if is_late {
             let seconds = self.limit.as_secs();
             let unit = if seconds == 1 { "second" } else { "seconds" };
-            return Ok(Some(format!("the test did not end in {seconds} {unit}")));
+            return Ok(Some(Checked::Broken(format!("the test did not end in {seconds} {unit}"))));
         }
         let report = read_all(&mut self.report)?;
-        Ok(Some(if !report.is_empty() {
-            report
-        } else if libc::WIFSIGNALED(status) {
+        if !report.is_empty() {
+            return Ok(Some(serde_json::from_str(&report)?));
+        }
+        let reason = if libc::WIFSIGNALED(status) {
             format!("signal {} ended the test", libc::WTERMSIG(status))
         } else {
             format!("the test ended the program with exit code {}", libc::WEXITSTATUS(status))
-        }))
+        };
+        Ok(Some(Checked::Broken(reason)))
     }
 
     fn end_group(&self) {

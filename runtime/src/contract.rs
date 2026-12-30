@@ -18,6 +18,7 @@ pub struct Input {
     pub shape: Shape,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Checked {
     Holds,
     /// The check had only this number of inputs that meet `requires`, so it says little.
