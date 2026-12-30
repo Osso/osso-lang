@@ -214,7 +214,7 @@ impl Report<'_> {
             Verdict::Holds => None,
             Verdict::Unknown(reason) => Some(reason.clone()),
             Verdict::Example(values) => Some(format!(
-                "the solver found the input `{}`, but the function works with it; a contract that \
+                "the solver found the input `{}`, but replay did not confirm a failure; a contract that \
                  it uses says too little, or `prove` knows a runtime function that it uses only \
                  in part",
                 self.example(body, values)

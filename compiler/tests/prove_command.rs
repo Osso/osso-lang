@@ -105,7 +105,7 @@ proved: proved "swap" at proved.osl:10
   trusts the models of: List::len
 proved: proved "weak" at proved.osl:19
 unknown: proved "uses_weak" at proved.osl:22
-  the solver found the input `n = 0`, but the function works with it; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
+  the solver found the input `n = 0`, but replay did not confirm a failure; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
 "#,
     );
 }
