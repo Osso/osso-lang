@@ -832,11 +832,11 @@ fn compile_object(units: &[String]) -> Result<Vec<u8>, String> {
 
 fn compile_units(units: &[String], directory: &Path) -> Result<Vec<u8>, String> {
     let output = directory.join("program.so");
-    // The generated cleanup blocks use the GCC unwinder. A library host need not
-    // expose its symbols to the shared object that the Osso runtime loads.
-    let shared = ["-shared", "-nostdlib", "-lgcc_s"];
+    let shared = ["-shared", "-nostdlib"];
+    // Put the unwinder after the code so --as-needed sees the cleanup references.
+    let unwind = "-lgcc_s";
     if let [unit] = units {
-        clang(&[&shared[..], &LLVM_INPUT].concat(), &output, unit)?;
+        clang(&[&shared[..], &LLVM_INPUT, &[unwind]].concat(), &output, unit)?;
     } else {
         let objects: Vec<_> =
             (0..units.len()).map(|index| directory.join(format!("{index}.o"))).collect();
@@ -851,6 +851,7 @@ fn compile_units(units: &[String], directory: &Path) -> Result<Vec<u8>, String> 
         })?;
         let mut args = shared.map(OsStr::new).to_vec();
         args.extend(objects.iter().map(|object| object.as_os_str()));
+        args.push(OsStr::new(unwind));
         clang(&args, &output, "")?;
     }
     std::fs::read(&output).map_err(|error| format!("{}: {error}", output.display()))
