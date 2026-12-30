@@ -1921,16 +1921,7 @@ impl<'a> Prover<'a> {
         self.short(term, ty)
     }
 
-    /// Requires what the callee requires, and knows about the result only what it ensures.
-    fn use_contract(
-        &mut self,
-        inner: Frame<'a>,
-        locals: HashMap<LocalId, Term>,
-        state: State,
-        ty: &Type,
-        is_pure: bool,
-        site: Site<'a>,
-    ) -> Step<Flows<Term>> {
+    fn record_dependency(&mut self, inner: Frame) -> Step<()> {
         // Bound recursive expansion such as T -> List<T> by the instance itself,
         // not by which caller happened to request its proof first.
         const MAX_TYPE_PARTS: usize = 32;
@@ -1949,6 +1940,20 @@ impl<'a> Prover<'a> {
         if !self.uses.contains(&dependency) {
             self.uses.push(dependency);
         }
+        Ok(())
+    }
+
+    /// Requires what the callee requires, and knows about the result only what it ensures.
+    fn use_contract(
+        &mut self,
+        inner: Frame<'a>,
+        locals: HashMap<LocalId, Term>,
+        state: State,
+        ty: &Type,
+        is_pure: bool,
+        site: Site<'a>,
+    ) -> Step<Flows<Term>> {
+        self.record_dependency(inner)?;
         let mut callee = State { path: state.path, locals, ..State::default() };
         if !self.assumes {
             if self.required.contains(&inner.id) {

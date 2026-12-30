@@ -104,7 +104,10 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
 }
 
 const MAX_SPECIALIZATIONS: usize = 16;
-type Dependencies = Result<Vec<Instance>, BodyId>;
+enum Dependencies {
+    Checked(Vec<Instance>),
+    TooMany(BodyId),
+}
 
 /// Walk each root separately. Share proof results, not the budget for recursive calls.
 fn prove_dependencies(
@@ -123,7 +126,7 @@ fn prove_dependencies(
             let count = counts.entry(instance.body).or_insert(0);
             *count += 1;
             if *count > MAX_SPECIALIZATIONS {
-                return Ok(Err(instance.body));
+                return Ok(Dependencies::TooMany(instance.body));
             }
         }
         let proof = match proofs.entry(instance) {
@@ -142,7 +145,7 @@ fn prove_dependencies(
         index += 1;
         instance = next.clone();
     }
-    Ok(Ok(used))
+    Ok(Dependencies::Checked(used))
 }
 
 /// Without an answer from the solver, run generated inputs as in `osso test`.
@@ -208,8 +211,8 @@ impl Report<'_> {
         }
         let root = Instance::plain(test.body);
         let used = match &self.dependencies[&test.body] {
-            Ok(used) => used,
-            Err(body) => {
+            Dependencies::Checked(used) => used,
+            Dependencies::TooMany(body) => {
                 title("unknown");
                 println!(
                     "  it needs more than {MAX_SPECIALIZATIONS} specializations of `{}`",
@@ -233,6 +236,11 @@ impl Report<'_> {
             }
         }
         title("proved");
+        self.show_assumptions(&root, used);
+        true
+    }
+
+    fn show_assumptions(&self, root: &Instance, used: &[Instance]) {
         if !used.is_empty() {
             let mut seen = foldhash::HashSet::default();
             let names: Vec<_> =
@@ -240,7 +248,7 @@ impl Report<'_> {
             println!("  with the contracts of: {}", names.join(", "));
             println!("  assumes: every call ends, and the stack is large enough");
         }
-        let mut trusts: Vec<_> = std::iter::once(&root)
+        let mut trusts: Vec<_> = std::iter::once(root)
             .chain(used)
             .flat_map(|body| &self.proofs[body].trusts)
             .map(String::as_str)
@@ -250,7 +258,6 @@ impl Report<'_> {
         if !trusts.is_empty() {
             println!("  trusts the models of: {}", trusts.join(", "));
         }
-        true
     }
 
     /// Why the contract of a function is not proved by its own code.
