@@ -34,7 +34,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 42, "{report}");
+    assert_eq!(proved, 43, "{report}");
     for law in ["map_entries", "binary_integer_formats", "binary_read_at"] {
         assert!(report.contains(&format!("proved: laws \"{law}\" at ")), "{report}");
     }
@@ -46,6 +46,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     for model in [
         "Option::and_then",
         "Option::is_some_and",
+        "num::fixed",
         "str::replace",
         "str::split",
         "bytes::len",
@@ -128,6 +129,36 @@ fn main() {}
     assert!(report.contains("the contract does not hold: ensures marker != 700000"), "{report}");
     assert!(report.contains("marker = 700000"), "{report}");
     assert!(report.contains(r#"data = b"\x80\x01""#), "{report}");
+}
+
+#[test]
+fn fixed_replays_a_wrong_sign_and_invalid_digits() {
+    let file = "fixed_replay.osl";
+    write_program(
+        file,
+        r#"pure fn wrong_sign(value: num)
+    requires value == -0.004
+{
+    assert(value.fixed(2).starts_with("-"));
+}
+
+pure fn invalid_digits(value: num) -> str
+    ensures true
+{
+    value.fixed(-1)
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: fixed_replay \"wrong_sign\" at "), "{report}");
+    assert!(
+        report.contains(r#"the assertion is false: assert(value.fixed(2).starts_with("-"))"#),
+        "{report}"
+    );
+    assert!(report.contains("value = -0.004"), "{report}");
+    assert!(report.contains("disproved: fixed_replay \"invalid_digits\" at "), "{report}");
+    assert!(report.contains("-1 is not a valid number of digits"), "{report}");
 }
 
 #[test]

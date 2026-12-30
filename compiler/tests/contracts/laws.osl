@@ -46,6 +46,16 @@ pure fn rounded(a: num) -> int
     a.ceil()
 }
 
+pure fn fixed_sign(value: num, thousands: str, cents: int) -> str
+    ensures !result.is_empty()
+    ensures result.starts_with("-") == (2 * 100 * value <= -1)
+    ensures value.fixed(0, thousands: thousands).starts_with("-") == (2 * value <= -1)
+    ensures (cents / 100).fixed(2, thousands: ",").starts_with("-") == (cents < 0)
+    ensures (-0.005).fixed(2).starts_with("-") && !(-0.004).fixed(2).starts_with("-")
+{
+    value.fixed(2, thousands: thousands)
+}
+
 pure fn limits(a: int, b: int) -> int
     ensures (a.min(b) == a || a.min(b) == b) && result >= a && result >= b
     ensures a.abs() == a || a.abs() == -a
