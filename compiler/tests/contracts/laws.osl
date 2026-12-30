@@ -218,6 +218,17 @@ pure fn text_section(text: str, start: int, end: int) -> str
     text.slice(first..last)
 }
 
+pure fn text_byte_at(s: str, i: int) -> Option<int>
+    ensures result == s.to_bytes().get(i)
+    ensures result.is_some() == (0 <= i && i < s.byte_len())
+    ensures match result {
+        Some(byte) => 0 <= byte && byte <= 255,
+        None => true,
+    }
+{
+    s.byte_at(i)
+}
+
 pure fn byte_at(data: bytes, index: int) -> Option<int>
     ensures data.is_empty() == (data.len() == 0)
     ensures if index >= 0 && index < data.len() {

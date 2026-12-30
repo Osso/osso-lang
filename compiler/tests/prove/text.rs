@@ -21,6 +21,30 @@ pure fn offsets(s: str, i: int) -> Option<int>
     }
 { s.byte_offset_from_char(i) }
 
+pure fn utf8_bytes(s: str, i: int) -> Option<int>
+    requires s == "aé😀"
+    ensures result == match i {
+        0 => Some(97),
+        1 => Some(195),
+        2 => Some(169),
+        3 => Some(240),
+        4 => Some(159),
+        5 => Some(152),
+        6 => Some(128),
+        _ => None,
+    }
+{ s.byte_at(i) }
+
+pure fn ascii_bytes(s: str, i: int) -> Option<int>
+    requires s == "A\0z"
+    ensures result == match i {
+        0 => Some(65),
+        1 => Some(0),
+        2 => Some(122),
+        _ => None,
+    }
+{ s.byte_at(i) }
+
 pure fn middle(s: str) -> str
     requires s == "aé😀"
     ensures result == "é"
@@ -30,6 +54,11 @@ pure fn wrong(s: str) -> bool
     requires s == "aé😀"
     ensures result
 { s.is_char_boundary(5) }
+
+pure fn wrong_continuation_byte(s: str) -> Option<int>
+    requires s == "aé😀"
+    ensures result == None
+{ s.byte_at(2) }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -39,8 +68,11 @@ pure fn wrong(s: str) -> bool
         [
             r#"proved: literal_utf8 "boundaries""#,
             r#"proved: literal_utf8 "offsets""#,
+            r#"proved: literal_utf8 "utf8_bytes""#,
+            r#"proved: literal_utf8 "ascii_bytes""#,
             r#"proved: literal_utf8 "middle""#,
             r#"disproved: literal_utf8 "wrong""#,
+            r#"disproved: literal_utf8 "wrong_continuation_byte""#,
         ],
         "{report}"
     );

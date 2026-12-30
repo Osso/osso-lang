@@ -51,10 +51,11 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 70, "{report}");
+    assert_eq!(proved, 71, "{report}");
     for law in [
         "nearest_integer",
         "text_slice",
+        "text_byte_at",
         "text_byte_offset",
         "text_section",
         "text_scalar",
@@ -96,6 +97,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "num::fixed",
         "num::round",
         "num::round_even",
+        "str::byte_at",
         "str::byte_offset_from_char",
         "str::char_at",
         "str::chars",
@@ -103,6 +105,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "str::slice",
         "str::replace",
         "str::split",
+        "str::to_bytes",
         "bytes::len",
         "bytes::is_empty",
         "bytes::get",
