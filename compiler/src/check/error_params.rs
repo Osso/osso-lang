@@ -17,7 +17,17 @@ enum Parameter {
     Argument(u32),
     Compared(u32, u32),
     AgainstClosed(u32),
-    AgainstNested(u32, u32),
+    AgainstNested(u32, Position, u32),
+}
+
+/// Only the first step into the opposite type. A full path could grow forever.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Position {
+    Argument(ItemId, usize),
+    Tuple(usize),
+    Input(usize),
+    Result,
+    Other,
 }
 
 type Expansions<K> = BTreeSet<(K, Arc<[Parameter]>, u32)>;
@@ -265,6 +275,38 @@ fn compare_traits(left: &[Named], right: &[Named], found: &mut BTreeSet<Paramete
     }
 }
 
+/// `A` opposite `(B, int)` can change to `A` opposite `(int, B)` on the next edge.
+fn compare_parameter(i: u32, other: &Type, found: &mut BTreeSet<Parameter>) {
+    let mut open = false;
+    let mut record = |position, ty: &Type| {
+        open |= record_parameters(ty, |j| {
+            found.insert(Parameter::AgainstNested(i, position, j));
+        });
+    };
+    match other {
+        Type::Named(named) => {
+            for (n, arg) in named.args.iter().enumerate() {
+                record(Position::Argument(named.item, n), arg);
+            }
+        }
+        Type::Tuple(items) => {
+            for (n, item) in items.iter().enumerate() {
+                record(Position::Tuple(n), item);
+            }
+        }
+        Type::Function { params, result } => {
+            for (n, param) in params.iter().enumerate() {
+                record(Position::Input(n), param);
+            }
+            record(Position::Result, result);
+        }
+        _ => record(Position::Other, other),
+    }
+    if !open {
+        found.insert(Parameter::AgainstClosed(i));
+    }
+}
+
 /// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree.
 fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
     let (left, right) = match (left, right) {
@@ -275,14 +317,7 @@ fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
             return;
         }
         (Type::Param(i), other) | (other, Type::Param(i)) => {
-            // A can have to equal int, List<B>, then List<C> on successive edges.
-            let open = record_parameters(other, |j| {
-                found.insert(Parameter::AgainstNested(*i, j));
-            });
-            if !open {
-                found.insert(Parameter::AgainstClosed(*i));
-            }
-            return;
+            return compare_parameter(*i, other, found);
         }
         (Type::Named(a), Type::Named(b)) if a.item == b.item => (&a.args, &b.args),
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => (a, b),
