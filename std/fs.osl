@@ -162,7 +162,7 @@ pub enum FileKind {
 
 pub struct Metadata {
     pub kind: FileKind,
-    /// The number of bytes.
+    /// The apparent length in bytes, including holes in a sparse file.
     pub size: int,
     /// The time of the last change of the contents, as `time::now()` gives it.
     pub modified: num,
@@ -176,6 +176,8 @@ pub struct Metadata {
     /// Two paths are the same file when `inode` and `device` are equal.
     pub inode: int,
     pub device: int,
+    /// Space allocated by the file system in bytes. It can be less or more than `size`.
+    pub allocated_bytes: int,
 }
 
 /// What the system knows about a path. A symbolic link is a `Link`: this does not follow it.

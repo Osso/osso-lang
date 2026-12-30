@@ -175,6 +175,8 @@ pub(crate) fn metadata(found: fs::Metadata) -> Value {
         Value::wide(i128::from(found.nlink())),
         Value::wide(i128::from(found.ino())),
         Value::wide(i128::from(found.dev())),
+        // Linux st_blocks counts 512-byte units, not the preferred I/O block size.
+        Value::wide(i128::from(found.blocks()) * 512),
     ];
     Value::record(type_named("std::fs", "Metadata"), 0, fields)
 }
