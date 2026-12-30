@@ -70,7 +70,7 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 
 - [x] CHOSEN: all artifacts of a project are in `.osso/`: one executable for each of dev and release, one object with its Rust libraries, and the passes of its tests. Each new one replaces the old one. This replaces the PROPOSED size-limited cleanup, because the directory does not grow with the number of builds.
 - [x] CHOSEN: the object of the Rust libraries stays in its project. This replaces the cache per user: each project has its own crate, so there is nothing to share, and a cache would grow.
-- [x] CHOSEN: `cargo run --release --example budgets` fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. `.githooks/pre-push` runs this and all other checks before each push (`git config core.hooksPath .githooks`, one time for each clone). `.github/workflows/ci.yml` runs the others again after each push, on a clean system. It cannot check the work, because the computers of GitHub have no instruction counter.
+- [x] CHOSEN: `cargo run --release --example budgets` fails when the work of a build after an edit or the artifact size exceeds its budget in `bench/budgets.toml`. The work is the number of user instructions, because time depends on the load of the host. `.githooks/pre-push` runs this and all other checks before each push (`git config core.hooksPath .githooks`, one time for each clone). `.github/workflows/ci.yml` checks artifact size on a clean system for pushes to `master` and pull requests. Only the local hook checks instructions because the GitHub runners have no instruction counter.
 
 ## Implementation inventory
 
