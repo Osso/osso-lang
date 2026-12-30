@@ -773,6 +773,9 @@ fn prelude(name: &str) -> Option<Native> {
         }
         ("", "sort_ordered") => native!(|a| sorted_by(a.value(0), None)),
         (_, "show") => native!(|a| Value::str(show(&a.value(0)))),
+        ("Ord", "compare") => {
+            native!(|a| crate::operations::compare_result(a.value(0), a.value(1)))
+        }
         (_, "compare") => native!(|a| Value::int(order(&a.value(0), &a.value(1)) as i64)),
         ("int" | "num" | "float", _) => return numbers(ty, method),
         ("str", _) => return text(method),

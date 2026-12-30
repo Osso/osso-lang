@@ -449,9 +449,15 @@ pure fn zero_order() -> bool
         && left.compare(right) == 0 && left <= right && left >= right
         && left.compare((0f, 3)) == -1 && left < (0f, 3)
 }
+pure fn generic<T: Ord>(a: T, b: T) -> int { a.compare(b) }
 pure fn user_compare() -> int
     ensures result == 5
-{ let high = Rank { value: 8 }; high.compare(Rank { value: 3 }) }
+{
+    let high = Rank { value: 8 };
+    let low = Rank { value: 3 };
+    assert(generic(high, low) == high.compare(low));
+    generic(high, low)
+}
 pure fn wrong_tie(index: int) -> bool
     ensures index != 700000 || result
 { (-0f, index) > (0f, 700000) }
@@ -460,9 +466,11 @@ pure fn byte_compare(left: bytes, right: bytes) -> int
     ensures (result == 0) == (left == right)
 { left.compare(right) }
 pure fn signed_byte() ensures true { assert(b"\xff" < b"\x00"); }
-fn main() {}
+fn main() { assert(user_compare() == 5); }
 "#,
     );
+    let (output, status) = osso(&["run", file]);
+    assert_eq!(status, 0, "{output}");
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(

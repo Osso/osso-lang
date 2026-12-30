@@ -338,6 +338,14 @@ fn show_record(ty: TypeId, variant: u32, fields: &[Value], out: &mut Output) {
     }
 }
 
+/// A call through `T: Ord` returns the method's integer, not just its sign.
+pub fn compare_result(left: Value, right: Value) -> Value {
+    match methods(&left).compare {
+        Some(code) => call(code, [left, right]),
+        None => Value::int(order(&left, &right) as i64),
+    }
+}
+
 /// The order of `compare` and of sorting. NaN is after all other floats.
 pub fn order(left: &Value, right: &Value) -> Ordering {
     let is_nan = |value: &Value| value.as_float().is_some_and(f64::is_nan);

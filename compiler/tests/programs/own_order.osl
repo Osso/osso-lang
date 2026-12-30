@@ -25,6 +25,10 @@ enum Size: Ord {
     }
 }
 
+pure fn compare<T: Ord>(a: T, b: T) -> int {
+    a.compare(b)
+}
+
 fn answers<T: Ord>(a: T, b: T) -> List<bool> {
     [a < b, a <= b, a > b, a >= b]
 }
@@ -41,6 +45,9 @@ fn main() {
     print(answers(one, two));
     let small = Size::Small;
     let large = Size::Other(7);
+    assert(compare(one, two) == 1000000000000000000000);
+    assert(compare(small, large) == -7);
+    assert(compare((one, 1), (two, 0)) == 1);
     print([small < large, small <= large, small > large, small >= large]);
     print(answers(small, large));
     let mut stack = [one, two];
