@@ -248,19 +248,27 @@ fn record_parameters(ty: &Type, mut record: impl FnMut(u32)) -> bool {
     open
 }
 
-/// Substitution can reorder errors. Match named errors by declaration, not by index.
+/// Substitution can reorder errors and traits. Match by declaration, not by index.
+fn compare_declarations<'a>(
+    left: impl Iterator<Item = &'a Named>,
+    right: impl Iterator<Item = &'a Named> + Clone,
+    found: &mut BTreeSet<Parameter>,
+) {
+    for a in left {
+        for b in right.clone().filter(|b| a.item == b.item) {
+            compare_parts(&a.args, &b.args, found);
+        }
+    }
+}
+
 fn compare_errors(left: &[Type], right: &[Type], found: &mut BTreeSet<Parameter>) {
     if let ([a], [b]) = (left, right) {
         return comparisons(a, b, found);
     }
-    for a in left {
-        let Type::Named(name) = a else { continue };
-        for b in right {
-            if matches!(b, Type::Named(other) if other.item == name.item) {
-                comparisons(a, b, found);
-            }
-        }
+    fn named(ty: &Type) -> Option<&Named> {
+        if let Type::Named(name) = ty { Some(name) } else { None }
     }
+    compare_declarations(left.iter().filter_map(named), right.iter().filter_map(named), found);
 }
 
 /// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree.
@@ -294,9 +302,17 @@ fn comparisons(left: &Type, right: &Type, found: &mut BTreeSet<Parameter>) {
             comparisons(x, y, found);
             return compare_errors(a, b, found);
         }
+        (Type::Union(a), Type::Union(b)) => return compare_errors(a, b, found),
+        (Type::Traits(a), Type::Traits(b)) => {
+            return compare_declarations(a.iter(), b.iter(), found);
+        }
         _ => return,
     };
-    for (a, b) in left.iter().zip(right.iter()) {
+    compare_parts(left, right, found);
+}
+
+fn compare_parts(left: &[Type], right: &[Type], found: &mut BTreeSet<Parameter>) {
+    for (a, b) in left.iter().zip(right) {
         comparisons(a, b, found);
     }
 }
