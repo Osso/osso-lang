@@ -32,7 +32,7 @@ The contract for the modules of `std`. The declarations in `std/*.osl` are the r
 ### Priority queue (`std::heap`)
 
 - [x] CHOSEN: For `T: Ord`, a `MinHeap<T>` starts empty with `MinHeap {}`. `push` keeps duplicates. `pop` removes one smallest item according to `compare` and gives `None` when `is_empty()` is true. Use `(priority, tie_breaker)` to compare by priority first and then by the tie-breaker. See the [MinHeap fixture](../../compiler/tests/programs/min_heap.osl).
-- [ ] CHOSEN: `push` and `pop` each use at most `O(log(n + 1))` calls to `compare`, where `n` is the heap size before the operation. This bound counts comparisons, not total work. See the [level bounds and comparison test](../wiki/runtime.md#heap-comparisons).
+- [x] CHOSEN: `push` and `pop` each use at most `O(log(n + 1))` calls to `compare`, where `n` is the heap size before the operation. This bound counts comparisons, not total work. See the [level bounds and comparison test](../wiki/runtime.md#heap-comparisons).
 
 Equal items have no insertion-order guarantee.
 
