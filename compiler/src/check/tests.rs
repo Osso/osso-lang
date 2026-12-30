@@ -1306,6 +1306,30 @@ fn third_recursive_expansion_checks_growing_field_error_union_members() {
 }
 
 #[test]
+fn recursive_field_union_conflict_is_independent_of_error_declaration_order() {
+    let early = "struct Early<T> { v: T }";
+    let late = "struct Late<T> { v: T }";
+    let expected = "E0310 `match` cannot tell the errors `Late<(List<int>, List<int>)>` and \
+        `Late<(List<List<int>>, List<int>)>` apart: a value does not know its type arguments \
+        [use another struct or enum for one of them, such as with `map_err`]";
+    for (first, second) in [(early, late), (late, early)] {
+        let source = |next_c| {
+            format!(
+                "{first} {second}
+                struct Slot<W, X, Y, Z> {{ result: int ! W | X | Y | Z }}
+                struct Node<A, B, C, P, Q> {{
+                    slot: Slot<Early<P>, Early<Q>, Late<(A, C)>, Late<(B, C)>>,
+                    next: List<Node<List<A>, List<C>, {next_c}, List<P>, List<Q>>>,
+                }}
+                fn probe(root: Node<int, int, int, int, int>) -> int {{ 0 }}"
+            )
+        };
+        assert_eq!(errors(&source("B")), [expected], "{first}");
+        assert_eq!(errors(&source("List<B>")), NONE, "{first}");
+    }
+}
+
+#[test]
 fn recursive_growth_checks_the_error_parameter_after_a_swap() {
     let source = format!(
         "{RECURSIVE_EXPANSION_ERRORS}
