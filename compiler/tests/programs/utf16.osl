@@ -27,6 +27,24 @@ fn check_char_get_order() {
     }
 }
 
+fn check_char_index_order() {
+    let mut text = "a🎯";
+    let found = text.chars()[{
+        text = "b界";
+        1
+    }];
+    assert(found == "🎯");
+    assert(text == "b界");
+
+    let mut seen = [];
+    let found = record(mut seen, "é🎯").chars()[{
+        seen.push("index");
+        1
+    }];
+    assert(found == "🎯");
+    assert(seen == ["é🎯", "index"]);
+}
+
 fn main() {
     let text = "aé🎯界";
     assert((-1..12).filter(at => text.is_char_boundary(at)) == [0, 1, 3, 7, 10]);
@@ -76,9 +94,13 @@ fn main() {
             assert(found == chars.get(index));
             assert(found == expected);
             assert(sample.char_at(index) == expected);
+            if let Some(scalar) = expected {
+                assert(sample.chars()[index] == scalar);
+            }
         }
     }
     check_char_get_order();
+    check_char_index_order();
     print(text.utf16_len());
     for units in -1..7 {
         print(text.byte_offset_from_utf16(units));

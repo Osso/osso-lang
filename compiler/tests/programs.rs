@@ -1219,6 +1219,34 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 }
 
 #[test]
+fn a_char_list_index_outside_the_text_panics_in_both_modes() {
+    let name = "char_list_index";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    for index in ["2", "-1", "18446744073709551616"] {
+        let source = format!(
+            "fn main() {{\n    let text = \"é🎯\";\n    print(text.chars()[{index}]);\n}}\n"
+        );
+        let expected_message = format!("panic: the index {index} is outside a list of length 2");
+        let expected_frame = "  at char_list_index.osl:3:11 in main";
+
+        let (out, report, code) = run(name, &source);
+        let release = run_release(name, file.to_str().unwrap(), &[]);
+        let reports = [
+            ("dev", out, report, Some(code)),
+            ("release", text(&release.stdout), text(&release.stderr), release.status.code()),
+        ];
+        for (mode, out, report, code) in reports {
+            assert_eq!((out.as_str(), code), ("", Some(101)), "{mode}, index {index}: {report}");
+            assert_eq!(
+                report.lines().take(2).collect::<Vec<_>>(),
+                [expected_message.as_str(), expected_frame],
+                "{mode}, index {index}: {report}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_compressed_stream_needs_a_position_inside_the_input() {
     for start in ["-1", "4", "1000000000000000000000000"] {
         let source = format!(
