@@ -240,6 +240,22 @@ pure fn byte_slice(data: bytes, start: int, end: int) -> bytes
     data.slice(start..end)
 }
 
+pure fn byte_edges(data: bytes, part: bytes, start: int)
+    requires 0 <= start && start <= data.len()
+    ensures true
+{
+    let length = data.len();
+    let part_length = part.len();
+    let prefix_end = start + part_length;
+    let suffix_start = length - part_length;
+    assert(
+        data.starts_with(part, start)
+            == (prefix_end <= length && data.slice(start..prefix_end) == part),
+    );
+    assert(data.ends_with(part) == (0 <= suffix_start && data.slice(suffix_start..) == part));
+    assert(data.starts_with(part) == data.starts_with(part, 0));
+}
+
 pure fn byte_enumerate(data: bytes, index: int)
     ensures true
 {
