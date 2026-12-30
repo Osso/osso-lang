@@ -1415,35 +1415,7 @@ impl<'a> Prover<'a> {
                 self.then(flows, |_, state, _| Ok(vec![(state, Exit::Value(()))]))
             }
             Statement::Let { pattern, value, otherwise } => {
-                if let PatternKind::Binding(local) = pattern.kind
-                    && matches!(value.kind, ExprKind::Function(_))
-                    && otherwise.is_none()
-                    && !frame.body.locals[local.0 as usize].mutable
-                {
-                    self.callbacks.insert((frame.id, local), value);
-                    return Ok(vec![(state, Exit::Value(()))]);
-                }
-                let ty = self.ty(frame, &value.ty);
-                let flows = self.eval(frame, value, state)?;
-                self.then(flows, |this, mut state, value| {
-                    let value = this.short(value, &ty)?;
-                    let mut flows = Vec::new();
-                    if let Some(otherwise) = otherwise {
-                        let matches = this.matches(frame, pattern, &value)?;
-                        let mut other = state.clone();
-                        other.path.push(format!("(not {matches})"));
-                        // This part always leaves the function.
-                        for (state, exit) in this.eval(frame, otherwise, other)? {
-                            if let Exit::Return(value) = exit {
-                                flows.push((state, Exit::Return(value)));
-                            }
-                        }
-                        state.path.push(matches);
-                    }
-                    this.bind(frame, pattern, &value, &mut state)?;
-                    flows.push((state, Exit::Value(())));
-                    Ok(flows)
-                })
+                self.let_binding(frame, pattern, value, otherwise.as_ref(), state)
             }
             Statement::Assign { place, operator, value } => {
                 let mut parts = Vec::new();
@@ -1463,6 +1435,45 @@ impl<'a> Prover<'a> {
                 })
             }
         }
+    }
+
+    fn let_binding(
+        &mut self,
+        frame: Frame<'a>,
+        pattern: &'a Pattern,
+        value: &'a Expr,
+        otherwise: Option<&'a Expr>,
+        state: State,
+    ) -> Step<Flows<()>> {
+        if let PatternKind::Binding(local) = pattern.kind
+            && matches!(value.kind, ExprKind::Function(_))
+            && otherwise.is_none()
+            && !frame.body.locals[local.0 as usize].mutable
+        {
+            self.callbacks.insert((frame.id, local), value);
+            return Ok(vec![(state, Exit::Value(()))]);
+        }
+        let ty = self.ty(frame, &value.ty);
+        let flows = self.eval(frame, value, state)?;
+        self.then(flows, |this, mut state, value| {
+            let value = this.short(value, &ty)?;
+            let mut flows = Vec::new();
+            if let Some(otherwise) = otherwise {
+                let matches = this.matches(frame, pattern, &value)?;
+                let mut other = state.clone();
+                other.path.push(format!("(not {matches})"));
+                // This part always leaves the function.
+                for (state, exit) in this.eval(frame, otherwise, other)? {
+                    if let Exit::Return(value) = exit {
+                        flows.push((state, Exit::Return(value)));
+                    }
+                }
+                state.path.push(matches);
+            }
+            this.bind(frame, pattern, &value, &mut state)?;
+            flows.push((state, Exit::Value(())));
+            Ok(flows)
+        })
     }
 
     fn read_index(
