@@ -155,6 +155,8 @@ impl Lexer<'_> {
         self.position += end.unwrap_or(rest.len());
     }
 
+    // Keep the cursor in registers across tokens in both scanning loops.
+    #[inline(always)]
     fn next(&mut self) -> bool {
         self.skip_while(|byte| byte.is_ascii_whitespace());
         let start = self.position;
