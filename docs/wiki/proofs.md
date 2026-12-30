@@ -53,7 +53,7 @@ For replay, `compiler/src/prove/solver.rs` decodes `seq.empty`, boxed `seq.unit`
 
 After the bounds check for `find` or `starts_with`, `State::check_byte_order` records the start or candidate offset on the current proof path. The key is the exact pair of solver terms for `data` and `part`. Equal values expressed by different terms do not share a key. A new offset pairs with each previously observed offset of the other operation for that key, so either call can come first.
 
-For each pair, the prover adds a conditional fact: if `start <= candidate` and the byte slice at `candidate` matches `part`, then `start <= seq.indexof(data, part, start) <= candidate`. In particular, the result cannot be `None` when that condition holds. The candidate can be symbolic, but a `starts_with` call must supply it on the same proof path as the `find` call. This rule does not add facts for unobserved offsets, combine observations from separate paths, or track `contains` or `ends_with` as observations.
+For each pair, the prover adds a conditional fact: if `start <= candidate` and the byte slice at `candidate` matches `part`, then `start <= seq.indexof(data, part, start) <= candidate`. In particular, the result cannot be `None` when that condition holds. The candidate can be symbolic. The join for a contract condition keeps the exit's observations if there is one exit. If there are multiple exits, it keeps only the observations that existed before the condition. Observations made inside a called body do not pass back to the caller. This rule does not add facts for unobserved offsets or track `contains` or `ends_with` as observations.
 
 ## Binary integer reads
 
