@@ -11,7 +11,13 @@ use std::sync::Arc;
 
 type Group = Arc<[Type]>;
 
-type Expansions<K> = BTreeSet<(K, Arc<[u32]>, u32)>;
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Parameter {
+    Error(u32),
+    Argument(u32),
+}
+
+type Expansions<K> = BTreeSet<(K, Arc<[Parameter]>, u32)>;
 type Requirement<K> = (K, Group, Expansions<K>);
 type FieldGroups = BTreeSet<(Group, Expansions<ItemId>)>;
 
@@ -224,9 +230,26 @@ fn substitute(group: &[Type], args: &[Type]) -> Vec<Type> {
     union_members(group.iter().map(|ty| ty.substitute(args, None)).collect())
 }
 
-/// Follow growth through distinct parameters (A → List<B> → List<List<C>>).
-/// A swap can bring a different error parameter alongside the growing member.
-/// Stop repeated growth only with the same set of top-level error parameters.
+/// X | E<A> can become E<List<B>> | E<List<A>>. Even if A keeps growing, a change
+/// from B to C can still expose a conflict. Keep the set finite by ignoring nesting depth.
+fn parameters(group: &[Type]) -> Arc<[Parameter]> {
+    let mut found = BTreeSet::new();
+    for member in group {
+        if let Type::Param(i) = member {
+            found.insert(Parameter::Error(*i));
+            continue;
+        }
+        member.visit_until(&mut |part| {
+            if let Type::Param(i) = part {
+                found.insert(Parameter::Argument(*i));
+            }
+            false
+        });
+    }
+    found.into_iter().collect()
+}
+
+/// Stop repeated growth only with the same error parameters and argument parameters.
 fn forward<K: Copy + Ord>(
     group: &[Type],
     args: &[Type],
@@ -237,15 +260,7 @@ fn forward<K: Copy + Ord>(
     let mut next = expanded.clone();
     let mut members = Vec::new();
     let on_cycle = std::cell::LazyCell::new(recursive);
-    let peers = std::cell::LazyCell::new(|| {
-        group
-            .iter()
-            .filter_map(|ty| match ty {
-                Type::Param(i) => Some(*i),
-                _ => None,
-            })
-            .collect::<Arc<[_]>>()
-    });
+    let peers = std::cell::LazyCell::new(|| parameters(group));
     for member in group {
         let growth = expanding_parameters(member, args);
         if !growth.is_empty() && *on_cycle {
