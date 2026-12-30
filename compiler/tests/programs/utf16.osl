@@ -137,6 +137,24 @@ fn main() {
     check_char_get_order();
     check_char_index_order();
     check_char_loops(text);
+    assert(text.chars().any(c => {
+        if c == "界" {
+            panic("any passed its match");
+        }
+        c == "🎯"
+    }));
+    assert(!text.chars().all(c => {
+        if c == "界" {
+            panic("all passed its first nonmatch");
+        }
+        c != "🎯"
+    }));
+    assert(!text.chars().any(c => c == "!"));
+    assert("é🎯".chars().all(c => text.contains(c)));
+    assert(text.chars().count(c => "é🎯".contains(c)) == 2);
+    assert(!"".chars().any(c => panic("empty chars")));
+    assert("".chars().all(c => panic("empty chars")));
+    assert("".chars().count(c => panic("empty chars")) == 0);
     print(text.utf16_len());
     for units in -1..7 {
         print(text.byte_offset_from_utf16(units));
