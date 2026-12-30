@@ -131,7 +131,8 @@ Equal items have no insertion-order guarantee.
 
 ### CSV (`std::csv`)
 
-- [x] CHOSEN: `parse` gives rows of `str` fields, each with its starting line in `Row.line`, because a program shows that line with an error of its own. The header is an ordinary row. `write` gives a text that `parse` reads back.
+- [x] CHOSEN: `parse` gives rows of `str` fields, each with its starting line in `Row.line`, because a program shows that line with an error of its own. The header is an ordinary row. `write` gives a text that `parse` reads back with the same separator.
+- [ ] CHOSEN: `parse` and `write` take an optional `separator: str` that defaults to a comma (`,`). The separator must contain exactly one Unicode scalar value. A double quote (`"`), carriage return (`\r`), line feed (`\n`), or byte order mark (U+FEFF) is not permitted. Both functions panic if the separator is invalid. `write` quotes any field that contains the separator.
 - [x] CHOSEN: a line ends with `\n` or `\r\n`; in a quoted field both are text and stay as they are. `parse` skips empty lines and ignores a byte order mark (U+FEFF) at the start of the CSV input. `write` quotes fields that start with U+FEFF to preserve it as field data when read back.
 - [ ] CHOSEN: `SyntaxError.line` and `SyntaxError.column` identify the line and character where the error occurs. Both start at 1. The column counts Unicode scalar values from the start of that line and excludes the initial BOM. A quote in an unquoted field points to that quote. Unexpected text after a closing quote points to the first unexpected character. If a closing quote is missing, the error points to the opening quote.
 
