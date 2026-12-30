@@ -181,6 +181,9 @@ pub struct Metadata {
 /// What the system knows about a path. A symbolic link is a `Link`: this does not follow it.
 pub fn metadata(path: str) -> Metadata ! IoError;
 
+/// Like `metadata`, but takes the exact path bytes. Does not follow the final symbolic link.
+pub fn metadata_bytes(path: bytes) -> Metadata ! IoError;
+
 /// The absolute path without symbolic links, `.` and `..`. The path must exist.
 pub fn canonical(path: str) -> str ! IoError;
 
@@ -194,6 +197,9 @@ pub fn create_hard_link(from: str, path: str) -> () ! IoError;
 /// The target of a symbolic link as it was written. It can be relative to the directory of the link,
 /// and nothing need be there. A path that is not a link is an error.
 pub fn read_link(path: str) -> str ! IoError;
+
+/// Like `read_link`, but takes and returns exact path bytes, even for a dangling link.
+pub fn read_link_bytes(path: bytes) -> bytes ! IoError;
 
 /// Makes a new empty directory for temporary files and gives its path. The program must remove it.
 pub fn create_temp_dir() -> str ! IoError;

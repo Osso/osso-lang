@@ -742,9 +742,10 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
     std::fs::write(directory.join("name-�"), "text").unwrap();
     std::fs::write(directory.join(OsStr::from_bytes(b"name-\x80")), "80").unwrap();
     std::fs::create_dir(directory.join("sub")).unwrap();
-    std::os::unix::fs::symlink("name-�", directory.join(".hidden")).unwrap();
+    std::os::unix::fs::symlink(OsStr::from_bytes(b"../missing-\xfe"), directory.join(".hidden"))
+        .unwrap();
     let source = r#"use std::fs;
-        use std::fs::{IoError, Reader};
+        use std::fs::{FileKind, IoError, Reader};
         pure fn joined_paths() -> List<bytes> {
             [fs::join_bytes(b"base", b"/\xff"), fs::join_bytes(b"base/", b"\xff/")]
         }
@@ -753,10 +754,15 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
             let names = fs::list_bytes(base)?;
             print(names.map(name => name.to_hex()));
             for name in names {
-                if name != b"sub" {
-                    print(Reader::open_bytes(fs::join_bytes(base, name))?.read()?.to_str_lossy());
-                }
+                let path = fs::join_bytes(base, name);
+                match fs::metadata_bytes(path)?.kind {
+                    FileKind::File => print(Reader::open_bytes(path)?.read()?.to_str_lossy()),
+                    FileKind::Dir => print("directory"),
+                    FileKind::Link => print(fs::read_link_bytes(path)?.to_hex()),
+                    FileKind::Other => panic("unexpected kind"),
+                };
             }
+            assert(fs::read_link_bytes(fs::join_bytes(base, b"name-\xff")).is_err());
             print(joined_paths().map(path => path.to_hex()));
             for path in [b"raw-list-\xff/missing", b"raw-list-\xff\x00more"] {
                 match fs::list_bytes(path) {
@@ -772,7 +778,7 @@ fn raw_directory_entries_round_trip_through_join_and_reader() {
         out,
         concat!(
             "[\"2e68696464656e\", \"6e616d652d80\", \"6e616d652defbfbd\", \"6e616d652dff\", \"737562\"]\n",
-            "text\n80\ntext\nff\n",
+            "2e2e2f6d697373696e672dfe\n80\ntext\nff\ndirectory\n",
             "[\"2fff\", \"626173652fff2f\"]\n",
             "IoErrorKind::NotFound raw-list-\\xff/missing\n",
             "IoErrorKind::Other raw-list-\\xff\\x00more\n",

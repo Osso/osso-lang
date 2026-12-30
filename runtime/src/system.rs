@@ -108,12 +108,17 @@ fn str_list(names: Vec<String>) -> Value {
     Value::list(names.into_iter().map(Value::str).collect())
 }
 
-fn list_directory_bytes(path: &OsStr) -> io::Result<Vec<Vec<u8>>> {
+fn with_byte_path(path: &Value, action: impl FnOnce(&OsStr) -> io::Result<Value>) -> Value {
+    let path = OsStr::from_bytes(data(path));
+    action(path).unwrap_or_else(|error| io_error(&display_path(path), &error))
+}
+
+fn list_directory_bytes(path: &OsStr) -> io::Result<Value> {
     let mut names = fs::read_dir(path)?
         .map(|entry| entry.map(|entry| entry.file_name().into_vec()))
         .collect::<io::Result<Vec<_>>>()?;
     names.sort_unstable();
-    Ok(names)
+    Ok(Value::list(names.into_iter().map(from_bytes).collect()))
 }
 
 pub(crate) fn display_path(path: &OsStr) -> String {
@@ -301,6 +306,9 @@ pub fn find_fs(name: &str) -> Option<Native> {
             let path = a.value(0);
             result(path.as_str(), fs::symlink_metadata(path.as_str()), metadata)
         }),
+        "metadata_bytes" => native!(Effect::Files, |a| {
+            with_byte_path(&a.value(0), |path| fs::symlink_metadata(path).map(metadata))
+        }),
         "canonical" => native!(Effect::Files, |a| {
             let path = a.value(0);
             result(path.as_str(), fs::canonicalize(path.as_str()).and_then(utf8_path), Value::str)
@@ -318,6 +326,11 @@ pub fn find_fs(name: &str) -> Option<Native> {
             let path = a.value(0);
             result(path.as_str(), fs::read_link(path.as_str()).and_then(utf8_path), Value::str)
         }),
+        "read_link_bytes" => native!(Effect::Files, |a| {
+            with_byte_path(&a.value(0), |path| {
+                Ok(from_bytes(fs::read_link(path)?.into_os_string().into_vec()))
+            })
+        }),
         "create_temp_dir" => native!(Effect::Files, |_| {
             let base = std::env::temp_dir();
             result(&base.to_string_lossy(), create_temp_dir(), Value::str)
@@ -333,14 +346,9 @@ pub fn find_fs(name: &str) -> Option<Native> {
                 Value::record(type_named("std::fs", "Listing"), 0, fields)
             })
         }),
-        "list_bytes" => native!(Effect::Files, |a| {
-            let path = a.value(0);
-            let path = OsStr::from_bytes(data(&path));
-            match list_directory_bytes(path) {
-                Ok(names) => Value::list(names.into_iter().map(from_bytes).collect()),
-                Err(error) => io_error(&display_path(path), &error),
-            }
-        }),
+        "list_bytes" => {
+            native!(Effect::Files, |a| with_byte_path(&a.value(0), list_directory_bytes))
+        }
         "create_dir" => native!(Effect::Files, |a| {
             let path = a.value(0);
             done(path.as_str(), fs::create_dir_all(path.as_str()))
