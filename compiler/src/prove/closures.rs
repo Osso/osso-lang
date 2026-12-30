@@ -702,7 +702,7 @@ impl<'a> Prover<'a> {
     }
 
     /// That `condition`, which gets an index and its item, holds for the whole list.
-    pub(super) fn for_items(&self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
+    fn for_items(&self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
         // Z3 knows that two equal conditions are equal only when their names are too. An inner
         // condition gets its item from a `let` outside it, so it never means an outer index.
         let holds = condition("index", &self.item(list, "index"));

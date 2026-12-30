@@ -78,6 +78,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         literal_lengths: HashMap::default(),
         list_steps: 0,
         updates: HashMap::default(),
+        slices: HashMap::default(),
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
         key_views: HashMap::default(),
@@ -263,6 +264,8 @@ struct Prover<'a> {
     list_steps: usize,
     /// Length-preserving writes: the old sequence, the start and the replacement.
     updates: HashMap<Term, (Term, Term, Replacement)>,
+    /// A slice of a changed sequence and its starting position in that sequence.
+    slices: HashMap<Term, (Term, Term)>,
     /// An observation after a list mutation also observes the original list at that index.
     read_sources: HashMap<Term, Term>,
     /// Entry sorts with a declared key position function.
@@ -577,6 +580,9 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        if let Some(source) = self.slices.get(&term).cloned() {
+            self.slices.insert(name.clone(), source);
+        }
         if let Some(text) = self.indexed_texts.get(&term).cloned() {
             self.indexed_texts.insert(name.clone(), text);
         }
@@ -617,6 +623,18 @@ impl<'a> Prover<'a> {
 
     /// Z3 often cannot decide what a changed list has at an index, so this looks at the change.
     fn item(&self, list: &str, index: &str) -> Term {
+        self.read_update(list, index, &mut 64)
+    }
+
+    /// A copy can refer to the same history on both sides. Bound the expansion per read.
+    fn read_update(&self, list: &str, index: &str, remaining: &mut usize) -> Term {
+        if *remaining == 0 {
+            return item_at(list, index);
+        }
+        *remaining -= 1;
+        if let Some((source, start)) = self.slices.get(list) {
+            return self.read_update(source, &format!("(+ {start} {index})"), remaining);
+        }
         let Some((old, at, replacement)) = self.updates.get(list) else {
             return item_at(list, index);
         };
@@ -628,10 +646,10 @@ impl<'a> Prover<'a> {
             }
             Replacement::Range(part) => {
                 let offset = format!("(- {index} {at})");
-                (self.has_index(part, &offset), item_at(part, &offset))
+                (self.has_index(part, &offset), self.read_update(part, &offset, remaining))
             }
         };
-        format!("(ite {inside} {value} {})", self.item(old, index))
+        format!("(ite {inside} {value} {})", self.read_update(old, index, remaining))
     }
 
     fn reverse_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
@@ -2327,6 +2345,9 @@ impl<'a> Prover<'a> {
                 this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
                 let length = format!("(- {end} {start})");
                 let part = format!("(seq.extract {items} {start} {length})");
+                if this.updates.contains_key(items) || this.slices.contains_key(items) {
+                    this.slices.insert(part.clone(), (items.clone(), start.clone()));
+                }
                 this.list_part(items, part, &ty, &mut state, |text| {
                     format!("(str.substr {text} {start} {length})")
                 })?
@@ -2424,10 +2445,9 @@ impl<'a> Prover<'a> {
                 Kind::Bytes => self.checked_byte(value, state, site)?,
                 _ => value.clone(),
             };
-            // Slices and copies see the sequence itself, not the direct read shortcut.
+            // Reads follow the write history. The sequence only needs its length.
             let part = self.symbol(ty)?;
             state.path.push(format!("(= (seq.len {part}) {count})"));
-            state.path.push(self.for_items(&part, |_, item| format!("(= {item} {value})")));
             (part, Replacement::Fill { end: end.clone(), value })
         } else {
             (args[1].clone(), Replacement::Range(args[1].clone()))
