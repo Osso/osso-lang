@@ -196,7 +196,7 @@ pub fn build_tests(
         return Ok(TestBuild { tests, pending: None });
     }
     let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
-    let (functions, implementations) = linker.lower_reachable(&context, &entries);
+    let (mut functions, implementations) = linker.lower_reachable(&context, &entries);
     // The keys come from dev code in both modes.
     let codes = emit_all(&functions);
     let keys = keys(program, analysis, &codes, &implementations, &entries);
@@ -210,14 +210,20 @@ pub fn build_tests(
     if open.is_empty() {
         return Ok(TestBuild { tests, pending: None });
     }
+    let pending: Vec<_> = open.iter().map(|&index| entries[index]).collect();
     let (image, offsets) = match mode {
-        Mode::Dev => linker.link(codes, &implementations, &entries),
+        Mode::Dev => linker.link(codes, &implementations, &pending),
         Mode::Release { .. } => {
-            linker.link_release(functions, &context, &implementations, &entries)?
+            drop(codes);
+            if pending.len() != entries.len() {
+                let roots = linker.entry_table(&pending, &implementations);
+                linker.retain_reachable(&mut functions, roots);
+            }
+            linker.link_release(functions, &context, &implementations, &pending)?
         }
     };
-    for (test, offset) in tests.iter_mut().zip(offsets) {
-        test.offset = offset;
+    for (&index, offset) in open.iter().zip(offsets) {
+        tests[index].offset = offset;
     }
     Ok(TestBuild { tests, pending: Some((image, open)) })
 }
