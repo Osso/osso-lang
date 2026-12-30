@@ -545,6 +545,13 @@ impl<'a> Collector<'a> {
         self.unique("parameter", function.params.iter().map(|param| &param.name));
         let mut params = Vec::new();
         for param in &function.params {
+            if param.mutable
+                && let Some(default) = &param.default
+            {
+                let message = "a `mut` parameter cannot have a default value";
+                let help = "remove the default and pass a variable with `mut` at the call site";
+                self.report(Diagnostic::new("E0319", default.span, message).help(help));
+            }
             params.push(ParamSignature {
                 name: param.name.text.clone(),
                 ty: self.ty(&param.ty, context),
@@ -1325,6 +1332,18 @@ mod tests {
             errors(&source.replace("Iterate<int>", "Iterate<str>")),
             ["E0304 `next` does not match its declaration in `Iterate`: the result type differs"]
         );
+    }
+
+    #[test]
+    fn mutable_parameters_need_a_place_from_the_caller() {
+        for source in [
+            "fn add(mut x: int = 5) -> int { x += 1; x } fn main() { print(add()); }",
+            "struct S { fn add(self, mut x: int = 5) { x += 1; } }",
+            "trait T { fn add(self, mut x: int = 5); }",
+        ] {
+            assert_eq!(errors(source), ["E0319 a `mut` parameter cannot have a default value"]);
+        }
+        assert_eq!(errors("fn add(mut x: int, n: int = 5) { x += n; }"), [""; 0]);
     }
 
     #[test]
