@@ -2009,6 +2009,12 @@ fn a_type_member_call_spelling_edit_requires_matching_arguments() {
     let value = "E0404 `Packet` has no `Vaule`";
     for (call, message, edit) in [
         ("Point::maek(1)", make, " <make>"),
+        ("((Point::maek))(1, 2)", make, " <make>"),
+        ("(Point::maek)(1)", make, ""),
+        ("(Point::maek)(1, false)", make, ""),
+        ("(Point::maek)(x: 1, y: 2)", make, ""),
+        ("(Shape::Roudn)(1)", round, ""),
+        ("(Shape::Sqaure)()", "E0404 `Shape` has no `Sqaure`", ""),
         ("Point::maek(y: 2, x: 1)", make, " <make>"),
         ("Point::maek(y: 2)", make, ""),
         ("Point::maek(\"x\")", make, ""),

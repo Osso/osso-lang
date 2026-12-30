@@ -20,6 +20,13 @@ use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
 use std::ops::Range;
 
+#[derive(Clone, Copy)]
+struct CallEdit<'a> {
+    written: &'a [ast::Type],
+    args: &'a [(&'a ast::Argument, Type)],
+    grouped: bool,
+}
+
 fn member_names(signature: &TypeSignature, sees_private: bool) -> Vec<&str> {
     let mut names: Vec<_> = signature
         .methods
@@ -176,43 +183,37 @@ impl<'a> Checker<'a> {
             })
     }
 
-    fn callable_name(
-        &self,
-        name: &str,
-        written: &[ast::Type],
-        args: &[(&ast::Argument, Type)],
-    ) -> bool {
+    fn callable_name(&self, name: &str, edit: CallEdit<'_>) -> bool {
         if !matches!(name, "Ok" | "Err")
             && let Some(id) = self.local(name)
         {
-            return self.value_accepts(&self.locals[id.0 as usize].ty, args);
+            return self.value_accepts(&self.locals[id.0 as usize].ty, edit.args);
         }
         if matches!(name, "Ok" | "Err" | "Some") {
-            return matches!(args, [(arg, _)] if arg.is_plain());
+            return !edit.grouped && matches!(edit.args, [(arg, _)] if arg.is_plain());
         }
-        self.callable_item(self.meaning(name), written, args)
+        self.callable_item(self.meaning(name), edit)
     }
 
-    fn callable_item(
-        &self,
-        meaning: Option<Meaning>,
-        written: &[ast::Type],
-        args: &[(&ast::Argument, Type)],
-    ) -> bool {
+    fn callable_item(&self, meaning: Option<Meaning>, edit: CallEdit<'_>) -> bool {
         let Some(Meaning::Item(item)) = meaning else { return false };
+        if edit.grouped && (item == self.builtin().assert || self.builtin().includes(item)) {
+            return false;
+        }
         match self.shared.signatures.get(item) {
-            Signature::Function(signature) => self.callable_function(signature, written, args),
-            Signature::Const(ty) => self.value_accepts(ty, args),
+            Signature::Function(signature) => self.callable_function(signature, edit),
+            Signature::Const(ty) => self.value_accepts(ty, edit.args),
             _ => false,
         }
     }
 
-    fn callable_function(
-        &self,
-        signature: &FunctionSignature,
-        written: &[ast::Type],
-        args: &[(&ast::Argument, Type)],
-    ) -> bool {
+    fn callable_function(&self, signature: &FunctionSignature, edit: CallEdit<'_>) -> bool {
+        let CallEdit { written, args, grouped } = edit;
+        if grouped
+            && (args.len() != signature.params.len() || args.iter().any(|(arg, _)| !arg.is_plain()))
+        {
+            return false;
+        }
         if written.len() > signature.generics.len() {
             return false;
         }
@@ -222,35 +223,24 @@ impl<'a> Checker<'a> {
         self.arguments_match(signature, args, &types, None)
     }
 
-    fn callable_member(
-        &self,
-        signature: &TypeSignature,
-        name: &str,
-        written: &[ast::Type],
-        args: &[(&ast::Argument, Type)],
-    ) -> bool {
+    fn callable_member(&self, signature: &TypeSignature, name: &str, edit: CallEdit<'_>) -> bool {
         if let TypeBody::Enum(variants) = &signature.body
             && let Some((_, fields)) = variants.iter().find(|(variant, _)| &**variant == name)
         {
             let VariantFields::Tuple(params) = fields else { return false };
-            if written.len() > signature.generics.len() {
+            let CallEdit { written, args, grouped } = edit;
+            if grouped || written.len() > signature.generics.len() {
                 return false;
             }
             let types: Vec<_> = written.iter().map(|ty| self.resolve_written(ty).0).collect();
             let params: Vec<_> = params.iter().map(|ty| ty.substitute(&types, None)).collect();
             return self.positional_arguments_fit(&params, args);
         }
-        signature.method(name).is_some_and(|method| self.callable_function(method, written, args))
+        signature.method(name).is_some_and(|method| self.callable_function(method, edit))
     }
 
     /// Check only a spelling edit for the final name, not a missing prefix or a method rewrite.
-    fn check_call_fix(
-        &mut self,
-        index: usize,
-        path: &ast::Path,
-        written: &[ast::Type],
-        args: &[(&ast::Argument, Type)],
-    ) {
+    fn check_call_fix(&mut self, index: usize, path: &ast::Path, edit: CallEdit<'_>) {
         let Some(error) = self.errors.get(index) else { return };
         let Some(fix) = &error.fix else { return };
         let (name, before) = path.segments.split_last().expect("a path has a segment");
@@ -258,10 +248,10 @@ impl<'a> Checker<'a> {
             return;
         }
         let valid = match before {
-            [] => self.callable_name(&fix.replacement, written, args),
+            [] => self.callable_name(&fix.replacement, edit),
             [prefix] if error.code == "E0201" => {
                 let Some(Meaning::Module(module)) = self.meaning(&prefix.text) else { return };
-                self.callable_item(self.visible_item(module, &fix.replacement), written, args)
+                self.callable_item(self.visible_item(module, &fix.replacement), edit)
             }
             _ if error.code == "E0404" => {
                 let Some(signature) =
@@ -269,7 +259,7 @@ impl<'a> Checker<'a> {
                 else {
                     return;
                 };
-                self.callable_member(signature, &fix.replacement, written, args)
+                self.callable_member(signature, &fix.replacement, edit)
             }
             _ => return,
         };
@@ -847,30 +837,49 @@ impl<'a> Checker<'a> {
         span: Span,
         want: Want,
     ) -> hir::Expr {
+        let error = self.errors.len();
         let ast::ExprKind::Path { path, type_args } = &callee.kind else {
-            let callee = self.infer(callee, Want::Any);
-            return self.call_value(callee, args, span);
+            let value = self.infer(callee, Want::Any);
+            if value.ty == Type::Unknown && self.errors.len() > error {
+                let mut inner = callee;
+                while let ast::ExprKind::Paren(expr) = &inner.kind {
+                    inner = expr;
+                }
+                if let ast::ExprKind::Path { path, type_args } = &inner.kind {
+                    let checked = self.check_stray(args);
+                    self.check_call_fix(
+                        error,
+                        path,
+                        CallEdit { written: type_args, args: &checked, grouped: true },
+                    );
+                    return self.invalid(span);
+                }
+            }
+            return self.call_value(value, args, span);
         };
         if let [name] = &path.segments[..]
             && let "Ok" | "Err" = &*name.text
         {
             return self.result_value(name, args, span, want);
         }
-        let error = self.errors.len();
         let empty_call = (args.is_empty() && type_args.is_empty()).then_some((span, want));
         let Some(target) = self.target(path, empty_call) else {
-            if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
+            let checked = if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
                 && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
             {
                 let value = self.infer(&receiver.value, Want::Any);
                 let mut checked = self.check_stray(others);
                 self.suggest_method_call(error, name, (&receiver.value, &value), &checked, span);
                 checked.insert(0, (receiver, value.ty));
-                self.check_call_fix(error, path, type_args, &checked);
+                checked
             } else {
-                let checked = self.check_stray(args);
-                self.check_call_fix(error, path, type_args, &checked);
-            }
+                self.check_stray(args)
+            };
+            self.check_call_fix(
+                error,
+                path,
+                CallEdit { written: type_args, args: &checked, grouped: false },
+            );
             return self.invalid(span);
         };
         let (item, method, signature, outer) = match target {
