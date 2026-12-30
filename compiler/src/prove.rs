@@ -95,6 +95,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         utf16_texts: foldhash::HashSet::default(),
         nonnegative: foldhash::HashSet::default(),
         pending_utf16: Some(Vec::new()),
+        pending_prefixes: Vec::new(),
         byte_views: HashMap::default(),
         pending_bytes: Some(Vec::new()),
         params: Vec::new(),
@@ -300,6 +301,8 @@ struct Prover<'a> {
     nonnegative: foldhash::HashSet<Term>,
     /// Unrelated length facts can stall quantified list proofs in Z3.
     pending_utf16: Option<Vec<Term>>,
+    /// Only list order needs these. Direct comparisons check the two operands themselves.
+    pending_prefixes: Vec<Term>,
     /// A conversion and its aliases have the same text source. A write makes a new term.
     byte_views: HashMap<Term, Term>,
     /// Delay literal byte sequences until an operation needs them. Then emit new ones immediately.
@@ -2650,8 +2653,8 @@ impl<'a> Prover<'a> {
         let text = format!("(str.++ {left} {right})");
         let (first, second) = (self.byte_len(left)?, self.byte_len(right)?);
         self.tell(&format!("(assert (= (byte_len {text}) (+ {first} {second})))"))?;
-        // Sorting can compare the joined value without a direct comparison in the source.
-        self.tell(&format!(r#"(assert (= (text_before {left} {text}) (distinct {right} "")))"#))?;
+        self.pending_prefixes
+            .push(format!(r#"(assert (= (text_before {left} {text}) (distinct {right} "")))"#));
         self.utf16_fact(format!(
             "(= (utf16_len {text}) (+ (utf16_len {left}) (utf16_len {right})))"
         ))?;

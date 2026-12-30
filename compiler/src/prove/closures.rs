@@ -154,13 +154,18 @@ impl<'a> Prover<'a> {
         Ok(item)
     }
 
-    fn scalar_order(&self, ty: &Type) -> Step<Less> {
+    fn scalar_order(&mut self, ty: &Type) -> Step<Less> {
         Ok(match self.kind(ty)? {
             Kind::Int | Kind::Num => |a, b| format!("(< {a} {b})"),
             Kind::Float => {
                 |a, b| format!("(or (fp.lt {a} {b}) (and (not (fp.isNaN {a})) (fp.isNaN {b})))")
             }
-            Kind::Str => super::text_before,
+            Kind::Str => {
+                for fact in std::mem::take(&mut self.pending_prefixes) {
+                    self.tell(&fact)?;
+                }
+                super::text_before
+            }
             Kind::Bool => super::bool_before,
             _ => return unknown("list ordering needs numbers, bool, str or flat tuples of these"),
         })
