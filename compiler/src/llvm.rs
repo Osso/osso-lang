@@ -1980,12 +1980,18 @@ impl Writer<'_, '_> {
             }
         };
         let (slow, done) = (self.block(), self.block());
-        self.expect_small(&operands.map(|(word, operand)| (word.as_str(), operand.slot)), &slow);
-        let fast = if compare.is_empty() {
-            self.arithmetic(operator, to, (left, right), &slow)
+        let words = operands.map(|(word, operand)| (word.as_str(), operand.slot));
+        let fast = if let Operands::IntBound { small_result } = kind {
+            self.expect_small(&words[..1], &slow);
+            Value::bool(small_result).into_word().to_string()
         } else {
-            let result = self.value(&format!("icmp {compare} i64 {left}, {right}"));
-            self.bool(&result)
+            self.expect_small(&words, &slow);
+            if compare.is_empty() {
+                self.arithmetic(operator, to, (left, right), &slow)
+            } else {
+                let result = self.value(&format!("icmp {compare} i64 {left}, {right}"));
+                self.bool(&result)
+            }
         };
         let end = self.block();
         self.line(&format!("br label %{end}"));

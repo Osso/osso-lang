@@ -229,6 +229,10 @@ pub enum Callee {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operands {
     Ints,
+    /// Ordered comparison with a borrowed right constant outside the small int range.
+    IntBound {
+        small_result: bool,
+    },
     Floats,
     /// Two `str` values or two `bytes` values. Equality compares their bytes.
     ByteSequences,
@@ -687,6 +691,7 @@ pub fn int_slots(function: &Function, direct: &HashMap<Native, Direct>) -> Slots
     let mut ints = Slots::new(function.slots);
     for op in &function.code {
         match op {
+            Op::Binary { operands: Operands::IntBound { .. }, left, .. } => ints.insert(left.slot),
             Op::Binary { operands: Operands::Ints, operator, .. } => {
                 op.visit_uses(|slot| ints.insert(slot));
                 // A quotient is a `num`.

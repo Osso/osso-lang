@@ -1083,15 +1083,19 @@ impl<'s, 'a> Builder<'s, 'a> {
         self.unit()
     }
 
+    fn small_word(text: &str) -> Option<u64> {
+        let number = text.parse::<i64>().ok()?;
+        (i64::MIN >> 1..=i64::MAX >> 1).contains(&number).then_some(((number << 1) | 1) as u64)
+    }
+
     fn literal(&mut self, constant: Constant) -> Slot {
         if let Constant::Bool(value) = constant {
             return self.word(if value { TRUE } else { FALSE });
         }
         if let Constant::Number(text) = &constant
-            && let Ok(number) = text.parse::<i64>()
-            && (i64::MIN >> 1..=i64::MAX >> 1).contains(&number)
+            && let Some(word) = Self::small_word(text)
         {
-            return self.word(((number << 1) | 1) as u64);
+            return self.word(word);
         }
         self.constant(constant)
     }
@@ -1209,6 +1213,11 @@ impl<'s, 'a> Builder<'s, 'a> {
             return self.equality_of_fields(operator, left, right);
         }
         let operands = self.known_operands(&left.ty);
+        if operands == Operands::Ints
+            && let Some(result) = self.compare_bound(operator, left, right, span)
+        {
+            return result;
+        }
         let (left, right) = if operator == BinaryOp::Add && self.shared.context.joins(&left.ty) {
             // The left value can grow without a copy when this is its last use.
             (self.value(left).into(), self.value(right).into())
@@ -1217,6 +1226,50 @@ impl<'s, 'a> Builder<'s, 'a> {
         };
         self.at(span);
         self.typed_operation(operator, operands, left, right)
+    }
+
+    fn large_bound(&self, expr: &hir::Expr) -> Option<Box<str>> {
+        let (value, negate) = match &expr.kind {
+            ExprKind::Negate(value) => (&**value, true),
+            _ => (expr, false),
+        };
+        let Constant::Number(text) = self.constant_of(value)? else { return None };
+        let signed = if negate {
+            match text.strip_prefix('-') {
+                Some(positive) => positive.into(),
+                None => format!("-{text}").into(),
+            }
+        } else {
+            text
+        };
+        Self::small_word(&signed).is_none().then_some(signed)
+    }
+
+    /// Put the constant on the right. Only a boxed integer can reach or cross it.
+    fn compare_bound(
+        &mut self,
+        operator: BinaryOp,
+        left: &'a hir::Expr,
+        right: &'a hir::Expr,
+        span: Span,
+    ) -> Option<Slot> {
+        use BinaryOp::{Greater, GreaterEq, Less, LessEq};
+        let reversed = match operator {
+            Less => Greater,
+            LessEq => GreaterEq,
+            Greater => Less,
+            GreaterEq => LessEq,
+            _ => return None,
+        };
+        let (operator, value, bound) = match self.large_bound(right) {
+            Some(bound) => (operator, left, bound),
+            None => (reversed, right, self.large_bound(left)?),
+        };
+        let small_result = matches!(operator, Greater | GreaterEq) == bound.starts_with('-');
+        let left = self.operand(value);
+        let right = Operand::kept(self.peek_constant(Constant::Number(bound)));
+        self.at(span);
+        Some(self.typed_operation(operator, Operands::IntBound { small_result }, left, right))
     }
 
     /// The `compare` function that `operator` calls, for a type that has one in Osso.
