@@ -99,7 +99,7 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 
 - `compiler/tests/programs.rs`: `run`, `build`, `eval`, exit codes, whole programs
 - `compiler/tests/test_command.rs`: failures, uses, reuse of passes, private items
-- `compiler/src/check/tests.rs`: the `direct_call_spelling_` tests and `a_module_call_spelling_edit_requires_a_callable_item` check direct calls, module calls, shadowed functions and argument compatibility.
+- `compiler/src/check/tests.rs`: the `direct_call_spelling_` tests and `a_module_call_spelling_edit_requires_a_callable_item` check direct calls, module calls, shadowed functions and argument compatibility. `a_type_member_call_spelling_edit_requires_matching_arguments` checks E0404 edits for associated functions and tuple variants. It also checks that a unit variant does not receive a call edit.
 - `compiler/src/project.rs` (test module): module names
 - `compiler/src/format/tests.rs`: style, stability, meaning and comments
 - `compiler/src/format/random.rs`: the same promises for random programs with random comments; `PROGRAMS` sets their number
