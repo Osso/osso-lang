@@ -384,7 +384,7 @@ impl Emitter<'_> {
                 function.names.partition_point(|(slot, _)| slot.0 < function.params) as u32;
             position.variables.retain_mut(|run| {
                 run.end = run.end.min(params);
-                !run.is_empty()
+                run.start < run.end
             });
             self.place(&position);
         }
