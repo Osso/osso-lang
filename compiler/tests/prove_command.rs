@@ -446,6 +446,14 @@ fn main() {}
     assert_eq!(code, 1);
 }
 
+fn verdicts_without_locations(report: &str) -> Vec<&str> {
+    report
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .map(|line| line.split_once(" at ").unwrap().0)
+        .collect()
+}
+
 #[test]
 fn local_named_callbacks_resolve_by_scope() {
     let file = "local_named_callbacks.osl";
@@ -481,13 +489,8 @@ fn main() {}
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
-    let verdicts: Vec<_> = report
-        .lines()
-        .filter(|line| !line.starts_with(' '))
-        .filter_map(|line| line.split_once(" at ").map(|(verdict, _)| verdict))
-        .collect();
     assert_eq!(
-        verdicts,
+        verdicts_without_locations(&report),
         [
             "proved: local_named_callbacks \"scoped\"",
             "proved: local_named_callbacks \"present\"",
@@ -556,22 +559,18 @@ pure fn different_captures(low: int, high: int) -> List<int>
     ensures result == [0, 123456].filter(n => n > high)
 { [0, 123456].filter(n => n > low) }
 pure fn different_counts() -> List<int>
-    ensures result == [2, 1, 0].filter(n => n > 0)
-{ [2, 1, 2, 0].filter(n => n > 0) }
+    ensures result == [2].filter(n => n > 0)
+{ [2, 2].filter(n => n > 0) }
 pure fn different_order() -> List<int>
-    ensures result == [1, 2, 2, 0].filter(n => n > 0)
-{ [2, 1, 2, 0].filter(n => n > 0) }
+    ensures result == [1, 2].filter(n => n > 0)
+{ [2, 1].filter(n => n > 0) }
 fn main() {}
 "#,
     );
-    let (report, _) = osso(&["prove", "--all", file]);
-    let verdicts: Vec<_> = report
-        .lines()
-        .filter(|line| !line.starts_with(' '))
-        .filter_map(|line| line.split_once(" at ").map(|(verdict, _)| verdict))
-        .collect();
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
     assert_eq!(
-        verdicts,
+        verdicts_without_locations(&report),
         [
             "proved: filter_eq \"equal_predicates\"",
             "proved: filter_eq \"equal_inputs\"",
