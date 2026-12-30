@@ -1552,6 +1552,9 @@ impl<'a> Checker<'a> {
         match (found, target) {
             (Named(a), Named(b)) => a.item == b.item && self.type_arguments_fit(kind, a, b),
             (Tuple(a), Tuple(b)) => self.items_fit(items, a, b),
+            (Type::Fallible { value: a, .. }, Type::Fallible { value: b, .. }) => {
+                self.argument_fits(None, a, b)
+            }
             (Function { params: a, result: x }, Function { params: b, result: y }) => {
                 let body = match kind {
                     Some(E::Closure { body, .. }) => Some(body.as_ref()),
@@ -1573,6 +1576,19 @@ impl<'a> Checker<'a> {
                 .all(|(i, (x, y))| self.argument_fits(items.get(i), x, y))
     }
 
+    /// Only the constructor gives its argument the expected payload type.
+    fn constructs_some(&self, callee: &ast::Expr) -> bool {
+        let ast::ExprKind::Path { path, type_args } = &callee.kind else { return false };
+        let (name, prefix) = path.segments.split_last().expect("a path has a segment");
+        type_args.is_empty()
+            && &*name.text == "Some"
+            && if prefix.is_empty() {
+                self.local("Some").is_none()
+            } else {
+                self.type_at(prefix) == Some(self.builtin().option)
+            }
+    }
+
     fn type_arguments_fit(&self, kind: Option<&ast::ExprKind>, a: &Named, b: &Named) -> bool {
         use ast::ExprKind as E;
         let fits =
@@ -1584,7 +1600,11 @@ impl<'a> Checker<'a> {
             Some(E::Map(entries)) if a.item == self.builtin().map => {
                 entries.iter().all(|(k, v)| fits(0, k) && fits(1, v))
             }
-            Some(E::Call { args, .. }) if a.item == self.builtin().option && args.len() == 1 => {
+            Some(E::Call { callee, args })
+                if a.item == self.builtin().option
+                    && args.len() == 1
+                    && self.constructs_some(callee) =>
+            {
                 fits(0, &args[0].value)
             }
             _ => self.items_fit(&[], &a.args, &b.args),
