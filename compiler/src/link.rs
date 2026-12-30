@@ -17,7 +17,7 @@ use crate::program::{ModuleId, Program, TEST_SUFFIX, map_parallel};
 use crate::resolve::{ItemId, Meaning};
 use crate::reuse::keys;
 use crate::signature::{FunctionSignature, Signature, TypeBody, TypeSignature, VariantFields};
-use crate::span::line_column;
+use crate::span::line_starts;
 use crate::standard::{PRELUDE, is_standard};
 use crate::trace::{Trace, body_of, function_name, source_maps};
 use crate::types::Type;
@@ -238,7 +238,20 @@ fn emit_all(functions: &[Function]) -> Vec<Code> {
     map_parallel(functions, emit)
 }
 
+/// Index a file once, on its first test or contract, even when discovery is out of order.
+fn test_places(program: &Program) -> impl FnMut(ModuleId, u32) -> String + '_ {
+    let mut files = HashMap::default();
+    move |module, offset| {
+        let source = &program.module(module).source;
+        let starts =
+            files.entry(module).or_insert_with(|| line_starts(&source.text).collect::<Vec<_>>());
+        let line = starts.partition_point(|&start| start <= offset);
+        format!("{}:{line}", source.file)
+    }
+}
+
 fn find_tests(program: &Program) -> Vec<Test> {
+    let mut place = test_places(program);
     let mut tests = Vec::new();
     for module in program.ids() {
         let source = &program.module(module).source;
@@ -246,11 +259,10 @@ fn find_tests(program: &Program) -> Vec<Test> {
             let ItemKind::Test(test) = &item.kind else { continue };
             let item = ItemId { module, index: index as u32 };
             let quoted = test.name.text(&source.text);
-            let line = line_column(&source.text, test.name.start).0;
             let test = Test {
                 module: source.name.trim_end_matches(TEST_SUFFIX).to_string(),
                 name: quoted[1..quoted.len() - 1].to_string(),
-                place: format!("{}:{line}", source.file),
+                place: place(module, test.name.start),
                 uses: test.uses.iter().filter_map(|name| Effect::named(&name.text)).collect(),
                 offset: 0,
                 inputs: None,
@@ -373,14 +385,14 @@ impl<'a> Linker<'a> {
 
     /// The functions of the project with a contract.
     fn contracts(&self) -> impl Iterator<Item = Contract> {
-        self.analysis.bodies.iter().filter_map(|(id, body)| {
+        let mut place = test_places(self.program);
+        self.analysis.bodies.iter().filter_map(move |(id, body)| {
             let condition = body.requires.first().or(body.ensures.first())?;
             let source = &self.program.module(id.item.module).source;
-            let line = line_column(&source.text, condition.span.start).0;
             (!is_standard(&source.name)).then(|| Contract {
                 module: source.name.clone(),
                 name: function_name(FunctionId::Body(*id), *id, &self.analysis.signatures),
-                place: format!("{}:{line}", source.file),
+                place: place(id.item.module, condition.span.start),
                 inputs: self.inputs(*id, body),
                 numbers: numbers(self.analysis, body),
                 body: *id,
