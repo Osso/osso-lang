@@ -17,9 +17,18 @@ pub fn standard_declarations(query: &str) -> Option<String> {
     if parts.next().is_some() {
         return None;
     }
-    let source = standard::sources().find(|source| source.name == module)?.text;
-    let mut parsed = parse(&source);
-    assert!(parsed.errors.is_empty(), "invalid standard module {module}");
+    let source = standard::sources().find(|source| source.name == module)?;
+    render_declarations(&source, name, method)
+}
+
+fn render_declarations(
+    module: &crate::program::Source,
+    name: Option<&str>,
+    method: Option<&str>,
+) -> Option<String> {
+    let source = module.text.as_str();
+    let mut parsed = parse(source);
+    assert!(parsed.errors.is_empty(), "invalid standard module {}", module.name);
     let tree = &mut parsed.module;
     if name.is_some() {
         tree.uses.clear();
@@ -28,10 +37,10 @@ pub fn standard_declarations(query: &str) -> Option<String> {
         .comments
         .iter()
         .copied()
-        .filter(|span| name.is_none() && span.text(&source).starts_with("//!"))
+        .filter(|span| name.is_none() && span.text(source).starts_with("//!"))
         .collect();
     let mut document = |span: Span| {
-        comments.extend_from_slice(leading_docs(&source, &parsed.comments, span.start));
+        comments.extend_from_slice(leading_docs(source, &parsed.comments, span.start));
     };
     tree.items.retain_mut(|item| {
         if !visible(item, name) {
@@ -45,7 +54,7 @@ pub fn standard_declarations(query: &str) -> Option<String> {
     if tree.items.is_empty() {
         return None;
     }
-    Some(super::render(&source, tree, &comments))
+    Some(super::render(source, tree, &comments))
 }
 
 /// A private member or a function body can have its own comments between public declarations.
