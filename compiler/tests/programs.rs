@@ -1307,6 +1307,25 @@ fn main() { let _ = reflect::build::<Point>(Data::Struct([Data::Int(1), Data::Bo
 }
 
 #[test]
+fn csv_rejects_invalid_separators_before_reading_or_writing() {
+    for call in [
+        r#"csv::parse("", "")?"#,
+        r#"csv::write([["x"]], "\"")"#,
+        r#"csv::parse("a", "ab")?"#,
+        r#"csv::write([["x"]], "\u{feff}")"#,
+    ] {
+        let source =
+            format!("use std::csv; fn main() -> () ! csv::SyntaxError {{ print({call}); }}");
+        let (out, message) = panic_message("csv_separator", &source);
+        assert!(out.is_empty(), "{call}: {out}");
+        assert_eq!(
+            message,
+            "a CSV separator must be one character other than a quote, CR, LF or BOM"
+        );
+    }
+}
+
+#[test]
 fn bytes_starts_with_panics_on_invalid_offsets() {
     for start in [-1, 4] {
         let source = format!(r#"fn main() {{ print(b"abc".starts_with(b"", {start})); }}"#);
