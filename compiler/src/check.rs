@@ -595,8 +595,21 @@ struct LocalScope<'a> {
 
 impl<'a> LocalScope<'a> {
     fn bind(&mut self, name: &'a str, id: LocalId) {
+        // Scanning small blocks costs less than allocating a table for each one.
+        const INDEX_AT: usize = 16;
         self.bindings.push((name, id));
-        self.visible.insert(name, id);
+        if self.bindings.len() == INDEX_AT {
+            self.visible.extend(self.bindings.iter().copied());
+        } else if self.bindings.len() > INDEX_AT {
+            self.visible.insert(name, id);
+        }
+    }
+
+    fn lookup(&self, name: &str) -> Option<LocalId> {
+        if self.visible.is_empty() {
+            return self.bindings.iter().rev().find(|(key, _)| *key == name).map(|(_, id)| *id);
+        }
+        self.visible.get(name).copied()
     }
 }
 
@@ -1527,7 +1540,7 @@ impl<'a> Checker<'a> {
     }
 
     fn local(&self, name: &str) -> Option<LocalId> {
-        self.scopes.iter().rev().find_map(|scope| scope.visible.get(name).copied())
+        self.scopes.iter().rev().find_map(|scope| scope.lookup(name))
     }
 
     fn scoped<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
@@ -1563,7 +1576,8 @@ impl<'a> Checker<'a> {
 
     fn unknown_name(&mut self, name: &Name) {
         let Shared { program, resolved, .. } = self.shared;
-        let locals = self.scopes.iter().flat_map(|scope| scope.visible.keys().copied());
+        let locals =
+            self.scopes.iter().flat_map(|scope| scope.bindings.iter().map(|&(name, _)| name));
         let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
         let scopes = [self.module, prelude].map(|id| &resolved.scopes[id.0 as usize]);
         let names =

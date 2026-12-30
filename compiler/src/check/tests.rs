@@ -594,6 +594,10 @@ fn repeated_bindings_in_one_scope_use_the_latest_name() {
         }
     "#;
     assert_eq!(errors(source), NONE);
+    let padding = (0..32).map(|i| format!("let n{i} = value;")).collect::<String>();
+    let large =
+        source.replace("let value = if value ==", &format!("{padding} let value = if value =="));
+    assert_eq!(errors(&large), NONE);
 }
 
 #[test]
