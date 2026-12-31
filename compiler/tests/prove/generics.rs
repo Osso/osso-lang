@@ -1,6 +1,4 @@
-use std::process::Command;
-
-use super::{osso, verdicts_without_locations, write_program};
+use super::{osso, osso_with_timeout, verdicts_without_locations, write_program};
 
 #[test]
 fn concrete_callers_prove_identity_without_proving_its_generic_declaration() {
@@ -223,20 +221,8 @@ pure fn bounded_growth(n: int) -> int
 fn main() {}
 "#,
     );
-    let output = Command::new("timeout")
-        .args([
-            "--kill-after=1s",
-            "15s",
-            env!("CARGO_BIN_EXE_osso"),
-            "prove",
-            "bounded_growth",
-            file,
-        ])
-        .current_dir(env!("CARGO_TARGET_TMPDIR"))
-        .output()
-        .unwrap();
-    let report = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
-    assert_eq!(output.status.code(), Some(3), "{report}");
+    let (report, code) = osso_with_timeout(&["prove", "bounded_growth", file]);
+    assert_eq!(code, 3, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
         [r#"unknown: generic_growth "bounded_growth""#],

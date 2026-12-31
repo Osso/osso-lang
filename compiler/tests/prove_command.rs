@@ -13,11 +13,18 @@ mod maps;
 mod text;
 
 fn osso(args: &[&str]) -> (String, i32) {
-    let output = Command::new(env!("CARGO_BIN_EXE_osso"))
-        .args(args)
-        .current_dir(env!("CARGO_TARGET_TMPDIR"))
-        .output()
-        .unwrap();
+    run_osso(&mut Command::new(env!("CARGO_BIN_EXE_osso")), args)
+}
+
+fn osso_with_timeout(args: &[&str]) -> (String, i32) {
+    run_osso(
+        Command::new("timeout").args(["--kill-after=1s", "15s", env!("CARGO_BIN_EXE_osso")]),
+        args,
+    )
+}
+
+fn run_osso(command: &mut Command, args: &[&str]) -> (String, i32) {
+    let output = command.args(args).current_dir(env!("CARGO_TARGET_TMPDIR")).output().unwrap();
     let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
     (text, output.status.code().unwrap())
 }

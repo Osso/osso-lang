@@ -1,4 +1,4 @@
-use super::{osso, verdicts_without_locations, write_program};
+use super::{osso, osso_with_timeout, verdicts_without_locations, write_program};
 
 #[test]
 fn grouping_a_row_changes_only_its_key() {
@@ -364,7 +364,7 @@ pure fn wrong_survivor_position() -> bool
 }
 "#,
     );
-    let (report, code) = osso(&["prove", "--all", file]);
+    let (report, code) = osso_with_timeout(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
