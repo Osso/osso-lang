@@ -104,6 +104,12 @@ The model uses `str.indexof` to find the first exact match in scalar order at or
 
 On the current proof path, the model relates a hit to `contains` on the suffix from `start`. It relates a hit at `start` to a prefix match on that suffix. For any hit, it records that `at >= start` and that `part` matches at the returned position.
 
+## First text split
+
+`split_text_once` in `compiler/src/prove.rs` uses `text_contains` to select `Some((head, tail))` on a match or `None` on a miss. The shared `first_text_parts` helper uses `str.indexof` from scalar index zero and `str.substr` to take the text before the first match and the text after the full separator. The tail keeps all text after that separator, including later separators. An empty separator matches at zero and gives `Some(("", text))`.
+
+On a hit, the model asserts that `head + sep + tail` reconstructs the source. It also equates `head.byte_len()` with the UTF-8 byte offset of the match's scalar index. This connects the split to `text.find(sep)` at the default start. The proof report lists `str::split_once` as trusted. This model does not search from the end.
+
 ## Text prefix and suffix removal
 
 When the prover has recorded literal values for both operands, `strip_text` first checks the selected edge directly. A known miss returns `None` without building a symbolic remainder. `unwrap_or` then returns the default term directly. For example, if `csv` is a tracked CSV literal with no byte order mark, `csv.strip_prefix("\u{FEFF}").unwrap_or(csv)` keeps the literal term. A subsequent newline split can use the literal split rules below.
@@ -171,7 +177,7 @@ The `split_lines` law in [the proof fixtures](../../compiler/tests/contracts/law
 Otherwise, `text_parts` returns a fresh list term, which is not available in an arbitrary-item callback. The prover constrains its length to the match count plus one and adds these implications:
 
 - If the match count is zero, the list equals `[source]`. `bytes.split` uses this implication too.
-- If `str.contains(source, sep)` holds and `str.contains(suffix, sep)` does not, the list equals `[prefix, suffix]`. SMT `str.indexof` locates the first match, and `str.substr` gives the prefix before it and the suffix after the full separator. The guard uses the same source containment test as the match-count model, not a test on the index.
+- If `str.contains(source, sep)` holds and `str.contains(suffix, sep)` does not, the list equals `[prefix, suffix]`. The [first text split helper](#first-text-split) supplies the prefix and suffix. The guard uses the same source containment test as the match-count model, not a test on the index.
 
 The suffix starts after the full separator, so overlapping occurrences do not count as further matches. For example, `"aaa".split("aa")` gives `["", "a"]`. Neither implication determines the fields for two or more non-overlapping matches. Reads and joins use the fresh list term, not a conditional (`ite`) list. The solver must use the implications to derive exact fields in the zero- and one-match cases.
 
