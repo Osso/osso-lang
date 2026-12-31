@@ -172,8 +172,11 @@ fn remove_old_objects(directory: &Path, inputs: &[PathBuf]) -> io::Result<()> {
         .map(|p| p.canonicalize())
         .collect::<io::Result<std::collections::HashSet<_>>>()?;
     for entry in directory.canonicalize()?.read_dir()? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == "so") && !protected.contains(&path)
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_some_and(|extension| extension == "so")
+            && entry.file_type()?.is_file()
+            && !protected.contains(&path)
         {
             std::fs::remove_file(path)?;
         }
