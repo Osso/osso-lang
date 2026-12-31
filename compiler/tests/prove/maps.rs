@@ -304,6 +304,38 @@ pure fn wrong_membership(x: int) -> bool
 }
 
 #[test]
+fn literal_set_snapshots_keep_first_insertion_order_through_list_edits() {
+    let file = "set_order.osl";
+    write_program(
+        file,
+        r#"pure fn ordered() ensures true {
+    let input = [3, 01, 3, 2, 1];
+    let mut values = Set::from(input).values();
+    assert(values == [3, 1, 2]);
+    assert(input.len() == 5);
+    values.overwrite(0, [4]);
+    assert(Set::from(values).len() == 3);
+    assert(values.pop() == Some(2));
+    assert(Set::from(values).len() == 2);
+    assert(Set::from(["b", "a", "b"]).values() == ["b", "a"]);
+}
+pure fn wrong() ensures true {
+    let values = Set::from([3, 1, 3]).values();
+    assert(values[0] == 1);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: set_order "ordered""#, r#"disproved: set_order "wrong""#],
+        "{report}"
+    );
+    assert!(report.contains("values = [3, 1]"), "{report}");
+}
+
+#[test]
 fn set_values_snapshots_are_independent() {
     let file = "set_values.osl";
     write_program(

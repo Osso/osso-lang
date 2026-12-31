@@ -77,6 +77,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         names: 0,
         record_fields: HashMap::default(),
         literal_lengths: HashMap::default(),
+        literal_set_values: HashMap::default(),
         pair_literals: HashMap::default(),
         list_steps: 0,
         updates: HashMap::default(),
@@ -358,6 +359,8 @@ struct Prover<'a> {
     record_fields: HashMap<Term, Vec<Term>>,
     /// Exact lengths of list literals and their aliases, for ordered folds.
     literal_lengths: HashMap<Term, usize>,
+    /// First-insertion order for lists whose keys are all known at compile time.
+    literal_set_values: HashMap<Term, Term>,
     /// The evaluated pairs of a list literal, before any later writes to its local.
     pair_literals: HashMap<Term, PairLiteral>,
     list_steps: usize,
@@ -869,6 +872,9 @@ impl<'a> Prover<'a> {
         }
         if let Some(&length) = self.literal_lengths.get(&term) {
             self.literal_lengths.insert(name.clone(), length);
+        }
+        if let Some(values) = self.literal_set_values.get(&term).cloned() {
+            self.literal_set_values.insert(name.clone(), values);
         }
         if let Some(text) = self.byte_views.get(&term).cloned() {
             self.byte_views.insert(name.clone(), text);
@@ -1438,6 +1444,13 @@ impl<'a> Prover<'a> {
                 self.then(flows, |this, state, values| {
                     let list = this.list_literal(&sort, &values);
                     if !pairs {
+                        let keys = items.iter().map(|item| literal_key(item, frame.source));
+                        if let Some(order) = literal_entry_indices(keys) {
+                            let distinct =
+                                order.into_iter().map(|i| values[i].clone()).collect::<Vec<_>>();
+                            let snapshot = this.list_literal(&sort, &distinct);
+                            this.literal_set_values.insert(list.clone(), snapshot);
+                        }
                         return one(state, list);
                     }
                     let keys = items.iter().map(|entry| {

@@ -1278,6 +1278,10 @@ impl<'a> Prover<'a> {
         result: &Type,
         state: &mut State,
     ) -> Step<Term> {
+        if let Some(values) = self.literal_set_values.get(set) {
+            self.symbol_allowed()?;
+            return Ok(values.clone());
+        }
         let values = self.symbol(result)?;
         let count = self.set_length(ty, set, state)?;
         state.path.push(format!("(= (seq.len {values}) {count})"));
