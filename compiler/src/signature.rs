@@ -259,6 +259,18 @@ pub fn written_type(
     generics: &[&ast::Generic],
     self_type: Option<&Type>,
 ) -> (Type, Vec<u32>, Vec<Diagnostic>) {
+    let scope = generics.iter().copied().collect();
+    resolve_written_type(program, resolved, module, ty, &scope, self_type)
+}
+
+pub(crate) fn resolve_written_type(
+    program: &Program,
+    resolved: &Resolved,
+    module: ModuleId,
+    ty: &ast::Type,
+    generics: &GenericScope,
+    self_type: Option<&Type>,
+) -> (Type, Vec<u32>, Vec<Diagnostic>) {
     let mut collector = Collector::new(program, resolved, module);
     let ty = collector.ty(ty, Context { generics, self_type });
     (ty, collector.collapsed_errors, collector.errors)
@@ -271,7 +283,7 @@ pub(crate) fn expanded_trait_spans(
     resolved: &Resolved,
     module: ModuleId,
     paths: &[PathType],
-    generics: &[&ast::Generic],
+    generics: &GenericScope,
     self_type: Option<&Type>,
 ) -> Vec<Span> {
     let mut collector = Collector::new(program, resolved, module);
@@ -293,10 +305,35 @@ struct Collector<'a> {
     errors: Vec<Diagnostic>,
 }
 
+/// Parameter numbers follow declaration order, even after a duplicate name.
+#[derive(Clone, Default)]
+pub(crate) struct GenericScope<'a> {
+    pub names: Vec<&'a str>,
+    pub positions: HashMap<&'a str, usize>,
+}
+
+impl<'a> FromIterator<&'a ast::Generic> for GenericScope<'a> {
+    fn from_iter(iter: impl IntoIterator<Item = &'a ast::Generic>) -> Self {
+        let mut scope = Self::default();
+        scope.extend(iter);
+        scope
+    }
+}
+
+impl<'a> GenericScope<'a> {
+    pub fn extend(&mut self, generics: impl IntoIterator<Item = &'a ast::Generic>) {
+        for generic in generics {
+            let name = generic.name.text.as_ref();
+            self.positions.entry(name).or_insert(self.names.len());
+            self.names.push(name);
+        }
+    }
+}
+
 /// The names that a type can use besides the module's scope.
 #[derive(Clone, Copy)]
 struct Context<'a> {
-    generics: &'a [&'a ast::Generic],
+    generics: &'a GenericScope<'a>,
     self_type: Option<&'a Type>,
 }
 
@@ -337,14 +374,14 @@ impl<'a> Collector<'a> {
 
     fn item(&mut self, item: &ast::Item) -> Signature {
         self.collapsed_errors.clear();
-        let top = Context { generics: &[], self_type: None };
+        let top = Context { generics: &GenericScope::default(), self_type: None };
         match &item.kind {
             ItemKind::Function(function) => {
                 Signature::Function(self.function(function, item.public, top))
             }
             ItemKind::Struct(item) => {
-                let generics: Vec<_> = item.generics.iter().collect();
-                let self_type = self.self_type(&item.name, generics.len());
+                let generics = item.generics.iter().collect();
+                let self_type = self.self_type(&item.name, item.generics.len());
                 let context = Context { generics: &generics, self_type: Some(&self_type) };
                 let fields = self.fields(&item.fields, context);
                 Signature::Type(TypeSignature {
@@ -357,8 +394,8 @@ impl<'a> Collector<'a> {
                 })
             }
             ItemKind::Enum(item) => {
-                let generics: Vec<_> = item.generics.iter().collect();
-                let self_type = self.self_type(&item.name, generics.len());
+                let generics = item.generics.iter().collect();
+                let self_type = self.self_type(&item.name, item.generics.len());
                 let context = Context { generics: &generics, self_type: Some(&self_type) };
                 let variants = self.variants(&item.variants, context);
                 Signature::Type(TypeSignature {
@@ -371,7 +408,7 @@ impl<'a> Collector<'a> {
                 })
             }
             ItemKind::Trait(item) => {
-                let generics: Vec<_> = item.generics.iter().collect();
+                let generics = item.generics.iter().collect();
                 let context = Context { generics: &generics, self_type: Some(&Type::SelfType) };
                 Signature::Type(TypeSignature {
                     name: item.name.text.clone(),
@@ -390,15 +427,15 @@ impl<'a> Collector<'a> {
     }
 
     fn alias(&mut self, item: &ast::Alias) -> Signature {
-        let generics: Vec<_> = item.generics.iter().collect();
-        self.unique("type parameter", generics.iter().map(|generic| &generic.name));
-        for bound in generics.iter().filter_map(|param| param.bounds.first()) {
+        let generics = item.generics.iter().collect();
+        self.check_generics(&item.generics, &generics);
+        for bound in item.generics.iter().filter_map(|param| param.bounds.first()) {
             let message = "an alias cannot add a trait bound";
             let help = "put the bound on the type or function that needs it";
             self.report(Diagnostic::new("E0318", bound.span, message).help(help));
         }
         let context = Context { generics: &generics, self_type: None };
-        Signature::Alias(self.bound_or_type(&item.ty, context, 0), generics.len())
+        Signature::Alias(self.bound_or_type(&item.ty, context, 0), item.generics.len())
     }
 
     fn self_type(&self, name: &Name, generics: usize) -> Type {
@@ -412,7 +449,7 @@ impl<'a> Collector<'a> {
     }
 
     fn implementation(&mut self, item: &ast::Impl) -> Signature {
-        let generics: Vec<_> = item.generics.iter().collect();
+        let generics = item.generics.iter().collect();
         let own = Context { generics: &generics, self_type: None };
         let target = self.bound_or_type(&item.target, own, 0);
         let context = Context { generics: &generics, self_type: Some(&target) };
@@ -493,17 +530,27 @@ impl<'a> Collector<'a> {
         let mut seen = foldhash::HashSet::default();
         for name in names {
             if !seen.insert(&name.text) {
-                let message = format!("the {what} `{}` is already declared", name.text);
-                self.report(
-                    Diagnostic::new("E0203", name.span, message).help("rename one of them"),
-                );
+                self.duplicate(what, name);
+            }
+        }
+    }
+
+    fn duplicate(&mut self, what: &str, name: &Name) {
+        let message = format!("the {what} `{}` is already declared", name.text);
+        self.report(Diagnostic::new("E0203", name.span, message).help("rename one of them"));
+    }
+
+    fn check_generics(&mut self, declared: &[ast::Generic], scope: &GenericScope) {
+        let offset = scope.names.len() - declared.len();
+        for (index, generic) in declared.iter().enumerate() {
+            if scope.positions[generic.name.text.as_ref()] != offset + index {
+                self.duplicate("type parameter", &generic.name);
             }
         }
     }
 
     fn generics(&mut self, generics: &[ast::Generic], context: Context) -> Vec<GenericSignature> {
-        // The context also has those of the type around a method, which a new one would hide.
-        self.unique("type parameter", context.generics.iter().map(|generic| &generic.name));
+        self.check_generics(generics, context.generics);
         let signature = |generic: &ast::Generic| GenericSignature {
             name: generic.name.text.clone(),
             bounds: self.traits(&generic.bounds, context),
@@ -588,9 +635,14 @@ impl<'a> Collector<'a> {
         outer: Context,
     ) -> FunctionSignature {
         self.collapsed_errors.clear();
-        let mut generics = outer.generics.to_vec();
-        generics.extend(&function.generics);
-        let context = Context { generics: &generics, ..outer };
+        let mut generics;
+        let context = if function.generics.is_empty() {
+            outer
+        } else {
+            generics = outer.generics.clone();
+            generics.extend(&function.generics);
+            Context { generics: &generics, ..outer }
+        };
         self.reject_open_contract(function);
         self.unique("parameter", function.params.iter().map(|param| &param.name));
         let mut params = Vec::new();
@@ -614,7 +666,7 @@ impl<'a> Collector<'a> {
             public,
             pure: function.pure,
             receiver: function.receiver.as_ref().map(|receiver| receiver.mutable),
-            outer_generics: outer.generics.len(),
+            outer_generics: outer.generics.names.len(),
             generics: self.generics(&function.generics, context),
             params,
             result: function.result.as_ref().map_or(Type::unit(), |ty| self.ty(ty, context)),
@@ -670,7 +722,7 @@ impl<'a> Collector<'a> {
             return Some(format!("`{name}` needs two values of the same type"));
         }
         let mut inner = Collector::new(self.program, self.resolved, item.module);
-        let generics: Vec<_> = tree.generics.iter().collect();
+        let generics = tree.generics.iter().collect();
         let context = Context { generics: &generics, self_type: Some(&Type::SelfType) };
         let parents = inner.traits(&tree.parents, context);
         parents.iter().find_map(|parent| self.bound_only(parent.item, checked))
@@ -736,7 +788,7 @@ impl<'a> Collector<'a> {
     }
 
     fn local_type(&mut self, name: &Name, context: Context) -> Option<Type> {
-        if let Some(index) = context.generics.iter().position(|g| g.name.text == name.text) {
+        if let Some(&index) = context.generics.positions.get(name.text.as_ref()) {
             return Some(self.alias_args.get(index).cloned().unwrap_or(Type::Param(index as u32)));
         }
         if &*name.text != "Self" {
@@ -803,7 +855,7 @@ impl<'a> Collector<'a> {
         // Resolve arguments before a union such as `T | T` becomes one type.
         let mut inner =
             Collector { alias_args: args, ..Collector::new(self.program, self.resolved, module) };
-        let generics: Vec<_> = alias.generics.iter().collect();
+        let generics = alias.generics.iter().collect();
         let context = Context { generics: &generics, self_type: None };
         let target = inner.bound_or_type(&alias.ty, context, depth + 1);
         let relevant = |error: &Diagnostic| matches!(error.code, "E0305" | "E0308" | "E0310");
@@ -1494,6 +1546,17 @@ mod tests {
         assert_eq!(
             errors("trait P {}\nimpl P for str { fn q(self) {} }"),
             ["E0315 the trait `P` has no method `q`"]
+        );
+    }
+
+    #[test]
+    fn methods_report_only_new_duplicate_type_parameters() {
+        let source = "struct S<T, T> { x: T, fn first(self) -> T { self.x } fn second(self) -> T { self.x } }";
+        let duplicate = "E0203 the type parameter `T` is already declared";
+        assert_eq!(errors(source), [duplicate]);
+        assert_eq!(
+            errors(&source.replace("second(self)", "second<T>(self)")),
+            [duplicate, duplicate]
         );
     }
 

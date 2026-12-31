@@ -358,7 +358,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0400", span, message).fix(span, replacement));
             return;
         }
-        let is_generic = self.generics.iter().any(|generic| *generic.name.text == *name);
+        let is_generic = self.generics.positions.contains_key(name);
         let help = if is_generic {
             "a type parameter has no functions; take a function as a parameter, such as `make: fn() -> T`"
                     .to_string()

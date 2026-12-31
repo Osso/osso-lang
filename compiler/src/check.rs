@@ -18,8 +18,8 @@ use crate::literal;
 use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
-    FieldSignature, FunctionSignature, GenericSignature, Signature, Signatures, TypeBody,
-    TypeSignature, invalid_error_type, written_type,
+    FieldSignature, FunctionSignature, GenericScope, GenericSignature, Signature, Signatures,
+    TypeBody, TypeSignature, invalid_error_type, resolve_written_type,
 };
 use crate::span::Span;
 use crate::standard::{PRELUDE, is_standard};
@@ -716,7 +716,7 @@ struct Checker<'a> {
     shared: &'a Shared<'a>,
     module: ModuleId,
     source: &'a str,
-    generics: Vec<&'a ast::Generic>,
+    generics: GenericScope<'a>,
     bounds: Vec<GenericSignature>,
     self_type: Option<&'a Type>,
     /// The trait whose default method this is.
@@ -1285,7 +1285,7 @@ impl<'a> Checker<'a> {
 
     fn resolve_written(&self, ty: &ast::Type) -> (Type, Vec<u32>, Vec<Diagnostic>) {
         let Shared { program, resolved, .. } = self.shared;
-        written_type(program, resolved, self.module, ty, &self.generics, self.self_type)
+        resolve_written_type(program, resolved, self.module, ty, &self.generics, self.self_type)
     }
 
     fn written(&mut self, ty: &ast::Type) -> Type {
@@ -1325,7 +1325,7 @@ impl<'a> Checker<'a> {
             }
             Type::Union(members) => union(&members),
             Type::Param(index) => {
-                self.generics.get(index as usize).map_or("_".into(), |g| g.name.text.to_string())
+                self.generics.names.get(index as usize).copied().unwrap_or("_").to_string()
             }
             Type::SelfType => "Self".into(),
             Type::Variable(_) | Type::Unknown => "_".into(),
