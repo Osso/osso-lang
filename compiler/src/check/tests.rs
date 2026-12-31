@@ -2167,25 +2167,35 @@ fn recursive_calls_distinguish_union_comparisons_within_one_error_pair() {
 }
 
 #[test]
-fn recursive_fields_preserve_the_order_of_outer_positions() {
-    let source = |next| {
-        format!(
-            "{RECURSIVE_EXPANSION_ERRORS}
-        type W<T> = ((int, (T, int)), ((int, int), int));
-        type V<T> = ((int, (int, int)), ((T, int), int));
-        struct Chain<X, Z, A, B> {{
+fn recursive_fields_and_calls_preserve_the_order_of_outer_positions() {
+    let aliases = "type W<T> = ((int, (T, int)), ((int, int), int));
+        type V<T> = ((int, (int, int)), ((T, int), int));";
+    let fields = "struct Chain<X, Z, A, B> {
             value: int ! X | E<W<Z>>,
-            next: Option<Chain<E<W<W<B>>>, A, W<A>, {next}<B>>>,
-        }}
-        fn take(x: Chain<Other, int, W<int>, int>) {{}}"
-        )
-    };
+            next: Option<Chain<E<W<W<B>>>, A, W<A>, NEXT<B>>>,
+        }
+        fn take(x: Chain<Other, int, W<int>, int>) {}";
+    let calls = "fn w<T>(x: T) -> W<T> { ((1, (x, 1)), ((1, 1), 1)) }
+        fn v<T>(x: T) -> V<T> { ((1, (1, 1)), ((x, 1), 1)) }
+        fn chain<X, Z, A, B>(x: X, z: Z, a: A, b: B) {
+            let r: int ! X | E<W<Z>> = Err(x);
+            print(r);
+            chain(E { v: w(w(b)) }, a, w(a), NEXT(b));
+        }
+        fn take() { chain(Other {}, 1, w(1), 1); }";
     // W<int> and V<int> agree; W<W<int>> and V<W<int>> do not.
     let w = |t: &str| format!("((int, ({t}, int)), ((int, int), int))");
     let v = |t: &str| format!("((int, (int, int)), (({t}, int), int))");
     let error = |t: String| format!("E<{}>", w(&w(&t)));
-    assert_recursive_union_conflict(&source("V"), &error(w(&w("int"))), &error(v(&w("int"))));
-    assert_eq!(errors(&source("W")), NONE);
+    for (example, bad, good) in [(fields, "V", "W"), (calls, "v", "w")] {
+        let source = format!("{RECURSIVE_EXPANSION_ERRORS} {aliases} {example}");
+        assert_recursive_union_conflict(
+            &source.replace("NEXT", bad),
+            &error(w(&w("int"))),
+            &error(v(&w("int"))),
+        );
+        assert_eq!(errors(&source.replace("NEXT", good)), NONE);
+    }
 }
 
 #[test]

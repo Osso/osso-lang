@@ -193,7 +193,7 @@ A box is checked only when a test asserts it, or when a recorded measurement sho
   - Additional regressions in [`compiler/src/check/tests.rs`](../../compiler/src/check/tests.rs) each assert E0310 for the conflicting types and no diagnostics for an equal-type control:
     - `recursive_fields_distinguish_union_comparisons_within_one_error_pair` checks E0310 when two union comparisons occur in different tuple elements of the same error pair.
     - `recursive_calls_distinguish_union_comparisons_within_one_error_pair` checks the recursive call case, with both unions inside the same generic wrapper type in different tuple elements.
-    - `recursive_fields_preserve_the_order_of_outer_positions` checks E0310 when nested tuple paths have the same immediate position and outer positions in a different order. The control uses the same tuple layout on both sides and has no errors. There is no matching call test for this ordered-path case in these regressions.
+    - `recursive_fields_and_calls_preserve_the_order_of_outer_positions` checks both fields and calls when nested tuple paths have the same immediate position and outer positions in a different order. The controls use the same tuple layout on both sides.
 
 ## Decision log
 
