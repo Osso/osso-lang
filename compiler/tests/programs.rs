@@ -376,6 +376,26 @@ fn deep_code_and_long_lines_compile() {
 }
 
 #[test]
+fn fmt_keeps_the_source_when_writing_fails() {
+    let root =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-limit-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let source = root.join("main.osl");
+    let original = "fn main(){print(42);}\n";
+    std::fs::write(&source, original).unwrap();
+    let output = Command::new("prlimit")
+        .args(["--fsize=12", "env", "--ignore-signal=XFSZ", env!("CARGO_BIN_EXE_osso"), "fmt"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("main.osl"));
+    assert_eq!(std::fs::read_to_string(&source).unwrap(), original);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn fmt_check_names_the_files_and_the_command() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("fmt_check.osl");
     let file = file.to_str().unwrap();
