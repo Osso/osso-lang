@@ -150,6 +150,13 @@ struct MapWrite {
     removed_at: Option<Term>,
 }
 
+struct SetWrite {
+    before: Term,
+    key: Term,
+    after: Term,
+    removed: bool,
+}
+
 enum Replacement {
     Item(Term),
     Range(Term),
@@ -363,8 +370,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
-    /// Insertions grouped by set type, including writes through possibly equal indices.
-    set_writes: HashMap<Type, Vec<(Term, Term, Term)>>,
+    /// Writes grouped by set type, including writes through possibly equal indices.
+    set_writes: HashMap<Type, Vec<SetWrite>>,
     /// A function from each set representation to its number of distinct members.
     set_counts: HashMap<Type, String>,
     /// Pair list snapshots for lookups after Map::from.
@@ -3067,6 +3074,7 @@ impl<'a> Prover<'a> {
                 | "List::push"
                 | "List::pop"
                 | "Set::insert"
+                | "Set::remove"
                 | "Map::insert"
                 | "Map::remove"
         ) {
@@ -3094,9 +3102,10 @@ impl<'a> Prover<'a> {
                     let new = this.overwrite(&of, &old, &arguments, &mut state, site)?;
                     (new, this.data(ty, 0, &[])?)
                 }
-                "List::push" | "Set::insert" => {
-                    this.push_item(&of, &old, &arguments[0], ty, &mut state)?
+                "Set::insert" | "Set::remove" => {
+                    this.change_set(&of, &old, &arguments[0], path == "Set::remove", &mut state)?
                 }
+                "List::push" => this.push_item(&of, &old, &arguments[0], ty, &mut state)?,
                 "List::pop" => {
                     let (prefix, index) = split_prefix(&old);
                     let (present, last) = this.list_read(&old, &index, &mut state)?;
@@ -3224,13 +3233,48 @@ impl<'a> Prover<'a> {
         self.check_equality(&item, &mut Vec::new())?;
         if let Some(writes) = self.set_writes.get(of) {
             let unit = one_item(key);
-            for (old, inserted, new) in writes {
-                state.path.push(format!(
-                    "(= (seq.contains {new} {unit}) (or (= {inserted} {key}) (seq.contains {old} {unit})))"
-                ));
+            for SetWrite { before, key: changed, after, removed } in writes {
+                let was = format!("(seq.contains {before} {unit})");
+                let now = if *removed {
+                    format!("(and (distinct {changed} {key}) {was})")
+                } else {
+                    format!("(or (= {changed} {key}) {was})")
+                };
+                state.path.push(format!("(= (seq.contains {after} {unit}) {now})"));
             }
         }
         Ok(self.membership(list, key, state))
+    }
+
+    fn change_set(
+        &mut self,
+        of: &Type,
+        old: &str,
+        key: &str,
+        removed: bool,
+        state: &mut State,
+    ) -> Step<(Term, Term)> {
+        let present = self.checked_membership(of, old, key, state)?;
+        let (new, result) = if removed {
+            // A key can occur many times in the sequence. Specify the surviving members
+            // on demand rather than removing only the first occurrence.
+            (self.symbol(of)?, present)
+        } else {
+            let set = self.define(format!("(seq.++ {old} {})", one_item(key)), of)?;
+            self.record_resize(old, &set, false, state);
+            (set, format!("(not {present})"))
+        };
+        self.set_writes.entry(of.clone()).or_default().push(SetWrite {
+            before: old.into(),
+            key: key.into(),
+            after: new.clone(),
+            removed,
+        });
+        if removed {
+            let count = self.set_count_function(of)?;
+            self.record_set_counts(of, &count, state);
+        }
+        Ok((new, result))
     }
 
     fn push_item(
@@ -3243,17 +3287,6 @@ impl<'a> Prover<'a> {
     ) -> Step<(Term, Term)> {
         let item = one_item(value);
         let new = format!("(seq.++ {list} {item})");
-        if matches!(self.kind(of)?, Kind::Set(_)) {
-            let present = self.checked_membership(of, list, value, state)?;
-            let set = self.define(new, of)?;
-            self.record_resize(list, &set, false, state);
-            self.set_writes.entry(of.clone()).or_default().push((
-                list.into(),
-                value.into(),
-                set.clone(),
-            ));
-            return Ok((set, format!("(not {present})")));
-        }
         if self.is_text_list(of)? {
             state.path.push(format!(
                 r#"(= (join_text {new} "") (str.++ (join_text {list} "") {value}))"#

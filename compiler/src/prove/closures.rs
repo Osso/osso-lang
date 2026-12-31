@@ -1219,9 +1219,9 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
-    fn record_set_counts(&self, ty: &Type, count: &str, state: &mut State) {
+    pub(super) fn record_set_counts(&self, ty: &Type, count: &str, state: &mut State) {
         if let Some(writes) = self.set_writes.get(ty) {
-            for (old, key, new) in writes {
+            for super::SetWrite { before: old, key, after: new, removed } in writes {
                 if let Some(n) = self.fold_length(old, state).filter(|&n| n <= STEP_LIMIT) {
                     // A recorded write can come from another branch. Its spliced sequence
                     // need not have the source length when the write's index is invalid here.
@@ -1231,9 +1231,18 @@ impl<'a> Prover<'a> {
                         .push(format!("(=> (= (seq.len {old}) {n}) (= ({count} {old}) {exact}))"));
                 }
                 let present = format!("(seq.contains {old} {})", one_item(key));
-                state
-                    .path
-                    .push(format!("(= ({count} {new}) (+ ({count} {old}) (ite {present} 0 1)))"));
+                let delta = if *removed {
+                    for rows in [old, new] {
+                        state.path.push(set_count_bounds(
+                            &format!("({count} {rows})"),
+                            &format!("(seq.len {rows})"),
+                        ));
+                    }
+                    format!("(ite {present} (- 1) 0)")
+                } else {
+                    format!("(ite {present} 0 1)")
+                };
+                state.path.push(format!("(= ({count} {new}) (+ ({count} {old}) {delta}))"));
             }
         }
     }
