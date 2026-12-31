@@ -17,6 +17,12 @@ pure fn remainder(a: int, b: int) -> int
     a % b
 }
 
+pure fn gcd_parity(n: int) -> int
+    ensures result == if n % 2 == 0 { 2 } else { 1 }
+{
+    n.gcd(2)
+}
+
 pure fn constants() -> bool
     ensures result
 {
