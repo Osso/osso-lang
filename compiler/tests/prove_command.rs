@@ -972,6 +972,51 @@ fn main() {}
 }
 
 #[test]
+fn sequence_length_witnesses_do_not_constrain_the_items() {
+    let file = "lengths.osl";
+    write_program(
+        file,
+        r#"pure fn ints(a: List<int>) -> int
+    requires a.len() == 64
+    ensures result == 64
+{ a.len() }
+pure fn octets(a: bytes) -> int
+    requires 64 == a.len()
+    ensures result == 64
+{ a.len() }
+pure fn not_zero(a: List<int>) -> int
+    requires a.len() == 1
+    ensures result == 0
+{ a[0] }
+pure fn not_nul(a: bytes) -> int
+    requires 1 == a.len()
+    ensures result == 0
+{ a[0] }
+pure fn impossible(a: bytes)
+    requires a.len() == 2
+    requires a.len() == 3
+    ensures true
+{}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: lengths "ints""#,
+            r#"proved: lengths "octets""#,
+            r#"disproved: lengths "not_zero""#,
+            r#"disproved: lengths "not_nul""#,
+            r#"unknown: lengths "impossible""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("no input meets `requires`"), "{report}");
+}
+
+#[test]
 fn indexed_loop_bounds_use_known_lengths_but_reads_use_the_current_value() {
     let file = "indexed.osl";
     write_program(

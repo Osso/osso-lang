@@ -481,8 +481,8 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
-    /// A string of n ASCII characters meets `s.byte_len() == n`. Do not make Z3
-    /// construct it just to check feasibility. The body still sees an arbitrary s.
+    /// ASCII text, zero bytes or zero integers witness the length. The body
+    /// still sees an arbitrary input, not that particular witness.
     fn has_length_witness(&self, frame: Frame) -> bool {
         let ([param], [condition]) = (&frame.body.params[..], &frame.body.requires[..]) else {
             return false;
@@ -501,10 +501,20 @@ impl<'a> Prover<'a> {
         let Callee::Native(native) = self.context.callee(&self.specialize(frame, callee)) else {
             return false;
         };
-        matches!(receiver.kind, ExprKind::Local(local) if local == *param)
-            && length.parse::<isize>().is_ok_and(|n| n >= 0)
-            && path_in_module(&self.analysis.signatures, native.item, native.method)
-                == "str::byte_len"
+        if !matches!(receiver.kind, ExprKind::Local(local) if local == *param) {
+            return false;
+        }
+        let Ok(count) = length.parse::<usize>() else { return false };
+        let path = path_in_module(&self.analysis.signatures, native.item, native.method);
+        match path.as_str() {
+            "str::byte_len" | "bytes::len" => count <= isize::MAX as usize,
+            "List::len" => {
+                let ty = self.ty(frame, &receiver.ty);
+                matches!(self.kind(&ty), Ok(Kind::List(item)) if matches!(self.kind(&item), Ok(Kind::Int)))
+                    && count <= isize::MAX as usize / size_of::<osso_runtime::value::Value>()
+            }
+            _ => false,
+        }
     }
 
     fn frame(&self, id: BodyId, types: &'a [Type]) -> Step<Frame<'a>> {
