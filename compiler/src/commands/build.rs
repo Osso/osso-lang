@@ -53,7 +53,10 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         .and_then(|()| write(&base, &compiled.image, compiled.bindings.object.as_deref(), &output));
     match written {
         Ok(()) => {
-            report_line!("{}", output.display());
+            crate::write_output(|out| {
+                out.write_all(output.as_os_str().as_encoded_bytes())?;
+                out.write_all(b"\n")
+            });
             ExitCode::SUCCESS
         }
         Err(error) => fail(format!("{}: {error}", output.display())),

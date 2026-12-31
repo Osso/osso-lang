@@ -83,11 +83,15 @@ fn with_stack(run: impl FnOnce() -> ExitCode + Send) -> ExitCode {
     })
 }
 
-/// A reader can stop early without changing a test, proof or check result.
 fn write_report(message: std::fmt::Arguments<'_>) {
+    write_output(|out| out.write_fmt(message));
+}
+
+/// A reader can stop early without changing a test, proof or check result.
+fn write_output(write: impl FnOnce(&mut dyn std::io::Write) -> std::io::Result<()>) {
     use std::io::{ErrorKind, Write};
     let mut out = std::io::stdout().lock();
-    if let Err(error) = out.write_fmt(message).and_then(|()| out.flush())
+    if let Err(error) = write(&mut out).and_then(|()| out.flush())
         && error.kind() != ErrorKind::BrokenPipe
     {
         report_error(format_args!("error: cannot write to standard output: {error}"));

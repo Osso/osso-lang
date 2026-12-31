@@ -1,6 +1,8 @@
 use crate::Library;
+use std::ffi::OsStr;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -63,7 +65,9 @@ impl<T> Live<T> {
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).into_owned());
         }
-        Library::open(Path::new(String::from_utf8_lossy(&output.stdout).trim_end()))
+        let path =
+            output.stdout.strip_suffix(b"\n").ok_or("missing library path from osso build")?;
+        Library::open(Path::new(OsStr::from_bytes(path)))
     }
 
     fn read_state(&self) -> Result<u64, String> {

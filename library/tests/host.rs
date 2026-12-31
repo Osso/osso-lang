@@ -212,6 +212,19 @@ fn the_types_of_both_languages_must_agree() {
 }
 
 #[test]
+fn live_opens_the_exact_path_reported_by_build() {
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    let root = project("live_path", "pub fn value() -> int { 111 }");
+    let raw = root.with_file_name(std::ffi::OsStr::from_bytes(b"live_path_\xff"));
+    std::fs::rename(&root, &raw).unwrap();
+    symlink(&raw, &root).unwrap();
+    let live: Live<Function<(), i64>> = Live::new(osso(), &root, |lib| lib.function("value"));
+    assert_eq!(live.get().unwrap().call(()), Ok(111));
+    std::fs::remove_file(root).unwrap();
+    std::fs::remove_dir_all(raw).unwrap();
+}
+
+#[test]
 fn a_change_gives_the_new_code_or_an_error() {
     let source = |body: &str| format!("pub fn value() -> int {{ {body} }}");
     let root = project("live", &source("1"));

@@ -896,6 +896,10 @@ fn run_and_fmt_keep_the_exact_bytes_of_project_paths() {
     let ran = osso(&["run", "goodname"]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
     assert_eq!(text(&ran.stdout), "real\n114\n");
+    let built = osso(&["build", "goodname"]);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let output = raw.canonicalize().unwrap().join(".osso/dev/app");
+    assert_eq!(built.stdout.strip_suffix(b"\n"), Some(output.as_os_str().as_bytes()));
 
     let sources = [(raw.join("src/main.osl"), 111), (unicode.join("src/main.osl"), 222)];
     for (source, value) in &sources {
