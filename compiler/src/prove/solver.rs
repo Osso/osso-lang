@@ -105,8 +105,11 @@ impl Solver {
             }
             answer += &line;
         }
-        // An error in a command can come before the answer.
-        if answer.contains("(error ") { Err(format!("z3: {}", answer.trim())) } else { Ok(answer) }
+        // A command error is a response of its own. A quoted model value may contain `(error `.
+        if answer.lines().any(|line| line.starts_with("(error ")) {
+            return Err(format!("z3: {}", answer.trim()));
+        }
+        Ok(answer)
     }
 
     /// Whether something meets all assertions.
@@ -359,6 +362,16 @@ fn build_float(term: &Term) -> Option<f64> {
 mod tests {
     use super::*;
     use osso_runtime::operations::show_quoted_value;
+
+    #[test]
+    fn a_solver_error_before_a_satisfiable_answer_is_not_a_model() {
+        let mut solver = Solver::start().unwrap();
+        solver.tell("(assert 3)").unwrap();
+        let Err(message) = solver.check(Query::Incremental) else {
+            panic!("the solver accepted a non-boolean assertion");
+        };
+        assert!(message.starts_with("z3: (error "), "{message}");
+    }
 
     #[test]
     fn values_of_a_model() {
