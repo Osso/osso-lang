@@ -1143,7 +1143,11 @@ impl<'a> Prover<'a> {
                 state.path.push(format!("(=> {same} (= {other} {key}))"));
             }
         }
-        self.list_contains(list, key)
+        let hit = self.list_contains(list, key);
+        // Z3 does not always connect seq.contains on boxed values to an indexed read.
+        let absent = self.for_items(list, |_, item| format!("(not (= {item} {key}))"));
+        state.path.push(format!("(=> (not {hit}) {absent})"));
+        hit
     }
 
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.

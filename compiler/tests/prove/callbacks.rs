@@ -751,6 +751,42 @@ fn main() {}
 }
 
 #[test]
+fn excluding_a_wildcard_protects_slot_reads() {
+    let file = "slots.osl";
+    write_program(
+        file,
+        r#"enum Input { Constant(int), Slot(int) }
+pure fn no_slot(xs: List<Input>, i: int)
+    requires !xs.contains(Input::Slot(-1)) && 0 <= i && i < xs.len()
+    ensures true
+{
+    assert(xs[i] != Input::Slot(-1));
+}
+pure fn resolve(xs: List<Input>, slots: List<int>) -> List<int>
+    requires xs.all(input => match input {
+        Input::Constant(_) => true,
+        Input::Slot(i) => i >= -1 && i < slots.len(),
+    })
+    requires !xs.contains(Input::Slot(-1))
+    ensures result.len() == xs.len()
+{
+    xs.map(input => match input { Input::Constant(x) => x, Input::Slot(i) => slots[i] })
+}
+pure fn wrong(xs: List<Input>) requires !xs.contains(Input::Slot(-1)) ensures true {
+    assert(!xs.contains(Input::Slot(0)));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: slots "no_slot""#, r#"proved: slots "resolve""#, r#"disproved: slots "wrong""#,],
+        "{report}"
+    );
+}
+
+#[test]
 fn nested_enumerations_bind_the_current_row_and_column() {
     let file = "rows.osl";
     write_program(
