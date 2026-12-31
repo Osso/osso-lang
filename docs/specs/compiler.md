@@ -93,6 +93,13 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
   - `mixed_list_help_suggests_an_enum_for_an_inaccessible_trait_argument`: suggests an enum when the type argument is not accessible.
 
   Each of the three annotation tests also checks that the suggested annotation produces no diagnostics.
+
+  Fallible diagnostics and pattern visibility:
+  - `fallible_mismatch_help_qualifies_the_combined_type` checks E0401 help and applies the combined fallible type as a variable annotation.
+  - `try_help_qualifies_the_suggested_result_type`, `err_return_help_qualifies_the_suggested_result_type`, and `err_local_help_qualifies_the_suggested_binding_type` check E0411 help for `?`, `return Err(...)`, and a local `Err(...)` binding. All four annotation tests check module qualification of the error type and its nested type argument, and expect no diagnostics after applying the annotation.
+  - `error_patterns_qualify_nested_arguments` checks that E0426 qualifies both names in `Err(e: events::Failure<events::Detail>)` and expects no diagnostics after adding the arm.
+  - `pattern_suggestions_use_an_imported_module_when_the_type_is_not_in_scope` checks E0426 arm suggestions for a module-qualified enum variant and error type, and the E0420 replacement for a bare variant name.
+  - `imported_functions_do_not_bring_their_error_types_into_scope` checks that importing only functions does not make their error enum available by name. E0401 and E0411 give help without an invalid annotation, E0426 asks for the missing types without suggesting an invalid arm, and E0420 asks to bring the enum into scope without giving an edit. It does not test whether an inaccessible covered case leaves a different, writable missing arm available as a suggestion.
 - Test modules in `runtime/src/`
 - `compiler/tests/programs.rs`: every program in dev and release, panics in both. `compiler_stacks_leave_room_for_lowering_under_one_gib` checks that `osso test` compiles a source file with 32,768 generated functions and passes its one test under a 1 GiB address space limit. It does not assert a worker count.
 - `compiler/src/lower/tests.rs`: `a_single_character_lookup_emits_no_list_construction` compares the emitted runtime targets with `char_at`, `byte_at` and `char_count`. `compiler/tests/programs/utf16.osl` checks the values and evaluation order. `a_char_list_index_outside_the_text_panics_in_both_modes` checks both list and byte bounds messages, source positions, and visible variables.
