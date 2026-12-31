@@ -1252,13 +1252,48 @@ impl<'a> Prover<'a> {
                 value.clone_from(a);
             } else {
                 let ty = self.ty(frame, &frame.body.locals[local.0 as usize].ty);
-                let selected = self.select(condition, a, b);
-                *value = self.short(selected, &ty)?;
-                self.record_conditional_write(value, a, b);
+                *value = self.merge_local(&ty, condition, a, b)?;
             }
         }
         let value = if a == b { a } else { self.select(condition, &a, &b) };
         Ok(vec![(state, Exit::Value(value))])
+    }
+
+    /// Move a conditional down to the one changed field, so a nested map keeps
+    /// the same write history it would have as a local variable.
+    fn merge_local(&mut self, ty: &Type, condition: &str, a: &str, b: &str) -> Step<Term> {
+        if let Kind::Map(pair) = self.kind(ty)?
+            && self.literal_lengths.get(a) == Some(&1)
+            && self.literal_lengths.get(b) == Some(&1)
+            && let Some(entry) =
+                self.merge_record(&pair, condition, &item_at(a, "0"), &item_at(b, "0"))?
+        {
+            return self.map_from(ty, &[entry], None);
+        }
+        if let Some(record) = self.merge_record(ty, condition, a, b)? {
+            return Ok(record);
+        }
+        let selected = self.select(condition, a, b);
+        let value = self.short(selected, ty)?;
+        self.record_conditional_write(&value, a, b);
+        Ok(value)
+    }
+
+    fn merge_record(&mut self, ty: &Type, condition: &str, a: &str, b: &str) -> Step<Option<Term>> {
+        let (Some(left), Some(right)) = (self.record_fields.get(a), self.record_fields.get(b))
+        else {
+            return Ok(None);
+        };
+        let mut changes = left.iter().zip(right).enumerate().filter(|(_, (x, y))| x != y);
+        let Some((index, (_, other))) = changes.next() else { return Ok(Some(a.into())) };
+        if changes.next().is_some() {
+            return Ok(None);
+        }
+        let Kind::Data(variants) = self.kind(ty)? else { unreachable!("a record has fields") };
+        let mut fields = left.clone();
+        fields[index] =
+            self.merge_local(&variants[0][index], condition, &fields[index], &other.clone())?;
+        self.record(ty, fields).map(Some)
     }
 
     /// If one branch kept the map and the other wrote one key, both preserve other keys.
