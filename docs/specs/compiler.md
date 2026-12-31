@@ -95,6 +95,9 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
   Each of the three annotation tests also checks that the suggested annotation produces no diagnostics.
 
+  Missing function result advice:
+  - `missing_result_help_requires_a_writable_type` checks that E0401 suggests `-> events::Failure<events::Detail>` and reports no diagnostics when that annotation is applied. For an empty list with an unresolved element type, it checks that E0401 asks for the full type after `->` without suggesting `-> List<_>`, and accepts `-> List<int>`. This test does not cover an out-of-scope name in missing function result advice.
+
   Fallible diagnostics and pattern visibility:
   - `fallible_mismatch_help_qualifies_the_combined_type` checks E0401 help and applies the combined fallible type as a variable annotation.
   - `try_help_qualifies_the_suggested_result_type`, `err_return_help_qualifies_the_suggested_result_type`, and `err_local_help_qualifies_the_suggested_binding_type` check E0411 help for `?`, `return Err(...)`, and a local `Err(...)` binding. All four annotation tests check module qualification of the error type and its nested type argument, and expect no diagnostics after applying the annotation.
