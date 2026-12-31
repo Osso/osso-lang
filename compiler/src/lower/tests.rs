@@ -645,15 +645,21 @@ fn early_drops_cover_more_than_one_group_of_variables() {
     }
     let functions =
         lowered(&format!("fn app(mut names: Map<int, List<int>>) {{ {body} names[1][0] = 5; }}"));
-    let before_change = functions
-        .iter()
-        .find_map(|function| {
-            let at = function.code.iter().position(|op| matches!(op, Op::ItemAddress { .. }))?;
-            Some(&function.code[..at])
-        })
-        .unwrap();
-    let drops = before_change
+    let function = functions.iter().find(|f| f.names.iter().any(|(_, n)| &**n == "list0")).unwrap();
+    let mut events = function
+        .code
         .windows(2)
-        .filter(|pair| matches!(pair, [Op::Take { to, .. }, Op::Drop { slot }] if to == slot));
-    assert_eq!(drops.count(), 70);
+        .take_while(|pair| !matches!(pair[0], Op::ItemAddress { .. }))
+        .filter_map(|pair| match pair {
+            [Op::Length { .. }, _] => Some(None),
+            [Op::Take { from, to }, Op::Drop { slot }] if to == slot => Some(Some(*from)),
+            _ => None,
+        });
+    for i in 0..70 {
+        let name = format!("list{i}");
+        let (slot, _) = function.names.iter().find(|(_, n)| &**n == name).unwrap();
+        assert_eq!(events.next(), Some(None), "length of {name}");
+        assert_eq!(events.next(), Some(Some(*slot)), "early drop of {name}");
+    }
+    assert_eq!(events.next(), None);
 }
