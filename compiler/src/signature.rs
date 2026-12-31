@@ -1074,7 +1074,7 @@ fn check_unique_implementations(
 ) -> Vec<(ModuleId, Diagnostic)> {
     let mut errors = Vec::new();
     let prelude = program.find(PRELUDE);
-    let mut seen: Vec<(ItemId, ItemId, &str)> = Vec::new();
+    let mut seen = foldhash::HashMap::default();
     for (index, item) in program.module(module).tree.items.iter().enumerate() {
         let ItemKind::Impl(tree) = &item.kind else { continue };
         let signature = signatures.get(ItemId { module, index: index as u32 });
@@ -1082,15 +1082,10 @@ fn check_unique_implementations(
             continue;
         };
         let name = signatures.of_type(target.item).map_or("", |signature| &signature.name);
-        let is_number = |item: ItemId, name: &str| {
-            Some(item.module) == prelude && ["int", "num"].contains(&name)
-        };
-        let same = seen.iter().find(|(known, ty, other)| {
-            let are_numbers = is_number(*ty, other) && is_number(target.item, name);
-            *known == implemented.item && (*ty == target.item || are_numbers)
-        });
-        if let Some((_, _, other)) = same {
-            let (message, help) = if *other == name {
+        let number = Some(target.item.module) == prelude && matches!(name, "int" | "num");
+        let key = (implemented.item, (!number).then_some(target.item));
+        if let Some(&other) = seen.get(&key) {
+            let (message, help) = if other == name {
                 let message = format!("the trait already has an implementation for `{name}`");
                 (
                     message,
@@ -1101,8 +1096,9 @@ fn check_unique_implementations(
                 (message.to_string(), "keep the one for `num`; an int converts to it")
             };
             errors.push((module, Diagnostic::new("E0309", tree.target.span, message).help(help)));
+        } else {
+            seen.insert(key, name);
         }
-        seen.push((implemented.item, target.item, name));
     }
     errors
 }
@@ -1522,6 +1518,13 @@ mod tests {
         assert_eq!(
             errors(&format!("{source} impl T for num {{ fn t(self) {{}} }}")),
             ["E0309 a trait cannot have implementations for both `int` and `num`"]
+        );
+        assert_eq!(
+            errors("trait T {} impl T for num {} impl T for int {} impl T for num {}"),
+            [
+                "E0309 a trait cannot have implementations for both `int` and `num`",
+                "E0309 the trait already has an implementation for `num`",
+            ]
         );
         let source = "trait T { fn t(self); } impl T for List<int> { fn t(self) {} }";
         assert_eq!(errors(source), [""; 0]);
