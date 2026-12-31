@@ -592,6 +592,16 @@ pure fn present(items: List<int>, at: int) requires 0 <= at && at < items.len() 
     let rows = items.enumerate();
     assert(rows.find(p => at == p.0) == Some((at, items[at])));
 }
+pure fn first(items: List<int>, names: List<str>)
+    requires !items.is_empty() && !names.is_empty()
+    ensures true
+{ assert(items.zip(names).position(p => names[0] == p.1) == Some(0)); }
+pure fn numbered(items: List<str>, x: str) requires items.contains(x) ensures true {
+    assert(items.enumerate().position(p => p.1 == x).is_some());
+}
+pure fn truncated(x: int) ensures true {
+    assert([x, x+1].zip([0]).find(p => p.0 == x+1) == None);
+}
 pure fn branch(a: List<int>, b: List<int>) ensures true {
     let rows = a.zip(b);
     if rows.len() == 2 {
@@ -617,6 +627,9 @@ fn main() {}
             r#"proved: matches "zipped""#,
             r#"proved: matches "zip_hit""#,
             r#"proved: matches "present""#,
+            r#"proved: matches "first""#,
+            r#"proved: matches "numbered""#,
+            r#"proved: matches "truncated""#,
             r#"proved: matches "branch""#,
             r#"disproved: matches "miss""#,
         ],

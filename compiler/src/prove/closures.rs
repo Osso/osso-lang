@@ -170,7 +170,7 @@ impl ItemValue {
     }
 
     /// Match either operand order. The other side must be independent of the item.
-    fn compared_index(&self, field: &str, equal: bool) -> Option<&str> {
+    fn compared_value(&self, field: &str, equal: bool) -> Option<&str> {
         let comparison = if equal {
             &self.value
         } else {
@@ -1057,7 +1057,7 @@ impl<'a> Prover<'a> {
         let len = self.length(list);
         if let Some((PairSource::List(_) | PairSource::Bytes(_), pair)) =
             self.pair_views.get(list).cloned()
-            && let Some(at) = each.compared_index(&self.field(&pair, 0, 0, &each.item)?, false)
+            && let Some(at) = each.compared_value(&self.field(&pair, 0, 0, &each.item)?, false)
         {
             let removed = self.has_index(list, at);
             let source = PairSource::Without { pairs: list.into(), at: at.into() };
@@ -1280,6 +1280,28 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// Equality on one projection searches that input. The caller clips the hit
+    /// to the length of the view because zip can discard a suffix.
+    fn projection_hit(
+        &mut self,
+        source: &PairSource,
+        pair: &Type,
+        each: &ItemValue,
+    ) -> Step<Option<Term>> {
+        let left = each.compared_value(&self.field(pair, 0, 0, &each.item)?, true);
+        let (items, target) = match (source, left) {
+            (PairSource::List(_) | PairSource::Bytes(_), Some(at)) => return Ok(Some(at.into())),
+            (PairSource::Zip(items, _), Some(target)) => (items, target),
+            (PairSource::List(items) | PairSource::Zip(_, items), None) => {
+                let field = self.field(pair, 0, 1, &each.item)?;
+                let Some(target) = each.compared_value(&field, true) else { return Ok(None) };
+                (items, target)
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(format!("(seq.indexof {items} {} 0)", one_item(target))))
+    }
+
     /// On a bounded pair view, select the first match directly. The length can be
     /// specific to one path, so only that path can fix the witness.
     fn select_candidate(
@@ -1290,12 +1312,9 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<bool> {
         let Some((source, pair)) = self.pair_views.get(list).cloned() else { return Ok(false) };
-        if matches!(source, PairSource::List(_) | PairSource::Bytes(_))
-            && let Some(at) = each.compared_index(&self.field(&pair, 0, 0, &each.item)?, true)
-        {
-            self.list_read(list, at, state)?;
-            let valid = self.has_index(list, at);
-            state.path.push(format!("(= {first} (ite {valid} {at} (- 1)))"));
+        if let Some(at) = self.projection_hit(&source, &pair, each)? {
+            let valid = self.has_index(list, "hit");
+            state.path.push(format!("(= {first} (let ((hit {at})) (ite {valid} hit (- 1))))"));
             return Ok(true);
         }
         let Some(count) = self.fold_length(list, state).filter(|&n| n <= STEP_LIMIT) else {
