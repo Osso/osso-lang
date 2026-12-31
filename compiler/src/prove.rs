@@ -2829,14 +2829,7 @@ impl<'a> Prover<'a> {
                     (new, this.data(ty, 0, &[])?)
                 }
                 "List::push" | "Set::insert" => {
-                    let value = &arguments[0];
-                    let result = if path == "Set::insert" {
-                        let present = this.checked_membership(&of, &old, value, &mut state)?;
-                        format!("(not {present})")
-                    } else {
-                        this.data(ty, 0, &[])?
-                    };
-                    (this.push_item(&of, &old, value, &mut state)?, result)
+                    this.push_item(&of, &old, &arguments[0], ty, &mut state)?
                 }
                 "List::pop" => {
                     let (prefix, index) = split_prefix(&old);
@@ -2939,7 +2932,20 @@ impl<'a> Prover<'a> {
         Ok(self.membership(list, key, state))
     }
 
-    fn push_item(&mut self, of: &Type, list: &str, value: &str, state: &mut State) -> Step<Term> {
+    fn push_item(
+        &mut self,
+        of: &Type,
+        list: &str,
+        value: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<(Term, Term)> {
+        let result = if matches!(self.kind(of)?, Kind::Set(_)) {
+            let present = self.checked_membership(of, list, value, state)?;
+            format!("(not {present})")
+        } else {
+            self.data(ty, 0, &[])?
+        };
         let item = one_item(value);
         let new = format!("(seq.++ {list} {item})");
         if self.is_text_list(of)? {
@@ -2951,7 +2957,7 @@ impl<'a> Prover<'a> {
         // A later read can reach this list through a map entry rather than the concat.
         let last = item_at(&sequence, &format!("(- (seq.len {sequence}) 1)"));
         state.path.push(format!("(and (> (seq.len {sequence}) 0) (= {last} {value}))"));
-        Ok(sequence)
+        Ok((sequence, result))
     }
 
     fn change_map(
