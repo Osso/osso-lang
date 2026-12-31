@@ -1466,6 +1466,10 @@ fn input_shares_stdin_and_file_positions_across_copies() {
     );
 }
 
+fn closed_pipe() -> Stdio {
+    Stdio::from(std::io::pipe().unwrap().1)
+}
+
 #[test]
 fn output_that_cannot_be_written() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("output.osl");
@@ -1474,7 +1478,6 @@ fn output_that_cannot_be_written() {
         let mut command = Command::new(env!("CARGO_BIN_EXE_osso"));
         command.arg("run").arg(&file).stdout(out).stderr(errors).output().unwrap()
     };
-    let closed_pipe = || Stdio::from(std::io::pipe().unwrap().1);
     let without_errors = run(Stdio::piped(), closed_pipe());
     assert_eq!(
         (text(&without_errors.stdout), without_errors.status.code()),
@@ -1486,6 +1489,30 @@ fn output_that_cannot_be_written() {
     let error =
         "a\nerror: cannot write to standard output: No space left on device (os error 28)\n";
     assert_eq!((text(&full.stderr), full.status.code()), (error.into(), Some(1)));
+}
+
+#[test]
+fn cli_stdout_failures_do_not_panic_or_mask_exit_status() {
+    let run = |args: &[&str], stdout: Stdio| {
+        Command::new(env!("CARGO_BIN_EXE_osso")).args(args).stdout(stdout).output().unwrap()
+    };
+    let full = std::fs::File::create("/dev/full").unwrap();
+    let version = run(&["--version"], full.into());
+    let stderr = text(&version.stderr);
+    assert_eq!(version.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error: cannot write to standard output:"), "{stderr}");
+
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("failed_stdout.osl");
+    let path = file.to_str().unwrap();
+    for (args, source, code) in [
+        (["check", "--json", path].as_slice(), "fn main() {", 2),
+        (["test", path, "--only", "fails"].as_slice(), r#"test "fails" { assert(false); }"#, 1),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(args, closed_pipe());
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {}", text(&output.stderr));
+    }
+    std::fs::remove_file(&file).unwrap();
 }
 
 #[test]
