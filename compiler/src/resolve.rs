@@ -1,6 +1,6 @@
 //! Module scopes: what each top-level name means.
 
-use crate::ast::{ItemKind, Name, Path, Use};
+use crate::ast::{ItemKind, Name, Use};
 use crate::diagnostic::Diagnostic;
 use crate::program::{ModuleId, Program, TEST_SUFFIX};
 use crate::span::Span;
@@ -285,21 +285,26 @@ impl<'a> Resolver<'a> {
     /// The names that one `use` adds. Unknown names are reported and left out.
     fn import(&mut self, module: ModuleId, import: &'a Use) -> Vec<(&'a Name, Meaning)> {
         let segments = &import.path.segments;
+        let name = segments.iter().map(|segment| &*segment.text).collect::<Vec<_>>().join("::");
         let result = match &import.names {
             None => {
                 let last = segments.last().expect("a path has a segment");
-                self.path(&import.path, module).map(|meaning| vec![(last, meaning)])
+                self.path(segments, &name, module).map(|meaning| vec![(last, meaning)])
             }
-            Some(names) => self.module_named(&import.path, segments.len()).map(|target| {
-                let mut found = Vec::new();
-                for name in names {
-                    match self.member(target, name, module) {
-                        Ok(meaning) => found.push((name, meaning)),
-                        Err(error) => self.errors.push((module, error)),
-                    }
-                }
-                found
-            }),
+            Some(names) => {
+                self.program.find(&name).ok_or_else(|| self.missing_module(segments, &name)).map(
+                    |target| {
+                        let mut found = Vec::new();
+                        for name in names {
+                            match self.member(target, name, module) {
+                                Ok(meaning) => found.push((name, meaning)),
+                                Err(error) => self.errors.push((module, error)),
+                            }
+                        }
+                        found
+                    },
+                )
+            }
         };
         result.unwrap_or_else(|error| {
             self.errors.push((module, error));
@@ -308,46 +313,41 @@ impl<'a> Resolver<'a> {
     }
 
     /// A full path is a module, or an item in a module.
-    fn path(&self, path: &Path, from: ModuleId) -> Result<Meaning, Diagnostic> {
-        let whole = self.module_named(path, path.segments.len());
-        let (last, before) = path.segments.split_last().expect("a path has a segment");
-        if whole.is_ok() || before.is_empty() {
-            return whole.map(Meaning::Module);
+    fn path(&self, segments: &[Name], name: &str, from: ModuleId) -> Result<Meaning, Diagnostic> {
+        if let Some(module) = self.program.find(name) {
+            return Ok(Meaning::Module(module));
         }
-        match self.module_named(path, before.len()) {
-            Ok(module) => self.member(module, last, from),
-            // `std` is no module, so in `std::name` the name is the unknown one.
-            Err(_)
-                if whole.as_ref().is_err_and(|error| error.fix.is_some())
-                    || &*before[0].text == "std" && before.len() == 1 =>
-            {
-                whole.map(Meaning::Module)
-            }
-            Err(error) => Err(error),
+        let Some((prefix, _)) = name.rsplit_once("::") else {
+            return Err(self.missing_module(segments, name));
+        };
+        let (last, before) = segments.split_last().expect("a path has a segment");
+        if let Some(module) = self.program.find(prefix) {
+            return self.member(module, last, from);
         }
+        // `std` is no module, so in `std::name` the name is the unknown one.
+        let whole = self.missing_module(segments, name);
+        if whole.fix.is_some() || prefix == "std" {
+            return Err(whole);
+        }
+        Err(self.missing_module(before, prefix))
     }
 
-    /// The module that the first `length` segments name.
-    fn module_named(&self, path: &Path, length: usize) -> Result<ModuleId, Diagnostic> {
-        let segments = &path.segments[..length];
-        let name = segments.iter().map(|segment| &*segment.text).collect::<Vec<_>>().join("::");
-        self.program.find(&name).ok_or_else(|| {
-            let span = segments[0].span.to(segments[length - 1].span);
-            let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
-            let full = self.full_names(&name);
-            match closest(&name, self.program.importable_names().chain(standard::names())) {
-                _ if full.len() == 1 => error.fix(span, full[0]),
-                _ if full.len() > 1 => {
-                    error.help(format!("write the full path: `{}`", full.join("` or `")))
-                }
-                Some(near) => error.fix(span, near),
-                None if name.starts_with("std::") => {
-                    let all: Vec<_> = standard::names().filter(|name| *name != PRELUDE).collect();
-                    error.help(format!("the modules are `{}`", all.join("`, `")))
-                }
-                None => error.help("paths are absolute and start with the project name or `std`"),
+    fn missing_module(&self, segments: &[Name], name: &str) -> Diagnostic {
+        let span = segments[0].span.to(segments.last().expect("a module path").span);
+        let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
+        let full = self.full_names(name);
+        match closest(name, self.program.importable_names().chain(standard::names())) {
+            _ if full.len() == 1 => error.fix(span, full[0]),
+            _ if full.len() > 1 => {
+                error.help(format!("write the full path: `{}`", full.join("` or `")))
             }
-        })
+            Some(near) => error.fix(span, near),
+            None if name.starts_with("std::") => {
+                let all: Vec<_> = standard::names().filter(|name| *name != PRELUDE).collect();
+                error.help(format!("the modules are `{}`", all.join("`, `")))
+            }
+            None => error.help("paths are absolute and start with the project name or `std`"),
+        }
     }
 
     /// The modules that a path means which is relative, as in Rust: `shape`, `crate::shape`.
@@ -526,6 +526,24 @@ mod tests {
         assert_eq!(scope.get("store"), Some(Meaning::Module(store)));
         assert_eq!(scope.get("load"), Some(Meaning::Item(ItemId { module: store, index: 1 })));
         assert_eq!(scope.get("hidden"), None);
+    }
+
+    #[test]
+    fn a_full_module_path_wins_over_an_item_with_the_same_name() {
+        let program = program(&[
+            ("app", "use app::store::load; use app::store::save;"),
+            ("app::store", "pub fn load() {} pub fn save() {}"),
+            ("app::store::load", "pub fn read() {}"),
+        ]);
+        let resolved = resolve(&program);
+        assert_eq!(resolved.errors, []);
+        let scope = &resolved.scopes[program.find("app").unwrap().0 as usize];
+        let store = program.find("app::store").unwrap();
+        assert_eq!(
+            scope.get("load"),
+            Some(Meaning::Module(program.find("app::store::load").unwrap()))
+        );
+        assert_eq!(scope.get("save"), Some(Meaning::Item(ItemId { module: store, index: 1 })));
     }
 
     #[test]
