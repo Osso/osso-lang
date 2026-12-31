@@ -2456,12 +2456,36 @@ impl<'a> Prover<'a> {
                 if this.updates.contains_key(items) || this.slices.contains_key(items) {
                     this.slices.insert(part.clone(), (items.clone(), start.clone()));
                 }
-                this.list_part(items, part, &ty, &mut state, |text| {
+                let part = this.list_part(items, part, &ty, &mut state, |text| {
                     format!("(str.substr {text} {start} {length})")
-                })?
+                })?;
+                let count = this.slice_count(&values, inclusive, &state);
+                this.counted_part(part, count, &ty, &mut state)?
             };
             Ok(vec![(state, Exit::Value(part))])
         })
+    }
+
+    fn slice_count(&self, values: &[Term], inclusive: bool, state: &State) -> Option<usize> {
+        let start = values[1].parse::<usize>().ok()?;
+        let end = match values.get(2) {
+            Some(end) => end.parse::<usize>().ok()?.checked_add(usize::from(inclusive))?,
+            None => self.fold_length(&values[0], state)?,
+        };
+        end.checked_sub(start)
+    }
+
+    fn counted_part(
+        &mut self,
+        part: Term,
+        count: Option<usize>,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let Some(count) = count else { return Ok(part) };
+        let part = self.short(part, ty)?;
+        state.path.push(format!("(= (seq.len {part}) {count})"));
+        Ok(part)
     }
 
     fn is_text_list(&self, ty: &Type) -> Step<bool> {
@@ -2931,6 +2955,37 @@ impl<'a> Prover<'a> {
         self.char_views.contains(list).then(|| format!(r#"(join_text {list} "")"#))
     }
 
+    fn clipped_part(
+        &mut self,
+        list: &str,
+        n: &str,
+        take: bool,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let count = self.fold_length(list, state).and_then(|length| {
+            let prefix = n.parse::<i128>().ok()?.clamp(0, length as i128) as usize;
+            Some(if take { prefix } else { length - prefix })
+        });
+        let part = if take {
+            let part = format!("(seq.extract {list} 0 {n})");
+            self.list_part(list, part, ty, state, |text| {
+                format!(r#"(ite (<= {n} 0) "" (ite (>= {n} (str.len {text})) {text} (str.substr {text} 0 {n})))"#)
+            })?
+        } else {
+            let part = format!("(seq.extract {list} (ite (< {n} 0) 0 {n}) (seq.len {list}))");
+            self.list_part(list, part, ty, state, |s| {
+                let tail = format!("(str.substr {s} {n} (- (str.len {s}) {n}))");
+                format!(r#"(ite (<= {n} 0) {s} (ite (>= {n} (str.len {s})) "" {tail}))"#)
+            })?
+        };
+        if take && let Some(text) = self.character_source(list) {
+            // Avoid a second substring search when the source is a conditional list.
+            state.path.push(format!(r#"(str.prefixof (join_text {part} "") {text})"#));
+        }
+        self.counted_part(part, count, ty, state)
+    }
+
     /// A sequence of characters and its source text use the same scalar positions.
     fn list_part(
         &mut self,
@@ -3311,23 +3366,8 @@ impl<'a> Prover<'a> {
             }
             // Split the boundary cases explicitly: the solver otherwise has to infer the
             // clipping rules of two different sequence theories to rejoin the parts.
-            "List::take" => {
-                let part = format!("(seq.extract {a} 0 {b})");
-                let Some(text) = self.character_source(a) else { return Ok(part) };
-                let prefix = format!(
-                    r#"(ite (<= {b} 0) "" (ite (>= {b} (str.len {text})) {text} (str.substr {text} 0 {b})))"#
-                );
-                let view = self.character_view(part, &prefix, ty, state)?;
-                // Avoid a second substring search when the source is a conditional list.
-                state.path.push(format!(r#"(str.prefixof (join_text {view} "") {text})"#));
-                view
-            }
-            "List::skip" => {
-                let part = format!("(seq.extract {a} (ite (< {b} 0) 0 {b}) (seq.len {a}))");
-                self.list_part(a, part, ty, state, |s| {
-                    let tail = format!("(str.substr {s} {b} (- (str.len {s}) {b}))");
-                    format!(r#"(ite (<= {b} 0) {s} (ite (>= {b} (str.len {s})) "" {tail}))"#)
-                })?
+            "List::take" | "List::skip" => {
+                self.clipped_part(a, b, path == "List::take", ty, state)?
             }
             "Option::is_some" | "Option::is_none" => {
                 let variant = if path == "Option::is_some" { SOME } else { NONE };

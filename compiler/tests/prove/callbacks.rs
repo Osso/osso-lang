@@ -397,6 +397,47 @@ fn main() {}
 }
 
 #[test]
+fn slice_counts_follow_checked_bounds_and_clipping() {
+    let file = "parts.osl";
+    write_program(
+        file,
+        r#"pure fn pair(a: List<int>) -> int
+    requires a.len() >= 3
+    ensures result == a[1] + a[2]
+{ a.slice(1..=2).fold(0, (s,x) => s + x) }
+pure fn tail(a: bytes) -> int
+    requires a.len() == 3
+    ensures result == a[1] + a[2]
+{ let mut s = 0; for b in a.slice(1..) { s += b; } s }
+pure fn middle(a: List<int>) -> int
+    requires a.len() == 3
+    ensures result == a[1]
+{ a.take(2).skip(1).fold(0, (s,x) => s + x) }
+pure fn clipped() -> int
+    ensures result == 1
+{ [1].take(9).skip(0).fold(0, (s,x) => s + x) }
+pure fn invalid() -> int
+    ensures result == 1
+{ [1].slice(0..2).fold(0, (s,x) => s + x) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: parts "pair""#,
+            r#"proved: parts "tail""#,
+            r#"proved: parts "middle""#,
+            r#"proved: parts "clipped""#,
+            r#"disproved: parts "invalid""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn resized_sequences_use_the_new_count_only_on_the_changed_path() {
     let file = "resized.osl";
     write_program(
