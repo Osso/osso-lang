@@ -52,6 +52,13 @@ fn projected_row_keys_follow_the_captured_values() {
 {
     Set::from(rows).has(source.map(x => x + shift))
 }
+pure fn branches(rows: List<List<int>>, xs: List<int>, d: int, flag: bool) ensures true {
+    let set = Set::from(rows);
+    let key = if flag { xs.map(x => x + d) } else { xs.map(x => x - d) };
+    if flag {
+        assert(set.has(key) == rows.contains(xs.map(y => y + d)));
+    }
+}
 pure fn changed(x: int) ensures true {
     let source = [x];
     let mut shift = 1;
@@ -65,7 +72,11 @@ pure fn changed(x: int) ensures true {
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"proved: row_keys "lookup""#, r#"disproved: row_keys "changed""#,],
+        [
+            r#"proved: row_keys "lookup""#,
+            r#"proved: row_keys "branches""#,
+            r#"disproved: row_keys "changed""#,
+        ],
         "{report}"
     );
 }

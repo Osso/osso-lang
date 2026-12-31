@@ -1056,7 +1056,7 @@ impl<'a> Prover<'a> {
                 self.record_mapped_entries(list, &each, &result, ty)?;
                 let count = self.fold_length(list, state);
                 self.counted_part(result.clone(), count, ty, state)?;
-                self.map_facts(list, each, &result, ty)
+                self.map_facts(list, &each, &result, ty)?
             }
             "List::filter" => {
                 let facts = self.filter_facts(list, &each, &result, state)?;
@@ -1107,7 +1107,13 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
-    fn map_facts(&mut self, list: &str, each: ItemValue, result: &str, ty: &Type) -> Vec<Term> {
+    fn map_facts(
+        &mut self,
+        list: &str,
+        each: &ItemValue,
+        result: &str,
+        ty: &Type,
+    ) -> Step<Vec<Term>> {
         let mut facts = vec![
             format!("(= (seq.len {result}) {})", self.length(list)),
             self.for_items(list, |index, item| {
@@ -1118,16 +1124,24 @@ impl<'a> Prover<'a> {
             let joined = super::with_separator(list, suffix);
             facts.push(format!(r#"(= (join_text {result} "") {joined})"#));
         }
-        // A lookup with a projected key need not read any individual column.
-        let key = (list.to_owned(), ty.clone());
-        if let Some((previous, projection)) = self.projections.get(&key) {
-            let same = self.for_items(list, |_, item| {
-                format!("(= {} {})", projection.at(item), each.at(item))
-            });
-            facts.push(format!("(=> {same} (= {previous} {result}))"));
-        }
-        self.projections.insert(key, (result.to_owned(), each));
-        facts
+        // An array of singleton sequences describes every column of a lookup key.
+        // Outside the source bounds all projections give the empty sequence.
+        let sort = self.sort(ty)?;
+        let build = match self.projections.get(ty) {
+            Some(name) => name.clone(),
+            None => {
+                let name = self.unused_name();
+                self.tell(&format!("(declare-fun {name} ((Array Int {sort})) {sort})"))?;
+                self.projections.insert(ty.clone(), name.clone());
+                name
+            }
+        };
+        let inside = self.has_index(list, "index");
+        let value = one_item(&each.at(&self.item(list, "index")));
+        let columns =
+            format!("(lambda ((index Int)) (ite {inside} {value} (as seq.empty {sort})))");
+        facts.push(format!("(= {result} ({build} {columns}))"));
+        Ok(facts)
     }
 
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.
