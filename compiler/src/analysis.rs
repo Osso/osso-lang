@@ -13,7 +13,8 @@ use osso_binding::Interface;
 pub struct Analysis {
     pub resolved: Resolved,
     pub signatures: Signatures,
-    /// `check` preserves BodyId order: module, item, then field defaults before methods.
+    /// Keep these entries in strictly increasing `BodyId` order for `Self::body`.
+    /// `check` emits this order: module, item, then field defaults before methods.
     pub bodies: Vec<(BodyId, Body)>,
     pub attributes: Vec<(AttributePlace, Attribute)>,
 }
