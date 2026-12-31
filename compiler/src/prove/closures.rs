@@ -448,7 +448,9 @@ impl<'a> Prover<'a> {
             Ok(Kind::List(_)) => Sequence::List,
             Ok(Kind::Bytes) => Sequence::Bytes,
             _ => {
-                return unknown("`prove` supports `for` only over lists, `bytes` and direct ranges");
+                return unknown(
+                    "`prove` supports `for` only over lists, `bytes` and direct ranges",
+                );
             }
         };
         let flows = self.eval(frame, values, state)?;
