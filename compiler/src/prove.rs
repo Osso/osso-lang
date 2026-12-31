@@ -2987,7 +2987,14 @@ impl<'a> Prover<'a> {
             )
         };
         let matched = format!("({predicate} {part} {text})");
-        self.tell(&format!("(assert (=> {matched} (and (<= {size} {bytes}) (= (char_index {text} {offset}) {index}))))"))?;
+        // Give the solver the matching substring directly. Deriving it from prefixof or
+        // suffixof can otherwise require a search over possible string lengths.
+        let start = if prefix { "0" } else { &index };
+        self.tell(&format!(
+            "(assert (=> {matched} (and (<= {size} {bytes})
+                (= (char_index {text} {offset}) {index})
+                (= (str.substr {text} {start} (str.len {part})) {part}))))"
+        ))?;
         Ok(matched)
     }
 
