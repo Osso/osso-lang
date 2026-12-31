@@ -884,6 +884,8 @@ fn main() {}
 fn fractional_hints_preserve_exact_values_and_integer_parameters() {
     let main = r#"const STEP: num = 7 / 19;
 pure fn scale(x: num) -> num requires STEP == x ensures result == 7 { x * 19 }
+pure fn reverse(x: num) -> num requires -STEP == x ensures result == -7 { x * 19 }
+pure fn inline(x: num) -> num requires x == -(7 / 19) ensures result == -7 { x * 19 }
 pure fn weight(x: num) -> num requires x == -0.03125 ensures result == -1 { x * 32 }
 pure fn wrong(x: num) -> bool requires x == 3 / 17 ensures result { false }
 pure fn impossible(n: int) -> bool requires n == 3 / 17 ensures result { false }
@@ -894,13 +896,14 @@ fn main() {}
     assert_eq!(code, 1, "{report}");
     assert!(report.contains("x = 3/17"), "{report}");
     assert!(report.contains(r#"too few inputs: app "contract of impossible""#), "{report}");
-    assert!(report.ends_with("2 passed, 1 failed, 0 unchanged since their last pass"), "{report}");
+    assert!(report.ends_with("4 passed, 1 failed, 0 unchanged since their last pass"), "{report}");
 }
 
 #[test]
 fn float_equality_samples_fractional_literals_and_signed_constants() {
     let main = r#"const OFFSET: float = -257.125f;
 pure fn level(x: float) -> float requires OFFSET == x ensures result == OFFSET { x }
+pure fn reverse(x: float) -> float requires x == -OFFSET ensures result == 257.125f { x }
 pure fn wrong(x: float) -> bool requires x == 0.03125f ensures result { false }
 fn main() {}
 "#;
@@ -908,6 +911,7 @@ fn main() {}
     let (report, code) = project.test(&["--counts"]);
     assert_eq!(code, 1, "{report}");
     assert!(report.contains(r#""contract of level": 500 generated inputs"#), "{report}");
+    assert!(report.contains(r#""contract of reverse": 500 generated inputs"#), "{report}");
     assert!(report.contains("x = 0.03125"), "{report}");
 }
 

@@ -656,14 +656,18 @@ pub fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
             [hir::Part::Text(span)] => Some(literal::string(span.text(source))),
             _ => None,
         },
-        ExprKind::Negate(value) => match literal_value(value, source)? {
-            Constant::Number(text) => Some(Constant::Number(literal::negate_number(&text))),
-            Constant::Float(bits) => Some(Constant::Float((-f64::from_bits(bits)).to_bits())),
-            _ => None,
-        },
+        ExprKind::Negate(value) => negate_literal(literal_value(value, source)?),
         ExprKind::Convert { conversion: Conversion::IntToNum, value } => {
             literal_value(value, source)
         }
+        _ => None,
+    }
+}
+
+pub(crate) fn negate_literal(value: Constant) -> Option<Constant> {
+    match value {
+        Constant::Number(text) => Some(Constant::Number(literal::negate_number(&text))),
+        Constant::Float(bits) => Some(Constant::Float((-f64::from_bits(bits)).to_bits())),
         _ => None,
     }
 }

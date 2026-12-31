@@ -2,7 +2,7 @@
 
 use crate::analysis::Analysis;
 use crate::ast::BinaryOp;
-use crate::check::{BodyId, literal_value};
+use crate::check::{BodyId, literal_value, negate_literal};
 use crate::hir::{Body, Conversion, Expr, ExprKind, LocalId};
 use crate::ir::Constant;
 use crate::literal;
@@ -105,7 +105,7 @@ impl<'a> Constants<'a> {
     ) -> Option<(LocalId, Constant)> {
         let (local, promoted) = before_promotion(local);
         let ExprKind::Local(id) = local else { return None };
-        let resolved = self.resolve(module, value)?;
+        let mut resolved = self.resolve(module, value)?;
         if let Some(number) = resolved.whole {
             return Some((*id, Constant::Number(number.to_string().into())));
         }
@@ -113,9 +113,14 @@ impl<'a> Constants<'a> {
         if promoted {
             return None;
         }
+        let mut negative = false;
+        while let ExprKind::Negate(inner) = &resolved.expression.kind {
+            negative = !negative;
+            resolved = self.resolve(resolved.module, inner)?;
+        }
         let source = &program.module(resolved.module).source.text;
         let literal = self.argument_literal(resolved.expression, source)?;
-        Some((*id, literal))
+        Some((*id, if negative { negate_literal(literal)? } else { literal }))
     }
 
     fn length_input(
