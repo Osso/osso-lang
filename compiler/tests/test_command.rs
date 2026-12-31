@@ -155,6 +155,22 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn changing_generated_tuple_arity_invalidates_a_contract_pass() {
+    let source = "pure fn probe(padding: (bool,), n: int) -> int\n    ensures result != 25\n{ n }\nfn main() {}\n";
+    let project = Project::new("tuple_inputs", &[("main.osl", source)]);
+    assert_eq!(
+        project.test(&[]),
+        ("1 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+    );
+    // The extra draw changes which integers occur in the 500 generated cases.
+    project.write("main.osl", &source.replace("(bool,)", "(bool, bool)"));
+    let (output, status) = project.test(&[]);
+    assert_eq!(status, 1, "{output}");
+    assert!(output.contains("the contract does not hold: ensures result != 25"), "{output}");
+    assert!(output.contains("n = 25"), "{output}");
+}
+
+#[test]
 fn shared_dependencies_keep_independent_test_results() {
     let tests = r#"use app::store::double;
 test "one" { assert(double(1) == 2); }

@@ -61,15 +61,17 @@ pub fn keys(
     for test in tests {
         let root = &known[&Part::Function(*test)];
         let mut open = root.uses.clone();
-        // A function whose contract is checked gets values of these types.
+        // The generator follows the full input shape, not just the set of named types.
+        let mut hash = root.hash;
         if let FunctionId::Body(id) = test
             && let Some(body) = analysis.body(*id)
         {
             for param in &body.params {
-                names.type_text(&body.locals[param.0 as usize].ty, &mut open);
+                let input = names.type_text(&body.locals[param.0 as usize].ty, &mut open);
+                hash = hash_of(&(hash, input));
             }
         }
-        roots.push((root.hash, groups.number(open)));
+        roots.push((hash, groups.number(open)));
     }
     let dependencies = map_parallel(&groups.into_list(), |group| {
         reachable_hash(&known, group.iter().chain(&always).copied())
