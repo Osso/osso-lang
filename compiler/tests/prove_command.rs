@@ -1119,6 +1119,53 @@ fn main() {}
 }
 
 #[test]
+fn assumed_conjunctions_expose_bounds_without_assuming_disjunctions() {
+    let file = "bounds.osl";
+    write_program(
+        file,
+        r#"pure fn sum(lo: int, hi: int) -> int
+    requires lo == -6 && hi == -2
+    ensures result == -18
+{ let mut s = 0; for i in lo..hi { s += i; } s }
+pure fn length() -> int
+    ensures result >= 0 && result == 3
+{ 3 }
+pure fn count() -> int
+    ensures result == 3
+{ let mut n = 0; for _ in 0..length() { n += 1; } n }
+pure fn guarded(n: int) -> int
+    requires n != 0 && 12.div(n) == 3
+    ensures result == 3
+{ 12.div(n) }
+pure fn panic_at_zero(n: int) -> int
+    requires n == 0 && 12.div(n) == 3
+    ensures true
+{ n }
+pure fn choice(n: int) -> int
+    requires (n == 1 || n == 2) && n > 0
+    ensures result == 1
+{ n }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: bounds "sum""#,
+            r#"proved: bounds "length""#,
+            r#"proved: bounds "count""#,
+            r#"proved: bounds "guarded""#,
+            r#"disproved: bounds "panic_at_zero""#,
+            r#"disproved: bounds "choice""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("division by zero"), "{report}");
+    assert!(report.contains("n = 2"), "{report}");
+}
+
+#[test]
 fn range_loops_use_exact_endpoints_in_order() {
     let file = "ranges.osl";
     write_program(

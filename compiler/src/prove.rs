@@ -521,9 +521,7 @@ impl<'a> Prover<'a> {
             state.locals.insert(*param, value);
         }
         for condition in &frame.body.requires {
-            let (next, holds) = self.contract(frame, condition, state)?;
-            state = next;
-            state.path.push(holds);
+            state = self.assume_contract(frame, condition, state)?;
         }
         if !self.has_length_witness(frame) && !self.may_reach(&state)? {
             return unknown("no input meets `requires`");
@@ -2399,6 +2397,31 @@ impl<'a> Prover<'a> {
     }
 
     /// A condition of `requires` or `ensures`.
+    /// On a path that assumes a conjunction, each operand is a fact. Keep them
+    /// separate so later bounds can read an equality without solving a conditional.
+    fn assume_contract(
+        &mut self,
+        frame: Frame<'a>,
+        expr: &'a Expr,
+        mut state: State,
+    ) -> Step<State> {
+        let mut pending = vec![expr];
+        while let Some(condition) = pending.pop() {
+            if let ExprKind::Binary { operator: BinaryOp::And, left, right } = &condition.kind {
+                pending.extend([right.as_ref(), left.as_ref()]);
+                continue;
+            }
+            let (next, holds) = self.contract(frame, condition, state)?;
+            state = next;
+            let stopped = holds == "false";
+            state.path.push(holds);
+            if stopped {
+                break;
+            }
+        }
+        Ok(state)
+    }
+
     fn contract(&mut self, frame: Frame<'a>, expr: &'a Expr, state: State) -> Step<(State, Term)> {
         let outer = std::mem::replace(&mut self.in_contract, true);
         let result = self.condition(frame, expr, state);
@@ -2499,9 +2522,7 @@ impl<'a> Prover<'a> {
         }
         let outer = std::mem::replace(&mut self.assumes, true);
         for condition in &inner.body.ensures {
-            let (next, holds) = self.contract(inner, condition, callee)?;
-            callee = next;
-            callee.path.push(holds);
+            callee = self.assume_contract(inner, condition, callee)?;
         }
         self.assumes = outer;
         Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))])
