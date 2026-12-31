@@ -392,6 +392,74 @@ fn errors_cannot_be_ignored() {
     );
 }
 
+const COMBINED_EVENT_RESULT: &str = "int ! events::Failure<events::Detail> | str";
+const EVENT_FAILURE: &str = "events::Failure { detail: events::Detail {} }";
+
+fn check_with_events(source: &str) -> Vec<String> {
+    let app = format!("use app::events; {source}");
+    let events = "pub struct Detail {} pub struct Failure<T> { pub detail: T }
+        pub fn take() -> int ! Failure<Detail> { 1 }";
+    check_all(&[("app", &app), ("app::events", events)])
+}
+
+#[test]
+fn fallible_mismatch_help_qualifies_the_combined_type() {
+    let check = |annotation: &str| {
+        check_with_events(&format!(
+            "fn other() -> int ! str {{ 2 }}
+            fn f(flag: bool) {{ let result{annotation} = if flag {{ events::take() }} else {{ other() }}; }}"
+        ))
+    };
+    assert_eq!(
+        check(""),
+        [format!(
+            "E0401 expected `int ! Failure<Detail>`, found `int ! str` [declare the type `{COMBINED_EVENT_RESULT}` for the variable or the function result, or handle the error with `match`]"
+        )]
+    );
+    assert_eq!(check(&format!(": {COMBINED_EVENT_RESULT}")), NONE);
+}
+
+#[test]
+fn try_help_qualifies_the_suggested_result_type() {
+    let check =
+        |result: &str| check_with_events(&format!("fn f() -> {result} {{ events::take()? }}"));
+    assert_eq!(
+        check("int ! str"),
+        [format!(
+            "E0411 `?` returns `Failure<Detail>`, which the result type `int ! str` does not have [declare the result as `{COMBINED_EVENT_RESULT}`, or handle the error]"
+        )]
+    );
+    assert_eq!(check(COMBINED_EVENT_RESULT), NONE);
+}
+
+#[test]
+fn err_return_help_qualifies_the_suggested_result_type() {
+    let check = |result: &str| {
+        check_with_events(&format!("fn f() -> {result} {{ return Err({EVENT_FAILURE}); }}"))
+    };
+    assert_eq!(
+        check("int ! str"),
+        [format!(
+            "E0411 the result type does not have the error `Failure<Detail>` [declare the result as `{COMBINED_EVENT_RESULT}`]"
+        )]
+    );
+    assert_eq!(check(COMBINED_EVENT_RESULT), NONE);
+}
+
+#[test]
+fn err_local_help_qualifies_the_suggested_binding_type() {
+    let check = |ty: &str| {
+        check_with_events(&format!("fn f() {{ let name: {ty} = Err({EVENT_FAILURE}); }}"))
+    };
+    assert_eq!(
+        check("int ! str"),
+        [format!(
+            "E0411 the result type does not have the error `Failure<Detail>` [write the type before the value: `let name: {COMBINED_EVENT_RESULT} = ...`]"
+        )]
+    );
+    assert_eq!(check(COMBINED_EVENT_RESULT), NONE);
+}
+
 #[test]
 fn a_match_covers_every_value() {
     let start = "enum E { X, Y(int) } struct S { a: int } fn f() -> bool ! E | S { true }";
