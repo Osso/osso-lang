@@ -1489,6 +1489,47 @@ fn output_that_cannot_be_written() {
 }
 
 #[test]
+fn failed_stderr_preserves_exit_status() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("failed_stderr.osl");
+    let run = |args: &[&str]| {
+        let stderr = std::fs::File::create("/dev/full").unwrap();
+        Command::new(env!("CARGO_BIN_EXE_osso")).args(args).stderr(stderr).output().unwrap()
+    };
+    for (case, command, source, stdout, code) in [
+        (
+            "main returns Err",
+            "run",
+            "struct E { why: str }\nfn main() -> () ! E { return Err(E { why: \"no\" }); }",
+            "",
+            1,
+        ),
+        (
+            "main joins a panicked task",
+            "run",
+            r#"use std::task;
+                fn fail() -> int { panic("failure"); }
+                fn main() {
+                    let t = task::spawn(() => fail());
+                    assert(t.join().is_err());
+                    print("joined");
+                }"#,
+            "joined\n",
+            0,
+        ),
+        ("check rejects invalid source", "check", "fn main() {", "", 2),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let output = run(&[command, file.to_str().unwrap()]);
+        assert_eq!(
+            (text(&output.stdout).as_str(), output.status.code()),
+            (stdout, Some(code)),
+            "{case}"
+        );
+    }
+    assert_eq!(run(&["not-a-command"]).status.code(), Some(2));
+}
+
+#[test]
 fn eval_can_use_the_modules_of_the_project() {
     let root = project("evaluated");
     let eval = |expression: &str| {
