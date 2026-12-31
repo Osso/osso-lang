@@ -488,6 +488,26 @@ fn release_filter_needs_clang_only_for_selected_uncached_tests() {
 }
 
 #[test]
+fn whole_number_lengths_guide_generation_in_exact_expressions() {
+    let main = "pure fn decimal(s: bytes) -> int
+    requires s.len() == 257.0
+{ s.len() }
+pure fn exponent(s: bytes) -> int
+    requires s.len() == 2.57e2
+{ s.len() }
+pure fn quotient(s: bytes) -> int
+    requires s.len() == 514 / 2
+{ s.len() }
+fn main() {}
+";
+    let project = Project::new("whole_lengths", &[("main.osl", main)]);
+    assert_eq!(
+        project.test(&[]),
+        ("3 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+    );
+}
+
+#[test]
 fn generated_text_targets_both_byte_and_character_counts() {
     let main = "pure fn by_bytes(s: str) -> int
     requires s.byte_len() == 257 && s.char_count() < 257

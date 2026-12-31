@@ -45,6 +45,9 @@ fn add_numbers(analysis: &Analysis, expr: &Expr, found: &mut Vec<i64>) {
 /// The value of an expression that has only literals and constants.
 fn known(analysis: &Analysis, expr: &Expr) -> Option<i64> {
     match &expr.kind {
+        ExprKind::Literal(Constant::Number(text)) if text.contains(['.', 'e', 'E']) => {
+            osso_runtime::number::parse_num(text)?.as_wide()?.try_into().ok()
+        }
         ExprKind::Literal(Constant::Number(text)) => text.parse().ok(),
         ExprKind::Const(item) => {
             let id = BodyId { item: *item, method: None };
@@ -58,6 +61,7 @@ fn known(analysis: &Analysis, expr: &Expr) -> Option<i64> {
                 BinaryOp::Add => left.checked_add(right),
                 BinaryOp::Sub => left.checked_sub(right),
                 BinaryOp::Mul => left.checked_mul(right),
+                BinaryOp::Div if left.checked_rem(right)? == 0 => left.checked_div(right),
                 _ => None,
             }
         }
