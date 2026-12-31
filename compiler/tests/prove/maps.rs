@@ -54,6 +54,33 @@ pure fn count(x: int) ensures true {
 }
 
 #[test]
+fn extra_set_items_change_equality_only_for_new_members() {
+    let file = "set_append.osl";
+    write_program(
+        file,
+        r#"pure fn appended(rows: List<List<int>>, row: List<int>) ensures true {
+    let old = Set::from(rows);
+    let mut known = old;
+    if !known.has(row) { known.insert(row); }
+    assert(known == Set::from(rows + [row]));
+    assert((Set::from([row] + rows) == old) == old.has(row));
+}
+pure fn changed(n: int) ensures true {
+    let xs = [n];
+    assert(Set::from(xs) == Set::from(xs + [n, n + 1]));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: set_append "appended""#, r#"disproved: set_append "changed""#],
+        "{report}"
+    );
+}
+
+#[test]
 fn set_insertion_reports_new_members_and_preserves_the_snapshot() {
     let file = "insert_rows.osl";
     write_program(

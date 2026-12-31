@@ -1371,7 +1371,10 @@ impl<'a> Prover<'a> {
         present: &str,
         entry: &str,
     ) -> Step<()> {
-        if let Some((left, right)) = self.concatenations.get(input).cloned() {
+        if let Some((left, right)) = self.concatenations.get(input).cloned()
+            && self.entry_list(&left)
+            && self.entry_list(&right)
+        {
             let (in_left, a) = self.map_position(pair, &left, key)?;
             let (in_right, b) = self.map_position(pair, &right, key)?;
             let first = item_at(&left, &a);
@@ -1589,9 +1592,20 @@ impl<'a> Prover<'a> {
     pub(super) fn same_members(&self, a: &str, b: &str) -> Term {
         let included =
             |left, right| self.for_items(left, |_, item| self.list_contains(right, item));
+        // Adding items changes membership only if the extra part has a new item.
+        for (whole, base) in [(a, b), (b, a)] {
+            if let Some((left, right)) = self.concatenations.get(whole) {
+                if left == base {
+                    return included(right, base);
+                }
+                if right == base {
+                    return included(left, base);
+                }
+            }
+        }
         let ab = included(a, b);
         let ba = included(b, a);
-        format!("(and {ab} {ba})")
+        format!("(or (= {a} {b}) (and {ab} {ba}))")
     }
 
     /// Z3 needs an index to use the facts about a mapped list.

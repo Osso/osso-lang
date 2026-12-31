@@ -1931,7 +1931,7 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => {
-                return self.concat_sequence(a, b, ty, matches!(kind, Kind::Bytes), state);
+                return self.concat_sequence(a, b, ty, state);
             }
             _ if matches!(kind, Kind::Bool | Kind::Str | Kind::Bytes)
                 || matches!(ty, Type::Tuple(_)) =>
@@ -3419,18 +3419,9 @@ impl<'a> Prover<'a> {
         (a, b)
     }
 
-    fn concat_sequence(
-        &mut self,
-        a: &str,
-        b: &str,
-        ty: &Type,
-        bytes: bool,
-        state: &mut State,
-    ) -> Step<Term> {
+    fn concat_sequence(&mut self, a: &str, b: &str, ty: &Type, state: &mut State) -> Step<Term> {
         let term = format!("(seq.++ {a} {b})");
-        if bytes || (self.entry_list(a) && self.entry_list(b)) {
-            self.concatenations.insert(term.clone(), (a.into(), b.into()));
-        }
+        self.concatenations.insert(term.clone(), (a.into(), b.into()));
         let count = self
             .fold_length(a, state)
             .and_then(|left| left.checked_add(self.fold_length(b, state)?));
