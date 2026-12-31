@@ -3,7 +3,7 @@
 use crate::analysis::Analysis;
 use crate::ast::BinaryOp;
 use crate::check::BodyId;
-use crate::hir::{Body, Expr, ExprKind, LocalId, Part};
+use crate::hir::{Body, Conversion, Expr, ExprKind, LocalId, Part};
 use crate::ir::Constant;
 use crate::literal;
 use crate::resolve::ItemId;
@@ -63,6 +63,10 @@ impl<'a> Constants<'a> {
         value: &Expr,
         source: &str,
     ) -> Option<(LocalId, Constant)> {
+        let local = match local {
+            ExprKind::Convert { conversion: Conversion::IntToNum, value } => &value.kind,
+            other => other,
+        };
         let ExprKind::Local(id) = local else { return None };
         let value = match &value.kind {
             ExprKind::Literal(value @ (Constant::Bytes(_) | Constant::Str(_))) => value.clone(),
@@ -106,12 +110,15 @@ impl<'a> Constants<'a> {
     /// The value of an expression that has only literals and constants.
     fn known(&mut self, expr: &Expr) -> Option<i64> {
         match &expr.kind {
-            ExprKind::Literal(Constant::Number(text)) if text.contains(['.', 'e', 'E']) => {
-                osso_runtime::number::parse_num(text)?.as_wide()?.try_into().ok()
-            }
-            ExprKind::Literal(Constant::Number(text)) => text.parse().ok(),
+            ExprKind::Literal(Constant::Number(text)) => whole_literal(text),
             ExprKind::Const(item) => self.constant(*item),
-            ExprKind::Negate(value) => self.known(value)?.checked_neg(),
+            ExprKind::Negate(value) => match &value.kind {
+                // The magnitude of i64::MIN does not fit until the sign is applied.
+                ExprKind::Literal(Constant::Number(text)) => {
+                    whole_literal(&literal::negate_number(text))
+                }
+                _ => self.known(value)?.checked_neg(),
+            },
             ExprKind::Convert { value, .. } => self.known(value),
             ExprKind::Binary { operator, left, right } => {
                 whole_result(*operator, self.known(left)?, self.known(right)?)
@@ -128,6 +135,14 @@ impl<'a> Constants<'a> {
         let value = self.known(&body.value);
         self.values.insert(item, value);
         value
+    }
+}
+
+fn whole_literal(text: &str) -> Option<i64> {
+    if text.contains(['.', 'e', 'E']) {
+        osso_runtime::number::parse_num(text)?.as_wide()?.try_into().ok()
+    } else {
+        text.parse().ok()
     }
 }
 
