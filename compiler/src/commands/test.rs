@@ -153,7 +153,9 @@ impl Passes {
     ) -> io::Result<Self> {
         let command = std::fs::metadata("/proc/self/exe")?;
         let mut hasher = DefaultHasher::new();
-        (command.len(), command.mtime(), command.mtime_nsec(), object, limit).hash(&mut hasher);
+        // The object name contains the binding cache key. Its directory moves with the project.
+        let binding = object.and_then(Path::file_name);
+        (command.len(), command.mtime(), command.mtime_nsec(), binding, limit).hash(&mut hasher);
         let name = match mode {
             Mode::Dev => "passes",
             Mode::Release { contracts: false } => "passes-release",

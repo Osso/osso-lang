@@ -572,6 +572,29 @@ fn the_example_of_a_library_gives_its_expected_output() {
 }
 
 #[test]
+fn moving_a_binding_project_preserves_passes_until_the_crate_changes() {
+    let root = copy_binding_example("binding-pass");
+    std::fs::write(root.join("src/main.test.osl"), "test \"plain\" { assert(2 + 2 == 4); }")
+        .unwrap();
+    let check = |path: &Path, expected: &str| {
+        let (out, errors, code) = osso(&["test", path.to_str().unwrap(), "--only", "plain"]);
+        assert_eq!(code, 0, "{errors}");
+        assert!(out.starts_with(expected), "{out}");
+    };
+    let ran = "1 passed, 0 failed, 0 unchanged";
+    check(&root, ran);
+    let moved = root.join("moved");
+    std::fs::create_dir(&moved).unwrap();
+    for name in ["osso.toml", "src", "bindings", ".osso"] {
+        std::fs::rename(root.join(name), moved.join(name)).unwrap();
+    }
+    check(&moved, "0 passed, 0 failed, 1 unchanged");
+    std::fs::write(moved.join("bindings/revision"), "2").unwrap();
+    check(&moved, ran);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn binding_cache_rejects_inputs_changed_during_build() {
     let root = copy_binding_example("binding-cache-mutation");
     let bindings = root.join("bindings");
