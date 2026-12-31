@@ -599,6 +599,20 @@ fn main() {}
 }
 
 #[test]
+fn float_equality_samples_fractional_literals_and_signed_constants() {
+    let main = r#"const OFFSET: float = -257.125f;
+pure fn level(x: float) -> float requires OFFSET == x ensures result == OFFSET { x }
+pure fn wrong(x: float) -> bool requires x == 0.03125f ensures result { false }
+fn main() {}
+"#;
+    let project = Project::new("float_equals", &[("main.osl", main)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#""contract of level": 500 generated inputs"#), "{report}");
+    assert!(report.contains("x = 0.03125"), "{report}");
+}
+
+#[test]
 fn signed_and_promoted_whole_numbers_expose_counterexamples() {
     let main = r#"pure fn minimum(n: int) -> bool requires n == -9223372036854775808 ensures result { false }
 pure fn promoted(n: int) -> bool requires -257.0 == n ensures result { false }

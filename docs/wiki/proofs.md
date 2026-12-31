@@ -23,7 +23,9 @@ chains across modules. It decodes a text or byte literal with the source of the
 module that defines it, not the source of the module that uses it. It does not
 evaluate calls or interpolated text for these hints.
 
-For numbers, the compiler uses the same evaluator as it does for length targets.
+For `float`, the compiler retains the bits of the signed literal, including a
+fractional value. It does not evaluate floating-point arithmetic.
+For exact numbers, the compiler uses the same evaluator as it does for length targets.
 It looks through numeric conversions and applies a literal's sign before it
 checks whether the value fits in `i64`. A direct argument hint can be any whole
 value that fits, including negative values, zero, and values from 1 to 8. A
@@ -43,7 +45,7 @@ literal uses its byte count. If a selected literal does not fit, the generator
 uses the normal shape-based path, which can still try a named length target on
 that candidate. If that target does not fit either, it uses an ordinary count
 of at most eight. When a text or byte literal fits, its byte count can guide
-later numeric arguments. A directly selected whole number does not use the
+later numeric arguments. A directly selected whole number or `float` does not use the
 budget or add a value to the list that guides later numeric arguments.
 
 ## Direct calls with mutable places

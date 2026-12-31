@@ -353,15 +353,15 @@ fn main() {
 
 `assert` is a function with one condition: not `assert x;`, and not `assert(a) == b;`. When `assert(a == b)` fails, the message shows both values. To expect any error, write `assert(load(path).is_err());`, and for one error `assert(load(path) == Err(Missing { path }));`. `osso test` runs the tests of a project, and skips a test that passed when its code is still the same. A file `src/price.test.osl` tests `src/price.osl`: it needs its own `use` lines, also for private items. A test that touches the computer names it: `test "load" uses files { ... }`, with `files`, `network`, `clock`, `processes`, `environment`, `input`, `random` or `libraries`. `fs::create_temp_dir()` in a test needs no cleanup: `osso test` removes the directory at the end. A `pure` function does no input or output, and it calls only functions that are `pure` too, also in its own module. You can leave `pure` out everywhere, except in a contract (`requires`, `ensures`) and where a trait asks for it.
 
-Generated contract checks can sample exact whole numbers, text literals, and
-byte literals from `requires`. Write a direct equality with the parameter on
+Generated contract checks can sample exact whole numbers and `float`, text,
+and byte literals from `requires`. Write a direct equality with the parameter on
 either side, for example `n == -(514 / 2)`,
 `("猫" == mode || mode == "犬") && n > 0`, or
 `sep == b"\xff\x00" && data.len() == 4`. The generator uses a suggested value
 only for the parameter in that comparison. The checker still tests the full
 `requires` and also tries ordinary candidates without the hints. Text and byte
 literals must fit in the shared 4,096 budget for named length targets and literal
-bytes. Whole numbers do not use this budget. The checker does not guarantee
+bytes. Numbers do not use this budget. The checker does not guarantee
 that it will try each suggested value or that any input will meet `requires`.
 See [literal argument generation](proofs.md#literal-arguments-in-generated-checks).
 

@@ -76,13 +76,14 @@ impl<'a> Constants<'a> {
             module = item.module;
             expression = &self.analysis.body(BodyId { item, method: None })?.value;
         }
-        if matches!(
-            expression.kind,
-            ExprKind::String(_) | ExprKind::Literal(Constant::Bytes(_) | Constant::Str(_))
-        ) {
-            return Some((*id, literal_value(expression, &program.module(module).source.text)?));
+        if let Some(number) = self.known(expression) {
+            return Some((*id, Constant::Number(number.to_string().into())));
         }
-        Some((*id, Constant::Number(self.known(expression)?.to_string().into())))
+        let literal = literal_value(expression, &program.module(module).source.text)?;
+        match literal {
+            Constant::Bytes(_) | Constant::Str(_) | Constant::Float(_) => Some((*id, literal)),
+            _ => None,
+        }
     }
 
     fn add_numbers(&mut self, expr: &Expr, found: &mut Vec<i64>) {

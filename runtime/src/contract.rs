@@ -250,8 +250,8 @@ impl Source<'_> {
             let size = match literal {
                 Constant::Str(text) => text.len(),
                 Constant::Bytes(data) => data.len(),
-                Constant::Number(_) => return Some(literal.value()),
-                _ => unreachable!("only text, bytes and whole numbers guide arguments"),
+                Constant::Number(_) | Constant::Float(_) => return Some(literal.value()),
+                _ => unreachable!("only text, bytes and numeric literals guide arguments"),
             };
             if size <= self.room {
                 self.room -= size;
