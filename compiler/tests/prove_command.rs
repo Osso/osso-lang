@@ -1350,6 +1350,23 @@ pure fn average(input: bytes, row: int, step: int, row_size: int, y: int) -> byt
     }
     data
 }
+pure fn empty(input: bytes, lo: int, hi: int) -> bytes
+    requires lo >= hi
+    ensures result == input
+{
+    let mut data = input;
+    for i in lo..hi { data[i] = 0; }
+    for i in lo..=hi - 1 { data[i] = 1; }
+    data
+}
+pure fn single(input: bytes, i: int) -> bytes
+    requires i == input.len()
+    ensures result == input
+{
+    let mut data = input;
+    for j in i..=i { data[j] = 0; }
+    data
+}
 pure fn temporary(input: bytes)
     ensures true
 {
@@ -1408,6 +1425,8 @@ fn main() {}
         [
             r#"proved: symbolic_byte_updates "sub""#,
             r#"proved: symbolic_byte_updates "average""#,
+            r#"proved: symbolic_byte_updates "empty""#,
+            r#"disproved: symbolic_byte_updates "single""#,
             r#"unknown: symbolic_byte_updates "temporary""#,
             r#"disproved: symbolic_byte_updates "inclusive""#,
             r#"disproved: symbolic_byte_updates "wrong_length""#,

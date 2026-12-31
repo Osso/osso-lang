@@ -668,6 +668,12 @@ impl<'a> Prover<'a> {
         index: Term,
         within: Term,
     ) -> Step<State> {
+        state.path.push(within.clone());
+        let reachable = self.may_reach(&state)?;
+        state.path.pop();
+        if !reachable {
+            return Ok(state);
+        }
         let Some((id, ty)) = indexed_assignment(body).filter(|(id, ty)| {
             state.locals.contains_key(id) && matches!(self.kind(ty), Ok(Kind::Bytes))
         }) else {

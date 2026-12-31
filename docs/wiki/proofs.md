@@ -52,11 +52,11 @@ Panic and postcondition checks still use incremental `(check-sat)` with the path
 
 ### Symbolic byte update loops
 
-When `known_integer` cannot resolve one or both endpoints, `for_sequence` can check a direct ascending `a..b` or `a..=b`. The body can bind intermediate values with `let`. It must end with one indexed assignment to an outer `bytes` local, with no trailing expression. Symbolic `.reversed()` and `.step_by(n)` ranges are not supported.
+When `known_integer` cannot resolve one or both endpoints, `for_sequence` can check a direct ascending `a..b` or `a..=b`. If no index satisfies the range, the loop preserves the entry state without a step. Otherwise the body must end with one indexed assignment to an outer `bytes` local, with no trailing expression. Only `let` bindings may precede it. Symbolic `.reversed()` and `.step_by(n)` ranges are not supported.
 
 `byte_loop` charges one step from the shared 64-step budget. It replaces the target with a fresh byte sequence constrained to have its length at loop entry. It checks the body with that arbitrary sequence and a fresh iteration value `i` subject to `a <= i < b` (or `a <= i <= b`). The normal assignment checks apply to the actual write index and to the value stored. The body must complete normally, preserve the byte length, and leave all other outer locals unchanged.
 
-Unlike exact range loops, this check does not track the writes from one iteration to the next. The prover keeps the fresh sequence with its length constraint, but discards the iteration facts and the updated body state. It gives no guarantee about final byte contents, including bytes outside the written indices or bytes in a loop that runs zero times. The test `symbolic_byte_updates_check_an_arbitrary_iteration` is being added separately.
+Unlike exact range loops, this check does not track the writes from one iteration to the next. The prover keeps the fresh sequence with its length constraint, but discards the iteration facts and the updated body state. Unless the range is proved empty, it gives no guarantee about final byte contents, even outside the written indices. See `symbolic_byte_updates_check_an_arbitrary_iteration` in [the CLI tests](../../compiler/tests/prove_command.rs).
 
 ### Exact counts for slices and list parts
 
