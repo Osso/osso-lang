@@ -3246,12 +3246,15 @@ impl<'a> Prover<'a> {
     }
 
     fn rfind_text(&mut self, text: &str, part: &str, ty: &Type) -> Step<Term> {
-        let index = format!("(seq.last_indexof {text} {part})");
+        // Z3 4.16 rejects the correct overlapping seq.last_indexof after a push.
+        // Search one scalar later, not one whole match later.
+        let index = format!("(last_match {text} {part})");
         let (found, _, _) = self.text_match(text, part, &index)?;
         let after = format!("(+ (byte_offset {text} {index}) (byte_len {part}))");
         self.tell(&format!(
             "(assert (= {found} (>= {index} 0)))
-             (assert (=> {found} (and (<= (+ {index} (str.len {part})) (str.len {text}))
+             (assert (=> {found} (and (= (str.indexof {text} {part} (+ {index} 1)) (- 1))
+                 (<= (+ {index} (str.len {part})) (str.len {text}))
                  (= (char_index {text} {after}) (+ {index} (str.len {part}))))))"
         ))?;
         self.byte_offset_from_char(text, &index, ty)

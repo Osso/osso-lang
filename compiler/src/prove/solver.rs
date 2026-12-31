@@ -49,6 +49,7 @@ impl Solver {
         solver.tell("(declare-fun byte_len (String) Int)")?;
         solver.declare_order()?;
         solver.tell("(declare-fun text_count (String String) Int)")?;
+        solver.tell("(declare-fun last_match (String String) Int)")?;
         solver.tell("(declare-fun replace_all (String String String) String)")?;
         solver.tell("(declare-fun utf16_len (String) Int)")?;
         solver.tell("(declare-fun utf16_offset (String Int) Int)")?;

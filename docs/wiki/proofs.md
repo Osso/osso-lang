@@ -112,7 +112,7 @@ On a hit, the shared `text_match` helper asserts that `head + sep + tail` recons
 
 ## Last text match
 
-`rfind_text` uses `seq.last_indexof` to select the last scalar match and passes that index to `text_match`. It equates a nonnegative index with `contains(part)`. On a hit it records that the scalar index after the match is in bounds and that `char_index` maps `at + part.byte_len()` to that index, where `at` is the UTF-8 byte offset of the match start. It returns the result of `byte_offset_from_char` for the start index.
+`rfind_text` passes a candidate index to `text_match`. Reconstruction places the match there. A forward `str.indexof` from the next scalar must miss, so even overlapping matches count. Z3 4.16.0 reports `unsat` for `(assert (= (seq.last_indexof "aaa" "aa") 1))` after `(push)`. Do not use that operator until incremental queries preserve this match. It equates a nonnegative index with `contains(part)`. On a hit it records that the scalar index after the match is in bounds and that `char_index` maps `at + part.byte_len()` to that index, where `at` is the UTF-8 byte offset of the match start. It returns the result of `byte_offset_from_char` for the start index.
 
 The prover follows the `rsplit_once` body in `std/prelude.osl`. The `?` returns `None` on a miss. On a hit the body takes `slice(..at)` and `slice(at + separator.byte_len()..)`, using the start and end byte boundaries from `rfind`. The proof report lists `str::rfind` as trusted; `rsplit_once` has no separate trusted model.
 
