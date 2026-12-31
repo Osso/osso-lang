@@ -1396,14 +1396,16 @@ impl<'a> Prover<'a> {
         let valid = self.has_index(list, &first);
         // Z3 does not infer membership from an indexed read alone.
         let member = format!("(seq.contains {list} {})", one_item(&item));
+        // Do not ask Z3 to recover the predicate from seq.indexof on a boxed source.
+        let matches = each.at(&item);
         let value = found(&first, &item);
+        let hit = format!("(and {valid} {member} {matches} {value})");
         if selected {
-            return Ok(format!("(ite {present} (and {valid} {member} {value}) (< {first} 0))"));
+            return Ok(format!("(ite {present} {hit} (< {first} 0))"));
         }
         let before = self.visited(list, &first, each, false);
         let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
-        let matches = each.at(&item);
-        Ok(format!("(ite {present} (and {valid} {member} {matches} {before} {value}) {absent})"))
+        Ok(format!("(ite {present} (and {hit} {before}) {absent})"))
     }
 
     /// Z3 needs an index to use the facts about a mapped list.
