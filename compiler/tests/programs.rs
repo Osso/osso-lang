@@ -106,6 +106,41 @@ fn help_and_version_do_not_need_the_compiler_stack() {
 }
 
 #[test]
+fn cli_option_values_consume_the_next_token_even_when_it_is_a_flag() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("literal_option_values-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    let write = |file: &str, source: &str| std::fs::write(root.join(file), source).unwrap();
+    write("osso.toml", "name = \"literal_option_values\"\n");
+    write("src/main.osl", r#"fn main() { print("project"); }"#);
+    write("src/main.test.osl", r#"test "--release" { assert(false); }"#);
+
+    let victim = "fn main() { print(\"victim\"); }\n";
+    write("victim.osl", victim);
+    write(
+        "selected.osl",
+        r#"test "--release" { assert(true); }
+           test "unselected" { assert(false); }"#,
+    );
+    let osso = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_osso")).args(args).current_dir(&root).output().unwrap()
+    };
+
+    let built = osso(&["build", "-o", "--release", "victim.osl"]);
+    assert_eq!(std::fs::read(root.join("victim.osl")).unwrap(), victim.as_bytes());
+    assert!(built.status.success(), "{built:?}");
+    let ran = Command::new(root.join("--release")).current_dir(&root).output().unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+    assert_eq!(ran.stdout, b"victim\n");
+
+    let tested = osso(&["test", "--only", "--release", "selected.osl"]);
+    assert!(tested.status.success(), "{tested:?}");
+    assert!(text(&tested.stdout).starts_with("1 passed, 0 failed, 0 unchanged"), "{tested:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn doc_shows_public_signatures_and_their_comments_without_bodies() {
     let lookup = |name: &str| {
         let result = osso(&["doc", name]);
