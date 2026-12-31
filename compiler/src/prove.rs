@@ -3458,6 +3458,15 @@ impl<'a> Prover<'a> {
     fn concat_sequence(&mut self, a: &str, b: &str, ty: &Type, state: &mut State) -> Step<Term> {
         let term = format!("(seq.++ {a} {b})");
         self.concatenations.insert(term.clone(), (a.into(), b.into()));
+        // A length assertion makes Z3 expand even unused shared concatenations.
+        // Only literal counts can be reused outside the current path.
+        if let Some(left) = self.literal_length(a)
+            && let Some(right) = self.literal_length(b)
+            && let Some(count) = left.checked_add(right)
+        {
+            self.literal_lengths.insert(term.clone(), count);
+            return self.short(term, ty);
+        }
         let count = self
             .fold_length(a, state)
             .and_then(|left| left.checked_add(self.fold_length(b, state)?));

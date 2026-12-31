@@ -325,17 +325,18 @@ impl<'a> Prover<'a> {
         })
     }
 
+    pub(super) fn literal_length(&self, list: &str) -> Option<usize> {
+        let source = self.length_source(list);
+        self.literal_lengths
+            .get(source)
+            .copied()
+            .or_else(|| self.byte_literals.get(source).map(|data| data.len()))
+    }
+
     /// Only a complete equality on this path gives an exact count. A fact inside
     /// an implication, or one about a previous list before a push, does not.
     pub(super) fn fold_length(&self, list: &str, state: &State) -> Option<usize> {
-        let source = self.length_source(list);
-        if let Some(&length) = self.literal_lengths.get(source) {
-            return Some(length);
-        }
-        if let Some(data) = self.byte_literals.get(source) {
-            return Some(data.len());
-        }
-        Self::exact_count(&self.length(list), state)
+        self.literal_length(list).or_else(|| Self::exact_count(&self.length(list), state))
     }
 
     /// A missing count is only an error on a path that can reach the loop.

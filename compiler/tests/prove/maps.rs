@@ -839,6 +839,21 @@ pure fn wrong_count() -> int
 }
 
 #[test]
+fn shared_pair_lists_retain_counts_without_expanding_every_occurrence() {
+    let file = "shared_pairs.osl";
+    let mut source =
+        String::from("pure fn shared(x: int) ensures true {\n    let a0 = [(1,x),(2,2)];\n");
+    for i in 0..18 {
+        source.push_str(&format!("    let a{} = a{i} + [(2,{i})] + a{i};\n", i + 1));
+    }
+    source.push_str("    assert(a18.len() == 786431);\n    assert(Map::from(a18).entries() == [(1,x),(2,2)]);\n}\n");
+    write_program(file, &source);
+    let (report, code) = osso_with_timeout(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: shared_pairs "shared""#]);
+}
+
+#[test]
 fn fresh_map_views_use_updated_rows_in_insertion_order() {
     let file = "map_updated_views.osl";
     write_program(
