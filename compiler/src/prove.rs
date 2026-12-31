@@ -1585,7 +1585,9 @@ impl<'a> Prover<'a> {
                 return Ok(if operator == BinaryOp::Eq { equal } else { format!("(not {equal})") });
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
-            (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => "seq.++",
+            (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => {
+                return self.concat_sequence(a, b, ty, matches!(kind, Kind::Bytes), state);
+            }
             _ if matches!(kind, Kind::Bool | Kind::Str | Kind::Bytes)
                 || matches!(ty, Type::Tuple(_)) =>
             {
@@ -1601,15 +1603,6 @@ impl<'a> Prover<'a> {
             _ => return unknown_operator(site),
         };
         let term = format!("({name} {a} {b})");
-        if matches!(kind, Kind::Bytes) {
-            self.concatenations.insert(term.clone(), (a.into(), b.into()));
-        }
-        if matches!(kind, Kind::List(_) | Kind::Bytes) {
-            let count = self
-                .fold_length(a, state)
-                .and_then(|left| left.checked_add(self.fold_length(b, state)?));
-            return self.counted_part(term, count, ty, state);
-        }
         if matches!(kind, Kind::Int) {
             return Ok(self.integer_facts(operator, a, b, term, state));
         }
@@ -2808,6 +2801,24 @@ impl<'a> Prover<'a> {
             (a, b) = (x, y);
         }
         (a, b)
+    }
+
+    fn concat_sequence(
+        &mut self,
+        a: &str,
+        b: &str,
+        ty: &Type,
+        bytes: bool,
+        state: &mut State,
+    ) -> Step<Term> {
+        let term = format!("(seq.++ {a} {b})");
+        if bytes {
+            self.concatenations.insert(term.clone(), (a.into(), b.into()));
+        }
+        let count = self
+            .fold_length(a, state)
+            .and_then(|left| left.checked_add(self.fold_length(b, state)?));
+        self.counted_part(term, count, ty, state)
     }
 
     fn concat_text(&mut self, left: &str, right: &str) -> Step<Term> {
