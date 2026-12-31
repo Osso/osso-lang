@@ -106,9 +106,13 @@ On the current proof path, the model relates a hit to `contains` on the suffix f
 
 ## First text split
 
-`split_text_once` in `compiler/src/prove.rs` uses `text_contains` to select `Some((head, tail))` on a match or `None` on a miss. The shared `first_text_parts` helper uses `str.indexof` from scalar index zero and `str.substr` to take the text before the first match and the text after the full separator. The tail keeps all text after that separator, including later separators. An empty separator matches at zero and gives `Some(("", text))`.
+`split_text_once` in `compiler/src/prove.rs` uses `text_contains` to select `Some((head, tail))` on a match or `None` on a miss. The model uses `str.indexof` from scalar index zero and the shared `text_around` helper uses `str.substr` to take the text before the first match and the text after the full separator. The tail keeps all text after that separator, including later separators. An empty separator matches at zero and gives `Some(("", text))`.
 
-On a hit, the model asserts that `head + sep + tail` reconstructs the source. It also equates `head.byte_len()` with the UTF-8 byte offset of the match's scalar index. This connects the split to `text.find(sep)` at the default start. The proof report lists `str::split_once` as trusted. This model does not search from the end.
+On a hit, the model asserts that `head + sep + tail` reconstructs the source. It also equates `head.byte_len()` with the UTF-8 byte offset of the match's scalar index. This connects the split to `text.find(sep)` at the default start. The proof report lists `str::split_once` as trusted.
+
+## Last text match
+
+`rfind_text` uses `seq.last_indexof` to select the last scalar match. It records the byte boundary after the match and converts the start to a UTF-8 byte offset. The prover follows the `rsplit_once` body in `std/prelude.osl` through `rfind` and both slices.
 
 ## Text prefix and suffix removal
 

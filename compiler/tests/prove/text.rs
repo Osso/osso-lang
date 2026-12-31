@@ -668,6 +668,39 @@ fn utf16_offset_sum_replays_a_negative_default_inside_a_surrogate_pair() {
 }
 
 #[test]
+fn reverse_text_search_includes_overlapping_matches() {
+    let file = "last_split.osl";
+    write_program(
+        file,
+        r#"pure fn overlap() -> bool
+    ensures result
+{
+    "éaaa".rfind("aa") == Some(3)
+        && "éaaa".rsplit_once("aa") == Some(("éa", ""))
+        && "abc".rsplit_once("abcd") == None
+}
+pure fn empty(s: str) -> Option<(str, str)>
+    ensures result == Some((s, ""))
+{ s.rsplit_once("") }
+pure fn wrong() -> Option<int>
+    ensures result == Some(0)
+{ "aaa".rfind("aa") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: last_split "overlap""#,
+            r#"proved: last_split "empty""#,
+            r#"disproved: last_split "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn split_once_keeps_later_separators_and_accepts_empty_text() {
     let file = "first_split.osl";
     write_program(

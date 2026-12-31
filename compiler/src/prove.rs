@@ -3227,7 +3227,14 @@ impl<'a> Prover<'a> {
 
     fn split_text_once(&mut self, source: &str, sep: &str, ty: &Type) -> Step<Term> {
         let Type::Named(option) = ty else { unreachable!("split_once returns Option") };
-        let (index, head, tail) = first_text_parts(source, sep);
+        let index = format!("(str.indexof {source} {sep} 0)");
+        let (found, head, tail) = self.text_match(source, sep, &index)?;
+        let pair = self.data(&option.args[0], 0, &[head, tail])?;
+        self.option_value(ty, &found, pair)
+    }
+
+    fn text_match(&mut self, source: &str, sep: &str, index: &str) -> Step<(Term, Term, Term)> {
+        let (head, tail) = text_around(source, sep, index);
         let found = self.text_contains(source, sep)?;
         let prefix = self.concat_text(&head, sep)?;
         let rebuilt = self.concat_text(&prefix, &tail)?;
@@ -3235,8 +3242,19 @@ impl<'a> Prover<'a> {
             "(assert (=> {found} (and (= {source} {rebuilt})
                 (= (byte_offset {source} {index}) (byte_len {head})))))"
         ))?;
-        let pair = self.data(&option.args[0], 0, &[head, tail])?;
-        self.option_value(ty, &found, pair)
+        Ok((found, head, tail))
+    }
+
+    fn rfind_text(&mut self, text: &str, part: &str, ty: &Type) -> Step<Term> {
+        let index = format!("(seq.last_indexof {text} {part})");
+        let (found, _, _) = self.text_match(text, part, &index)?;
+        let after = format!("(+ (byte_offset {text} {index}) (byte_len {part}))");
+        self.tell(&format!(
+            "(assert (= {found} (>= {index} 0)))
+             (assert (=> {found} (and (<= (+ {index} (str.len {part})) (str.len {text}))
+                 (= (char_index {text} {after}) (+ {index} (str.len {part}))))))"
+        ))?;
+        self.byte_offset_from_char(text, &index, ty)
     }
 
     fn text_parts(&mut self, source: &str, sep: &str, ty: &Type, state: &mut State) -> Step<Term> {
@@ -3252,7 +3270,7 @@ impl<'a> Prover<'a> {
             return Ok(self.list_literal(&sort, &values));
         }
         let parts = self.symbol(ty)?;
-        let (_, head, tail) = first_text_parts(source, sep);
+        let (head, tail) = text_around(source, sep, &format!("(str.indexof {source} {sep} 0)"));
         let pair = format!("(seq.++ {} {})", one_item(&head), one_item(&tail));
         // Share the presence test with match_count so joins need not solve an index search.
         state.path.push(format!(
@@ -3401,6 +3419,7 @@ impl<'a> Prover<'a> {
             "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
             "str::previous_char_boundary" => self.adjacent_boundary(a, b, false, ty)?,
             "str::contains" => self.text_contains(a, b)?,
+            "str::rfind" => self.rfind_text(a, b, ty)?,
             "str::find" => {
                 let start = values.get(2).map_or("0", String::as_str);
                 self.find_text(a, b, start, ty, state, site)?
@@ -3581,13 +3600,12 @@ fn bytes_match_at(data: &str, part: &str, start: &str) -> Term {
     format!("(= (seq.extract {data} {start} (seq.len {part})) {part})")
 }
 
-/// Scalar index and fields around the first separator. The fields apply only on a hit.
-fn first_text_parts(source: &str, sep: &str) -> (Term, Term, Term) {
-    let first = format!("(str.indexof {source} {sep} 0)");
+/// Fields around a match at a scalar index. The fields apply only on a hit.
+fn text_around(source: &str, sep: &str, first: &str) -> (Term, Term) {
     let after = format!("(+ {first} (str.len {sep}))");
     let head = format!("(str.substr {source} 0 {first})");
-    let tail = format!("(str.substr {source} {after} (str.len {source}))");
-    (first, head, tail)
+    let tail = format!("(str.substr {source} {after} (- (str.len {source}) {after}))");
+    (head, tail)
 }
 
 /// Concatenate the items with a separator after each, including the last.

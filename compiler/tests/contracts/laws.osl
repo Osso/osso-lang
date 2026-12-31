@@ -118,6 +118,15 @@ pure fn text_split_once(text: str, sep: str) -> bool
     }
 }
 
+pure fn text_rsplit_once(text: str, sep: str) -> bool
+    ensures result
+{
+    match text.rsplit_once(sep) {
+        Some((head, tail)) => head + sep + tail == text && text.rfind(sep) == Some(head.byte_len()),
+        None => !text.contains(sep),
+    }
+}
+
 pure fn strip_edges(text: str, part: str)
     ensures true
 {
