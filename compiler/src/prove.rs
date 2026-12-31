@@ -1526,7 +1526,7 @@ impl<'a> Prover<'a> {
                 let order = literal_entry_indices(keys);
                 self.then(flows, |this, state, parts| {
                     let (pairs, _) = parts.as_chunks::<2>();
-                    let entries = pairs.iter().map(|fields| this.data(&pair, 0, fields));
+                    let entries = pairs.iter().map(|fields| this.record(&pair, fields.to_vec()));
                     let entries = entries.collect::<Step<Vec<_>>>()?;
                     one(state, this.map_from(&ty, &entries, order.as_deref())?)
                 })
@@ -1546,7 +1546,14 @@ impl<'a> Prover<'a> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map construction") };
         let sort = self.sort(ty)?;
         if entries.len() <= 1 {
-            return Ok(self.list_literal(&sort, entries));
+            let map = self.list_literal(&sort, entries);
+            let map = self.short(map, ty)?;
+            if let [entry] = entries
+                && let Some(fields) = self.record_fields.get(entry).cloned()
+            {
+                self.record_fields.insert(item_at(&map, "0"), fields);
+            }
+            return Ok(map);
         }
         if let Some(order) = order {
             self.symbol_allowed()?;
@@ -1578,6 +1585,12 @@ impl<'a> Prover<'a> {
         (present, position): (Term, Term),
     ) -> Step<Term> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map update") };
+        // Inserting into an empty map or replacing its only key needs no splice.
+        if matches!(self.literal_lengths.get(map), Some(0))
+            || (self.literal_lengths.get(map) == Some(&1) && present == "true")
+        {
+            return self.map_from(ty, &[entry.to_owned()], None);
+        }
         let index = self.unused_name();
         self.tell(&format!(
             "(define-fun {index} () Int (ite {present} {position} (seq.len {map})))"

@@ -1450,6 +1450,15 @@ impl<'a> Prover<'a> {
     pub(super) fn map_position(&mut self, pair: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
         self.symbol_allowed()?;
         let position = self.position_term(pair, map, key)?;
+        if self.literal_lengths.get(map) == Some(&1)
+            && let Some(fields) = self.record_fields.get(&item_at(map, "0"))
+            && fields[0] == key
+        {
+            return Ok(("true".into(), "0".into()));
+        }
+        if self.record_fields.contains_key(&item_at(map, &position)) {
+            return Ok(("true".into(), position));
+        }
         if let Some(current) = self.projections.get(key) {
             for fact in self.projection_equalities(key, current) {
                 self.tell(&format!("(assert {fact})"))?;
