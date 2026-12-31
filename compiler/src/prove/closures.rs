@@ -299,7 +299,20 @@ impl<'a> Prover<'a> {
         if let Some(count) = self.fold_length(list, state) {
             return Ok(Some(count));
         }
-        let Some(view) = self.map_views.get(self.length_source(list)) else {
+        let source = self.length_source(list);
+        if let Some((PairSource::Without { pairs, at }, _)) = self.pair_views.get(source) {
+            let Some(count) = self.fold_length(pairs, state) else { return Ok(None) };
+            let removed = self.has_index(pairs, at);
+            let mut facts = state.path.clone();
+            facts.push(format!("(not {removed})"));
+            if !self.possible(&facts)? {
+                return Ok(count.checked_sub(1));
+            }
+            facts.pop();
+            facts.push(removed);
+            return Ok((!self.possible(&facts)?).then_some(count));
+        }
+        let Some(view) = self.map_views.get(source) else {
             return Ok(None);
         };
         let snapshot = view.map.clone();

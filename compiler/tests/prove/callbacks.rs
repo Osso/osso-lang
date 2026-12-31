@@ -510,6 +510,46 @@ fn main() {}
 }
 
 #[test]
+fn enumerate_filter_loops_need_one_remaining_count() {
+    let file = "remaining.osl";
+    write_program(
+        file,
+        r#"pure fn all_but(items: List<int>, at: int) -> int
+    requires items.len() == 3
+    requires 0 <= at && at < items.len()
+    ensures result == 3 - at
+{
+    let mut total = 0;
+    for pair in items.enumerate().filter(p => p.0 != at) { total += pair.0; }
+    total
+}
+pure fn duplicate(x: int) -> int
+    ensures result == 2 * x
+{ [x,x,x].enumerate().filter(p => p.0 != 1).fold(0, (s,p) => s + p.1) }
+pure fn outside(x: int) -> int
+    ensures result == 3 * x
+{ [x,x,x].enumerate().filter(p => p.0 != -1).fold(0, (s,p) => s + p.1) }
+pure fn varying(at: int) -> int
+    ensures result == 2
+{ [1,1,1].enumerate().filter(p => p.0 != at).fold(0, (s,p) => s + p.1) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: remaining "all_but""#,
+            r#"proved: remaining "duplicate""#,
+            r#"proved: remaining "outside""#,
+            r#"unknown: remaining "varying""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn slice_counts_follow_checked_bounds_and_clipping() {
     let file = "parts.osl";
     write_program(
