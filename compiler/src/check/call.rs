@@ -556,16 +556,24 @@ impl<'a> Checker<'a> {
         signature: &FunctionSignature,
     ) -> Vec<Type> {
         let args = self.type_arguments(item, path);
-        let count = (signature.outer_generics + signature.generics.len()) as u32;
-        let numbered: Vec<_> = (0..count).map(Type::Variable).collect();
+        if args.is_empty() {
+            return args;
+        }
+        let mut named = vec![false; args.len()];
         let bounds = signature.generics.iter().flat_map(|generic| &generic.bounds);
         let types = signature.params.iter().map(|param| &param.ty).chain([&signature.result]);
-        let named: Vec<Type> = types
-            .map(|ty| ty.substitute(&numbered, None))
-            .chain(bounds.flat_map(|bound| bound.substitute(&numbered, None).args.to_vec()))
-            .collect();
-        for (index, arg) in args.iter().enumerate() {
-            if !named.iter().any(|ty| any_variable(ty, &|variable| variable == index as u32)) {
+        for ty in types.chain(bounds.flat_map(|bound| bound.args.iter())) {
+            ty.visit_until(&mut |part| {
+                if let Type::Param(index) = part
+                    && let Some(slot) = named.get_mut(*index as usize)
+                {
+                    *slot = true;
+                }
+                false
+            });
+        }
+        for (arg, used) in args.iter().zip(named) {
+            if !used {
                 self.inference.unify(arg, &Type::unit());
             }
         }
