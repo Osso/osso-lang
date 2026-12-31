@@ -2011,7 +2011,7 @@ impl<'a> Prover<'a> {
             Kind::List(_) => self.list_read(data, index, state)?,
             Kind::Bytes => self.read_byte(data, index)?,
             Kind::Map(_) => {
-                let (present, value) = self.map_lookup(ty, data, index)?;
+                let (present, value) = self.map_lookup(ty, data, index, None)?;
                 self.require(state, present, site)?;
                 return Ok(value);
             }
@@ -3710,7 +3710,9 @@ impl<'a> Prover<'a> {
                 self.map_view(receiver.expect("a method"), a, path, ty)?
             }
             "Map::has" | "Map::get" => {
-                let (present, value) = self.map_lookup(receiver.expect("a method"), a, b)?;
+                let option = (path == "Map::get").then_some(ty);
+                let (present, value) =
+                    self.map_lookup(receiver.expect("a method"), a, b, option)?;
                 if path == "Map::has" {
                     return Ok(present);
                 }

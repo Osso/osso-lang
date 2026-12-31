@@ -1045,10 +1045,16 @@ impl<'a> Prover<'a> {
         Ok((inside, item))
     }
 
-    pub(super) fn map_lookup(&mut self, ty: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
+    pub(super) fn map_lookup(
+        &mut self,
+        ty: &Type,
+        map: &str,
+        key: &str,
+        option: Option<&Type>,
+    ) -> Step<(Term, Term)> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map receiver") };
         let (present, position) = self.map_position(&pair, map, key)?;
-        self.preserve_other_keys(&pair, map, key, &position)?;
+        self.preserve_other_keys(&pair, map, key, &position, option)?;
         Ok((present, self.field(&pair, 0, 1, &self.item(map, &position))?))
     }
 
@@ -1059,6 +1065,7 @@ impl<'a> Prover<'a> {
         map: &str,
         key: &str,
         position: &str,
+        option: Option<&Type>,
     ) -> Step<()> {
         let mut after = map.to_owned();
         let mut at = position.to_owned();
@@ -1082,6 +1089,16 @@ impl<'a> Prover<'a> {
                  (and (= (>= {old} 0) (>= {at} 0)) \
                       (=> (>= {old} 0) (and (= {at} {expected}) (= {entry} {previous}))))))"
             ))?;
+            if let Some(ty) = option {
+                // Relate the complete `get` values without splitting on presence at every step.
+                let lookup = |this: &mut Self, index: &str, pair_term: &str| {
+                    let value = this.field(pair, 0, 1, pair_term)?;
+                    this.option_value(ty, &format!("(>= {index} 0)"), value)
+                };
+                let a = lookup(self, &at, &entry)?;
+                let b = lookup(self, &old, &previous)?;
+                self.tell(&format!("(assert (=> (distinct {key} {written}) (= {a} {b})))"))?;
+            }
             after = before;
             at = old;
         }
