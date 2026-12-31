@@ -309,13 +309,13 @@ impl Source<'_> {
             }
             Shape::Option(_) if self.below(3) == 0 => Value::option(None),
             Shape::Option(item) => Value::some(self.value(item, next)?),
-            Shape::List(item) => Value::list(self.items(item, next)?),
+            Shape::List(item) => Value::list(self.items(item, next, false)?),
             Shape::Set(item) => {
-                let items = self.items(item, next)?;
+                let items = self.items(item, next, true)?;
                 Value::set(items.into_iter().map(|item| (item, ())).collect())
             }
             Shape::Map(entry) => {
-                let keys = self.items(&entry.0, next)?;
+                let keys = self.items(&entry.0, next, true)?;
                 let entries: Option<_> =
                     keys.into_iter().map(|key| Some((key, self.value(&entry.1, next)?))).collect();
                 Value::map(entries?)
@@ -338,10 +338,26 @@ impl Source<'_> {
         })
     }
 
-    fn items(&mut self, item: &Shape, depth: usize) -> Option<Vec<Value>> {
+    fn items(&mut self, item: &Shape, depth: usize, keys: bool) -> Option<Vec<Value>> {
         // Nested lists would grow with a power of the depth.
         let count = if depth > 3 { self.count().min(1) } else { self.count() };
+        if keys && count > MAX_ITEMS && matches!(item, Shape::Int) {
+            return Some(self.distinct_keys(count));
+        }
         (0..count).map(|_| self.value(item, depth)).collect()
+    }
+
+    /// Sample without replacement so a named length survives insertion into a set or map.
+    fn distinct_keys(&mut self, count: usize) -> Vec<Value> {
+        let limit = self.size.max(count) as i64;
+        let mut pool: Vec<_> = (-limit..=limit).collect();
+        (0..count)
+            .map(|_| {
+                let key = pool.swap_remove(self.below(pool.len()));
+                self.known.push(key);
+                Value::int(key)
+            })
+            .collect()
     }
 }
 

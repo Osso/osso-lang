@@ -554,6 +554,24 @@ fn main() {}
 }
 
 #[test]
+fn named_lengths_survive_integer_key_insertion() {
+    let main = r#"pure fn keys(s: Set<int>) -> int requires s.len() == 64 ensures result == 64 {
+    s.values().len()
+}
+pure fn table(m: Map<int, bool>) -> int requires m.len() == 64 ensures result == 64 {
+    m.keys().len()
+}
+fn main() {}
+"#;
+    let project = Project::new("integer_keys", &[("main.osl", main)]);
+    for args in [&["--counts"][..], &["--counts", "--release", "--contracts"]] {
+        let (report, code) = project.test(args);
+        assert_eq!(code, 0, "{report}");
+        assert_eq!(report.matches(": 500 generated inputs").count(), 2, "{report}");
+    }
+}
+
+#[test]
 fn literal_requirements_guide_only_the_compared_arguments() {
     let main = r#"pure fn packet(data: bytes, sep: bytes) -> bytes
     requires sep == b"\xff\x00" && data.len() == 4

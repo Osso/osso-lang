@@ -59,6 +59,8 @@ later numeric arguments. A directly selected numeric hint (whole number, exact f
 does not use the budget or add a value to the list that guides later numeric
 arguments.
 
+When a set or map needs more than eight integer keys, `Source::distinct_keys` samples without replacement. It draws from `-limit..=limit`, where `limit` is the larger of the selected count and the candidate size. Each selected key can guide later numbers. The ordinary length budget and nesting limits still apply. Lists can still contain repeated integers.
+
 ## Direct calls with mutable places
 
 `call` in `compiler/src/prove.rs` inlines a resolved, pure Osso body with no `requires` or `ensures`. This rule supports `mut self`, explicit `mut` arguments, or both. Each mutable place must have a different root variable. `CallInputs` compares the root local IDs and gives `unknown` for two places with the same root, even if they name different fields. This is a limit of the proof rule. Impure calls, calls with contracts, and calls without a resolved Osso body (such as dynamic trait dispatch) are not supported by this rule. Native mutators use separate models. The inlining stack rejects recursive re-entry into the same body, even at different type arguments.
