@@ -62,25 +62,7 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
         numbers.iter().copied().filter(|number| *number > MAX_ITEMS as i64).collect();
     let mut accepted = 0;
     for case in 0..MOST {
-        // Lists are short, so a position in one needs small numbers.
-        let size = if case % 2 == 0 {
-            (case / INPUTS_PER_SIZE).min(MAX_SIZE)
-        } else {
-            case / 2 % (MAX_ITEMS + 1)
-        };
-        // A number can also be a limit, as in `byte < 256`, where such a length does not help.
-        let guided = case % 4 < 2;
-        let named = if guided { &named[..] } else { &[] };
-        let mut source = Source {
-            state: case as u64,
-            size,
-            named,
-            room: MAX_NAMED_ITEMS,
-            known: named.to_vec(),
-        };
-        let args: Option<Vec<Value>> =
-            inputs.iter().map(|input| source.argument(input, guided)).collect();
-        let Some(args) = args else { continue };
+        let Some(args) = generate_arguments(inputs, &named, case) else { continue };
         match call(code, &args) {
             Call::Rejected => {}
             Call::Returned => accepted += 1,
@@ -91,6 +73,21 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
         }
     }
     if accepted < MIN_INPUTS { Checked::TooFew(accepted) } else { Checked::Generated(accepted) }
+}
+
+fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Vec<Value>> {
+    // Lists are short, so a position in one needs small numbers.
+    let size = if case % 2 == 0 {
+        (case / INPUTS_PER_SIZE).min(MAX_SIZE)
+    } else {
+        case / 2 % (MAX_ITEMS + 1)
+    };
+    // A number can also be a limit, as in `byte < 256`, where such a length does not help.
+    let guided = case % 4 < 2;
+    let named = if guided { named } else { &[] };
+    let mut source =
+        Source { state: case as u64, size, named, room: MAX_NAMED_ITEMS, known: named.to_vec() };
+    inputs.iter().map(|input| source.argument(input, guided)).collect()
 }
 
 /// Calls the function with one input. Gives the failure, if there is one.
