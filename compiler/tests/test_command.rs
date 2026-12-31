@@ -155,6 +155,20 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn changing_generator_hints_invalidates_a_contract_pass() {
+    let source = "const RARE: int = { 123456789 + 0 };\n\
+pure fn probe(n: int) -> int\n    requires n >= 0 || n == RARE\n    ensures result != RARE\n{ n }\nfn main() {}\n";
+    let project = Project::new("generator_hints", &[("main.osl", source)]);
+    assert_eq!(project.test(&[]).1, 0);
+    assert_eq!(project.test(&[]).0, "0 passed, 0 failed, 1 unchanged since their last pass");
+    // The same arithmetic without a block supplies the generator with the rare value.
+    project.write("main.osl", &source.replace("{ 123456789 + 0 }", "123456789 + 0"));
+    let (output, status) = project.test(&[]);
+    assert_eq!(status, 1, "{output}");
+    assert!(output.contains("n = 123456789"), "{output}");
+}
+
+#[test]
 fn changing_generated_tuple_arity_invalidates_a_contract_pass() {
     let source = "pure fn probe(padding: (bool,), n: int) -> int\n    ensures result != 25\n{ n }\nfn main() {}\n";
     let project = Project::new("tuple_inputs", &[("main.osl", source)]);

@@ -19,20 +19,20 @@ pub struct Input {
     pub hints: Hints,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Hash)]
 pub struct Hints {
     pub literals: Vec<Constant>,
     pub lengths: Vec<Length>,
     pub equalities: Vec<Equality>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub struct Length {
     pub count: usize,
     pub utf8_bytes: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub struct Equality {
     pub earlier: usize,
     pub conditional: bool,

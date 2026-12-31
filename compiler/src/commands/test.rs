@@ -177,6 +177,13 @@ impl Passes {
     fn key(&self, test: &Test) -> [u64; 2] {
         let mut hasher = DefaultHasher::new();
         (self.environment, test.key).hash(&mut hasher);
+        // Source expressions can give different generator hints but emit identical code.
+        if let Some(inputs) = &test.inputs {
+            test.numbers.hash(&mut hasher);
+            for input in inputs {
+                input.hints.hash(&mut hasher);
+            }
+        }
         [test_name(test), hasher.finish()]
     }
 
