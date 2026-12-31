@@ -1150,6 +1150,23 @@ fn main() {}
 }
 
 #[test]
+fn empty_quoted_field_reaches_the_end_of_the_csv_row() {
+    let file = "quoted.osl";
+    write_program(
+        file,
+        r#"use std::csv;
+pure fn one() -> bool
+    ensures result
+{ csv::parse("\"\"").ok().is_some() }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: quoted "one""#], "{report}");
+}
+
+#[test]
 fn loop_results_follow_the_break_that_exits_each_path() {
     let file = "repeat.osl";
     write_program(

@@ -33,7 +33,7 @@ use osso_runtime::number;
 use osso_runtime::operations::show;
 use osso_runtime::value::{NONE, SOME};
 pub use solver::read_value;
-use solver::{Answer, Solver};
+use solver::{Answer, Query, Solver};
 
 pub enum Verdict {
     /// Holds if the contracts of the functions in `Proof::uses` hold.
@@ -539,7 +539,7 @@ impl<'a> Prover<'a> {
     }
 
     fn may_reach(&mut self, state: &State) -> Step<bool> {
-        match self.ask(&state.path)? {
+        match self.ask(&state.path, Query::Reachable)? {
             Answer::Impossible => return Ok(false),
             Answer::Possible => self.tell("(pop)")?,
             Answer::Unknown => {}
@@ -547,12 +547,12 @@ impl<'a> Prover<'a> {
         Ok(true)
     }
 
-    fn ask(&mut self, facts: &[Term]) -> Step<Answer> {
+    fn ask(&mut self, facts: &[Term], query: Query) -> Step<Answer> {
         self.tell("(push)")?;
         for fact in facts {
             self.tell(&format!("(assert {fact})"))?;
         }
-        let answer = self.solver.check().map_err(Verdict::Unknown)?;
+        let answer = self.solver.check(query).map_err(Verdict::Unknown)?;
         if let Answer::Possible = answer {
             // The caller can still read the values, and ends the question itself.
             return Ok(answer);
@@ -580,7 +580,7 @@ impl<'a> Prover<'a> {
             checks.push((facts, site));
             return Ok(());
         }
-        match self.ask(&facts)? {
+        match self.ask(&facts, Query::Counterexample)? {
             Answer::Impossible => Ok(()),
             Answer::Possible => {
                 let params = self.params.clone();
