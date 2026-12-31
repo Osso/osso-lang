@@ -1321,6 +1321,33 @@ fn main() {}
 }
 
 #[test]
+fn repeated_writes_keep_the_prior_window_and_intermediate_alias() {
+    let file = "repeated.osl";
+    let writes = "    data[0] = 47;\n".repeat(64);
+    write_program(
+        file,
+        &format!(
+            r#"pure fn paint(input: bytes, hi: int) -> (bytes, bytes)
+    requires 1 < hi && hi < input.len()
+    ensures result.0[0] == 3 && result.1[0] == 47
+    ensures result.1[hi] == input[hi] && result.1[1] == 99
+{{
+    let mut data = input;
+    for i in 1..hi {{ data[i] = 99; }}
+    data[0] = 3;
+    let snapshot = data;
+{writes}    (snapshot, data)
+}}
+fn main() {{}}
+"#
+        ),
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: repeated "paint""#], "{report}");
+}
+
+#[test]
 fn symbolic_byte_writes_keep_only_uniform_values() {
     let file = "paint.osl";
     write_program(

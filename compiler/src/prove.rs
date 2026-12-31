@@ -2076,7 +2076,13 @@ impl<'a> Prover<'a> {
                     state.preserve_tail(&data, &list, &format!("(+ {index} 1)"));
                 }
                 self.record_read_source(&list, &data);
-                self.updates.insert(list.clone(), (data, index.clone(), Replacement::Item(new)));
+                // A second write at the same position hides the first one.
+                // Keep the original record intact for aliases of the intermediate value.
+                let source = match self.updates.get(&data) {
+                    Some((old, at, Replacement::Item(_))) if at == index => old.clone(),
+                    _ => data,
+                };
+                self.updates.insert(list.clone(), (source, index.clone(), Replacement::Item(new)));
                 Ok(list)
             }
             _ => unknown("it indexes an unsupported type"),
