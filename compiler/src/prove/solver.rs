@@ -314,6 +314,7 @@ fn build_number(term: &Term) -> Option<Value> {
         Term::Word(word) => number::parse_num(word),
         Term::Text(_) => None,
         Term::List(terms) => match &terms[..] {
+            [Term::Word(word), value] if word == "to_real" => build_number(value),
             [Term::Word(word), value] if word == "-" => Some(number::negate(&build_number(value)?)),
             [Term::Word(word), a, b] if word == "/" => {
                 number::divide(&build_number(a)?, &build_number(b)?)

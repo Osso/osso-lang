@@ -31,6 +31,7 @@ use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::number;
 use osso_runtime::operations::show;
+use osso_runtime::reflect::Shape;
 use osso_runtime::value::{NONE, SOME};
 pub use solver::read_value;
 use solver::{Answer, Query, Solver};
@@ -2714,6 +2715,10 @@ impl<'a> Prover<'a> {
     /// The reduced denominator identifies whole numbers and half-integers. Other
     /// fractions need not be in lowest terms in the solver's model.
     fn ratio_part(value: &str, numerator: bool, state: &mut State) -> Term {
+        if let Some(literal) = read_value(&Shape::Num, value) {
+            let part = if numerator { number::numerator } else { number::denominator };
+            return numeric_term(&part(&literal), false);
+        }
         let top = format!("(numerator {value})");
         let bottom = format!("(denominator {value})");
         state.path.push(format!(

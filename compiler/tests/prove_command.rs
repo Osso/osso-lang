@@ -350,6 +350,41 @@ pure fn invalid_digits(value: num) -> str
 }
 
 #[test]
+fn ratio_literals_use_lowest_terms_and_reject_zero_divisors() {
+    let file = "ratios.osl";
+    write_program(
+        file,
+        r#"pure fn reduced() -> bool
+    ensures result
+{
+    let third = 2 / 6;
+    third.numerator() == 1 && third.denominator() == 3
+        && (-7 / 4).numerator() == -7 && (6 / -10).denominator() == 5
+        && (-0.125).denominator() == 8 && 0.2.numerator() == 1
+}
+pure fn wrong() -> int
+    ensures result == 10
+{ (6 / 10).denominator() }
+pure fn invalid() -> int
+    ensures result > 0
+{ (1 / 0).denominator() }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: ratios "reduced""#,
+            r#"disproved: ratios "wrong""#,
+            r#"disproved: ratios "invalid""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("division by zero"), "{report}");
+}
+
+#[test]
 fn rounding_replays_a_wrong_negative_tie_claim() {
     let file = "rounding_replay.osl";
     write_program(
