@@ -2315,7 +2315,8 @@ impl<'a> Prover<'a> {
             let place = receiver.expect("a method has a receiver");
             return self.change_collection(site, &path, place, args, &ty, state);
         }
-        if args.iter().any(|arg| arg.mutable) || signature.receiver == Some(true) {
+        let changed = receiver.filter(|_| signature.receiver == Some(true));
+        if args.iter().any(|arg| arg.mutable) || (changed.is_some() && !signature.pure) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
         }
         if let (Callee::Native(native), Some(items), [arg]) = (&code, receiver, args)
@@ -2353,11 +2354,19 @@ impl<'a> Prover<'a> {
                 return self.value_or(frame, receiver, &other.value, result, is_whole, state);
             }
         }
-        let exprs: Vec<_> = receiver.into_iter().chain(args.iter().map(|arg| &arg.value)).collect();
+        let mut exprs = Vec::new();
+        if let Some(place) = changed {
+            indexes(place, &mut exprs);
+        } else {
+            exprs.extend(receiver);
+        }
+        let count = exprs.len();
+        exprs.extend(args.iter().map(|arg| &arg.value));
         let flows = self.eval_all(frame, &exprs, state)?;
         self.then(flows, |this, mut state, mut values| {
-            let first = receiver.map(|_| values.remove(0));
-            let all = parameter_order(args, values.into_iter().map(Some), signature.params.len());
+            let all =
+                parameter_order(args, values.drain(count..).map(Some), signature.params.len());
+            let first = if changed.is_none() { values.pop() } else { None };
             if let Callee::Native(native) = &code {
                 let values: Vec<_> = first.into_iter().chain(all.into_iter().flatten()).collect();
                 let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
@@ -2395,15 +2404,28 @@ impl<'a> Prover<'a> {
                         value
                     }
                 };
-                let position = index + usize::from(first.is_some());
+                let position = index + usize::from(receiver.is_some());
                 locals.insert(inner.body.params[position], value);
             }
-            if let Some(first) = first {
+            if let Some(place) = changed {
+                if !inner.body.requires.is_empty() || !inner.body.ensures.is_empty() {
+                    return unknown(format!(
+                        "it calls `{}`, which changes its argument",
+                        signature.name
+                    ));
+                }
+                // The address uses the saved indices but the receiver after argument evaluation.
+                let value = this.read(frame, place, &values, &mut state)?;
+                locals.insert(inner.body.params[0], value);
+            } else if let Some(first) = first {
                 locals.insert(inner.body.params[0], first);
             }
             for (local, value) in &mut locals {
                 let ty = this.ty(inner, &inner.body.locals[local.0 as usize].ty);
                 *value = this.short(std::mem::take(value), &ty)?;
+            }
+            if let Some(place) = changed {
+                return this.inline_method(inner, locals, state, frame, place, &values);
             }
             this.run_body(inner, locals, state, &ty, signature.pure, site)
         })
@@ -2542,15 +2564,44 @@ impl<'a> Prover<'a> {
         state: State,
         ty: &Type,
     ) -> Step<Flows<Term>> {
+        self.enter_inline(frame)?;
+        let start = State { locals, ..State::default() };
+        let flows = self.eval_body(frame, &frame.body.value, ty, start, state);
+        self.stack.pop();
+        flows
+    }
+
+    fn enter_inline(&mut self, frame: Frame<'a>) -> Step<()> {
         if self.stack.contains(&frame.id) {
             let name = self.name_of(frame.id);
             return unknown(format!("`{name}` is recursive; give it an `ensures`"));
         }
         self.stack.push(frame.id);
-        let start = State { locals, ..State::default() };
-        let flows = self.eval_body(frame, &frame.body.value, ty, start, state);
+        Ok(())
+    }
+
+    /// An early return also commits prior writes. Keep each result with its own receiver.
+    fn inline_method(
+        &mut self,
+        inner: Frame<'a>,
+        locals: HashMap<LocalId, Term>,
+        mut caller: State,
+        frame: Frame<'a>,
+        place: &'a Expr,
+        indexes: &[Term],
+    ) -> Step<Flows<Term>> {
+        self.enter_inline(inner)?;
+        let start = State { locals, path: std::mem::take(&mut caller.path), ..State::default() };
+        let flows = self.eval(inner, &inner.body.value, start);
         self.stack.pop();
-        flows
+        let mut results = Vec::new();
+        for (mut end, exit) in flows? {
+            let receiver = end.locals.remove(&inner.body.params[0]).expect("method receiver");
+            let mut state = State { path: end.path, ..caller.clone() };
+            self.write(frame, place, indexes, receiver, &mut state)?;
+            results.push((state, Exit::Value(exit.function_value())));
+        }
+        Ok(results)
     }
 
     /// A return leaves this body, not its caller. Only path facts cross the call boundary.
