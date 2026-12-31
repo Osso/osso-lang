@@ -834,7 +834,7 @@ fn main() {}
         "{report}"
     );
     assert!(report.contains("the contract does not hold: ensures result == n"), "{report}");
-    assert!(report.contains("needs an exact list length for `for`"), "{report}");
+    assert!(report.contains("needs an exact length for `for`"), "{report}");
     assert!(report.contains("more than 64 steps"), "{report}");
     assert!(report.contains("uses `break` or `continue`"), "{report}");
 }
@@ -878,6 +878,50 @@ fn main() {}
             r#"proved: views "octets""#,
             r#"proved: views "text""#,
             r#"unknown: views "partial""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
+fn byte_loops_read_unsigned_snapshots() {
+    let file = "octets.osl";
+    write_program(
+        file,
+        r#"pure fn pair(data: bytes) -> int
+    requires data.len() == 2
+    ensures result == data[0] * 256 + data[1]
+{
+    let mut src = data;
+    let mut s = 0;
+    for b in src { src[1] = 0; s = s * 256 + b; }
+    s
+}
+pure fn high() -> int
+    ensures result == 255
+{ let mut s = 0; for b in b"\xff" { s += b; } s }
+pure fn empty() -> int
+    ensures result == 1
+{ for _ in b"" { return 0; } 1 }
+pure fn wrong() -> int
+    ensures result == 1
+{ let mut s = 0; for b in b"\x01\x02" { s = b; } s }
+pure fn dynamic(data: bytes)
+    ensures true
+{ for _ in data {} }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: octets "pair""#,
+            r#"proved: octets "high""#,
+            r#"proved: octets "empty""#,
+            r#"disproved: octets "wrong""#,
+            r#"unknown: octets "dynamic""#,
         ],
         "{report}"
     );
@@ -1035,7 +1079,7 @@ fn main() {}
         r#"unknown: unknown "never" at unknown.osl:2
   no input meets `requires`
 unknown: unknown "looped" at unknown.osl:5
-  `prove` supports only `for` loops over lists of known length
+  `prove` supports `for` only over lists and `bytes`
 unknown: unknown "counted" at unknown.osl:9
   `count` is recursive; give it an `ensures`
 unknown: unknown "change" at unknown.osl:23

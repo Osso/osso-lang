@@ -164,7 +164,7 @@ impl<'a> Prover<'a> {
     fn list_step(&mut self) -> Step<()> {
         if self.list_steps == 64 {
             return unknown(
-                "the proof needs more than 64 steps across list loops, folds, extrema and sorts",
+                "the proof needs more than 64 steps across loops, folds, extrema and sorts",
             );
         }
         self.list_steps += 1;
@@ -401,13 +401,14 @@ impl<'a> Prover<'a> {
             };
             this.trust("List::fold");
             let sums = this.eval(frame, start, state)?;
-            this.visit_list(&list, length, sums, |this, state, sum, item| {
+            this.visit_indices(length, sums, |this, mut state, sum, index| {
+                let item = this.fold_item(&list, index, &mut state)?;
                 this.apply(combine, vec![sum, item], state)
             })
         })
     }
 
-    pub(super) fn for_list(
+    pub(super) fn for_sequence(
         &mut self,
         frame: Frame<'a>,
         pattern: &'a Pattern,
@@ -415,18 +416,30 @@ impl<'a> Prover<'a> {
         body: &'a Expr,
         state: State,
     ) -> Step<Flows<Term>> {
+        let ty = self.ty(frame, &values.ty);
+        let bytes = match self.kind(&ty) {
+            Ok(Kind::List(_)) => false,
+            Ok(Kind::Bytes) => true,
+            _ => return unknown("`prove` supports `for` only over lists and `bytes`"),
+        };
         if self.in_closure {
-            return unknown("it loops over a list inside an arbitrary-item callback");
+            return unknown("it loops inside an arbitrary-item callback");
         }
         let flows = self.eval(frame, values, state)?;
-        self.then(flows, |this, state, list| {
-            let list = this.short(list, &this.ty(frame, &values.ty))?;
-            let Some(length) = this.fold_length(&list, &state) else {
-                return unknown("`prove` needs an exact list length for `for`");
+        self.then(flows, |this, state, sequence| {
+            let sequence = this.short(sequence, &ty)?;
+            let Some(length) = this.fold_length(&sequence, &state) else {
+                return unknown("`prove` needs an exact length for `for`");
             };
             let unit = this.data(&Type::unit(), 0, &[])?;
             let start = vec![(state, Exit::Value(unit.clone()))];
-            let flows = this.visit_list(&list, length, start, |this, mut state, _, item| {
+            let flows = this.visit_indices(length, start, |this, mut state, _, index| {
+                let item = if bytes {
+                    this.list_step()?;
+                    this.read_byte(&sequence, &index.to_string())?.1
+                } else {
+                    this.fold_item(&sequence, index, &mut state)?
+                };
                 this.bind(frame, pattern, &item, &mut state)?;
                 this.eval(frame, body, state)
             })?;
@@ -434,22 +447,17 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// Visit the original list even when the body assigns to the source variable.
-    fn visit_list(
+    fn visit_indices(
         &mut self,
-        list: &str,
         length: usize,
         mut flows: Flows<Term>,
-        mut visit: impl FnMut(&mut Self, State, Term, Term) -> Step<Flows<Term>>,
+        mut visit: impl FnMut(&mut Self, State, Term, usize) -> Step<Flows<Term>>,
     ) -> Step<Flows<Term>> {
         for index in 0..length {
             if !flows.iter().any(|(_, exit)| matches!(exit, Exit::Value(_))) {
                 break;
             }
-            flows = self.then(flows, |this, mut state, value| {
-                let item = this.fold_item(list, index, &mut state)?;
-                visit(this, state, value, item)
-            })?;
+            flows = self.then(flows, |this, state, value| visit(this, state, value, index))?;
         }
         Ok(flows)
     }
