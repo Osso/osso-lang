@@ -2466,12 +2466,16 @@ impl<'a> Prover<'a> {
     }
 
     fn slice_count(&self, values: &[Term], inclusive: bool, state: &State) -> Option<usize> {
-        let start = values[1].parse::<usize>().ok()?;
-        let end = match values.get(2) {
-            Some(end) => end.parse::<usize>().ok()?.checked_add(usize::from(inclusive))?,
-            None => self.fold_length(&values[0], state)?,
+        let start = &values[1];
+        let width = match values.get(2) {
+            Some(end) if end == start => 0,
+            Some(end) => match end.strip_prefix(&format!("(+ {start} ")) {
+                Some(offset) => offset.strip_suffix(')')?.parse::<usize>().ok()?,
+                None => end.parse::<usize>().ok()?.checked_sub(start.parse().ok()?)?,
+            },
+            None => self.fold_length(&values[0], state)?.checked_sub(start.parse().ok()?)?,
         };
-        end.checked_sub(start)
+        width.checked_add(usize::from(inclusive))
     }
 
     fn counted_part(

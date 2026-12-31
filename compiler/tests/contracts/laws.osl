@@ -633,6 +633,19 @@ pure fn binary_read_at(data: bytes, at: int) -> Option<int>
     binary::read(data, at, Format::U16, Order::Big)
 }
 
+pure fn binary_read_loop(data: bytes, at: int) -> Option<int>
+    ensures result == binary::read(data, at, Format::U16, Order::Big)
+{
+    if at < 0 || at + 2 > data.len() {
+        return None;
+    }
+    let mut value = 0;
+    for byte in data.slice(at..at + 2) {
+        value = value * 256 + byte;
+    }
+    Some(value)
+}
+
 pure fn list_reverse(items: List<int>, index: int) -> List<int>
     ensures result.get(index) == items.get(items.len() - 1 - index)
     ensures result.first() == items.last()
