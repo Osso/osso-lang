@@ -1,4 +1,48 @@
-use super::{osso, write_program};
+use super::{osso, verdicts_without_locations, write_program};
+
+#[test]
+fn grouping_a_row_changes_only_its_key() {
+    let file = "map_group_rows.osl";
+    write_program(
+        file,
+        r#"pure fn group_row(input: Map<str, List<int>>, key: str, other: str, row: int) -> Map<str, List<int>>
+    ensures other == key || input.get(other) == result.get(other)
+    ensures result[key].last() == Some(row)
+{
+    let mut groups = input;
+    if !groups.has(key) { groups.insert(key, []); }
+    groups[key].push(row);
+    groups
+}
+
+pure fn wrong_preservation(input: Map<str, List<int>>, key: str, other: str) -> Map<str, List<int>>
+    requires input.len() == 0
+    requires key == "group" && other == key
+    ensures input.get(other) == result.get(other)
+{
+    let mut groups = input;
+    groups.insert(key, []);
+    groups[key].push(7);
+    groups
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_group_rows "group_row""#,
+            r#"disproved: map_group_rows "wrong_preservation""#
+        ],
+        "{report}"
+    );
+    assert!(
+        report
+            .contains("the contract does not hold: ensures input.get(other) == result.get(other)"),
+        "{report}"
+    );
+}
 
 #[test]
 fn key_uniqueness_applies_only_to_map_key_views() {
