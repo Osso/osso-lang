@@ -1206,11 +1206,19 @@ impl<'a> Prover<'a> {
         }
         let count = self.set_count_function(ty)?;
         let size = format!("({count} {set})");
+        let bounds = |size: &str, length: &str| {
+            let bounds = set_count_bounds(size, length);
+            match self.finite_size(&item, &mut Default::default()) {
+                Some(max) => format!("(and {bounds} (<= {size} {max}))"),
+                None => bounds,
+            }
+        };
         if self.in_closure {
-            self.callback_set_counts(ty, &count)?;
+            let all_rows = bounds(&format!("({count} rows)"), "(seq.len rows)");
+            self.callback_set_counts(ty, &count, &all_rows)?;
             return Ok(size);
         }
-        state.path.push(set_count_bounds(&size, &self.length(set)));
+        state.path.push(bounds(&size, &self.length(set)));
         if let Some(n) = exact {
             let exact = Self::first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
@@ -1220,9 +1228,8 @@ impl<'a> Prover<'a> {
     }
 
     /// A callback substitutes arbitrary items for its sample. Only unconditional facts apply.
-    fn callback_set_counts(&mut self, ty: &Type, count: &str) -> Step<()> {
+    fn callback_set_counts(&mut self, ty: &Type, count: &str, bounds: &str) -> Step<()> {
         let sort = self.sort(ty)?;
-        let bounds = set_count_bounds(&format!("({count} rows)"), "(seq.len rows)");
         self.tell(&format!("(assert (forall ((rows {sort})) {bounds}))"))?;
         let mut facts = State::default();
         self.record_set_counts(ty, count, &mut facts);
