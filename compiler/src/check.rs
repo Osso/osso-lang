@@ -796,18 +796,9 @@ impl<'a> Checker<'a> {
             let ty = self.self_type.cloned().unwrap_or(Type::Unknown);
             params.push(self.declare("self", ty, receiver.mutable, receiver.span));
         }
-        let mut defaults = Vec::new();
-        self.no_body = Some("a default value");
-        for (index, param) in function.params.iter().enumerate() {
-            let Some(value) = &param.default else { continue };
-            // A default cannot use other parameters, because the caller evaluates it.
-            let scopes = std::mem::replace(&mut self.scopes, vec![LocalScope::default()]);
-            let value = self.expect(value, &signature.params[index].ty);
-            self.scopes = scopes;
-            defaults.resize_with(index, || None);
-            defaults.push(Some(value));
-        }
-        self.no_body = None;
+        let arguments = function.params.iter().zip(&signature.params);
+        let defaults = self
+            .check_defaults(arguments.map(|(param, known)| (param.default.as_ref(), &known.ty)));
         for (param, signature) in function.params.iter().zip(&signature.params) {
             let name = &param.name;
             params.push(self.declare(&name.text, signature.ty.clone(), param.mutable, name.span));
@@ -918,15 +909,32 @@ impl<'a> Checker<'a> {
         self.finish(Body::plain(value))
     }
 
+    fn check_defaults<'t>(
+        &mut self,
+        values: impl Iterator<Item = (Option<&'a ast::Expr>, &'t Type)>,
+    ) -> Vec<Option<hir::Expr>> {
+        let mut defaults = Vec::new();
+        self.no_body = Some("a default value");
+        for (index, (value, ty)) in values.enumerate() {
+            let Some(value) = value else { continue };
+            // The caller evaluates defaults without the receiver or other parameters.
+            let scopes = std::mem::replace(&mut self.scopes, vec![LocalScope::default()]);
+            let value = self.expect(value, ty);
+            self.scopes = scopes;
+            defaults.resize_with(index, || None);
+            defaults.push(Some(value));
+        }
+        self.no_body = None;
+        defaults
+    }
+
     /// A body with only the default values of fields or parameters.
     fn only_defaults(
         mut self,
         values: impl Iterator<Item = (Option<&'a ast::Expr>, &'a Type)>,
     ) -> BodyCheck {
         self.pure = true;
-        self.no_body = Some("a default value");
-        let defaults = values.map(|(value, ty)| value.map(|value| self.expect(value, ty)));
-        let defaults = defaults.collect();
+        let defaults = self.check_defaults(values);
         let kind = ExprKind::Tuple(Vec::new());
         let unit = hir::Expr { kind, ty: Type::unit(), span: Span::new(0, 0) };
         self.finish(Body { defaults, ..Body::plain(unit) })
