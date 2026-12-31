@@ -3241,6 +3241,7 @@ impl<'a> Prover<'a> {
         if matches!(self.kind(of)?, Kind::Set(_)) {
             let present = self.checked_membership(of, list, value, state)?;
             let set = self.define(new, of)?;
+            self.record_resize(list, &set, false, state);
             self.set_writes.entry(of.clone()).or_default().push((
                 list.into(),
                 value.into(),

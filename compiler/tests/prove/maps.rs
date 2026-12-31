@@ -32,7 +32,11 @@ pure fn duplicates(x: int) ensures true {
 }
 pure fn nested(items: List<Set<int>>) ensures true { assert(items == items); }
 pure fn count(x: int, y: int) ensures true {
-    assert(Set::from([x,x]).len() == 1);
+    let mut known = Set::from([x,x]);
+    known.insert(x);
+    assert(known.len() == 1);
+    known.insert(y);
+    assert(known.len() == (if x == y { 1 } else { 2 }));
     assert(Set::from([x,y,x]).len() == (if x == y { 1 } else { 2 }));
 }
 pure fn flags(input: Set<bool>, flag: bool) ensures true {
