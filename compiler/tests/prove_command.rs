@@ -1145,6 +1145,10 @@ pure fn guarded(n: int) -> int
     requires n != 0 && 12.div(n) == 3
     ensures result == 3
 { 12.div(n) }
+pure fn unreachable_power(flag: bool, e: int) -> int
+    requires flag && (!flag && 2.pow(e) == 4)
+    ensures false
+{ e }
 pure fn panic_at_zero(n: int) -> int
     requires n == 0 && 12.div(n) == 3
     ensures true
@@ -1166,11 +1170,13 @@ pure fn choice(n: int) -> int
             r#"proved: bounds "length""#,
             r#"proved: bounds "count""#,
             r#"proved: bounds "guarded""#,
+            r#"unknown: bounds "unreachable_power""#,
             r#"disproved: bounds "panic_at_zero""#,
             r#"disproved: bounds "choice""#,
         ],
         "{report}"
     );
+    assert!(report.contains("no input meets `requires`"), "{report}");
     assert!(report.contains("division by zero"), "{report}");
     assert!(report.contains("n = 2"), "{report}");
 }
