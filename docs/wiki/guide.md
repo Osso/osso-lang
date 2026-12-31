@@ -360,12 +360,14 @@ Write a direct equality with the parameter on either side, for example
 `n == -(514 / 2)`,
 `("猫" == mode || mode == "犬") && n > 0`, or
 `sep == b"\xff\x00" && data.len() == 4`. The generator uses a suggested value
-only for the parameter in that comparison. The checker still tests the full
+only for the parameter in that comparison. For `xs == ys && xs.len() == 4`,
+if both parameters have the same type, it can reuse the first argument for the
+second. The checker still tests the full
 `requires` and also tries ordinary candidates without the hints. Text and byte
 literals must fit in the shared 4,096 budget for named length targets and literal
 bytes. Numbers do not use this budget. The checker does not guarantee
 that it will try each suggested value or that any input will meet `requires`.
-See [literal argument generation](proofs.md#literal-arguments-in-generated-checks).
+See [argument hints](proofs.md#argument-hints-in-generated-checks).
 
 A generated check of a function with no parameters makes one call. If the call
 returns normally, the check passes with one generated input. If the function's
