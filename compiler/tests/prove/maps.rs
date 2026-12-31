@@ -236,6 +236,55 @@ pure fn symbolic_visits(k: int) -> int
 }
 
 #[test]
+fn fresh_map_views_use_updated_rows_in_insertion_order() {
+    let file = "map_updated_views.osl";
+    write_program(
+        file,
+        r#"pure fn fold_after_insert() -> int
+    ensures result == 934
+{
+    let mut rows = ["a": 7, "b": 3];
+    rows.insert("a", 9);
+    rows.insert("c", 4);
+    rows.values().fold(0, (acc, digit) => acc * 10 + digit)
+}
+
+pure fn iterate_after_remove() -> int
+    ensures result == 34
+{
+    let mut rows = ["a": 9, "b": 3, "c": 4];
+    let _ = rows.remove("a");
+    let mut digits = 0;
+    for digit in rows.values() { digits = digits * 10 + digit; }
+    digits
+}
+
+pure fn visit_after_conditional_insert(add_row: bool) -> int
+    ensures result >= 0
+{
+    let mut rows = ["a": 7];
+    if add_row { rows.insert("b", 3); }
+    let mut visits = 0;
+    for _ in rows.values() { visits += 1; }
+    visits
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_updated_views "fold_after_insert""#,
+            r#"proved: map_updated_views "iterate_after_remove""#,
+            r#"unknown: map_updated_views "visit_after_conditional_insert""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("needs an exact length for `for`"), "{report}");
+}
+
+#[test]
 fn removing_an_entry_preserves_the_order_of_the_others() {
     let file = "map_remove.osl";
     write_program(
