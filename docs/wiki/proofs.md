@@ -41,7 +41,9 @@ How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
 
 ### Exact counts for slices and list parts
 
-After the bounds check, `slice_count` parses the evaluated start and any explicit end as `usize`, checks the addition of one for an inclusive end, and subtracts the start. An omitted end uses `fold_length` on the source. With explicit numeric bounds, the source does not need an exact count. The slice count lookup does not use symbolic bound equalities.
+After the bounds check on a list or byte slice, `slice_count` computes a width from the evaluated terms. An explicit end identical to the start gives width zero. An end of the form `(+ start n)` gives width `n` if `n` parses as `usize`. Otherwise, numeric endpoints that parse as `usize` give the end minus the start. An omitted end uses `fold_length` on the source and subtracts a start that parses as `usize`. An inclusive end adds one to the width. The subtraction and addition must fit `usize`.
+
+An explicit fixed-width range does not need an exact source length or a numeric start. This lookup matches terms; it does not use symbolic bound equalities or simplify general differences. `counted_part` records the exact result length on the current path so a bounded fold or loop can use it. See `binary_read_loop` in the [test evidence](../specs/proofs.md#tests-asserting-this-spec) for the two-byte case at a symbolic offset.
 
 For `take` and `skip`, `clipped_part` needs an exact source length and uses `known_integer` for the argument. It recognizes integer numerals, negated numerals and standalone equalities to a nonnegative integer that fits `usize` on the current path. The runtime's `count_of` clips the argument to `0..=usize::MAX` before the prover limits it to the source length. `counted_part` records the result length as a path equality. If count recognition fails, the prover still models the part but adds no exact length through this mechanism. See `slice_counts_follow_checked_bounds_and_clipping` in the [test evidence](../specs/proofs.md#tests-asserting-this-spec).
 
