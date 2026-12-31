@@ -97,22 +97,52 @@ fn variable_map_inputs_may_have_repeated_keys() {
     let file = "map_pairs.osl";
     write_program(
         file,
-        "pure fn repeated(pairs: List<(int, int)>) -> int
+        r#"pure fn repeated(pairs: List<(int, int)>) -> int
     requires pairs == [(700000, 1), (700000, 2)]
     ensures result == 2
 { Map::from(pairs).len() }
+
 pure fn distinct(pairs: List<(int, int)>) -> int
     requires pairs == [(700000, 1), (700001, 2)]
     ensures result == 2
 { Map::from(pairs).len() }
-",
+
+pure fn local_pairs(x: int) -> List<int>
+    ensures result == [x, 9]
+{
+    let pairs = [(2, 1), (1, 9), (2, x)];
+    Map::from(pairs).values()
+}
+
+pure fn reversed_equality(pairs: List<(int, int)>, x: int) -> List<int>
+    requires [(2, 1), (1, 9), (2, x)] == pairs
+    ensures result == [x, 9]
+{ Map::from(pairs).values() }
+
+pure fn stale_pairs_after_write() -> List<int>
+    ensures result == [3, 9]
+{
+    let pairs = [(2, 1), (1, 9), (2, 3)];
+    let mut copied = pairs;
+    copied[2] = (2, 7);
+    Map::from(copied).values()
+}
+"#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
-    assert!(report.contains("disproved: map_pairs \"repeated\""), "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"disproved: map_pairs "repeated""#,
+            r#"proved: map_pairs "distinct""#,
+            r#"proved: map_pairs "local_pairs""#,
+            r#"proved: map_pairs "reversed_equality""#,
+            r#"disproved: map_pairs "stale_pairs_after_write""#,
+        ],
+        "{report}"
+    );
     assert!(report.contains("pairs = [(700000, 1), (700000, 2)]"), "{report}");
-    assert!(report.contains("unknown: map_pairs \"distinct\""), "{report}");
-    assert!(report.contains("replay did not confirm a failure"), "{report}");
 }
 
 #[test]
