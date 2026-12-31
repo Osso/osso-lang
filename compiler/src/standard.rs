@@ -38,7 +38,7 @@ pub fn sources() -> impl Iterator<Item = Source> {
 }
 
 fn source((name, text): (&str, &str)) -> Source {
-    Source { name: name.into(), file: format!("<{name}>"), text: text.into() }
+    Source { name: name.into(), file: format!("<{name}>").into(), text: text.into() }
 }
 
 /// Adds the prelude and the modules that the sources name, directly or through other modules.
@@ -80,7 +80,9 @@ mod tests {
         for id in program.ids() {
             let module = program.module(id);
             let source = &module.source;
-            let report = |e: &crate::diagnostic::Diagnostic| e.render(&source.file, &source.text);
+            let report = |e: &crate::diagnostic::Diagnostic| {
+                e.render(&source.file.to_string_lossy(), &source.text)
+            };
             assert!(module.errors.is_empty(), "{}", report(&module.errors[0]));
             assert_eq!(crate::format::format(&source.text).unwrap(), source.text);
         }

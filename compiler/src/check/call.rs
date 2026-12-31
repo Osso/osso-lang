@@ -867,7 +867,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0443", span, message).help(help));
             return self.invalid(span);
         };
-        let source = std::path::Path::new(&self.shared.program.module(self.module).source.file);
+        let source = &self.shared.program.module(self.module).source.file;
         let file = source.with_file_name("").join(&*path);
         let data = match std::fs::read(&file) {
             Ok(data) => data,

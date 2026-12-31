@@ -268,7 +268,7 @@ fn emit_all(functions: &[Function]) -> Vec<Code> {
 
 fn test_place(program: &Program, module: ModuleId, offset: u32) -> String {
     let line = program.line_number(module, offset);
-    format!("{}:{line}", program.module(module).source.file)
+    format!("{}:{line}", program.module(module).source.file.display())
 }
 
 fn find_tests(program: &Program) -> Vec<Test> {

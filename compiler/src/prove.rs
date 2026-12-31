@@ -820,7 +820,7 @@ impl<'a> Prover<'a> {
     fn place_text(&self, Site { frame, span }: Site) -> String {
         let source = &self.program.module(frame.id.item.module).source;
         let line = self.program.line_number(frame.id.item.module, span.start);
-        format!("`{}` at {}:{line}", span.text(frame.source), source.file)
+        format!("`{}` at {}:{line}", span.text(frame.source), source.file.display())
     }
 
     fn unused_name(&mut self) -> String {

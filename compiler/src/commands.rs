@@ -47,7 +47,7 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
     for (module, error, more) in groups {
         let source = &program.module(module).source;
         let lines = files.entry(module).or_insert_with(|| Lines::new(&source.text));
-        let text = error.render_lines(&source.file, lines);
+        let text = error.render_lines(&source.file.to_string_lossy(), lines);
         match more {
             0 => report_error(text),
             1 => report_error(format_args!(

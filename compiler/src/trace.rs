@@ -101,7 +101,7 @@ pub fn source_maps(program: &Program) -> Vec<SourceMap> {
             let text = &source.text;
             let starts = crate::span::line_starts(text).collect();
             let continuations = crate::span::continuation_bytes(text);
-            SourceMap { file: source.file.clone(), starts, continuations }
+            SourceMap { file: source.file.display().to_string(), starts, continuations }
         })
         .collect()
 }

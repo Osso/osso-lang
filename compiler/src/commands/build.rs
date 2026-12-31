@@ -1,7 +1,7 @@
 use super::{compile, compile_library, fail, one_path, take_mode, wrong_use};
 use osso::image::{THIS_PROGRAM, write};
 use osso::link::Mode;
-use osso::project::{ARTIFACTS, Project, load_program};
+use osso::project::{ARTIFACTS, MANIFEST, Project, load_program};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -25,7 +25,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> ExitCode {
-    let mut project = match load_program(path) {
+    let project = match load_program(path) {
         Ok(project) => project,
         Err(message) => return fail(message),
     };
@@ -37,7 +37,9 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         },
         false => PathBuf::from(THIS_PROGRAM),
     };
-    let mut inputs = std::mem::take(&mut project.inputs);
+    let mut inputs: Vec<_> =
+        project.sources.iter().chain(&project.tests).map(|source| source.file.clone()).collect();
+    inputs.extend(project.root.as_ref().map(|root| root.join(MANIFEST)));
     let compiled = match if is_library { compile_library } else { compile }(project, mode) {
         Ok(compiled) => compiled,
         Err(code) => return code,

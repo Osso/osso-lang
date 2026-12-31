@@ -18,7 +18,8 @@ pub const TEST_SUFFIX: &str = ".test";
 #[derive(Clone, Debug)]
 pub struct Source {
     pub name: String,
-    pub file: String,
+    /// Keep the native path for relative includes and source identity.
+    pub file: std::path::PathBuf,
     pub text: String,
 }
 

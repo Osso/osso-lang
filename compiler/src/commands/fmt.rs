@@ -60,7 +60,7 @@ fn collect_sources(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 
 /// Returns whether the file needs a change. Without `check`, it also writes the change.
 fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool, String> {
-    let name = shown_path(path);
+    let name = shown_path(path).display().to_string();
     let source =
         std::fs::read_to_string(path).map_err(|error| format!("error: {name}: {error}"))?;
     let fixed = projects.fixed(path).unwrap_or_else(|| with_certain_fixes(&source));

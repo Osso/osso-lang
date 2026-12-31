@@ -24,7 +24,7 @@ fn both_forms(source: &str) -> Forms {
     let analysis = analyze(&program, &Bindings::standard().interfaces()).unwrap_or_else(|errors| {
         let render = |(module, error): &(_, crate::diagnostic::Diagnostic)| {
             let source = &program.module(*module).source;
-            error.render(&source.file, &source.text)
+            error.render(&source.file.to_string_lossy(), &source.text)
         };
         panic!("{}", errors.iter().map(render).collect::<String>())
     });

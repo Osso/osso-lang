@@ -42,7 +42,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         for (module, error) in &errors {
             let source = &program.module(*module).source;
             let lines = files.entry(*module).or_insert_with(|| Lines::new(&source.text));
-            report_line!("{}", to_json(&source.file, lines, error));
+            report_line!("{}", to_json(&source.file.to_string_lossy(), lines, error));
         }
     } else {
         report(&program, &errors);

@@ -415,7 +415,7 @@ mod tests {
     fn fixed(sources: &[(&str, &str)]) -> String {
         let source = |(name, text): &(&str, &str)| Source {
             name: name.to_string(),
-            file: format!("{name}.osl"),
+            file: format!("{name}.osl").into(),
             text: text.to_string(),
         };
         let mut sources: Vec<_> = sources.iter().map(source).collect();

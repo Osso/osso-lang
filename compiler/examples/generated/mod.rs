@@ -64,7 +64,7 @@ pub fn next{group}(value: int) -> int {{
 pub fn sources() -> Vec<Source> {
     let source = |index| Source {
         name: format!("bench::m{index}"),
-        file: format!("m{index}.osl"),
+        file: format!("m{index}.osl").into(),
         text: module(index),
     };
     let last = MODULES - 1;

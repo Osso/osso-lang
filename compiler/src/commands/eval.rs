@@ -25,11 +25,8 @@ pub fn run(args: &[&str]) -> ExitCode {
     // The expression is on its own line, so an error shows only what the user wrote.
     let imports = imports(&sources, expression);
     let text = format!("{imports}fn main() {{ print(\n{expression}\n); }}\n");
-    sources.push(Source { name: MODULE.into(), file: format!("<{MODULE}>"), text });
-    execute(
-        Project { name: MODULE.into(), root, sources, tests: Vec::new(), inputs: Vec::new() },
-        Vec::new(),
-    )
+    sources.push(Source { name: MODULE.into(), file: format!("<{MODULE}>").into(), text });
+    execute(Project { name: MODULE.into(), root, sources, tests: Vec::new() }, Vec::new())
 }
 
 /// Imports each module that the expression can mean, under its last name. A name that two modules

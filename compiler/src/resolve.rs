@@ -85,7 +85,7 @@ pub fn not_in_module(
         && declares(module).any(|(declared, _)| declared == &*name.text)
     {
         let message = format!("`{}` is private in `{}`", name.text, source.name);
-        let help = format!("write `pub` before its declaration in {}", source.file);
+        let help = format!("write `pub` before its declaration in {}", source.file.display());
         return Diagnostic::new("E0202", name.span, message).help(help);
     }
     let message = format!("there is no `{}` in `{}`", name.text, source.name);
@@ -96,7 +96,7 @@ pub fn not_in_module(
         return error.help(format!(
             "`{}` is in {}, and no module can import from a test file; move it to a module",
             name.text,
-            program.module(tests).source.file
+            program.module(tests).source.file.display()
         ));
     }
     if let Some(help) = crate::habits::module_name(&source.name, &name.text) {
@@ -516,7 +516,7 @@ mod tests {
     fn program(modules: &[(&str, &str)]) -> Program {
         let source = |(name, text): &(&str, &str)| Source {
             name: name.to_string(),
-            file: format!("{name}.osl"),
+            file: format!("{name}.osl").into(),
             text: text.to_string(),
         };
         let program = Program::parse(modules.iter().map(source).collect());

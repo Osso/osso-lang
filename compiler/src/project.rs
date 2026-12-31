@@ -21,8 +21,6 @@ pub struct Project {
     pub sources: Vec<Source>,
     /// The files `*.test.osl`.
     pub tests: Vec<Source>,
-    /// Files read by the loader. Source.file is only a display name.
-    pub inputs: Vec<PathBuf>,
 }
 
 impl Project {
@@ -91,13 +89,11 @@ fn load_file(path: &Path) -> Result<Project, String> {
     let (source, test) = (beside(tested), beside(&format!("{tested}{TEST_SUFFIX}")));
     let name = module_part(&source)?;
     let sources = vec![read(&source, name.clone())?];
-    let mut inputs = vec![source];
     let mut tests = Vec::new();
     if test.is_file() {
         tests.push(read(&test, format!("{name}{TEST_SUFFIX}"))?);
-        inputs.push(test);
     }
-    Ok(Project { name, root: None, sources, tests, inputs })
+    Ok(Project { name, root: None, sources, tests })
 }
 
 fn load_project(root: &Path) -> Result<Project, String> {
@@ -131,8 +127,7 @@ fn load_project(root: &Path) -> Result<Project, String> {
         sources.push(read(file, module_name(&name, relative)?)?);
     }
     let (tests, sources) = sources.into_iter().partition(|s| s.name.ends_with(TEST_SUFFIX));
-    files.push(manifest);
-    Ok(Project { name, root: Some(root.to_path_buf()), sources, tests, inputs: files })
+    Ok(Project { name, root: Some(root.to_path_buf()), sources, tests })
 }
 
 /// `main.osl` is the project itself, and `db/store.osl` is `project::db::store`. The tests of a
@@ -169,15 +164,16 @@ fn is_name(text: &str) -> bool {
 
 /// The path for messages: a file below the current folder has its path from there. So a program that
 /// was built in its folder does not contain the place of that folder.
-pub fn shown_path(path: &Path) -> String {
+pub fn shown_path(path: &Path) -> PathBuf {
     let current = std::env::current_dir().unwrap_or_default();
     let below = path.strip_prefix(current).or_else(|_| path.strip_prefix("."));
-    below.unwrap_or(path).display().to_string()
+    below.unwrap_or(path).to_path_buf()
 }
 
 fn read(path: &Path, name: String) -> Result<Source, String> {
     let file = shown_path(path);
-    let text = std::fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", file.display()))?;
     Ok(Source { name, file, text })
 }
 

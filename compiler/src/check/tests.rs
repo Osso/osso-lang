@@ -8,7 +8,7 @@ fn parse_modules(modules: &[(&str, &str)]) -> Program {
     let mut sources: Vec<_> = standard::sources().collect();
     sources.extend(modules.iter().map(|(name, text)| Source {
         name: name.to_string(),
-        file: format!("{name}.osl"),
+        file: format!("{name}.osl").into(),
         text: text.to_string(),
     }));
     Program::parse(sources)
