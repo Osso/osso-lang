@@ -235,10 +235,7 @@ impl Debug {
     fn new(program: &Program) -> Self {
         let mut debug = Self { out: String::new(), next: 0, memory: 0 };
         for source in &program.files {
-            debug.add(&format!(
-                "!DIFile(filename: {}, directory: \"\")",
-                quoted(&source.file.to_string_lossy())
-            ));
+            debug.add(&format!("!DIFile(filename: {}, directory: \"\")", quoted(&source.file)));
         }
         let unit = debug.next + 1;
         let signature = debug.add("!DISubroutineType(types: !{})");
