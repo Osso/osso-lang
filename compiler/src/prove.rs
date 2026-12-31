@@ -1455,6 +1455,18 @@ impl<'a> Prover<'a> {
         if entries.len() <= 1 {
             return Ok(self.list_literal(&sort, entries));
         }
+        if count == Some(entries.len()) {
+            self.symbol_allowed()?;
+            let sequence = sequence(&sort, entries.iter().map(|entry| one_item(entry)));
+            let map = self.define(sequence, ty)?;
+            for (index, entry) in entries.iter().enumerate() {
+                let key = self.field(&pair, 0, 0, entry)?;
+                let position = self.position_term(&pair, &map, &key)?;
+                self.tell(&format!("(assert (= {position} {index}))"))?;
+            }
+            self.literal_lengths.insert(map.clone(), entries.len());
+            return Ok(map);
+        }
         let mut map = sequence(&sort, std::iter::once(one_item(&entries[0])));
         for entry in &entries[1..] {
             let key = self.field(&pair, 0, 0, entry)?;
