@@ -709,7 +709,7 @@ fn main() {}
     let (report, code) = project.test(&["--counts"]);
     assert_eq!(code, 1, "{report}");
     assert!(report.contains("assert(s.byte_len() != 16)"), "{report}");
-    assert!(report.contains("too few inputs: main \"contract of fractional\""), "{report}");
+    assert!(report.contains("too few inputs: app \"contract of fractional\""), "{report}");
     assert!(report.contains("1 passed, 1 failed"), "{report}");
 }
 
