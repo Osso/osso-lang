@@ -402,7 +402,9 @@ fn ratio_literals_use_lowest_terms_and_reject_zero_divisors() {
 {
     let third = 2 / 6;
     let tiny = 3 / 340282366920938463463374607431768211457;
-    third.numerator() == 1 && third.denominator() == 3
+    let nested = tiny / (-3 / 2);
+    nested.numerator() == -2 && nested.denominator() == tiny.denominator()
+        && third.numerator() == 1 && third.denominator() == 3
         && tiny.numerator() == 3 && tiny.denominator() == 340282366920938463463374607431768211457
         && (-7 / 4).numerator() == -7 && (6 / -10).denominator() == 5
         && (-0.125).denominator() == 8 && 0.2.numerator() == 1

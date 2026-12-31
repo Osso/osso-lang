@@ -31,8 +31,7 @@ use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::number;
 use osso_runtime::operations::show;
-use osso_runtime::reflect::Shape;
-use osso_runtime::value::{NONE, SOME};
+use osso_runtime::value::{NONE, SOME, Value};
 pub use solver::read_value;
 use solver::{Answer, Query, Solver};
 
@@ -93,6 +92,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         replacement_checks: foldhash::HashSet::default(),
         indexed_texts: foldhash::HashMap::default(),
         byte_literals: foldhash::HashMap::default(),
+        named_numbers: HashMap::default(),
         measured_texts: foldhash::HashSet::default(),
         utf16_texts: foldhash::HashSet::default(),
         nonnegative: foldhash::HashSet::default(),
@@ -309,6 +309,7 @@ struct Prover<'a> {
     replacement_checks: foldhash::HashSet<Term>,
     indexed_texts: foldhash::HashMap<Term, std::rc::Rc<str>>,
     byte_literals: foldhash::HashMap<Term, std::rc::Rc<[u8]>>,
+    named_numbers: HashMap<Term, Value>,
     /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
     measured_texts: foldhash::HashSet<Term>,
     /// Texts with observed UTF-16 conversions. Order only the offsets a proof compares.
@@ -413,7 +414,7 @@ fn number_term(text: &str, is_num: bool) -> Term {
     numeric_term(&number::parse_num(text).expect("the lexer checked the number"), is_num)
 }
 
-fn numeric_term(value: &osso_runtime::value::Value, is_num: bool) -> Term {
+fn numeric_term(value: &Value, is_num: bool) -> Term {
     let value = show(value);
     let (sign, digits) = value.strip_prefix('-').map_or(("", &*value), |digits| ("-", digits));
     let term = match digits.split_once('/') {
@@ -437,14 +438,6 @@ fn integer_power(base: &str, exponent: &str, state: &State) -> Step<Term> {
         Some(n @ 2..=LIMIT) => Ok(format!("(let ((x {base})) (*{}))", " x".repeat(n))),
         _ => unknown(format!("`prove` needs a known exponent in 0..={LIMIT} for `int.pow`")),
     }
-}
-
-/// A long quotient can get a solver name before either part is read.
-fn literal_ratio(term: &str, name: &str) -> Option<Term> {
-    let literal = read_value(&Shape::Num, term)?;
-    let top = numeric_term(&number::numerator(&literal), false);
-    let bottom = numeric_term(&number::denominator(&literal), false);
-    Some(format!("(and (= (numerator {name}) {top}) (= (denominator {name}) {bottom}))"))
 }
 
 /// Choose between the floor and its successor. A negative half rounds down for `round`.
@@ -537,7 +530,7 @@ impl<'a> Prover<'a> {
             "List::len" => {
                 let ty = self.ty(frame, &receiver.ty);
                 matches!(self.kind(&ty), Ok(Kind::List(item)) if matches!(self.kind(&item), Ok(Kind::Int)))
-                    && count <= isize::MAX as usize / size_of::<osso_runtime::value::Value>()
+                    && count <= isize::MAX as usize / size_of::<Value>()
             }
             _ => false,
         }
@@ -667,10 +660,10 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
-        if sort == "Real"
-            && let Some(facts) = literal_ratio(&term, &name)
+        if matches!(sort.as_str(), "Real" | "Int")
+            && let Some(value) = self.exact_number(&term)
         {
-            self.tell(&format!("(assert {facts})"))?;
+            self.named_numbers.insert(name.clone(), value);
         }
         if let Some(parts) = self.concatenations.get(&term).cloned() {
             self.concatenations.insert(name.clone(), parts);
@@ -2739,18 +2732,26 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
+    fn exact_number(&self, term: &str) -> Option<Value> {
+        solver::read_number(term, |name| self.named_numbers.get(name).cloned())
+    }
+
     /// The reduced denominator identifies whole numbers and half-integers. Other
     /// fractions need not be in lowest terms in the solver's model.
-    fn ratio_part(value: &str, numerator: bool, state: &mut State) -> Term {
+    fn ratio_part(&self, value: &str, numerator: bool, state: &mut State) -> Term {
         let top = format!("(numerator {value})");
         let bottom = format!("(denominator {value})");
-        state.path.push(literal_ratio(value, value).unwrap_or_else(|| {
+        state.path.push(if let Some(literal) = self.exact_number(value) {
+            let n = numeric_term(&number::numerator(&literal), false);
+            let d = numeric_term(&number::denominator(&literal), false);
+            format!("(and (= {top} {n}) (= {bottom} {d}))")
+        } else {
             format!(
                 "(and (> {bottom} 0) (= {value} (/ (to_real {top}) (to_real {bottom})))
                 (= (= {bottom} 1) (is_int {value}))
                 (= (= {bottom} 2) (= (- {value} (to_real (to_int {value}))) 0.5)))"
             )
-        }));
+        });
         if numerator { top } else { bottom }
     }
 
@@ -3457,7 +3458,7 @@ impl<'a> Prover<'a> {
             "num::ceil" => format!("(- (to_int (- {a})))"),
             "num::round" => nearest_integer(a),
             "num::numerator" | "num::denominator" => {
-                Self::ratio_part(a, path == "num::numerator", state)
+                self.ratio_part(a, path == "num::numerator", state)
             }
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),

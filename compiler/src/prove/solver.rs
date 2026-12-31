@@ -210,7 +210,7 @@ pub fn read_value(shape: &Shape, text: &str) -> Option<Value> {
 fn build(shape: &Shape, term: &Term) -> Option<Value> {
     match (shape, term) {
         (Shape::Bool, Term::Word(word)) => Some(Value::bool(word == "true")),
-        (Shape::Int | Shape::Num, _) => build_number(term),
+        (Shape::Int | Shape::Num, _) => build_number(term, &|_| None),
         (Shape::Float, _) => build_float(term).map(Value::float),
         (Shape::Str, Term::Text(text)) => Some(Value::str(text.clone())),
         (Shape::Bytes, _) => {
@@ -309,16 +309,19 @@ fn build_map(entry: &(Shape, Shape), term: &Term) -> Option<Value> {
     }
 }
 
-fn build_number(term: &Term) -> Option<Value> {
+pub(super) fn read_number(text: &str, resolve: impl Fn(&str) -> Option<Value>) -> Option<Value> {
+    build_number(&parse(text)?, &resolve)
+}
+
+fn build_number(term: &Term, resolve: &impl Fn(&str) -> Option<Value>) -> Option<Value> {
+    let number = |part| build_number(part, resolve);
     match term {
-        Term::Word(word) => number::parse_num(word),
+        Term::Word(word) => resolve(word).or_else(|| number::parse_num(word)),
         Term::Text(_) => None,
         Term::List(terms) => match &terms[..] {
-            [Term::Word(word), value] if word == "to_real" => build_number(value),
-            [Term::Word(word), value] if word == "-" => Some(number::negate(&build_number(value)?)),
-            [Term::Word(word), a, b] if word == "/" => {
-                number::divide(&build_number(a)?, &build_number(b)?)
-            }
+            [Term::Word(word), value] if word == "to_real" => number(value),
+            [Term::Word(word), value] if word == "-" => Some(number::negate(&number(value)?)),
+            [Term::Word(word), a, b] if word == "/" => number::divide(&number(a)?, &number(b)?),
             _ => None,
         },
     }
