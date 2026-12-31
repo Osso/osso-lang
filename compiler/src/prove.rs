@@ -611,8 +611,7 @@ fn float_term(bits: u64) -> Term {
 }
 
 impl<'a> Prover<'a> {
-    fn function(&mut self, instance: &'a Instance) -> Step<()> {
-        let frame = self.frame(instance.body, &instance.types)?;
+    fn bind_parameters(&mut self, frame: Frame<'a>) -> Step<State> {
         let mut state = State::default();
         for param in &frame.body.params {
             let ty = self.ty(frame, &frame.body.locals[param.0 as usize].ty);
@@ -630,7 +629,13 @@ impl<'a> Prover<'a> {
             self.params.push(value.clone());
             state.locals.insert(*param, value);
         }
-        state = self.assume_contracts(frame, &frame.body.requires, state)?;
+        Ok(state)
+    }
+
+    fn function(&mut self, instance: &'a Instance) -> Step<()> {
+        let frame = self.frame(instance.body, &instance.types)?;
+        let inputs = self.bind_parameters(frame)?;
+        let state = self.assume_contracts(frame, &frame.body.requires, inputs)?;
         if !self.has_length_witness(frame) && !self.may_reach(&state)? {
             return unknown("no input meets `requires`");
         }
