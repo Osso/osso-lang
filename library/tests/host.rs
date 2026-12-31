@@ -223,9 +223,13 @@ fn a_change_gives_the_new_code_or_an_error() {
     let value = |live: &Live<Bound>| live.get().map_err(str::to_string)?.call(());
     assert_eq!(value(&live), Ok(1));
     assert!(!live.refresh());
-    std::fs::write(&file, source("20")).unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    std::fs::write(&file, source("2")).unwrap();
+    std::fs::File::open(&file).unwrap().set_modified(modified).unwrap();
     assert!(live.refresh());
-    assert_eq!(value(&live), Ok(20));
+    assert_eq!(value(&live), Ok(2));
+    std::fs::write(&file, source("2")).unwrap();
+    assert!(!live.refresh());
     std::fs::write(&file, source("300 +")).unwrap();
     assert!(live.refresh());
     assert!(value(&live).unwrap_err().starts_with("error[E"));

@@ -68,29 +68,38 @@ impl<T> Live<T> {
 
     fn read_state(&self) -> Result<u64, String> {
         let mut hasher = DefaultHasher::new();
-        let read = |path: &Path, hasher: &mut DefaultHasher| {
-            hash_entry(path, hasher).map_err(|error| format!("{}: {error}", path.display()))
+        let mut read = |path: &Path, bindings: bool| {
+            hash_entry(path, bindings, &mut hasher)
+                .map_err(|error| format!("{}: {error}", path.display()))
         };
-        read(&self.project.join("osso.toml"), &mut hasher)?;
-        read(&self.project.join("src"), &mut hasher)?;
+        read(&self.project.join("osso.toml"), false)?;
+        read(&self.project.join("src"), false)?;
         let bindings = self.project.join("bindings");
         if bindings.is_dir() {
-            read(&bindings, &mut hasher)?;
+            read(&bindings, true)?;
         }
         Ok(hasher.finish())
     }
 }
 
-/// Adds the name, size and time of each file.
-fn hash_entry(path: &Path, hasher: &mut DefaultHasher) -> io::Result<()> {
+/// A same-size replacement can preserve the modification time.
+fn hash_entry(path: &Path, bindings: bool, hasher: &mut DefaultHasher) -> io::Result<()> {
     let metadata = path.metadata()?;
     path.hash(hasher);
     if metadata.is_dir() {
-        let entries = path.read_dir()?.map(|entry| Ok(entry?.path()));
-        let mut entries = entries.collect::<io::Result<Vec<_>>>()?;
+        let mut entries = Vec::new();
+        for entry in path.read_dir()? {
+            let entry = entry?;
+            if bindings && entry.file_name() == "target" && entry.path().is_dir() {
+                continue;
+            }
+            entries.push(entry.path());
+        }
         entries.sort();
-        return entries.iter().try_for_each(|entry| hash_entry(entry, hasher));
+        return entries.iter().try_for_each(|entry| hash_entry(entry, bindings, hasher));
     }
-    (metadata.len(), metadata.modified()?).hash(hasher);
+    if metadata.is_file() {
+        std::fs::read(path)?.hash(hasher);
+    }
     Ok(())
 }

@@ -41,7 +41,7 @@ The types are those of [Rust libraries in a project](bindings.md), without `Hand
 ## Limits
 
 - A call copies its arguments and its result. A struct with 13 numbers takes about 0.35 microseconds with `--release` and 0.55 without. Send one list instead of many calls.
-- `refresh` waits for the build. Call it where a pause is allowed, or on another thread.
+- `refresh` checks paths and file contents under `src` and `bindings`, plus `osso.toml`. It skips Cargo `target` directories in `bindings`. It waits for the build. Call it where a pause is allowed, or on another thread.
 - If `dlopen` rejects a file, the host closes the temporary descriptor. Each object that `dlopen` accepts keeps a separate in-memory file and an open descriptor until the process ends, even after you drop `Live`. This keeps previously bound functions valid. An unchanged `refresh()` does not load another copy. See [reload cost](#reload-cost).
 - Osso keeps 1 MiB of the stack of the thread free. A thread with 2 MiB has less than 1 MiB for Osso code.
 - The end of the process in Osso also ends the Rust program.
