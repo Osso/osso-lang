@@ -411,12 +411,7 @@ impl Source<'_> {
                 let divisor = Value::int([1, 2, 3, 10][self.below(4)]);
                 number::divide(&Value::int(self.int()), &divisor)?
             }
-            Shape::Float => Value::float(match self.below(50) {
-                0 => f64::NAN,
-                1 => f64::INFINITY,
-                2 => f64::NEG_INFINITY,
-                _ => self.int() as f64 / [1.0, 2.0, 10.0][self.below(3)],
-            }),
+            Shape::Float => Value::float(self.float()),
             Shape::Str => Value::str(self.string()),
             Shape::Bytes => {
                 let count = self.count(lengths);
@@ -429,12 +424,7 @@ impl Source<'_> {
                 let items = self.items(item, next, true, &[])?;
                 Value::set(items.into_iter().map(|item| (item, ())).collect())
             }
-            Shape::Map(entry) => {
-                let keys = self.items(&entry.0, next, true, &[])?;
-                let entries: Option<_> =
-                    keys.into_iter().map(|key| Some((key, self.value(&entry.1, next)?))).collect();
-                Value::map(entries?)
-            }
+            Shape::Map(entry) => self.map(&entry.0, &entry.1, next)?,
             Shape::Tuple(items) => {
                 let fields =
                     items.iter().map(|item| self.value(item, next)).collect::<Option<_>>()?;
@@ -443,6 +433,22 @@ impl Source<'_> {
             Shape::Declared(ty, args) => self.record(*ty, args, next)?,
             Shape::Param(_) | Shape::Opaque => return None,
         })
+    }
+
+    fn float(&mut self) -> f64 {
+        match self.below(50) {
+            0 => f64::NAN,
+            1 => f64::INFINITY,
+            2 => f64::NEG_INFINITY,
+            _ => self.int() as f64 / [1.0, 2.0, 10.0][self.below(3)],
+        }
+    }
+
+    fn map(&mut self, key: &Shape, value: &Shape, depth: usize) -> Option<Value> {
+        let keys = self.items(key, depth, true, &[])?;
+        let entries: Option<_> =
+            keys.into_iter().map(|k| Some((k, self.value(value, depth)?))).collect();
+        Some(Value::map(entries?))
     }
 
     fn record(&mut self, ty: TypeId, args: &[Shape], depth: usize) -> Option<Value> {
