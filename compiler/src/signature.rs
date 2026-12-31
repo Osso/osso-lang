@@ -9,6 +9,7 @@ use crate::resolve::{ItemId, Meaning, Resolved, closest, not_in_module};
 use crate::span::Span;
 use crate::standard::{PRELUDE, is_standard};
 use crate::types::{Named, Type};
+use foldhash::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -922,7 +923,9 @@ fn check_traits(
         let place = |index: usize| {
             if is_one_each { header[index].span } else { first.span.to(last.span) }
         };
-        let check = Conformance { program, signatures, own, methods, self_type: &self_type };
+        let own_positions = method_positions(own);
+        let check =
+            Conformance { program, signatures, own, own_positions, methods, self_type: &self_type };
         let mut report = |error| errors.push((module, error));
         if let ItemKind::Impl(_) = &item.kind {
             // Each parent has its own `impl`, which the check of the bodies requires.
@@ -938,10 +941,19 @@ fn check_traits(
     errors
 }
 
+fn method_positions(methods: &[FunctionSignature]) -> HashMap<&str, usize> {
+    let mut positions = HashMap::default();
+    for (index, method) in methods.iter().enumerate() {
+        positions.entry(method.name.as_ref()).or_insert(index);
+    }
+    positions
+}
+
 struct Conformance<'a> {
     program: &'a Program,
     signatures: &'a Signatures,
     own: &'a [FunctionSignature],
+    own_positions: HashMap<&'a str, usize>,
     /// The same methods as `own`, for their positions.
     methods: &'a [Method],
     self_type: &'a Type,
@@ -977,9 +989,10 @@ impl Conformance<'_> {
     /// An `impl` has only methods of its trait, because nothing could call another one.
     fn only_methods_of(&self, implemented: &Named, report: &mut impl FnMut(Diagnostic)) {
         let Some(declaration) = self.signatures.of_type(implemented.item) else { return };
+        let declared = method_positions(&declaration.methods);
         for method in self.methods {
             let name = &method.function.name;
-            if declaration.methods.iter().all(|declared| *declared.name != *name.text) {
+            if !declared.contains_key(name.text.as_ref()) {
                 let message =
                     format!("the trait `{}` has no method `{}`", declaration.name, name.text);
                 let help = "declare it in the trait, or write a function outside the `impl`";
@@ -990,40 +1003,44 @@ impl Conformance<'_> {
 
     fn implements(&self, implemented: &Named, at: Span, report: &mut impl FnMut(Diagnostic)) {
         let Some(declaration) = self.signatures.of_type(implemented.item) else { return };
+        let mut declared = None;
+        let mut declaration_text = |name: &str| {
+            let positions = declared.get_or_insert_with(|| method_positions(&declaration.methods));
+            self.declaration(implemented.item, positions[name])
+        };
         for required in &declaration.methods {
-            let found =
-                self.own.iter().zip(self.methods).find(|(own, _)| own.name == required.name);
-            let Some((own, method)) = found else {
+            let Some(&index) = self.own_positions.get(required.name.as_ref()) else {
                 if !required.has_body && !is_automatic(&declaration.name) {
                     let name = &required.name;
                     let message =
                         format!("the method `{name}` of `{}` is missing", declaration.name);
-                    let text = self.declaration(implemented.item, name);
+                    let text = declaration_text(name);
                     let help = format!("add it to the body: `{text} {{ ... }}`");
                     report(Diagnostic::new("E0303", at, message).help(help));
                 }
                 continue;
             };
+            let own = &self.own[index];
             if let Some(difference) = self.difference(own, required, implemented) {
                 let message = format!(
                     "`{}` does not match its declaration in `{}`: {difference}",
                     own.name, declaration.name
                 );
-                let text = self.declaration(implemented.item, &required.name);
+                let text = declaration_text(&required.name);
                 let help = format!("the trait declares `{text}`");
-                report(Diagnostic::new("E0304", method.function.name.span, message).help(help));
+                let span = self.methods[index].function.name.span;
+                report(Diagnostic::new("E0304", span, message).help(help));
             }
         }
     }
 
     /// The method of a trait as its source declares it, without contracts and body.
-    fn declaration(&self, item: ItemId, name: &str) -> &str {
+    fn declaration(&self, item: ItemId, index: usize) -> &str {
         let module = self.program.module(item.module);
         let ItemKind::Trait(tree) = &module.tree.items[item.index as usize].kind else {
             unreachable!("the type is a trait");
         };
-        let method = tree.methods.iter().find(|method| &*method.function.name.text == name);
-        let method = method.expect("the trait has the method");
+        let method = &tree.methods[index];
         let source = &module.source.text;
         let ast::Function { name, receiver, params, result, .. } = &method.function;
         let end = result.as_ref().map(|ty| ty.span.end as usize).unwrap_or_else(|| {
@@ -1325,6 +1342,42 @@ mod tests {
                 "add it to the body: `fn b(self) -> int { ... }`",
                 "the trait declares `fn c(self)`",
             ]
+        );
+    }
+
+    #[test]
+    fn conformance_reports_first_matches_and_keeps_diagnostic_order() {
+        let source = "trait T {
+            fn missing(self);
+            fn mismatch(self) -> int;
+            fn mismatch(self) -> str;
+        }
+        impl T for str {
+            fn z_extra(self) {}
+            fn mismatch(self) -> str { \"\" }
+            fn a_extra(self) {}
+            fn mismatch(self) -> int { 1 }
+        }";
+        let errors = diagnostics(&[("app", source)]);
+        let name_span = |start: &str, name: &str| {
+            let start = source.find(start).unwrap();
+            Span::new(start, start + name.len())
+        };
+        let found: Vec<_> = errors.iter().map(|error| (error.code, error.span)).collect();
+        assert_eq!(
+            found,
+            [
+                ("E0203", name_span("mismatch(self) -> str;", "mismatch")),
+                ("E0203", name_span("mismatch(self) -> int {", "mismatch")),
+                ("E0303", name_span("T for", "T")),
+                ("E0304", name_span("mismatch(self) -> str {", "mismatch")),
+                ("E0315", name_span("z_extra", "z_extra")),
+                ("E0315", name_span("a_extra", "a_extra")),
+            ]
+        );
+        assert_eq!(
+            errors[3].help.as_deref(),
+            Some("the trait declares `fn mismatch(self) -> int`")
         );
     }
 
