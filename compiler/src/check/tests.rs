@@ -629,13 +629,25 @@ fn a_refutable_let_renders_its_missing_pattern() {
 }
 
 #[test]
+fn a_later_empty_field_rules_out_both_sides_of_a_cycle() {
+    for variants in ["One(A), Two(B)", "Two(B), One(A)"] {
+        let source = format!(
+            "enum Void {{}} struct A {{ b: B, v: Void }} struct B {{ a: A }}
+            enum Either {{ {variants} }}
+            fn f(x: Option<Either>) {{ match x {{ None => {{}} }} }}"
+        );
+        assert_eq!(errors(&source), NONE, "{variants}");
+    }
+}
+
+#[test]
 fn none_is_exhaustive_when_the_payload_has_no_values() {
     let types = "enum Void {}
         struct Pair { flag: bool, value: Void }
         struct Box<T> { value: T }
         enum Impossible { Record { flag: bool, value: Void }, Tuple(bool, Void) }";
     for payload in ["Void", "Pair", "(bool, Void)", "Box<Box<Void>>", "Impossible"] {
-        for body in ["match x { None => {} }", "let None = x;"] {
+        for body in ["match x { None => {} }", "let Option::None = x;"] {
             let source = format!("{types} fn f(x: Option<{payload}>) {{ {body} }}");
             assert_eq!(errors(&source), NONE, "{payload}: {body}");
         }
