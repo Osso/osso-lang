@@ -156,6 +156,12 @@ Since `bc10fc6`, a `push`, `pop`, or indexed assignment on a tracked pair, chara
 
 The `split_lines` law in [the proof fixtures](../../compiler/tests/contracts/laws.osl) proves `result.join("") == text`. It splits on a newline, pops the last part, appends a literal newline to each remaining part, and pushes the last part only if it is nonempty. This result does not establish general joining.
 
+## Exact text split fields
+
+Outside callbacks, `str.split` checks for a nonempty separator before it models the result. If the prover has literal values for both operands and the source is at most 256 UTF-8 bytes, `text_parts` splits the source into a literal list. It consumes matches from left to right without overlap and keeps all empty fields, including the final field after a trailing separator. The byte limit applies to the source, not the separator.
+
+Otherwise, `text_parts` creates a fresh list term. It uses SMT `str.indexof` to find the first match and `str.substr` to get the prefix before it and the suffix after the full separator. If the first match exists and the suffix does not contain the separator, the prover equates the list to `[prefix, suffix]`. For example, `"aaa".split("aa")` gives `["", "a"]`: the overlapping occurrence starts before the suffix and is not a second split point. Without the literal rule, two or more non-overlapping matches do not give exact fields in general. Neither exact-field rule applies to `bytes.split`.
+
 ## Partial text replacement
 
 At run time, `str.replace` replaces all matches. Outside callbacks, `compiler/src/prove.rs` models the result as an application of a deterministic SMT function of three string arguments: the source, pattern, and replacement. Separate calls with equal corresponding arguments have equal results. The prover records the arguments under the result term for character tracking. It constrains the result to equal the source if the pattern is absent or equals the replacement, including when both are empty. The absence check also tracks whether a recorded source result contains the current pattern. Calls inside callbacks remain unsupported and give `unknown` if no failure is confirmed.
