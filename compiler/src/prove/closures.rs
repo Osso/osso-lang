@@ -1571,9 +1571,8 @@ impl<'a> Prover<'a> {
             let member = self.checked_membership(ty, set, &item, state)?;
             state.path.push(format!("(=> {inside} {member})"));
         }
-        // A conditional can hide which snapshot supplied this index. Observe each
-        // fresh snapshot at that index without assuming its creation path ran.
-        for snapshot in self.set_views.keys() {
+        // Observe only possible sources, without assuming their creation paths ran.
+        for snapshot in self.snapshot_sources(list) {
             let valid = self.has_index(snapshot, index);
             let unit = one_item(&item_at(snapshot, index));
             let first = format!("(seq.indexof {snapshot} {unit} 0)");

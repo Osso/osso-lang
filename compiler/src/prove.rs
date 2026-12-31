@@ -91,6 +91,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         map_inputs: HashMap::default(),
         query_assertions: String::new(),
         set_views: HashMap::default(),
+        selected_snapshots: HashMap::default(),
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
@@ -379,6 +380,8 @@ struct Prover<'a> {
     map_writes: HashMap<Term, MapWrite>,
     /// Values list to the set type and receiver term at the time of the call.
     set_views: HashMap<Term, (Type, Term)>,
+    /// Fresh snapshots that can supply a conditional list, not its other alternatives.
+    selected_snapshots: HashMap<Term, Vec<Term>>,
     /// Writes grouped by set type, including writes through possibly equal indices.
     set_writes: HashMap<Type, Vec<SetWrite>>,
     /// A function from each set representation to its number of distinct members.
@@ -864,6 +867,9 @@ impl<'a> Prover<'a> {
         {
             self.named_numbers.insert(name.clone(), value);
         }
+        if let Some(sources) = self.selected_snapshots.get(&term).cloned() {
+            self.selected_snapshots.insert(name.clone(), sources);
+        }
         if let Some(parts) = self.concatenations.get(&term).cloned() {
             self.concatenations.insert(name.clone(), parts);
         }
@@ -1272,9 +1278,22 @@ impl<'a> Prover<'a> {
         Ok(vec![(joined, Exit::Value(self.short(result, ty)?))])
     }
 
-    /// The selected list still contains one scalar per item only if both alternatives do.
+    fn snapshot_sources(&self, list: &str) -> &[Term] {
+        if let Some((snapshot, _)) = self.set_views.get_key_value(list) {
+            std::slice::from_ref(snapshot)
+        } else {
+            self.selected_snapshots.get(list).map_or(&[], Vec::as_slice)
+        }
+    }
+
     fn select(&mut self, condition: &str, a: &str, b: &str) -> Term {
         let value = format!("(ite {condition} {a} {b})");
+        let mut sources = [self.snapshot_sources(a), self.snapshot_sources(b)].concat();
+        if !sources.is_empty() {
+            sources.sort_unstable();
+            sources.dedup();
+            self.selected_snapshots.insert(value.clone(), sources);
+        }
         if self.char_views.contains(a) && self.char_views.contains(b) {
             self.char_views.insert(value.clone());
         }
@@ -3226,7 +3245,7 @@ impl<'a> Prover<'a> {
             || self.pair_views.contains_key(list)
             || self.reversed.contains_key(list)
             || self.char_views.contains(list)
-            || self.set_views.contains_key(list)
+            || !self.snapshot_sources(list).is_empty()
             || self.filters.contains_key(list)
             || self.concatenations.contains_key(list)
             || self.map_views.get(list).is_some_and(|view| view.key_pair.is_some())

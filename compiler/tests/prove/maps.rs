@@ -316,6 +316,13 @@ pure fn two(a: Set<int>, b: Set<int>, flag: bool) requires a.len() == 2 && b.len
     let xs = if flag { a.values() } else { b.values() };
     assert(xs[0] != xs[1]);
 }
+pure fn nested(a: Set<int>, b: Set<int>, first: bool, second: bool)
+    requires a.len() == 2 && b.len() == 2 ensures true {
+    let xs = if first { a.values() } else { b.values() };
+    let mut ys = if second { xs } else { a.values() };
+    ys.push(0);
+    assert(ys[0] != ys[1]);
+}
 pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2 ensures true {
     let xs = if flag { donor.values() } else { [None, None] };
     assert(xs[0] != xs[1]);
@@ -329,6 +336,7 @@ pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2
         [
             r#"proved: chosen_values "choose""#,
             r#"proved: chosen_values "two""#,
+            r#"proved: chosen_values "nested""#,
             r#"disproved: chosen_values "opposite""#,
         ],
         "{report}"
