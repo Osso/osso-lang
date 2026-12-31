@@ -1278,9 +1278,11 @@ impl<'a> Prover<'a> {
         result: &Type,
         state: &mut State,
     ) -> Step<Term> {
-        if let Some(values) = self.literal_set_values.get(set) {
+        if let Some(values) = self.literal_set_values.get(set).cloned() {
             self.symbol_allowed()?;
-            return Ok(values.clone());
+            // Rebuilding a set from its distinct values preserves their order.
+            self.literal_set_values.insert(values.clone(), values.clone());
+            return Ok(values);
         }
         let values = self.symbol(result)?;
         let count = self.set_length(ty, set, state)?;

@@ -311,6 +311,8 @@ fn literal_set_snapshots_keep_first_insertion_order_through_list_edits() {
         r#"pure fn ordered() ensures true {
     let input = [3, 01, 3, 2, 1];
     let mut values = Set::from(input).values();
+    let rebuilt = Set::from(values).values();
+    assert(rebuilt[0] == 3 && rebuilt[1] == 1 && rebuilt[2] == 2);
     assert(values == [3, 1, 2]);
     assert(input.len() == 5);
     values.overwrite(0, [4]);
