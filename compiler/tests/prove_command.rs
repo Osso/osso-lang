@@ -988,6 +988,38 @@ fn main() {}
 }
 
 #[test]
+fn unreachable_traversals_do_not_require_a_count() {
+    let file = "dead_traversal.osl";
+    write_program(
+        file,
+        r#"pure fn skip(xs: List<int>, guard: bool) requires guard ensures true {
+    if guard { return; }
+    for x in xs { assert(x == 0); }
+}
+pure fn skip_fold(xs: List<int>, guard: bool) requires guard ensures true {
+    if guard { return; }
+    assert(xs.fold(0, (a,x) => a+x) == 0);
+}
+pure fn reachable(xs: List<int>, guard: bool) ensures true {
+    if guard { return; }
+    for x in xs { assert(x == x); }
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: dead_traversal "skip""#,
+            r#"proved: dead_traversal "skip_fold""#,
+            r#"unknown: dead_traversal "reachable""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn list_loops_use_a_snapshot_and_stop_on_return() {
     let file = "list_loops.osl";
     write_program(

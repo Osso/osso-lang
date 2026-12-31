@@ -338,6 +338,15 @@ impl<'a> Prover<'a> {
         Self::exact_count(&self.length(list), state)
     }
 
+    /// A missing count is only an error on a path that can reach the loop.
+    fn reachable_count(&mut self, list: &str, state: &State, reason: &str) -> Step<Option<usize>> {
+        let count = self.visit_count(list, state)?;
+        if count.is_none() && self.may_reach(state)? {
+            return unknown(reason);
+        }
+        Ok(count)
+    }
+
     fn visit_count(&mut self, list: &str, state: &State) -> Step<Option<usize>> {
         if let Some(count) = self.fold_length(list, state) {
             return Ok(Some(count));
@@ -601,8 +610,9 @@ impl<'a> Prover<'a> {
         let flows = self.eval(frame, receiver, state)?;
         self.then(flows, |this, state, list| {
             let list = this.short(list, &this.ty(frame, &receiver.ty))?;
-            let Some(length) = this.visit_count(&list, &state)? else {
-                return unknown("`prove` needs an exact list length for `List::fold`");
+            let reason = "`prove` needs an exact list length for `List::fold`";
+            let Some(length) = this.reachable_count(&list, &state, reason)? else {
+                return Ok(Vec::new());
             };
             this.trust("List::fold");
             let sums = this.eval(frame, start, state)?;
@@ -640,8 +650,9 @@ impl<'a> Prover<'a> {
         let flows = self.eval(frame, values, state)?;
         self.then(flows, |this, state, sequence| {
             let sequence = this.short(sequence, &ty)?;
-            let Some(length) = this.visit_count(&sequence, &state)? else {
-                return unknown("`prove` needs an exact length for `for`");
+            let reason = "`prove` needs an exact length for `for`";
+            let Some(length) = this.reachable_count(&sequence, &state, reason)? else {
+                return Ok(Vec::new());
             };
             Ok(vec![(state, Exit::Value(Visits::Exact(source(sequence), length)))])
         })
