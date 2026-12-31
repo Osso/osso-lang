@@ -602,14 +602,15 @@ impl<'a> Checker<'a> {
         let gap =
             rows.missing_with(ty, &|part| self.space(part), &|part, constructor, name, fields| {
                 if let (Type::Union(members), Constructor::Variant(index)) = (part, constructor) {
-                    if fields[0] != Missing::Any {
-                        return fields.into_iter().next().unwrap();
+                    let field = fields.into_iter().next().expect("an error case has one field");
+                    if field != Missing::Any {
+                        return field;
                     }
                     let text = self.annotation(&members[*index]).unwrap_or_else(|| {
                         writable.set(false);
                         self.show(&members[*index])
                     });
-                    return Missing::Built { name: format!("e: {text}"), fields };
+                    return Missing::Built { name: format!("e: {text}"), fields: Vec::new() };
                 }
                 if let Type::Named(named) = part {
                     let name = self.constructor_name(named.item, name).unwrap_or_else(|| {
