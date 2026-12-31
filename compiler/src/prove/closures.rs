@@ -1223,6 +1223,17 @@ impl<'a> Prover<'a> {
             let exact = Self::first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
         }
+        if let Some((a, b)) = self.concatenations.get(set) {
+            let left = format!("({count} {a})");
+            let right = format!("({count} {b})");
+            state.path.push(if a == b {
+                format!("(= {size} {left})")
+            } else {
+                format!(
+                    "(and (>= {size} {left}) (>= {size} {right}) (<= {size} (+ {left} {right})))"
+                )
+            });
+        }
         self.record_set_counts(ty, &count, state);
         Ok(size)
     }
@@ -1307,6 +1318,10 @@ impl<'a> Prover<'a> {
         let values = self.symbol(result)?;
         let count = self.set_length(ty, set, state)?;
         state.path.push(format!("(= (seq.len {values}) {count})"));
+        // The snapshot is distinct only on its creation path, not on a skipped branch.
+        if let Some(distinct) = self.set_counts.get(ty) {
+            state.path.push(format!("(= ({distinct} {values}) {count})"));
+        }
         self.set_views.insert(values.clone(), (ty.clone(), set.into()));
         Ok(values)
     }

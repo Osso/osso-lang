@@ -376,6 +376,45 @@ pure fn nested(xs: List<int>, ys: List<int>, key: int) ensures true {
 }
 
 #[test]
+fn union_counts_allow_overlap_and_repeated_rows() {
+    let file = "union_counts.osl";
+    write_program(
+        file,
+        r#"pure fn union(a: Set<int>, b: Set<int>) -> int
+    ensures result >= a.len() && result >= b.len()
+    ensures result <= a.len() + b.len()
+{
+    Set::from(a.values() + b.values()).len()
+}
+pure fn rows(xs: List<int>, ys: List<int>) -> int
+    ensures result >= Set::from(xs).len() && result >= Set::from(ys).len()
+    ensures result <= Set::from(xs).len() + Set::from(ys).len()
+{
+    Set::from(xs + ys).len()
+}
+pure fn twice(xs: List<int>) -> int ensures result == Set::from(xs).len() {
+    Set::from(xs + xs).len()
+}
+pure fn overlap(a: Set<int>, b: Set<int>) -> int ensures result == a.len() + b.len() {
+    Set::from(a.values() + b.values()).len()
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: union_counts "union""#,
+            r#"proved: union_counts "rows""#,
+            r#"proved: union_counts "twice""#,
+            r#"disproved: union_counts "overlap""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn set_membership_survives_filtered_and_shared_concatenations() {
     let file = "nested_sets.osl";
     let mut program = String::from(
