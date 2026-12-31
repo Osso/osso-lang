@@ -77,7 +77,7 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
 
 fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Vec<Value>> {
     // Lists are short, so a position in one needs small numbers.
-    let size = if case % 2 == 0 {
+    let size = if case.is_multiple_of(2) {
         (case / INPUTS_PER_SIZE).min(MAX_SIZE)
     } else {
         case / 2 % (MAX_ITEMS + 1)
