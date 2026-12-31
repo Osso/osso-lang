@@ -1117,18 +1117,44 @@ impl<'a> Prover<'a> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map receiver") };
         let (present, position) = self.map_position(&pair, map, key)?;
         self.preserve_other_keys(&pair, map, key, &position)?;
-        if let Some((left, right)) = self.map_merges.get(map).cloned() {
-            let (in_left, a) = self.map_position(&pair, &left, key)?;
-            let (in_right, b) = self.map_position(&pair, &right, key)?;
+        if let Some(input) = self.map_inputs.get(map).cloned() {
             let entry = item_at(map, &position);
-            let first = item_at(&left, &a);
-            let last = item_at(&right, &b);
-            self.tell(&format!(
-                "(assert (and (= {present} (or {in_left} {in_right})) \
-                 (=> {present} (= {entry} (ite {in_right} {last} {first})))))"
-            ))?;
+            self.input_lookup(&pair, &input, key, &present, &entry)?;
         }
         Ok((present, self.field(&pair, 0, 1, &self.item(map, &position))?))
+    }
+
+    fn input_lookup(
+        &mut self,
+        pair: &Type,
+        input: &str,
+        key: &str,
+        present: &str,
+        entry: &str,
+    ) -> Step<()> {
+        if let Some((left, right)) = self.concatenations.get(input).cloned() {
+            let (in_left, a) = self.map_position(pair, &left, key)?;
+            let (in_right, b) = self.map_position(pair, &right, key)?;
+            let first = item_at(&left, &a);
+            let last = item_at(&right, &b);
+            return self.tell(&format!(
+                "(assert (and (= {present} (or {in_left} {in_right})) \
+                 (=> {present} (= {entry} (ite {in_right} {last} {first})))))"
+            ));
+        }
+        // The selected entry has the requested key. Every occurrence must be at or before it.
+        let last = self.unused_name();
+        self.tell(&format!("(declare-const {last} Int)"))?;
+        let sort = self.sort(pair)?;
+        let bound = self.for_items(input, |index, item| {
+            let candidate = super::project(&sort, 0, 0, item);
+            format!("(=> (= {candidate} {key}) (and {present} (<= {index} {last})))")
+        });
+        let valid = self.has_index(input, &last);
+        let value = self.item(input, &last);
+        self.tell(&format!(
+            "(assert (and {bound} (=> {present} (and {valid} (= {entry} {value})))))"
+        ))
     }
 
     /// A different key retains its pair. Only removal of an earlier pair shifts it.

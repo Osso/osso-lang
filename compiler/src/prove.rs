@@ -84,7 +84,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
         map_writes: HashMap::default(),
-        map_merges: HashMap::default(),
+        map_inputs: HashMap::default(),
         query_assertions: String::new(),
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
@@ -324,8 +324,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
-    /// Both entry snapshots for Map::from(left.entries() + right.entries()).
-    map_merges: HashMap<Term, (Term, Term)>,
+    /// Pair list snapshots for lookups after Map::from.
+    map_inputs: HashMap<Term, Term>,
     /// Permanent facts after a map write, asserted inside each query scope.
     query_assertions: String,
     /// A view's map snapshot and, for observable keys, the entry type.
@@ -1559,9 +1559,7 @@ impl<'a> Prover<'a> {
         let Type::Tuple(fields) = &pair else { unreachable!("entry pair") };
         if self.check_equality(&fields[0], &mut Vec::new()).is_ok() {
             self.map_endpoints(&pair, pairs, &map)?;
-            if let Some(sources) = self.concatenations.get(pairs) {
-                self.map_merges.insert(map.clone(), sources.clone());
-            }
+            self.map_inputs.insert(map.clone(), pairs.into());
         }
         Ok(map)
     }
