@@ -525,8 +525,8 @@ pub struct List<T> {
     /// The index of the first item that matches.
     pub pure fn position(self, matches: fn(T) -> bool) -> Option<int>;
     /// How many items at the start match, when all items that match come first. In a sorted list,
-    /// `items.partition_point(item => item.compare(x) < 0)` finds the first item that compares equal
-    /// to `x` or the place to insert it. A million items need at most 20 calls of `matches`.
+    /// `items.partition_point(item => item.compare(x) < 0)` gives the insertion index before equal
+    /// items. Use `<= 0` for the index after them. A million items need at most 20 calls of `matches`.
     pub pure fn partition_point(self, matches: fn(T) -> bool) -> int;
     /// Each item with its index.
     pub pure fn enumerate(self) -> List<(int, T)>;
