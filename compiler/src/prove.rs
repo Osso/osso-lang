@@ -617,8 +617,15 @@ impl<'a> Prover<'a> {
         for param in &frame.body.params {
             let ty = self.ty(frame, &frame.body.locals[param.0 as usize].ty);
             let value = self.symbol(&ty)?;
-            if let Kind::Map(pair) = self.kind(&ty)? {
-                self.bound_map_input(&pair, &value, &mut state)?;
+            match self.kind(&ty)? {
+                Kind::Map(pair) => self.bound_map_input(&pair, &value, &mut state)?,
+                Kind::Set(item) if !matches!(self.kind(&item)?, Kind::Bool) => {
+                    // An input set can use one row per member. Set::from(list) cannot:
+                    // its sequence also represents the original list, including repeats.
+                    let count = self.set_count_function(&ty)?;
+                    state.path.push(format!("(= ({count} {value}) (seq.len {value}))"));
+                }
+                _ => {}
             }
             self.params.push(value.clone());
             state.locals.insert(*param, value);
