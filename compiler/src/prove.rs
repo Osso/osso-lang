@@ -2524,10 +2524,11 @@ impl<'a> Prover<'a> {
                 }
                 _ => this.change_map(&of, &old, &arguments, ty, &mut state)?,
             };
-            let new = if matches!(path, "List::push" | "List::pop") {
-                let list = this.define(new, &of)?;
-                this.record_read_source(&list, &old);
-                list
+            let new = if matches!(path, "List::push" | "List::pop" | "bytes::push") {
+                let sequence = this.define(new, &of)?;
+                this.record_read_source(&sequence, &old);
+                this.record_resize(&old, &sequence, path == "List::pop", &mut state);
+                sequence
             } else {
                 new
             };
@@ -2570,6 +2571,17 @@ impl<'a> Prover<'a> {
     fn checked_byte(&mut self, value: &str, state: &mut State, site: Site<'a>) -> Step<Term> {
         self.require(state, format!("(<= 0 {value} 255)"), site)?;
         Ok(format!("((_ int2bv 8) {value})"))
+    }
+
+    fn record_resize(&self, old: &str, new: &str, pop: bool, state: &mut State) {
+        let Some(count) = self.fold_length(old, state) else { return };
+        let length = if pop {
+            count.saturating_sub(1)
+        } else {
+            let Some(next) = count.checked_add(1) else { return };
+            next
+        };
+        state.path.push(format!("(= (seq.len {new}) {length})"));
     }
 
     fn record_read_source(&mut self, list: &str, old: &str) {

@@ -397,6 +397,52 @@ fn main() {}
 }
 
 #[test]
+fn resized_sequences_use_the_new_count_only_on_the_changed_path() {
+    let file = "resized.osl";
+    write_program(
+        file,
+        r#"pure fn append(xs: List<int>) -> int
+    requires xs.len() == 2
+    ensures result == xs[0] + xs[1] + 3
+{ let mut a = xs; a.push(3); a.fold(0, (s, x) => s + x) }
+pure fn pop(xs: List<int>) -> int
+    requires xs.len() == 2
+    ensures result == xs[0]
+{ let mut a = xs; a.pop(); let mut s = 0; for x in a { s += x; } s }
+pure fn empty(xs: List<int>) -> int
+    requires xs.len() == 0
+    ensures result == 4
+{ let mut a = xs; a.pop(); a.push(4); a.fold(0, (s, x) => s + x) }
+pure fn octets(a: bytes) -> int
+    requires a.len() == 1
+    ensures result == a[0] + 255
+{ let mut d = a; d.push(255); let mut s = 0; for i in 0..d.len() { s += d[i]; } s }
+pure fn branch(take: bool) -> int
+    ensures true
+{ let mut a = [1]; if take { a.push(2); } a.fold(0, (s, x) => s + x) }
+pure fn invalid()
+    ensures true
+{ let mut d = b""; d.push(256); }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: resized "append""#,
+            r#"proved: resized "pop""#,
+            r#"proved: resized "empty""#,
+            r#"proved: resized "octets""#,
+            r#"unknown: resized "branch""#,
+            r#"disproved: resized "invalid""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn exact_list_length_requirements_bound_ordered_folds() {
     let file = "exact_list_length_folds.osl";
     write_program(
@@ -457,7 +503,6 @@ fn main() {}
             r#"proved: exact_list_length_folds "after_write""#,
             r#"disproved: exact_list_length_folds "wrong_order""#,
             r#"unknown: exact_list_length_folds "lower_bound""#,
-            // The length is no longer known, but generated inputs refute the stale result.
             r#"disproved: exact_list_length_folds "after_push""#,
             r#"unknown: exact_list_length_folds "contradictory""#,
         ],
