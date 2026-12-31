@@ -1139,6 +1139,46 @@ fn main() {}
 }
 
 #[test]
+fn converted_text_loops_use_utf8_byte_counts() {
+    let file = "utf8_count.osl";
+    write_program(
+        file,
+        r#"pure fn mixed() -> int ensures result == 65 + 195 + 169 + 255 {
+    let text = "é";
+    let mut sum = 0;
+    for b in b"A" + text.to_bytes() + b"\xff" { sum += b; }
+    sum
+}
+pure fn sized(text: str) -> int requires text.byte_len() == 3 ensures result == 3 {
+    let mut count = 0;
+    for _ in text.to_bytes() { count += 1; }
+    count
+}
+pure fn wrong() -> int ensures result == 1 {
+    let mut count = 0;
+    for _ in "猫".to_bytes() { count += 1; }
+    count
+}
+pure fn unsized(text: str) requires text.char_count() == 1 ensures true {
+    for _ in text.to_bytes() {}
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: utf8_count "mixed""#,
+            r#"proved: utf8_count "sized""#,
+            r#"disproved: utf8_count "wrong""#,
+            r#"unknown: utf8_count "unsized""#
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn byte_loops_read_unsigned_snapshots() {
     let file = "octets.osl";
     write_program(

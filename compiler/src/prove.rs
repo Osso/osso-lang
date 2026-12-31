@@ -916,7 +916,11 @@ impl<'a> Prover<'a> {
     }
 
     fn length(&self, list: &str) -> Term {
-        format!("(seq.len {})", self.length_source(list))
+        let source = self.length_source(list);
+        match self.byte_views.get(source) {
+            Some(text) => format!("(byte_len {text})"),
+            None => format!("(seq.len {source})"),
+        }
     }
 
     fn has_index(&self, list: &str, index: &str) -> Term {
@@ -3577,6 +3581,9 @@ impl<'a> Prover<'a> {
         }
         let length = self.byte_len(text)?;
         self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;
+        if let Some(literal) = self.indexed_texts.get(text) {
+            self.literal_lengths.insert(data.clone(), literal.len());
+        }
         self.byte_views.insert(data.clone(), text.to_owned());
         Ok(data)
     }
