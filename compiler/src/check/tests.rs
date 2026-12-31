@@ -2480,7 +2480,8 @@ fn constants_cannot_need_each_other() {
         ]
     );
     let overlapping = errors(
-        "const Entry: int = A + A; const A: int = B + C; const B: int = A; const C: int = A; const D: int = D + E; const E: int = F + F; const F: int = 1;",
+        "const Entry: int = A + A; const A: int = B + C; const B: int = A; const C: int = A;
+         const D: int = D + E; const E: int = F + F; const F: int = A + 1;",
     );
     assert_eq!(overlapping.len(), 3, "{overlapping:?}");
     assert!(overlapping[0].starts_with("E0442 `A` needs `C`, which needs `A`"));

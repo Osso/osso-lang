@@ -246,14 +246,14 @@ impl<'a> Shared<'a> {
 
 /// Reports constants that need their own value, each in the module of the first one.
 fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)> {
-    let mut uses: HashMap<_, _> = constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
-    prune_ends(&mut uses);
+    let uses: HashMap<_, _> = constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
+    let groups = components(&uses);
     let mut reported = HashSet::default();
     let mut errors = Vec::new();
-    for (first, _) in constants {
-        if uses.contains_key(first)
-            && !reported.contains(first)
-            && let Some(path) = path_to_itself(&uses, *first)
+    for (first, edges) in constants {
+        if !reported.contains(first)
+            && edges.iter().any(|(next, _)| groups[first] == groups[next])
+            && let Some(path) = path_to_itself(&uses, &groups, *first)
         {
             reported.extend(path.iter().map(|(item, _)| *item));
             errors.push((first.module, cycle_error(program, &path)));
@@ -262,51 +262,63 @@ fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)
     errors
 }
 
-/// Remove constants with no users, then (only for invalid programs) the acyclic
-/// dependencies of the remaining constants. Neither can be part of a cycle.
-fn prune_ends(uses: &mut HashMap<ItemId, &[Use]>) {
-    remove_unreferenced(uses);
-    if uses.is_empty() {
-        return;
-    }
-    let mut users = HashMap::<ItemId, Vec<Use>>::default();
-    for (&item, dependencies) in uses.iter() {
-        users.entry(item).or_default();
-        for &(dependency, span) in *dependencies {
-            users.entry(dependency).or_default().push((item, span));
+/// Kosaraju's algorithm. A cycle cannot leave a strongly connected component,
+/// even when a long chain of dependencies connects two cycles.
+fn components(uses: &HashMap<ItemId, &[Use]>) -> HashMap<ItemId, ItemId> {
+    let mut users = HashMap::<ItemId, Vec<ItemId>>::default();
+    for (&item, dependencies) in uses {
+        for &(dependency, _) in *dependencies {
+            users.entry(dependency).or_default().push(item);
         }
     }
-    remove_unreferenced(&mut users);
-    uses.retain(|item, _| users.contains_key(item));
+    let mut groups = HashMap::default();
+    let mut open = Vec::new();
+    for root in finish_order(uses).into_iter().rev() {
+        open.push(root);
+        while let Some(item) = open.pop() {
+            if groups.contains_key(&item) {
+                continue;
+            }
+            groups.insert(item, root);
+            open.extend(users.remove(&item).unwrap_or_default());
+        }
+    }
+    groups
 }
 
-fn remove_unreferenced(uses: &mut HashMap<ItemId, impl AsRef<[Use]>>) {
-    let mut incoming = HashMap::<ItemId, usize>::default();
-    for edges in uses.values() {
-        for (item, _) in edges.as_ref() {
-            *incoming.entry(*item).or_default() += 1;
-        }
-    }
-    let mut open: Vec<_> = uses.keys().copied().filter(|id| !incoming.contains_key(id)).collect();
-    while let Some(item) = open.pop() {
-        let Some(edges) = uses.remove(&item) else { continue };
-        for (next, _) in edges.as_ref() {
-            let count = incoming.get_mut(next).expect("counted constant use");
-            *count -= 1;
-            if *count == 0 {
-                open.push(*next);
+fn finish_order(uses: &HashMap<ItemId, &[Use]>) -> Vec<ItemId> {
+    let mut seen = HashSet::default();
+    let mut order = Vec::new();
+    let mut open = Vec::new();
+    for &root in uses.keys() {
+        open.push((root, false));
+        while let Some((item, leaving)) = open.pop() {
+            if leaving {
+                order.push(item);
+            } else if seen.insert(item) {
+                open.push((item, true));
+                let edges = uses.get(&item).copied().unwrap_or_default();
+                open.extend(edges.iter().map(|&(next, _)| (next, false)));
             }
         }
     }
+    order
 }
 
 /// The uses that lead from a constant back to it. The first entry is the constant itself.
-fn path_to_itself(uses: &HashMap<ItemId, &[Use]>, first: ItemId) -> Option<Vec<Use>> {
+fn path_to_itself(
+    uses: &HashMap<ItemId, &[Use]>,
+    groups: &HashMap<ItemId, ItemId>,
+    first: ItemId,
+) -> Option<Vec<Use>> {
     let mut seen = HashSet::default();
     let mut paths = vec![vec![(first, Span::new(0, 0))]];
     while let Some(path) = paths.pop() {
         let last = path[path.len() - 1].0;
         for next in uses.get(&last).copied().unwrap_or_default() {
+            if groups[&next.0] != groups[&first] {
+                continue;
+            }
             let path = [&path[..], &[*next]].concat();
             if next.0 == first {
                 return Some(path);
