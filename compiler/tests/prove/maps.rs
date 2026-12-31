@@ -304,6 +304,40 @@ pure fn wrong_membership(x: int) -> bool
 }
 
 #[test]
+fn conditional_overwrite_uses_snapshot_membership_only_when_selected() {
+    let file = "conditional_values.osl";
+    write_program(
+        file,
+        r#"pure fn conditional(donor: Set<int>, key: int, flag: bool, old: int, extra: int)
+    requires donor.len() == 1 ensures true
+{
+    let mut xs = [old];
+    if flag { xs.overwrite(0, donor.values()); }
+    xs.push(extra);
+    assert(xs.contains(key) == ((if flag { donor.has(key) } else { key == old }) || key == extra));
+}
+pure fn skipped(flag: bool) ensures true {
+    let mut xs = [1];
+    let donor = Set::from([2]);
+    if flag { xs.overwrite(0, donor.values()); }
+    assert(xs.contains(2));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: conditional_values "conditional""#,
+            r#"disproved: conditional_values "skipped""#
+        ],
+        "{report}"
+    );
+    assert!(report.contains("flag = false"), "{report}");
+}
+
+#[test]
 fn membership_uses_overwrite_donors_and_nested_list_filters() {
     let file = "member_sources.osl";
     write_program(

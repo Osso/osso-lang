@@ -1300,6 +1300,11 @@ impl<'a> Prover<'a> {
         let values = self.symbol(result)?;
         let count = self.set_length(ty, set, state)?;
         state.path.push(format!("(= (seq.len {values}) {count})"));
+        // A branch can return the list through a conditional term. Record membership
+        // here so the merge guards this fact with the branch that created the view.
+        let Kind::Set(item) = self.kind(ty)? else { unreachable!("set receiver") };
+        let sort = self.sort(&item)?;
+        state.path.push(self.sets_equal(&values, set, &sort));
         self.set_views.insert(values.clone(), (ty.clone(), set.into()));
         Ok(values)
     }
