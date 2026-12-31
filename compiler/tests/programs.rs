@@ -538,12 +538,38 @@ fn suggested_bisect_positions_distinguish_equal_items() {
         ("lower_bound", 1),
     ] {
         let help = method_help(method, &format!("[1, 2, 2, 4].{method}(2)"));
+        assert!(help.contains("`sorted()`") && help.contains("`sorted_by`"), "{help}");
         let position = help.split('`').nth(1).unwrap();
         let expression =
             format!("[[1, 2, 2, 4]].map(list => [0, 2, 3, 5].map(value => {position}))");
         let result = osso(&["eval", &expression]);
         assert!(result.status.success(), "{method}: {result:?}");
         assert_eq!(text(&result.stdout), format!("[[0, {expected}, 3, 4]]\n"), "{method}");
+    }
+}
+
+#[test]
+fn suggested_binary_search_checks_the_match_in_sort_order() {
+    for method in ["binary_search", "binary_search_by"] {
+        let help = method_help(method, &format!("[4, 2, 2, 1].{method}(2)"));
+        let mut examples = help.split('`').skip(1).step_by(2);
+        let locate = examples.next().unwrap();
+        let check = examples.next().unwrap();
+        let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("search_hint.osl");
+        let source = format!(
+            r#"fn main() {{
+    let list = [4, 2, 2, 1];
+    for target in [5, 2, 0] {{
+        let compare = (x: int) => target.compare(x);
+        {locate}
+        print((i, {check}));
+    }}
+}}"#
+        );
+        std::fs::write(&file, source).unwrap();
+        let result = osso(&["run", file.to_str().unwrap()]);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(text(&result.stdout), "(0, false)\n(1, true)\n(4, false)\n");
     }
 }
 
