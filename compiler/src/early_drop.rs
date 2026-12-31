@@ -93,6 +93,23 @@ fn places(
         ahead.uses |= used_by(op, &members);
         ahead
     };
+    let found = find_drops(function, &own, before);
+    let mut drops = Vec::new();
+    for (index, mut set) in found {
+        let index = kept.end_of_condition(index).unwrap_or(index);
+        while set != 0 {
+            drops.push((index, variables[set.trailing_zeros() as usize]));
+            set &= set - 1;
+        }
+    }
+    drops
+}
+
+fn find_drops(
+    function: &Function,
+    own: &[u64],
+    before: impl Fn(&Op, Ahead) -> Ahead,
+) -> Vec<(usize, u64)> {
     let mut at_label = vec![Ahead::default(); function.labels as usize];
     loop {
         let mut found = Vec::new();
@@ -118,7 +135,10 @@ fn places(
                 at_label[label.0 as usize] = ahead;
             }
             let empty = empty_after(&function.code, index).map_or(0, |slot| own[slot.0 as usize]);
-            found.push((index, next.useless() & !ahead.useless() & !empty));
+            let drops = next.useless() & !ahead.useless() & !empty;
+            if drops != 0 || matches!(op, Op::Label(_)) {
+                found.push((index, drops));
+            }
             after = ahead;
         }
         if is_stable {
@@ -127,14 +147,7 @@ fn places(
                     *set |= needed[label.0 as usize];
                 }
             }
-            return found
-                .into_iter()
-                .flat_map(|(index, set)| {
-                    let index = kept.end_of_condition(index).unwrap_or(index);
-                    let bits = (0..variables.len()).filter(move |bit| set & (1 << bit) != 0);
-                    bits.map(move |bit| (index, variables[bit]))
-                })
-                .collect();
+            return found;
         }
     }
 }
