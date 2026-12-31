@@ -950,6 +950,48 @@ fn building_preserves_sibling_files_and_cleans_up_on_failure() {
 }
 
 #[test]
+fn build_rejects_output_collisions_with_inputs() {
+    use std::os::unix::fs::symlink;
+
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("build-input-collisions-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir_all(root.join("project/src")).unwrap();
+    let write = |file: &str, source: &str| std::fs::write(root.join(file), source).unwrap();
+    write("app", "fn main() { print(42); }\n");
+    symlink("app", root.join("app.osl")).unwrap();
+    write("main.osl", "fn main() {}\n");
+    write("project/osso.toml", "name = \"collision\"\n");
+    write(
+        "project/src/main.osl",
+        "use collision::values;\nfn main() { print(values::value()); }\n",
+    );
+    write("project/src/values.osl", "pub fn value() -> int { 42 }\n");
+    write("project/src/main.test.osl", "test \"keeps its source\" { assert(true); }\n");
+    symlink("project/src", root.join("src-alias")).unwrap();
+
+    let reject = |args: &[&str], input: &str| {
+        let path = root.join(input);
+        let before = std::fs::read(&path).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_osso"))
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let message = text(&result.stderr);
+        assert_eq!(result.status.code(), Some(2), "{args:?}: {message}");
+        assert!(message.contains("is an input"), "{args:?}: {message}");
+        assert!(std::fs::read(&path).unwrap() == before, "{input} changed");
+    };
+    reject(&["build", "app.osl"], "app");
+    reject(&["build", "main.osl", "-o", "main.osl"], "main.osl");
+    reject(&["build", "project", "-o", "src-alias/values.osl"], "project/src/values.osl");
+    reject(&["build", "project", "-o", "project/src/main.test.osl"], "project/src/main.test.osl");
+    reject(&["build", "project", "-o", "project/osso.toml"], "project/osso.toml");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build_omits_dead_function_literals() {
     const DEAD_LITERAL: &str = "dead-literal-4e92d6b178cf";
     let source = format!(
