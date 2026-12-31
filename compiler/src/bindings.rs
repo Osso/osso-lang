@@ -7,7 +7,7 @@ use crate::project::{ARTIFACTS, Project};
 use osso_binding::{Interface, Library};
 use osso_runtime::foreign::{interface, load};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -59,6 +59,8 @@ fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
     let source = root.join(CRATE);
     let fail = |error: io::Error| format!("{}: {error}", source.display());
     let object = |hash: u64| directory.join(format!("{hash:016x}.so"));
+    artifact_directory(&artifacts).map_err(fail)?;
+    artifact_directory(&directory).map_err(fail)?;
     let before = hash_files(&source).map_err(fail)?;
     let current = object(before.all);
     if current.is_file() {
@@ -66,6 +68,7 @@ fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
     }
     write_support(&artifacts.join("osso-binding")).map_err(fail)?;
     let target = directory.join("target");
+    artifact_directory(&target).map_err(fail)?;
     build_crate(&source, &target)?;
     let after = hash_files(&source).map_err(fail)?;
     if before.inputs != after.inputs {
@@ -105,9 +108,30 @@ fn build_crate(source: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Do not redirect generated support files or cache cleanup into the source tree.
+fn artifact_directory(path: &Path) -> io::Result<()> {
+    match std::fs::create_dir(path) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if path.symlink_metadata()?.is_dir() {
+                return Ok(());
+            }
+            Err(io::Error::other(format!(
+                "{} must be a directory, not a file or link",
+                path.display()
+            )))
+        }
+        result => result,
+    }
+}
+
 fn write_support(directory: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(directory.join("src"))?;
-    SUPPORT.iter().try_for_each(|(name, text)| std::fs::write(directory.join(name), text))
+    artifact_directory(directory)?;
+    artifact_directory(&directory.join("src"))?;
+    SUPPORT.iter().try_for_each(|(name, text)| {
+        osso_runtime::system::write_atomic(&directory.join(name), false, |file| {
+            file.write_all(text.as_bytes())
+        })
+    })
 }
 
 /// The file that cargo makes for the `cdylib`.

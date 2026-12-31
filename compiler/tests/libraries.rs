@@ -572,6 +572,33 @@ fn the_example_of_a_library_gives_its_expected_output() {
 }
 
 #[test]
+fn binding_support_writes_do_not_follow_links_into_sources() {
+    use std::os::unix::fs::symlink;
+    let root = copy_binding_example("support-links");
+    let support = root.join(".osso/osso-binding");
+    let source = root.join("src/main.osl");
+    let rust = root.join("bindings/src/lib.rs");
+    let before = std::fs::read(&source).unwrap();
+    let rust_before = std::fs::read(&rust).unwrap();
+    let build = || osso(&["build", root.to_str().unwrap()]);
+    std::fs::create_dir(root.join(".osso")).unwrap();
+    symlink("../bindings", &support).unwrap();
+    let (_, errors, code) = build();
+    assert_eq!(code, 2, "{errors}");
+    assert!(errors.contains("must be a directory"), "{errors}");
+    assert_eq!(std::fs::read(&rust).unwrap(), rust_before);
+    std::fs::remove_file(&support).unwrap();
+    std::fs::create_dir_all(support.join("src")).unwrap();
+    symlink(&source, support.join("src/lib.rs")).unwrap();
+    std::fs::hard_link(&rust, support.join("Cargo.toml")).unwrap();
+    let (_, errors, code) = build();
+    assert_eq!(code, 0, "{errors}");
+    assert_eq!(std::fs::read(&source).unwrap(), before);
+    assert_eq!(std::fs::read(&rust).unwrap(), rust_before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build_preserves_binding_inputs_on_cold_and_cached_builds() {
     let root = copy_binding_example("binding-output");
     for name in ["src/lib.rs", "Cargo.toml", "Cargo.lock"] {
