@@ -84,7 +84,13 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 ## Tests asserting this spec
 
-- `compiler/src/check/tests.rs`: `a_mixed_list_names_the_trait_of_its_items`, `mixed_list_help_requires_identical_trait_arguments`, and `mixed_collection_help_requires_one_trait_for_the_whole_list` check E0401 help and the suggested annotations.
+- `compiler/src/check/tests.rs`: `a_mixed_list_names_the_trait_of_its_items`, `mixed_list_help_requires_identical_trait_arguments`, and `mixed_collection_help_requires_one_trait_for_the_whole_list` check E0401 help and the suggested annotations. The focused tests for name resolution at the list site are:
+  - `mixed_list_help_names_a_directly_imported_trait`: uses the unqualified name of a directly imported trait.
+  - `mixed_list_help_qualifies_a_trait_shadowed_by_a_local_trait`: qualifies the trait name with its module when a local trait has the same name.
+  - `mixed_list_help_qualifies_a_trait_argument_visible_through_its_module`: qualifies the type argument with its module.
+  - `mixed_list_help_suggests_an_enum_for_an_inaccessible_trait_argument`: suggests an enum when the type argument is not accessible.
+
+  Each of the three annotation tests also checks that the suggested annotation produces no diagnostics.
 - Test modules in `runtime/src/`
 - `compiler/tests/programs.rs`: every program in dev and release, panics in both. `compiler_stacks_leave_room_for_lowering_under_one_gib` checks that `osso test` compiles a source file with 32,768 generated functions and passes its one test under a 1 GiB address space limit. It does not assert a worker count.
 - `compiler/src/lower/tests.rs`: `a_single_character_lookup_emits_no_list_construction` compares the emitted runtime targets with `char_at`, `byte_at` and `char_count`. `compiler/tests/programs/utf16.osl` checks the values and evaluation order. `a_char_list_index_outside_the_text_panics_in_both_modes` checks both list and byte bounds messages, source positions, and visible variables.
