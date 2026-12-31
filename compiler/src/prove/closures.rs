@@ -8,6 +8,7 @@ use crate::hir::{Condition, Expr, ExprKind, Pattern};
 use crate::ir::{Callee, FunctionId};
 use crate::lower::counted::Order;
 use crate::types::Type;
+use foldhash::HashMap;
 use osso_runtime::number;
 use osso_runtime::value::{NONE, SOME, Value};
 
@@ -38,13 +39,44 @@ enum Sequence {
     Range { first: Value, step: i64 },
 }
 
-fn equated_terms<'s>(term: &str, state: &'s State) -> impl Iterator<Item = &'s str> {
+/// Follow standalone equalities through solver names. A compound term can be
+/// the query or the value, but we never split two arbitrary SMT expressions.
+fn equated_value<T>(term: &str, state: &State, read: impl Fn(&str) -> Option<T>) -> Option<T> {
     let first = format!("{term} ");
     let last = format!(" {term}");
-    state.path.iter().filter_map(move |fact| {
-        let sides = fact.strip_prefix("(= ")?.strip_suffix(')')?;
-        sides.strip_prefix(&first).or_else(|| sides.strip_suffix(&last))
-    })
+    let mut edges: HashMap<&str, Vec<&str>> = HashMap::default();
+    for fact in &state.path {
+        let Some(sides) = fact.strip_prefix("(= ").and_then(|s| s.strip_suffix(')')) else {
+            continue;
+        };
+        let other = sides.strip_prefix(&first).or_else(|| sides.strip_suffix(&last));
+        if let Some(value) = other.and_then(&read) {
+            return Some(value);
+        }
+        let Some((a, b)) = named_equality(sides) else { continue };
+        edges.entry(a).or_default().push(b);
+        edges.entry(b).or_default().push(a);
+    }
+    let mut pending = vec![term];
+    while let Some(next) = pending.pop() {
+        for neighbor in edges.remove(next).unwrap_or_default() {
+            if let Some(value) = read(neighbor) {
+                return Some(value);
+            }
+            pending.push(neighbor);
+        }
+    }
+    None
+}
+
+fn named_equality(sides: &str) -> Option<(&str, &str)> {
+    let name = |word: &str| word.strip_prefix('v')?.parse::<usize>().ok();
+    let (left, right) = sides.split_once(' ')?;
+    if name(left).is_some() {
+        return Some((left, right));
+    }
+    let (left, right) = sides.rsplit_once(' ')?;
+    name(right).map(|_| (left, right))
 }
 
 pub(super) fn known_integer(term: &str, state: &State) -> Option<Value> {
@@ -54,7 +86,7 @@ pub(super) fn known_integer(term: &str, state: &State) -> Option<Value> {
         }
         number::parse_int(term)
     };
-    literal(term).or_else(|| equated_terms(term, state).find_map(literal))
+    literal(term).or_else(|| equated_value(term, state, literal))
 }
 
 /// No path can read beyond the first over-budget item, but it can stop earlier.
@@ -218,7 +250,7 @@ impl<'a> Prover<'a> {
     }
 
     pub(super) fn exact_count(length: &str, state: &State) -> Option<usize> {
-        equated_terms(length, state).find_map(|term| term.parse().ok())
+        equated_value(length, state, |term| term.parse().ok())
     }
 
     fn list_step(&mut self) -> Step<()> {

@@ -1127,6 +1127,14 @@ fn assumed_conjunctions_expose_bounds_without_assuming_disjunctions() {
     requires lo == -6 && hi == -2
     ensures result == -18
 { let mut s = 0; for i in lo..hi { s += i; } s }
+pure fn related(n: int, mask: int, a: int, b: int) -> int
+    requires a == mask && a == b && b == mask && -4 == b
+    ensures result % 4 == 0 && result <= n && result > n - 4
+{ n.bit_and(mask) }
+pure fn cycle(n: int, a: int, b: int) -> int
+    requires a == b && b == a
+    ensures result == n.bit_and(b)
+{ n.bit_and(a) }
 pure fn length() -> int
     ensures result >= 0 && result == 3
 { 3 }
@@ -1153,6 +1161,8 @@ pure fn choice(n: int) -> int
         verdicts_without_locations(&report),
         [
             r#"proved: bounds "sum""#,
+            r#"proved: bounds "related""#,
+            r#"unknown: bounds "cycle""#,
             r#"proved: bounds "length""#,
             r#"proved: bounds "count""#,
             r#"proved: bounds "guarded""#,
