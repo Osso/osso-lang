@@ -337,7 +337,7 @@ impl<'a> Checker<'a> {
         }
         shared.into_iter().filter(|named| !self.takes_self(named)).find_map(|named| {
             let list = self.generic(self.builtin().list, vec![Type::Traits([named].into())]);
-            self.render_type(&list, &|item| self.annotation_name(item))
+            self.annotation(&list)
         })
     }
 

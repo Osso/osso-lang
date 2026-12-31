@@ -1067,7 +1067,7 @@ impl<'a> Checker<'a> {
         };
         if !self.widens(&members, &errors) {
             let all = Type::fallible(value.clone(), [&errors[..], &members].concat());
-            let (error_text, all_text) = (self.show(&error_type), self.show(&all));
+            let error_text = self.show(&error_type);
             let message = format!("the result type does not have the error `{error_text}`");
             let result = self.inference.resolve(&self.result.clone());
             let is_result = matches!(&result, Type::Fallible { errors: declared, .. } if declared[..] == errors[..]);
@@ -1075,8 +1075,10 @@ impl<'a> Checker<'a> {
                 "a closure cannot declare its errors: write `Err(...)?` here, and the other results without `Ok`".into()
             } else if is_result {
                 self.declare_errors(&members, &errors, &all)
+            } else if let Some(text) = self.annotation(&all) {
+                format!("write the type before the value: `let name: {text} = ...`")
             } else {
-                format!("write the type before the value: `let name: {all_text} = ...`")
+                "include the missing error in the variable type".into()
             };
             self.report(Diagnostic::new("E0411", span, message).help(help));
         }

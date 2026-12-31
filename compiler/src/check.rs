@@ -1319,6 +1319,10 @@ impl<'a> Checker<'a> {
         self.show(&Type::Named(named.clone()))
     }
 
+    fn annotation(&self, ty: &Type) -> Option<String> {
+        self.render_type(&self.inference.resolve(ty), &|item| self.annotation_name(item))
+    }
+
     /// Unlike a diagnostic description, a suggested annotation must resolve at the use site.
     fn annotation_name(&self, item: ItemId) -> Option<String> {
         let name = &self.type_signature(item)?.name;
@@ -1846,11 +1850,17 @@ impl<'a> Checker<'a> {
     /// How the result of the function gets the errors `found`; `all` is the result with them.
     fn declare_errors(&mut self, found: &[Type], declared: &[Type], all: &Type) -> String {
         let Some(alias) = self.failure else {
-            return format!("declare the result as `{}`", self.show(all));
+            return match self.annotation(all) {
+                Some(text) => format!("declare the result as `{text}`"),
+                None => "include the missing error in the result type".into(),
+            };
         };
         let mut missing = self.inference.members(found);
         missing.retain(|error| !self.has_error(declared, error));
-        format!("add `{}` to the type `{alias}`", self.show(&Type::Union(missing.into())))
+        match self.annotation(&Type::Union(missing.into())) {
+            Some(text) => format!("add `{text}` to the type `{alias}`"),
+            None => format!("add the missing error to the type `{alias}`"),
+        }
     }
 
     fn widens(&mut self, from: &[Type], to: &[Type]) -> bool {
@@ -1954,11 +1964,12 @@ impl<'a> Checker<'a> {
                 Type::Fallible { value: wanted, errors: declared },
             ) if value == wanted || matches!(**value, Type::Variable(_)) => {
                 let all = Type::fallible((**wanted).clone(), [&declared[..], errors].concat());
-                error.help(format!(
-                    "declare the type `{}` for the variable or the function result, or handle the \
-                     error with `match`",
-                    self.show(&all)
-                ))
+                match self.annotation(&all) {
+                    Some(text) => error.help(format!(
+                        "declare the type `{text}` for the variable or the function result, or handle the error with `match`"
+                    )),
+                    None => error.help("handle the error with `match`"),
+                }
             }
             (_, Type::Function { params, .. }) if !matches!(found, Type::Function { .. }) => {
                 let head = closure_head(params.len());
