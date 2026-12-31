@@ -635,6 +635,24 @@ fn main() {}
 }
 
 #[test]
+fn equal_arguments_shrink_together() {
+    let main = "pure fn pair(a: List<int>, b: List<int>)
+    requires a == b && a.len() == 4 ensures true { assert(a != b); }
+pure fn chain(x: int, y: int, z: int)
+    requires x == y && y == z && x > 0 ensures true { assert(x != z); }
+fn main() {}
+";
+    let project = Project::new("equal_shrink", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    let has = |expected: &str| report.lines().any(|line| line.trim() == expected);
+    for expected in ["a = [0, 0, 0, 0]", "b = [0, 0, 0, 0]", "x = 1", "y = 1", "z = 1"] {
+        assert!(has(expected), "missing {expected}: {report}");
+    }
+    assert!(report.contains("0 passed, 2 failed"), "{report}");
+}
+
+#[test]
 fn literal_requirements_guide_only_the_compared_arguments() {
     let main = r#"pure fn packet(data: bytes, sep: bytes) -> bytes
     requires sep == b"\xff\x00" && data.len() == 4
