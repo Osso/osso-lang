@@ -60,7 +60,11 @@ pub fn build(
     mode: Mode,
 ) -> Result<Image, String> {
     let main = FunctionId::Body(find_main(program, analysis, name)?);
-    let (mut image, offsets) = Linker::new(program, analysis).link_entries(mode, &[main])?;
+    let (mut image, offsets) = Linker::new(program, analysis).link_entries(
+        mode,
+        &mode.context(program, analysis),
+        &[main],
+    )?;
     image.header.main = offsets[0];
     Ok(image)
 }
@@ -83,7 +87,9 @@ pub fn build_library(
     let entry = |item: &ItemId| FunctionId::Body(BodyId { item: *item, method: None });
     let entries: Vec<_> = exports.functions.iter().map(entry).collect();
     let mut offered: Vec<_> = exports.functions.iter().map(|item| linker.export(*item)).collect();
-    let (mut image, offsets) = linker.link_entries(mode, &entries).map_err(LibraryError::Other)?;
+    let (mut image, offsets) = linker
+        .link_entries(mode, &mode.context(program, analysis), &entries)
+        .map_err(LibraryError::Other)?;
     for (function, code) in offered.iter_mut().zip(offsets) {
         function.code = code;
     }
@@ -155,8 +161,13 @@ impl Contract {
 }
 
 /// Only selected generated checks need candidate values. Prepare them before pass lookup.
-fn prepare_generation(program: &Program, analysis: &Analysis, tests: &mut [Test]) {
-    let mut constants = Constants::new(analysis);
+fn prepare_generation(
+    program: &Program,
+    analysis: &Analysis,
+    context: &Context<'_>,
+    tests: &mut [Test],
+) {
+    let mut constants = Constants::new(analysis, &context.literals);
     for test in tests {
         let Some(inputs) = &mut test.inputs else { continue };
         if inputs.is_empty() || test.example.is_some() {
@@ -175,12 +186,13 @@ fn prepare_generation(program: &Program, analysis: &Analysis, tests: &mut [Test]
 pub fn build_contracts(
     program: &Program,
     analysis: &Analysis,
+    context: &Context<'_>,
     tests: &mut [Test],
 ) -> Result<Image, String> {
-    prepare_generation(program, analysis, tests);
+    prepare_generation(program, analysis, context, tests);
     let linker = Linker::new(program, analysis);
     let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
-    let (image, offsets) = linker.link_entries(Mode::Dev, &entries)?;
+    let (image, offsets) = linker.link_entries(Mode::Dev, context, &entries)?;
     for (test, offset) in tests.iter_mut().zip(offsets) {
         test.offset = offset;
     }
@@ -208,7 +220,7 @@ pub fn build_tests(
         tests.extend(linker.contracts().filter_map(Contract::into_test));
     }
     tests.retain(select);
-    prepare_generation(program, analysis, &mut tests);
+    prepare_generation(program, analysis, &context, &mut tests);
     if tests.is_empty() {
         return Ok(TestBuild { tests, pending: None });
     }
@@ -573,14 +585,14 @@ impl<'a> Linker<'a> {
     fn link_entries(
         mut self,
         mode: Mode,
+        context: &Context<'_>,
         entries: &[FunctionId],
     ) -> Result<(Image, Vec<usize>), String> {
-        let context = mode.context(self.program, self.analysis);
-        let (functions, implementations) = self.lower_reachable(&context, entries);
+        let (functions, implementations) = self.lower_reachable(context, entries);
         match mode {
             Mode::Dev => Ok(self.link(emit_all(&functions), &implementations, entries)),
             Mode::Release { .. } => {
-                self.link_release(functions, &context, &implementations, entries)
+                self.link_release(functions, context, &implementations, entries)
             }
         }
     }

@@ -95,7 +95,7 @@ pub struct Context<'a> {
     /// A trait has one implementation for all arguments of a target type.
     implementations: HashMap<(ItemId, ItemId), ItemId>,
     /// The constants whose value is a literal: each use is the literal itself.
-    literals: HashMap<ItemId, Constant>,
+    pub(crate) literals: HashMap<ItemId, Constant>,
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
     pub assert: ItemId,
     reflect: ItemId,

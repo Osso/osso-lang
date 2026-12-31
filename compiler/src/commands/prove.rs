@@ -76,7 +76,7 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
     let disproved = if tests.is_empty() {
         HashMap::default()
     } else {
-        let image = build_contracts(&program, &analysis, &mut tests).map_err(fail)?;
+        let image = build_contracts(&program, &analysis, &context, &mut tests).map_err(fail)?;
         check_examples(image, &bindings.libraries, &tests, &mut proofs).map_err(fail)?
     };
 

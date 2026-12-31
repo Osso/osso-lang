@@ -68,6 +68,7 @@ fn before_promotion(kind: &ExprKind) -> (&ExprKind, bool) {
 
 pub struct Constants<'a> {
     analysis: &'a Analysis,
+    literals: &'a HashMap<ItemId, Constant>,
     values: HashMap<ItemId, Resolved<'a>>,
 }
 
@@ -76,6 +77,7 @@ pub struct Constants<'a> {
 struct Resolved<'a> {
     module: ModuleId,
     expression: &'a Expr,
+    text: Option<&'a Constant>,
     whole: Option<i128>,
 }
 
@@ -91,8 +93,8 @@ pub fn numbers(constants: &mut Constants<'_>, body: &Body) -> Vec<i64> {
 }
 
 impl<'a> Constants<'a> {
-    pub fn new(analysis: &'a Analysis) -> Self {
-        Self { analysis, values: HashMap::default() }
+    pub fn new(analysis: &'a Analysis, literals: &'a HashMap<ItemId, Constant>) -> Self {
+        Self { analysis, literals, values: HashMap::default() }
     }
 
     fn literal_input(
@@ -105,6 +107,9 @@ impl<'a> Constants<'a> {
         let (local, promoted) = before_promotion(local);
         let ExprKind::Local(id) = local else { return None };
         let mut resolved = self.resolve(module, value)?;
+        if let Some(text) = resolved.text {
+            return Some((*id, text.clone()));
+        }
         if let Some(number) = resolved.whole.and_then(|n| i64::try_from(n).ok()) {
             return Some((*id, Constant::Number(number.to_string().into())));
         }
@@ -220,7 +225,7 @@ impl<'a> Constants<'a> {
         if let ExprKind::Const(item) = expression.kind {
             return self.constant(item);
         }
-        Some(Resolved { module, expression, whole: self.signed_whole(expression) })
+        Some(Resolved { module, expression, text: None, whole: self.signed_whole(expression) })
     }
 
     fn constant(&mut self, item: ItemId) -> Option<Resolved<'a>> {
@@ -228,7 +233,10 @@ impl<'a> Constants<'a> {
             return Some(*value);
         }
         let body = self.analysis.body(BodyId { item, method: None })?;
-        let value = self.resolve(item.module, &body.value)?;
+        let mut value = self.resolve(item.module, &body.value)?;
+        if let Some(text @ Constant::Str(_)) = self.literals.get(&item) {
+            value.text = Some(text);
+        }
         self.values.insert(item, value);
         Some(value)
     }
