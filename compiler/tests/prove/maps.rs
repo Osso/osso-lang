@@ -146,6 +146,55 @@ pure fn stale_pairs_after_write() -> List<int>
 }
 
 #[test]
+fn rebuilding_map_entries_with_new_values_preserves_size_and_keys() {
+    let file = "map_entry_counts.osl";
+    write_program(
+        file,
+        r#"pure fn counts(starts: Map<int, List<int>>) -> Map<int, int>
+    ensures result.len() == starts.len()
+    ensures result.keys() == starts.keys()
+{ Map::from(starts.entries().map(((document, found)) => (document, found.len()))) }
+
+pure fn constant_key(starts: Map<int, int>) -> Map<int, int>
+    requires starts.entries() == [(700000, 1), (700001, 2)]
+    ensures result.len() == starts.len()
+{ Map::from(starts.entries().map(((_, value)) => (0, value))) }
+
+pure fn duplicate_values_as_keys(starts: Map<int, int>) -> Map<int, int>
+    requires starts.entries() == [(700002, 8), (700003, 8)]
+    ensures result.len() == starts.len()
+{ Map::from(starts.entries().map(((key, value)) => (value, key))) }
+
+pure fn project_tuple_key(starts: Map<(int, int), int>) -> Map<int, int>
+    requires starts.entries() == [((700004, 1), 8), ((700004, 2), 9)]
+    ensures result.len() == starts.len()
+{ Map::from(starts.entries().map(((key, value)) => (key.0, value))) }
+"#,
+    );
+    let (report, code) = osso_with_timeout(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_entry_counts "counts""#,
+            r#"disproved: map_entry_counts "constant_key""#,
+            r#"disproved: map_entry_counts "duplicate_values_as_keys""#,
+            r#"disproved: map_entry_counts "project_tuple_key""#,
+        ],
+        "{report}"
+    );
+    let failure = "the contract does not hold: ensures result.len() == starts.len()";
+    assert_eq!(report.matches(failure).count(), 3, "{report}");
+    for witness in [
+        "starts = [700000: 1, 700001: 2]",
+        "starts = [700002: 8, 700003: 8]",
+        "starts = [(700004, 1): 8, (700004, 2): 9]",
+    ] {
+        assert!(report.contains(witness), "missing {witness}: {report}");
+    }
+}
+
+#[test]
 fn map_from_pairs_keeps_the_first_key_and_the_last_value() {
     let file = "map_pair_edges.osl";
     write_program(
