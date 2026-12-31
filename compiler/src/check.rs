@@ -250,7 +250,7 @@ impl<'a> Shared<'a> {
         }
     }
 
-    fn candidates(&self, target: &Named, wanted: TraitQuery<'_>) -> &[ItemId] {
+    fn candidates<'q>(&'q self, target: &Named, wanted: TraitQuery<'q>) -> &'q [ItemId] {
         self.implementations.get(&(target.item, wanted)).map_or(&[], Vec::as_slice)
     }
 
