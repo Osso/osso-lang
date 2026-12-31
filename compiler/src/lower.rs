@@ -36,6 +36,7 @@ use crate::types::{Named, Type};
 use foldhash::{HashMap, HashSet};
 use osso_runtime::native;
 use osso_runtime::value::{TypeId, Value};
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// Propagate from fields to their enclosing types, independent of declaration order.
@@ -487,6 +488,16 @@ struct Capture<'a> {
     fields: Vec<(u32, &'a Type)>,
 }
 
+/// Named arguments and fields can put earlier temporaries after later ones. Remove the
+/// newest first to avoid repeated scans of the live stack. Keep the IR in declaration order.
+fn in_slot_order(slots: &[Slot]) -> Cow<'_, [Slot]> {
+    let mut ordered = Cow::Borrowed(slots);
+    if !slots.is_sorted_by_key(|slot| slot.0) {
+        ordered.to_mut().sort_unstable_by_key(|slot| slot.0);
+    }
+    ordered
+}
+
 /// A return drops a slot, then falls through to the preceding drop or jumps to an older chain.
 struct ExitDrop {
     slot: Slot,
@@ -720,7 +731,7 @@ impl<'s, 'a> Builder<'s, 'a> {
     fn call(&mut self, callee: Callee, args: Vec<Slot>) -> Slot {
         // Every call has a position, because the called code can panic.
         self.at(self.span);
-        for slot in &args {
+        for slot in in_slot_order(&args).iter().rev() {
             // Addresses are not in the list of live values.
             self.take_if_live(*slot);
         }
@@ -1160,7 +1171,7 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     fn record(&mut self, item: Option<ItemId>, variant: u32, fields: Vec<Slot>) -> Slot {
-        fields.iter().for_each(|slot| self.take(*slot));
+        in_slot_order(&fields).iter().rev().for_each(|slot| self.take(*slot));
         self.fill(|to| Op::Record { to, item, variant, fields })
     }
 
@@ -1631,7 +1642,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         let Type::Function { params, .. } = ty else { unreachable!("it is a function") };
         let count = params.len() as u32;
         let captures = self.shapes(callee);
-        captures.iter().for_each(|slot| self.take(*slot));
+        captures.iter().rev().for_each(|slot| self.take(*slot));
         let id = self.next_closure();
         let closure = Slot(count);
         let result = Slot(count + 1 + captures.len() as u32);
@@ -1686,7 +1697,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         ordered.sort_unstable_by_key(|(_, index)| *index);
         let captures: Vec<_> =
             ordered.into_iter().map(|(capture, _)| self.capture(capture)).collect();
-        captures.iter().for_each(|slot| self.take(*slot));
+        captures.iter().rev().for_each(|slot| self.take(*slot));
         self.fill(|to| Op::Closure { to, function: id, captures })
     }
 

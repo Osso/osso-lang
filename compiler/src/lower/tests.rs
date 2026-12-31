@@ -85,6 +85,19 @@ fn early_exits_drop_what_is_live() {
 }
 
 #[test]
+fn reordered_fields_and_arguments_keep_earlier_values_live_on_error() {
+    lowered(
+        "struct E {}
+        struct Pair { left: str, right: str }
+        fn risky(s: str) -> str ! E { if s == \"\" { return Err(E {}); } s }
+        fn join(a: Pair, b: str) -> str { a.left + b + a.right }
+        fn compose(x: str, y: str) -> str ! E {
+            Ok(join(b: x, a: Pair { right: y, left: risky(x)? }))
+        }",
+    );
+}
+
+#[test]
 fn loops_and_patterns_own_their_values() {
     lowered(
         "enum E { A(str), B(str), C { x: int, y: List<int> } }
