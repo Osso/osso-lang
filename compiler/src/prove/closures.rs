@@ -1172,6 +1172,29 @@ impl<'a> Prover<'a> {
         facts
     }
 
+    pub(super) fn set_length(&mut self, ty: &Type, set: &str, state: &mut State) -> Step<Term> {
+        let Kind::Set(item) = self.kind(ty)? else { unreachable!("set receiver") };
+        if matches!(self.kind(&item)?, Kind::Bool) {
+            let yes = self.checked_membership(ty, set, "true", state)?;
+            let no = self.checked_membership(ty, set, "false", state)?;
+            return Ok(format!("(+ (ite {yes} 1 0) (ite {no} 1 0))"));
+        }
+        self.check_equality(&item, &mut Vec::new())?;
+        let Some(count) = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT) else {
+            return unknown("set length needs a known sequence length of at most 64");
+        };
+        if count <= 1 {
+            return Ok(count.to_string());
+        }
+        // The sequence can have duplicates. Count only the first position for each item.
+        let mut sum = String::from("(+ 1");
+        for i in 1..count {
+            let unit = one_item(&self.item(set, &i.to_string()));
+            sum.push_str(&format!(" (ite (= (seq.indexof {set} {unit} 0) {i}) 1 0)"));
+        }
+        Ok(sum + ")")
+    }
+
     pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
         let hit = self.list_contains(list, key);
         if let Some(current) = self.projections.get(key) {

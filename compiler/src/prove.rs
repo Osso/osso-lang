@@ -4244,6 +4244,7 @@ impl<'a> Prover<'a> {
                 self.fold_length(a, state).map_or_else(|| self.length(a), |n| n.to_string())
             }
             "Map::len" => self.length(a),
+            "Set::len" => self.set_length(receiver.expect("a method"), a, state)?,
             "bytes::is_empty" | "List::is_empty" | "Map::is_empty" | "Set::is_empty" => {
                 format!("(= (seq.len {a}) 0)")
             }

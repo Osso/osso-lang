@@ -31,9 +31,18 @@ pure fn duplicates(x: int) ensures true {
     assert(Set::from([x, x]) != Set::from([x]));
 }
 pure fn nested(items: List<Set<int>>) ensures true { assert(items == items); }
-pure fn count(x: int) ensures true {
+pure fn count(x: int, y: int) ensures true {
     assert(Set::from([x,x]).len() == 1);
+    assert(Set::from([x,y,x]).len() == (if x == y { 1 } else { 2 }));
 }
+pure fn flags(input: Set<bool>, flag: bool) ensures true {
+    let mut updated = input;
+    let fresh = updated.insert(flag);
+    assert(updated.len() <= 2);
+    assert(updated.len() == input.len() + (if fresh { 1 } else { 0 }));
+}
+pure fn wrong(x: int, y: int) ensures true { assert(Set::from([x,y]).len() == 2); }
+pure fn unbounded(input: Set<int>) ensures true { assert(input.len() >= 0); }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -47,7 +56,10 @@ pure fn count(x: int) ensures true {
             r#"proved: known_rows "same""#,
             r#"disproved: known_rows "duplicates""#,
             r#"unknown: known_rows "nested""#,
-            r#"unknown: known_rows "count""#,
+            r#"proved: known_rows "count""#,
+            r#"proved: known_rows "flags""#,
+            r#"disproved: known_rows "wrong""#,
+            r#"unknown: known_rows "unbounded""#,
         ],
         "{report}"
     );
