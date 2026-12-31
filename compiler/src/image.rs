@@ -81,34 +81,11 @@ pub fn write(base: &Path, image: &Image, object: Option<&Path>, path: &Path) -> 
     let header = postcard::to_stdvec(&image.header).map_err(io::Error::other)?;
     let trace = postcard::to_stdvec(&image.trace).map_err(io::Error::other)?;
     let parts: [&[u8]; 4] = [&header, &image.code, &trace, &object];
-    let (new, file) = create_output(path)?;
-    write_parts(file, base, parts).and_then(|()| std::fs::rename(&new, path)).inspect_err(|_| {
-        if let Err(error) = std::fs::remove_file(&new) {
-            eprintln!("cannot remove {}: {error}", new.display());
-        }
-    })
+    osso_runtime::system::write_atomic(path, false, |file| write_parts(file, base, parts))
 }
 
-/// The old program can still run. Create a separate file in the same directory for rename.
-fn create_output(path: &Path) -> io::Result<(std::path::PathBuf, File)> {
-    let pid = std::process::id();
-    let mut number = 0;
-    loop {
-        let new = path.with_file_name(format!(".osso-{pid}-{number}"));
-        number += 1;
-        if new == path {
-            continue;
-        }
-        match File::create_new(&new) {
-            Ok(file) => return Ok((new, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn write_parts(mut file: File, base: &Path, parts: [&[u8]; 4]) -> io::Result<()> {
-    io::copy(&mut File::open(base)?, &mut file)?;
+fn write_parts(file: &mut File, base: &Path, parts: [&[u8]; 4]) -> io::Result<()> {
+    io::copy(&mut File::open(base)?, file)?;
     for part in parts {
         file.write_all(part)?;
     }

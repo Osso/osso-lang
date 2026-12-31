@@ -217,30 +217,44 @@ fn replace(path: &str, data: &[u8], sync: bool) -> io::Result<()> {
         Some((known, target)) => (Some(known.permissions()), target),
         None => (None, PathBuf::from(path)),
     };
+    write_atomic(&target, sync, |file| {
+        if let Some(permissions) = permissions {
+            file.set_permissions(permissions)?;
+        }
+        file.write_all(data)
+    })
+}
+
+/// Publish a complete file by rename. The caller chooses whether to resolve symbolic links.
+pub fn write_atomic(
+    target: &Path,
+    sync: bool,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
     let directory = match target.parent() {
         Some(parent) if parent != Path::new("") => parent,
         _ => Path::new("."),
     };
-    let (new, mut file) = create_beside(directory)?;
-    let written = permissions
-        .map_or(Ok(()), |permissions| file.set_permissions(permissions))
-        .and_then(|()| file.write_all(data))
-        .and_then(|()| if sync { file.sync_all() } else { Ok(()) })
-        .and_then(|()| fs::rename(&new, &target));
-    if let Err(error) = written {
-        // The caller needs the first error, also when the new file cannot be removed.
-        let _ = fs::remove_file(&new);
-        return Err(error);
-    }
+    let (new, mut file) = create_beside(directory, target)?;
+    let written = write(&mut file).and_then(|()| if sync { file.sync_all() } else { Ok(()) });
+    drop(file);
+    written.and_then(|()| fs::rename(&new, target)).inspect_err(|_| {
+        if let Err(error) = fs::remove_file(&new) {
+            eprintln!("cannot remove {}: {error}", new.display());
+        }
+    })?;
     if sync { fs::File::open(directory)?.sync_all() } else { Ok(()) }
 }
 
 /// Makes a file with a name that no other file in the directory has.
-fn create_beside(directory: &Path) -> io::Result<(PathBuf, fs::File)> {
+fn create_beside(directory: &Path, target: &Path) -> io::Result<(PathBuf, fs::File)> {
     static COUNT: AtomicU64 = AtomicU64::new(0);
     loop {
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let path = directory.join(format!(".new-{}-{count}", std::process::id()));
+        if path.file_name() == target.file_name() {
+            continue;
+        }
         match fs::File::create_new(&path) {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             file => return Ok((path, file?)),
