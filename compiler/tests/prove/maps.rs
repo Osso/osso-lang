@@ -380,6 +380,47 @@ pure fn wrong_survivor_position() -> bool
 }
 
 #[test]
+fn map_keys_after_branching_removals_keep_survivors_in_order() {
+    let file = "map_branch_removals.osl";
+    write_program(
+        file,
+        r#"pure fn branches(a: bool, b: bool) -> List<int>
+    ensures result == (if a { if b { [30, 40] } else { [20, 40] } } else { if b { [10, 30] } else { [10, 20] } })
+{
+    let mut m = [10: 1, 20: 2, 30: 3, 40: 4];
+    if a { m.remove(10); } else { m.remove(40); }
+    if b { m.remove(20); } else { m.remove(30); }
+    m.keys()
+}
+
+pure fn wrong_survivor_order() -> List<int>
+    ensures result == [30, 20]
+{
+    let mut m = Map::from([(10, 1), (20, 2), (30, 3)]);
+    m.remove(10);
+    m.keys()
+}
+"#,
+    );
+    let (report, code) = osso_with_timeout(&["prove", "branches", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: map_branch_removals "branches""#],
+        "{report}"
+    );
+
+    let (report, code) = osso_with_timeout(&["prove", "wrong_survivor_order", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"disproved: map_branch_removals "wrong_survivor_order""#],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result == [30, 20]"), "{report}");
+}
+
+#[test]
 fn only_direct_assignment_can_add_a_map_key() {
     let file = "map_write.osl";
     write_program(
