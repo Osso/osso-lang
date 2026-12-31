@@ -16,6 +16,19 @@ pub(super) struct Closure<'a> {
     arg: &'a Expr,
 }
 
+enum Sequence {
+    List(Term),
+    Bytes(Term),
+    Range(i128),
+}
+
+fn endpoint(term: &str, state: &State) -> Option<i128> {
+    if let Some(value) = term.strip_prefix("(- ").and_then(|s| s.strip_suffix(')')) {
+        return value.parse::<i128>().ok()?.checked_neg();
+    }
+    term.parse().ok().or_else(|| Prover::exact_count(term, state).map(|n| n as i128))
+}
+
 /// The value of a closure, as a term that contains the name of its item.
 pub(super) struct ItemValue {
     item: Term,
@@ -408,6 +421,46 @@ impl<'a> Prover<'a> {
         })
     }
 
+    fn sequence(
+        &mut self,
+        frame: Frame<'a>,
+        values: &'a Expr,
+        state: State,
+    ) -> Step<Flows<(Sequence, usize)>> {
+        if let ExprKind::Range { start, end, inclusive } = &values.kind {
+            let flows = self.eval_all(frame, &[start, end], state)?;
+            return self.then(flows, |_, state, bounds| {
+                let (Some(first), Some(last)) =
+                    (endpoint(&bounds[0], &state), endpoint(&bounds[1], &state))
+                else {
+                    return unknown("`prove` needs known integer endpoints for a range loop");
+                };
+                let count =
+                    last.saturating_sub(first).saturating_add(i128::from(*inclusive)).max(0);
+                let Ok(length) = usize::try_from(count) else {
+                    return unknown("the range is too long for `prove`");
+                };
+                Ok(vec![(state, Exit::Value((Sequence::Range(first), length)))])
+            });
+        }
+        let ty = self.ty(frame, &values.ty);
+        let source = match self.kind(&ty) {
+            Ok(Kind::List(_)) => Sequence::List,
+            Ok(Kind::Bytes) => Sequence::Bytes,
+            _ => {
+                return unknown("`prove` supports `for` only over lists, `bytes` and direct ranges");
+            }
+        };
+        let flows = self.eval(frame, values, state)?;
+        self.then(flows, |this, state, sequence| {
+            let sequence = this.short(sequence, &ty)?;
+            let Some(length) = this.fold_length(&sequence, &state) else {
+                return unknown("`prove` needs an exact length for `for`");
+            };
+            Ok(vec![(state, Exit::Value((source(sequence), length)))])
+        })
+    }
+
     pub(super) fn for_sequence(
         &mut self,
         frame: Frame<'a>,
@@ -416,29 +469,21 @@ impl<'a> Prover<'a> {
         body: &'a Expr,
         state: State,
     ) -> Step<Flows<Term>> {
-        let ty = self.ty(frame, &values.ty);
-        let bytes = match self.kind(&ty) {
-            Ok(Kind::List(_)) => false,
-            Ok(Kind::Bytes) => true,
-            _ => return unknown("`prove` supports `for` only over lists and `bytes`"),
-        };
         if self.in_closure {
             return unknown("it loops inside an arbitrary-item callback");
         }
-        let flows = self.eval(frame, values, state)?;
-        self.then(flows, |this, state, sequence| {
-            let sequence = this.short(sequence, &ty)?;
-            let Some(length) = this.fold_length(&sequence, &state) else {
-                return unknown("`prove` needs an exact length for `for`");
-            };
+        let flows = self.sequence(frame, values, state)?;
+        self.then(flows, |this, state, (sequence, length)| {
             let unit = this.data(&Type::unit(), 0, &[])?;
             let start = vec![(state, Exit::Value(unit.clone()))];
             let flows = this.visit_indices(length, start, |this, mut state, _, index| {
-                let item = if bytes {
-                    this.list_step()?;
-                    this.read_byte(&sequence, &index.to_string())?.1
-                } else {
-                    this.fold_item(&sequence, index, &mut state)?
+                this.list_step()?;
+                let item = match &sequence {
+                    Sequence::List(list) => this.list_read(list, &index.to_string(), &mut state)?.1,
+                    Sequence::Bytes(data) => this.read_byte(data, &index.to_string())?.1,
+                    Sequence::Range(first) => {
+                        super::number_term(&(first + index as i128).to_string(), false)
+                    }
                 };
                 this.bind(frame, pattern, &item, &mut state)?;
                 this.eval(frame, body, state)

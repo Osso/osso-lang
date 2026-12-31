@@ -928,6 +928,46 @@ fn main() {}
 }
 
 #[test]
+fn range_loops_use_exact_endpoints_in_order() {
+    let file = "ranges.osl";
+    write_program(
+        file,
+        r#"pure fn digits() -> int
+    ensures result == -210
+{ let mut s = 0; for i in -2..=0 { s = s * 10 + i; } s }
+pure fn empty() -> int
+    ensures result == 0
+{ for _ in 3..3 { return 1; } for _ in 4..=1 { return 2; } 0 }
+pure fn sum(xs: List<int>) -> int
+    requires xs.len() == 2
+    ensures result == xs[0] + xs[1]
+{ let mut s = 0; for i in 0..xs.len() { s += xs[i]; } s }
+pure fn off_by_one() -> int
+    ensures result == 3
+{ let mut n = 0; for _ in 0..=3 { n += 1; } n }
+pure fn budget()
+    ensures true
+{ for _ in 0..64 {} for _ in [1] {} }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: ranges "digits""#,
+            r#"proved: ranges "empty""#,
+            r#"proved: ranges "sum""#,
+            r#"disproved: ranges "off_by_one""#,
+            r#"unknown: ranges "budget""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("more than 64 steps"), "{report}");
+}
+
+#[test]
 fn a_search_returns_the_first_match() {
     let source = "pure fn first(xs: List<int>) -> Option<int>
     ensures result == xs.first()
@@ -1079,7 +1119,7 @@ fn main() {}
         r#"unknown: unknown "never" at unknown.osl:2
   no input meets `requires`
 unknown: unknown "looped" at unknown.osl:5
-  `prove` supports `for` only over lists and `bytes`
+  `prove` needs known integer endpoints for a range loop
 unknown: unknown "counted" at unknown.osl:9
   `count` is recursive; give it an `ensures`
 unknown: unknown "change" at unknown.osl:23
