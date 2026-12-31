@@ -316,11 +316,21 @@ fn conditional_overwrite_uses_snapshot_membership_only_when_selected() {
     xs.push(extra);
     assert(xs.contains(key) == ((if flag { donor.has(key) } else { key == old }) || key == extra));
 }
-pure fn skipped(flag: bool) ensures true {
-    let mut xs = [1];
-    let donor = Set::from([2]);
+pure fn skipped(donor: Set<str>, flag: bool)
+    requires donor.len() == 1 && donor.has("new") ensures true
+{
+    let mut xs = ["old"];
     if flag { xs.overwrite(0, donor.values()); }
-    assert(xs.contains(2));
+    xs.push("extra");
+    assert(xs.contains("new"));
+}
+pure fn singleton(donor: Set<str>, x: str, y: str)
+    requires donor.len() == 1 && donor.has(x) && donor.has(y) ensures true
+{
+    assert(x == y);
+}
+pure fn duplicates(rows: List<int>) requires rows == [1, 1] ensures true {
+    assert(Set::from(rows).len() == 2);
 }
 "#,
     );
@@ -330,7 +340,9 @@ pure fn skipped(flag: bool) ensures true {
         verdicts_without_locations(&report),
         [
             r#"proved: conditional_values "conditional""#,
-            r#"disproved: conditional_values "skipped""#
+            r#"disproved: conditional_values "skipped""#,
+            r#"proved: conditional_values "singleton""#,
+            r#"disproved: conditional_values "duplicates""#
         ],
         "{report}"
     );
