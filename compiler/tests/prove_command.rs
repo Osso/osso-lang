@@ -677,6 +677,11 @@ fn a_named_proof_replays_its_dependency_without_reporting_other_roots() {
     );
     let expected = "unknown: indirect \"caller\" at indirect.osl:3\n  it uses the contract of `bad`: it is disproved\n";
     assert_eq!(osso(&["prove", "indirect::caller", "indirect.osl"]), (expected.into(), 3));
+    let (report, code) = osso(&["prove", "--all", "indirect.osl"]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("disproved: indirect \"bad\""), "{report}");
+    assert!(report.lines().any(|line| line.starts_with("proved: indirect \"good\"")), "{report}");
+    assert!(report.contains(expected), "{report}");
 }
 
 #[test]

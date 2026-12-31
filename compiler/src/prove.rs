@@ -65,11 +65,16 @@ pub struct Proof {
     pub trusts: Vec<String>,
 }
 
-pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Result<Proof, String> {
+pub fn prove(
+    program: &Program,
+    analysis: &Analysis,
+    context: &Context<'_>,
+    instance: &Instance,
+) -> Result<Proof, String> {
     let mut prover = Prover {
         program,
         analysis,
-        context: Context::new(program, analysis),
+        context,
         solver: Solver::start()?,
         sorts: Vec::new(),
         open: 0,
@@ -348,7 +353,7 @@ enum Kind {
 struct Prover<'a> {
     program: &'a Program,
     analysis: &'a Analysis,
-    context: Context<'a>,
+    context: &'a Context<'a>,
     solver: Solver,
     /// The names of the sorts for types with data.
     sorts: Vec<(Type, String)>,
@@ -2580,7 +2585,7 @@ impl<'a> Prover<'a> {
             return self.call_with_closure(&path, receiver, closure, &ty, state);
         }
         if let (Callee::Native(native), Some(receiver), [other]) = (&code, receiver, args)
-            && effect::has_no_effect(&self.context, &other.value)
+            && effect::has_no_effect(self.context, &other.value)
         {
             let path = path_in_module(&self.analysis.signatures, native.item, native.method);
             if let "Option::unwrap_or" | "Fallible::unwrap_or" | "Option::or" | "Option::or_error" =

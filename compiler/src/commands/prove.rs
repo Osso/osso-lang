@@ -3,6 +3,7 @@ use foldhash::HashMap;
 use osso::check::BodyId;
 use osso::link::{Contract, Test, build_contracts, contracts};
 use osso::load;
+use osso::lower::Context;
 use osso::project::load as load_project;
 use osso::prove::{Instance, Proof, Verdict, prove, read_value};
 use osso::test_run;
@@ -63,11 +64,12 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         }
     }
 
+    let context = Context::new(&program, &analysis);
     let mut proofs = HashMap::default();
     let mut dependencies = HashMap::default();
     for contract in &wanted {
-        let used =
-            prove_dependencies(&program, &analysis, contract.body, &mut proofs).map_err(fail)?;
+        let used = prove_dependencies(&program, &analysis, &context, contract.body, &mut proofs)
+            .map_err(fail)?;
         dependencies.insert(contract.body, used);
     }
     let mut tests = replay_tests(&contracts, &proofs);
@@ -127,6 +129,7 @@ enum Dependencies {
 fn prove_dependencies(
     program: &osso::program::Program,
     analysis: &osso::analysis::Analysis,
+    context: &Context<'_>,
     root: BodyId,
     proofs: &mut HashMap<Instance, Proof>,
 ) -> Result<Dependencies, String> {
@@ -146,7 +149,7 @@ fn prove_dependencies(
         let proof = match proofs.entry(instance) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let proof = prove(program, analysis, entry.key())?;
+                let proof = prove(program, analysis, context, entry.key())?;
                 entry.insert(proof)
             }
         };
