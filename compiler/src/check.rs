@@ -1345,21 +1345,11 @@ impl<'a> Checker<'a> {
 
     /// All traits that a declaration gives, with the parents of each trait.
     fn with_parents(&self, traits: &[Named]) -> Vec<Named> {
-        let mut all = traits.to_vec();
-        let mut next = 0;
-        while next < all.len() {
-            let named = all[next].clone();
-            next += 1;
-            let Some(signature) = self.type_signature(named.item) else { continue };
-            for parent in &signature.traits {
-                let parent = parent.substitute(&named.args, None);
-                // A type has a trait with only one list of arguments.
-                if all.iter().all(|known| known.item != parent.item) {
-                    all.push(parent);
-                }
-            }
-        }
-        all
+        self.shared.signatures.expand_parents(
+            traits.to_vec(),
+            |named| named.item,
+            |named, parent| parent.substitute(&named.args, None),
+        )
     }
 
     /// An `impl` gives only the methods of its own trait, so the type needs each parent without it.

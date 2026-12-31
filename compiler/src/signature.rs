@@ -168,16 +168,29 @@ impl Signatures {
 
     /// Trait declarations in expansion order. No type arguments are needed for item lookup.
     pub fn trait_ids_with_parents(&self, traits: &[Named]) -> Vec<ItemId> {
-        let mut all: Vec<_> = traits.iter().map(|named| named.item).collect();
+        let ids = traits.iter().map(|named| named.item).collect();
+        self.expand_parents(ids, |id| *id, |_, parent| parent.item)
+    }
+
+    /// Keep the declared order, then visit each inherited trait once in breadth-first order.
+    pub(crate) fn expand_parents<T>(
+        &self,
+        mut all: Vec<T>,
+        id: impl Fn(&T) -> ItemId,
+        inherit: impl Fn(&T, &Named) -> T,
+    ) -> Vec<T> {
+        let mut seen: foldhash::HashSet<_> = all.iter().map(&id).collect();
         let mut next = 0;
-        while let Some(&item) = all.get(next) {
-            next += 1;
-            let Some(signature) = self.of_type(item) else { continue };
-            for parent in &signature.traits {
-                if !all.contains(&parent.item) {
-                    all.push(parent.item);
+        while next < all.len() {
+            let item = id(&all[next]);
+            if let Some(signature) = self.of_type(item) {
+                for parent in &signature.traits {
+                    if seen.insert(parent.item) {
+                        all.push(inherit(&all[next], parent));
+                    }
                 }
             }
+            next += 1;
         }
         all
     }
@@ -933,7 +946,7 @@ fn check_traits(
             check.only_methods_of(&traits[0], &mut report);
             continue;
         }
-        let mut seen: Vec<Named> = Vec::new();
+        let mut seen = HashMap::default();
         for (index, implemented) in traits.iter().enumerate() {
             check.implements_all(implemented, place(index), &mut seen, &mut report);
         }
@@ -965,11 +978,11 @@ impl Conformance<'_> {
         &self,
         implemented: &Named,
         at: Span,
-        seen: &mut Vec<Named>,
+        seen: &mut HashMap<ItemId, Named>,
         report: &mut impl FnMut(Diagnostic),
     ) {
         let Some(declaration) = self.signatures.of_type(implemented.item) else { return };
-        if let Some(known) = seen.iter().find(|known| known.item == implemented.item) {
+        if let Some(known) = seen.get(&implemented.item) {
             if known != implemented {
                 let name = &declaration.name;
                 let message = format!("the type gets the trait `{name}` with different arguments");
@@ -978,7 +991,7 @@ impl Conformance<'_> {
             }
             return;
         }
-        seen.push(implemented.clone());
+        seen.insert(implemented.item, implemented.clone());
         self.implements(implemented, at, report);
         for parent in &declaration.traits {
             let parent = parent.substitute(&implemented.args, Some(self.self_type));

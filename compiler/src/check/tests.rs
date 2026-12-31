@@ -3140,6 +3140,19 @@ fn an_if_without_else_can_leave_the_function() {
 }
 
 #[test]
+fn a_diamond_reports_each_missing_parent_once_in_expansion_order() {
+    let source = "trait Root<T> {}
+        trait Left<T>: Root<T> {}
+        trait Right<T>: Root<T> {}
+        trait Child<T>: Left<T> & Right<T> {}
+        impl Child<int> for str {}";
+    let expected = ["Left", "Right", "Root"].map(|name| format!(
+        "E0316 `str` does not implement `{name}<int>`, which is a parent of `Child<int>` [write `impl {name}<int> for str {{ ... }}` too]"
+    ));
+    assert_eq!(errors(source), expected);
+}
+
+#[test]
 fn an_impl_needs_the_parents_of_its_trait() {
     let traits = "trait P { fn p(self); }\ntrait C: P { fn c(self); }\ntrait M {}\n";
     let errors = |rest: &str| errors(&format!("{traits}{rest}"));
