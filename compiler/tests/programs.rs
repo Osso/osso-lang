@@ -754,6 +754,31 @@ fn build_both_profiles_and_remove_source(name: &str, source: &str) -> [(&'static
 }
 
 #[test]
+fn building_preserves_sibling_files_and_cleans_up_on_failure() {
+    let root =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("staging-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let source = root.join("main.osl");
+    let sibling = root.join("app.new");
+    let program = root.join("app");
+    std::fs::write(&source, "fn main() { print(42); }").unwrap();
+    std::fs::write(&sibling, "unrelated").unwrap();
+    let build = || osso(&["build", source.to_str().unwrap(), "-o", program.to_str().unwrap()]);
+    std::fs::create_dir(&program).unwrap();
+    let failed = build();
+    assert!(!failed.status.success());
+    assert!(text(&failed.stderr).contains(program.to_str().unwrap()));
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 3);
+    assert_eq!(std::fs::read(&sibling).unwrap(), b"unrelated");
+    std::fs::remove_dir(&program).unwrap();
+    let built = build();
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert_eq!(Command::new(program).output().unwrap().stdout, b"42\n");
+    assert_eq!(std::fs::read(sibling).unwrap(), b"unrelated");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build_omits_dead_function_literals() {
     const DEAD_LITERAL: &str = "dead-literal-4e92d6b178cf";
     let source = format!(
