@@ -3217,6 +3217,8 @@ impl<'a> Prover<'a> {
             || self.reversed.contains_key(list)
             || self.char_views.contains(list)
             || self.set_views.contains_key(list)
+            || self.filters.contains_key(list)
+            || self.concatenations.contains_key(list)
             || self.map_views.get(list).is_some_and(|view| view.key_pair.is_some())
     }
 

@@ -312,6 +312,14 @@ fn set_membership_survives_filtered_and_shared_concatenations() {
 {
     Set::from(a.values().filter(x => b.has(x)) + c.values())
 }
+pure fn appended(a: Set<int>, b: Set<int>, key: int, x: int) ensures true {
+    let mut union = a.values() + b.values();
+    union.push(x);
+    assert(union.contains(key) == (a.has(key) || b.has(key) || key == x));
+    let mut overlap = a.values().filter(y => b.has(y));
+    overlap.push(x);
+    assert(overlap.contains(key) == ((a.has(key) && b.has(key)) || key == x));
+}
 pure fn shared(a: Set<int>, key: int) ensures true {
     let x0 = a.values();
 "#,
@@ -325,7 +333,11 @@ pure fn shared(a: Set<int>, key: int) ensures true {
     assert_eq!(code, 0, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"proved: nested_sets "either""#, r#"proved: nested_sets "shared""#],
+        [
+            r#"proved: nested_sets "either""#,
+            r#"proved: nested_sets "appended""#,
+            r#"proved: nested_sets "shared""#
+        ],
         "{report}"
     );
 }
