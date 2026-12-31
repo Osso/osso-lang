@@ -614,6 +614,23 @@ fn main() {}
 }
 
 #[test]
+fn fractional_hints_preserve_exact_values_and_integer_parameters() {
+    let main = r#"const STEP: num = 7 / 19;
+pure fn scale(x: num) -> num requires STEP == x ensures result == 7 { x * 19 }
+pure fn weight(x: num) -> num requires x == -0.03125 ensures result == -1 { x * 32 }
+pure fn wrong(x: num) -> bool requires x == 3 / 17 ensures result { false }
+pure fn impossible(n: int) -> bool requires n == 3 / 17 ensures result { false }
+fn main() {}
+"#;
+    let project = Project::new("fraction_hints", &[("main.osl", main)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("x = 3/17"), "{report}");
+    assert!(report.contains(r#"too few inputs: app "contract of impossible""#), "{report}");
+    assert!(report.ends_with("2 passed, 1 failed, 0 unchanged since their last pass"), "{report}");
+}
+
+#[test]
 fn float_equality_samples_fractional_literals_and_signed_constants() {
     let main = r#"const OFFSET: float = -257.125f;
 pure fn level(x: float) -> float requires OFFSET == x ensures result == OFFSET { x }

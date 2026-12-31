@@ -29,7 +29,10 @@ For exact numbers, the compiler uses the same evaluator as it does for length ta
 It looks through numeric conversions and applies a literal's sign before it
 checks whether the value fits in `i64`. A direct argument hint can be any whole
 value that fits, including negative values, zero, and values from 1 to 8. A
-named length target must be greater than 8.
+named length target must be greater than 8. For a `num` parameter, the checker
+also accepts fractional decimal and exponent literals and quotients of two
+known whole numbers with a nonzero divisor. It keeps the fraction exact.
+A promoted `int` parameter cannot take a fractional hint.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
 four can use these hints. For each parameter with hints on those candidates,

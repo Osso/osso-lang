@@ -9,6 +9,7 @@ use crate::literal;
 use crate::program::{ModuleId, Program};
 use crate::resolve::ItemId;
 use foldhash::HashMap;
+use osso_runtime::value::Data;
 
 pub fn literal_inputs(
     analysis: &Analysis,
@@ -66,9 +67,9 @@ impl<'a> Constants<'a> {
         program: &Program,
         mut module: ModuleId,
     ) -> Option<(LocalId, Constant)> {
-        let local = match local {
-            ExprKind::Convert { conversion: Conversion::IntToNum, value } => &value.kind,
-            other => other,
+        let (local, promoted) = match local {
+            ExprKind::Convert { conversion: Conversion::IntToNum, value } => (&value.kind, true),
+            other => (other, false),
         };
         let ExprKind::Local(id) = local else { return None };
         let mut expression = value;
@@ -79,9 +80,31 @@ impl<'a> Constants<'a> {
         if let Some(number) = self.known(expression) {
             return Some((*id, Constant::Number(number.to_string().into())));
         }
-        let literal = literal_value(expression, &program.module(module).source.text)?;
+        // Promotion permits a comparison with a fraction, not a fractional int argument.
+        if promoted {
+            return None;
+        }
+        let source = &program.module(module).source.text;
+        let literal = self.argument_literal(expression, source)?;
+        Some((*id, literal))
+    }
+
+    fn argument_literal(&mut self, expr: &Expr, source: &str) -> Option<Constant> {
+        let literal = if let ExprKind::Binary { operator: BinaryOp::Div, left, right } = &expr.kind
+        {
+            let (n, d) = (self.known(left)?, self.known(right)?);
+            if d == 0 {
+                return None;
+            }
+            Constant::Number(format!("{n}/{d}").into())
+        } else {
+            literal_value(expr, source)?
+        };
         match literal {
-            Constant::Bytes(_) | Constant::Str(_) | Constant::Float(_) => Some((*id, literal)),
+            Constant::Bytes(_) | Constant::Str(_) | Constant::Float(_) => Some(literal),
+            Constant::Number(_) if matches!(literal.value().data(), Some(Data::Ratio(_))) => {
+                Some(literal)
+            }
             _ => None,
         }
     }
