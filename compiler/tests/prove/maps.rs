@@ -182,6 +182,18 @@ pure fn maybe_remove_then_insert(input: Map<str, List<int>>, key: str, other: st
     out
 }
 
+pure fn trim(input: Map<int, int>, key: int) -> Map<int, int>
+    requires key < 0
+    ensures input.get(key) == result.get(key)
+{
+    let mut out = input;
+    out.remove(0);
+    out.remove(1);
+    out.remove(2);
+    out.remove(3);
+    out
+}
+
 pure fn wrong_survivor_position() -> bool
     ensures result
 {
@@ -200,6 +212,7 @@ pure fn wrong_survivor_position() -> bool
         [
             r#"proved: map_remove_lookups "remove_key""#,
             r#"proved: map_remove_lookups "maybe_remove_then_insert""#,
+            r#"proved: map_remove_lookups "trim""#,
             r#"disproved: map_remove_lookups "wrong_survivor_position""#,
         ],
         "{report}"

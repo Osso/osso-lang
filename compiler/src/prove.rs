@@ -608,7 +608,7 @@ impl<'a> Prover<'a> {
     }
 
     fn may_reach(&mut self, state: &State) -> Step<bool> {
-        match self.ask(&state.path, Query::Reachable)? {
+        match self.ask(&state.path, Query::Fresh)? {
             Answer::Impossible => return Ok(false),
             Answer::Possible => self.tell("(pop)")?,
             Answer::Unknown => {}
@@ -649,7 +649,9 @@ impl<'a> Prover<'a> {
             checks.push((facts, site));
             return Ok(());
         }
-        match self.ask(&facts, Query::Counterexample)? {
+        // Incremental search can time out on the sequence extracts of even a few map writes.
+        let query = if self.map_writes.is_empty() { Query::Incremental } else { Query::Fresh };
+        match self.ask(&facts, query)? {
             Answer::Impossible => Ok(()),
             Answer::Possible => {
                 let params = self.params.clone();
@@ -2011,7 +2013,7 @@ impl<'a> Prover<'a> {
             Kind::List(_) => self.list_read(data, index, state)?,
             Kind::Bytes => self.read_byte(data, index)?,
             Kind::Map(_) => {
-                let (present, value) = self.map_lookup(ty, data, index, None)?;
+                let (present, value) = self.map_lookup(ty, data, index)?;
                 self.require(state, present, site)?;
                 return Ok(value);
             }
@@ -3710,9 +3712,7 @@ impl<'a> Prover<'a> {
                 self.map_view(receiver.expect("a method"), a, path, ty)?
             }
             "Map::has" | "Map::get" => {
-                let option = (path == "Map::get").then_some(ty);
-                let (present, value) =
-                    self.map_lookup(receiver.expect("a method"), a, b, option)?;
+                let (present, value) = self.map_lookup(receiver.expect("a method"), a, b)?;
                 if path == "Map::has" {
                     return Ok(present);
                 }

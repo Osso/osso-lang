@@ -8,8 +8,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 pub enum Query {
-    Reachable,
-    Counterexample,
+    Fresh,
+    Incremental,
 }
 
 pub enum Answer {
@@ -114,8 +114,8 @@ impl Solver {
         let command = match query {
             // Prior panic checks can leave the incremental solver searching until it runs
             // out of memory on a live loop path. Solve that path from its assertions alone.
-            Query::Reachable => "(check-sat-using (then simplify solve-eqs smt))",
-            Query::Counterexample => "(check-sat)",
+            Query::Fresh => "(check-sat-using (then simplify solve-eqs smt))",
+            Query::Incremental => "(check-sat)",
         };
         match self.ask(command)?.trim() {
             "sat" => Ok(Answer::Possible),
