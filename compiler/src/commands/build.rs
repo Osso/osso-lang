@@ -25,7 +25,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> ExitCode {
-    let project = match load_program(path) {
+    let mut project = match load_program(path) {
         Ok(project) => project,
         Err(message) => return fail(message),
     };
@@ -37,6 +37,7 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         },
         false => PathBuf::from(THIS_PROGRAM),
     };
+    let inputs = std::mem::take(&mut project.inputs);
     let compiled = match if is_library { compile_library } else { compile }(project, mode) {
         Ok(compiled) => compiled,
         Err(code) => return code,
@@ -44,6 +45,7 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
     let directory = output.parent().filter(|directory| !directory.as_os_str().is_empty());
     let written = directory
         .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| check_output(&output, &inputs))
         .and_then(|()| write(&base, &compiled.image, compiled.bindings.object.as_deref(), &output));
     match written {
         Ok(()) => {
@@ -52,6 +54,24 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         }
         Err(error) => fail(format!("{}: {error}", output.display())),
     }
+}
+
+/// Resolve after creating the parent: even `new/../main.osl` can name an input.
+fn check_output(output: &Path, inputs: &[PathBuf]) -> std::io::Result<()> {
+    let destination = match output.canonicalize() {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for input in inputs {
+        if input.canonicalize()? == destination {
+            return Err(std::io::Error::other(format!(
+                "{} is an input of this build; choose another output with `-o`",
+                input.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The shared object of the crate `osso-library`, which is beside the command.

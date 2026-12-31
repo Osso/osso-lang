@@ -21,6 +21,8 @@ pub struct Project {
     pub sources: Vec<Source>,
     /// The files `*.test.osl`.
     pub tests: Vec<Source>,
+    /// Files read by the loader. Source.file is only a display name.
+    pub inputs: Vec<PathBuf>,
 }
 
 impl Project {
@@ -89,11 +91,13 @@ fn load_file(path: &Path) -> Result<Project, String> {
     let (source, test) = (beside(tested), beside(&format!("{tested}{TEST_SUFFIX}")));
     let name = module_part(&source)?;
     let sources = vec![read(&source, name.clone())?];
-    let tests = match test.is_file() {
-        true => vec![read(&test, format!("{name}{TEST_SUFFIX}"))?],
-        false => Vec::new(),
-    };
-    Ok(Project { name, root: None, sources, tests })
+    let mut inputs = vec![source];
+    let mut tests = Vec::new();
+    if test.is_file() {
+        tests.push(read(&test, format!("{name}{TEST_SUFFIX}"))?);
+        inputs.push(test);
+    }
+    Ok(Project { name, root: None, sources, tests, inputs })
 }
 
 fn load_project(root: &Path) -> Result<Project, String> {
@@ -122,12 +126,13 @@ fn load_project(root: &Path) -> Result<Project, String> {
     collect_files(&directory, &mut files)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
     let mut sources: Vec<Source> = Vec::new();
-    for file in files {
+    for file in &files {
         let relative = file.strip_prefix(&directory).expect("the file is in the directory");
-        sources.push(read(&file, module_name(&name, relative)?)?);
+        sources.push(read(file, module_name(&name, relative)?)?);
     }
     let (tests, sources) = sources.into_iter().partition(|s| s.name.ends_with(TEST_SUFFIX));
-    Ok(Project { name, root: Some(root.to_path_buf()), sources, tests })
+    files.push(manifest);
+    Ok(Project { name, root: Some(root.to_path_buf()), sources, tests, inputs: files })
 }
 
 /// `main.osl` is the project itself, and `db/store.osl` is `project::db::store`. The tests of a
