@@ -16,35 +16,43 @@ pub const USAGE: &str = "test [file or project] [--only <text in module or name>
     [--counts] [--release [--contracts]]";
 
 pub fn run(args: &[&str]) -> ExitCode {
-    let (mode, mut args) = take_mode(args);
-    let only = take_option(&mut args, "--only");
-    let limit = match take_option(&mut args, "--limit").map(str::parse) {
-        None => test_run::LIMIT,
-        Some(Ok(seconds @ 1..)) => Duration::from_secs(seconds),
-        Some(_) => return wrong_use("`--limit` needs a number of seconds above 0", USAGE),
-    };
-    if let Some(option) = args.iter().find(|arg| ["--only", "--limit"].contains(arg)) {
-        return wrong_use(&format!("`{option}` needs a value"), USAGE);
+    let mut words = args.iter().copied();
+    let mut rest = Vec::new();
+    let mut only = None;
+    let mut limit = None;
+    let mut counts = false;
+    while let Some(word) = words.next() {
+        match word {
+            "--counts" => counts = true,
+            "--only" if only.is_none() => {
+                let Some(filter) = words.next() else {
+                    return wrong_use("`--only` needs a value", USAGE);
+                };
+                only = Some(filter);
+            }
+            "--limit" if limit.is_none() => {
+                let Some(value) = words.next() else {
+                    return wrong_use("`--limit` needs a value", USAGE);
+                };
+                let Ok(seconds @ 1..) = value.parse() else {
+                    return wrong_use("`--limit` needs a number of seconds above 0", USAGE);
+                };
+                limit = Some(Duration::from_secs(seconds));
+            }
+            "--only" | "--limit" => return wrong_use(&format!("repeated option `{word}`"), USAGE),
+            _ => rest.push(word),
+        }
     }
-    let counts = args.contains(&"--counts");
-    args.retain(|arg| *arg != "--counts");
-    let path = match one_path(&args, USAGE) {
+    let mode = take_mode(&mut rest);
+    let path = match one_path(&rest, USAGE) {
         Ok(path) => path,
         Err(code) => return code,
     };
-    match test(path, only.unwrap_or_default(), mode, limit, counts) {
+    match test(path, only.unwrap_or_default(), mode, limit.unwrap_or(test_run::LIMIT), counts) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(code) => code,
     }
-}
-
-/// Takes an option and its value out of the arguments.
-fn take_option<'a>(args: &mut Vec<&'a str>, name: &str) -> Option<&'a str> {
-    let position = args.iter().position(|arg| *arg == name)?;
-    let value = *args.get(position + 1)?;
-    args.drain(position..position + 2);
-    Some(value)
 }
 
 /// Whether all tests passed.

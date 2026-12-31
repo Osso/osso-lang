@@ -99,14 +99,16 @@ fn one_path<'a>(args: &[&'a str], usage: &str) -> Result<&'a str, ExitCode> {
 }
 
 /// Takes `--release` and `--contracts` out of the arguments.
-fn take_mode<'a>(args: &[&'a str]) -> (Mode, Vec<&'a str>) {
+fn take_mode(args: &mut Vec<&str>) -> Mode {
     let has = |option| args.contains(&option);
     let mode = match has("--release") {
         true => Mode::Release { contracts: has("--contracts") },
         false => Mode::Dev,
     };
-    let is_mode = |arg: &str| arg == "--release" || arg == "--contracts" && mode != Mode::Dev;
-    (mode, args.iter().copied().filter(|arg| !is_mode(arg)).collect())
+    if mode != Mode::Dev {
+        args.retain(|arg| !matches!(*arg, "--release" | "--contracts"));
+    }
+    mode
 }
 
 /// Parses the files of a project with the modules of `std` that they need.

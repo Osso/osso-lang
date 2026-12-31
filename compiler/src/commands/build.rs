@@ -8,14 +8,15 @@ use std::process::ExitCode;
 pub const USAGE: &str = "build [file or project] [-o <file>] [--library] [--release [--contracts]]";
 
 pub fn run(args: &[&str]) -> ExitCode {
-    let (mode, mut args) = take_mode(args);
-    let is_library = args.contains(&"--library");
-    args.retain(|arg| *arg != "--library");
+    let mut args = args.to_vec();
     let output = match args.iter().position(|arg| *arg == "-o") {
         Some(at) if at + 1 < args.len() => args.drain(at..at + 2).nth(1),
         Some(_) => return wrong_use("`-o` needs a file", USAGE),
         None => None,
     };
+    let mode = take_mode(&mut args);
+    let is_library = args.contains(&"--library");
+    args.retain(|arg| *arg != "--library");
     let path = match one_path(&args, USAGE) {
         Ok(path) => path,
         Err(code) => return code,
