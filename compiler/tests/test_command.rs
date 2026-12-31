@@ -618,6 +618,18 @@ fn main() {}
 }
 
 #[test]
+fn four_byte_scalars_are_not_all_the_same() {
+    let main = r#"pure fn wide(s: str) requires s.char_count() == 4 && s.byte_len() == 16
+    ensures true { assert(s == s.chars()[0].repeat(4)); }
+fn main() {}
+"#;
+    let project = Project::new("wide_scalars", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("assert(s =="), "{report}");
+}
+
+#[test]
 fn a_later_text_length_pair_can_expose_a_failure() {
     let main = "pure fn branches(s: str)
     requires (s.byte_len() == 16 && s.char_count() == 4) || (s.byte_len() == 180 && s.char_count() == 60)

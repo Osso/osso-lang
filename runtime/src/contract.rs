@@ -267,7 +267,8 @@ pub fn can_generate<'a>(shape: &'a Shape, fields: &dyn Fn(TypeId) -> Vec<&'a Sha
     true
 }
 
-const CHARS: [char; 8] = ['a', 'b', 'Z', '0', ' ', '-', '\n', 'é'];
+const ASCII: [char; 7] = ['a', 'b', 'Z', '0', ' ', '-', '\n'];
+const BY_WIDTH: [&[char]; 4] = [&ASCII, &['é', 'λ', 'Ж'], &['猫', '€', '中'], &['🌱', '🦀', '𐐀']];
 
 /// Pseudorandom values up to a size.
 struct Source<'a> {
@@ -425,14 +426,16 @@ impl Source<'_> {
             let remaining = bytes - text.len();
             let min = remaining.saturating_sub(4 * left).max(1);
             let max = (remaining - left).min(4);
-            text.push(match min + self.below(max - min + 1) {
-                1 => CHARS[self.below(CHARS.len() - 1)],
-                2 => 'é',
-                3 => '猫',
-                _ => '🌱',
-            });
+            let width = min + self.below(max - min + 1);
+            let choices = BY_WIDTH[width - 1];
+            text.push(choices[self.below(choices.len())]);
         }
         Some(text)
+    }
+
+    fn ordinary_char(&mut self) -> char {
+        let index = self.below(ASCII.len() + 1);
+        if index == ASCII.len() { 'é' } else { ASCII[index] }
     }
 
     fn string(&mut self, target: Option<Length>) -> String {
@@ -440,12 +443,12 @@ impl Source<'_> {
         let count = self.count(target.map(|t| t.count));
         let bytes = direct_bytes.unwrap_or_else(|| count > MAX_ITEMS && self.below(2) != 0);
         if !bytes {
-            return (0..count).map(|_| CHARS[self.below(CHARS.len())]).collect();
+            return (0..count).map(|_| self.ordinary_char()).collect();
         }
         let mut text = String::with_capacity(count);
         while text.len() < count {
             let remaining = count - text.len();
-            let ch = CHARS[self.below(CHARS.len())];
+            let ch = self.ordinary_char();
             let ch = if ch.len_utf8() <= remaining { ch } else { 'a' };
             text.push(ch);
         }

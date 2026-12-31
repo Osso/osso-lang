@@ -62,7 +62,8 @@ When both direct units occur on the same parameter or in a selected string group
 the selected target with one random hint in the other unit. If that pair is
 impossible or exceeds the budget, the original target still applies on its own.
 Each scalar leaves
-one to four bytes for each remaining scalar. A combined draw charges and records
+one to four bytes for each remaining scalar. `BY_WIDTH` supplies a choice of
+scalars even when only one width fits. A combined draw charges and records
 only the byte count. Single-unit draws remain possible, including under `||`.
 The other two candidates use ordinary generation, without
 direct or named-number hints. Selection does not choose a branch or solve the
