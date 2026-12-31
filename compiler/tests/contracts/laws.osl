@@ -109,6 +109,27 @@ pure fn text_prefix_at(text: str, part: str, start: int) -> bool
     text.starts_with(part, start)
 }
 
+pure fn strip_edges(text: str, part: str)
+    ensures true
+{
+    match text.strip_prefix(part) {
+        Some(rest) => {
+            assert(text.starts_with(part));
+            assert(part + rest == text);
+            assert(part.byte_len() + rest.byte_len() == text.byte_len());
+        }
+        None => assert(!text.starts_with(part)),
+    }
+    match text.strip_suffix(part) {
+        Some(rest) => {
+            assert(text.ends_with(part));
+            assert(rest + part == text);
+            assert(rest.byte_len() + part.byte_len() == text.byte_len());
+        }
+        None => assert(!text.ends_with(part)),
+    }
+}
+
 pure fn text_edges(text: str, part: str)
     ensures true
 {

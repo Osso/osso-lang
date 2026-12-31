@@ -3177,6 +3177,17 @@ impl<'a> Prover<'a> {
         Ok(matched)
     }
 
+    fn strip_text(&mut self, text: &str, part: &str, prefix: bool, ty: &Type) -> Step<Term> {
+        let matched = self.text_edge(text, part, prefix)?;
+        let start = if prefix { format!("(str.len {part})") } else { "0".into() };
+        let count = format!("(- (str.len {text}) (str.len {part}))");
+        let rest = format!("(str.substr {text} {start} {count})");
+        let joined =
+            if prefix { self.concat_text(part, &rest)? } else { self.concat_text(&rest, part)? };
+        self.tell(&format!("(assert (=> {matched} (= {text} {joined})))"))?;
+        self.option_value(ty, &matched, rest)
+    }
+
     /// One character cannot straddle the boundary between a replacement and the source.
     fn text_contains(&mut self, text: &str, part: &str) -> Step<Term> {
         let contains = format!("(str.contains {text} {part})");
@@ -3356,6 +3367,8 @@ impl<'a> Prover<'a> {
                 self.text_prefix_at(a, b, start, state, site)?
             }
             "str::ends_with" => self.text_edge(a, b, false)?,
+            "str::strip_prefix" => self.strip_text(a, b, true, ty)?,
+            "str::strip_suffix" => self.strip_text(a, b, false, ty)?,
             "Map::from" => self.map_from_list(ty, a)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
                 self.map_view(receiver.expect("a method"), a, path, ty)?
