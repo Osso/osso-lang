@@ -159,6 +159,55 @@ pure fn wrong(m: Map<int, int>) -> Option<int>
 }
 
 #[test]
+fn removing_a_key_preserves_other_lookups_but_can_shift_positions() {
+    let file = "map_remove_lookups.osl";
+    write_program(
+        file,
+        r#"pure fn remove_key(input: Map<str, List<int>>, key: str, other: str) -> Map<str, List<int>>
+    requires key != other
+    ensures result.get(other) == input.get(other)
+{
+    let mut out = input;
+    let _ = out.remove(key);
+    out
+}
+
+pure fn maybe_remove_then_insert(input: Map<str, List<int>>, key: str, other: str, should_remove: bool) -> Map<str, List<int>>
+    requires key != other
+    ensures result.get(other) == input.get(other)
+{
+    let mut out = input;
+    if should_remove { let _ = out.remove(key); }
+    out.insert(key, [4]);
+    out
+}
+
+pure fn wrong_survivor_position() -> bool
+    ensures result
+{
+    let input = ["first": [1], "survivor": [2], "last": [3]];
+    let survivor = input.keys()[1];
+    let mut out = input;
+    let _ = out.remove("first");
+    out.get(survivor) != input.get(survivor) || out.keys()[1] == survivor
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_remove_lookups "remove_key""#,
+            r#"proved: map_remove_lookups "maybe_remove_then_insert""#,
+            r#"disproved: map_remove_lookups "wrong_survivor_position""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result"), "{report}");
+}
+
+#[test]
 fn only_direct_assignment_can_add_a_map_key() {
     let file = "map_write.osl";
     write_program(
