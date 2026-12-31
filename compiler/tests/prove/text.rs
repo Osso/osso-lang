@@ -668,6 +668,39 @@ fn utf16_offset_sum_replays_a_negative_default_inside_a_surrogate_pair() {
 }
 
 #[test]
+fn split_once_keeps_later_separators_and_accepts_empty_text() {
+    let file = "first_split.osl";
+    write_program(
+        file,
+        r#"pure fn query() -> bool
+    ensures result
+{
+    "key=a=b".split_once("=") == Some(("key", "a=b"))
+        && "aaa".split_once("aa") == Some(("", "a"))
+        && "key".split_once("=") == None
+}
+pure fn empty(s: str) -> Option<(str, str)>
+    ensures result == Some(("", s))
+{ s.split_once("") }
+pure fn wrong() -> Option<(str, str)>
+    ensures result == Some(("é=🙂", "z"))
+{ "é=🙂=z".split_once("=") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: first_split "query""#,
+            r#"proved: first_split "empty""#,
+            r#"disproved: first_split "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn text_split_preserves_fields_and_skips_overlapping_matches() {
     let file = "split_parts.osl";
     write_program(

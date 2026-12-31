@@ -3225,6 +3225,20 @@ impl<'a> Prover<'a> {
         Ok(contains)
     }
 
+    fn split_text_once(&mut self, source: &str, sep: &str, ty: &Type) -> Step<Term> {
+        let Type::Named(option) = ty else { unreachable!("split_once returns Option") };
+        let (index, head, tail) = first_text_parts(source, sep);
+        let found = self.text_contains(source, sep)?;
+        let prefix = self.concat_text(&head, sep)?;
+        let rebuilt = self.concat_text(&prefix, &tail)?;
+        self.tell(&format!(
+            "(assert (=> {found} (and (= {source} {rebuilt})
+                (= (byte_offset {source} {index}) (byte_len {head})))))"
+        ))?;
+        let pair = self.data(&option.args[0], 0, &[head, tail])?;
+        self.option_value(ty, &found, pair)
+    }
+
     fn text_parts(&mut self, source: &str, sep: &str, ty: &Type, state: &mut State) -> Step<Term> {
         if let (Some(text), Some(part)) =
             (self.indexed_texts.get(source), self.indexed_texts.get(sep))
@@ -3238,10 +3252,7 @@ impl<'a> Prover<'a> {
             return Ok(self.list_literal(&sort, &values));
         }
         let parts = self.symbol(ty)?;
-        let first = format!("(str.indexof {source} {sep} 0)");
-        let after = format!("(+ {first} (str.len {sep}))");
-        let head = format!("(str.substr {source} 0 {first})");
-        let tail = format!("(str.substr {source} {after} (str.len {source}))");
+        let (_, head, tail) = first_text_parts(source, sep);
         let pair = format!("(seq.++ {} {})", one_item(&head), one_item(&tail));
         // Share the presence test with match_count so joins need not solve an index search.
         state.path.push(format!(
@@ -3406,6 +3417,7 @@ impl<'a> Prover<'a> {
                 self.replacements.insert(result.clone(), (a.into(), b.into(), new.clone()));
                 result
             }
+            "str::split_once" => self.split_text_once(a, b, ty)?,
             "str::split" | "bytes::split" => {
                 let text = path == "str::split";
                 let length = if text { "str.len" } else { "seq.len" };
@@ -3567,6 +3579,15 @@ fn sequence_tail(data: &str, start: &str) -> Term {
 /// A short or out-of-range extract cannot equal a longer part.
 fn bytes_match_at(data: &str, part: &str, start: &str) -> Term {
     format!("(= (seq.extract {data} {start} (seq.len {part})) {part})")
+}
+
+/// Scalar index and fields around the first separator. The fields apply only on a hit.
+fn first_text_parts(source: &str, sep: &str) -> (Term, Term, Term) {
+    let first = format!("(str.indexof {source} {sep} 0)");
+    let after = format!("(+ {first} (str.len {sep}))");
+    let head = format!("(str.substr {source} 0 {first})");
+    let tail = format!("(str.substr {source} {after} (str.len {source}))");
+    (first, head, tail)
 }
 
 /// Concatenate the items with a separator after each, including the last.

@@ -109,6 +109,15 @@ pure fn text_prefix_at(text: str, part: str, start: int) -> bool
     text.starts_with(part, start)
 }
 
+pure fn text_split_once(text: str, sep: str) -> bool
+    ensures result
+{
+    match text.split_once(sep) {
+        Some((head, tail)) => head + sep + tail == text && text.find(sep) == Some(head.byte_len()),
+        None => !text.contains(sep),
+    }
+}
+
 pure fn strip_edges(text: str, part: str)
     ensures true
 {
