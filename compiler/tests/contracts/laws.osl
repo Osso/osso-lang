@@ -1045,6 +1045,15 @@ pure fn set_from_rows(rows: List<int>, key: int) -> Set<int>
     Set::from(rows)
 }
 
+pure fn set_values(s: Set<int>, key: int) -> List<int>
+    ensures result.len() == s.len()
+    ensures result.contains(key) == s.has(key)
+    ensures Set::from(result) == s
+    ensures Set::from(result).len() == s.len()
+{
+    s.values()
+}
+
 pure fn set_insert(s: Set<int>, key: int, other: int) -> (bool, Set<int>)
     ensures result.0 == !s.has(key)
     ensures result.1.has(other) == (key == other || s.has(other))

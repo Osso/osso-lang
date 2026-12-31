@@ -1281,9 +1281,7 @@ impl<'a> Prover<'a> {
         let values = self.symbol(result)?;
         let count = self.set_length(ty, set, state)?;
         state.path.push(format!("(= (seq.len {values}) {count})"));
-        // Set::from(values) preserves membership, even across repeated round trips.
-        let source = self.set_views.get(set).cloned().unwrap_or_else(|| (ty.clone(), set.into()));
-        self.set_views.insert(values.clone(), source);
+        self.set_views.insert(values.clone(), (ty.clone(), set.into()));
         Ok(values)
     }
 

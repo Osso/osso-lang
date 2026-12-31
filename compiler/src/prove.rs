@@ -4273,7 +4273,7 @@ impl<'a> Prover<'a> {
             "str::ends_with" => self.text_edge(a, b, false)?,
             "str::strip_prefix" => self.strip_text(a, b, true, ty)?,
             "str::strip_suffix" => self.strip_text(a, b, false, ty)?,
-            "Set::from" => a.to_owned(),
+            "Set::from" => self.set_views.get(a).map_or(a, |(_, set)| set).to_owned(),
             "Set::values" => self.set_values(receiver.expect("a method"), a, ty, state)?,
             "Map::from" => self.map_from_list(ty, a, state)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
