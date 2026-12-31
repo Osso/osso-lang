@@ -168,6 +168,12 @@ A proof that uses the model lists `std::binary::read` as a trusted function. See
 
 For `int::pow`, the SMT term is `1` for exponent 0 and the base for exponent 1. For exponents 2 through 64, it binds the base once and uses that value as each factor in an exact integer product. For shifts, the helper computes the exact positive factor `2^count`. `int::shift_left` uses SMT integer multiplication; `int::shift_right` uses SMT `div`, which rounds down with a positive divisor. For example, `(-3).shift_right(1)` gives `-2`, not `-1`. A proof that uses these models lists the methods it uses as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for test coverage.
 
+## Signed integer masks
+
+In [`compiler/src/prove.rs`](../../compiler/src/prove.rs), `bit_operation` uses `known_integer` to find a mask. It checks the argument first and then the receiver. A numeral must fit `u64`; a direct equality in the current path can also supply the value, but that lookup first requires the numeral to fit `usize`. The lookup does not ask the solver to infer a constant from other facts. If neither operand supplies a mask, the call gives `unknown`.
+
+`masked_bits` splits the mask into runs of set bits. For a run from bit `lo` through bit `hi - 1`, it computes `(x mod 2^hi) - (x mod 2^lo)`, where `x` is the other operand. The positive moduli select the low two’s-complement bits even when `x` is negative. A run that includes bit 63 uses `2^64` as its upper modulus. The prover sums the run values to get the shared bits `s`; a zero mask gives `s = 0`. AND returns `s`, OR returns `x + mask - s`, and XOR returns `x + mask - 2*s`. These operations use exact SMT integers, not a 64-bit conversion of `x` or the result. The proof report lists the modeled methods as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for fixture coverage and gaps.
+
 ## Ratio parts and nearest-integer rounding
 
 `compiler/src/prove/solver.rs` declares `numerator` and `denominator` as SMT functions from `Real` to `Int`. A call to either method fixes both parts to their reduced values if the value reader can decode the SMT term as an exact number. The reader handles numeric constants and terms built from them with unary negation, `to_real`, and nonzero division. When the prover names an exact integer or real term, it saves the value for use in later terms. A nested quotient can therefore use a long named quotient as an operand. The reader does not evaluate arbitrary arithmetic or infer constants from path conditions.
