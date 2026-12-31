@@ -603,14 +603,18 @@ pure fn packets(xs: bytes, ys: bytes)
     requires ys == xs && xs.len() == 4 ensures true { assert(ys.len() == 4); }
 pure fn texts(xs: str, ys: str)
     requires xs == ys && xs.char_count() == 4 ensures true { assert(ys.char_count() == 4); }
+pure fn later(xs: bytes, ys: bytes)
+    requires xs == ys && ys == b"123456789" ensures true { assert(xs.len() == 9); }
+pure fn earlier(xs: bytes, ys: bytes)
+    requires xs == ys && xs == b"123456789" ensures true { assert(ys.len() == 9); }
 fn main() {}
 "#;
     let project = Project::new("equal_arguments", &[("main.osl", main)]);
     for args in [&["--counts"][..], &["--counts", "--release", "--contracts"]] {
         let (report, code) = project.test(args);
         assert_eq!(code, 0, "{report}");
-        assert_eq!(report.matches("generated inputs\n").count(), 3, "{report}");
-        assert!(report.contains("3 passed, 0 failed"), "{report}");
+        assert_eq!(report.matches("generated inputs\n").count(), 5, "{report}");
+        assert!(report.contains("5 passed, 0 failed"), "{report}");
     }
 }
 

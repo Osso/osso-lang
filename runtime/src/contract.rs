@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 pub struct Input {
     pub name: String,
     pub shape: Shape,
-    pub hints: Vec<Hint>,
+    pub hints: Hints,
 }
 
-#[derive(Clone)]
-pub enum Hint {
-    Literal(Constant),
-    Earlier(usize),
+#[derive(Clone, Default)]
+pub struct Hints {
+    pub literals: Vec<Constant>,
+    pub earlier: Vec<usize>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -93,9 +93,20 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
     let named = if guided { named } else { &[] };
     let mut source =
         Source { state: case as u64, size, named, room: MAX_NAMED_ITEMS, known: named.to_vec() };
-    let mut args = Vec::with_capacity(inputs.len());
+    let mut args: Vec<Value> = Vec::with_capacity(inputs.len());
     for input in inputs {
-        args.push(source.argument(input, guided, &args)?);
+        let mut value = source.argument(input, guided)?;
+        let earlier = &input.hints.earlier;
+        if guided && !earlier.is_empty() && source.below(2) == 0 {
+            let index = earlier[source.below(earlier.len())];
+            // Either side can have a literal hint. Try both directions.
+            if case.is_multiple_of(2) {
+                value = args[index].clone();
+            } else {
+                args[index] = value.clone();
+            }
+        }
+        args.push(value);
     }
     Some(args)
 }
@@ -260,12 +271,10 @@ impl Source<'_> {
         count
     }
 
-    fn argument(&mut self, input: &Input, guided: bool, args: &[Value]) -> Option<Value> {
-        if guided && !input.hints.is_empty() && self.below(2) == 0 {
-            let literal = match &input.hints[self.below(input.hints.len())] {
-                Hint::Earlier(index) => return Some(args[*index].clone()),
-                Hint::Literal(literal) => literal,
-            };
+    fn argument(&mut self, input: &Input, guided: bool) -> Option<Value> {
+        let literals = &input.hints.literals;
+        if guided && !literals.is_empty() && self.below(2) == 0 {
+            let literal = &literals[self.below(literals.len())];
             let size = match literal {
                 Constant::Str(text) => text.len(),
                 Constant::Bytes(data) => data.len(),

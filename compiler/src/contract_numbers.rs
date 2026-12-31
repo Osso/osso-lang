@@ -9,7 +9,7 @@ use crate::literal;
 use crate::program::{ModuleId, Program};
 use crate::resolve::ItemId;
 use foldhash::HashMap;
-use osso_runtime::contract::Hint;
+use osso_runtime::contract::Hints;
 use osso_runtime::value::Data;
 
 pub fn input_hints(
@@ -17,7 +17,7 @@ pub fn input_hints(
     body: &Body,
     program: &Program,
     module: ModuleId,
-) -> HashMap<LocalId, Vec<Hint>> {
+) -> HashMap<LocalId, Hints> {
     let mut constants = Constants::new(analysis);
     let mut inputs = HashMap::default();
     let mut pending: Vec<_> = body.requires.iter().collect();
@@ -27,12 +27,12 @@ pub fn input_hints(
             BinaryOp::And | BinaryOp::Or => pending.extend([right.as_ref(), left.as_ref()]),
             BinaryOp::Eq => {
                 if let Some((local, earlier)) = equal_parameters(body, left, right) {
-                    inputs.entry(local).or_insert_with(Vec::new).push(Hint::Earlier(earlier));
+                    inputs.entry(local).or_insert_with(Hints::default).earlier.push(earlier);
                 } else if let Some((local, value)) = constants
                     .literal_input(&left.kind, right, program, module)
                     .or_else(|| constants.literal_input(&right.kind, left, program, module))
                 {
-                    inputs.entry(local).or_insert_with(Vec::new).push(Hint::Literal(value));
+                    inputs.entry(local).or_default().literals.push(value);
                 }
             }
             _ => {}

@@ -13,7 +13,7 @@ How `osso prove` and generated contract checks work. The contract is in [proofs.
 
 `input_hints` in `compiler/src/contract_numbers.rs` walks each `requires`
 through `&&` and `||`. It looks for a direct `==` comparison in either operand
-order. When both operands are distinct parameters of the same type, the later parameter can take a copy of the earlier generated value. The hint stores the argument index in declaration order, not the local ID. This reuses the existing value without drawing another length. For literal hints on the parameter side, it accepts a local reference or a local reference
+order. For two distinct parameters of the same type, the later parameter records the earlier argument index, not the local ID. After drawing both values, the generator can copy the earlier value to the later argument on the first candidate in each group of four, or the later value to the earlier argument on the second. This lets either side supply a literal hint. For literal hints on the parameter side, it accepts a local reference or a local reference
 wrapped in an `int`-to-`num` conversion. The linker keeps hints only for parameter
 locals and uses their declared types. For example, `-257.0 == n` can suggest
 `-257` for `n: int`.

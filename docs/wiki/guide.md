@@ -359,10 +359,9 @@ sample `float`, text, and byte literals.
 Write a direct equality with the parameter on either side, for example
 `n == -(514 / 2)`,
 `("猫" == mode || mode == "犬") && n > 0`, or
-`sep == b"\xff\x00" && data.len() == 4`. The generator uses a suggested value
-only for the parameter in that comparison. For `xs == ys && xs.len() == 4`,
-if both parameters have the same type, it can reuse the first argument for the
-second. The checker still tests the full
+`sep == b"\xff\x00" && data.len() == 4`. The generator can also use a direct equality
+between parameters of the same type. For `xs == ys && ys == b"123456789"`,
+it can copy the suggested bytes from `ys` to `xs`. The checker still tests the full
 `requires` and also tries ordinary candidates without the hints. Text and byte
 literals must fit in the shared 4,096 budget for named length targets and literal
 bytes. Numbers do not use this budget. The checker does not guarantee
