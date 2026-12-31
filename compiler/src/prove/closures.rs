@@ -1038,7 +1038,7 @@ impl<'a> Prover<'a> {
         if !self.needs_view_read(list)
             && let Some(target) = each.compared_value(&each.item, true)
         {
-            let hit = self.membership(list, target, state);
+            let hit = self.membership(list, target, state)?;
             return Ok(if all { format!("(not {hit})") } else { hit });
         }
         let none = match self.select_candidate(list, &each, state)? {
@@ -1271,8 +1271,28 @@ impl<'a> Prover<'a> {
         sum + ")"
     }
 
-    pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
+    pub(super) fn set_values(
+        &mut self,
+        ty: &Type,
+        set: &str,
+        result: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let values = self.symbol(result)?;
+        let count = self.set_length(ty, set, state)?;
+        state.path.push(format!("(= (seq.len {values}) {count})"));
+        // Set::from(values) preserves membership, even across repeated round trips.
+        let source = self.set_views.get(set).cloned().unwrap_or_else(|| (ty.clone(), set.into()));
+        self.set_views.insert(values.clone(), source);
+        Ok(values)
+    }
+
+    pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Step<Term> {
         let hit = self.list_contains(list, key);
+        if let Some((ty, set)) = self.set_views.get(list) {
+            let member = self.checked_membership(ty, set, key, state)?;
+            state.path.push(format!("(= {hit} {member})"));
+        }
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
             state.path.push(format!("(= {hit} {matches})"));
@@ -1281,7 +1301,7 @@ impl<'a> Prover<'a> {
         // Z3 does not always connect seq.contains on boxed values to an indexed read.
         let absent = self.for_items(list, |_, item| format!("(not (= {item} {key}))"));
         state.path.push(format!("(=> (not {hit}) {absent})"));
-        hit
+        Ok(hit)
     }
 
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.
@@ -1443,6 +1463,10 @@ impl<'a> Prover<'a> {
         }
         if let Some(text) = self.character_source(list) {
             state.path.push(format!("(=> {inside} (= {item} (str.at {text} {index})))"));
+        }
+        if let Some((ty, set)) = self.set_views.get(list) {
+            let member = self.checked_membership(ty, set, &item, state)?;
+            state.path.push(format!("(=> {inside} {member})"));
         }
         if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
             state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);

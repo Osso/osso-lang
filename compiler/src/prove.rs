@@ -88,6 +88,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         set_counts: HashMap::default(),
         map_inputs: HashMap::default(),
         query_assertions: String::new(),
+        set_views: HashMap::default(),
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
@@ -370,6 +371,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
+    /// Values list to the set type and receiver term at the time of the call.
+    set_views: HashMap<Term, (Type, Term)>,
     /// Writes grouped by set type, including writes through possibly equal indices.
     set_writes: HashMap<Type, Vec<SetWrite>>,
     /// A function from each set representation to its number of distinct members.
@@ -3243,7 +3246,7 @@ impl<'a> Prover<'a> {
                 state.path.push(format!("(= (seq.contains {after} {unit}) {now})"));
             }
         }
-        Ok(self.membership(list, key, state))
+        self.membership(list, key, state)
     }
 
     fn change_set(
@@ -4271,6 +4274,7 @@ impl<'a> Prover<'a> {
             "str::strip_prefix" => self.strip_text(a, b, true, ty)?,
             "str::strip_suffix" => self.strip_text(a, b, false, ty)?,
             "Set::from" => a.to_owned(),
+            "Set::values" => self.set_values(receiver.expect("a method"), a, ty, state)?,
             "Map::from" => self.map_from_list(ty, a, state)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
                 self.map_view(receiver.expect("a method"), a, path, ty, state)?
