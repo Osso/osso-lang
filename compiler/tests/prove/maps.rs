@@ -453,6 +453,15 @@ pure fn rows(xs: List<int>, ys: List<int>) -> int
 pure fn twice(xs: List<int>) -> int ensures result == Set::from(xs).len() {
     Set::from(xs + xs).len()
 }
+pure fn equal(xs: List<int>, ys: List<int>) -> int requires xs == ys ensures result == Set::from(xs).len() {
+    Set::from(xs + ys).len()
+}
+pure fn triple(xs: List<int>, ys: List<int>, zs: List<int>) -> int
+    ensures result >= Set::from(xs).len()
+    ensures result <= Set::from(xs).len() + Set::from(ys).len() + Set::from(zs).len()
+{
+    Set::from(xs + ys + zs).len()
+}
 pure fn overlap(a: Set<int>, b: Set<int>) -> int ensures result == a.len() + b.len() {
     Set::from(a.values() + b.values()).len()
 }
@@ -466,6 +475,8 @@ pure fn overlap(a: Set<int>, b: Set<int>) -> int ensures result == a.len() + b.l
             r#"proved: union_counts "union""#,
             r#"proved: union_counts "rows""#,
             r#"proved: union_counts "twice""#,
+            r#"proved: union_counts "equal""#,
+            r#"proved: union_counts "triple""#,
             r#"disproved: union_counts "overlap""#,
         ],
         "{report}"
@@ -544,7 +555,7 @@ pure fn shared(a: Set<int>, key: int) ensures true {
     for i in 0..16 {
         program.push_str(&format!("    let x{} = x{i} + x{i};\n", i + 1));
     }
-    program.push_str("    assert(Set::from(x16).has(key) == a.has(key));\n}\n");
+    program.push_str("    assert(Set::from(x16).has(key) == a.has(key));\n    assert(Set::from(x16).len() == a.len());\n}\n");
     write_program(file, &program);
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 0, "{report}");

@@ -1197,6 +1197,7 @@ impl<'a> Prover<'a> {
             return Ok(format!("(+ (ite {yes} 1 0) (ite {no} 1 0))"));
         }
         self.check_equality(&item, &mut Vec::new())?;
+        let set = self.distinct_source(set);
         let exact = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT);
         // A callback retains its result expression, not the path of the sample item.
         if self.in_closure
@@ -1223,19 +1224,29 @@ impl<'a> Prover<'a> {
             let exact = Self::first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
         }
-        if let Some((a, b)) = self.concatenations.get(set) {
-            let left = format!("({count} {a})");
-            let right = format!("({count} {b})");
-            state.path.push(if a == b {
-                format!("(= {size} {left})")
-            } else {
-                format!(
-                    "(and (>= {size} {left}) (>= {size} {right}) (<= {size} (+ {left} {right})))"
-                )
-            });
-        }
+        self.union_counts(set, &count, state);
         self.record_set_counts(ty, &count, state);
         Ok(size)
+    }
+
+    fn union_counts(&self, set: &str, count: &str, state: &mut State) {
+        let mut pending = vec![set];
+        let mut seen = foldhash::HashSet::default();
+        while let Some(rows) = pending.pop() {
+            let Some((a, b)) = self.concatenations.get(rows) else { continue };
+            if !seen.insert(rows) {
+                continue;
+            }
+            let (a, b) = (self.distinct_source(a), self.distinct_source(b));
+            let size = format!("({count} {rows})");
+            let left = format!("({count} {a})");
+            let right = format!("({count} {b})");
+            state.path.push(format!(
+                "(and (>= {size} {left}) (>= {size} {right}) (<= {size} (+ {left} {right})) \
+                 (=> (= {a} {b}) (= {size} {left})))"
+            ));
+            pending.extend([a, b]);
+        }
     }
 
     /// A callback substitutes arbitrary items for its sample. Only unconditional facts apply.
@@ -1379,13 +1390,18 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn membership_facts<'b>(&'b self, mut list: &'b str, key: &str, state: &mut State) -> Term {
-        // Absence and projected membership also need only one copy of a doubled list.
+    /// A doubled list has the same members and distinct count as its source.
+    fn distinct_source<'b>(&'b self, mut list: &'b str) -> &'b str {
         while let Some((left, right)) = self.concatenations.get(list)
             && left == right
         {
             list = left;
         }
+        list
+    }
+
+    fn membership_facts(&self, list: &str, key: &str, state: &mut State) -> Term {
+        let list = self.distinct_source(list);
         let hit = self.list_contains(list, key);
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
