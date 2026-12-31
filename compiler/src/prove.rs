@@ -2386,27 +2386,7 @@ impl<'a> Prover<'a> {
             let types = this.method_types(&callee, id);
             // A proof is short, so the few lists stay until the end of the process.
             let inner = this.frame(id, Vec::leak(types))?;
-            let mut locals = HashMap::default();
-            let defaults =
-                this.frame(BodyId { item: callee.item, method: callee.method }, inner.types);
-            for (index, value) in all.into_iter().enumerate() {
-                let value = match value {
-                    Some(value) => value,
-                    None => {
-                        let owner = match &defaults {
-                            Ok(owner) => *owner,
-                            Err(_) => return unknown("a default value has no body"),
-                        };
-                        let value = owner.body.defaults[index].as_ref().expect("it has a default");
-                        let start = State { path: state.path.clone(), ..State::default() };
-                        let (next, value) = this.condition(owner, value, start)?;
-                        state.path = next.path;
-                        value
-                    }
-                };
-                let position = index + usize::from(receiver.is_some());
-                locals.insert(inner.body.params[position], value);
-            }
+            let mut locals = this.bind_arguments(&callee, inner, all, &mut state)?;
             if let Some(place) = changed {
                 if !inner.body.requires.is_empty() || !inner.body.ensures.is_empty() {
                     return unknown(format!(
@@ -2429,6 +2409,32 @@ impl<'a> Prover<'a> {
             }
             this.run_body(inner, locals, state, &ty, signature.pure, site)
         })
+    }
+
+    fn bind_arguments(
+        &mut self,
+        callee: &hir::Callee,
+        inner: Frame<'a>,
+        arguments: Vec<Option<Term>>,
+        state: &mut State,
+    ) -> Step<HashMap<LocalId, Term>> {
+        let offset = usize::from(self.context.signature(callee).receiver.is_some());
+        let mut locals = HashMap::default();
+        for (index, argument) in arguments.into_iter().enumerate() {
+            let value = if let Some(value) = argument {
+                value
+            } else {
+                let id = BodyId { item: callee.item, method: callee.method };
+                let owner = self.frame(id, inner.types)?;
+                let default = owner.body.defaults[index].as_ref().expect("it has a default");
+                let start = State { path: std::mem::take(&mut state.path), ..State::default() };
+                let (next, value) = self.condition(owner, default, start)?;
+                state.path = next.path;
+                value
+            };
+            locals.insert(inner.body.params[index + offset], value);
+        }
+        Ok(locals)
     }
 
     /// Prelude methods with a trusted model instead of an inlined body.
