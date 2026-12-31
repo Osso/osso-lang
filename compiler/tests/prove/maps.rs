@@ -252,6 +252,58 @@ pure fn duplicate(x: int) ensures true {
 }
 
 #[test]
+fn set_removal_reports_old_members_and_preserves_the_snapshot() {
+    let file = "set_remove.osl";
+    write_program(
+        file,
+        r#"pure fn flag(input: Set<int>, x: int, y: int) ensures true {
+    let mut next = input;
+    let removed = next.remove(x);
+    assert(removed == input.has(x));
+    assert(!next.has(x));
+    assert(next.has(y) == (x != y && input.has(y)));
+    assert(!next.remove(x));
+}
+pure fn duplicate(x: int) ensures true {
+    let mut known = Set::from([x, x]);
+    let old = known;
+    let removed = known.remove(x);
+    assert(removed);
+    assert(known.is_empty());
+    assert(known.len() == 0);
+    assert(old.has(x) && old.len() == 1);
+    let fresh = known.insert(x);
+    assert(fresh);
+    assert(known.has(x) && known.len() == 1);
+}
+pure fn wrong_membership(x: int) -> bool
+    ensures x != 700000 || result
+{
+    let mut known = Set::from([x]);
+    known.remove(x);
+    known.has(x)
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: set_remove "flag""#,
+            r#"proved: set_remove "duplicate""#,
+            r#"disproved: set_remove "wrong_membership""#,
+        ],
+        "{report}"
+    );
+    assert!(
+        report.contains("the contract does not hold: ensures x != 700000 || result"),
+        "{report}"
+    );
+    assert!(report.contains("x = 700000"), "{report}");
+}
+
+#[test]
 fn overwritten_struct_fields_keep_set_snapshots() {
     let file = "bucket.osl";
     write_program(
