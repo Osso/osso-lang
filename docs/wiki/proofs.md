@@ -18,6 +18,11 @@ wrapped in an `int`-to-`num` conversion. The linker keeps hints only for paramet
 locals and uses their declared types. For example, `-257.0 == n` can suggest
 `-257` for `n: int`.
 
+To reduce a failing input, the checker groups parameters linked by equality hints
+whose current values are equal. It tries the same smaller value for every member
+before trying individual changes. It runs the function again for each attempt:
+a comparison under `||` need not hold, and a rejected input is not a failure.
+
 On the value side, the compiler follows constant references, including alias
 chains across modules. It decodes a text or byte literal with the source of the
 module that defines it, not the source of the module that uses it. It does not

@@ -101,6 +101,25 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
     Some(args)
 }
 
+fn argument_groups(
+    inputs: &[Input],
+    mut select: impl FnMut(usize, usize) -> Option<(usize, usize)>,
+) -> Vec<usize> {
+    let mut parents: Vec<_> = (0..inputs.len()).collect();
+    for (i, input) in inputs.iter().enumerate() {
+        for &j in &input.hints.earlier {
+            if let Some((from, to)) = select(i, j) {
+                let from = representative(&mut parents, from);
+                parents[from] = representative(&mut parents, to);
+            }
+        }
+    }
+    for i in 0..parents.len() {
+        parents[i] = representative(&mut parents, i);
+    }
+    parents
+}
+
 fn representative(parents: &mut [usize], mut index: usize) -> usize {
     while parents[index] != index {
         parents[index] = parents[parents[index]];
@@ -166,13 +185,25 @@ fn smaller_failure(
     args: &[Value],
     start: Instant,
 ) -> Option<(Vec<Value>, Panic)> {
-    for (index, input) in inputs.iter().enumerate() {
-        for value in smaller(&input.shape, &args[index]) {
+    // A comparison under `||` need not hold. Join only equal values and still
+    // try single arguments when a group cannot shrink together.
+    let roots = argument_groups(inputs, |i, j| (args[i] == args[j]).then_some((i, j)));
+    let mut groups = vec![Vec::new(); inputs.len()];
+    for (index, root) in roots.into_iter().enumerate() {
+        groups[root].push(index);
+    }
+    let joined = groups.iter().filter(|g| g.len() > 1).map(Vec::as_slice);
+    let indices: Vec<_> = (0..inputs.len()).collect();
+    for group in joined.chain(indices.chunks(1)) {
+        let index = group[0];
+        for value in smaller(&inputs[index].shape, &args[index]) {
             if start.elapsed() > TIME {
                 return None;
             }
             let mut next = args.to_vec();
-            next[index] = value;
+            for &member in group {
+                next[member] = value.clone();
+            }
             if let Call::Panicked(panic) = call(code, &next) {
                 return Some((next, panic));
             }
@@ -272,21 +303,12 @@ impl Source<'_> {
     /// Join selected equalities before copying. A later literal can then reach the
     /// whole chain without making every candidate satisfy every arm of an `||`.
     fn share_equal_arguments(&mut self, inputs: &[Input], args: &mut [Value]) {
-        let mut parents: Vec<_> = (0..args.len()).collect();
-        for (i, input) in inputs.iter().enumerate() {
-            for &j in &input.hints.earlier {
-                let choice = self.below(4);
-                let (from, to) = match choice {
-                    0 => (i, j),
-                    1 => (j, i),
-                    _ => continue,
-                };
-                let from = representative(&mut parents, from);
-                parents[from] = representative(&mut parents, to);
-            }
-        }
-        for i in 0..args.len() {
-            let source = representative(&mut parents, i);
+        let roots = argument_groups(inputs, |i, j| match self.below(4) {
+            0 => Some((i, j)),
+            1 => Some((j, i)),
+            _ => None,
+        });
+        for (i, source) in roots.into_iter().enumerate() {
             if source != i {
                 args[i] = args[source].clone();
             }
