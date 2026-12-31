@@ -155,6 +155,30 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn a_direct_call_does_not_hide_a_change_to_the_show_hook() {
+    let source = r#"pub struct Shown: Show {
+    pub pure fn show(self) -> str { "custom" }
+}
+pub fn make() -> Shown { Shown {} }
+fn main() {}"#;
+    let tests = r#"use app::make;
+test "show hook" {
+    let item = make();
+    assert(item.show() == "custom");
+    assert("{item}" == "custom");
+}"#;
+    let project = Project::new("show_hook", &[("main.osl", source), ("main.test.osl", tests)]);
+    assert_eq!(
+        project.test(&[]),
+        ("1 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+    );
+    project.write("main.osl", &source.replace(": Show", ""));
+    let (output, status) = project.test(&[]);
+    assert_eq!(status, 1, "{output}");
+    assert!(output.contains(r#"left:  "Shown {}""#), "{output}");
+}
+
+#[test]
 fn changing_a_unit_variant_to_an_empty_record_invalidates_its_saved_pass() {
     let source = r#"enum Item { V }
 fn text() -> str { let value = Item::V; "{value}" }

@@ -25,6 +25,8 @@ enum Part {
     Type(ItemId),
     /// A method of a trait, with all its implementations.
     Method(ItemId, u32),
+    /// Registering the method matters even if a direct call also reaches its body.
+    Implementation(ItemId, u32, ItemId),
 }
 
 /// The hash of a part itself, and the parts that it uses.
@@ -55,19 +57,21 @@ pub fn keys(
             hash: hash_of(&(names.item(*item), method)),
             uses: Vec::new(),
         });
-        if let Callee::Function(function) = callee {
-            let function = Part::Function(*function);
-            entry.uses.push(function);
-            // The runtime calls `show` and `compare` of a type itself.
-            if let Some(ty) = known.get_mut(&Part::Type(implementer.item)) {
-                ty.uses.push(function);
-            }
-            let is_std = |item: ItemId| is_standard(&program.module(item.module).source.name);
-            if is_std(implementer.item)
-                && matches!(function, Part::Function(FunctionId::Body(body)) if !is_std(body.item))
-            {
-                always.push(function);
-            }
+        let Callee::Function(function) = *callee else { continue };
+        let registration = Part::Implementation(*item, *method, implementer.item);
+        entry.uses.push(registration);
+        let hash =
+            hash_of(&(entry.hash, names.item(implementer.item), names.function_name(function)));
+        known.insert(registration, Entry { hash, uses: vec![Part::Function(function)] });
+        // The runtime calls `show` and `compare` of a type itself.
+        if let Some(ty) = known.get_mut(&Part::Type(implementer.item)) {
+            ty.uses.push(registration);
+        }
+        let is_std = |item: ItemId| is_standard(&program.module(item.module).source.name);
+        if is_std(implementer.item)
+            && matches!(function, FunctionId::Body(body) if !is_std(body.item))
+        {
+            always.push(registration);
         }
     }
     map_parallel(tests, |test| {
