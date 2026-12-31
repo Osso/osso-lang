@@ -480,7 +480,7 @@ fn has_items(value: &hir::Expr) -> bool {
 
 /// What a closure keeps: a variable, or only the field of it that the body uses. So a change of
 /// another field needs no copy.
-#[derive(Clone, PartialEq)]
+#[derive(PartialEq, Eq, Hash)]
 struct Capture<'a> {
     local: LocalId,
     /// The way from the variable to the field, with the type of each step.
@@ -497,8 +497,8 @@ struct ExitDrop {
 /// Builds one function.
 struct Builder<'s, 'a> {
     shared: &'s mut Shared<'a>,
-    /// For a closure: its captured values, in the order of the closure object.
-    captures: Option<Vec<Capture<'a>>>,
+    /// The index of each captured value in the closure object, in first-read order.
+    captures: Option<HashMap<Capture<'a>, u32>>,
     closure: Slot,
     /// Whether the last closure that was built can hold a resource.
     closure_keeps: bool,
@@ -532,7 +532,7 @@ struct Builder<'s, 'a> {
 }
 
 impl<'s, 'a> Builder<'s, 'a> {
-    fn new(shared: &'s mut Shared<'a>, captures: Option<Vec<Capture<'a>>>) -> Self {
+    fn new(shared: &'s mut Shared<'a>, captures: Option<HashMap<Capture<'a>, u32>>) -> Self {
         Self {
             shared,
             captures,
@@ -765,12 +765,10 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     fn read_captured(&mut self, capture: Capture<'a>) -> Slot {
         let captures = self.captures.as_mut().expect("only a closure uses outer variables");
-        let index = captures.iter().position(|known| *known == capture).unwrap_or_else(|| {
-            captures.push(capture);
-            captures.len() - 1
-        });
+        let next = captures.len() as u32;
+        let index = *captures.entry(capture).or_insert(next);
         let record = self.closure;
-        self.fill(|to| Op::Field { to, record, index: index as u32 })
+        self.fill(|to| Op::Field { to, record, index })
     }
 
     /// The field of an outer variable that the closure can capture alone. `None` when it is another
@@ -787,13 +785,14 @@ impl<'s, 'a> Builder<'s, 'a> {
         if self.variables.contains_key(&local) {
             return None;
         }
-        fields.reverse();
-        let has_more = captures.iter().any(|known| {
-            known.local == local
-                && known.fields.len() < fields.len()
-                && fields.starts_with(&known.fields)
-        });
-        (!has_more).then_some(Capture { local, fields })
+        let mut capture = Capture { local, fields: Vec::with_capacity(fields.len()) };
+        for field in fields.into_iter().rev() {
+            if captures.contains_key(&capture) {
+                return None;
+            }
+            capture.fields.push(field);
+        }
+        Some(capture)
     }
 
     /// The value that a new closure keeps.
@@ -1666,7 +1665,7 @@ impl<'s, 'a> Builder<'s, 'a> {
 
     fn closure(&mut self, params: &'a [LocalId], body: &'a hir::Expr) -> Slot {
         let id = self.next_closure();
-        let mut inner = Builder::new(self.shared, Some(Vec::new()));
+        let mut inner = Builder::new(self.shared, Some(HashMap::default()));
         for param in params {
             let slot = inner.variable(*param);
             inner.live.push(slot);
@@ -1676,14 +1675,17 @@ impl<'s, 'a> Builder<'s, 'a> {
         inner.live.push(closure);
         inner.finish(id, params.len() as u32 + 1, Vec::new(), body, false);
         let captured = inner.captures.take().expect("a closure has captures");
-        self.closure_keeps = captured.iter().any(|capture| {
+        self.closure_keeps = captured.keys().any(|capture| {
             let ty = capture.fields.last().map_or_else(
                 || &self.shared.body.locals[capture.local.0 as usize].ty,
                 |(_, ty)| *ty,
             );
             can_hold(ty, &self.shared.context.resources)
         });
-        let captures: Vec<_> = captured.into_iter().map(|capture| self.capture(capture)).collect();
+        let mut ordered: Vec<_> = captured.into_iter().collect();
+        ordered.sort_unstable_by_key(|(_, index)| *index);
+        let captures: Vec<_> =
+            ordered.into_iter().map(|(capture, _)| self.capture(capture)).collect();
         captures.iter().for_each(|slot| self.take(*slot));
         self.fill(|to| Op::Closure { to, function: id, captures })
     }

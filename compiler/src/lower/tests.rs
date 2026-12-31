@@ -330,6 +330,7 @@ fn a_closure_captures_only_the_fields_that_it_reads() {
     assert_eq!(captured("s.inner.a.len() + s.inner.a.len()"), (1, 1));
     assert_eq!(captured("s.inner.a.len() + s.inner.b.len()"), (2, 2));
     assert_eq!(captured("{ let all = s; all.c.len() + s.c.len() }"), (1, 0));
+    assert_eq!(captured("{ let inner = s.inner; inner.a.len() + s.inner.b.len() }"), (1, 0));
     assert_eq!(captured("[1].map(i => s.inner.a.len() + i)[0]"), (1, 1));
 }
 
