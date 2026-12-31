@@ -535,10 +535,11 @@ impl Source<'_> {
         keys: bool,
         target: Option<usize>,
     ) -> Option<Vec<Value>> {
+        let direct = target.is_some_and(|n| n <= self.room);
         // Nested lists would grow with a power of the depth.
         let count = self.count(target);
         let count = if depth > 3 { count.min(1) } else { count };
-        if keys && count > MAX_ITEMS && matches!(item, Shape::Int) {
+        if keys && (direct || count > MAX_ITEMS) && matches!(item, Shape::Int) {
             return Some(self.distinct_keys(count));
         }
         (0..count).map(|_| self.value(item, depth)).collect()
