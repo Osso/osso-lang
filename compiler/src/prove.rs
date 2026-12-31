@@ -1369,6 +1369,9 @@ impl<'a> Prover<'a> {
                     let (list, index) = (&values[0], &values[1]);
                     let site = Site { frame, span: expr.span };
                     let value = this.read_index(&of, list, index, &mut state, site)?;
+                    if !this.in_closure && matches!(this.kind(&ty)?, Kind::Set(_)) {
+                        return Ok(this.set_read_paths(list, index, state, value));
+                    }
                     one(state, value)
                 })
             }
@@ -2921,6 +2924,33 @@ impl<'a> Prover<'a> {
             let source = self.read_sources.get(old).map_or(old, String::as_str);
             self.read_sources.insert(list.into(), source.into());
         }
+    }
+
+    /// A membership check on a conditional sequence can exhaust Z3's memory.
+    /// Separate the two possible receivers of a read after an indexed set write.
+    fn set_read_paths(
+        &self,
+        list: &str,
+        index: &str,
+        mut state: State,
+        value: Term,
+    ) -> Flows<Term> {
+        if let Some((old, at, Replacement::Item(written))) = self.updates.get(list)
+            && at != index
+        {
+            let equal = format!("(= {index} {at})");
+            let different = format!("(not {equal})");
+            if !state.path.contains(&equal) && !state.path.contains(&different) {
+                let mut same = state.clone();
+                same.path.push(equal);
+                state.path.push(different);
+                return vec![
+                    (same, Exit::Value(written.clone())),
+                    (state, Exit::Value(self.item(old, index))),
+                ];
+            }
+        }
+        vec![(state, Exit::Value(value))]
     }
 
     fn checked_membership(
