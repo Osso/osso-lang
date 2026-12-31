@@ -1425,7 +1425,7 @@ impl<'a> Prover<'a> {
             && let Some(other) = each.membership_source()
             && self.params.iter().any(|param| param == other)
         {
-            state.path.push(format!("(<= (seq.len {result}) ({count} {other}))"));
+            state.path.push(format!("(<= (seq.len {result}) ({count} {other}) (seq.len {other}))"));
         }
         Ok(vec![
             length,

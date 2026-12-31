@@ -465,6 +465,11 @@ fn intersection_bounds_require_distinct_rows_and_positive_membership() {
 {
     Set::from(a.values().filter(x => b.has(x))).len()
 }
+pure fn matches(a: Set<int>, b: List<int>) -> int
+    ensures result <= b.len() && result <= Set::from(b).len()
+{
+    a.values().filter(x => b.contains(x)).len()
+}
 pure fn outside(a: Set<int>, b: Set<int>) -> int
     requires !a.is_empty() && b.is_empty() ensures result <= b.len()
 {
@@ -483,6 +488,7 @@ pure fn repeats(a: List<int>, b: Set<int>) -> int
         verdicts_without_locations(&report),
         [
             r#"proved: intersection "common""#,
+            r#"proved: intersection "matches""#,
             r#"disproved: intersection "outside""#,
             r#"disproved: intersection "repeats""#,
         ],
