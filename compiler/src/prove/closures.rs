@@ -281,6 +281,20 @@ impl<'a> Prover<'a> {
         Self::exact_count(&self.length(list), state)
     }
 
+    fn visit_count(&mut self, list: &str, state: &State) -> Step<Option<usize>> {
+        if let Some(count) = self.fold_length(list, state) {
+            return Ok(Some(count));
+        }
+        let Some((map, _)) = self.map_views.get(self.length_source(list)) else {
+            return Ok(None);
+        };
+        if !self.map_writes.contains_key(map) {
+            return Ok(None);
+        }
+        let snapshot = map.clone();
+        self.unique_map_size(&snapshot, state)
+    }
+
     pub(super) fn exact_count(length: &str, state: &State) -> Option<usize> {
         equated_value(length, state, |term| term.parse().ok())
     }
@@ -520,7 +534,7 @@ impl<'a> Prover<'a> {
         let flows = self.eval(frame, receiver, state)?;
         self.then(flows, |this, state, list| {
             let list = this.short(list, &this.ty(frame, &receiver.ty))?;
-            let Some(length) = this.fold_length(&list, &state) else {
+            let Some(length) = this.visit_count(&list, &state)? else {
                 return unknown("`prove` needs an exact list length for `List::fold`");
             };
             this.trust("List::fold");
@@ -559,7 +573,7 @@ impl<'a> Prover<'a> {
         let flows = self.eval(frame, values, state)?;
         self.then(flows, |this, state, sequence| {
             let sequence = this.short(sequence, &ty)?;
-            let Some(length) = this.fold_length(&sequence, &state) else {
+            let Some(length) = this.visit_count(&sequence, &state)? else {
                 return unknown("`prove` needs an exact length for `for`");
             };
             Ok(vec![(state, Exit::Value(Visits::Exact(source(sequence), length)))])
@@ -1006,11 +1020,10 @@ impl<'a> Prover<'a> {
             self.list_result("List::map", map, Some(ItemValue { item, value }), ty, state)?
         };
         let Type::Tuple(fields) = &pair else { unreachable!("entry pair") };
-        if path != "Map::values"
-            && !self.in_closure
-            && self.check_equality(&fields[0], &mut Vec::new()).is_ok()
-        {
-            self.key_views.insert(view.clone(), (map.into(), pair));
+        if !self.in_closure {
+            let keys =
+                path != "Map::values" && self.check_equality(&fields[0], &mut Vec::new()).is_ok();
+            self.map_views.insert(view.clone(), (map.into(), keys.then_some(pair)));
         }
         Ok(view)
     }
@@ -1054,7 +1067,7 @@ impl<'a> Prover<'a> {
         if let Some(text) = self.character_source(list) {
             state.path.push(format!("(=> {inside} (= {item} (str.at {text} {index})))"));
         }
-        if let Some((map, pair)) = self.key_views.get(list).cloned() {
+        if let Some((map, Some(pair))) = self.map_views.get(list).cloned() {
             let key = self.field(&pair, 0, 0, &self.item(&map, index))?;
             let position = self.position_term(&pair, &map, &key)?;
             state.path.push(format!("(=> {inside} (= {position} {index}))"));

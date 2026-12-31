@@ -83,7 +83,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
         map_writes: HashMap::default(),
-        key_views: HashMap::default(),
+        map_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
         char_views: foldhash::HashSet::default(),
@@ -306,8 +306,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
-    /// An entries or keys view refers to the map snapshot that produced it and its pair type.
-    key_views: HashMap<Term, (Term, Type)>,
+    /// A view's map snapshot and, for observable keys, the entry type.
+    map_views: HashMap<Term, (Term, Option<Type>)>,
     /// Source sequences at the time of `enumerate` or `zip`, and the resulting pair type.
     pair_views: HashMap<Term, (PairSource, Type)>,
     /// Reversed list to its source at the time of the call.
@@ -608,12 +608,31 @@ impl<'a> Prover<'a> {
     }
 
     fn may_reach(&mut self, state: &State) -> Step<bool> {
-        match self.ask(&state.path, Query::Fresh)? {
+        self.possible(&state.path)
+    }
+
+    fn possible(&mut self, facts: &[Term]) -> Step<bool> {
+        match self.ask(facts, Query::Fresh)? {
             Answer::Impossible => return Ok(false),
             Answer::Possible => self.tell("(pop)")?,
             Answer::Unknown => {}
         }
         Ok(true)
+    }
+
+    /// A model supplies a candidate, not a bound. Rule out every other size before unrolling.
+    fn unique_map_size(&mut self, map: &str, state: &State) -> Step<Option<usize>> {
+        let size = self.unused_name();
+        self.tell(&format!("(define-fun {size} () Int (seq.len {map}))"))?;
+        if !matches!(self.ask(&state.path, Query::Fresh)?, Answer::Possible) {
+            return Ok(None);
+        }
+        let value = self.solver.value(&size).map_err(Verdict::Unknown)?;
+        self.tell("(pop)")?;
+        let Ok(count) = value.parse::<usize>() else { return Ok(None) };
+        let mut facts = state.path.clone();
+        facts.push(format!("(distinct {size} {count})"));
+        Ok((!self.possible(&facts)?).then_some(count))
     }
 
     fn ask(&mut self, facts: &[Term], query: Query) -> Step<Answer> {
@@ -2797,7 +2816,7 @@ impl<'a> Prover<'a> {
         if self.pair_views.contains_key(source)
             || self.reversed.contains_key(source)
             || self.char_views.contains(source)
-            || self.key_views.contains_key(source)
+            || matches!(self.map_views.get(source), Some((_, Some(_))))
         {
             self.read_sources.insert(list.into(), source.into());
         }
