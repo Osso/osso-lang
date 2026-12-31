@@ -9,10 +9,14 @@ fn set_counts_follow_callbacks_equal_sets_and_conditional_inserts() {
     assert(xs.all(x => Set::from([x, x]).len() == 1));
 }
 pure fn same(a: Set<int>, b: Set<int>) requires a == b ensures a.len() == b.len() {}
-pure fn branch(p: bool) ensures true {
+pure fn branch(p: bool, xs: List<int>) ensures true {
     let mut a = Set::from([1]);
     if p { a.insert(2); } else { a.insert(3); }
+    assert(xs.all(x => a.len() == 2));
     assert(a.len() == 2);
+}
+pure fn each(xs: List<Set<int>>) ensures true {
+    assert(xs.all(x => x.len() >= 0 && (x.len() == 0) == x.is_empty()));
 }
 pure fn seed(xs: List<int>, p: bool) requires xs.len() == 1 && xs[0] == 9 ensures true {
     let mut a = Set::from(xs);
@@ -34,6 +38,7 @@ pure fn wrong(p: bool) ensures true {
             r#"proved: set_counts "duplicate""#,
             r#"proved: set_counts "same""#,
             r#"proved: set_counts "branch""#,
+            r#"proved: set_counts "each""#,
             r#"proved: set_counts "seed""#,
             r#"disproved: set_counts "wrong""#,
         ],

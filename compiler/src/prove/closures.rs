@@ -15,6 +15,10 @@ use osso_runtime::value::{NONE, SOME, Value};
 
 const STEP_LIMIT: usize = 64;
 
+fn set_count_bounds(size: &str, length: &str) -> Term {
+    format!("(and (<= 0 {size} {length}) (= (= {size} 0) (= {length} 0)))")
+}
+
 fn loop_exits(paths: Flows<Term>, pending: &mut Vec<State>) -> Flows<Term> {
     let mut exits = Vec::new();
     for (state, exit) in paths {
@@ -1189,15 +1193,30 @@ impl<'a> Prover<'a> {
         }
         let count = self.set_count_function(ty)?;
         let size = format!("({count} {set})");
-        let length = self.length(set);
-        state.path.push(format!("(<= 0 {size} {length})"));
-        state.path.push(format!("(= (= {size} 0) (= {length} 0))"));
+        if self.in_closure {
+            self.callback_set_counts(ty, &count)?;
+            return Ok(size);
+        }
+        state.path.push(set_count_bounds(&size, &self.length(set)));
         if let Some(n) = exact {
             let exact = self.first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
         }
         self.record_set_counts(ty, &count, state);
         Ok(size)
+    }
+
+    /// A callback substitutes arbitrary items for its sample. Only unconditional facts apply.
+    fn callback_set_counts(&mut self, ty: &Type, count: &str) -> Step<()> {
+        let sort = self.sort(ty)?;
+        let bounds = set_count_bounds(&format!("({count} rows)"), "(seq.len rows)");
+        self.tell(&format!("(assert (forall ((rows {sort})) {bounds}))"))?;
+        let mut facts = State::default();
+        self.record_set_counts(ty, count, &mut facts);
+        for fact in facts.path {
+            self.tell(&format!("(assert {fact})"))?;
+        }
+        Ok(())
     }
 
     fn record_set_counts(&self, ty: &Type, count: &str, state: &mut State) {
