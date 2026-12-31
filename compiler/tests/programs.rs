@@ -518,16 +518,39 @@ fn check_gives_errors_as_json() {
     assert_eq!(error["fix"]["replacement"], "int");
 }
 
+fn method_help(method: &str, call: &str) -> String {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("help_{method}.osl"));
+    std::fs::write(&file, format!("fn main() {{ print({call}); }}")).unwrap();
+    let result = osso(&["check", "--json", file.to_str().unwrap()]);
+    assert_eq!(result.status.code(), Some(2));
+    let error: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(error["code"], "E0404");
+    error["help"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn suggested_bisect_positions_distinguish_equal_items() {
+    for (method, expected) in [
+        ("bisect", 3),
+        ("bisect_right", 3),
+        ("upper_bound", 3),
+        ("bisect_left", 1),
+        ("lower_bound", 1),
+    ] {
+        let help = method_help(method, &format!("[1, 2, 2, 4].{method}(2)"));
+        let position = help.split('`').nth(1).unwrap();
+        let expression =
+            format!("[[1, 2, 2, 4]].map(list => [0, 2, 3, 5].map(value => {position}))");
+        let result = osso(&["eval", &expression]);
+        assert!(result.status.success(), "{method}: {result:?}");
+        assert_eq!(text(&result.stdout), format!("[[0, {expected}, 3, 4]]\n"), "{method}");
+    }
+}
+
 #[test]
 fn suggested_digit_check_requires_nonempty_ascii_digits() {
-    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("digit_help.osl");
     for method in ["isdigit", "is_digit", "is_numeric"] {
-        std::fs::write(&file, format!(r#"fn main() {{ print("".{method}()); }}"#)).unwrap();
-        let result = osso(&["check", "--json", file.to_str().unwrap()]);
-        assert_eq!(result.status.code(), Some(2));
-        let error: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-        assert_eq!(error["code"], "E0404");
-        let help = error["help"].as_str().unwrap();
+        let help = method_help(method, &format!(r#""".{method}()"#));
         assert!(help.contains("ASCII"), "{help}");
         let predicate = help.split('`').nth(1).unwrap();
         let expression = format!(r#"["", "0", "123", "3a", "١", "²"].map(text => {predicate})"#);

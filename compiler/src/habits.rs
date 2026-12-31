@@ -100,11 +100,11 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("List", "index_of" | "index" | "find_index") => {
             "`list.position(x => x == value)` gives the index as an `Option`"
         }
-        (
-            "List",
-            "binary_search" | "binary_search_by" | "lower_bound" | "bisect_left" | "bisect",
-        ) => {
-            "`list.partition_point(x => x < value)` is the number of items before `value` in a sorted list"
+        ("List", "binary_search" | "binary_search_by" | "lower_bound" | "bisect_left") => {
+            "`list.partition_point(x => x.compare(value) < 0)` gives the insertion point before equal items in a sorted list"
+        }
+        ("List", "bisect" | "bisect_right" | "upper_bound") => {
+            "`list.partition_point(x => x.compare(value) <= 0)` gives the insertion point after equal items in a sorted list"
         }
         ("List", "sum") => "write `list.fold(0, (sum, x) => sum + x)`",
         ("List", "flat_map" | "flatten") => {
