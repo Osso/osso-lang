@@ -183,6 +183,13 @@ impl ItemValue {
         (!at.contains(&self.item)).then_some(at)
     }
 
+    fn at_index(&self, index: &str, item: &str, pair: Option<&str>) -> Term {
+        match pair {
+            Some(sort) => self.at(&format!("({sort}_0 {index} {item})")),
+            None => self.at(item),
+        }
+    }
+
     fn at(&self, item: &str) -> Term {
         format!("(let (({} {item})) {})", self.item, self.value)
     }
@@ -251,6 +258,24 @@ impl<'a> Prover<'a> {
         self.then(flows, |this, state, values| this.apply(closure, values, state))
     }
 
+    /// A view created in a callback cannot be a single sequence shared by all calls.
+    /// Bind the index and item in the inner quantifier instead.
+    fn nested_enumeration(
+        &self,
+        frame: Frame<'a>,
+        path: &str,
+        receiver: &'a Expr,
+    ) -> Option<&'a Expr> {
+        if !self.in_closure || !matches!(path, "List::all" | "List::any") {
+            return None;
+        }
+        let ExprKind::Call { callee, receiver: Some(items), .. } = &receiver.kind else {
+            return None;
+        };
+        let code = self.context.callee(&self.specialize(frame, callee));
+        (self.closure_path(&code)?.as_str() == "List::enumerate").then_some(items)
+    }
+
     pub(super) fn call_with_closure(
         &mut self,
         path: &str,
@@ -260,9 +285,11 @@ impl<'a> Prover<'a> {
         state: State,
     ) -> Step<Flows<Term>> {
         let of = self.ty(closure.frame, &receiver.ty);
-        let flows = self.eval(closure.frame, receiver, state)?;
+        let nested = self.nested_enumeration(closure.frame, path, receiver);
+        let input = nested.unwrap_or(receiver);
+        let flows = self.eval(closure.frame, input, state)?;
         self.then(flows, |this, mut state, value| {
-            let value = this.short(value, &of)?;
+            let value = this.short(value, &this.ty(closure.frame, &input.ty))?;
             let result = match (path, this.kind(&of)?) {
                 (
                     "Option::map" | "Option::and_then" | "Option::is_some_and",
@@ -275,8 +302,14 @@ impl<'a> Prover<'a> {
                     this.trust(path);
                     return this.keyed_order(&value, path, closure, ty, state);
                 }
+                (_, Kind::List(item)) if nested.is_some() => {
+                    this.trust("List::enumerate");
+                    let pair = this.sort(&item)?;
+                    let each = this.list_item(path, &value, closure, &item, Some(&pair), &state)?;
+                    this.quantify_enumeration(&value, &pair, each, path == "List::all")
+                }
                 (_, Kind::List(item)) => {
-                    let each = this.list_item(path, &value, closure, &item, &state)?;
+                    let each = this.list_item(path, &value, closure, &item, None, &state)?;
                     this.list_result(path, &value, each, ty, &mut state)?
                 }
                 _ => return unknown(format!("`prove` does not know `{path}`")),
@@ -815,12 +848,16 @@ impl<'a> Prover<'a> {
         list: &str,
         closure: Closure<'a>,
         item: &Type,
+        pair: Option<&str>,
         state: &State,
     ) -> Step<Option<ItemValue>> {
         let index = self.unused_name();
         self.tell(&format!("(declare-const {index} Int)"))?;
         let mut visit = state.clone();
-        let (inside, value) = self.list_read(list, &index, &mut visit)?;
+        let (inside, mut value) = self.list_read(list, &index, &mut visit)?;
+        if pair.is_some() {
+            value = self.data(item, 0, &[index.clone(), value])?;
+        }
         if !matches!(path, "List::any" | "List::all" | "List::find" | "List::position") {
             return self.item_value(closure, item, inside, &value, visit);
         }
@@ -835,7 +872,7 @@ impl<'a> Prover<'a> {
             facts.extend_from_slice(&earlier);
             // With no predicate result, only the first item is certain to be visited.
             facts.push(match &each {
-                Ok(Some(value)) => self.visited(list, &index, value, path == "List::all"),
+                Ok(Some(value)) => self.visited(list, &index, value, path == "List::all", pair),
                 Ok(None) | Err(_) => format!("(= {index} 0)"),
             });
             self.check_panic(facts, site)?;
@@ -945,6 +982,21 @@ impl<'a> Prover<'a> {
             }
             _ => unknown(format!("`prove` does not know `{path}`")),
         }
+    }
+
+    fn quantify_enumeration(
+        &self,
+        list: &str,
+        pair: &str,
+        each: Option<ItemValue>,
+        all: bool,
+    ) -> Term {
+        let Some(each) = each else { return all.to_string() };
+        let none = self.for_items(list, |index, input| {
+            let test = each.at_index(index, input, Some(pair));
+            if all { test } else { format!("(not {test})") }
+        });
+        if all { none } else { format!("(not {none})") }
     }
 
     fn quantify_view(
@@ -1329,9 +1381,16 @@ impl<'a> Prover<'a> {
     }
 
     /// The first panic is reachable only if no earlier item stopped the search.
-    fn visited(&self, list: &str, at: &str, each: &ItemValue, all: bool) -> Term {
+    fn visited(
+        &self,
+        list: &str,
+        at: &str,
+        each: &ItemValue,
+        all: bool,
+        pair: Option<&str>,
+    ) -> Term {
         self.for_items(list, |index, value| {
-            let holds = each.at(value);
+            let holds = each.at_index(index, value, pair);
             let continues = if all { holds } else { format!("(not {holds})") };
             format!("(=> (< {index} {at}) {continues})")
         })
@@ -1426,7 +1485,7 @@ impl<'a> Prover<'a> {
         if selected {
             return Ok(format!("(ite {present} {hit} (< {first} 0))"));
         }
-        let before = self.visited(list, &first, each, false);
+        let before = self.visited(list, &first, each, false, None);
         let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
         Ok(format!("(ite {present} (and {hit} {before}) {absent})"))
     }

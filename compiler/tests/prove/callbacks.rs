@@ -740,6 +740,44 @@ fn main() {}
 }
 
 #[test]
+fn nested_enumerations_bind_the_current_row_and_column() {
+    let file = "rows.osl";
+    write_program(
+        file,
+        r#"pure fn match_same(inputs: List<int>) ensures true {
+    assert([inputs].any(row => inputs.enumerate().all(((column, input)) => input == -1 || input == row[column])));
+}
+pure fn all_same(rows: List<List<int>>) ensures true {
+    assert(rows.all(row => row.enumerate().all(((i,x)) => x == row[i])));
+}
+pure fn no_hit(x: int) requires x != -1 ensures true {
+    assert(![[x+1]].any(row => [x].enumerate().all(((column, input)) => input == -1 || input == row[column])));
+}
+pure fn different(x: int) ensures true {
+    assert([[x], [x+1]].all(row => row.enumerate().any(((i,v)) => i == 0 && v == x)));
+}
+pure fn short(x: int) ensures true {
+    assert([[x]].any(row => [x,x].enumerate().all(((i,v)) => row[i] == v)));
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: rows "match_same""#,
+            r#"proved: rows "all_same""#,
+            r#"proved: rows "no_hit""#,
+            r#"disproved: rows "different""#,
+            r#"disproved: rows "short""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn slice_counts_follow_checked_bounds_and_clipping() {
     let file = "parts.osl";
     write_program(
