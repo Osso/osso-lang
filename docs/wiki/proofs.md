@@ -158,9 +158,9 @@ The `split_lines` law in [the proof fixtures](../../compiler/tests/contracts/law
 
 ## Exact text split fields
 
-Outside callbacks, `str.split` checks for a nonempty separator before it models the result. If the prover has literal values for both operands and the source is at most 256 UTF-8 bytes, `text_parts` splits the source into a literal list. It consumes matches from left to right without overlap and keeps all empty fields, including the final field after a trailing separator. The byte limit applies to the source, not the separator.
+`str.split` checks for a nonempty separator before it models the result. If both operands are supported literals (scalars through U+2FFFF) and the source is at most 256 UTF-8 bytes, `text_parts` splits the source into a literal list, even inside a callback. It consumes matches from left to right without overlap and keeps all empty fields, including the final field after a trailing separator. The byte limit applies to the source, not the separator.
 
-Otherwise, `text_parts` creates a fresh list term. It uses SMT `str.indexof` to find the first match and `str.substr` to get the prefix before it and the suffix after the full separator. If the first match exists and the suffix does not contain the separator, the prover equates the list to `[prefix, suffix]`. For example, `"aaa".split("aa")` gives `["", "a"]`: the overlapping occurrence starts before the suffix and is not a second split point. Without the literal rule, two or more non-overlapping matches do not give exact fields in general. Neither exact-field rule applies to `bytes.split`.
+Otherwise, `text_parts` needs a fresh list term, which is not available in an arbitrary-item callback. It uses SMT `str.indexof` to find the first match and `str.substr` to get the prefix before it and the suffix after the full separator. If the first match exists and the suffix does not contain the separator, the prover equates the list to `[prefix, suffix]`. For example, `"aaa".split("aa")` gives `["", "a"]`: the overlapping occurrence starts before the suffix and is not a second split point. Without the literal rule, two or more non-overlapping matches do not give exact fields in general. Neither exact-field rule applies to `bytes.split`.
 
 ## Partial text replacement
 

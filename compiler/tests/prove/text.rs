@@ -679,6 +679,10 @@ pure fn lines(s: str) -> List<str>
     requires s == "a\nb"
     ensures result == ["a", "b"]
 { s.strip_prefix("\u{feff}").unwrap_or(s).split("\n") }
+pure fn inside(input: List<str>) -> List<str>
+    requires input.len() == 1
+    ensures result == ["b"]
+{ input.map(n => "a,b".split(",")[1]) }
 pure fn overlapping(s: str) -> List<str>
     requires s == "aaa"
     ensures result == ["", "a"]
@@ -695,6 +699,7 @@ pure fn wrong() -> List<str>
         [
             r#"proved: split_parts "fields""#,
             r#"proved: split_parts "lines""#,
+            r#"proved: split_parts "inside""#,
             r#"proved: split_parts "overlapping""#,
             r#"disproved: split_parts "wrong""#,
         ],
