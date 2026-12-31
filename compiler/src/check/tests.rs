@@ -629,6 +629,76 @@ fn a_refutable_let_renders_its_missing_pattern() {
 }
 
 #[test]
+fn none_is_exhaustive_when_the_payload_has_no_values() {
+    let types = "enum Void {}
+        struct Pair { flag: bool, value: Void }
+        struct Box<T> { value: T }
+        enum Impossible { Record { flag: bool, value: Void }, Tuple(bool, Void) }";
+    for payload in ["Void", "Pair", "(bool, Void)", "Box<Box<Void>>", "Impossible"] {
+        for body in ["match x { None => {} }", "let None = x;"] {
+            let source = format!("{types} fn f(x: Option<{payload}>) {{ {body} }}");
+            assert_eq!(errors(&source), NONE, "{payload}: {body}");
+        }
+    }
+}
+
+#[test]
+fn a_missing_pattern_names_the_later_possible_unit_case() {
+    let matching = |last: &str| {
+        errors(&format!(
+            "enum Void {{}}
+            struct Pair {{ flag: bool, value: Void }}
+            enum Mixed {{ Record {{ pair: Pair }}, Tuple((bool, Void)), Covered, Ready }}
+            fn f(x: Mixed) {{ match x {{ Mixed::Covered => {{}}, {last} }} }}"
+        ))
+    };
+    assert_eq!(
+        matching(""),
+        ["E0426 the match does not cover `Mixed::Ready` [add an arm: `Mixed::Ready => ...,`]"]
+    );
+    assert_eq!(matching("Mixed::Ready => {}"), NONE);
+}
+
+#[test]
+fn some_is_required_when_the_payload_can_have_values() {
+    let types = "enum Void {} enum Stream<T> { More(Stream<List<T>>), End }";
+    for (params, payload) in
+        [("", "Option<Void>"), ("", "List<Void>"), ("<T>", "T"), ("", "Stream<Void>")]
+    {
+        let matching = |last: &str| {
+            errors(&format!(
+                "{types} fn f{params}(x: Option<{payload}>) {{ match x {{ None => {{}}, {last} }} }}"
+            ))
+        };
+        assert_eq!(
+            matching(""),
+            ["E0426 the match does not cover `Some(_)` [add an arm: `Some(_) => ...,`]"],
+            "{payload}"
+        );
+        assert_eq!(matching("Some(_) => {}"), NONE, "{payload}");
+    }
+}
+
+#[test]
+fn missing_patterns_distinguish_empty_and_nonempty_type_arguments() {
+    let matching = |last: &str| {
+        errors(&format!(
+            "enum Void {{}}
+            struct Box<T> {{ value: T }}
+            enum Event {{ Impossible(Box<Void>), Possible(Box<bool>), Covered }}
+            fn f(x: Event) {{ match x {{ Event::Covered => {{}}, {last} }} }}"
+        ))
+    };
+    assert_eq!(
+        matching(""),
+        [
+            "E0426 the match does not cover `Event::Possible(_)` [add an arm: `Event::Possible(_) => ...,`]"
+        ]
+    );
+    assert_eq!(matching("Event::Possible(_) => {}"), NONE);
+}
+
+#[test]
 fn earlier_numeric_patterns_make_an_arm_unreachable_only_with_full_coverage() {
     let covered: &[_] =
         &["E0427 this arm never matches, because earlier arms cover it [remove it]"];
