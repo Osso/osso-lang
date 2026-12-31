@@ -196,6 +196,17 @@ enum Exit<T> {
     Value(T),
     /// The function returns.
     Return(Term),
+    Break,
+    Continue,
+}
+
+impl Exit<Term> {
+    fn function_value(self) -> Term {
+        match self {
+            Self::Value(value) | Self::Return(value) => value,
+            Self::Break | Self::Continue => unreachable!("loop control cannot leave its body"),
+        }
+    }
 }
 
 /// The ways through a part of the program. Exactly one is taken, or none after a panic.
@@ -457,7 +468,7 @@ impl<'a> Prover<'a> {
             }
         }
         for (mut state, exit) in self.eval(frame, &frame.body.value, state)? {
-            let (Exit::Value(value) | Exit::Return(value)) = exit;
+            let value = exit.function_value();
             if let Some(result) = frame.body.result {
                 state.locals.insert(result, value);
             }
@@ -925,6 +936,8 @@ impl<'a> Prover<'a> {
             match exit {
                 Exit::Value(value) => result.extend(next(self, state, value)?),
                 Exit::Return(value) => result.push((state, Exit::Return(value))),
+                Exit::Break => result.push((state, Exit::Break)),
+                Exit::Continue => result.push((state, Exit::Continue)),
             }
         }
         if result.len() > MAX_FLOWS {
@@ -971,7 +984,7 @@ impl<'a> Prover<'a> {
         let mut ways = Vec::new();
         let mut result: Option<Term> = None;
         for (state, exit) in flows.into_iter().rev() {
-            let (Exit::Value(value) | Exit::Return(value)) = exit;
+            let value = exit.function_value();
             let way = all(&state.path[known..]);
             if single {
                 joined.byte_checks = state.byte_checks;
@@ -1252,7 +1265,9 @@ impl<'a> Prover<'a> {
             ExprKind::Loop(_) | ExprKind::While { .. } | ExprKind::For { .. } => {
                 unknown("it uses a loop other than a built-in `for` loop")
             }
-            ExprKind::Break(_) | ExprKind::Continue => unknown("it uses `break` or `continue`"),
+            ExprKind::Break(None) => Ok(vec![(state, Exit::Break)]),
+            ExprKind::Continue => Ok(vec![(state, Exit::Continue)]),
+            ExprKind::Break(Some(_)) => unknown("it breaks with a value"),
             ExprKind::CallValue { callee, args } => self.call_value(frame, callee, args, state),
             ExprKind::Function(_) | ExprKind::Closure { .. } => {
                 unknown("it uses a function as a value")
@@ -1813,12 +1828,8 @@ impl<'a> Prover<'a> {
                 let matches = this.matches(frame, pattern, &value)?;
                 let mut other = state.clone();
                 other.path.push(format!("(not {matches})"));
-                // This part always leaves the function.
-                for (state, exit) in this.eval(frame, otherwise, other)? {
-                    if let Exit::Return(value) = exit {
-                        flows.push((state, Exit::Return(value)));
-                    }
-                }
+                let exits = this.eval(frame, otherwise, other)?;
+                flows = this.then(exits, |_, _, _| unknown("the `else` of `let` did not exit"))?;
                 state.path.push(matches);
             }
             this.bind(frame, pattern, &value, &mut state)?;

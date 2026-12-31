@@ -37,8 +37,8 @@ pub(super) struct ItemValue {
 
 /// A callback joins its paths before it returns. A panic can leave no result.
 fn callback_result(mut flows: Flows<Term>) -> Option<(State, Term)> {
-    let (state, Exit::Value(value) | Exit::Return(value)) = flows.pop()?;
-    Some((state, value))
+    let (state, exit) = flows.pop()?;
+    Some((state, exit.function_value()))
 }
 
 impl ItemValue {
@@ -478,7 +478,7 @@ impl<'a> Prover<'a> {
         self.then(flows, |this, state, (sequence, length)| {
             let unit = this.data(&Type::unit(), 0, &[])?;
             let start = vec![(state, Exit::Value(unit.clone()))];
-            let flows = this.visit_indices(length, start, |this, mut state, _, index| {
+            let mut flows = this.visit_indices(length, start, |this, mut state, _, index| {
                 this.list_step()?;
                 let item = match &sequence {
                     Sequence::List(list) => this.list_read(list, &index.to_string(), &mut state)?.1,
@@ -488,9 +488,20 @@ impl<'a> Prover<'a> {
                     }
                 };
                 this.bind(frame, pattern, &item, &mut state)?;
-                this.eval(frame, body, state)
+                let mut paths = this.eval(frame, body, state)?;
+                for (_, exit) in &mut paths {
+                    if matches!(exit, Exit::Continue) {
+                        *exit = Exit::Value(unit.clone());
+                    }
+                }
+                Ok(paths)
             })?;
-            this.then(flows, |_, state, _| Ok(vec![(state, Exit::Value(unit.clone()))]))
+            for (_, exit) in &mut flows {
+                if matches!(exit, Exit::Value(_) | Exit::Break) {
+                    *exit = Exit::Value(unit.clone());
+                }
+            }
+            Ok(flows)
         })
     }
 

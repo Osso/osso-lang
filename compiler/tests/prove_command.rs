@@ -813,9 +813,6 @@ pure fn unbounded(xs: List<int>)
 pure fn budget(xs: List<int>)
     requires xs.len() == 65
 { for _ in xs {} }
-pure fn stopped()
-    ensures true
-{ for _ in [1] { break; } }
 fn main() {}
 "#,
     );
@@ -829,14 +826,12 @@ fn main() {}
             r#"disproved: list_loops "wrong""#,
             r#"unknown: list_loops "unbounded""#,
             r#"unknown: list_loops "budget""#,
-            r#"unknown: list_loops "stopped""#,
         ],
         "{report}"
     );
     assert!(report.contains("the contract does not hold: ensures result == n"), "{report}");
     assert!(report.contains("needs an exact length for `for`"), "{report}");
     assert!(report.contains("more than 64 steps"), "{report}");
-    assert!(report.contains("uses `break` or `continue`"), "{report}");
 }
 
 #[test]
@@ -965,6 +960,58 @@ fn main() {}
         "{report}"
     );
     assert!(report.contains("more than 64 steps"), "{report}");
+}
+
+#[test]
+fn loop_exits_keep_writes_and_target_the_innermost_body() {
+    let file = "exits.osl";
+    write_program(
+        file,
+        r#"pure fn nested() -> int
+    ensures result == 33
+{
+    let mut n = 0;
+    for _ in 0..3 {
+        for i in [1, 2, 3] {
+            n += 1;
+            if i == 1 { continue; }
+            n += 9;
+            break;
+        }
+    }
+    n
+}
+pure fn selected(v: Option<int>) -> int
+    ensures result == v.unwrap_or(0) + 2
+{
+    let mut s = 0;
+    for x in [v, Some(2)] {
+        let Some(n) = x else { continue; };
+        s += n;
+    }
+    s
+}
+pure fn wrong(v: Option<int>) -> int
+    ensures result == 0
+{
+    let mut n = 0;
+    for x in [v] {
+        let Some(_) = x else { n = 1; break; };
+        n = 0;
+    }
+    n
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: exits "nested""#, r#"proved: exits "selected""#, r#"disproved: exits "wrong""#,],
+        "{report}"
+    );
+    assert!(report.contains("v = None"), "{report}");
 }
 
 #[test]
