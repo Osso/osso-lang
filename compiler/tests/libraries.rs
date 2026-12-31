@@ -542,11 +542,12 @@ fn a_project_can_use_its_own_rust_library() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn the_example_of_a_library_gives_its_expected_output() {
+fn copy_binding_example(name: &str) -> PathBuf {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/bindings");
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("library-example");
-    let _ = std::fs::remove_dir_all(&root);
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    if root.exists() {
+        std::fs::remove_dir_all(&root).unwrap();
+    }
     let files = [
         "osso.toml",
         "src/main.osl",
@@ -558,9 +559,63 @@ fn the_example_of_a_library_gives_its_expected_output() {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::copy(example.join(file), root.join(file)).unwrap();
     }
+    root
+}
+
+#[test]
+fn the_example_of_a_library_gives_its_expected_output() {
+    let root = copy_binding_example("library-example");
     let (out, errors, code) = osso(&["run", root.to_str().unwrap()]);
-    let expected = std::fs::read_to_string(example.with_extension("out")).unwrap();
-    assert_eq!((out, code), (expected, 0), "{errors}");
+    let expected = include_str!("../../examples/bindings.out");
+    assert_eq!((out.as_str(), code), (expected, 0), "{errors}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn binding_cache_rejects_inputs_changed_during_build() {
+    let root = copy_binding_example("binding-cache-mutation");
+    let bindings = root.join("bindings");
+    std::fs::write(bindings.join("factor"), "2").unwrap();
+    std::fs::write(
+        bindings.join("build.rs"),
+        r#"fn main() {
+    println!("cargo:rerun-if-changed=factor");
+    let factor = std::fs::read_to_string("factor").unwrap();
+    if factor == "2" {
+        std::fs::write("factor", "3").unwrap();
+    }
+    println!("cargo:rustc-env=BINDING_FACTOR={factor}");
+}
+"#,
+    )
+    .unwrap();
+    let library = bindings.join("src/lib.rs");
+    let source = std::fs::read_to_string(&library)
+        .unwrap()
+        .replace("checked_mul(2)", r#"checked_mul(env!("BINDING_FACTOR").parse().unwrap())"#);
+    std::fs::write(library, source).unwrap();
+    std::fs::write(
+        root.join("src/main.osl"),
+        r#"use clock::native;
+
+fn main() -> () ! ForeignError {
+    print(native::double(21)?);
+}
+"#,
+    )
+    .unwrap();
+
+    let args = ["run", root.to_str().unwrap()];
+    let (out, errors, code) = osso(&args);
+    assert_eq!((out.as_str(), code), ("", 1), "{errors}");
+    assert!(errors.contains("changed during the build"), "{errors}");
+
+    let (out, errors, code) = osso(&args);
+    assert_eq!((out.as_str(), code), ("63\n", 0), "{errors}");
+    assert!(errors.starts_with("building the Rust libraries in "), "{errors}");
+
+    let (out, errors, code) = osso(&args);
+    assert_eq!((out.as_str(), errors.as_str(), code), ("63\n", "", 0));
     std::fs::remove_dir_all(root).unwrap();
 }
 
