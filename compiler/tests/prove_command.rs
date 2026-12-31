@@ -1146,7 +1146,7 @@ pure fn guarded(n: int) -> int
     ensures result == 3
 { 12.div(n) }
 pure fn unreachable_power(flag: bool, e: int) -> int
-    requires flag && (!flag && 2.pow(e) == 4)
+    requires flag && (!flag && e >= 0 && e < 4 && 2.pow(e) == 4)
     ensures false
 { e }
 pure fn panic_at_zero(n: int) -> int

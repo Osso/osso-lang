@@ -2402,20 +2402,32 @@ impl<'a> Prover<'a> {
         conditions: &'a [Expr],
         mut state: State,
     ) -> Step<State> {
+        let initial = state.path.len();
         let mut pending: Vec<_> = conditions.iter().rev().collect();
         while let Some(condition) = pending.pop() {
             if let ExprKind::Binary { operator: BinaryOp::And, left, right } = &condition.kind {
                 pending.extend([right.as_ref(), left.as_ref()]);
                 continue;
             }
+            if state.path.len() > initial
+                && !self.simple_bound(condition)
+                && !self.may_reach(&state)?
+            {
+                break;
+            }
             let (next, holds) = self.contract(frame, condition, state)?;
             state = next;
             state.path.push(holds);
-            if !pending.is_empty() && !self.may_reach(&state)? {
-                break;
-            }
         }
         Ok(state)
+    }
+
+    /// Comparing integer locals and literals cannot fail. Submit consecutive
+    /// comparisons together instead of asking about each longer prefix.
+    fn simple_bound(&self, condition: &Expr) -> bool {
+        let ExprKind::Binary { left, right, .. } = &condition.kind else { return false };
+        let atom = |expr: &Expr| matches!(expr.kind, ExprKind::Local(_) | ExprKind::Literal(_));
+        atom(left) && atom(right) && matches!(self.kind(&left.ty), Ok(Kind::Int))
     }
 
     fn contract(&mut self, frame: Frame<'a>, expr: &'a Expr, state: State) -> Step<(State, Term)> {
