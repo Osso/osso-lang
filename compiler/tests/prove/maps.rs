@@ -64,6 +64,15 @@ pure fn flag(set: Set<int>, x: int, y: int) ensures true {
     assert(next.has(y) == (x == y || set.has(y)));
     assert(!next.insert(x));
 }
+pure fn twice(sets: List<Set<int>>, i: int, j: int, x: int, y: int)
+    requires 0 <= i && i < sets.len() && 0 <= j && j < sets.len()
+    ensures true
+{
+    let mut next = sets;
+    next[i].insert(x);
+    next[j].insert(x);
+    assert(next[i].has(y) == (sets[i].has(y) || x == y));
+}
 pure fn duplicate(x: int) ensures true {
     let mut known = Set::from([x]);
     assert(known.insert(x));
@@ -77,6 +86,7 @@ pure fn duplicate(x: int) ensures true {
         [
             r#"proved: insert_rows "add""#,
             r#"proved: insert_rows "flag""#,
+            r#"proved: insert_rows "twice""#,
             r#"disproved: insert_rows "duplicate""#,
         ],
         "{report}"

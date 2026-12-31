@@ -2940,14 +2940,13 @@ impl<'a> Prover<'a> {
         ty: &Type,
         state: &mut State,
     ) -> Step<(Term, Term)> {
-        let result = if matches!(self.kind(of)?, Kind::Set(_)) {
-            let present = self.checked_membership(of, list, value, state)?;
-            format!("(not {present})")
-        } else {
-            self.data(ty, 0, &[])?
-        };
         let item = one_item(value);
         let new = format!("(seq.++ {list} {item})");
+        if matches!(self.kind(of)?, Kind::Set(_)) {
+            let present = self.checked_membership(of, list, value, state)?;
+            let set = self.define(format!("(ite {present} {list} {new})"), of)?;
+            return Ok((set, format!("(not {present})")));
+        }
         if self.is_text_list(of)? {
             state.path.push(format!(
                 r#"(= (join_text {new} "") (str.++ (join_text {list} "") {value}))"#
@@ -2957,7 +2956,7 @@ impl<'a> Prover<'a> {
         // A later read can reach this list through a map entry rather than the concat.
         let last = item_at(&sequence, &format!("(- (seq.len {sequence}) 1)"));
         state.path.push(format!("(and (> (seq.len {sequence}) 0) (= {last} {value}))"));
-        Ok((sequence, result))
+        Ok((sequence, self.data(ty, 0, &[])?))
     }
 
     fn change_map(
