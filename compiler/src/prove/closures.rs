@@ -1198,6 +1198,21 @@ impl<'a> Prover<'a> {
         Ok(view)
     }
 
+    fn read_pair_input(
+        &mut self,
+        list: &str,
+        index: &str,
+        state: Option<&mut State>,
+    ) -> Step<Term> {
+        if let Some(state) = state {
+            return Ok(self.list_read(list, index, state)?.1);
+        }
+        match self.pair_views.get(list).cloned() {
+            Some((source, ty)) => self.read_pair(source, &ty, index, None),
+            None => Ok(self.item(list, index)),
+        }
+    }
+
     fn read_pair(
         &mut self,
         source: PairSource,
@@ -1205,17 +1220,8 @@ impl<'a> Prover<'a> {
         index: &str,
         mut state: Option<&mut State>,
     ) -> Step<Term> {
-        let byte_filter = matches!(&source, PairSource::Without { pairs, .. }
-            if matches!(self.pair_views.get(pairs), Some((PairSource::Bytes(_), _))));
-        let mut read = |items: &str, at: &str| match state.as_deref_mut() {
-            Some(state) => self.list_read(items, at, state).map(|(_, item)| item),
-            None => match self.pair_views.get(items).cloned() {
-                Some((source, ty)) => self.read_pair(source, &ty, at, None),
-                None => Ok(self.item(items, at)),
-            },
-        };
         let fields = match source {
-            PairSource::List(items) => [index.into(), read(&items, index)?],
+            PairSource::List(items) => [index.into(), self.read_pair_input(&items, index, state)?],
             PairSource::Bytes(data) => {
                 let byte = match state {
                     Some(_) => self.read_byte(&data, index)?.1,
@@ -1223,20 +1229,23 @@ impl<'a> Prover<'a> {
                 };
                 [index.into(), byte]
             }
-            PairSource::Zip(left, right) => [read(&left, index)?, read(&right, index)?],
+            PairSource::Zip(left, right) => [
+                self.read_pair_input(&left, index, state.as_deref_mut())?,
+                self.read_pair_input(&right, index, state)?,
+            ],
             PairSource::Without { pairs, at } => {
                 // A valid result index can reach `at` only if `at` is below the source length.
                 let shifted = format!("(and (<= 0 {at}) (<= {at} {index}))");
                 let next = format!("(+ {index} 1)");
                 // A conditional byte index hides the two bv2int terms from Z3. Split only
                 // at bytes: nested list views must not double the reads at every level.
-                if byte_filter {
-                    let before = read(&pairs, index)?;
-                    let after = read(&pairs, &next)?;
+                if matches!(self.pair_views.get(&pairs), Some((PairSource::Bytes(_), _))) {
+                    let before = self.read_pair_input(&pairs, index, state.as_deref_mut())?;
+                    let after = self.read_pair_input(&pairs, &next, state)?;
                     return Ok(format!("(ite {shifted} {after} {before})"));
                 }
                 let original = format!("(ite {shifted} {next} {index})");
-                return read(&pairs, &original);
+                return self.read_pair_input(&pairs, &original, state);
             }
         };
         self.data(ty, 0, &fields)
