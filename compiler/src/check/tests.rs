@@ -641,6 +641,39 @@ fn a_later_empty_field_rules_out_both_sides_of_a_cycle() {
 }
 
 #[test]
+fn recursive_payloads_need_a_finite_constructor() {
+    let check = |args: &str| {
+        errors(&format!(
+            "enum Void {{}} enum Lose<A, B> {{ Step(Lose<B, B>), End(A) }}
+         fn f(x: Option<Lose<{args}>>) {{ match x {{ None => {{}} }} }}"
+        ))
+    };
+    assert_eq!(check("Void, Void"), NONE);
+    for args in ["Void, bool", "bool, Void", "bool, bool"] {
+        assert_eq!(
+            check(args),
+            ["E0426 the match does not cover `Some(_)` [add an arm: `Some(_) => ...,`]"],
+            "{args}"
+        );
+    }
+}
+
+#[test]
+fn a_later_base_case_can_supply_an_earlier_recursive_field() {
+    let types = "enum A { More(B), End } struct B { value: A }";
+    for pair in ["(A, B)", "(B, A)"] {
+        let source = format!("{types} fn f(x: Option<{pair}>) {{ let Option::None = x; }}");
+        assert_eq!(
+            errors(&source),
+            [
+                "E0426 this pattern does not match `Some(_)` [add `else { ... }` to a `let`, or use `match`]"
+            ],
+            "{pair}"
+        );
+    }
+}
+
+#[test]
 fn none_is_exhaustive_when_the_payload_has_no_values() {
     let types = "enum Void {}
         struct Pair { flag: bool, value: Void }

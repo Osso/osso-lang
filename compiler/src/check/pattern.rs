@@ -17,9 +17,9 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-/// Only the emptiness of a type argument matters, not its nesting depth.
+/// Only whether each argument can have a value matters, not its nesting depth.
 /// Thus `Next<T>` and `Next<List<T>>` cannot grow the search indefinitely.
-type EmptyTypes = HashMap<(ItemId, Vec<bool>), bool>;
+type Constructible = HashMap<(ItemId, Vec<bool>), bool>;
 
 impl<'a> Checker<'a> {
     /// Checks a pattern against the type of the value and declares its variables.
@@ -606,7 +606,7 @@ impl<'a> Checker<'a> {
     fn missing_pattern(&self, rows: &Matrix<'_>, ty: &Type) -> Option<(Missing, bool)> {
         // Only the constructors of the selected witness need names in the current scope.
         let writable = Cell::new(true);
-        let empty = |part: &Type| self.has_no_values(part);
+        let empty = |part: &Type| !self.has_values(part);
         let gap = rows.missing_with(
             ty,
             &|part| self.space(part),
@@ -685,52 +685,52 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// A cycle may temporarily hide a proof found later in another field.
-    /// Keep only proven facts across passes, until no more can be added.
-    fn has_no_values(&self, ty: &Type) -> bool {
-        let mut cache = EmptyTypes::default();
+    /// A recursive constructor needs a finite base. A later variant can supply one
+    /// for a type visited earlier, so retain successes and retry until stable.
+    fn has_values(&self, ty: &Type) -> bool {
+        let mut cache = Constructible::default();
         loop {
             let known = cache.len();
-            if self.proven_empty(ty, &[], &mut cache) {
+            if self.can_construct(ty, &[], &mut cache) {
                 return true;
             }
-            cache.retain(|_, empty| *empty);
+            cache.retain(|_, possible| *possible);
             if cache.len() == known {
                 return false;
             }
         }
     }
 
-    /// A wildcard needs a possible value. Unknown parameters and cycles are not proofs of emptiness.
-    fn proven_empty(&self, ty: &Type, params: &[bool], cache: &mut EmptyTypes) -> bool {
-        let mut empty = |part: &Type| self.proven_empty(part, params, cache);
+    /// Open parameters, opaque types and callbacks may have values.
+    fn can_construct(&self, ty: &Type, params: &[bool], cache: &mut Constructible) -> bool {
+        let mut possible = |part: &Type| self.can_construct(part, params, cache);
         match ty {
-            Type::Tuple(fields) => fields.iter().any(empty),
-            Type::Union(errors) => errors.iter().all(empty),
-            Type::Fallible { value, errors } => empty(value) && errors.iter().all(empty),
-            Type::Param(index) => params.get(*index as usize) == Some(&true),
+            Type::Tuple(fields) => fields.iter().all(possible),
+            Type::Union(errors) => errors.iter().any(possible),
+            Type::Fallible { value, errors } => possible(value) || errors.iter().any(possible),
+            Type::Param(index) => params.get(*index as usize) != Some(&false),
             Type::Named(named) => {
-                let args = named.args.iter().map(empty).collect();
-                self.empty_declaration((named.item, args), cache)
+                let args = named.args.iter().map(possible).collect();
+                self.can_construct_named((named.item, args), cache)
             }
-            _ => false,
+            _ => true,
         }
     }
 
-    fn empty_declaration(&self, key: (ItemId, Vec<bool>), cache: &mut EmptyTypes) -> bool {
+    fn can_construct_named(&self, key: (ItemId, Vec<bool>), cache: &mut Constructible) -> bool {
         if let Some(&known) = cache.get(&key) {
             return known;
         }
-        let Some(signature) = self.type_signature(key.0) else { return false };
+        let Some(signature) = self.type_signature(key.0) else { return true };
         cache.insert(key.clone(), false);
-        let mut empty = |ty: &Type| self.proven_empty(ty, &key.1, cache);
+        let mut possible = |ty: &Type| self.can_construct(ty, &key.1, cache);
         let result = match &signature.body {
-            TypeBody::Trait => false,
-            TypeBody::Struct(fields) => fields.iter().any(|field| empty(&field.ty)),
-            TypeBody::Enum(variants) => variants.iter().all(|(_, fields)| match fields {
-                VariantFields::Unit => false,
-                VariantFields::Tuple(types) => types.iter().any(&mut empty),
-                VariantFields::Record(fields) => fields.iter().any(|field| empty(&field.ty)),
+            TypeBody::Trait => true,
+            TypeBody::Struct(fields) => fields.iter().all(|field| possible(&field.ty)),
+            TypeBody::Enum(variants) => variants.iter().any(|(_, fields)| match fields {
+                VariantFields::Unit => true,
+                VariantFields::Tuple(types) => types.iter().all(&mut possible),
+                VariantFields::Record(fields) => fields.iter().all(|field| possible(&field.ty)),
             }),
         };
         if result {
