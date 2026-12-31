@@ -22,7 +22,13 @@ pub struct Input {
 #[derive(Clone, Default)]
 pub struct Hints {
     pub literals: Vec<Constant>,
-    pub earlier: Vec<usize>,
+    pub equalities: Vec<Equality>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Equality {
+    pub earlier: usize,
+    pub conditional: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -95,7 +101,7 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
         Source { state: case as u64, size, named, room: MAX_NAMED_ITEMS, known: named.to_vec() };
     let mut args =
         inputs.iter().map(|input| source.argument(input, guided)).collect::<Option<Vec<_>>>()?;
-    if guided && inputs.iter().any(|input| !input.hints.earlier.is_empty()) {
+    if guided && inputs.iter().any(|input| !input.hints.equalities.is_empty()) {
         source.share_equal_arguments(inputs, &mut args, case.is_multiple_of(4));
     }
     Some(args)
@@ -103,14 +109,14 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
 
 fn argument_groups(
     inputs: &[Input],
-    mut select: impl FnMut(usize, usize) -> bool,
+    mut select: impl FnMut(usize, Equality) -> bool,
 ) -> Vec<Vec<usize>> {
     let mut parents: Vec<_> = (0..inputs.len()).collect();
     for (i, input) in inputs.iter().enumerate() {
-        for &j in &input.hints.earlier {
-            if select(i, j) {
+        for &edge in &input.hints.equalities {
+            if select(i, edge) {
                 let from = representative(&mut parents, i);
-                parents[from] = representative(&mut parents, j);
+                parents[from] = representative(&mut parents, edge.earlier);
             }
         }
     }
@@ -188,9 +194,22 @@ fn smaller_failure(
     args: &[Value],
     start: Instant,
 ) -> Option<(Vec<Value>, Panic)> {
-    // A comparison under `||` need not hold. Join only equal values and still
-    // try single arguments when a group cannot shrink together.
-    let joined = argument_groups(inputs, |i, j| args[i] == args[j]);
+    let mut conditional = false;
+    let mut joined = argument_groups(inputs, |i, edge| {
+        let equal = args[i] == args[edge.earlier];
+        conditional |= equal && edge.conditional;
+        equal
+    });
+    // With a == b && (b == c || c == 10), a and b may shrink without c.
+    if conditional {
+        for group in
+            argument_groups(inputs, |i, edge| !edge.conditional && args[i] == args[edge.earlier])
+        {
+            if !joined.contains(&group) {
+                joined.push(group);
+            }
+        }
+    }
     for group in joined.into_iter().chain((0..inputs.len()).map(|i| vec![i])) {
         let index = group[0];
         for value in smaller(&inputs[index].shape, &args[index]) {

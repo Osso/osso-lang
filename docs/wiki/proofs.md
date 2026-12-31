@@ -20,7 +20,10 @@ locals and uses their declared types. For example, `-257.0 == n` can suggest
 
 To reduce a failing input, the checker groups parameters linked by equality hints
 whose current values are equal. It tries the same smaller value for every member
-before trying individual changes. It runs the function again for each attempt:
+before trying individual changes. If an equality under `||` joined the group,
+it also tries groups formed without those conditional comparisons. For example,
+`a == b && (b == c || c == 10)` allows `a` and `b` to shrink together while
+`c` stays at 10. It runs the function again for each attempt:
 a comparison under `||` need not hold, and a rejected input is not a failure.
 
 On the value side, the compiler follows constant references, including alias

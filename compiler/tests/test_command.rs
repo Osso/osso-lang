@@ -648,16 +648,27 @@ fn equal_arguments_shrink_together() {
     requires a == b && a.len() == 4 ensures true { assert(a != b); }
 pure fn chain(x: int, y: int, z: int)
     requires x == y && y == z && x > 0 ensures true { assert(x != z); }
+pure fn subgroup(p: int, q: int, r: int)
+    requires p == q && (q == r || r == 10) ensures true { assert(p <= 0 || r != 10); }
 fn main() {}
 ";
     let project = Project::new("equal_shrink", &[("main.osl", main)]);
     let (report, code) = project.test(&[]);
     assert_eq!(code, 1, "{report}");
     let has = |expected: &str| report.lines().any(|line| line.trim() == expected);
-    for expected in ["a = [0, 0, 0, 0]", "b = [0, 0, 0, 0]", "x = 1", "y = 1", "z = 1"] {
+    for expected in [
+        "a = [0, 0, 0, 0]",
+        "b = [0, 0, 0, 0]",
+        "x = 1",
+        "y = 1",
+        "z = 1",
+        "p = 1",
+        "q = 1",
+        "r = 10",
+    ] {
         assert!(has(expected), "missing {expected}: {report}");
     }
-    assert!(report.contains("0 passed, 2 failed"), "{report}");
+    assert!(report.contains("0 passed, 3 failed"), "{report}");
 }
 
 #[test]
