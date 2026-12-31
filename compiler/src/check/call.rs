@@ -29,11 +29,25 @@ struct CallEdit<'a> {
     grouped: bool,
 }
 
+fn needs_implementation(owner: &TypeSignature, method: &FunctionSignature) -> bool {
+    matches!(owner.body, TypeBody::Trait) && method.receiver.is_none() && !method.has_body
+}
+
+fn abstract_function(owner: &TypeSignature, name: &Name) -> Diagnostic {
+    let message = format!("`{}::{}` has no body and no receiver", owner.name, name.text);
+    Diagnostic::new("E0432", name.span, message)
+        .help("name a concrete type that defines the function, or give the trait function a body")
+}
+
 fn member_names(signature: &TypeSignature, sees_private: bool) -> Vec<&str> {
     let mut names: Vec<_> = signature
         .methods
         .iter()
-        .filter(|method| method.receiver.is_none() && (method.public || sees_private))
+        .filter(|method| {
+            method.receiver.is_none()
+                && (method.public || sees_private)
+                && !needs_implementation(signature, method)
+        })
         .map(|method| &*method.name)
         .collect();
     if let TypeBody::Enum(variants) = &signature.body {
@@ -409,6 +423,10 @@ impl<'a> Checker<'a> {
                     format!("write `value.{call}`, or a closure `v => v.{call}`")
                 };
                 self.report(Diagnostic::new("E0432", name.span, message).help(help));
+                return None;
+            }
+            if needs_implementation(signature, method) {
+                self.report(abstract_function(signature, name));
                 return None;
             }
             self.check_method_access(item, method, name);
@@ -1410,6 +1428,12 @@ impl<'a> Checker<'a> {
             Some(true) => self.check_mutable(&receiver),
             Some(false) => {}
             None => {
+                if let Some(owner) = self.type_signature(callee.item)
+                    && needs_implementation(owner, signature)
+                {
+                    self.report(abstract_function(owner, name));
+                    return self.invalid(span);
+                }
                 let message = format!("`{}` has no `self` parameter", name.text);
                 let shown = self.show(&ty);
                 let type_name = shown.split('<').next().unwrap_or(&shown);
@@ -1439,8 +1463,12 @@ impl<'a> Checker<'a> {
         let Some(item) = self.type_at(&path.segments) else { return false };
         let Some(signature) = self.type_signature(item) else { return false };
         let key = (item, &*name.text);
-        let is_function =
-            self.shared.methods.get(&key).is_some_and(|&i| signature.methods[i].receiver.is_none());
+        let method = self.shared.methods.get(&key).map(|&i| &signature.methods[i]);
+        if method.is_some_and(|method| needs_implementation(signature, method)) {
+            self.report(abstract_function(signature, name));
+            return true;
+        }
+        let is_function = method.is_some_and(|method| method.receiver.is_none());
         let is_variant = self.shared.variants.contains_key(&key);
         if !is_function && !is_variant {
             return false;
@@ -1751,6 +1779,9 @@ impl<'a> Checker<'a> {
         let signature = method.signature;
         if signature.receiver.is_none() {
             let owner = self.type_signature(method.callee.item).expect("a method has a type");
+            if needs_implementation(owner, signature) {
+                return abstract_function(owner, name);
+            }
             return error.help(format!("call it as `{}::{}`", owner.name, example_call(signature)));
         }
         if !self.can_suggest_call(receiver, &method, &[]) {

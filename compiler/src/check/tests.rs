@@ -2125,6 +2125,23 @@ fn a_module_call_spelling_edit_requires_a_callable_item() {
 }
 
 #[test]
+fn a_trait_function_without_a_body_needs_a_concrete_owner() {
+    let check = |expr: &str| {
+        errors(&format!(
+            "trait Wrap {{ fn wrap(n: int) -> int; }}
+        struct X: Wrap {{ fn wrap(n: int) -> int {{ n + 1 }} }}
+        fn test<T: Wrap>(t: T) {{ let _ = {expr}; }}"
+        ))
+    };
+    let message = "E0432 `Wrap::wrap` has no body and no receiver [name a concrete type that defines the function, or give the trait function a body]";
+    for expr in ["Wrap::wrap", "(Wrap::wrap)(41)", "Wrap.wrap(41)", "t.wrap(41)", "t.wrap"] {
+        assert_eq!(check(expr), [message], "{expr}");
+    }
+    assert_eq!(check("Wrap::warp(41)"), ["E0404 `Wrap` has no `warp`"]);
+    assert_eq!(check("X::wrap(41)"), NONE);
+}
+
+#[test]
 fn a_type_member_call_spelling_edit_requires_matching_arguments() {
     let definitions = "struct Point {
             x: int, y: int,
