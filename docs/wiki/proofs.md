@@ -106,7 +106,9 @@ On the current proof path, the model relates a hit to `contains` on the suffix f
 
 ## Text prefix and suffix removal
 
-`strip_text` in `compiler/src/prove.rs` uses `text_edge` to test the selected edge. It builds the remainder with `str.substr`. The start is `str.len(part)` for a prefix and zero for a suffix. The count is `str.len(text) - str.len(part)`. These lengths and offsets measure Unicode scalars, not UTF-8 bytes.
+When the prover has recorded literal values for both operands, `strip_text` first checks the selected edge directly. A known miss returns `None` without building a symbolic remainder. `unwrap_or` then returns the default term directly. For example, if `csv` is a tracked CSV literal with no byte order mark, `csv.strip_prefix("\u{FEFF}").unwrap_or(csv)` keeps the literal term. A subsequent newline split can use the literal split rules below.
+
+In other cases, `strip_text` in `compiler/src/prove.rs` uses `text_edge` to test the selected edge. It builds the remainder with `str.substr`. The start is `str.len(part)` for a prefix and zero for a suffix. The count is `str.len(text) - str.len(part)`. These lengths and offsets measure Unicode scalars, not UTF-8 bytes.
 
 On a match, the model asserts that `part + rest` for a prefix, or `rest + part` for a suffix, equals the original text. It uses `concat_text`, which also provides the UTF-8 byte length of the concatenation. The match condition selects `Some(rest)` or `None`. The proof report names the model as `str::strip_prefix` or `str::strip_suffix`.
 
@@ -166,13 +168,12 @@ The `split_lines` law in [the proof fixtures](../../compiler/tests/contracts/law
 
 `str.split` checks for a nonempty separator before it models the result. If both operands are supported literals (scalars through U+2FFFF) and the source is at most 256 UTF-8 bytes, `text_parts` splits the source into a literal list, even inside a callback. It consumes matches from left to right without overlap and keeps all empty fields, including the final field after a trailing separator. The byte limit applies to the source, not the separator.
 
-Otherwise, `text_parts` needs a fresh list term, which is not available in an arbitrary-item callback. It uses SMT `str.indexof` to find the first match and `str.substr` to get the prefix before it and the suffix after the full separator. The prover adds implications about the list instead of putting a conditional list under every read and join:
+Otherwise, `text_parts` returns a fresh list term, which is not available in an arbitrary-item callback. The prover constrains its length to the match count plus one and adds these implications:
 
-- No match: `[source]`.
-- One match: `[prefix, suffix]` if the suffix does not contain the separator.
-- Two or more non-overlapping matches: the fresh list term, with no exact fields in general.
+- If the match count is zero, the list equals `[source]`. `bytes.split` uses this implication too.
+- If `str.contains(source, sep)` holds and `str.contains(suffix, sep)` does not, the list equals `[prefix, suffix]`. SMT `str.indexof` locates the first match, and `str.substr` gives the prefix before it and the suffix after the full separator. The guard uses the same source containment test as the match-count model, not a test on the index.
 
-A failed literal prefix or suffix removal gives a known `None`. `unwrap_or` then keeps the default term directly. For example, when a CSV literal has no byte order mark, the newline split still sees the literal. For example, `"aaa".split("aa")` gives `["", "a"]`: the overlapping occurrence starts before the suffix and is not a second split point. `bytes.split` does not use these branches. It still uses an implication to constrain the result to `[source]` when the match count is zero.
+The suffix starts after the full separator, so overlapping occurrences do not count as further matches. For example, `"aaa".split("aa")` gives `["", "a"]`. Neither implication determines the fields for two or more non-overlapping matches. Reads and joins use the fresh list term, not a conditional (`ite`) list. The solver must use the implications to derive exact fields in the zero- and one-match cases.
 
 ## Partial text replacement
 
