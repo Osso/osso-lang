@@ -4,7 +4,7 @@
 use super::{
     Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, item_at, one_item, unknown,
 };
-use crate::hir::{Condition, Expr, ExprKind, Pattern};
+use crate::hir::{Condition, Expr, ExprKind, LocalId, Pattern, Statement};
 use crate::ir::{Callee, FunctionId};
 use crate::lower::counted::Order;
 use crate::types::Type;
@@ -31,6 +31,19 @@ pub(super) struct Closure<'a> {
     frame: Frame<'a>,
     expr: &'a Expr,
     arg: &'a Expr,
+}
+
+enum Visits {
+    Exact(Sequence, usize),
+    Symbolic { start: Term, end: Term, inclusive: bool },
+}
+
+fn indexed_assignment(body: &Expr) -> Option<(LocalId, &Type)> {
+    let ExprKind::Block { statements, value: None } = &body.kind else { return None };
+    let [Statement::Assign { place, .. }] = &statements[..] else { return None };
+    let ExprKind::Index { value, .. } = &place.kind else { return None };
+    let ExprKind::Local(id) = value.kind else { return None };
+    Some((id, &value.ty))
 }
 
 enum Sequence {
@@ -90,7 +103,7 @@ pub(super) fn known_integer(term: &str, state: &State) -> Option<Value> {
 }
 
 /// No path can read beyond the first over-budget item, but it can stop earlier.
-fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> (Sequence, usize) {
+fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> Visits {
     let last = if inclusive { end } else { number::subtract(&end, &Value::int(1)) };
     let distance = number::subtract(&last, &start);
     let (first, step) = match order {
@@ -104,7 +117,7 @@ fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> (
         None if number::compare(&distance, &Value::int(0)) == Some(std::cmp::Ordering::Less) => 0,
         None => STEP_LIMIT + 1,
     };
-    (Sequence::Range { first, step }, count)
+    Visits::Exact(Sequence::Range { first, step }, count)
 }
 
 /// The value of a closure, as a term that contains the name of its item.
@@ -505,17 +518,27 @@ impl<'a> Prover<'a> {
         frame: Frame<'a>,
         values: &'a Expr,
         state: State,
-    ) -> Step<Flows<(Sequence, usize)>> {
+    ) -> Step<Flows<Visits>> {
         let (range, order) = self.context.range_order(values);
         if let ExprKind::Range { start, end, inclusive } = &range.kind {
             let flows = self.eval_all(frame, &[start, end], state)?;
             return self.then(flows, |_, state, bounds| {
-                let (Some(first), Some(last)) =
-                    (known_integer(&bounds[0], &state), known_integer(&bounds[1], &state))
-                else {
-                    return unknown("`prove` needs known integer endpoints for a range loop");
-                };
-                let sequence = range_sequence(first, last, *inclusive, &order);
+                let sequence =
+                    match (known_integer(&bounds[0], &state), known_integer(&bounds[1], &state)) {
+                        (Some(first), Some(last)) => {
+                            range_sequence(first, last, *inclusive, &order)
+                        }
+                        _ if matches!(order, Order::Up) => Visits::Symbolic {
+                            start: bounds[0].clone(),
+                            end: bounds[1].clone(),
+                            inclusive: *inclusive,
+                        },
+                        _ => {
+                            return unknown(
+                                "`prove` needs known integer endpoints for a range loop",
+                            );
+                        }
+                    };
                 Ok(vec![(state, Exit::Value(sequence))])
             });
         }
@@ -535,7 +558,7 @@ impl<'a> Prover<'a> {
             let Some(length) = this.fold_length(&sequence, &state) else {
                 return unknown("`prove` needs an exact length for `for`");
             };
-            Ok(vec![(state, Exit::Value((source(sequence), length)))])
+            Ok(vec![(state, Exit::Value(Visits::Exact(source(sequence), length)))])
         })
     }
 
@@ -590,8 +613,18 @@ impl<'a> Prover<'a> {
             return unknown("it loops inside an arbitrary-item callback");
         }
         let flows = self.sequence(frame, values, state)?;
-        self.then(flows, |this, state, (sequence, length)| {
+        self.then(flows, |this, state, visits| {
             let unit = this.data(&Type::unit(), 0, &[])?;
+            let (sequence, length) = match visits {
+                Visits::Exact(sequence, length) => (sequence, length),
+                Visits::Symbolic { start, end, inclusive } => {
+                    let index = this.symbol(&this.ty(frame, &pattern.ty))?;
+                    let upper = if inclusive { "<=" } else { "<" };
+                    let within = format!("(and (<= {start} {index}) ({upper} {index} {end}))");
+                    let state = this.byte_loop(frame, pattern, body, state, index, within)?;
+                    return Ok(vec![(state, Exit::Value(unit))]);
+                }
+            };
             let start = vec![(state, Exit::Value(unit.clone()))];
             let mut flows = this.visit_indices(length, start, |this, mut state, _, index| {
                 this.list_step()?;
@@ -614,6 +647,47 @@ impl<'a> Prover<'a> {
             }
             Ok(flows)
         })
+    }
+
+    /// The invariant fixes every outer local except the bytes, whose length
+    /// stays fixed. Check one arbitrary iteration, not just the first one.
+    fn byte_loop(
+        &mut self,
+        frame: Frame<'a>,
+        pattern: &'a Pattern,
+        body: &'a Expr,
+        mut state: State,
+        index: Term,
+        within: Term,
+    ) -> Step<State> {
+        let Some((id, ty)) =
+            indexed_assignment(body).filter(|(_, ty)| matches!(self.kind(ty), Ok(Kind::Bytes)))
+        else {
+            return unknown("`prove` needs known integer endpoints for a range loop");
+        };
+        self.list_step()?;
+        let length = self.length(&state.locals[&id]);
+        let bytes = self.symbol(ty)?;
+        state.path.push(format!("(= {} {length})", self.length(&bytes)));
+        state.locals.insert(id, bytes.clone());
+        let mut iteration = state.clone();
+        iteration.path.push(within);
+        self.bind(frame, pattern, &index, &mut iteration)?;
+        for (after, exit) in self.eval(frame, body, iteration)? {
+            let preserved = state.locals.iter().all(|(local, value)| {
+                if *local == id {
+                    self.length_source(&after.locals[local]) == bytes
+                } else {
+                    after.locals[local] == *value
+                }
+            });
+            if !preserved || !matches!(exit, Exit::Value(_)) {
+                return unknown(
+                    "a symbolic byte loop must preserve its length and other outer variables",
+                );
+            }
+        }
+        Ok(state)
     }
 
     /// A branch with a loop exit cannot merge its locals with the other branch.
