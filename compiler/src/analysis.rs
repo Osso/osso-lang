@@ -13,13 +13,15 @@ use osso_binding::Interface;
 pub struct Analysis {
     pub resolved: Resolved,
     pub signatures: Signatures,
+    /// `check` preserves BodyId order: module, item, then field defaults before methods.
     pub bodies: Vec<(BodyId, Body)>,
     pub attributes: Vec<(AttributePlace, Attribute)>,
 }
 
 impl Analysis {
     pub fn body(&self, id: BodyId) -> Option<&Body> {
-        self.bodies.iter().find(|(body, _)| *body == id).map(|(_, body)| body)
+        let index = self.bodies.binary_search_by_key(&id, |(key, _)| *key).ok()?;
+        Some(&self.bodies[index].1)
     }
 }
 
