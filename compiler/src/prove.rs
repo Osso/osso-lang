@@ -425,6 +425,20 @@ fn numeric_term(value: &osso_runtime::value::Value, is_num: bool) -> Term {
     if sign.is_empty() { term } else { format!("(- {term})") }
 }
 
+/// Use integer multiplication, not SMT real exponentiation. Name the base only once.
+fn integer_power(base: &str, exponent: &str, state: &State) -> Step<Term> {
+    const LIMIT: usize = 64;
+    let count = closures::known_integer(exponent, state)
+        .and_then(|n| n.as_small())
+        .and_then(|n| usize::try_from(n).ok());
+    match count {
+        Some(0) => Ok("1".into()),
+        Some(1) => Ok(base.into()),
+        Some(n @ 2..=LIMIT) => Ok(format!("(let ((x {base})) (*{}))", " x".repeat(n))),
+        _ => unknown(format!("`prove` needs a known exponent in 0..={LIMIT} for `int.pow`")),
+    }
+}
+
 /// A long quotient can get a solver name before either part is read.
 fn literal_ratio(term: &str, name: &str) -> Option<Term> {
     let literal = read_value(&Shape::Num, term)?;
@@ -3424,6 +3438,10 @@ impl<'a> Prover<'a> {
                 format!(
                     "(ite (and (< {b} 0) (not (= (mod {a} {b}) 0))) (- (div {a} {b}) 1) (div {a} {b}))"
                 )
+            }
+            "int::pow" => {
+                self.require(state, format!("(<= 0 {b} {})", u32::MAX), site)?;
+                integer_power(a, b, state)?
             }
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
             "float::abs" => format!("(fp.abs {a})"),

@@ -51,9 +51,10 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 107, "{report}");
+    assert_eq!(proved, 108, "{report}");
     for law in [
         "gcd_parity",
+        "integer_powers",
         "optional_success",
         "nearest_integer",
         "ratio_parts",
@@ -133,6 +134,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Fallible::ok",
         "Option::and_then",
         "Option::is_some_and",
+        "int::pow",
         "num::fixed",
         "num::round",
         "num::numerator",
@@ -347,6 +349,47 @@ pure fn invalid_digits(value: num) -> str
     assert!(report.contains("value = -0.004"), "{report}");
     assert!(report.contains("disproved: fixed_replay \"invalid_digits\" at "), "{report}");
     assert!(report.contains("-1 is not a valid number of digits"), "{report}");
+}
+
+#[test]
+fn power_proofs_distinguish_invalid_and_unsupported_exponents() {
+    let file = "powers.osl";
+    write_program(
+        file,
+        r#"pure fn cube(n: int, e: int) -> int
+    requires e == 3
+    ensures result == n * n * n
+{ n.pow(e) }
+pure fn wrong() -> int
+    ensures result > 0
+{ (-2).pow(3) }
+pure fn negative() -> int
+    ensures true
+{ 1.pow(-1) }
+pure fn invalid() -> int
+    ensures true
+{ 1.pow(4294967296) }
+pure fn large() -> int
+    ensures result > 0
+{ 2.pow(65) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: powers "cube""#,
+            r#"disproved: powers "wrong""#,
+            r#"disproved: powers "negative""#,
+            r#"disproved: powers "invalid""#,
+            r#"unknown: powers "large""#,
+        ],
+        "{report}"
+    );
+    for exponent in ["-1", "4294967296"] {
+        assert!(report.contains(&format!("{exponent} is not a valid exponent")), "{report}");
+    }
 }
 
 #[test]

@@ -34,6 +34,7 @@ pub struct int: Show & Ord & Hash {
     /// The quotient, rounded down.
     pub pure fn div(self, divisor: int) -> int;
     pub pure fn abs(self) -> int;
+    /// An exponent of zero gives 1, even for zero. Exponents outside `0..=4294967295` panic.
     pub pure fn pow(self, exponent: int) -> int;
     /// The bits that both numbers have. For all bit operations, a negative number starts with endless
     /// ones: `(-1).bit_and(255)` is 255.

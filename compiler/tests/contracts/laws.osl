@@ -17,6 +17,16 @@ pure fn remainder(a: int, b: int) -> int
     a % b
 }
 
+pure fn integer_powers(n: int) -> bool
+    ensures result
+{
+    n.pow(0) == 1
+        && n.pow(1) == n
+        && n.pow(2) == n * n
+        && (-n).pow(3) == -n.pow(3)
+        && 2.pow(64) == 18446744073709551616
+}
+
 pure fn gcd_parity(n: int) -> int
     ensures result == if n % 2 == 0 { 2 } else { 1 }
 {
