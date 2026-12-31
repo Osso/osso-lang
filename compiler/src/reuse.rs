@@ -19,7 +19,7 @@ use foldhash::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A part of a program that other parts use.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Part {
     Function(FunctionId),
     Type(ItemId),
@@ -71,6 +71,9 @@ pub fn keys(
                 hash = hash_of(&(hash, input));
             }
         }
+        // Only the walk ignores order and multiplicity. The root hash keeps both.
+        open.sort_unstable();
+        open.dedup();
         roots.push((hash, groups.number(open)));
     }
     let dependencies = map_parallel(&groups.into_list(), |group| {

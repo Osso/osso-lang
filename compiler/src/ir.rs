@@ -23,7 +23,7 @@ pub struct Slot(pub u32);
 pub struct Label(pub u32);
 
 /// Identifies compiled code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum FunctionId {
     Body(BodyId),
     /// A body with the result `Option<T>`, which gives the word of the value, or 0 for `None`. So a
@@ -44,7 +44,7 @@ pub enum FunctionId {
 }
 
 /// The function that a version comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Original {
     Body,
     Opened,
@@ -53,7 +53,7 @@ pub enum Original {
 
 /// The parameters, by their position, and then the result that have a slot for each field instead of an
 /// object.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct InParts(u64);
 
 impl InParts {
@@ -112,7 +112,7 @@ pub struct Position {
 }
 
 /// A function of the runtime that is declared in `std` without a body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Native {
     pub item: ItemId,
     pub method: Option<u32>,

@@ -192,6 +192,21 @@ test "two" { assert(double(2) == 4); }"#;
 }
 
 #[test]
+fn changing_call_order_invalidates_only_the_edited_test() {
+    let main = "fn inc(x: int) -> int { x + 1 }\nfn twice(x: int) -> int { x * 2 }\nfn main() {}";
+    let tests = r#"use app::{inc, twice};
+test "before" { assert(inc(twice(2)) == 5); }
+test "after" { assert(twice(inc(2)) == 6); }"#;
+    let project = Project::new("order_keys", &[("main.osl", main), ("main.test.osl", tests)]);
+    assert_eq!(project.test(&[]).1, 0);
+    project.write("main.test.osl", &tests.replace("inc(twice(2))", "twice(inc(2))"));
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#"failed: app "before""#), "{report}");
+    assert!(report.ends_with("0 passed, 1 failed, 1 unchanged since their last pass"), "{report}");
+}
+
+#[test]
 fn a_json_field_rename_invalidates_only_tests_that_reach_the_type() {
     let source = r#"use std::json;
 use std::json::Json;
