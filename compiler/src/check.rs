@@ -245,6 +245,8 @@ impl<'a> Shared<'a> {
 }
 
 /// Reports constants that need their own value, each in the module of the first one.
+/// The reported set skips roots on earlier traces, but separate searches can
+/// still revisit the same part of a component.
 fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)> {
     let uses: HashMap<_, _> = constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
     let groups = components(&uses);
@@ -306,6 +308,9 @@ fn finish_order(uses: &HashMap<ItemId, &[Use]>) -> Vec<ItemId> {
 }
 
 /// The uses that lead from a constant back to it. The first entry is the constant itself.
+/// Each search saves one parent and reference span per discovered constant.
+/// It scans outgoing references at most once per visited constant, including
+/// references it rejects at component boundaries. It builds only the final path.
 fn path_to_itself(
     uses: &HashMap<ItemId, &[Use]>,
     groups: &HashMap<ItemId, ItemId>,
