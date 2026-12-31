@@ -1361,7 +1361,7 @@ impl<'a> Checker<'a> {
             Some(format!("{text}<{}>", list(&ty.args)?))
         };
         Some(match ty {
-            Type::Named(ty) => named(ty)?,
+            Type::Named(ty) => return named(ty),
             Type::Traits(traits) => {
                 traits.iter().map(named).collect::<Option<Vec<_>>>()?.join(" & ")
             }
@@ -1373,7 +1373,7 @@ impl<'a> Checker<'a> {
             Type::Fallible { value, errors } => {
                 format!("{} ! {}", render(value)?, self.render_union(errors, name)?)
             }
-            Type::Union(members) => self.render_union(members, name)?,
+            Type::Union(members) => return self.render_union(members, name),
             Type::Param(index) => {
                 self.generics.names.get(*index as usize).copied().unwrap_or("_").to_string()
             }
