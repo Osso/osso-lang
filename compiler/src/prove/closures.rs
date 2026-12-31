@@ -1233,11 +1233,11 @@ impl<'a> Prover<'a> {
         let mut pending = vec![set];
         let mut seen = foldhash::HashSet::default();
         while let Some(rows) = pending.pop() {
-            let Some((a, b)) = self.concatenations.get(rows) else { continue };
+            let Some((xs, ys)) = self.concatenations.get(rows) else { continue };
             if !seen.insert(rows) {
                 continue;
             }
-            let (a, b) = (self.distinct_source(a), self.distinct_source(b));
+            let (a, b) = (self.distinct_source(xs), self.distinct_source(ys));
             let size = format!("({count} {rows})");
             let left = format!("({count} {a})");
             let right = format!("({count} {b})");
@@ -1245,6 +1245,10 @@ impl<'a> Prover<'a> {
                 "(and (>= {size} {left}) (>= {size} {right}) (<= {size} (+ {left} {right})) \
                  (=> (= {a} {b}) (= {size} {left})))"
             ));
+            // `requires` can equate the original sequences, not their reduced sources.
+            if a != xs || b != ys {
+                state.path.push(format!("(=> (= {xs} {ys}) (= {size} {left} {right}))"));
+            }
             pending.extend([a, b]);
         }
     }
