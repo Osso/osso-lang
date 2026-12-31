@@ -172,13 +172,13 @@ fn empty_after(code: &[Op], index: usize) -> Option<Slot> {
 fn insert(function: &mut Function, mut drops: Vec<(usize, Slot)>) {
     drops.sort_unstable_by_key(|(index, slot)| (*index, slot.0));
     let mut drops = drops.into_iter().peekable();
-    let mut positions = std::mem::take(&mut function.positions).into_iter().peekable();
+    let mut positions = function.positions.iter_mut().peekable();
     let code = std::mem::take(&mut function.code);
+    function.code.reserve_exact(code.len() + 2 * drops.len());
     for (index, op) in code.into_iter().enumerate() {
-        let is_here = |position: &Position| position.operation as usize == index;
-        while let Some(mut position) = positions.next_if(is_here) {
+        let is_here = |position: &&mut Position| position.operation as usize == index;
+        while let Some(position) = positions.next_if(is_here) {
             position.operation = function.code.len() as u32;
-            function.positions.push(position);
         }
         function.code.push(op);
         while let Some((_, from)) = drops.next_if(|(after, _)| *after == index) {
