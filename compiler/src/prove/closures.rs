@@ -935,22 +935,26 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         let Some(each) = each else { return self.empty_result(path, ty) };
-        let holds = |item: &str| each.at(item);
-        let fails = |item: &str| format!("(not {})", each.at(item));
-        match path {
-            "List::all" => return Ok(self.for_items(list, |_, item| holds(item))),
-            "List::any" => {
-                return Ok(format!("(not {})", self.for_items(list, |_, item| fails(item))));
-            }
-            _ => {}
+        if path == "List::all" {
+            return Ok(self.for_items(list, |_, item| each.at(item)));
+        }
+        if path == "List::any" {
+            let none = self.for_items(list, |_, item| format!("(not {})", each.at(item)));
+            return Ok(format!("(not {none})"));
         }
         let result = self.symbol(ty)?;
         let facts = match path {
             "List::map" => {
                 self.record_mapped_entries(list, &each, &result, ty)?;
+                let count = self.fold_length(list, state);
+                self.counted_part(result.clone(), count, ty, state)?;
                 self.map_facts(list, &each, &result)
             }
-            "List::filter" => self.filter_facts(list, &each, &result, state)?,
+            "List::filter" => {
+                let facts = self.filter_facts(list, &each, &result, state)?;
+                self.filters.insert(result.clone(), (list.into(), each));
+                facts
+            }
             "List::find" | "List::position" => {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
                 let found = self.field(ty, SOME as usize, 0, &result)?;
@@ -964,12 +968,6 @@ impl<'a> Prover<'a> {
         // Every list has such a result, so these are facts everywhere.
         for fact in facts {
             self.tell(&format!("(assert {fact})"))?;
-        }
-        if path == "List::filter" {
-            self.filters.insert(result.clone(), (list.into(), each));
-        } else if path == "List::map" {
-            let count = self.fold_length(list, state);
-            return self.counted_part(result, count, ty, state);
         }
         Ok(result)
     }
