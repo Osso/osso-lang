@@ -223,6 +223,13 @@ fn a_change_gives_the_new_code_or_an_error() {
     let value = |live: &Live<Bound>| live.get().map_err(str::to_string)?.call(());
     assert_eq!(value(&live), Ok(1));
     assert!(!live.refresh());
+    std::fs::write(root.join("src/notes.txt"), "ignored").unwrap();
+    std::fs::write(root.join("src/.draft.osl"), "ignored").unwrap();
+    std::fs::create_dir(root.join("bindings")).unwrap();
+    std::fs::write(root.join("bindings/notes"), "no manifest").unwrap();
+    assert!(!live.refresh());
+    std::os::unix::fs::symlink(".", root.join("src/loop")).unwrap();
+    assert!(!live.refresh());
     let modified = file.metadata().unwrap().modified().unwrap();
     std::fs::write(&file, source("2")).unwrap();
     std::fs::File::open(&file).unwrap().set_modified(modified).unwrap();

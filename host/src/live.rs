@@ -40,8 +40,8 @@ impl<T> Live<T> {
         self.functions.as_ref().map_err(String::as_str)
     }
 
-    /// Builds and loads the project if its files changed, and says whether it did. It waits for the
-    /// build.
+    /// Returns true when the inputs or scan error changed. Waits for any build.
+    /// Use `get` to check whether loading succeeded.
     pub fn refresh(&mut self) -> bool {
         // The state is from before the build, so a change during the build gives another build.
         let state = self.read_state();
@@ -75,7 +75,7 @@ impl<T> Live<T> {
         read(&self.project.join("osso.toml"), false)?;
         read(&self.project.join("src"), false)?;
         let bindings = self.project.join("bindings");
-        if bindings.is_dir() {
+        if bindings.join("Cargo.toml").is_file() {
             read(&bindings, true)?;
         }
         Ok(hasher.finish())
@@ -85,21 +85,33 @@ impl<T> Live<T> {
 /// A same-size replacement can preserve the modification time.
 fn hash_entry(path: &Path, bindings: bool, hasher: &mut DefaultHasher) -> io::Result<()> {
     let metadata = path.metadata()?;
-    path.hash(hasher);
-    if metadata.is_dir() {
-        let mut entries = Vec::new();
-        for entry in path.read_dir()? {
-            let entry = entry?;
-            if bindings && entry.file_name() == "target" && entry.path().is_dir() {
-                continue;
-            }
-            entries.push(entry.path());
-        }
-        entries.sort();
-        return entries.iter().try_for_each(|entry| hash_entry(entry, bindings, hasher));
-    }
     if metadata.is_file() {
+        path.hash(hasher);
         std::fs::read(path)?.hash(hasher);
+        return Ok(());
     }
-    Ok(())
+    let mut entries = Vec::new();
+    for entry in path.read_dir()? {
+        let entry = entry?.path();
+        if tracked(&entry, bindings) {
+            entries.push(entry);
+        }
+    }
+    entries.sort();
+    entries.iter().try_for_each(|entry| hash_entry(entry, bindings, hasher))
+}
+
+/// Match project::collect_files and bindings::hash_files in the compiler.
+fn tracked(path: &Path, bindings: bool) -> bool {
+    let name = path.file_name().expect("directory entry");
+    if bindings {
+        return name != "target" || !path.is_dir();
+    }
+    if name.as_encoded_bytes().starts_with(b".") {
+        return false;
+    }
+    if path.is_dir() {
+        return !path.is_symlink();
+    }
+    path.extension().is_some_and(|ext| ext == "osl") && path.is_file()
 }
