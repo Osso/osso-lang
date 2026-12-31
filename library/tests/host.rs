@@ -216,9 +216,11 @@ fn a_change_gives_the_new_code_or_an_error() {
     let source = |body: &str| format!("pub fn value() -> int {{ {body} }}");
     let root = project("live", &source("1"));
     let file = root.join("src/main.osl");
-    let mut live: Live<Function<(), i64>> =
-        Live::new(osso(), &root, |library| library.function("value"));
-    let value = |live: &Live<Function<(), i64>>| live.get().map_err(str::to_string)?.call(());
+    type Bound = std::sync::Arc<Function<(), i64>>;
+    let mut live: Live<Bound> =
+        Live::new(osso(), &root, |library| library.function("value").map(Bound::new));
+    let original = live.get().unwrap().clone();
+    let value = |live: &Live<Bound>| live.get().map_err(str::to_string)?.call(());
     assert_eq!(value(&live), Ok(1));
     assert!(!live.refresh());
     std::fs::write(&file, source("20")).unwrap();
@@ -237,7 +239,9 @@ fn a_change_gives_the_new_code_or_an_error() {
     std::fs::write(&file, source("4000")).unwrap();
     assert!(live.refresh());
     assert_eq!(value(&live), Ok(4000));
+    drop(live);
     std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(original.call(()), Ok(1));
 }
 
 #[test]

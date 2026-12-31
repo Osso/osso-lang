@@ -60,7 +60,8 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] USER: compile Rust libraries once, then rebuild only our code. CHOSEN: a project puts its Rust crate in `bindings/`. `osso` builds it only when its files or the binding format change (a moved project keeps its object), keeps the shared object in `.osso/bindings/`, and deletes the Rust build directory.
 - [x] PROPOSED: Rust libraries are prebuilt in one shared object. Bindings expose owned, concrete types. CHOSEN: the libraries of `std` (HTTP, SQLite) are part of the `osso` command instead. A dev executable contains the shared object of its project.
 - [x] CHOSEN: a Rust program can load a program in Osso as a library, so a Rust project can move one part at a time. Each library has its own copy of the runtime, so several versions can be in one process. Calls use the byte format of the bindings, and `osso-host` compares the types of both sides before the first call.
-- [x] CHOSEN: `Live` of `osso-host` builds and loads a project again after a change. A failed build or a changed signature is an error, and never the old code. The host never unloads a library before process exit, because threads can still use it. When the dynamic loader rejects a file, the host releases its temporary descriptor (`rejected_files_do_not_keep_open_descriptors`).
+- [x] CHOSEN: `Live` of `osso-host` builds and loads a project again after a change. After a failed build or a changed signature, `Live::get()` returns the error instead of old code.
+- [x] CHOSEN: A bound function stays callable after reload and after the host drops `Live`. The host never unloads a library before process exit. When the dynamic loader rejects a file, the host releases its temporary descriptor.
 - [x] CHOSEN: `docs/wiki/bindings.md` tells how to write one, and `examples/bindings` is a complete project that the tests run.
 - [x] CHOSEN: a binding is a Rust function in `osso_binding::library!` and a declaration without a body in our language. The compiler compares both, with all structs and enums in them (E0135, E0450 to E0453). Data is copied; an `int` over 64 bits is a `ForeignError`.
 - [x] CHOSEN: no Rust panic crosses the boundary; the wrapper turns it into `ForeignError`.
@@ -88,6 +89,9 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it can load the Rust bindings directly).
 
 ## Tests asserting this spec
+
+- `host/tests/rejected.rs`: `rejected_files_do_not_keep_open_descriptors` checks descriptor counts after repeated loader errors.
+- `library/tests/host.rs`: `a_change_gives_the_new_code_or_an_error` checks new code, build and binding errors, recovery and a retained function after reload and drop.
 
 - `compiler/src/check/tests.rs`: `a_mixed_list_names_the_trait_of_its_items`, `mixed_list_help_requires_identical_trait_arguments`, and `mixed_collection_help_requires_one_trait_for_the_whole_list` check E0401 help and the suggested annotations. The focused tests for name resolution at the list site are:
   - `mixed_list_help_names_a_directly_imported_trait`: uses the unqualified name of a directly imported trait.
