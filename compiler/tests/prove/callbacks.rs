@@ -599,6 +599,13 @@ pure fn first(items: List<int>, names: List<str>)
 pure fn numbered(items: List<str>, x: str) requires items.contains(x) ensures true {
     assert(items.enumerate().position(p => p.1 == x).is_some());
 }
+pure fn nested(x: int, y: int) requires x != y ensures true {
+    let pairs = [x,y].enumerate();
+    assert(pairs.enumerate().position(p => p.1 == (0,x)) == Some(0));
+    assert([1,2].zip(pairs).position(p => p.1 == (1,y)) == Some(1));
+    assert([x,y].reversed().enumerate().position(p => p.1 == y) == Some(0));
+    assert("éλ".chars().enumerate().position(p => p.1 == "λ") == Some(1));
+}
 pure fn truncated(x: int) ensures true {
     assert([x, x+1].zip([0]).find(p => p.0 == x+1) == None);
 }
@@ -629,6 +636,7 @@ fn main() {}
             r#"proved: matches "present""#,
             r#"proved: matches "first""#,
             r#"proved: matches "numbered""#,
+            r#"proved: matches "nested""#,
             r#"proved: matches "truncated""#,
             r#"proved: matches "branch""#,
             r#"disproved: matches "miss""#,

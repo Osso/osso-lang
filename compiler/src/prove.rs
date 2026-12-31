@@ -2896,13 +2896,17 @@ impl<'a> Prover<'a> {
         state.path.push(format!("(= (seq.len {new}) {length})"));
     }
 
+    fn needs_view_read(&self, list: &str) -> bool {
+        self.read_sources.contains_key(list)
+            || self.pair_views.contains_key(list)
+            || self.reversed.contains_key(list)
+            || self.char_views.contains(list)
+            || self.map_views.get(list).is_some_and(|view| view.key_pair.is_some())
+    }
+
     fn record_read_source(&mut self, list: &str, old: &str) {
-        let source = self.read_sources.get(old).map_or(old, String::as_str);
-        if self.pair_views.contains_key(source)
-            || self.reversed.contains_key(source)
-            || self.char_views.contains(source)
-            || self.map_views.get(source).is_some_and(|view| view.key_pair.is_some())
-        {
+        if self.needs_view_read(old) {
+            let source = self.read_sources.get(old).map_or(old, String::as_str);
             self.read_sources.insert(list.into(), source.into());
         }
     }

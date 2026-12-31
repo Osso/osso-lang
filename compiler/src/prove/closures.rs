@@ -1316,6 +1316,10 @@ impl<'a> Prover<'a> {
             }
             _ => return Ok(None),
         };
+        // A view's source facts are attached by list_read, not by seq.indexof.
+        if self.needs_view_read(items) {
+            return Ok(None);
+        }
         Ok(Some(format!("(seq.indexof {items} {} 0)", one_item(target))))
     }
 
