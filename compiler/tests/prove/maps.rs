@@ -323,6 +323,20 @@ pure fn nested(a: Set<int>, b: Set<int>, first: bool, second: bool)
     ys.push(0);
     assert(ys[0] != ys[1]);
 }
+pure fn before(a: Set<int>, b: Set<int>, flag: bool) requires a.len() == 2 && b.len() == 2 ensures true {
+    let mut left = a.values();
+    let mut right = b.values();
+    left.push(0);
+    right.push(1);
+    let xs = if flag { left } else { right };
+    assert(xs[0] != xs[1]);
+}
+pure fn changed(a: Set<Option<bool>>, flag: bool) requires a.len() == 2 ensures true {
+    let mut left = a.values();
+    left[1] = left[0];
+    let xs = if flag { left } else { a.values() };
+    assert(xs[0] != xs[1]);
+}
 pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2 ensures true {
     let xs = if flag { donor.values() } else { [None, None] };
     assert(xs[0] != xs[1]);
@@ -337,10 +351,13 @@ pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2
             r#"proved: chosen_values "choose""#,
             r#"proved: chosen_values "two""#,
             r#"proved: chosen_values "nested""#,
+            r#"proved: chosen_values "before""#,
+            r#"disproved: chosen_values "changed""#,
             r#"disproved: chosen_values "opposite""#,
         ],
         "{report}"
     );
+    assert!(report.contains("flag = true"), "{report}");
     assert!(report.contains("flag = false"), "{report}");
 }
 

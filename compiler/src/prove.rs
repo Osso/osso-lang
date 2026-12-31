@@ -1288,7 +1288,11 @@ impl<'a> Prover<'a> {
 
     fn select(&mut self, condition: &str, a: &str, b: &str) -> Term {
         let value = format!("(ite {condition} {a} {b})");
-        let mut sources = [self.snapshot_sources(a), self.snapshot_sources(b)].concat();
+        let mut sources = [a, b]
+            .map(|side| {
+                self.snapshot_sources(self.read_sources.get(side).map_or(side, String::as_str))
+            })
+            .concat();
         if !sources.is_empty() {
             sources.sort_unstable();
             sources.dedup();
