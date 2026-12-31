@@ -13,12 +13,12 @@ use osso_runtime::value::{NONE, SOME, Value};
 
 const STEP_LIMIT: usize = 64;
 
-fn while_exits(paths: Flows<Term>, unit: &str, pending: &mut Vec<State>) -> Flows<Term> {
+fn loop_exits(paths: Flows<Term>, pending: &mut Vec<State>) -> Flows<Term> {
     let mut exits = Vec::new();
     for (state, exit) in paths {
         match exit {
             Exit::Value(_) | Exit::Continue => pending.push(state),
-            Exit::Break => exits.push((state, Exit::Value(unit.into()))),
+            Exit::Break(value) => exits.push((state, Exit::Value(value))),
             Exit::Return(_) => exits.push((state, exit)),
         }
     }
@@ -501,10 +501,10 @@ impl<'a> Prover<'a> {
         })
     }
 
-    pub(super) fn while_loop(
+    pub(super) fn repeat(
         &mut self,
         frame: Frame<'a>,
-        condition: &'a Condition,
+        condition: Option<&'a Condition>,
         body: &'a Expr,
         state: State,
     ) -> Step<Flows<Term>> {
@@ -516,7 +516,7 @@ impl<'a> Prover<'a> {
         let mut done = Vec::new();
         while let Some(state) = pending.pop() {
             // Exits in the guard belong to the enclosing scope, not to this body.
-            let exits = self.hold(frame, condition, state, &mut |this, state, holds| {
+            let mut visit = |this: &mut Self, state: State, holds: bool| {
                 if !this.may_reach(&state)? {
                     return Ok(Vec::new());
                 }
@@ -526,8 +526,12 @@ impl<'a> Prover<'a> {
                 this.list_step()?;
                 let paths = this.eval(frame, body, state)?;
                 let paths = this.loop_paths(paths, &unit)?;
-                Ok(while_exits(paths, &unit, &mut pending))
-            })?;
+                Ok(loop_exits(paths, &mut pending))
+            };
+            let exits = match condition {
+                Some(guard) => self.hold(frame, guard, state, &mut visit)?,
+                None => visit(self, state, true)?,
+            };
             done.extend(exits);
             if done.len() + pending.len() > super::MAX_FLOWS {
                 return unknown("the function has too many paths");
@@ -566,7 +570,7 @@ impl<'a> Prover<'a> {
                 this.loop_paths(paths, &unit)
             })?;
             for (_, exit) in &mut flows {
-                if matches!(exit, Exit::Value(_) | Exit::Break) {
+                if matches!(exit, Exit::Value(_) | Exit::Break(_)) {
                     *exit = Exit::Value(unit.clone());
                 }
             }

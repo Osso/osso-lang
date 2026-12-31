@@ -197,7 +197,7 @@ enum Exit<T> {
     Value(T),
     /// The function returns.
     Return(Term),
-    Break,
+    Break(Term),
     Continue,
 }
 
@@ -205,7 +205,7 @@ impl Exit<Term> {
     fn function_value(self) -> Term {
         match self {
             Self::Value(value) | Self::Return(value) => value,
-            Self::Break | Self::Continue => unreachable!("loop control cannot leave its body"),
+            Self::Break(_) | Self::Continue => unreachable!("loop control cannot leave its body"),
         }
     }
 }
@@ -961,7 +961,7 @@ impl<'a> Prover<'a> {
             match exit {
                 Exit::Value(value) => result.extend(next(self, state, value)?),
                 Exit::Return(value) => result.push((state, Exit::Return(value))),
-                Exit::Break => result.push((state, Exit::Break)),
+                Exit::Break(value) => result.push((state, Exit::Break(value))),
                 Exit::Continue => result.push((state, Exit::Continue)),
             }
         }
@@ -1287,13 +1287,18 @@ impl<'a> Prover<'a> {
             ExprKind::For { pattern, values, iterate: None, body } => {
                 self.for_sequence(frame, pattern, values, body, state)
             }
-            ExprKind::While { condition, body } => self.while_loop(frame, condition, body, state),
-            ExprKind::Loop(_) | ExprKind::For { .. } => {
-                unknown("it uses `loop` or a custom iterator")
+            ExprKind::While { condition, body } => self.repeat(frame, Some(condition), body, state),
+            ExprKind::Loop(body) => self.repeat(frame, None, body, state),
+            ExprKind::For { .. } => unknown("it uses a custom iterator"),
+            ExprKind::Break(None) => {
+                let unit = self.data(&Type::unit(), 0, &[])?;
+                Ok(vec![(state, Exit::Break(unit))])
             }
-            ExprKind::Break(None) => Ok(vec![(state, Exit::Break)]),
+            ExprKind::Break(Some(value)) => {
+                let paths = self.eval(frame, value, state)?;
+                self.then(paths, |_, state, value| Ok(vec![(state, Exit::Break(value))]))
+            }
             ExprKind::Continue => Ok(vec![(state, Exit::Continue)]),
-            ExprKind::Break(Some(_)) => unknown("it breaks with a value"),
             ExprKind::CallValue { callee, args } => self.call_value(frame, callee, args, state),
             ExprKind::Function(_) | ExprKind::Closure { .. } => {
                 unknown("it uses a function as a value")

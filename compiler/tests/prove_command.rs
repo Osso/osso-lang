@@ -1145,6 +1145,60 @@ fn main() {}
 }
 
 #[test]
+fn loop_results_follow_the_break_that_exits_each_path() {
+    let file = "repeat.osl";
+    write_program(
+        file,
+        r#"pure fn choose(stop: int) -> int
+    requires stop >= 0 && stop <= 5
+    ensures result == stop + 7
+{
+    let mut i = 0;
+    loop {
+        if i == stop { break i + 7; }
+        i += 1;
+    }
+}
+pure fn nested(skip: bool) -> int
+    ensures result == if skip { 21 } else { 11 }
+{
+    let mut i = 0;
+    loop {
+        i += 1;
+        if i == 1 && skip { continue; }
+        let k = loop { break i * 10; };
+        break k + 1;
+    }
+}
+pure fn wrong(x: bool) -> int
+    ensures result == 1
+{ loop { if x { break 2; } break 1; } }
+pure fn over() -> int
+    ensures result == 64
+{
+    let mut i = 0;
+    loop { if i == 64 { break i; } i += 1; }
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: repeat "choose""#,
+            r#"proved: repeat "nested""#,
+            r#"disproved: repeat "wrong""#,
+            r#"unknown: repeat "over""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("more than 64 steps"), "{report}");
+    assert!(report.contains("x = true"), "{report}");
+}
+
+#[test]
 fn while_proofs_need_every_reachable_path_to_finish() {
     let file = "guards.osl";
     write_program(
