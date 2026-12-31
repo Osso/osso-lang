@@ -304,6 +304,32 @@ pure fn wrong_membership(x: int) -> bool
 }
 
 #[test]
+fn membership_uses_overwrite_donors_and_nested_list_filters() {
+    let file = "member_sources.osl";
+    write_program(
+        file,
+        r#"pure fn copy(donor: Set<bool>) requires donor.has(true) && !donor.has(false) ensures true {
+    let mut xs = [false] + [false];
+    xs.overwrite(0, donor.values());
+    xs.push(false);
+    assert(xs.contains(true));
+}
+pure fn nested(xs: List<int>, ys: List<int>, key: int) ensures true {
+    let keep = xs.filter(x => x >= 0).filter(x => x < 10);
+    assert((keep + ys).contains(key) == ((xs.contains(key) && key >= 0 && key < 10) || ys.contains(key)));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: member_sources "copy""#, r#"proved: member_sources "nested""#],
+        "{report}"
+    );
+}
+
+#[test]
 fn set_membership_survives_filtered_and_shared_concatenations() {
     let file = "nested_sets.osl";
     let mut program = String::from(

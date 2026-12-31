@@ -83,6 +83,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         updates: HashMap::default(),
         slices: HashMap::default(),
         read_sources: HashMap::default(),
+        resize_sources: HashMap::default(),
         position_sorts: Vec::new(),
         map_writes: HashMap::default(),
         set_writes: HashMap::default(),
@@ -370,6 +371,8 @@ struct Prover<'a> {
     slices: HashMap<Term, (Term, Term)>,
     /// An observation after a list mutation also observes the original list at that index.
     read_sources: HashMap<Term, Term>,
+    /// Last indexed or range write before a run of pushes and pops.
+    resize_sources: HashMap<Term, Term>,
     /// Entry sorts with a declared key position function.
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
@@ -3196,6 +3199,10 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let sequence = self.define(new, of)?;
         self.record_read_source(&sequence, old);
+        if self.updates.contains_key(old) || self.resize_sources.contains_key(old) {
+            let source = self.resize_sources.get(old).map_or(old, String::as_str);
+            self.resize_sources.insert(sequence.clone(), source.into());
+        }
         self.record_resize(old, &sequence, pop, state);
         Ok(sequence)
     }

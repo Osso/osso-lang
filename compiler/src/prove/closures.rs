@@ -1311,7 +1311,7 @@ impl<'a> Prover<'a> {
 
     /// A filter or concatenation may share snapshots. Visit each source once per key.
     fn snapshot_membership(&self, list: &str, key: &str, state: &mut State) {
-        if self.set_views.is_empty() {
+        if self.set_views.is_empty() && self.filters.is_empty() {
             return;
         }
         let mut pending = vec![list];
@@ -1338,7 +1338,14 @@ impl<'a> Prover<'a> {
                     state.path.push(format!("(= (seq.contains {source} {raw}) {hit})"));
                 }
                 pending.push(input);
-            } else if let Some(old) = self.read_sources.get(source) {
+            } else if let Some((old, _, replacement)) = self.updates.get(source) {
+                pending.push(old);
+                if let Replacement::Range(part) = replacement {
+                    pending.push(part);
+                }
+            } else if let Some(old) =
+                self.resize_sources.get(source).or_else(|| self.read_sources.get(source))
+            {
                 pending.push(old);
             }
         }
