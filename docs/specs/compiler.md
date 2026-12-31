@@ -62,6 +62,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 
 ## How it works
 
+- [Generic scope lookup](../wiki/generic-scopes.md)
 - [Runtime values](../wiki/runtime.md)
 - The comment at the start of each file in `compiler/src/` describes its stage.
 
