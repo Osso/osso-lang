@@ -1533,12 +1533,32 @@ impl<'a> Prover<'a> {
             let PairLiteral { entries, order } = input.clone();
             return self.map_from(ty, &entries, order.as_deref());
         }
-        // Without the input pairs we only know that losing no entries preserves their order.
+        // If no key repeats, the entries keep their original order.
         let map = self.symbol(ty)?;
         let before = self.length(pairs);
         let after = self.length(&map);
         self.tell(&format!("(assert (or (= {map} {pairs}) (< 0 {after} {before})))"))?;
+        let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map construction") };
+        let Type::Tuple(fields) = &pair else { unreachable!("entry pair") };
+        if self.check_equality(&fields[0], &mut Vec::new()).is_ok() {
+            self.map_endpoints(&pair, pairs, &map)?;
+        }
         Ok(map)
+    }
+
+    /// The first key never moves. No later pair can overwrite the last input value.
+    fn map_endpoints(&mut self, pair: &Type, pairs: &str, map: &str) -> Step<()> {
+        let count = self.length(pairs);
+        let first = self.field(pair, 0, 0, &self.item(pairs, "0"))?;
+        let head = self.field(pair, 0, 0, &item_at(map, "0"))?;
+        let last = self.item(pairs, &format!("(- {count} 1)"));
+        let key = self.field(pair, 0, 0, &last)?;
+        let index = self.position_term(pair, map, &key)?;
+        let inside = self.has_index(map, &index);
+        let entry = item_at(map, &index);
+        self.tell(&format!(
+            "(assert (=> (> {count} 0) (and (= {head} {first}) {inside} (= {entry} {last}))))"
+        ))
     }
 
     fn string(
