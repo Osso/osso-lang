@@ -617,12 +617,8 @@ impl<'a> Prover<'a> {
             let ty = self.ty(frame, &frame.body.locals[param.0 as usize].ty);
             let value = self.symbol(&ty)?;
             match self.kind(&ty)? {
-                Kind::Map(pair) => self.bound_map_input(&pair, &value, &mut state)?,
-                Kind::Set(item) if !matches!(self.kind(&item)?, Kind::Bool) => {
-                    // An input set can use one row per member. Set::from(list) cannot:
-                    // its sequence also represents the original list, including repeats.
-                    let count = self.set_count_function(&ty)?;
-                    state.path.push(format!("(= ({count} {value}) (seq.len {value}))"));
+                kind @ (Kind::Map(_) | Kind::Set(_)) => {
+                    self.bound_key_input(&ty, &kind, &value, &mut state)?;
                 }
                 _ => {}
             }
@@ -653,7 +649,7 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
-    /// A map can contain each key only once. Count combinations of finite fields per variant.
+    /// Maps and sets can contain each key only once. Count combinations of finite fields per variant.
     fn finite_size(&self, ty: &Type, sizes: &mut HashMap<Type, Option<u64>>) -> Option<u64> {
         if let Some(size) = sizes.get(ty) {
             return *size;

@@ -752,7 +752,7 @@ fn main() {
 }
 
 #[test]
-fn finite_keys_bound_the_number_of_map_entries() {
+fn finite_keys_bound_map_and_set_sizes() {
     let file = "finite_keys.osl";
     write_program(
         file,
@@ -762,6 +762,9 @@ pure fn pairs(m: Map<(Flag, Flag), str>) -> int ensures result <= 9 { m.len() }
 pure fn impossible(m: Map<bool, int>) requires m.len() == 3 ensures false {}
 pure fn wrong(m: Map<bool, int>) -> int ensures result <= 1 { m.len() }
 pure fn repeats(xs: List<bool>) -> int ensures result <= 2 { xs.len() }
+pure fn options(s: Set<Option<bool>>) -> int ensures result <= 3 { s.len() }
+pure fn bits(s: Set<(bool, bool)>) -> int ensures result <= 4 { s.len() }
+pure fn too_small(s: Set<Option<bool>>) -> int ensures result < 3 { s.len() }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -775,6 +778,9 @@ pure fn repeats(xs: List<bool>) -> int ensures result <= 2 { xs.len() }
             r#"unknown: finite_keys "impossible""#,
             r#"disproved: finite_keys "wrong""#,
             r#"disproved: finite_keys "repeats""#,
+            r#"proved: finite_keys "options""#,
+            r#"proved: finite_keys "bits""#,
+            r#"disproved: finite_keys "too_small""#,
         ]
     );
 }

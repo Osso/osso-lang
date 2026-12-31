@@ -1538,8 +1538,8 @@ impl<'a> Prover<'a> {
         }
         if let Some((ty, set)) = self.set_views.get(list) {
             let member = self.checked_membership(ty, set, &item, state)?;
-            let first = format!("(seq.indexof {list} {} 0)", one_item(&item));
-            state.path.push(format!("(=> {inside} (and {member} (= {first} {index})))"));
+            state.path.push(format!("(=> {inside} {member})"));
+            state.path.push(Self::first_position_fact(list, &item, index, &inside));
         }
         if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
             state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);
@@ -1559,24 +1559,47 @@ impl<'a> Prover<'a> {
         Ok(format!("(=> {inside} (= {position} {index}))"))
     }
 
-    pub(super) fn bound_map_input(
+    fn first_position_fact(list: &str, item: &str, index: &str, inside: &str) -> Term {
+        let first = format!("(seq.indexof {list} {} 0)", one_item(item));
+        format!("(=> {inside} (= {first} {index}))")
+    }
+
+    pub(super) fn bound_key_input(
         &mut self,
-        pair: &Type,
-        map: &str,
+        ty: &Type,
+        kind: &Kind,
+        rows: &str,
         state: &mut State,
     ) -> Step<()> {
-        let Type::Tuple(fields) = pair else { unreachable!("entry pair") };
-        let Some(count) = self.finite_size(&fields[0], &mut Default::default()) else {
+        let key = match kind {
+            Kind::Map(Type::Tuple(fields)) => &fields[0],
+            Kind::Set(item) => {
+                if matches!(self.kind(item)?, Kind::Bool) {
+                    return Ok(()); // Boolean sets count the two membership flags directly.
+                }
+                // A direct set parameter can use one row per member, unlike Set::from(list).
+                let count = self.set_count_function(ty)?;
+                state.path.push(format!("(= ({count} {rows}) (seq.len {rows}))"));
+                item
+            }
+            _ => unreachable!("map or set input"),
+        };
+        let Some(count) = self.finite_size(key, &mut Default::default()) else {
             return Ok(());
         };
-        state.path.push(format!("(<= (seq.len {map}) {count})"));
+        state.path.push(format!("(<= (seq.len {rows}) {count})"));
         // A size bound alone still permits solver examples with duplicate keys.
-        if count <= STEP_LIMIT as u64 {
-            for i in 0..count {
-                let index = i.to_string();
-                let inside = self.has_index(map, &index);
-                state.path.push(self.key_position_fact(pair, map, &index, &inside)?);
-            }
+        if count > STEP_LIMIT as u64 {
+            return Ok(());
+        }
+        for i in 0..count {
+            let index = i.to_string();
+            let inside = self.has_index(rows, &index);
+            let fact = match kind {
+                Kind::Map(pair) => self.key_position_fact(pair, rows, &index, &inside)?,
+                _ => Self::first_position_fact(rows, &self.item(rows, &index), &index, &inside),
+            };
+            state.path.push(fact);
         }
         Ok(())
     }
