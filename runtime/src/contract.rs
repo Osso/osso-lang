@@ -93,22 +93,20 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
     let named = if guided { named } else { &[] };
     let mut source =
         Source { state: case as u64, size, named, room: MAX_NAMED_ITEMS, known: named.to_vec() };
-    let mut args: Vec<Value> = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        let mut value = source.argument(input, guided)?;
-        let earlier = &input.hints.earlier;
-        if guided && !earlier.is_empty() && source.below(2) == 0 {
-            let index = earlier[source.below(earlier.len())];
-            // Either side can have a literal hint. Try both directions.
-            if case.is_multiple_of(2) {
-                value = args[index].clone();
-            } else {
-                args[index] = value.clone();
-            }
-        }
-        args.push(value);
+    let mut args =
+        inputs.iter().map(|input| source.argument(input, guided)).collect::<Option<Vec<_>>>()?;
+    if guided && inputs.iter().any(|input| !input.hints.earlier.is_empty()) {
+        source.share_equal_arguments(inputs, &mut args);
     }
     Some(args)
+}
+
+fn representative(parents: &mut [usize], mut index: usize) -> usize {
+    while parents[index] != index {
+        parents[index] = parents[parents[index]];
+        index = parents[index];
+    }
+    index
 }
 
 /// Calls the function with one input. Gives the failure, if there is one.
@@ -269,6 +267,30 @@ impl Source<'_> {
         };
         self.known.push(count as i64);
         count
+    }
+
+    /// Join selected equalities before copying. A later literal can then reach the
+    /// whole chain without making every candidate satisfy every arm of an `||`.
+    fn share_equal_arguments(&mut self, inputs: &[Input], args: &mut [Value]) {
+        let mut parents: Vec<_> = (0..args.len()).collect();
+        for (i, input) in inputs.iter().enumerate() {
+            for &j in &input.hints.earlier {
+                let choice = self.below(4);
+                let (from, to) = match choice {
+                    0 => (i, j),
+                    1 => (j, i),
+                    _ => continue,
+                };
+                let from = representative(&mut parents, from);
+                parents[from] = representative(&mut parents, to);
+            }
+        }
+        for i in 0..args.len() {
+            let source = representative(&mut parents, i);
+            if source != i {
+                args[i] = args[source].clone();
+            }
+        }
     }
 
     fn argument(&mut self, input: &Input, guided: bool) -> Option<Value> {
