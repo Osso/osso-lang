@@ -367,25 +367,36 @@ bytes. Numbers do not use this budget. The checker does not guarantee
 that it will try each suggested value or that any input will meet `requires`.
 See [literal argument generation](proofs.md#literal-arguments-in-generated-checks).
 
-A check tries at most 10,000 candidates and uses at most 500 inputs that meet
-`requires`. It checks the two-second limit after each call returns or rejects
-an input. A function with no parameters needs just one call. That call can pass,
-fail, or give `too few inputs` if `requires` rejects it.
-For a function with parameters, if fewer than 20 inputs meet `requires` and no test failure occurs,
-it reports `too few inputs` with the count and the minimum for a pass.
-The next run tries again. Add a test that calls the function with a valid input
-to check that case directly.
+A generated check of a function with no parameters makes one call. If the call
+returns normally, the check passes with one generated input. If the function's
+own `requires` rejects the call, the check reports `too few inputs` with zero
+accepted inputs and explains that the only call was rejected. It does not
+report a minimum or suggest a different input. A panic or a failed
+postcondition is a failure.
 
-Use `osso test --counts` to see how many generated inputs each contract check
-used. Before the test summary, it prints one line for each generated contract
-check that ran and passed. For example:
+For a function with parameters, the checker tries at most 10,000 candidates and
+stops at 500 accepted inputs. It checks the two-second sampling limit after a
+call returns normally or rejects the input. This limit does not interrupt a
+call. The separate per-test `--limit` also applies to functions with no
+parameters. If the check ends without a failure and fewer than 20 inputs met
+`requires`, it reports `too few inputs` with the count and the minimum for a
+pass. It suggests a test that calls the function with a valid input.
+
+A `too few inputs` result does not count as a pass or a failure in the summary.
+It does not change the exit code, and the next run that selects the check tries
+again.
+
+Use `osso test --counts` to print accepted input counts before the summary. It
+prints one line for each generated check that ran and passed. For example:
 
 ```text
+checked: app "contract of answer": 1 generated input
 checked: app "contract of identity": 500 generated inputs
 ```
 
-Reused passes and ordinary tests do not get these lines. The option does not
-change reports of too few inputs, pass caching, input generation, or `osso prove`.
+Failed or undecided checks, reused passes, and ordinary tests do not get these
+lines. The option does not change reports of too few inputs, pass caching,
+input generation, or `osso prove`.
 
 ## What costs time
 
