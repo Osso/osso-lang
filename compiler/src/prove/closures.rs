@@ -40,7 +40,10 @@ enum Visits {
 
 fn indexed_assignment(body: &Expr) -> Option<(LocalId, &Type)> {
     let ExprKind::Block { statements, value: None } = &body.kind else { return None };
-    let [Statement::Assign { place, .. }] = &statements[..] else { return None };
+    let [bindings @ .., Statement::Assign { place, .. }] = &statements[..] else { return None };
+    if !bindings.iter().all(|s| matches!(s, Statement::Let { .. })) {
+        return None;
+    }
     let ExprKind::Index { value, .. } = &place.kind else { return None };
     let ExprKind::Local(id) = value.kind else { return None };
     Some((id, &value.ty))
@@ -665,9 +668,9 @@ impl<'a> Prover<'a> {
         index: Term,
         within: Term,
     ) -> Step<State> {
-        let Some((id, ty)) =
-            indexed_assignment(body).filter(|(_, ty)| matches!(self.kind(ty), Ok(Kind::Bytes)))
-        else {
+        let Some((id, ty)) = indexed_assignment(body).filter(|(id, ty)| {
+            state.locals.contains_key(id) && matches!(self.kind(ty), Ok(Kind::Bytes))
+        }) else {
             return unknown("`prove` needs known integer endpoints for a range loop");
         };
         self.list_step()?;

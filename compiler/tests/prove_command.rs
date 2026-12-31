@@ -1335,6 +1335,29 @@ fn symbolic_byte_updates_check_an_arbitrary_iteration() {
     }
     data
 }
+pure fn average(input: bytes, row: int, step: int, row_size: int, y: int) -> bytes
+    requires row >= 0 && step >= 1 && row + row_size <= input.len()
+    requires y <= 0 || row > row_size
+    ensures result.len() == input.len()
+{
+    let mut data = input;
+    let above = row - row_size - 1;
+    for index in 0..row_size {
+        let left = if index >= step { data[row + index - step] } else { 0 };
+        let up = if y > 0 { data[above + index] } else { 0 };
+        let mean = (left + up).shift_right(1);
+        data[row + index] = (data[row + index] + mean).bit_and(255);
+    }
+    data
+}
+pure fn temporary(input: bytes)
+    ensures true
+{
+    for at in 0..input.len() {
+        let mut copy = input;
+        copy[at] = 0;
+    }
+}
 pure fn inclusive(input: bytes, row: int, step: int, row_size: int) -> bytes
     requires row >= 0 && step >= 1 && row + row_size <= input.len()
     ensures result.len() == input.len()
@@ -1384,6 +1407,8 @@ fn main() {}
         verdicts_without_locations(&report),
         [
             r#"proved: symbolic_byte_updates "sub""#,
+            r#"proved: symbolic_byte_updates "average""#,
+            r#"unknown: symbolic_byte_updates "temporary""#,
             r#"disproved: symbolic_byte_updates "inclusive""#,
             r#"disproved: symbolic_byte_updates "wrong_length""#,
             r#"disproved: symbolic_byte_updates "invalid_byte""#,
