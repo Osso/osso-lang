@@ -73,7 +73,8 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
     let results = map_parallel(&modules, |module| check_module(&shared, *module));
     let constants: Vec<_> = results.iter().flat_map(|(_, _, constants)| constants).collect();
     let cycles = cycles(program, &constants);
-    let mut checked = Checked::default();
+    let body_count = results.iter().map(|(bodies, _, _)| bodies.len()).sum();
+    let mut checked = Checked { bodies: Vec::with_capacity(body_count), ..Checked::default() };
     let mut uses = Vec::new();
     for (module, (bodies, mut errors, _)) in modules.into_iter().zip(results) {
         errors
@@ -797,15 +798,14 @@ impl<'a> Checker<'a> {
         }
         let mut defaults = Vec::new();
         self.no_body = Some("a default value");
-        for (param, signature) in function.params.iter().zip(&signature.params) {
+        for (index, param) in function.params.iter().enumerate() {
+            let Some(value) = &param.default else { continue };
             // A default cannot use other parameters, because the caller evaluates it.
-            let default = param.default.as_ref().map(|value| {
-                let scopes = std::mem::replace(&mut self.scopes, vec![LocalScope::default()]);
-                let value = self.expect(value, &signature.ty);
-                self.scopes = scopes;
-                value
-            });
-            defaults.push(default);
+            let scopes = std::mem::replace(&mut self.scopes, vec![LocalScope::default()]);
+            let value = self.expect(value, &signature.params[index].ty);
+            self.scopes = scopes;
+            defaults.resize_with(index, || None);
+            defaults.push(Some(value));
         }
         self.no_body = None;
         for (param, signature) in function.params.iter().zip(&signature.params) {
