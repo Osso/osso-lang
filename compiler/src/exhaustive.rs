@@ -169,6 +169,13 @@ impl<'a> Column<'a> {
         }
     }
 
+    fn expanded<'r>(self, rows: &'r [Row<'a>]) -> Column<'r> {
+        match self {
+            Self::Root(_) => self,
+            Self::Fields(_) => Column::Fields(rows),
+        }
+    }
+
     fn only_wildcards(self, rows: &[Row]) -> bool {
         !matches!(self, Self::Root(matrix) if !matrix.variants.is_empty())
             && rows.iter().all(|row| *row[0] == Shape::Any)
@@ -333,10 +340,7 @@ fn useful<T: Clone, S: Borrow<Space<T>>>(
     let rows = expand(column.rows());
     match row[0] {
         Shape::Or(choices) => {
-            let expanded = match column {
-                Column::Root(_) => column,
-                Column::Fields(_) => Column::Fields(&rows),
-            };
+            let expanded = column.expanded(&rows);
             choices
                 .iter()
                 .any(|choice| useful(expanded, &[&[choice], &row[1..]].concat(), types, space))
@@ -357,18 +361,20 @@ fn useful<T: Clone, S: Borrow<Space<T>>>(
             if fields.is_empty() {
                 return useful(Column::Fields(&inner), &row[1..], rest, space);
             }
-            let cases = space(first);
-            let field_types: &[T] = match (cases.borrow(), constructor) {
-                (Space::Sum(cases), Constructor::Variant(index)) => &cases[*index].fields,
-                (Space::Product { fields, .. }, _) => fields,
-                _ => &[],
-            };
-            let types = [field_types, rest].concat();
+            let types = [field_types(space(first).borrow(), constructor), rest].concat();
             let mut fields: Row = fields.iter().collect();
             fields.extend(&row[1..]);
             useful(Column::Fields(&inner), &fields, &types, space)
         }
         Shape::Any => useful_wildcard(column, &rows, &row[1..], types, space),
+    }
+}
+
+fn field_types<'a, T>(space: &'a Space<T>, constructor: &Constructor) -> &'a [T] {
+    match (space, constructor) {
+        (Space::Sum(cases), Constructor::Variant(index)) => &cases[*index].fields,
+        (Space::Product { fields, .. }, _) => fields,
+        _ => &[],
     }
 }
 
