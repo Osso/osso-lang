@@ -146,6 +146,45 @@ pure fn stale_pairs_after_write() -> List<int>
 }
 
 #[test]
+fn map_from_pairs_keeps_the_first_key_and_the_last_value() {
+    let file = "map_pair_edges.osl";
+    write_program(
+        file,
+        r#"pure fn head(pairs: List<(int, int)>) -> int
+    requires pairs.len() > 0
+    ensures result == pairs[0].0
+{ Map::from(pairs).keys()[0] }
+
+pure fn tail(pairs: List<(int, int)>) -> Option<int>
+    requires pairs.len() > 0
+    ensures result == Some(pairs[pairs.len() - 1].1)
+{ Map::from(pairs).get(pairs[pairs.len() - 1].0) }
+
+pure fn wrong_first_value(pairs: List<(int, int)>) -> Option<int>
+    requires pairs.len() == 2 && pairs[0].0 == pairs[1].0 && pairs[0].1 != pairs[1].1
+    ensures result == Some(pairs[0].1)
+{ Map::from(pairs).get(pairs[0].0) }
+"#,
+    );
+    let (report, code) = osso_with_timeout(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_pair_edges "head""#,
+            r#"proved: map_pair_edges "tail""#,
+            r#"disproved: map_pair_edges "wrong_first_value""#,
+        ],
+        "{report}"
+    );
+    assert!(
+        report.contains("the contract does not hold: ensures result == Some(pairs[0].1)"),
+        "{report}"
+    );
+    assert!(report.contains("pairs = [("), "{report}");
+}
+
+#[test]
 fn map_views_keep_insertion_order_and_repeated_values() {
     let file = "map_views.osl";
     write_program(
