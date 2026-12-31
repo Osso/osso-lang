@@ -59,7 +59,9 @@ The target applies to the outer value, not nested list items. A direct `str`
 target uses the compared unit: UTF-8 bytes for `byte_len()` and Unicode scalars
 for `char_count()`. A target from the shared number pool can use either unit.
 When both direct units occur on the same parameter or in a selected string group, `paired_text` can combine
-the selected target with a random hint in the other unit. Each scalar leaves
+the selected target with one random hint in the other unit. If that pair is
+impossible or exceeds the budget, the original target still applies on its own.
+Each scalar leaves
 one to four bytes for each remaining scalar. A combined draw charges and records
 only the byte count. Single-unit draws remain possible, including under `||`.
 The other two candidates use ordinary generation, without
@@ -68,11 +70,12 @@ condition. The check still runs the complete `requires` and rejects inputs that
 do not meet it.
 
 Each candidate has a shared budget of 4,096 for direct and pooled length targets and
-selected text and byte literals. Text uses its UTF-8 byte length and a byte
-literal uses its byte count. If a selected literal does not fit, the generator
+selected text and byte literals. A text literal uses its UTF-8 byte length and a
+byte literal uses its byte count. A scalar target alone costs the number of
+scalars, not the encoded byte count. If a selected literal does not fit, the generator
 uses the normal shape-based path, which can still select a direct or pooled
-length target. If the selected target does not fit, it uses an ordinary count
-of at most eight. When a text or byte literal fits, its byte count can guide
+length target. If the single target does not fit, it uses an ordinary count
+of at most eight, measured in scalars for text. When a text or byte literal fits, its byte count can guide
 later numeric arguments. A directly selected numeric hint (whole number, exact fraction, or `float`)
 does not use the budget or add a value to the list that guides later numeric
 arguments.
