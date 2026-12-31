@@ -480,6 +480,28 @@ fn err_local_help_qualifies_the_suggested_binding_type() {
 }
 
 #[test]
+fn wrapped_matches_keep_distinct_instantiations_of_the_same_enum() {
+    let check = |last: &str| {
+        errors(&format!(
+            "enum Boxed<T> {{ Value(T) }}
+         enum Event {{ Flag(Boxed<bool>), Count(Boxed<int>) }}
+         fn f(e: Event) {{ match e {{
+            Event::Flag(Boxed::Value(true)) => {{}},
+            Event::Count(Boxed::Value(1)) => {{}},
+            Event::Flag(Boxed::Value(false)) => {{}},
+            {last}
+         }} }}"
+        ))
+    };
+    let gap = "Event::Count(Boxed::Value(_))";
+    assert_eq!(
+        check(""),
+        [format!("E0426 the match does not cover `{gap}` [add an arm: `{gap} => ...,`]")]
+    );
+    assert_eq!(check(&format!("{gap} => {{}}")), NONE);
+}
+
+#[test]
 fn error_patterns_qualify_nested_arguments() {
     let check = |arm: &str| {
         check_with_events(&format!(

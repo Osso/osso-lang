@@ -11,10 +11,11 @@ use crate::resolve::{ItemId, suggest};
 use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
+use foldhash::HashMap;
 use osso_runtime::number::compare;
-use std::borrow::Cow;
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 impl<'a> Checker<'a> {
     /// Checks a pattern against the type of the value and declares its variables.
@@ -548,13 +549,15 @@ impl<'a> Checker<'a> {
     pub(super) fn check_arms(&mut self, arms: &[(&Pattern, bool)], ty: &Type, span: Span) {
         let ty = self.inference.resolve(ty);
         // A case list includes every variant, even when an arm tests just one field.
-        let root = OnceCell::new();
+        let spaces = RefCell::new(HashMap::default());
         let space = |part: &Type| {
-            if part == &ty {
-                Cow::Borrowed(root.get_or_init(|| self.space(&ty)))
-            } else {
-                Cow::Owned(self.space(part))
+            let mut cache = spaces.borrow_mut();
+            if let Some(cases) = cache.get(part) {
+                return Rc::clone(cases);
             }
+            let cases = Rc::new(self.space(part));
+            cache.insert(part.clone(), Rc::clone(&cases));
+            cases
         };
         let shapes: Vec<_> = arms.iter().map(|(pattern, _)| self.shape(pattern)).collect();
         let mut rows = Matrix::default();
