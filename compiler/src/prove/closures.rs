@@ -1130,9 +1130,24 @@ impl<'a> Prover<'a> {
         facts
     }
 
+    fn projected_membership(&self, rows: &str, key: &Projection) -> Term {
+        let length = self.length(&key.source);
+        let columns = self.for_items(&key.source, |index, input| {
+            format!("(= {} {})", key.each.at(input), item_at("row", index))
+        });
+        // Bind the row before the column quantifier shadows the outer index.
+        let miss = self.for_items(rows, |_, item| {
+            format!("(let ((row {item})) (not (and (= (seq.len row) {length}) {columns})))")
+        });
+        format!("(not {miss})")
+    }
+
     /// Compare projected keys at lookup, not every pair of lists a program maps.
     pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
+        let hit = self.list_contains(list, key);
         if let Some(current) = self.projections.get(key) {
+            let matches = self.projected_membership(list, current);
+            state.path.push(format!("(= {hit} {matches})"));
             for (other, prior) in &self.projections {
                 if other == key || prior.source != current.source || prior.ty != current.ty {
                     continue;
@@ -1143,7 +1158,6 @@ impl<'a> Prover<'a> {
                 state.path.push(format!("(=> {same} (= {other} {key}))"));
             }
         }
-        let hit = self.list_contains(list, key);
         // Z3 does not always connect seq.contains on boxed values to an indexed read.
         let absent = self.for_items(list, |_, item| format!("(not (= {item} {key}))"));
         state.path.push(format!("(=> (not {hit}) {absent})"));

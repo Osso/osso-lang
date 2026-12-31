@@ -52,6 +52,15 @@ fn projected_row_keys_follow_the_captured_values() {
 {
     Set::from(rows).has(source.map(x => x + shift))
 }
+pure fn by_column(rows: List<List<int>>, xs: List<int>, d: int) -> bool
+    ensures result == rows.any(row => row.len() == xs.len()
+        && xs.enumerate().all(((i, x)) => x + d == row[i]))
+{
+    Set::from(rows).has(xs.map(x => x + d))
+}
+pure fn shorter(x: int) ensures true {
+    assert(Set::from([[x,x]]).has([x].map(y => y)));
+}
 pure fn branches(rows: List<List<int>>, xs: List<int>, d: int, flag: bool) ensures true {
     let set = Set::from(rows);
     let key = if flag { xs.map(x => x + d) } else { xs.map(x => x - d) };
@@ -74,6 +83,8 @@ pure fn changed(x: int) ensures true {
         verdicts_without_locations(&report),
         [
             r#"proved: row_keys "lookup""#,
+            r#"proved: row_keys "by_column""#,
+            r#"disproved: row_keys "shorter""#,
             r#"proved: row_keys "branches""#,
             r#"disproved: row_keys "changed""#,
         ],
