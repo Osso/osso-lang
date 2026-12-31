@@ -6,6 +6,7 @@ use super::{
 };
 use crate::hir::{Expr, ExprKind, Pattern};
 use crate::ir::{Callee, FunctionId};
+use crate::lower::counted::Order;
 use crate::types::Type;
 use osso_runtime::number;
 use osso_runtime::value::{NONE, SOME, Value};
@@ -22,7 +23,7 @@ pub(super) struct Closure<'a> {
 enum Sequence {
     List(Term),
     Bytes(Term),
-    Range(Value),
+    Range { first: Value, step: i64 },
 }
 
 fn endpoint(term: &str, state: &State) -> Option<Value> {
@@ -34,15 +35,21 @@ fn endpoint(term: &str, state: &State) -> Option<Value> {
 }
 
 /// No path can read beyond the first over-budget item, but it can stop earlier.
-fn range_visits(first: &Value, last: &Value, inclusive: bool) -> usize {
-    if number::compare(first, last) == Some(std::cmp::Ordering::Greater) {
-        return 0;
-    }
-    let distance = number::subtract(last, first);
-    match distance.as_wide() {
-        Some(n) if n <= STEP_LIMIT as i128 => n as usize + usize::from(inclusive),
-        _ => STEP_LIMIT + 1,
-    }
+fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> (Sequence, usize) {
+    let last = if inclusive { end } else { number::subtract(&end, &Value::int(1)) };
+    let distance = number::subtract(&last, &start);
+    let (first, step) = match order {
+        Order::Up => (start, 1),
+        Order::Down => (last, -1),
+        Order::Steps(step) => (start, i64::from(*step)),
+    };
+    let count = match distance.as_wide() {
+        Some(n) if n < 0 => 0,
+        Some(n) => (n / i128::from(step.abs())).min(STEP_LIMIT as i128) as usize + 1,
+        None if number::compare(&distance, &Value::int(0)) == Some(std::cmp::Ordering::Less) => 0,
+        None => STEP_LIMIT + 1,
+    };
+    (Sequence::Range { first, step }, count)
 }
 
 /// The value of a closure, as a term that contains the name of its item.
@@ -443,7 +450,8 @@ impl<'a> Prover<'a> {
         values: &'a Expr,
         state: State,
     ) -> Step<Flows<(Sequence, usize)>> {
-        if let ExprKind::Range { start, end, inclusive } = &values.kind {
+        let (range, order) = self.context.range_order(values);
+        if let ExprKind::Range { start, end, inclusive } = &range.kind {
             let flows = self.eval_all(frame, &[start, end], state)?;
             return self.then(flows, |_, state, bounds| {
                 let (Some(first), Some(last)) =
@@ -451,8 +459,8 @@ impl<'a> Prover<'a> {
                 else {
                     return unknown("`prove` needs known integer endpoints for a range loop");
                 };
-                let length = range_visits(&first, &last, *inclusive);
-                Ok(vec![(state, Exit::Value((Sequence::Range(first), length)))])
+                let sequence = range_sequence(first, last, *inclusive, &order);
+                Ok(vec![(state, Exit::Value(sequence))])
             });
         }
         let ty = self.ty(frame, &values.ty);
@@ -495,8 +503,8 @@ impl<'a> Prover<'a> {
                 let item = match &sequence {
                     Sequence::List(list) => this.list_read(list, &index.to_string(), &mut state)?.1,
                     Sequence::Bytes(data) => this.read_byte(data, &index.to_string())?.1,
-                    Sequence::Range(first) => {
-                        let value = number::add(first, &Value::int(index as i64));
+                    Sequence::Range { first, step } => {
+                        let value = number::add(first, &Value::int(index as i64 * step));
                         super::numeric_term(&value, false)
                     }
                 };

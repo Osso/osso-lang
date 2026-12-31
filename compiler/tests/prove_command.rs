@@ -972,6 +972,51 @@ fn main() {}
 }
 
 #[test]
+fn counted_loop_methods_preserve_order_and_inclusion() {
+    let file = "counted.osl";
+    write_program(
+        file,
+        r#"pure fn reverse() -> int
+    ensures result == 32121
+{
+    let mut s = 0;
+    for i in (1..4).reversed() { s = s * 10 + i; }
+    for i in (1..=2).reversed() { s = s * 10 + i; }
+    for _ in (3..1).reversed() { return 0; }
+    s
+}
+pure fn steps() -> int
+    ensures result == 13513
+{
+    let mut s = 0;
+    for i in (1..=5).step_by(2) { s = s * 10 + i; }
+    for i in (1..5).step_by(2) { s = s * 10 + i; }
+    s
+}
+pure fn wrong() -> int
+    ensures result == 1
+{ for i in (1..4).reversed() { return i; } 0 }
+pure fn dynamic(step: int)
+    requires step > 0
+{ for _ in (1..4).step_by(step) {} }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: counted "reverse""#,
+            r#"proved: counted "steps""#,
+            r#"disproved: counted "wrong""#,
+            r#"unknown: counted "dynamic""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn loop_exits_keep_writes_and_target_the_innermost_body() {
     let file = "exits.osl";
     write_program(

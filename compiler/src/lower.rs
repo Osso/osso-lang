@@ -1,6 +1,6 @@
 //! Lowers typed trees to the intermediate form.
 
-mod counted;
+pub(crate) mod counted;
 mod cursor;
 mod equality;
 mod length;

@@ -2,16 +2,15 @@
 //! builds no list.
 
 use super::optional::method_call;
-use super::{Builder, Loop, ONE};
+use super::{Builder, Context, Loop, ONE, Value};
 use crate::ast::BinaryOp;
 use crate::hir::{self, ExprKind};
 use crate::ir::{Constant, Op, Operand, Operands, Slot};
 
-enum Order<'a> {
+pub(crate) enum Order {
     Up,
     Down,
-    /// The literal of the step.
-    Steps(&'a hir::Expr),
+    Steps(u32),
 }
 
 impl<'a> Builder<'_, 'a> {
@@ -22,7 +21,7 @@ impl<'a> Builder<'_, 'a> {
         values: &'a hir::Expr,
         body: &'a hir::Expr,
     ) -> Option<Slot> {
-        let (range, order) = self.order_of(values);
+        let (range, order) = self.shared.context.range_order(values);
         let ExprKind::Range { start, end: last, inclusive } = &range.kind else { return None };
         let start = self.value(start);
         let last = self.value(last);
@@ -51,7 +50,7 @@ impl<'a> Builder<'_, 'a> {
         let value = self.fill(|to| Op::Copy { to, from: position });
         if !is_end_first {
             let distance = match order {
-                Order::Steps(step) => self.value(step),
+                Order::Steps(step) => self.word(Value::int(step.into()).into_word()),
                 Order::Up | Order::Down => self.word(ONE),
             };
             let operator = if is_down { BinaryOp::Sub } else { BinaryOp::Add };
@@ -64,25 +63,22 @@ impl<'a> Builder<'_, 'a> {
         self.drop(limit);
         Some(self.unit())
     }
+}
 
-    fn order_of(&self, values: &'a hir::Expr) -> (&'a hir::Expr, Order<'a>) {
-        let context = self.shared.context;
-        let is_method = |callee: &hir::Callee, name| {
-            callee.item == context.range && context.is_method(callee, name)
-        };
+impl Context<'_> {
+    pub(crate) fn range_order<'a>(&self, values: &'a hir::Expr) -> (&'a hir::Expr, Order) {
+        let is_method =
+            |callee: &hir::Callee, name| callee.item == self.range && self.is_method(callee, name);
         if let Some((range, _)) = method_call(values, |callee| is_method(callee, "reversed")) {
             return (range, Order::Down);
         }
-        match method_call(values, |callee| is_method(callee, "step_by")) {
-            Some((range, [step])) if is_positive_literal(&step.value) => {
-                (range, Order::Steps(&step.value))
-            }
-            _ => (values, Order::Up),
+        if let Some((range, [step])) = method_call(values, |callee| is_method(callee, "step_by"))
+            && let ExprKind::Literal(Constant::Number(digits)) = &step.value.kind
+            && let Ok(step) = digits.parse::<u32>()
+            && step > 0
+        {
+            return (range, Order::Steps(step));
         }
+        (values, Order::Up)
     }
-}
-
-fn is_positive_literal(step: &hir::Expr) -> bool {
-    let ExprKind::Literal(Constant::Number(digits)) = &step.kind else { return false };
-    digits.parse::<u32>().is_ok_and(|step| step > 0)
 }
