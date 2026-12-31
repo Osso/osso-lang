@@ -168,9 +168,12 @@ A proof that uses the model lists `std::binary::read` as a trusted function. See
 
 ## Integer powers and shifts
 
-`compiler/src/prove.rs` checks that the exponent or shift count is in `0..=4294967295` (`u32::MAX`) before it calls `power_or_shift`. If the panic check passes, the helper still needs a value from `known_integer` in `0..=64`; otherwise it gives `unknown`.
+In [`compiler/src/prove.rs`](../../compiler/src/prove.rs), both models first check the runtime panic condition: the exponent or shift count must be in `0..=4294967295` (`u32::MAX`). The check adds this range to the current path. Both helpers use `known_power`, which reads a known integer with `known_integer` and converts it to `usize`.
 
-For `int::pow`, the SMT term is `1` for exponent 0 and the base for exponent 1. For exponents 2 through 64, it binds the base once and uses that value as each factor in an exact integer product. For shifts, the helper computes the exact positive factor `2^count`. `int::shift_left` uses SMT integer multiplication; `int::shift_right` uses SMT `div`, which rounds down with a positive divisor. For example, `(-3).shift_right(1)` gives `-2`, not `-1`. A proof that uses these models lists the methods it uses as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for test coverage.
+- `integer_power` needs a known exponent in `0..=64`. It returns the SMT numeral `1` for exponent 0 and the base term for exponent 1. For exponents 2 through 64, it binds the base once and uses that value as each factor in an exact integer product. A symbolic exponent does not qualify just because it is bounded.
+- `shift_factor` returns the numeral `2^count` directly for a known count in `0..=64`. Otherwise, it temporarily adds `count > 64` to the current path and calls `may_reach`. Only `unsat` permits the shift model. If the path can exceed 64 or the solver cannot rule it out, the proof gives `unknown`. The lower bound comes from the runtime range check. The factor term binds the count once and uses nested SMT `ite` terms to select `2^n` for counts 0 through 63, with `2^64` as the last case.
+
+`int::shift_left` multiplies by the factor, except when the base term is the numeral `1`: it returns the factor itself. With a known count, this lets ordinary integer subtraction reduce `1.shift_left(2) - 1` to the numeral `3`, which `bit_operation` can read as a mask. With a symbolic count, the factor is conditional, not a known mask. `int::shift_right` uses SMT `div` with the positive factor, so it rounds down: `(-3).shift_right(1)` gives `-2`, not `-1`. A proof that uses these models lists the methods it uses as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for test coverage.
 
 ## Signed integer masks
 
