@@ -304,6 +304,46 @@ pure fn wrong_membership(x: int) -> bool
 }
 
 #[test]
+fn set_values_snapshots_are_independent() {
+    let file = "set_values.osl";
+    write_program(
+        file,
+        r#"pure fn snapshot(input: Set<int>, removed: int, key: int)
+    requires input.has(removed)
+    ensures true
+{
+    let mut set = input;
+    let before = set.values();
+    assert(before.len() == set.len());
+    assert(before.contains(key) == set.has(key));
+
+    set.remove(removed);
+    let after = set.values();
+    assert(after.len() == set.len());
+    assert(after.contains(key) == set.has(key));
+    assert(before.len() == input.len());
+    assert(before.contains(key) == input.has(key));
+}
+pure fn wrong_after_write(x: int) requires x == 700000 ensures true {
+    let set = Set::from([x, x]);
+    let mut list = set.values();
+    list[0] = x + 1;
+    assert(set.has(x + 1));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: set_values "snapshot""#, r#"disproved: set_values "wrong_after_write""#],
+        "{report}"
+    );
+    assert!(report.contains("assert(set.has(x + 1))"), "{report}");
+    assert!(report.contains("x = 700000"), "{report}");
+}
+
+#[test]
 fn overwritten_struct_fields_keep_set_snapshots() {
     let file = "bucket.osl";
     write_program(
