@@ -308,7 +308,7 @@ fn conditional_overwrite_uses_snapshot_membership_only_when_selected() {
     let file = "conditional_values.osl";
     write_program(
         file,
-        r#"pure fn conditional(donor: Set<int>, key: int, flag: bool, old: int, extra: int)
+        r#"pure fn conditional(donor: Set<str>, key: str, flag: bool, old: str, extra: str)
     requires donor.len() == 1 ensures true
 {
     let mut xs = [old];

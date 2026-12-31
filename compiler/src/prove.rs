@@ -3273,6 +3273,17 @@ impl<'a> Prover<'a> {
         let (Kind::List(item) | Kind::Set(item)) = self.kind(of)? else { unreachable!() };
         self.check_equality(&item, &mut Vec::new())?;
         self.set_write_facts(of, key, state);
+        // A conditional can hide the source of a list. A fresh snapshot always has
+        // the raw receiver's members, even if its creation branch was skipped.
+        // Instantiate only this key: quantifying over strings can exhaust Z3.
+        for (values, (ty, set)) in &self.set_views {
+            if matches!(self.kind(ty)?, Kind::Set(element) if element == item) {
+                let unit = one_item(key);
+                state.path.push(format!(
+                    "(= (seq.contains {values} {unit}) (seq.contains {set} {unit}))"
+                ));
+            }
+        }
         Ok(self.membership(list, key, state))
     }
 
