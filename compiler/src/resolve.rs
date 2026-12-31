@@ -440,8 +440,11 @@ pub fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Opt
     let near = candidates.filter_map(|candidate| {
         let (own, other) = without_common_words(name, candidate);
         // Two names with one or two letters have nothing in common, but after a common word they do.
-        let limit =
-            (own.chars().count() / 3).max(usize::from(own.len() < name.len() && own.len() > 1));
+        let length = own.chars().count();
+        let limit = (length / 3).max(usize::from(own.len() < name.len() && own.len() > 1));
+        if length.abs_diff(other.chars().count()) > limit {
+            return None;
+        }
         let distance = edit_distance(own, other);
         (distance <= limit).then_some((distance, candidate))
     });
@@ -465,20 +468,31 @@ fn without_common_words<'a>(mut a: &'a str, mut b: &'a str) -> (&'a str, &'a str
 fn edit_distance(from: &str, to: &str) -> usize {
     let from: Vec<char> = from.chars().collect();
     let to: Vec<char> = to.chars().collect();
-    let mut table = vec![vec![0; to.len() + 1]; from.len() + 1];
-    table[0] = (0..=to.len()).collect();
-    for i in 1..=from.len() {
-        table[i][0] = i;
-        for j in 1..=to.len() {
-            let replace = table[i - 1][j - 1] + usize::from(from[i - 1] != to[j - 1]);
-            let mut best = replace.min(table[i - 1][j] + 1).min(table[i][j - 1] + 1);
-            if i > 1 && j > 1 && from[i - 1] == to[j - 2] && from[i - 2] == to[j - 1] {
-                best = best.min(table[i - 2][j - 2] + 1);
-            }
-            table[i][j] = best;
-        }
+    let prefix = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let (from, to) = (&from[prefix..], &to[prefix..]);
+    let suffix = from.iter().rev().zip(to.iter().rev()).take_while(|(a, b)| a == b).count();
+    let (from, to) = (&from[..from.len() - suffix], &to[..to.len() - suffix]);
+    if from.is_empty() || to.is_empty() {
+        return from.len() + to.len();
     }
-    table[from.len()][to.len()]
+    // Only a swap reaches back two rows.
+    let mut older = vec![0; to.len() + 1];
+    let mut previous: Vec<_> = (0..=to.len()).collect();
+    let mut row = vec![0; to.len() + 1];
+    for i in 1..=from.len() {
+        row[0] = i;
+        for j in 1..=to.len() {
+            let replace = previous[j - 1] + usize::from(from[i - 1] != to[j - 1]);
+            let mut best = replace.min(previous[j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && from[i - 1] == to[j - 2] && from[i - 2] == to[j - 1] {
+                best = best.min(older[j - 2] + 1);
+            }
+            row[j] = best;
+        }
+        std::mem::swap(&mut older, &mut previous);
+        std::mem::swap(&mut previous, &mut row);
+    }
+    previous[to.len()]
 }
 
 #[cfg(test)]
@@ -497,6 +511,21 @@ mod tests {
         assert_eq!(module("std::path"), None);
         assert_eq!(module("std::regx"), Some("std::regex"));
         assert_eq!(module("app::shpae"), Some("app::shape"));
+    }
+
+    #[test]
+    fn suggestions_count_scalars_and_break_distance_ties_by_name() {
+        let near = |name| closest(name, ["méthode", "méthoda", "méthodique"].into_iter());
+        assert_eq!(near("méthodx"), Some("méthoda"));
+        assert_eq!(near("mtéhode"), Some("méthode"));
+        assert_eq!(near("méthodique"), Some("méthodique"));
+        assert_eq!(near("mé"), None);
+        let prefix = "x".repeat(4096);
+        let candidate = format!("{prefix}cost");
+        assert_eq!(
+            closest(&format!("{prefix}csot"), [candidate.as_str()].into_iter()),
+            Some(candidate.as_str())
+        );
     }
 
     fn program(modules: &[(&str, &str)]) -> Program {
