@@ -43,21 +43,21 @@ type PairComparisons = BTreeSet<(Vec<Position>, Parameter)>;
 struct Comparisons {
     path: Vec<Position>,
     pair: PairComparisons,
+    argument_depths: HashMap<u32, usize>,
 }
 
 impl Comparisons {
     fn record(&mut self, parameter: Parameter) {
-        self.pair.insert((position_key(&self.path), parameter));
+        self.pair.insert((position_key(&self.path, 1), parameter));
     }
 }
 
-/// Keep the direct parent and the first occurrence of each outer position, in order.
-/// Recording repeated wrappers without a limit would prevent the growth check from terminating.
-fn position_key(path: &[Position]) -> Vec<Position> {
-    let (parent, outer) = path.split_last().expect("a comparison has a position");
+/// Keep one substitution intact. Only the earlier wrappers can grow without bound.
+fn position_key(path: &[Position], depth: usize) -> Vec<Position> {
+    let (outer, inner) = path.split_at(path.len().saturating_sub(depth));
     let mut seen = HashSet::default();
     let mut key: Vec<_> = outer.iter().copied().filter(|p| seen.insert(*p)).collect();
-    key.push(*parent);
+    key.extend_from_slice(inner);
     key
 }
 
@@ -316,7 +316,8 @@ fn compare_parameter(i: u32, other: &Type, found: &mut Comparisons) {
     let mut open = false;
     nested_positions(other, &mut path, &mut |positions, j| {
         open = true;
-        found.record(Parameter::AgainstNested(i, position_key(positions), j));
+        let depth = found.argument_depths.get(&j).copied().unwrap_or(1);
+        found.record(Parameter::AgainstNested(i, position_key(positions, depth), j));
     });
     if !open {
         found.record(Parameter::AgainstClosed(i));
@@ -413,9 +414,21 @@ fn compare_parts(
     }
 }
 
+/// The declared edge is finite even when repeatedly applying it grows the type.
+fn argument_depths(args: &[Type]) -> HashMap<u32, usize> {
+    let mut depths = HashMap::default();
+    for arg in args {
+        nested_positions(arg, &mut Vec::new(), &mut |path, i| {
+            let depth = depths.entry(i).or_insert(1);
+            *depth = path.len().max(*depth);
+        });
+    }
+    depths
+}
+
 /// X | E<A> can become E<List<B>> | E<List<A>>. Even if A keeps growing, a change
-/// from B to C can still expose a conflict. Keep the set finite by ignoring nesting depth.
-fn parameters(group: &[Type]) -> Arc<Parameters> {
+/// from B to C can still expose a conflict.
+fn parameters(group: &[Type], args: &[Type]) -> Arc<Parameters> {
     let mut found = Parameters::default();
     for member in group {
         if let Type::Param(i) = member {
@@ -427,10 +440,10 @@ fn parameters(group: &[Type]) -> Arc<Parameters> {
         });
     }
     // An unchanged pair can contain every comparison of a second pair that is still changing.
+    let mut current = Comparisons { argument_depths: argument_depths(args), ..Default::default() };
     for (item, [left, right]) in conflicting_pairs(group) {
-        let mut comparisons_for_pair = Comparisons::default();
-        comparisons(left, right, Position::Member, &mut comparisons_for_pair);
-        found.pairs.insert((item, comparisons_for_pair.pair));
+        comparisons(left, right, Position::Member, &mut current);
+        found.pairs.insert((item, std::mem::take(&mut current.pair)));
     }
     Arc::new(found)
 }
@@ -446,7 +459,7 @@ fn forward<K: Copy + Ord>(
     let mut next = expanded.clone();
     let mut members = Vec::new();
     let on_cycle = std::cell::LazyCell::new(recursive);
-    let peers = std::cell::LazyCell::new(|| parameters(group));
+    let peers = std::cell::LazyCell::new(|| parameters(group, args));
     for member in group {
         let growth = expanding_parameters(member, args);
         if !growth.is_empty() && *on_cycle {
