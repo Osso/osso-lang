@@ -1173,7 +1173,7 @@ pure fn wrong(stop: bool) -> int
 }
 pure fn unfinished(again: bool) -> int
     ensures result == 1
-{ while again {} 1 }
+{ let mut i = 0; while again && i < 65 { i += 1; } 1 }
 pure fn limit() -> int
     ensures result == 64
 { let mut i = 0; while i < 64 { i += 1; } i }
