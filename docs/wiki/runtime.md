@@ -36,6 +36,8 @@ A change to an object with a count above 1 copies the object first (`Value::data
 
 The backward last-use scan (`last_use.rs`) reads the operations directly in one pass if the function has no labels. It does not allocate a list of scan steps. It clears the set of later uses at an operation that does not fall through. For a function with labels, the scan builds a step list and tracks uses at each label. Only a backward jump can require more passes.
 
+Lowering (`lower.rs`, `5a893de`) classifies containment before last-use analysis. It records reverse edges from named types found in fields to their enclosing types, excluding prelude types from classification. A worklist follows those edges transitively instead of rescanning fields. Function or trait values seed the closure candidates. Resource candidates include all closure candidates, since closures can capture resources, plus fieldless structs and their enclosing types, since Rust code can store resources in those structs. A fieldless struct is a native resource candidate, not a closure candidate.
+
 A tuple that the patterns of a `let` or a `match` take apart at once is not allocated: each item has its own slot. This is also so when a block or the branches of an `if` or a `match` write the tuple (`Builder::matched_value`). A pattern that gives the whole tuple a name, and a tuple from a call, need the object.
 
 `value == Some(x)`, and each `==` or `!=` with a variant, struct or tuple whose fields are written on the right side, compares the variant and then each field, without an object for the right side (`compiler/src/lower/equality.rs`). All parts of the right side are calculated first, because one of them can panic or change something.
