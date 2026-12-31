@@ -25,14 +25,21 @@ evaluate calls or interpolated text for these hints.
 
 For `float`, the compiler retains the bits of the signed literal, including a
 fractional value. It applies unary minus but does not evaluate binary floating-point operations.
-For exact numbers, the compiler uses the same evaluator as it does for length targets.
-It looks through numeric conversions and applies a literal's sign before it
-checks whether the value fits in `i64`. A direct argument hint can be any whole
-value that fits, including negative values, zero, and values from 1 to 8. A
-named length target must be greater than 8. For a `num` parameter, the checker
-also accepts fractional decimal and exponent literals and quotients of two
-known whole numbers with a nonzero divisor. It keeps the fraction exact.
-A promoted `int` parameter cannot take a fractional hint.
+For whole-number hints, the compiler uses the same evaluator as it does for
+length targets. It looks through numeric conversions and applies a literal's
+sign before it checks whether the value fits in `i64`. A direct argument hint
+can be any whole value that fits, including negative values, zero, and values
+from 1 to 8. A named length target must be greater than 8.
+
+If whole-number evaluation does not produce a hint for a `num` parameter, the
+compiler accepts a signed decimal or exponent literal that has a fractional
+value. It also accepts a division at the top level of the value expression
+(after resolving constant aliases). Each operand must evaluate to an `i64`,
+and the divisor must be nonzero. The compiler keeps the exact ratio only if
+the result is fractional. For example, `(-3) / 17` can supply a hint, but
+`-(3 / 17)` cannot: the literal evaluator handles negation of literals, not
+negation of a fractional division. A promoted `int` parameter cannot take a
+fractional hint.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
 four can use these hints. For each parameter with hints on those candidates,
@@ -48,8 +55,9 @@ literal uses its byte count. If a selected literal does not fit, the generator
 uses the normal shape-based path, which can still try a named length target on
 that candidate. If that target does not fit either, it uses an ordinary count
 of at most eight. When a text or byte literal fits, its byte count can guide
-later numeric arguments. A directly selected whole number or `float` does not use the
-budget or add a value to the list that guides later numeric arguments.
+later numeric arguments. A directly selected numeric hint (whole number, exact fraction, or `float`)
+does not use the budget or add a value to the list that guides later numeric
+arguments.
 
 ## Direct calls with mutable places
 
