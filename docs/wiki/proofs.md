@@ -162,6 +162,12 @@ For a width of `size` bytes, the result is `None` unless `0 <= at <= data.len() 
 
 A proof that uses the model lists `std::binary::read` as a trusted function. See [binary read coverage](../specs/proofs.md#what-prove-knows) for the supported calls.
 
+## Ratio parts and nearest-integer rounding
+
+`compiler/src/prove/solver.rs` declares `numerator` and `denominator` as SMT functions from `Real` to `Int`. A call to either method adds facts about both parts for that input: `d > 0`, `value = n / d` with real division, `d = 1` exactly when the input is an integer, and `d = 2` exactly when `value - floor(value) = 0.5`. Equal inputs give equal parts. The runtime returns lowest terms, but the solver does not require coprimality for other fractions. For example, it can use `2 / 6` for `1 / 3`.
+
+The prover symbolically executes the actual `num.round_even()` body in `std/prelude.osl`. That body calls `num.round()` when the denominator is not 2. Otherwise, it returns `low + low % 2`, where `low` is `num.floor()` and `% 2` gives 0 or 1, also for negative integers. This selects the even neighbor. The proof relies on the trusted models for `num::denominator`, `num::round`, and `num::floor`; it does not trust a direct model for `num::round_even`. The `num::round` model selects the floor or its successor and rounds ties away from zero.
+
 ## Partial fixed decimal formatting
 
 In `53054cc`, `compiler/src/prove.rs` checks `0 <= precision <= u32::MAX` as a panic condition before it creates a fresh SMT string for `num.fixed`. It requires `str.len` to be greater than `precision`, so the string has at least `precision + 1` characters.
