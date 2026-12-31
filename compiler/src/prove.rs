@@ -1608,6 +1608,16 @@ impl<'a> Prover<'a> {
         term: Term,
         state: &mut State,
     ) -> Term {
+        if matches!(op, BinaryOp::Add | BinaryOp::Sub)
+            && let (Some(left), Some(right)) = (number::parse_int(a), number::parse_int(b))
+        {
+            let value = if op == BinaryOp::Add {
+                number::add(&left, &right)
+            } else {
+                number::subtract(&left, &right)
+            };
+            return numeric_term(&value, false);
+        }
         let nonnegative = |x: &str| x == "0" || self.nonnegative.contains(x);
         match op {
             BinaryOp::Add if nonnegative(a) && nonnegative(b) => {
@@ -3221,7 +3231,10 @@ impl<'a> Prover<'a> {
                 }
                 self.option_value(ty, &present, value)?
             }
-            "bytes::len" | "List::len" | "Map::len" => self.length(a),
+            "bytes::len" | "List::len" => {
+                self.fold_length(a, state).map_or_else(|| self.length(a), |n| n.to_string())
+            }
+            "Map::len" => self.length(a),
             "bytes::is_empty" | "List::is_empty" | "Map::is_empty" => {
                 format!("(= (seq.len {a}) 0)")
             }

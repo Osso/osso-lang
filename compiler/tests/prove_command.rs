@@ -972,6 +972,42 @@ fn main() {}
 }
 
 #[test]
+fn indexed_loop_bounds_use_known_lengths_but_reads_use_the_current_value() {
+    let file = "indexed.osl";
+    write_program(
+        file,
+        r#"pure fn sum() -> int
+    ensures result == 6
+{ let a = [1, 2, 3]; let mut s = 0; for i in 0..a.len() { s += a[i]; } s }
+pure fn bytes_sum() -> int
+    ensures result == 195
+{ let a = b"ab"; let mut s = 0; for i in 0..a.len() { s += a[i]; } s }
+pure fn middle(a: List<int>) -> int
+    requires a.len() == 3
+    ensures result == a[1]
+{ let mut s = 0; for i in 1..a.len() - 1 { s += a[i]; } s }
+pure fn shortened() -> int
+    ensures result == 0
+{ let mut a = [1, 2]; for i in 0..a.len() { a = [1]; assert(a[i] > 0); } 0 }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: indexed "sum""#,
+            r#"proved: indexed "bytes_sum""#,
+            r#"proved: indexed "middle""#,
+            r#"disproved: indexed "shortened""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the index 1 is outside a list of length 1"), "{report}");
+}
+
+#[test]
 fn counted_loop_methods_preserve_order_and_inclusion() {
     let file = "counted.osl";
     write_program(
