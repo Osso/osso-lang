@@ -304,6 +304,33 @@ pure fn wrong_membership(x: int) -> bool
 }
 
 #[test]
+fn set_membership_survives_filtered_and_shared_concatenations() {
+    let file = "nested_sets.osl";
+    let mut program = String::from(
+        r#"pure fn either(a: Set<int>, b: Set<int>, c: Set<int>, key: int) -> Set<int>
+    ensures result.has(key) == ((a.has(key) && b.has(key)) || c.has(key))
+{
+    Set::from(a.values().filter(x => b.has(x)) + c.values())
+}
+pure fn shared(a: Set<int>, key: int) ensures true {
+    let x0 = a.values();
+"#,
+    );
+    for i in 0..16 {
+        program.push_str(&format!("    let x{} = x{i} + x{i};\n", i + 1));
+    }
+    program.push_str("    assert(Set::from(x16).has(key) == a.has(key));\n}\n");
+    write_program(file, &program);
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: nested_sets "either""#, r#"proved: nested_sets "shared""#],
+        "{report}"
+    );
+}
+
+#[test]
 fn literal_set_snapshots_keep_first_insertion_order_through_list_edits() {
     let file = "set_order.osl";
     write_program(

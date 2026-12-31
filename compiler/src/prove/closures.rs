@@ -1316,6 +1316,13 @@ impl<'a> Prover<'a> {
             } else if let Some((a, b)) = self.concatenations.get(source) {
                 pending.extend([a.as_str(), b.as_str()]);
             } else if let Some((input, _)) = self.filters.get(source) {
+                // A parent concatenation observes the actual filtered sequence, not
+                // the direct membership expression for this filter.
+                if !self.in_closure && source != list {
+                    let raw = one_item(key);
+                    let hit = self.list_contains(source, key);
+                    state.path.push(format!("(= (seq.contains {source} {raw}) {hit})"));
+                }
                 pending.push(input);
             } else if let Some(old) = self.read_sources.get(source) {
                 pending.push(old);
@@ -1337,7 +1344,13 @@ impl<'a> Prover<'a> {
     }
 
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.
-    fn list_contains(&self, list: &str, item: &str) -> Term {
+    fn list_contains<'b>(&'b self, mut list: &'b str, item: &str) -> Term {
+        // Doubling a shared sequence changes its length, but not its members.
+        while let Some((left, right)) = self.concatenations.get(list)
+            && left == right
+        {
+            list = left;
+        }
         match self.filters.get(list) {
             // Inside a callback, use the quantified facts for the callback's index.
             Some((source, each)) if !self.in_closure => {
