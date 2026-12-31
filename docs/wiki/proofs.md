@@ -162,6 +162,12 @@ For a width of `size` bytes, the result is `None` unless `0 <= at <= data.len() 
 
 A proof that uses the model lists `std::binary::read` as a trusted function. See [binary read coverage](../specs/proofs.md#what-prove-knows) for the supported calls.
 
+## Integer powers
+
+In `a89c4f6`, `compiler/src/prove.rs` checks `0 <= exponent <= u32::MAX` for a panic before it calls `integer_power`. The helper uses `known_integer` in `compiler/src/prove/closures.rs`. It reads an integer literal or a direct equality with a nonnegative integer in the current path facts, such as `requires e == 3`. It does not ask the solver to infer an exact value from other constraints.
+
+The SMT term is `1` for exponent 0 and the base for exponent 1. For exponents 2 through 64, it binds the base once and multiplies that value by itself as many times as the exponent specifies, using exact integer arithmetic rather than SMT real exponentiation. A proof that uses this model lists `int::pow` as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for test coverage.
+
 ## Ratio parts and nearest-integer rounding
 
 `compiler/src/prove/solver.rs` declares `numerator` and `denominator` as SMT functions from `Real` to `Int`. A call to either method fixes both parts to their reduced values if the value reader can decode the SMT term as an exact number. The reader handles numeric constants and terms built from them with unary negation, `to_real`, and nonzero division. It does not resolve names or evaluate arbitrary arithmetic. When the prover defines a solver name for a readable `Real` term, such as a long literal quotient, it asserts both reduced parts at definition time, even before a call reads either part.
