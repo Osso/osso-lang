@@ -3338,7 +3338,9 @@ impl<'a> Prover<'a> {
                 format!(r#"(ite (<= {n} 0) "" (ite (>= {n} (str.len {text})) {text} (str.substr {text} 0 {n})))"#)
             })?
         } else {
-            let part = format!("(seq.extract {list} (ite (< {n} 0) 0 {n}) (seq.len {list}))");
+            let start = format!("(ite (< {n} 0) 0 {n})");
+            let part = format!("(seq.extract {list} {start} (seq.len {list}))");
+            self.slices.insert(part.clone(), (list.into(), start));
             self.list_part(list, part, ty, state, |s| {
                 let tail = format!("(str.substr {s} {n} (- (str.len {s}) {n}))");
                 format!(r#"(ite (<= {n} 0) {s} (ite (>= {n} (str.len {s})) "" {tail}))"#)

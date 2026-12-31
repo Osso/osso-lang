@@ -1286,7 +1286,15 @@ impl<'a> Prover<'a> {
     fn for_items(&self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
         // Z3 knows that two equal conditions are equal only when their names are too. An inner
         // condition gets its item from a `let` outside it, so it never means an outer index.
-        let holds = condition("index", &self.item(list, "index"));
-        format!("(forall ((index Int)) (=> {} {holds}))", self.has_index(list, "index"))
+        // Quantify in source coordinates so a read of the source can instantiate the rule.
+        let (inside, holds) = if let Some((source, start)) = self.slices.get(list) {
+            let end = format!("(+ {start} {})", self.length(list));
+            let inside = format!("(and (<= {start} index) (< index {end}))");
+            let relative = format!("(- index {start})");
+            (inside, condition(&relative, &self.item(source, "index")))
+        } else {
+            (self.has_index(list, "index"), condition("index", &self.item(list, "index")))
+        };
+        format!("(forall ((index Int)) (=> {inside} {holds}))")
     }
 }
