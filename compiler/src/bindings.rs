@@ -81,7 +81,7 @@ fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
         return Err(format!("{}: {help}", source.join(MANIFEST).display()));
     }
     let object = object(after.all);
-    remove_old_objects(&directory).map_err(fail)?;
+    remove_old_objects(&directory, &after.files).map_err(fail)?;
     std::fs::rename(built, &object).map_err(fail)?;
     std::fs::remove_dir_all(target).map_err(fail)?;
     Ok((object, after.files))
@@ -165,10 +165,16 @@ fn hash_files(root: &Path) -> io::Result<CrateHash> {
     Ok(CrateHash { files, inputs, all: hasher.finish() })
 }
 
-fn remove_old_objects(directory: &Path) -> io::Result<()> {
-    for entry in directory.read_dir()? {
+fn remove_old_objects(directory: &Path, inputs: &[PathBuf]) -> io::Result<()> {
+    // A binding input can link to a previous object. Removing it would break the next scan.
+    let protected = inputs
+        .iter()
+        .map(|p| p.canonicalize())
+        .collect::<io::Result<std::collections::HashSet<_>>>()?;
+    for entry in directory.canonicalize()?.read_dir()? {
         let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == "so") {
+        if path.extension().is_some_and(|extension| extension == "so") && !protected.contains(&path)
+        {
             std::fs::remove_file(path)?;
         }
     }

@@ -583,6 +583,15 @@ fn build_preserves_binding_inputs_on_cold_and_cached_builds() {
         assert!(errors.contains("is an input"), "{errors}");
         assert_eq!(std::fs::read(&input).unwrap(), before);
     }
+    let cache = root.join(".osso/bindings");
+    let object = std::fs::read_dir(cache).unwrap().next().unwrap().unwrap().path();
+    let link = root.join("bindings/extra");
+    std::os::unix::fs::symlink(&object, &link).unwrap();
+    let (_, errors, code) = osso(&["build", root.to_str().unwrap(), "-o", link.to_str().unwrap()]);
+    assert_eq!(code, 2, "{errors}");
+    assert!(errors.contains("is an input"), "{errors}");
+    assert_eq!(link.read_link().unwrap(), object);
+    assert!(link.is_file());
     std::fs::remove_dir_all(root).unwrap();
 }
 

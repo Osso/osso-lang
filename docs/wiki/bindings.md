@@ -12,6 +12,8 @@ The other direction is in [Osso in a Rust program](libraries.md).
 
 If you edit the crate while Cargo builds it, `osso` rejects the result when it detects the change. Build again with stable inputs. Cargo can create or update `bindings/Cargo.lock`; its contents count for cache reuse, not for this check.
 
+The scan includes files under `bindings/`, including an existing `Cargo.lock`, but skips directories named `target`. It does not scan generated support files under `.osso/osso-binding/`. `osso build` refuses to replace a scanned file with the final executable or library. Cache cleanup keeps a previous object if a scanned file links to it.
+
 | Osso | Rust |
 |---|---|
 | `int` | `i64`; an int that does not fit is a `ForeignError` |
