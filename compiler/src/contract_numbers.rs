@@ -5,7 +5,6 @@ use crate::ast::BinaryOp;
 use crate::check::{BodyId, literal_value, negate_literal};
 use crate::hir::{Body, Conversion, Expr, ExprKind, LocalId};
 use crate::ir::Constant;
-use crate::literal;
 use crate::program::{ModuleId, Program};
 use crate::resolve::ItemId;
 use crate::signature::Signature;
@@ -77,7 +76,7 @@ pub struct Constants<'a> {
 struct Resolved<'a> {
     module: ModuleId,
     expression: &'a Expr,
-    whole: Option<i64>,
+    whole: Option<i128>,
 }
 
 /// Each number, and their sum: `HEAD + 20 * i + 20 <= data.len()` needs more than each of them.
@@ -106,7 +105,7 @@ impl<'a> Constants<'a> {
         let (local, promoted) = before_promotion(local);
         let ExprKind::Local(id) = local else { return None };
         let mut resolved = self.resolve(module, value)?;
-        if let Some(number) = resolved.whole {
+        if let Some(number) = resolved.whole.and_then(|n| i64::try_from(n).ok()) {
             return Some((*id, Constant::Number(number.to_string().into())));
         }
         // Promotion permits a comparison with a fraction, not a fractional int argument.
@@ -197,19 +196,18 @@ impl<'a> Constants<'a> {
 
     /// The value of an expression that has only literals and constants.
     fn known(&mut self, expr: &Expr) -> Option<i64> {
+        self.signed_whole(expr)?.try_into().ok()
+    }
+
+    // Keep the magnitude of i64::MIN through signs and aliases, not binary operations.
+    fn signed_whole(&mut self, expr: &Expr) -> Option<i128> {
         match &expr.kind {
             ExprKind::Literal(Constant::Number(text)) => whole_literal(text),
             ExprKind::Const(item) => self.constant(*item)?.whole,
-            ExprKind::Negate(value) => match &value.kind {
-                // The magnitude of i64::MIN does not fit until the sign is applied.
-                ExprKind::Literal(Constant::Number(text)) => {
-                    whole_literal(&literal::negate_number(text))
-                }
-                _ => self.known(value)?.checked_neg(),
-            },
-            ExprKind::Convert { value, .. } => self.known(value),
+            ExprKind::Negate(value) => self.signed_whole(value)?.checked_neg(),
+            ExprKind::Convert { value, .. } => self.signed_whole(value),
             ExprKind::Binary { operator, left, right } => {
-                whole_result(*operator, self.known(left)?, self.known(right)?)
+                whole_result(*operator, self.known(left)?, self.known(right)?).map(i128::from)
             }
             _ => None,
         }
@@ -222,7 +220,7 @@ impl<'a> Constants<'a> {
         if let ExprKind::Const(item) = expression.kind {
             return self.constant(item);
         }
-        Some(Resolved { module, expression, whole: self.known(expression) })
+        Some(Resolved { module, expression, whole: self.signed_whole(expression) })
     }
 
     fn constant(&mut self, item: ItemId) -> Option<Resolved<'a>> {
@@ -236,9 +234,9 @@ impl<'a> Constants<'a> {
     }
 }
 
-fn whole_literal(text: &str) -> Option<i64> {
+fn whole_literal(text: &str) -> Option<i128> {
     if text.contains(['.', 'e', 'E']) {
-        osso_runtime::number::parse_num(text)?.as_wide()?.try_into().ok()
+        osso_runtime::number::parse_num(text)?.as_wide()
     } else {
         text.parse().ok()
     }

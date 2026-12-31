@@ -917,7 +917,12 @@ fn main() {}
 
 #[test]
 fn signed_and_promoted_whole_numbers_expose_counterexamples() {
-    let main = r#"pure fn minimum(n: int) -> bool requires n == -9223372036854775808 ensures result { false }
+    let main = r#"const MINIMUM: num = -9223372036854775808.0;
+const ABOVE: num = -MINIMUM;
+pure fn minimum(n: int) -> bool requires n == -9223372036854775808 ensures result { false }
+pure fn twice(n: int) -> bool requires n == -(-MINIMUM) ensures result { false }
+pure fn alias(n: int) -> bool requires n == -ABOVE ensures result { false }
+pure fn outside(n: int) -> bool requires n == ABOVE ensures result { false }
 pure fn promoted(n: int) -> bool requires -257.0 == n ensures result { false }
 pure fn fractional(n: int) -> bool requires n == -257.5 ensures result { false }
 fn main() {}
@@ -925,7 +930,8 @@ fn main() {}
     let project = Project::new("signed_equals", &[("main.osl", main)]);
     let (report, code) = project.test(&[]);
     assert_eq!(code, 1, "{report}");
-    assert!(report.contains("n = -9223372036854775808"), "{report}");
+    assert_eq!(report.matches("n = -9223372036854775808").count(), 3, "{report}");
+    assert!(report.contains(r#"too few inputs: app "contract of outside""#), "{report}");
     assert!(report.contains("n = -257"), "{report}");
     assert!(report.contains(r#"too few inputs: app "contract of fractional""#), "{report}");
 }

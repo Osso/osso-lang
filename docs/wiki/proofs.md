@@ -35,8 +35,10 @@ For `float`, the compiler retains the bits of the signed literal, including a
 fractional value. It applies unary minus even to an alias: `x == -OFFSET` with
 `OFFSET: float = -257.125f` supplies `257.125f`. It does not evaluate binary floating-point operations.
 For whole-number hints, the compiler uses the same evaluator as it does for
-length targets. It looks through numeric conversions and applies a literal's
-sign before it checks whether the value fits in `i64`. A direct argument hint
+length targets. It follows numeric conversions and aliases and applies unary
+signs before it checks whether the value fits in `i64`. For example, with
+`MINIMUM: num = -9223372036854775808.0`, `-(-MINIMUM)` fits and `-MINIMUM`
+does not. Each binary operation still requires `i64` operands and result. A direct argument hint
 can be any whole value that fits, including negative values, zero, and values
 from 1 to 8. Only numbers greater than 8 enter the shared number pool.
 A direct length target can also be 0 through 8. `before_promotion` looks through
