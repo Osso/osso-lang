@@ -11,14 +11,13 @@ use std::sync::Arc;
 
 type Group = Arc<[Type]>;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Parameter {
     Error(u32),
     Argument(u32),
     Compared(u32, u32),
     AgainstClosed(u32),
-    AgainstNested(u32, Position, u32),
-    AgainstChild(u32, Position, u32),
+    AgainstNested(u32, Vec<Position>, u32),
 }
 
 /// A position in the opposite type, never an entire path that could grow forever.
@@ -35,10 +34,32 @@ enum Position {
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Parameters {
     members: BTreeSet<Parameter>,
-    pairs: BTreeSet<(ItemId, Comparisons)>,
+    pairs: BTreeSet<(ItemId, PairComparisons)>,
 }
 
-type Comparisons = BTreeSet<(Position, Parameter)>;
+type PairComparisons = BTreeSet<(Vec<Position>, Parameter)>;
+
+#[derive(Default)]
+struct Comparisons {
+    path: Vec<Position>,
+    pair: PairComparisons,
+}
+
+impl Comparisons {
+    fn record(&mut self, parameter: Parameter) {
+        self.pair.insert((position_key(&self.path), parameter));
+    }
+}
+
+/// Keep the direct parent and the first occurrence of each outer position, in order.
+/// Recording repeated wrappers without a limit would prevent the growth check from terminating.
+fn position_key(path: &[Position]) -> Vec<Position> {
+    let (parent, outer) = path.split_last().expect("a comparison has a position");
+    let mut seen = HashSet::default();
+    let mut key: Vec<_> = outer.iter().copied().filter(|p| seen.insert(*p)).collect();
+    key.push(*parent);
+    key
+}
 
 type Expansions<K> = BTreeSet<(K, Arc<Parameters>, u32)>;
 type Requirement<K> = (K, Group, Expansions<K>);
@@ -290,19 +311,15 @@ fn compare_traits(left: &[Named], right: &[Named], found: &mut Comparisons) {
 }
 
 /// A step can move `B` from one position to another even under a common wrapper.
-fn compare_parameter(i: u32, other: &Type, at: Position, found: &mut Comparisons) {
+fn compare_parameter(i: u32, other: &Type, found: &mut Comparisons) {
     let mut path = Vec::new();
     let mut open = false;
     nested_positions(other, &mut path, &mut |positions, j| {
         open = true;
-        let (parent, outer) = positions.split_last().expect("the opposite type is not a parameter");
-        found.insert((at, Parameter::AgainstChild(i, *parent, j)));
-        for position in outer {
-            found.insert((at, Parameter::AgainstNested(i, *position, j)));
-        }
+        found.record(Parameter::AgainstNested(i, position_key(positions), j));
     });
     if !open {
-        found.insert((at, Parameter::AgainstClosed(i)));
+        found.record(Parameter::AgainstClosed(i));
     }
 }
 
@@ -354,14 +371,15 @@ fn nested_positions(ty: &Type, path: &mut Vec<Position>, visit: &mut impl FnMut(
 
 /// In E<(A, C)> | E<(B, C)>, C occurs but only A and B must agree.
 fn comparisons(left: &Type, right: &Type, at: Position, found: &mut Comparisons) {
+    found.path.push(at);
     match (left, right) {
         (Type::Param(a), Type::Param(b)) => {
             if a != b {
-                found.insert((at, Parameter::Compared(*a.min(b), *a.max(b))));
+                found.record(Parameter::Compared(*a.min(b), *a.max(b)));
             }
         }
         (Type::Param(i), other) | (other, Type::Param(i)) => {
-            compare_parameter(*i, other, at, found);
+            compare_parameter(*i, other, found);
         }
         (Type::Named(a), Type::Named(b)) if a.item == b.item => compare_named(a, b, found),
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
@@ -381,6 +399,7 @@ fn comparisons(left: &Type, right: &Type, at: Position, found: &mut Comparisons)
         (Type::Traits(a), Type::Traits(b)) => compare_traits(a, b, found),
         _ => {}
     }
+    found.path.pop();
 }
 
 fn compare_parts(
@@ -409,9 +428,9 @@ fn parameters(group: &[Type]) -> Arc<Parameters> {
     }
     // An unchanged pair can contain every comparison of a second pair that is still changing.
     for (item, [left, right]) in conflicting_pairs(group) {
-        let mut pair = BTreeSet::new();
-        comparisons(left, right, Position::Member, &mut pair);
-        found.pairs.insert((item, pair));
+        let mut comparisons_for_pair = Comparisons::default();
+        comparisons(left, right, Position::Member, &mut comparisons_for_pair);
+        found.pairs.insert((item, comparisons_for_pair.pair));
     }
     Arc::new(found)
 }

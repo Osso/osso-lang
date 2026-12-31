@@ -2167,6 +2167,28 @@ fn recursive_calls_distinguish_union_comparisons_within_one_error_pair() {
 }
 
 #[test]
+fn recursive_fields_preserve_the_order_of_outer_positions() {
+    let source = |next| {
+        format!(
+            "{RECURSIVE_EXPANSION_ERRORS}
+        type W<T> = ((int, (T, int)), ((int, int), int));
+        type V<T> = ((int, (int, int)), ((T, int), int));
+        struct Chain<X, Z, A, B> {{
+            value: int ! X | E<W<Z>>,
+            next: Option<Chain<E<W<W<B>>>, A, W<A>, {next}<B>>>,
+        }}
+        fn take(x: Chain<Other, int, W<int>, int>) {{}}"
+        )
+    };
+    // W<int> and V<int> agree; W<W<int>> and V<W<int>> do not.
+    let w = |t: &str| format!("((int, ({t}, int)), ((int, int), int))");
+    let v = |t: &str| format!("((int, (int, int)), (({t}, int), int))");
+    let error = |t: String| format!("E<{}>", w(&w(&t)));
+    assert_recursive_union_conflict(&source("V"), &error(w(&w("int"))), &error(v(&w("int"))));
+    assert_eq!(errors(&source("W")), NONE);
+}
+
+#[test]
 fn third_recursive_field_expansion_checks_a_shifted_nested_parameter() {
     let cases = [
         (
