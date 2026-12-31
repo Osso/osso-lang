@@ -134,6 +134,38 @@ pure fn changed(x: int) ensures true {
 }
 
 #[test]
+fn projected_map_keys_select_the_updated_bucket() {
+    let file = "index_rows.osl";
+    write_program(
+        file,
+        r#"pure fn note(indexes: Map<List<int>, Map<List<int>, List<int>>>, columns: List<int>, row: List<int>, number: int) -> Map<List<int>, Map<List<int>, List<int>>>
+    requires indexes.has(columns)
+    requires columns.all(i => i >= 0 && i < row.len())
+    ensures result[columns][columns.map(i => row[i])].last() == Some(number)
+{
+    let mut next = indexes;
+    let key = columns.map(column => row[column]);
+    if !next[columns].has(key) { next[columns][key] = []; }
+    next[columns][key].push(number);
+    next
+}
+pure fn wrong(x: int) ensures true {
+    let columns = [x];
+    let index = [columns.map(i => i): 1];
+    assert(index.has(columns.map(i => i + 1)));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: index_rows "note""#, r#"disproved: index_rows "wrong""#,],
+        "{report}"
+    );
+}
+
+#[test]
 fn grouping_a_row_changes_only_its_key() {
     let file = "map_group_rows.osl";
     write_program(

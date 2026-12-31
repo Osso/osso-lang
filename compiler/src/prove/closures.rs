@@ -1143,20 +1143,26 @@ impl<'a> Prover<'a> {
     }
 
     /// Compare projected keys at lookup, not every pair of lists a program maps.
+    fn projection_equalities(&self, key: &str, current: &Projection) -> Vec<Term> {
+        let mut facts = Vec::new();
+        for (other, prior) in &self.projections {
+            if other == key || prior.source != current.source || prior.ty != current.ty {
+                continue;
+            }
+            let same = self.for_items(&current.source, |_, item| {
+                format!("(= {} {})", prior.each.at(item), current.each.at(item))
+            });
+            facts.push(format!("(=> {same} (= {other} {key}))"));
+        }
+        facts
+    }
+
     pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
         let hit = self.list_contains(list, key);
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
             state.path.push(format!("(= {hit} {matches})"));
-            for (other, prior) in &self.projections {
-                if other == key || prior.source != current.source || prior.ty != current.ty {
-                    continue;
-                }
-                let same = self.for_items(&current.source, |_, item| {
-                    format!("(= {} {})", prior.each.at(item), current.each.at(item))
-                });
-                state.path.push(format!("(=> {same} (= {other} {key}))"));
-            }
+            state.path.extend(self.projection_equalities(key, current));
         }
         // Z3 does not always connect seq.contains on boxed values to an indexed read.
         let absent = self.for_items(list, |_, item| format!("(not (= {item} {key}))"));
@@ -1430,6 +1436,11 @@ impl<'a> Prover<'a> {
     pub(super) fn map_position(&mut self, pair: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
         self.symbol_allowed()?;
         let position = self.position_term(pair, map, key)?;
+        if let Some(current) = self.projections.get(key) {
+            for fact in self.projection_equalities(key, current) {
+                self.tell(&format!("(assert {fact})"))?;
+            }
+        }
         let item = self.unused_name();
         let value = format!("(= {} {key})", self.field(pair, 0, 0, &item)?);
         let present = format!("(>= {position} 0)");
