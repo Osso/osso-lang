@@ -90,8 +90,7 @@ impl Program {
     }
 }
 
-/// Leave at least half the address space for program data. The main thread already
-/// has a compiler stack; a single worker runs on that stack.
+/// Keep compiler stacks below half the address space, counting the caller.
 fn parallelism() -> usize {
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: limit is writable and RLIMIT_AS is a valid resource on Linux.
@@ -129,10 +128,8 @@ pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync
             thread.spawn_scoped(scope, run).ok()
         };
         // Under a memory limit, the system refuses some threads. The others do their work.
-        let running: Vec<_> = (0..threads).map_while(start).collect();
-        if running.is_empty() {
-            results.extend(run());
-        }
+        let running: Vec<_> = (1..threads).map_while(start).collect();
+        results.extend(run());
         // The end of the scope waits only for the closures, `join` for the threads.
         for thread in running {
             let local = thread.join();
@@ -168,13 +165,13 @@ mod tests {
         // Each thread waits for the others, so each one gets an item.
         let all = std::sync::Barrier::new(threads);
         let items: Vec<usize> = (0..threads).collect();
+        let caller = std::thread::current().id();
         let results = map_parallel(&items, |item| {
             END.with(|_| all.wait());
-            item * 2
+            (item * 2, std::thread::current().id())
         });
-        assert_eq!(results, items.iter().map(|item| item * 2).collect::<Vec<_>>());
-        if threads > 1 {
-            assert_eq!(ENDED.load(Ordering::SeqCst), threads);
-        }
+        assert!(results.iter().any(|(_, thread)| *thread == caller));
+        assert!(results.iter().map(|(value, _)| *value).eq(items.iter().map(|item| item * 2)));
+        assert_eq!(ENDED.load(Ordering::SeqCst), threads - 1);
     }
 }
