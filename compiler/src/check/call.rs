@@ -18,6 +18,7 @@ use crate::span::Span;
 use crate::standard::is_standard;
 use crate::types::{Named, Type};
 use osso_runtime::code::Constant;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 type CheckedArgument<'a> = (&'a ast::Argument, hir::Expr);
@@ -99,6 +100,29 @@ fn argument_positions(
         });
         positions.get(&*name.text).copied()
     }
+}
+
+/// Prefer the first argument that reads a stale value, then the first change found for it.
+fn stale_argument<'b>(
+    receiver: Option<&'b hir::Expr>,
+    args: impl Iterator<Item = (&'b hir::Expr, bool)>,
+    changes: &[(hir::LocalId, Span)],
+) -> Option<(hir::LocalId, Span)> {
+    let mut reads = HashMap::new();
+    let mut deferred = HashSet::new();
+    for (value, mutable) in receiver.into_iter().map(|value| (value, false)).chain(args) {
+        if mutable {
+            // The callee changes a `mut` argument only after all arguments have been read.
+            deferred.insert(value.span);
+        } else if let ExprKind::Local(local) = value.kind {
+            reads.entry(local).or_insert(value.span.end);
+        }
+    }
+    let stale = changes.iter().filter_map(|&(local, place)| {
+        let &end = reads.get(&local)?;
+        (place.start >= end && !deferred.contains(&place)).then_some((end, local, place))
+    });
+    stale.min_by_key(|&(end, _, _)| end).map(|(_, local, place)| (local, place))
 }
 
 /// A call with parameter names in place of the arguments. Omit trailing defaults.
@@ -1161,31 +1185,19 @@ impl<'a> Checker<'a> {
         if changes.is_empty() {
             return;
         }
-        let plain = args.clone().filter_map(|(value, mutable)| (!mutable).then_some(value));
-        for value in receiver.into_iter().chain(plain) {
-            let ExprKind::Local(local) = value.kind else { continue };
-            let is_later = |(changed, place): &&(hir::LocalId, Span)| {
-                *changed == local && place.start >= value.span.end
-            };
-            // The function itself changes a `mut` argument, after it has all its values.
-            let is_argument =
-                |place: Span| args.clone().any(|(arg, mutable)| mutable && arg.span == place);
-            let mut changes = self.changes[changes.clone()].iter().filter(is_later);
-            let Some((_, place)) = changes.find(|(_, place)| !is_argument(*place)) else {
-                continue;
-            };
-            let changing = args.clone().find(|(arg, _)| arg.span.end >= place.end);
-            let changing = changing.map_or(*place, |(arg, _)| arg.span);
-            let variable = &self.locals[local.0 as usize].name;
-            let message =
-                format!("`{name}` gets `{variable}` from before this argument changes it");
-            let help = format!(
-                "store this argument in a variable before the call; or, for the old value, write \
-                 `let old = {variable};` before the call"
-            );
-            self.report(Diagnostic::new("E0446", changing, message).help(help));
+        let Some((local, place)) = stale_argument(receiver, args.clone(), &self.changes[changes])
+        else {
             return;
-        }
+        };
+        let changing =
+            args.map(|(arg, _)| arg.span).find(|span| span.end >= place.end).unwrap_or(place);
+        let variable = &self.locals[local.0 as usize].name;
+        let message = format!("`{name}` gets `{variable}` from before this argument changes it");
+        let help = format!(
+            "store this argument in a variable before the call; or, for the old value, write \
+             `let old = {variable};` before the call"
+        );
+        self.report(Diagnostic::new("E0446", changing, message).help(help));
     }
 
     /// `T ! E` when `T` can fail too: one union of all the errors. A success has no wrapper at run

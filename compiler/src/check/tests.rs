@@ -3366,6 +3366,7 @@ fn an_argument_that_changes_a_variable_before_it() {
              fn show(self, n: int) -> int {{ self.at + n }} }} \
              fn both(p: P, n: int) -> int {{ p.at + n }} \
              fn change(p: P, mut q: P, n: int = 0) {{ q.at = p.at + n; }} \
+             fn pair(a: P, b: P, x: int, y: int) {{}} \
              fn main() {{ let mut p = P {{}}; let mut q = P {{}}; {call}; q.next(); p.next(); }}"
         ))
     };
@@ -3378,6 +3379,7 @@ fn an_argument_that_changes_a_variable_before_it() {
     assert_eq!(errors("print(both(p, p.next() + 1))"), error("both"));
     assert_eq!(errors("print(both(p, { p.at = 3; 1 }))"), error("both"));
     assert_eq!(errors("change(p, mut q, p.next())"), error("change"));
+    assert_eq!(errors("pair(p, q, q.next(), p.next())"), error("pair"));
     assert_eq!(errors("let f = both; print(f(p, p.next()))"), error("f"));
     assert_eq!(
         errors("let g: fn(P, int) -> int = (value, n) => both(value, n); print(g(p, p.next()))"),
