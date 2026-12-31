@@ -155,6 +155,12 @@ pub(super) struct ItemValue {
     value: Term,
 }
 
+pub(super) struct Projection {
+    source: Term,
+    ty: Type,
+    each: ItemValue,
+}
+
 /// A callback joins its paths before it returns. A panic can leave no result.
 fn callback_result(mut flows: Flows<Term>) -> Option<(State, Term)> {
     let (state, exit) = flows.pop()?;
@@ -1016,7 +1022,7 @@ impl<'a> Prover<'a> {
         if !self.needs_view_read(list)
             && let Some(target) = each.compared_value(&each.item, true)
         {
-            let hit = self.list_contains(list, target);
+            let hit = self.membership(list, target, state);
             return Ok(if all { format!("(not {hit})") } else { hit });
         }
         let none = match self.select_candidate(list, &each, state)? {
@@ -1056,7 +1062,10 @@ impl<'a> Prover<'a> {
                 self.record_mapped_entries(list, &each, &result, ty)?;
                 let count = self.fold_length(list, state);
                 self.counted_part(result.clone(), count, ty, state)?;
-                self.map_facts(list, each, &result, ty)
+                let facts = self.map_facts(list, &each, &result);
+                let projection = Projection { source: list.into(), ty: ty.clone(), each };
+                self.projections.insert(result.clone(), projection);
+                facts
             }
             "List::filter" => {
                 let facts = self.filter_facts(list, &each, &result, state)?;
@@ -1107,7 +1116,7 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
-    fn map_facts(&mut self, list: &str, each: ItemValue, result: &str, ty: &Type) -> Vec<Term> {
+    fn map_facts(&self, list: &str, each: &ItemValue, result: &str) -> Vec<Term> {
         let mut facts = vec![
             format!("(= (seq.len {result}) {})", self.length(list)),
             self.for_items(list, |index, item| {
@@ -1118,20 +1127,27 @@ impl<'a> Prover<'a> {
             let joined = super::with_separator(list, suffix);
             facts.push(format!(r#"(= (join_text {result} "") {joined})"#));
         }
-        // A projection in a different branch need not be the last one on this path.
-        let key = (list.to_owned(), ty.clone());
-        for (previous, projection) in self.projections.get(&key).into_iter().flatten() {
-            let same = self.for_items(list, |_, item| {
-                format!("(= {} {})", projection.at(item), each.at(item))
-            });
-            facts.push(format!("(=> {same} (= {previous} {result}))"));
-        }
-        self.projections.entry(key).or_default().push((result.to_owned(), each));
         facts
     }
 
+    /// Compare projected keys at lookup, not every pair of lists a program maps.
+    pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
+        if let Some(current) = self.projections.get(key) {
+            for (other, prior) in &self.projections {
+                if other == key || prior.source != current.source || prior.ty != current.ty {
+                    continue;
+                }
+                let same = self.for_items(&current.source, |_, item| {
+                    format!("(= {} {})", prior.each.at(item), current.each.at(item))
+                });
+                state.path.push(format!("(=> {same} (= {other} {key}))"));
+            }
+        }
+        self.list_contains(list, key)
+    }
+
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.
-    pub(super) fn list_contains(&self, list: &str, item: &str) -> Term {
+    fn list_contains(&self, list: &str, item: &str) -> Term {
         match self.filters.get(list) {
             // Inside a callback, use the quantified facts for the callback's index.
             Some((source, each)) if !self.in_closure => {

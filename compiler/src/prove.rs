@@ -345,8 +345,8 @@ struct Prover<'a> {
     callbacks: HashMap<(BodyId, LocalId), &'a Expr>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
-    /// Projections of each source snapshot grouped by result type, including other branches.
-    projections: HashMap<(Term, Type), Vec<(Term, closures::ItemValue)>>,
+    /// Projected lists that may later serve as membership keys.
+    projections: HashMap<Term, closures::Projection>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
     replacement_checks: foldhash::HashSet<Term>,
@@ -3867,7 +3867,7 @@ impl<'a> Prover<'a> {
                 let of = receiver.expect("a method");
                 let (Kind::List(item) | Kind::Set(item)) = self.kind(of)? else { unreachable!() };
                 self.check_equality(&item, &mut Vec::new())?;
-                self.list_contains(a, b)
+                self.membership(a, b, state)
             }
             "bytes::starts_with" | "bytes::find" => {
                 // Native calls pass only explicit arguments. The prelude defaults start to zero.
