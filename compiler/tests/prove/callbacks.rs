@@ -530,7 +530,7 @@ pure fn outside(x: int) -> int
     ensures result == 3 * x
 { [x,x,x].enumerate().filter(p => p.0 != -1).fold(0, (s,p) => s + p.1) }
 pure fn varying(at: int) -> int
-    ensures result == 2
+    ensures result == 2 || result == 3
 { [1,1,1].enumerate().filter(p => p.0 != at).fold(0, (s,p) => s + p.1) }
 fn main() {}
 "#,
