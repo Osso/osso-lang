@@ -155,6 +155,27 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn shared_dependencies_keep_independent_test_results() {
+    let tests = r#"use app::store::double;
+test "one" { assert(double(1) == 2); }
+test "two" { assert(double(2) == 4); }"#;
+    let project = Project::new(
+        "shared_keys",
+        &[("main.osl", MAIN), ("store.osl", STORE), ("store.test.osl", tests)],
+    );
+    let both = ("2 passed, 0 failed, 0 unchanged since their last pass".into(), 0);
+    assert_eq!(project.test(&[]), both);
+    project.write("store.test.osl", &tests.replace("== 4", "== 5"));
+    let (output, status) = project.test(&[]);
+    assert_eq!(status, 1, "{output}");
+    assert!(output.contains("failed: app::store \"two\""), "{output}");
+    assert!(output.ends_with("0 passed, 1 failed, 1 unchanged since their last pass"), "{output}");
+    project.write("store.test.osl", tests);
+    project.write("store.osl", &STORE.replace("n * 2", "n + n"));
+    assert_eq!(project.test(&[]), both);
+}
+
+#[test]
 fn a_json_field_rename_invalidates_only_tests_that_reach_the_type() {
     let source = r#"use std::json;
 use std::json::Json;

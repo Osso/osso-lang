@@ -337,21 +337,21 @@ struct Linker<'a> {
     offsets: HashMap<FunctionId, usize>,
 }
 
-struct Numbers<T> {
+pub(crate) struct Numbers<T> {
     known: HashMap<T, u32>,
 }
 
 impl<T: std::hash::Hash + Eq> Numbers<T> {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { known: HashMap::default() }
     }
 
-    fn number(&mut self, value: T) -> u32 {
+    pub(crate) fn number(&mut self, value: T) -> u32 {
         let next = self.known.len() as u32;
         *self.known.entry(value).or_insert(next)
     }
 
-    fn into_list(self) -> Vec<T> {
+    pub(crate) fn into_list(self) -> Vec<T> {
         let mut values: Vec<_> = self.known.into_iter().collect();
         values.sort_unstable_by_key(|(_, number)| *number);
         values.into_iter().map(|(value, _)| value).collect()

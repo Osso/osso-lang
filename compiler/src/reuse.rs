@@ -8,7 +8,7 @@ use crate::ast::ItemKind;
 use crate::check::BodyId;
 use crate::foreign::path_in_module;
 use crate::ir::{Callee, FunctionId, Native};
-use crate::link::Implementation;
+use crate::link::{Implementation, Numbers};
 use crate::machine::{Code, Target};
 use crate::program::{Program, map_parallel};
 use crate::resolve::{ItemId, declared_name};
@@ -55,9 +55,12 @@ pub fn keys(
         ty.hash = hash_of(&(ty.hash, place.variant, place.field, name, &attribute.fields));
     }
     let always = names.register_methods(implementations, &mut known);
-    map_parallel(tests, |test| {
-        let mut open = always.clone();
-        open.push(Part::Function(*test));
+    // Tests with the same direct dependencies need just one walk of the shared code.
+    let mut groups = Numbers::new();
+    let mut roots = Vec::with_capacity(tests.len());
+    for test in tests {
+        let root = &known[&Part::Function(*test)];
+        let mut open = root.uses.clone();
         // A function whose contract is checked gets values of these types.
         if let FunctionId::Body(id) = test
             && let Some(body) = analysis.body(*id)
@@ -66,16 +69,25 @@ pub fn keys(
                 names.type_text(&body.locals[param.0 as usize].ty, &mut open);
             }
         }
-        let mut seen: HashSet<Part> = open.iter().copied().collect();
-        let mut hashes = Vec::new();
-        while let Some(part) = open.pop() {
-            let Some(entry) = known.get(&part) else { continue };
-            hashes.push(entry.hash);
-            open.extend(entry.uses.iter().copied().filter(|part| seen.insert(*part)));
-        }
-        hashes.sort_unstable();
-        hash_of(&hashes)
-    })
+        roots.push((root.hash, groups.number(open)));
+    }
+    let dependencies = map_parallel(&groups.into_list(), |group| {
+        reachable_hash(&known, group.iter().chain(&always).copied())
+    });
+    roots.into_iter().map(|(root, group)| hash_of(&(root, dependencies[group as usize]))).collect()
+}
+
+fn reachable_hash(known: &HashMap<Part, Entry>, roots: impl Iterator<Item = Part>) -> u64 {
+    let mut seen = HashSet::default();
+    let mut open: Vec<_> = roots.filter(|part| seen.insert(*part)).collect();
+    let mut hashes = Vec::new();
+    while let Some(part) = open.pop() {
+        let Some(entry) = known.get(&part) else { continue };
+        hashes.push(entry.hash);
+        open.extend(entry.uses.iter().copied().filter(|part| seen.insert(*part)));
+    }
+    hashes.sort_unstable();
+    hash_of(&hashes)
 }
 
 fn hash_of(value: &impl Hash) -> u64 {
