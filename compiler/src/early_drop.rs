@@ -115,6 +115,7 @@ fn find_drops(
         let mut found = Vec::new();
         // The variables that a jump to a label still needs before it.
         let mut needed = vec![0; function.labels as usize];
+        let mut read = vec![false; function.labels as usize];
         let mut is_stable = true;
         let mut after = Ahead::default();
         for (index, op) in function.code.iter().enumerate().rev() {
@@ -123,6 +124,7 @@ fn find_drops(
             }
             let next = after;
             if let Some(label) = op.target() {
+                read[label.0 as usize] = true;
                 after = after.or(at_label[label.0 as usize]);
             }
             let ahead = before(op, after);
@@ -131,7 +133,8 @@ fn find_drops(
                 needed[label.0 as usize] |= there & !ahead.useless();
             }
             if let Op::Label(label) = op {
-                is_stable &= at_label[label.0 as usize] == ahead;
+                // Only a jump already visited by this scan could have used the old state.
+                is_stable &= !read[label.0 as usize] || at_label[label.0 as usize] == ahead;
                 at_label[label.0 as usize] = ahead;
             }
             let empty = empty_after(&function.code, index).map_or(0, |slot| own[slot.0 as usize]);
