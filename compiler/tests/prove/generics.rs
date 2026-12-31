@@ -230,3 +230,126 @@ fn main() {}
     );
     assert!(report.contains("it needs more than 16 specializations of `grow`"), "{report}");
 }
+
+#[test]
+fn direct_mut_self_calls_keep_writes_on_early_return_and_disprove_stale_reads() {
+    let file = "mut_self_return.osl";
+    write_program(
+        file,
+        r#"struct Counter {
+    value: int,
+
+    pure fn step(mut self, stop: bool) -> int {
+        self.value += 2;
+        if stop { return self.value + 1; }
+        self.value += 4;
+        self.value + 1
+    }
+}
+pure fn stepped(seed: int, stop: bool) -> (int, int)
+    ensures result == if stop { (seed + 3, seed + 2) } else { (seed + 7, seed + 6) }
+{
+    let mut counter = Counter { value: seed };
+    let returned = counter.step(stop);
+    (returned, counter.value)
+}
+pure fn stale() ensures true {
+    let mut counter = Counter { value: 10 };
+    counter.step(true);
+    assert(counter.value == 10);
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: mut_self_return "stepped""#, r#"disproved: mut_self_return "stale""#],
+        "{report}"
+    );
+    assert!(report.contains("the assertion is false: assert(counter.value == 10)"), "{report}");
+}
+
+#[test]
+fn direct_mut_self_calls_write_back_nested_fields_without_changing_aliases() {
+    let file = "mut_self_fields.osl";
+    write_program(
+        file,
+        r#"struct Counter {
+    value: int,
+
+    pure fn bump(mut self) -> int {
+        self.value += 1;
+        self.value
+    }
+}
+struct Pair {
+    counter: Counter,
+    tag: int,
+
+    pure fn bump(mut self) -> int {
+        self.counter.bump()
+    }
+}
+struct Frame { pair: Pair, spare: int }
+pure fn nested(seed: int) ensures true {
+    let mut frame = Frame { pair: Pair { counter: Counter { value: seed }, tag: 3 }, spare: 4 };
+    let before = frame;
+    let returned = frame.pair.bump();
+    assert(returned == seed + 1);
+    assert(frame.pair.counter.value == seed + 1);
+    assert(frame.pair.tag == 3 && frame.spare == 4);
+    assert(before.pair.counter.value == seed);
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "nested", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: mut_self_fields "nested""#],
+        "{report}"
+    );
+}
+
+#[test]
+fn direct_mut_self_calls_bind_defaults_and_named_args_on_indexed_receivers() {
+    let file = "mut_self_items.osl";
+    write_program(
+        file,
+        r#"struct Counter {
+    value: int,
+
+    pure fn adjust(mut self, added: int, removed: int = 3) {
+        self.value += added - removed;
+    }
+}
+pure fn list_item(seed: int) ensures true {
+    let mut items = [Counter { value: 8 }, Counter { value: seed }];
+    let before = items;
+    items[1].adjust(5);
+    assert(items[1].value == seed + 2);
+    assert(items[0].value == 8);
+    assert(before[1].value == seed);
+}
+pure fn map_item(seed: int) ensures true {
+    let mut items = [1: Counter { value: seed }, 2: Counter { value: 8 }];
+    let before = items;
+    items[1].adjust(removed: 4, added: 9);
+    assert(items[1].value == seed + 5);
+    assert(items[2].value == 8);
+    assert(before[1].value == seed);
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: mut_self_items "list_item""#, r#"proved: mut_self_items "map_item""#],
+        "{report}"
+    );
+}
