@@ -34,7 +34,7 @@ A change to an object with a count above 1 copies the object first (`Value::data
 
 `sorted_by` computes the keys in input order. Then, if the input list is unshared, it moves the items into sort storage instead of cloning them. A shared input list keeps its original order. `OrderedList.sorted` uses the items themselves as keys, without calling a key function. It builds ranks directly for small integers and floats. `OrderedList.min()` and `OrderedList.max()` compare borrowed list items without calling a key function. If items compare equal, they keep the first such item in input order.
 
-The initial scan for copies also checks for address parameters and operations that fill address or borrowed slots. Without either, there is no in-place change for the early-drop pass. Only functions with at least two field or item address operations need the address reuse pass.
+The initial scan for copies collects address parameters and slots that hold addresses or borrowed values. The early-drop pass uses this set to check for possible in-place changes. The address reuse pass runs only for functions with at least two field or list item address operations. Map item addresses cannot be reused.
 
 The backward last-use scan (`last_use.rs`) reads the operations directly in one pass if the function has no labels. It does not allocate a list of scan steps. It clears the set of later uses at an operation that does not fall through. For a function with labels, the scan builds a step list and tracks uses at each label. Only a backward jump can require more passes.
 

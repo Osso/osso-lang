@@ -4,7 +4,7 @@
 //! uses. A set is a word with a bit for each member.
 
 use crate::early_drop::drop_after_last_use;
-use crate::ir::{Function, Label, Op, Slot};
+use crate::ir::{Function, Label, Op, Slot, Slots};
 use crate::same_place::reuse_addresses;
 use std::ops::Range;
 
@@ -36,11 +36,18 @@ impl Kept {
 /// Find candidate moves and the address operations needed by the later passes in one scan.
 pub fn optimize_ownership(function: &mut Function, kept: &Kept) {
     let mut can_take = vec![true; function.slots as usize];
-    for slot in kept.variables.iter().chain(&function.address_params) {
+    for slot in &kept.variables {
         can_take[slot.0 as usize] = false;
     }
+    let mut addresses = None;
+    let mut mark_address = |slot: Slot, can_take: &mut [bool]| {
+        can_take[slot.0 as usize] = false;
+        addresses.get_or_insert_with(|| Slots::new(function.slots)).insert(slot);
+    };
+    for &slot in &function.address_params {
+        mark_address(slot, &mut can_take);
+    }
     let mut variables = Vec::new();
-    let mut has_addresses = !function.address_params.is_empty();
     let mut places = 0;
     for op in &function.code {
         match op {
@@ -48,19 +55,18 @@ pub fn optimize_ownership(function: &mut Function, kept: &Kept) {
                 variables.push(*from);
             }
             _ if op.fills_address() => {
-                has_addresses = true;
-                if matches!(op, Op::ItemAddress { .. } | Op::FieldAddress { .. }) {
+                if matches!(op, Op::ItemAddress { is_list: true, .. } | Op::FieldAddress { .. }) {
                     places += 1;
                 }
-                op.fills().into_iter().for_each(|to| can_take[to.0 as usize] = false);
+                mark_address(op.fills().expect("an address has a destination"), &mut can_take);
             }
             _ => {}
         }
     }
     take_variables(function, kept, &variables);
     take_fields(function, kept);
-    if has_addresses {
-        drop_after_last_use(function, kept);
+    if let Some(addresses) = addresses {
+        drop_after_last_use(function, kept, &addresses);
     }
     if places >= 2 {
         reuse_addresses(function);

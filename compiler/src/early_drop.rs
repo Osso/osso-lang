@@ -39,9 +39,8 @@ impl Ahead {
     }
 }
 
-pub fn drop_after_last_use(function: &mut Function, kept: &Kept) {
-    let addresses = addresses(function);
-    if !function.code.iter().any(|op| can_change(op, &addresses)) {
+pub fn drop_after_last_use(function: &mut Function, kept: &Kept, addresses: &Slots) {
+    if !function.code.iter().any(|op| can_change(op, addresses)) {
         return;
     }
     let mut can_drop = Slots::new(function.slots);
@@ -55,21 +54,11 @@ pub fn drop_after_last_use(function: &mut Function, kept: &Kept) {
     let variables: Vec<_> = named.filter(|slot| can_drop.contains(*slot)).collect();
     let mut drops = Vec::new();
     for group in variables.chunks(u64::BITS as usize) {
-        drops.extend(places(function, group, &addresses, kept));
+        drops.extend(places(function, group, addresses, kept));
     }
     if !drops.is_empty() {
         insert(function, drops);
     }
-}
-
-/// The slots that hold an address.
-fn addresses(function: &Function) -> Slots {
-    let mut addresses = Slots::new(function.slots);
-    function.address_params.iter().for_each(|slot| addresses.insert(*slot));
-    for op in function.code.iter().filter(|op| op.fills_address()) {
-        op.fills().into_iter().for_each(|to| addresses.insert(to));
-    }
-    addresses
 }
 
 /// Whether the operation can change a list, a map, a text or a record in its place.
