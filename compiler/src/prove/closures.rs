@@ -1197,7 +1197,7 @@ impl<'a> Prover<'a> {
             return Ok(format!("(+ (ite {yes} 1 0) (ite {no} 1 0))"));
         }
         self.check_equality(&item, &mut Vec::new())?;
-        let set = self.distinct_source(set);
+        let set = &self.distinct_source(set).to_owned();
         let exact = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT);
         // A callback retains its result expression, not the path of the sample item.
         if self.in_closure
