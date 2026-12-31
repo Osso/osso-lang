@@ -5,16 +5,20 @@
 //! `osso build --library` does the same with the shared object of the crate `osso-library`.
 
 use crate::trace::Trace;
-use foldhash::HashMap;
 use osso_runtime::code::Constant;
 use osso_runtime::operations::{Hook, TypeInfo};
 use osso_runtime::reflect::Shape;
 use osso_runtime::value::TypeId;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs::{File, Permissions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+
+/// The image stores tables in key order. Loading builds the runtime lookup tables.
+pub type Methods = BTreeMap<(TypeId, u32), usize>;
+pub type Hooks = BTreeMap<(TypeId, Hook), usize>;
 
 /// Offsets are from the start of the code.
 #[derive(Serialize, Deserialize)]
@@ -29,9 +33,9 @@ pub struct Header {
     pub types: Vec<TypeInfo>,
     pub constants: Vec<Constant>,
     /// The code of each trait method for each type that implements the trait.
-    pub methods: HashMap<(TypeId, u32), usize>,
+    pub methods: Methods,
     /// The code of the types' own `show` and `compare`.
-    pub hooks: HashMap<(TypeId, Hook), usize>,
+    pub hooks: Hooks,
 }
 
 /// The functions that a library offers.

@@ -7,7 +7,7 @@ use crate::contract_numbers::numbers;
 use crate::diagnostic::Diagnostic;
 use crate::foreign::{self, path_in_module};
 use crate::hir::{Body, LocalId};
-use crate::image::{Export, Exports, Header, Image};
+use crate::image::{Export, Exports, Header, Hooks, Image, Methods};
 use crate::ir::{Callee, Direct, Function, FunctionId, Native, Op};
 use crate::llvm::{self, Origin};
 use crate::lower::{Context, add_opened, lower};
@@ -851,6 +851,8 @@ impl<'a> Linker<'a> {
                 }
             }
         }
+        // LLVM assigns table slots in this order, independent of hash iteration.
+        found.sort_by_key(|(ty, _, _)| *ty);
         found
     }
 
@@ -944,9 +946,6 @@ fn clang(args: &[impl AsRef<OsStr>], output: &Path, input: &str) -> Result<(), S
     }
     Err(format!("`clang` failed:\n{}", String::from_utf8_lossy(&result.stderr)))
 }
-
-type Methods = HashMap<(TypeId, u32), usize>;
-type Hooks = HashMap<(TypeId, Hook), usize>;
 
 /// The operand of an instruction that ends 4 bytes after `at`.
 fn distance(at: usize, to: usize) -> u32 {

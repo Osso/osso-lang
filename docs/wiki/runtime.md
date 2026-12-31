@@ -102,6 +102,8 @@ On failure, `?` moves the failure value into the function's result slot and jump
 
 For standalone executables, `osso build` copies the command, then appends the image (`compiler/src/image.rs`). The [`--library` mode](libraries.md) uses `libosso_library.so` as its base instead. Cargo builds the release `osso` package with one code generation unit and strips its symbols. This trades more Rust build time for a smaller copy in both Osso build modes. It does not limit parallel compilation of Osso modules. `compiler/build.rs` asks the linker to pack relative relocations in the command as `DT_RELR`. This reduces the size of every copy without removing unwind data or source positions. The flag does not apply to the shared object that Clang makes for release code.
 
+The image header stores method and hook tables in key order. The linker orders field defaults by type number and then by declaration position before it assigns release code slots. Neither order depends on the compiler's hash tables. The loader still builds the runtime lookup tables from the stored offsets.
+
 - A caller puts the arguments at the bottom of its frame. They are the parameter slots of the called function, so nothing is copied. A runtime function gets a pointer to the same place.
 - `r15` points to the `Thread`: the stack limit, this thread's constants (literals, types, and each `const` that is more than a literal, which its function computes at the first use), and the addresses of the runtime functions for the language itself (`Entry`).
 - Code does not depend on its address. Calls in the program are relative, and the image starts with one word for the address of each `std` function that it uses. The loader fills these words.

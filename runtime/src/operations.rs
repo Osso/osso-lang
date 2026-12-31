@@ -32,7 +32,7 @@ pub struct VariantInfo {
 }
 
 /// The code of a method that a type implements itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Hook {
     Show,
     Compare,

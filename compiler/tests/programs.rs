@@ -681,6 +681,24 @@ fn a_file_of_a_project_uses_the_whole_project() {
 }
 
 #[test]
+fn repeat_builds_keep_method_and_default_tables_in_order() {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/programs/field_defaults.osl");
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ordered_tables");
+    for options in [&[][..], &["--release"][..]] {
+        let args = ["build", source, "-o", path.to_str().unwrap()];
+        let build = || {
+            let result = osso(&[&args, options].concat());
+            assert!(result.status.success(), "{}", text(&result.stderr));
+            std::fs::read(&path).unwrap()
+        };
+        let before = build();
+        let after = build();
+        std::fs::remove_file(&path).unwrap();
+        assert!(before == after, "repeat build differs for {options:?}");
+    }
+}
+
+#[test]
 fn build_writes_a_program_that_runs_alone() {
     let root = project("built");
     let result = osso(&["build", root.to_str().unwrap()]);
