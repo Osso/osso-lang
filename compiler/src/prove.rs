@@ -1651,33 +1651,33 @@ impl<'a> Prover<'a> {
         if let Some(literal) = self.pair_literals.get(pairs) {
             return Some(literal.clone());
         }
-        let mut parts = Vec::new();
-        let mut repeated = false;
-        for reverse in [false, true] {
-            let mut pending = vec![pairs];
-            let mut seen = foldhash::HashSet::default();
-            let start = parts.len();
-            while let Some(term) = pending.pop() {
-                if !seen.insert(term) {
-                    repeated = true;
-                } else if let Some((a, b)) = self.concatenations.get(term) {
-                    pending.extend(if reverse {
-                        [a.as_str(), b.as_str()]
-                    } else {
-                        [b.as_str(), a.as_str()]
-                    });
-                } else {
-                    parts.push(self.pair_literals.get(term)?);
-                }
-            }
-            if !repeated {
-                break;
-            }
-            if reverse {
-                parts[start..].reverse();
-            }
+        let (mut parts, repeated) = self.pair_parts(pairs, false)?;
+        if repeated {
+            let (last, _) = self.pair_parts(pairs, true)?;
+            parts.extend(last.into_iter().rev());
         }
         Some(parts.into_iter().flatten().cloned().collect())
+    }
+
+    fn pair_parts(&self, pairs: &str, reverse: bool) -> Option<(Vec<&PairLiteral>, bool)> {
+        let mut parts = Vec::new();
+        let mut repeated = false;
+        let mut pending = vec![pairs];
+        let mut seen = foldhash::HashSet::default();
+        while let Some(term) = pending.pop() {
+            if !seen.insert(term) {
+                repeated = true;
+            } else if let Some((a, b)) = self.concatenations.get(term) {
+                pending.extend(if reverse {
+                    [a.as_str(), b.as_str()]
+                } else {
+                    [b.as_str(), a.as_str()]
+                });
+            } else {
+                parts.push(self.pair_literals.get(term)?);
+            }
+        }
+        Some((parts, repeated))
     }
 
     fn map_from_list(&mut self, ty: &Type, pairs: &str, state: &State) -> Step<Term> {
