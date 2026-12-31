@@ -57,7 +57,12 @@ shape generator. For `bytes` and `List` parameters it can select a target from
 direct `param.len() == N` comparisons before trying the shared number pool.
 The target applies to the outer value, not nested list items. A direct `str`
 target uses the compared unit: UTF-8 bytes for `byte_len()` and Unicode scalars
-for `char_count()`. A target from the shared number pool can use either unit. The other two candidates use ordinary generation, without
+for `char_count()`. A target from the shared number pool can use either unit.
+When both direct units occur on the same parameter, `paired_text` can combine
+the selected target with the first hint in the other unit. Each scalar leaves
+one to four bytes for each remaining scalar. A combined draw charges and records
+only the byte count. Single-unit draws remain possible, including under `||`.
+The other two candidates use ordinary generation, without
 direct or named-number hints. Selection does not choose a branch or solve the
 condition. The check still runs the complete `requires` and rejects inputs that
 do not meet it.

@@ -600,6 +600,24 @@ fn main() {}
 }
 
 #[test]
+fn text_can_meet_byte_and_scalar_targets_together() {
+    let main = "pure fn wide(s: str) requires s.byte_len() == 16 && s.char_count() == 4
+    ensures true { assert(s.byte_len() == 4 * s.char_count()); }
+pure fn mixed(s: str) requires 512 == s.char_count() && s.byte_len() == 524
+    ensures true { assert(s.char_count() < s.byte_len()); }
+pure fn impossible(s: str) requires s.char_count() == 2 && s.byte_len() == 9
+    ensures true { assert(false); }
+fn main() {}
+";
+    let project = Project::new("text_pair", &[("main.osl", main)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("2 passed, 0 failed"), "{report}");
+    assert!(report.contains("contract of impossible"), "{report}");
+    assert!(report.contains("generated inputs that met `requires`: 0;"), "{report}");
+}
+
+#[test]
 fn equal_parameters_can_share_a_nonempty_generated_value() {
     let main = r#"pure fn lists(xs: List<int>, ys: List<int>)
     requires xs == ys && xs.len() == 4 ensures true { assert(ys.len() == 4); }

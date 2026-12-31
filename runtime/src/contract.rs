@@ -379,7 +379,40 @@ impl Source<'_> {
         let lengths = &input.hints.lengths;
         let target = (guided && !lengths.is_empty() && self.below(2) == 0)
             .then(|| lengths[self.below(lengths.len())]);
+        if let Some(length) = target
+            && matches!(input.shape, Shape::Str)
+            && let Some(text) = self.paired_text(length, lengths)
+        {
+            return Some(Value::str(text));
+        }
         self.draw(&input.shape, 0, target)
+    }
+
+    fn paired_text(&mut self, target: Length, lengths: &[Length]) -> Option<String> {
+        let other = lengths.iter().find(|other| other.utf8_bytes != target.utf8_bytes)?;
+        let (bytes, chars) = if target.utf8_bytes {
+            (target.count, other.count)
+        } else {
+            (other.count, target.count)
+        };
+        if bytes > self.room || chars > bytes || bytes > 4 * chars || self.below(2) == 0 {
+            return None;
+        }
+        self.count(Some(bytes));
+        let mut text = String::with_capacity(bytes);
+        for left in (0..chars).rev() {
+            // Leave between one and four bytes for each subsequent scalar.
+            let remaining = bytes - text.len();
+            let min = remaining.saturating_sub(4 * left).max(1);
+            let max = (remaining - left).min(4);
+            text.push(match min + self.below(max - min + 1) {
+                1 => CHARS[self.below(CHARS.len() - 1)],
+                2 => 'é',
+                3 => '猫',
+                _ => '🌱',
+            });
+        }
+        Some(text)
     }
 
     fn string(&mut self, target: Option<Length>) -> String {
