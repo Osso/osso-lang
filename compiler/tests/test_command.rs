@@ -155,6 +155,26 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn changing_a_unit_variant_to_an_empty_record_invalidates_its_saved_pass() {
+    let source = r#"enum Item { V }
+fn text() -> str { let value = Item::V; "{value}" }
+fn main() {}"#;
+    let tests = r#"use app::text;
+test "show" { assert(text() == "Item::V"); }
+test "other" {}"#;
+    let project = Project::new("variant_shape", &[("main.osl", source), ("main.test.osl", tests)]);
+    assert_eq!(
+        project.test(&[]),
+        ("2 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+    );
+    project.write("main.osl", &source.replace('V', "V {}"));
+    let (output, status) = project.test(&[]);
+    assert_eq!(status, 1, "{output}");
+    assert!(output.contains(r#"left:  "Item::V {}""#), "{output}");
+    assert!(output.ends_with("0 passed, 1 failed, 1 unchanged since their last pass"), "{output}");
+}
+
+#[test]
 fn filtered_edits_replace_saved_passes_and_keep_excluded_passes() {
     let tests =
         |value: u32| format!("test \"edited\" {{ print({value}); }}\ntest \"unchanged\" {{}}\n");

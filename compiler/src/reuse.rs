@@ -12,7 +12,7 @@ use crate::link::Implementation;
 use crate::machine::{Code, Target};
 use crate::program::{Program, map_parallel};
 use crate::resolve::{ItemId, declared_name};
-use crate::signature::{Signature, TypeBody, VariantFields};
+use crate::signature::{FieldSignature, Signature, TypeBody, VariantFields};
 use crate::standard::is_standard;
 use crate::types::{Named, Type};
 use foldhash::{HashMap, HashSet};
@@ -213,43 +213,53 @@ impl Names<'_> {
         Entry { hash: hasher.finish(), uses }
     }
 
+    fn record(&self, fields: &[FieldSignature], uses: &mut Vec<Part>, hasher: &mut DefaultHasher) {
+        fields.len().hash(hasher);
+        for field in fields {
+            (&field.name, self.type_text(&field.ty, uses)).hash(hasher);
+        }
+    }
+
+    fn variant(&self, fields: &VariantFields, uses: &mut Vec<Part>, hasher: &mut DefaultHasher) {
+        // Even an empty record prints differently from a unit variant.
+        std::mem::discriminant(fields).hash(hasher);
+        match fields {
+            VariantFields::Unit => {}
+            VariantFields::Tuple(types) => {
+                types.len().hash(hasher);
+                for ty in types {
+                    self.type_text(ty, uses).hash(hasher);
+                }
+            }
+            VariantFields::Record(fields) => self.record(fields, uses, hasher),
+        }
+    }
+
     /// The names and types of the fields, and the attributes.
     fn ty(&self, item: ItemId) -> Entry {
         let mut hasher = DefaultHasher::new();
         let mut uses = Vec::new();
         self.item(item).hash(&mut hasher);
-        let mut fields = |fields: &VariantFields, hasher: &mut DefaultHasher| match fields {
-            VariantFields::Unit => {}
-            VariantFields::Tuple(types) => {
-                types.iter().for_each(|ty| self.type_text(ty, &mut uses).hash(hasher));
-            }
-            VariantFields::Record(fields) => {
-                for field in fields {
-                    (&field.name, self.type_text(&field.ty, &mut uses)).hash(hasher);
-                }
-            }
-        };
-        match self.analysis.signatures.of_type(item).map(|signature| &signature.body) {
-            Some(TypeBody::Struct(declared)) => {
-                fields(&VariantFields::Record(declared.clone()), &mut hasher);
-            }
-            Some(TypeBody::Enum(variants)) => {
-                for (name, declared) in variants {
+        let signature = self.analysis.signatures.of_type(item).expect("a declared type");
+        std::mem::discriminant(&signature.body).hash(&mut hasher);
+        match &signature.body {
+            TypeBody::Struct(fields) => self.record(fields, &mut uses, &mut hasher),
+            TypeBody::Enum(variants) => {
+                variants.len().hash(&mut hasher);
+                for (name, fields) in variants {
                     name.hash(&mut hasher);
-                    fields(declared, &mut hasher);
+                    self.variant(fields, &mut uses, &mut hasher);
                 }
             }
-            Some(TypeBody::Trait) | None => {}
+            TypeBody::Trait => {}
         }
         // A decoder of the runtime can use the defaults.
-        if let Some(signature) = self.analysis.signatures.of_type(item) {
-            let body = BodyId { item, method: None };
-            let fields = signature.body.records().concat().into_iter().enumerate();
-            let defaults = fields.filter(|(_, field)| field.has_default);
-            uses.extend(
-                defaults.map(|(index, _)| Part::Function(FunctionId::Default(body, index as u32))),
-            );
-        }
+        let body = BodyId { item, method: None };
+        let fields = signature.body.records().into_iter().flatten().enumerate();
+        let defaults = fields.filter(|(_, field)| field.has_default);
+        uses.extend(
+            defaults.map(|(index, _)| Part::Function(FunctionId::Default(body, index as u32))),
+        );
         for (place, attribute) in &self.analysis.attributes {
             if place.item == item {
                 let name = self.item(attribute.item);
