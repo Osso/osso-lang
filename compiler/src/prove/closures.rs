@@ -819,16 +819,20 @@ impl<'a> Prover<'a> {
     ) -> Step<Option<ItemValue>> {
         let index = self.unused_name();
         self.tell(&format!("(declare-const {index} Int)"))?;
-        let facts = |value: &str, this: &Self| {
-            vec![this.has_index(list, &index), format!("(= {value} {})", this.item(list, &index))]
-        };
+        let mut visit = state.clone();
+        let (inside, value) = self.list_read(list, &index, &mut visit)?;
         if !matches!(path, "List::any" | "List::all" | "List::find" | "List::position") {
-            return self.item_value(closure, item, facts, state);
+            return self.item_value(closure, item, inside, &value, visit);
         }
         let outer = self.search_checks.replace(Vec::new());
-        let each = self.item_value(closure, item, facts, state);
+        let each = self.item_value(closure, item, inside, &value, visit);
         let checks = std::mem::replace(&mut self.search_checks, outer).expect("a search");
+        if checks.is_empty() {
+            return each;
+        }
+        let earlier = self.search_prefix(list, state)?;
         for (mut facts, site) in checks {
+            facts.extend_from_slice(&earlier);
             // With no predicate result, only the first item is certain to be visited.
             facts.push(match &each {
                 Ok(Some(value)) => self.visited(list, &index, value, path == "List::all"),
@@ -839,17 +843,30 @@ impl<'a> Prover<'a> {
         each
     }
 
-    /// `facts` says what is known about the item. A panic in the closure is a panic for some item.
+    /// An earlier pair can stop a search before a later predicate panics.
+    fn search_prefix(&mut self, list: &str, state: &State) -> Step<Vec<Term>> {
+        if !self.pair_views.contains_key(list) {
+            return Ok(Vec::new());
+        }
+        let count = self.fold_length(list, state).filter(|&n| n <= STEP_LIMIT).unwrap_or(1);
+        let mut reads = State::default();
+        for i in 0..count {
+            self.list_read(list, &i.to_string(), &mut reads)?;
+        }
+        Ok(reads.path)
+    }
+
     fn item_value(
         &mut self,
         closure: Closure<'a>,
         item_type: &Type,
-        facts: impl FnOnce(&str, &Self) -> Vec<Term>,
-        state: &State,
+        present: Term,
+        value: &str,
+        mut state: State,
     ) -> Step<Option<ItemValue>> {
         let item = self.declare(item_type)?;
-        let mut state = state.clone();
-        state.path.extend(facts(&item, self));
+        state.path.push(present);
+        state.path.push(format!("(= {item} {value})"));
         let outer = std::mem::replace(&mut self.in_closure, true);
         let flows = self.apply(closure, vec![item.clone()], state);
         self.in_closure = outer;
@@ -903,8 +920,8 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let is_some = self.is_variant(of, SOME as usize, option)?;
         let old = self.field(of, SOME as usize, 0, option)?;
-        let facts = |item: &str, _: &Self| vec![is_some.clone(), format!("(= {item} {old})")];
-        let Some(each) = self.item_value(closure, inner, facts, state)? else {
+        let Some(each) = self.item_value(closure, inner, is_some.clone(), &old, state.clone())?
+        else {
             return self.empty_result(path, ty);
         };
         let new = each.at(&old);

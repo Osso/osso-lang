@@ -1910,6 +1910,18 @@ pure fn absent(x: Option<int>) -> bool
     requires x == None
     ensures !result
 { x.is_some_and(stop) }
+pure fn first_pair(a: List<int>) requires a.len() == 3 ensures true {
+    assert(a.enumerate().find(p => p.0 == 0 || a[3] == 0) == Some((0, a[0])));
+}
+pure fn second_pair(a: List<int>) requires a.len() == 3 ensures true {
+    assert(a.enumerate().position(p => if p.0 < 2 { p.0 == 1 } else { a[3] == 0 }) == Some(1));
+}
+pure fn local(a: List<int>) requires a.len() == 3 ensures true {
+    assert(a.enumerate().find(p => p.0 < 3 || a[3] == 0).is_some());
+}
+pure fn reached(a: List<int>) requires a.len() == 3 ensures true {
+    assert(a.enumerate().find(p => p.0 == 1 || a[3] == 0).is_some());
+}
 fn main() {}
 ";
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("visits.osl");
@@ -1925,6 +1937,10 @@ fn main() {}
         "disproved: visits \"always\" at visits.osl:17",
         "proved: visits \"empty\" at visits.osl:22",
         "proved: visits \"absent\" at visits.osl:26",
+        "proved: visits \"first_pair\" at visits.osl:29",
+        "proved: visits \"second_pair\" at visits.osl:32",
+        "proved: visits \"local\" at visits.osl:35",
+        "disproved: visits \"reached\" at visits.osl:38",
     ];
     assert_eq!(verdicts, expected, "{report}");
     assert_eq!(code, 1);
