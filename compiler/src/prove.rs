@@ -259,6 +259,42 @@ fn parameter_order<T: Default + Clone>(
     ordered
 }
 
+struct MutableArgument<'a> {
+    slot: usize,
+    place: &'a Expr,
+    indices: std::ops::Range<usize>,
+}
+
+/// Values and place indices run in written order. Only then can we read the places.
+#[derive(Default)]
+struct CallInputs<'a> {
+    expressions: Vec<&'a Expr>,
+    values: Vec<(usize, usize)>,
+    places: Vec<MutableArgument<'a>>,
+    roots: foldhash::HashSet<LocalId>,
+}
+
+impl<'a> CallInputs<'a> {
+    fn push(&mut self, slot: usize, mutable: bool, value: &'a Expr) -> Step<()> {
+        let start = self.expressions.len();
+        if !mutable {
+            self.values.push((slot, start));
+            self.expressions.push(value);
+            return Ok(());
+        }
+        let root = indexes(value, &mut self.expressions);
+        if !self.roots.insert(root) {
+            return unknown("two mutable arguments have the same base variable");
+        }
+        self.places.push(MutableArgument {
+            slot,
+            place: value,
+            indices: start..self.expressions.len(),
+        });
+        Ok(())
+    }
+}
+
 /// Evaluates what follows a condition that holds or does not hold.
 type Side<'s, S> = &'s mut dyn FnMut(&mut S, State, bool) -> Step<Flows<Term>>;
 
@@ -2315,8 +2351,8 @@ impl<'a> Prover<'a> {
             let place = receiver.expect("a method has a receiver");
             return self.change_collection(site, &path, place, args, &ty, state);
         }
-        let changed = receiver.filter(|_| signature.receiver == Some(true));
-        if args.iter().any(|arg| arg.mutable) || (changed.is_some() && !signature.pure) {
+        let mutable = signature.receiver == Some(true) || args.iter().any(|arg| arg.mutable);
+        if mutable && (!signature.pure || !matches!(code, Callee::Function(FunctionId::Body(_)))) {
             return unknown(format!("it calls `{}`, which changes its argument", signature.name));
         }
         if let (Callee::Native(native), Some(items), [arg]) = (&code, receiver, args)
@@ -2354,21 +2390,22 @@ impl<'a> Prover<'a> {
                 return self.value_or(frame, receiver, &other.value, result, is_whole, state);
             }
         }
-        let mut exprs = Vec::new();
-        if let Some(place) = changed {
-            indexes(place, &mut exprs);
-        } else {
-            exprs.extend(receiver);
+        let offset = usize::from(receiver.is_some());
+        let mut inputs = CallInputs::default();
+        if let Some(value) = receiver {
+            inputs.push(0, signature.receiver == Some(true), value)?;
         }
-        let count = exprs.len();
-        exprs.extend(args.iter().map(|arg| &arg.value));
-        let flows = self.eval_all(frame, &exprs, state)?;
+        for arg in args {
+            inputs.push(offset + arg.param as usize, arg.mutable, &arg.value)?;
+        }
+        let flows = self.eval_all(frame, &inputs.expressions, state)?;
         self.then(flows, |this, mut state, mut values| {
-            let all =
-                parameter_order(args, values.drain(count..).map(Some), signature.params.len());
-            let first = if changed.is_none() { values.pop() } else { None };
+            let mut all = vec![None; offset + signature.params.len()];
+            for &(slot, index) in &inputs.values {
+                all[slot] = Some(std::mem::take(&mut values[index]));
+            }
             if let Callee::Native(native) = &code {
-                let values: Vec<_> = first.into_iter().chain(all.into_iter().flatten()).collect();
+                let values: Vec<_> = all.into_iter().flatten().collect();
                 let receiver = receiver.map(|receiver| this.ty(frame, &receiver.ty));
                 return this.call_native(*native, &values, receiver.as_ref(), &ty, state, site);
             }
@@ -2378,7 +2415,9 @@ impl<'a> Prover<'a> {
                     signature.name
                 ));
             };
-            if let Some(value) = &first
+            if !mutable
+                && receiver.is_some()
+                && let Some(value) = &all[0]
                 && let Some(result) = this.prelude_model(id, value, &ty, &mut state)?
             {
                 return Ok(vec![(state, Exit::Value(result))]);
@@ -2386,26 +2425,24 @@ impl<'a> Prover<'a> {
             let types = this.method_types(&callee, id);
             // A proof is short, so the few lists stay until the end of the process.
             let inner = this.frame(id, Vec::leak(types))?;
+            if mutable && (!inner.body.requires.is_empty() || !inner.body.ensures.is_empty()) {
+                return unknown(format!(
+                    "it calls `{}`, which changes its argument",
+                    signature.name
+                ));
+            }
             let mut locals = this.bind_arguments(&callee, inner, all, &mut state)?;
-            if let Some(place) = changed {
-                if !inner.body.requires.is_empty() || !inner.body.ensures.is_empty() {
-                    return unknown(format!(
-                        "it calls `{}`, which changes its argument",
-                        signature.name
-                    ));
-                }
-                // The address uses the saved indices but the receiver after argument evaluation.
-                let value = this.read(frame, place, &values, &mut state)?;
-                locals.insert(inner.body.params[0], value);
-            } else if let Some(first) = first {
-                locals.insert(inner.body.params[0], first);
+            for arg in &inputs.places {
+                let value =
+                    this.read(frame, arg.place, &values[arg.indices.clone()], &mut state)?;
+                locals.insert(inner.body.params[arg.slot], value);
             }
             for (local, value) in &mut locals {
                 let ty = this.ty(inner, &inner.body.locals[local.0 as usize].ty);
                 *value = this.short(std::mem::take(value), &ty)?;
             }
-            if let Some(place) = changed {
-                return this.inline_method(inner, locals, state, frame, place, &values);
+            if mutable {
+                return this.inline_mutation(inner, locals, state, frame, &inputs.places, &values);
             }
             this.run_body(inner, locals, state, &ty, signature.pure, site)
         })
@@ -2423,16 +2460,22 @@ impl<'a> Prover<'a> {
         for (index, argument) in arguments.into_iter().enumerate() {
             let value = if let Some(value) = argument {
                 value
+            } else if index < offset
+                || self.context.signature(callee).params[index - offset].mutable
+            {
+                // Mutable places are read after defaults, just as in lowering.
+                continue;
             } else {
                 let id = BodyId { item: callee.item, method: callee.method };
                 let owner = self.frame(id, inner.types)?;
-                let default = owner.body.defaults[index].as_ref().expect("it has a default");
+                let default =
+                    owner.body.defaults[index - offset].as_ref().expect("it has a default");
                 let start = State { path: std::mem::take(&mut state.path), ..State::default() };
                 let (next, value) = self.condition(owner, default, start)?;
                 state.path = next.path;
                 value
             };
-            locals.insert(inner.body.params[index + offset], value);
+            locals.insert(inner.body.params[index], value);
         }
         Ok(locals)
     }
@@ -2586,15 +2629,15 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
-    /// An early return also commits prior writes. Keep each result with its own receiver.
-    fn inline_method(
+    /// Distinct roots cannot alias. Each exit, including an early return, commits its own writes.
+    fn inline_mutation(
         &mut self,
         inner: Frame<'a>,
         locals: HashMap<LocalId, Term>,
         mut caller: State,
         frame: Frame<'a>,
-        place: &'a Expr,
-        indexes: &[Term],
+        places: &[MutableArgument<'a>],
+        values: &[Term],
     ) -> Step<Flows<Term>> {
         self.enter_inline(inner)?;
         let start = State { locals, path: std::mem::take(&mut caller.path), ..State::default() };
@@ -2602,9 +2645,12 @@ impl<'a> Prover<'a> {
         self.stack.pop();
         let mut results = Vec::new();
         for (mut end, exit) in flows? {
-            let receiver = end.locals.remove(&inner.body.params[0]).expect("method receiver");
             let mut state = State { path: end.path, ..caller.clone() };
-            self.write(frame, place, indexes, receiver, &mut state)?;
+            for arg in places {
+                let value =
+                    end.locals.remove(&inner.body.params[arg.slot]).expect("mutable parameter");
+                self.write(frame, arg.place, &values[arg.indices.clone()], value, &mut state)?;
+            }
             results.push((state, Exit::Value(exit.function_value())));
         }
         Ok(results)
@@ -4164,15 +4210,17 @@ fn item_at(list: &str, index: &str) -> Term {
     format!("(unbox (seq.nth {list} {index}))")
 }
 
-/// The index expressions in a place, the outer one last.
-fn indexes<'a>(place: &'a Expr, found: &mut Vec<&'a Expr>) {
+/// Collect the index expressions, outer one last, and return the root variable.
+fn indexes<'a>(place: &'a Expr, found: &mut Vec<&'a Expr>) -> LocalId {
     match &place.kind {
         ExprKind::Field { value, .. } => indexes(value, found),
         ExprKind::Index { value, index } => {
-            indexes(value, found);
+            let root = indexes(value, found);
             found.push(index);
+            root
         }
-        _ => {}
+        ExprKind::Local(local) => *local,
+        _ => unreachable!("the checker allows only variables and their parts"),
     }
 }
 
