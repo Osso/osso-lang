@@ -156,10 +156,10 @@ pure fn helper() -> int { 1 }
 
 #[test]
 fn changing_generator_hints_invalidates_a_contract_pass() {
-    // The inequality supplies only a candidate number. The string supplies only a literal hint.
+    // The inequality supplies only a candidate number. The fraction supplies only a literal hint.
     for (ty, value, condition, witness) in [
         ("int", "123456789 + 0", "n >= 0 || n < RARE", "n = 123456789"),
-        ("str", r#""rare-value""#, r#"n != "bad" || n == RARE"#, r#"n = "rare-value""#),
+        ("num", "123456789 / 37", "n >= 0 || n == RARE", "n = 123456789/37"),
     ] {
         let block = format!("{{ {value} }}");
         let source = format!(
