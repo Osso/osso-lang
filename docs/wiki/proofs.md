@@ -166,13 +166,13 @@ The `split_lines` law in [the proof fixtures](../../compiler/tests/contracts/law
 
 `str.split` checks for a nonempty separator before it models the result. If both operands are supported literals (scalars through U+2FFFF) and the source is at most 256 UTF-8 bytes, `text_parts` splits the source into a literal list, even inside a callback. It consumes matches from left to right without overlap and keeps all empty fields, including the final field after a trailing separator. The byte limit applies to the source, not the separator.
 
-Otherwise, `text_parts` needs a fresh list term, which is not available in an arbitrary-item callback. It uses SMT `str.indexof` to find the first match and `str.substr` to get the prefix before it and the suffix after the full separator. The split result is a conditional list term (`ite`), not a fresh list with implications for the exact cases:
+Otherwise, `text_parts` needs a fresh list term, which is not available in an arbitrary-item callback. It uses SMT `str.indexof` to find the first match and `str.substr` to get the prefix before it and the suffix after the full separator. The prover adds implications about the list instead of putting a conditional list under every read and join:
 
 - No match: `[source]`.
 - One match: `[prefix, suffix]` if the suffix does not contain the separator.
 - Two or more non-overlapping matches: the fresh list term, with no exact fields in general.
 
-These branches let the solver simplify reads of known fields before it searches for a list model. For example, `"aaa".split("aa")` gives `["", "a"]`: the overlapping occurrence starts before the suffix and is not a second split point. `bytes.split` does not use these branches. It still uses an implication to constrain the result to `[source]` when the match count is zero.
+A failed literal prefix or suffix removal gives a known `None`. `unwrap_or` then keeps the default term directly. For example, when a CSV literal has no byte order mark, the newline split still sees the literal. For example, `"aaa".split("aa")` gives `["", "a"]`: the overlapping occurrence starts before the suffix and is not a second split point. `bytes.split` does not use these branches. It still uses an implication to constrain the result to `[source]` when the match count is zero.
 
 ## Partial text replacement
 

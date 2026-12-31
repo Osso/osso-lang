@@ -2264,7 +2264,13 @@ impl<'a> Prover<'a> {
         let flows = self.eval(frame, optional, state)?;
         self.then(flows, |this, state, value| {
             let value = this.short(value, &of)?;
-            let is_good = this.is_variant(&of, good, &value)?;
+            let is_good = if !matches!(of, Type::Fallible { .. })
+                && value == this.data(&of, NONE as usize, &[])?
+            {
+                "false".into()
+            } else {
+                this.is_variant(&of, good, &value)?
+            };
             this.split(frame, &is_good, state, |this, state, is_good| {
                 if is_good && is_whole {
                     return Ok(vec![(state, Exit::Value(value.clone()))]);
@@ -3178,6 +3184,18 @@ impl<'a> Prover<'a> {
     }
 
     fn strip_text(&mut self, text: &str, part: &str, prefix: bool, ty: &Type) -> Step<Term> {
+        if let (Some(source), Some(edge)) =
+            (self.indexed_texts.get(text), self.indexed_texts.get(part))
+        {
+            let matches = if prefix {
+                source.starts_with(edge.as_ref())
+            } else {
+                source.ends_with(edge.as_ref())
+            };
+            if !matches {
+                return self.data(ty, NONE as usize, &[]);
+            }
+        }
         let matched = self.text_edge(text, part, prefix)?;
         let start = if prefix { format!("(str.len {part})") } else { "0".into() };
         let count = format!("(- (str.len {text}) (str.len {part}))");
@@ -3207,7 +3225,7 @@ impl<'a> Prover<'a> {
         Ok(contains)
     }
 
-    fn text_parts(&mut self, source: &str, sep: &str, ty: &Type) -> Step<Term> {
+    fn text_parts(&mut self, source: &str, sep: &str, ty: &Type, state: &mut State) -> Step<Term> {
         if let (Some(text), Some(part)) =
             (self.indexed_texts.get(source), self.indexed_texts.get(sep))
             && !part.is_empty()
@@ -3225,12 +3243,10 @@ impl<'a> Prover<'a> {
         let head = format!("(str.substr {source} 0 {first})");
         let tail = format!("(str.substr {source} {after} (str.len {source}))");
         let pair = format!("(seq.++ {} {})", one_item(&head), one_item(&tail));
-        // Let the solver simplify reads of a known field before searching for a list model.
-        let single = one_item(source);
-        let value = format!(
-            "(ite (< {first} 0) {single} (ite (str.contains {tail} {sep}) {parts} {pair}))"
-        );
-        self.define(value, ty)
+        state.path.push(format!(
+            "(=> (and (>= {first} 0) (not (str.contains {tail} {sep}))) (= {parts} {pair}))"
+        ));
+        Ok(parts)
     }
 
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
@@ -3393,10 +3409,12 @@ impl<'a> Prover<'a> {
                 let text = path == "str::split";
                 let length = if text { "str.len" } else { "seq.len" };
                 self.require(state, format!("(> ({length} {b}) 0)"), site)?;
-                let parts = if text { self.text_parts(a, b, ty)? } else { self.symbol(ty)? };
+                let parts = if text { self.text_parts(a, b, ty, state)? } else { self.symbol(ty)? };
                 let count = self.length(&parts);
                 let matches = self.match_count(a, b, text, state)?;
                 state.path.push(format!("(= {count} (+ {matches} 1))"));
+                let single = one_item(a);
+                state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
                 if text {
                     let (prefix, index) = split_prefix(&parts);
                     let last = item_at(&parts, &index);
@@ -3404,9 +3422,6 @@ impl<'a> Prover<'a> {
                     state
                         .path
                         .push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
-                } else {
-                    let single = one_item(a);
-                    state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
                 }
                 parts
             }
