@@ -465,6 +465,7 @@ impl Source<'_> {
             return None;
         }
         let next = depth + 1;
+        let length = target.map(|t| t.count);
         Some(match shape {
             Shape::Bool => Value::bool(self.below(2) == 1),
             Shape::Int => Value::int(self.int()),
@@ -475,19 +476,17 @@ impl Source<'_> {
             Shape::Float => Value::float(self.float()),
             Shape::Str => Value::str(self.string(target)),
             Shape::Bytes => {
-                let count = self.count(target.map(|t| t.count));
+                let count = self.count(length);
                 Value::object(Data::Bytes((0..count).map(|_| self.next() as u8).collect()))
             }
             Shape::Option(_) if self.below(3) == 0 => Value::option(None),
             Shape::Option(item) => Value::some(self.value(item, next)?),
-            Shape::List(item) => {
-                Value::list(self.items(item, next, false, target.map(|t| t.count))?)
-            }
+            Shape::List(item) => Value::list(self.items(item, next, false, length)?),
             Shape::Set(item) => {
-                let items = self.items(item, next, true, None)?;
+                let items = self.items(item, next, true, length)?;
                 Value::set(items.into_iter().map(|item| (item, ())).collect())
             }
-            Shape::Map(entry) => self.map(&entry.0, &entry.1, next)?,
+            Shape::Map(entry) => self.map(entry, next, length)?,
             Shape::Tuple(items) => {
                 let fields =
                     items.iter().map(|item| self.value(item, next)).collect::<Option<_>>()?;
@@ -507,8 +506,13 @@ impl Source<'_> {
         }
     }
 
-    fn map(&mut self, key: &Shape, value: &Shape, depth: usize) -> Option<Value> {
-        let keys = self.items(key, depth, true, None)?;
+    fn map(
+        &mut self,
+        (key, value): &(Shape, Shape),
+        depth: usize,
+        length: Option<usize>,
+    ) -> Option<Value> {
+        let keys = self.items(key, depth, true, length)?;
         let entries: Option<_> =
             keys.into_iter().map(|k| Some((k, self.value(value, depth)?))).collect();
         Some(Value::map(entries?))

@@ -134,7 +134,7 @@ impl<'a> Constants<'a> {
         let method = &ty.methods[callee.method? as usize].name;
         let utf8_bytes = match (&*ty.name, &**method) {
             ("str", "byte_len") => true,
-            ("str", "char_count") | ("bytes" | "List", "len") => false,
+            ("str", "char_count") | ("bytes" | "List" | "Set" | "Map", "len") => false,
             _ => return None,
         };
         let count = usize::try_from(self.known(value)?).ok()?;

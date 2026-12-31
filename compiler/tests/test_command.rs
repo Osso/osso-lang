@@ -565,6 +565,9 @@ fn named_lengths_survive_integer_key_insertion() {
 pure fn table(m: Map<int, bool>) -> int requires m.len() == 64 ensures result == 64 {
     m.keys().len()
 }
+pure fn grouped(a: Map<int, bool>, b: Set<int>, c: Map<int, bool>, d: Set<int>)
+    requires a.len() == 11 && 12 == b.len() && c.len() == 13 && d.len() == 14
+    ensures true { assert(a.keys().len() + d.values().len() == 25); }
 pure fn wanted(s: Set<int>) requires s.len() == 9 && s.has(257) ensures true {
     assert(s.has(257));
 }
@@ -580,7 +583,7 @@ fn main() {}
                 "{report}"
             );
         }
-        assert!(report.contains("3 passed, 0 failed"), "{report}");
+        assert!(report.contains("4 passed, 0 failed"), "{report}");
     }
 }
 

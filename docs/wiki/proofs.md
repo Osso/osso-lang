@@ -55,7 +55,7 @@ fractional hint.
 In `runtime/src/contract.rs`, only the first two candidates in each group of
 four can use these hints. Each draw uses its chosen source parameter's hints,
 except that a selected string group pools length hints from all its members. The generator can select one suggested literal or use the ordinary
-shape generator. For `bytes` and `List` parameters it can select a target from
+shape generator. For `bytes`, `List`, `Set` and `Map` parameters it can select a target from
 direct `param.len() == N` comparisons before trying the shared number pool.
 The target applies to the outer value, not nested list items. A direct `str`
 target uses the compared unit: UTF-8 bytes for `byte_len()` and Unicode scalars
