@@ -3146,7 +3146,10 @@ fn a_single_bound_keeps_the_type_arguments_of_its_inherited_trait() {
         fn use_root<T: Root<List<int>>>(value: T) {}
         fn pass<T: Child<int>>(value: T) { use_root(value); }";
     assert_eq!(errors(source), NONE);
-    assert_eq!(errors(&source.replace("Child<int>", "Child<str>")).len(), 1);
+    assert_eq!(
+        errors(&source.replace("Child<int>", "Child<str>")),
+        ["E0402 `T` does not implement `Root<List<int>>` [add the bound: `T: Root<List<int>>`]"]
+    );
 }
 
 #[test]
