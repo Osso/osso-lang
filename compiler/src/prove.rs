@@ -2687,6 +2687,15 @@ impl<'a> Prover<'a> {
         Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))])
     }
 
+    /// A predicate over a nested slice must use the same index as a read of its source.
+    fn record_slice(&mut self, part: &str, list: &str, start: Term) {
+        let source = match self.slices.get(list) {
+            Some((original, offset)) => (original.clone(), format!("(+ {offset} {start})")),
+            None => (list.to_owned(), start),
+        };
+        self.slices.insert(part.to_owned(), source);
+    }
+
     fn slice(
         &mut self,
         site: Site<'a>,
@@ -2719,7 +2728,7 @@ impl<'a> Prover<'a> {
                 let part = format!("(seq.extract {items} {start} {length})");
                 // A read at i uses the original position start + i. Otherwise Z3 must
                 // recover that position from an extract with a symbolic start.
-                this.slices.insert(part.clone(), (items.clone(), start.clone()));
+                this.record_slice(&part, items, start.clone());
                 let part = this.list_part(items, part, &ty, &mut state, |text| {
                     format!("(str.substr {text} {start} {length})")
                 })?;
@@ -3340,7 +3349,7 @@ impl<'a> Prover<'a> {
         } else {
             let start = format!("(ite (< {n} 0) 0 {n})");
             let part = format!("(seq.extract {list} {start} (seq.len {list}))");
-            self.slices.insert(part.clone(), (list.into(), start));
+            self.record_slice(&part, list, start);
             self.list_part(list, part, ty, state, |s| {
                 let tail = format!("(str.substr {s} {n} (- (str.len {s}) {n}))");
                 format!(r#"(ite (<= {n} 0) {s} (ite (>= {n} (str.len {s})) "" {tail}))"#)
