@@ -32,7 +32,8 @@ module that defines it, not the source of the module that uses it. It does not
 evaluate calls or interpolated text for these hints.
 
 For `float`, the compiler retains the bits of the signed literal, including a
-fractional value. It applies unary minus but does not evaluate binary floating-point operations.
+fractional value. It applies unary minus even to an alias: `x == -OFFSET` with
+`OFFSET: float = -257.125f` supplies `257.125f`. It does not evaluate binary floating-point operations.
 For whole-number hints, the compiler uses the same evaluator as it does for
 length targets. It looks through numeric conversions and applies a literal's
 sign before it checks whether the value fits in `i64`. A direct argument hint
@@ -45,11 +46,10 @@ retains the byte unit. A fractional result cannot supply a length.
 If whole-number evaluation does not produce a hint for a `num` parameter, the
 compiler accepts a signed decimal or exponent literal that has a fractional
 value. It also accepts a division at the top level of the value expression
-(after resolving constant aliases). Each operand must evaluate to an `i64`,
+(after resolving constant aliases and unary minus). Each operand must evaluate to an `i64`,
 and the divisor must be nonzero. The compiler keeps the exact ratio only if
-the result is fractional. For example, `(-3) / 17` can supply a hint, but
-`-(3 / 17)` cannot: the literal evaluator handles negation of literals, not
-negation of a fractional division. A promoted `int` parameter cannot take a
+the result is fractional. For example, `(-3) / 17`, `-(3 / 17)` and `-STEP`
+with `STEP: num = 3 / 17` all supply `-3/17`. A promoted `int` parameter cannot take a
 fractional hint.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
