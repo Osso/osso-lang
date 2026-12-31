@@ -800,6 +800,45 @@ pure fn stale_values() -> List<int>
 }
 
 #[test]
+fn map_from_concatenated_literal_pair_lists() {
+    let file = "map_pair_concat.osl";
+    write_program(
+        file,
+        r#"pure fn reordered() -> bool
+    ensures result
+{
+    Map::from([(1, 11), (2, 22)] + [(1, 0), (3, 33)]) == Map::from([(3, 33), (2, 22), (1, 0)])
+}
+
+pure fn shared_lists(x: int, y: int, z: int) -> Map<int, int>
+    ensures result.entries() == [(2, x), (1, y), (3, z)]
+    ensures result.len() == 3
+{
+    let a = [(2, x), (1, y)];
+    let b = [(3, z), (1, z)];
+    Map::from(a + b + a)
+}
+
+pure fn wrong_count() -> int
+    ensures result == 2
+{ Map::from([(1, 11)] + [(1, 0)]).len() }
+"#,
+    );
+    let (report, code) = osso_with_timeout(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_pair_concat "reordered""#,
+            r#"proved: map_pair_concat "shared_lists""#,
+            r#"disproved: map_pair_concat "wrong_count""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result == 2"), "{report}");
+}
+
+#[test]
 fn fresh_map_views_use_updated_rows_in_insertion_order() {
     let file = "map_updated_views.osl";
     write_program(
