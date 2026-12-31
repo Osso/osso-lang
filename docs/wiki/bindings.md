@@ -8,7 +8,7 @@ The other direction is in [Osso in a Rust program](libraries.md).
 2. Write each Rust function so that it returns a `Result`. The error can be any type that implements `Display`.
 3. Name the functions in `library! { module "app::native"; "double" => double, }`, and add `export!(library);`.
 4. Declare the same functions without a body in the module, here `src/native.osl`: `pub fn double(value: int) -> int ! ForeignError;`.
-5. Run `osso check`. It builds the crate when its files changed, and compares both sides.
+5. Run `osso check`. It builds the crate if there is no [matching cached object](../specs/compiler.md), then compares both sides.
 
 If you edit the crate while Cargo builds it, `osso` rejects the result when it detects the change. Build again with stable inputs. Cargo can create or update `bindings/Cargo.lock`; its contents count for cache reuse, not for this check.
 
