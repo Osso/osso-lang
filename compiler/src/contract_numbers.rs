@@ -6,11 +6,19 @@ use crate::ast::BinaryOp;
 use crate::check::BodyId;
 use crate::hir::{Body, Expr, ExprKind};
 use crate::ir::Constant;
+use crate::resolve::ItemId;
+use foldhash::HashMap;
+
+struct Constants<'a> {
+    analysis: &'a Analysis,
+    values: HashMap<ItemId, Option<i64>>,
+}
 
 /// Each number, and their sum: `HEAD + 20 * i + 20 <= data.len()` needs more than each of them.
 pub fn numbers(analysis: &Analysis, body: &Body) -> Vec<i64> {
     let mut found = Vec::new();
-    body.requires.iter().for_each(|condition| add_numbers(analysis, condition, &mut found));
+    let mut constants = Constants { analysis, values: HashMap::default() };
+    body.requires.iter().for_each(|condition| constants.add_numbers(condition, &mut found));
     let sum = found.iter().try_fold(0_i64, |sum, number| sum.checked_add(*number));
     found.extend(sum);
     found.sort_unstable();
@@ -18,47 +26,59 @@ pub fn numbers(analysis: &Analysis, body: &Body) -> Vec<i64> {
     found
 }
 
-fn add_numbers(analysis: &Analysis, expr: &Expr, found: &mut Vec<i64>) {
-    if let Some(number) = known(analysis, expr) {
-        return found.push(number);
-    }
-    let mut add = |expr: &Expr| add_numbers(analysis, expr, found);
-    match &expr.kind {
-        ExprKind::Not(value)
-        | ExprKind::Negate(value)
-        | ExprKind::Field { value, .. }
-        | ExprKind::Convert { value, .. } => add(value),
-        ExprKind::Binary { left, right, .. } | ExprKind::Index { value: left, index: right } => {
-            add(left);
-            add(right);
+impl Constants<'_> {
+    fn add_numbers(&mut self, expr: &Expr, found: &mut Vec<i64>) {
+        if let Some(number) = self.known(expr) {
+            return found.push(number);
         }
-        ExprKind::Call { receiver, args, .. } => {
-            receiver.iter().for_each(|receiver| add(receiver));
-            args.iter().for_each(|arg| add(&arg.value));
+        let mut add = |expr: &Expr| self.add_numbers(expr, found);
+        match &expr.kind {
+            ExprKind::Not(value)
+            | ExprKind::Negate(value)
+            | ExprKind::Field { value, .. }
+            | ExprKind::Convert { value, .. } => add(value),
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index { value: left, index: right } => {
+                add(left);
+                add(right);
+            }
+            ExprKind::Call { receiver, args, .. } => {
+                receiver.iter().for_each(|receiver| add(receiver));
+                args.iter().for_each(|arg| add(&arg.value));
+            }
+            ExprKind::Closure { body, .. } => add(body),
+            ExprKind::Block { statements, value: Some(value) } if statements.is_empty() => {
+                add(value)
+            }
+            _ => {}
         }
-        ExprKind::Closure { body, .. } => add(body),
-        ExprKind::Block { statements, value: Some(value) } if statements.is_empty() => add(value),
-        _ => {}
     }
-}
 
-/// The value of an expression that has only literals and constants.
-fn known(analysis: &Analysis, expr: &Expr) -> Option<i64> {
-    match &expr.kind {
-        ExprKind::Literal(Constant::Number(text)) if text.contains(['.', 'e', 'E']) => {
-            osso_runtime::number::parse_num(text)?.as_wide()?.try_into().ok()
+    /// The value of an expression that has only literals and constants.
+    fn known(&mut self, expr: &Expr) -> Option<i64> {
+        match &expr.kind {
+            ExprKind::Literal(Constant::Number(text)) if text.contains(['.', 'e', 'E']) => {
+                osso_runtime::number::parse_num(text)?.as_wide()?.try_into().ok()
+            }
+            ExprKind::Literal(Constant::Number(text)) => text.parse().ok(),
+            ExprKind::Const(item) => self.constant(*item),
+            ExprKind::Negate(value) => self.known(value)?.checked_neg(),
+            ExprKind::Convert { value, .. } => self.known(value),
+            ExprKind::Binary { operator, left, right } => {
+                whole_result(*operator, self.known(left)?, self.known(right)?)
+            }
+            _ => None,
         }
-        ExprKind::Literal(Constant::Number(text)) => text.parse().ok(),
-        ExprKind::Const(item) => {
-            let id = BodyId { item: *item, method: None };
-            known(analysis, &analysis.body(id)?.value)
+    }
+
+    fn constant(&mut self, item: ItemId) -> Option<i64> {
+        if let Some(value) = self.values.get(&item) {
+            return *value;
         }
-        ExprKind::Negate(value) => known(analysis, value)?.checked_neg(),
-        ExprKind::Convert { value, .. } => known(analysis, value),
-        ExprKind::Binary { operator, left, right } => {
-            whole_result(*operator, known(analysis, left)?, known(analysis, right)?)
-        }
-        _ => None,
+        let body = self.analysis.body(BodyId { item, method: None })?;
+        let value = self.known(&body.value);
+        self.values.insert(item, value);
+        value
     }
 }
 

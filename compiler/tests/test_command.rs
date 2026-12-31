@@ -488,6 +488,20 @@ fn release_filter_needs_clang_only_for_selected_uncached_tests() {
 }
 
 #[test]
+fn repeated_constant_dependencies_guide_generated_lengths() {
+    let mut main = String::from("const N0: int = 1;\n");
+    for i in 0..32 {
+        main.push_str(&format!("const N{}: int = N{i} + N{i};\n", i + 1));
+    }
+    main.push_str("pure fn probe(s: bytes) -> int\n    requires s.len() == N32 / N24\n{ s.len() }\nfn main() {}\n");
+    let project = Project::new("shared_constants", &[("main.osl", &main)]);
+    assert_eq!(
+        project.test(&[]),
+        ("1 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+    );
+}
+
+#[test]
 fn whole_number_lengths_guide_generation_in_exact_expressions() {
     let main = "pure fn decimal(s: bytes) -> int
     requires s.len() == 257.0
