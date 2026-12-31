@@ -16,7 +16,8 @@ num-integer = "0.1"
 num-traits = "0.2"
 # A fast hash for the tables of the runtime, whose keys come from the compiler.
 foldhash = "0.2"
-serde = { version = "1.0.230", features = ["derive"] }
+# Serialize shared text and byte constants by value in the program image.
+serde = { version = "1.0.230", features = ["derive", "rc"] }
 libc = "0.2.192"
 # Compression for `std::deflate`. The default backend accepts raw data with wrong back references.
 crc32fast = "1.5"

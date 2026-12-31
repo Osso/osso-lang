@@ -1000,6 +1000,27 @@ fn build_rejects_output_collisions_with_inputs() {
 }
 
 #[test]
+fn shared_text_and_byte_constants_survive_a_standalone_build() {
+    let source = r#"const LABEL: str = "café\n";
+const DATA: bytes = b"\x00\xff";
+fn pair() -> (str, bytes) { (LABEL, DATA) }
+fn main() {
+    let mut data = DATA;
+    data[0] = 42;
+    assert(data != DATA);
+    assert(pair() == ("café\n", b"\x00\xff"));
+    print(LABEL);
+}
+"#;
+    for (profile, program) in build_both_profiles_and_remove_source("shared_payload.osl", source) {
+        let ran = Command::new(&program).output().unwrap();
+        std::fs::remove_file(program).unwrap();
+        assert!(ran.status.success(), "{profile}: {}", text(&ran.stderr));
+        assert_eq!(text(&ran.stdout), "café\n\n");
+    }
+}
+
+#[test]
 fn build_omits_dead_function_literals() {
     const DEAD_LITERAL: &str = "dead-literal-4e92d6b178cf";
     let source = format!(

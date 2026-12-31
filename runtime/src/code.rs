@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::arch::naked_asm;
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// Compiled code reads these fields at fixed offsets.
 #[repr(C)]
@@ -39,8 +39,8 @@ pub enum Constant {
     /// A number as the source writes it, without `_`.
     Number(Box<str>),
     Float(u64),
-    Str(Box<str>),
-    Bytes(Box<[u8]>),
+    Str(Arc<str>),
+    Bytes(Arc<[u8]>),
     Bool(bool),
     /// A list whose items are all constants.
     List(Box<[Constant]>),
@@ -60,7 +60,7 @@ impl Constant {
                 number::parse_num(text).expect("the lexer checked the number")
             }
             Constant::Float(bits) => Value::float(f64::from_bits(*bits)),
-            Constant::Str(text) => Value::str(text.clone()),
+            Constant::Str(text) => Value::str(text.as_ref()),
             Constant::Bytes(bytes) => Value::object(Data::Bytes(bytes.to_vec())),
             Constant::Bool(value) => Value::bool(*value),
             Constant::List(items) => Value::list(items.iter().map(Constant::value).collect()),

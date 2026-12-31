@@ -894,7 +894,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The value of a text without interpolation.
-    fn text_literal(&self, value: &ast::Expr) -> Option<Box<str>> {
+    fn text_literal(&self, value: &ast::Expr) -> Option<std::sync::Arc<str>> {
         let constant = match &value.kind {
             ast::ExprKind::Literal(ast::Literal::RawStr) => {
                 literal::constant(ast::Literal::RawStr, self.text(value.span))

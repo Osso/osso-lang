@@ -82,7 +82,7 @@ Both backends lower direct `text.split(separator).len()` and `data.split(separat
 
 `str.to_bytes()`, `bytes.to_str()`, and `bytes.to_str_lossy()` can move an unshared buffer that holds valid UTF-8 and uses at least half its capacity. For invalid UTF-8, `bytes.to_str()` still returns `None`, and `bytes.to_str_lossy()` still replaces invalid sequences with U+FFFD.
 
-A list or tuple with only literals, such as `[(6, "a"), (7, "b")]`, is a constant like a text (`Constant::List`, `Constant::Tuple`): all uses share one value, and a change copies it. A `const` with a literal value is the literal itself at each use (`Context::literals` in `lower.rs`), so `HALF * x` costs the same as `0.5f * x`.
+A list or tuple with only literals, such as `[(6, "a"), (7, "b")]`, is a constant like a text (`Constant::List`, `Constant::Tuple`): all uses share one value, and a change copies it. A `const` with a literal value is the literal itself at each use (`Context::literals` in `lower.rs`), so `HALF * x` costs the same as `0.5f * x`. During parallel lowering, copies of `Constant::Str` and `Constant::Bytes` share the immutable payload through `Arc`. The program image stores the contents, not a pointer. Each runtime thread still builds its own value.
 
 ## Heap comparisons
 
