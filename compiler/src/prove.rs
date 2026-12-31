@@ -1161,10 +1161,13 @@ impl<'a> Prover<'a> {
     ) -> Step<Flows<Vec<Term>>> {
         let mut flows = vec![(state, Exit::Value(Vec::new()))];
         for expr in exprs {
-            flows = self.then(flows, |this, state, values: Vec<Term>| {
+            flows = self.then(flows, |this, state, mut prefix: Vec<Term>| {
                 let next = this.eval(frame, expr, state)?;
+                let branches = next.len() > 1;
                 this.then(next, |_, state, value| {
-                    let values = values.iter().cloned().chain([value]).collect();
+                    let mut values =
+                        if branches { prefix.clone() } else { std::mem::take(&mut prefix) };
+                    values.push(value);
                     Ok(vec![(state, Exit::Value(values))])
                 })
             })?;

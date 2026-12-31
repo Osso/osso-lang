@@ -12,6 +12,31 @@ mod maps;
 #[path = "prove/text.rs"]
 mod text;
 
+#[test]
+fn list_elements_keep_the_prefix_on_each_call_exit() {
+    let file = "list_prefix.osl";
+    write_program(
+        file,
+        r#"pure fn step(mut n: int, stop: bool) -> int {
+    n += 1;
+    if stop { return 7; }
+    n += 1;
+    8
+}
+pure fn items(seed: int, stop: bool) -> List<int>
+    ensures result == if stop { [seed, 7, seed + 1] } else { [seed, 8, seed + 2] }
+{
+    let mut n = seed;
+    [n, step(mut n, stop), n]
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: list_prefix "items""#]);
+}
+
 fn osso(args: &[&str]) -> (String, i32) {
     run_osso(&mut Command::new(env!("CARGO_BIN_EXE_osso")), args)
 }
