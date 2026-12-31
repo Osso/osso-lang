@@ -986,6 +986,13 @@ pure fn middle(a: List<int>) -> int
     requires a.len() == 3
     ensures result == a[1]
 { let mut s = 0; for i in 1..a.len() - 1 { s += a[i]; } s }
+pure fn update(data: bytes) -> bytes
+    requires data.len() == 2
+    ensures result == b"\x00\x01"
+{ let mut d = data; for i in 0..d.len() { d[i] = i; } d }
+pure fn bad_write() -> int
+    ensures result == 0
+{ let mut d = b"ab"; for i in 0..d.len() { d = b"a"; d[i] = 0; } 0 }
 pure fn shortened() -> int
     ensures result == 0
 { let mut a = [1, 2]; for i in 0..a.len() { a = [1]; assert(a[i] > 0); } 0 }
@@ -1000,6 +1007,8 @@ fn main() {}
             r#"proved: indexed "sum""#,
             r#"proved: indexed "bytes_sum""#,
             r#"proved: indexed "middle""#,
+            r#"proved: indexed "update""#,
+            r#"disproved: indexed "bad_write""#,
             r#"disproved: indexed "shortened""#,
         ],
         "{report}"

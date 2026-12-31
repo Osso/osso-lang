@@ -1857,6 +1857,22 @@ impl<'a> Prover<'a> {
         })
     }
 
+    fn require_index(
+        &mut self,
+        data: &str,
+        index: &str,
+        inside: Term,
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<()> {
+        if let Ok(at) = index.parse::<usize>()
+            && self.fold_length(data, state).is_some_and(|length| at < length)
+        {
+            return Ok(());
+        }
+        self.require(state, inside, site)
+    }
+
     fn read_index(
         &mut self,
         ty: &Type,
@@ -1868,10 +1884,14 @@ impl<'a> Prover<'a> {
         let (inside, value) = match self.kind(ty)? {
             Kind::List(_) => self.list_read(data, index, state)?,
             Kind::Bytes => self.read_byte(data, index)?,
-            Kind::Map(_) => self.map_lookup(ty, data, index)?,
+            Kind::Map(_) => {
+                let (present, value) = self.map_lookup(ty, data, index)?;
+                self.require(state, present, site)?;
+                return Ok(value);
+            }
             _ => return unknown("it indexes an unsupported type"),
         };
-        self.require(state, inside, site)?;
+        self.require_index(data, index, inside, state, site)?;
         Ok(value)
     }
 
@@ -1958,7 +1978,7 @@ impl<'a> Prover<'a> {
                 self.put_entry(ty, &data, index, &entry, at)
             }
             kind @ (Kind::Bytes | Kind::List(_)) => {
-                self.require(state, self.has_index(&data, index), site)?;
+                self.require_index(&data, index, self.has_index(&data, index), state, site)?;
                 let is_bytes = matches!(kind, Kind::Bytes);
                 let new = if is_bytes { self.checked_byte(&new, state, site)? } else { new };
                 let list = self.define(splice_item(&data, index, Some(&new)), ty)?;
