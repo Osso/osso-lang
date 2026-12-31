@@ -1160,7 +1160,12 @@ pure fn one() -> bool
 { csv::parse("\"\"").ok().is_some() }
 pure fn comma() -> bool
     ensures result
-{ csv::parse("\"a,b\",c").ok().is_some() }
+{
+    match csv::parse("\"a,b\",c") {
+        Ok(rows) => rows.len() == 1 && rows[0].fields == ["a,b", "c"],
+        Err(_) => false,
+    }
+}
 fn main() {}
 "#,
     );
