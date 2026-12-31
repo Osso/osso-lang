@@ -1326,8 +1326,6 @@ impl<'a> Prover<'a> {
                 let original = self.list_contains(source, key);
                 state.path.push(format!("(= {original} {member})"));
                 pending.push(set);
-            } else if let Some((a, b)) = self.concatenations.get(source) {
-                pending.extend([a.as_str(), b.as_str()]);
             } else if let Some((input, predicate)) = self.filters.get(source) {
                 pending.extend(predicate.membership_source());
                 // A parent concatenation observes the actual filtered sequence, not
@@ -1338,16 +1336,24 @@ impl<'a> Prover<'a> {
                     state.path.push(format!("(= (seq.contains {source} {raw}) {hit})"));
                 }
                 pending.push(input);
-            } else if let Some((old, _, replacement)) = self.updates.get(source) {
-                pending.push(old);
-                if let Replacement::Range(part) = replacement {
-                    pending.push(part);
-                }
-            } else if let Some(old) =
-                self.resize_sources.get(source).or_else(|| self.read_sources.get(source))
-            {
-                pending.push(old);
+            } else {
+                self.collect_list_sources(source, &mut pending);
             }
+        }
+    }
+
+    fn collect_list_sources<'b>(&'b self, list: &str, pending: &mut Vec<&'b str>) {
+        if let Some((a, b)) = self.concatenations.get(list) {
+            pending.extend([a.as_str(), b.as_str()]);
+        } else if let Some((old, _, replacement)) = self.updates.get(list) {
+            pending.push(old);
+            if let Replacement::Range(part) = replacement {
+                pending.push(part);
+            }
+        } else if let Some(old) =
+            self.resize_sources.get(list).or_else(|| self.read_sources.get(list))
+        {
+            pending.push(old);
         }
     }
 
