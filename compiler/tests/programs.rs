@@ -396,6 +396,25 @@ fn fmt_keeps_the_source_when_writing_fails() {
 }
 
 #[test]
+fn fmt_preserves_a_symbolic_link_and_the_target_mode() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-link-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let source = root.join("main.osl");
+    let link = root.join("link.osl");
+    std::fs::write(&source, "fn main(){print(42);}\n").unwrap();
+    std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o640)).unwrap();
+    symlink("main.osl", &link).unwrap();
+    let result = osso(&["fmt", link.to_str().unwrap()]);
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    assert_eq!(std::fs::read_link(link).unwrap(), Path::new("main.osl"));
+    assert_eq!(source.metadata().unwrap().permissions().mode() & 0o777, 0o640);
+    assert_eq!(std::fs::read_to_string(source).unwrap(), "fn main() {\n    print(42);\n}\n");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn fmt_check_names_the_files_and_the_command() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("fmt_check.osl");
     let file = file.to_str().unwrap();
