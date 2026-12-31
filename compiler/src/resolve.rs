@@ -51,13 +51,7 @@ pub fn resolve(program: &Program) -> Resolved {
     for module in program.ids() {
         resolver.declare_items(module);
     }
-    let mut scopes = Vec::new();
-    let mut imports = Vec::new();
-    for module in program.ids() {
-        let (scope, targets) = resolver.scope(module);
-        scopes.push(scope);
-        imports.push(targets);
-    }
+    let scopes = program.ids().map(|module| resolver.scope(module)).collect();
     Resolved { scopes, errors: resolver.errors }
 }
 
@@ -193,9 +187,6 @@ struct Resolver<'a> {
     errors: Vec<(ModuleId, Diagnostic)>,
 }
 
-/// An imported module and the position of the import.
-type Import = (ModuleId, Span);
-
 impl<'a> Resolver<'a> {
     fn declare_items(&mut self, module: ModuleId) {
         for (index, item) in self.program.module(module).tree.items.iter().enumerate() {
@@ -239,7 +230,7 @@ impl<'a> Resolver<'a> {
         true
     }
 
-    fn scope(&mut self, module: ModuleId) -> (Scope, Vec<Import>) {
+    fn scope(&mut self, module: ModuleId) -> Scope {
         let mut scope = Scope::default();
         let program = self.program;
         for (index, item) in program.module(module).tree.items.iter().enumerate() {
@@ -251,14 +242,8 @@ impl<'a> Resolver<'a> {
                 scope.names.entry(name.text.clone()).or_insert((meaning, name.span));
             }
         }
-        let mut imports = Vec::new();
         for import in &program.module(module).tree.uses {
             for (name, meaning) in self.import(module, import) {
-                let target = match meaning {
-                    Meaning::Module(target) => target,
-                    Meaning::Item(item) => item.module,
-                };
-                imports.push((target, import.span));
                 let help = match meaning {
                     Meaning::Module(_) => "a module has the name of its file, so rename the file",
                     Meaning::Item(_) => "give it another name in its module",
@@ -279,7 +264,7 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        (scope, imports)
+        scope
     }
 
     /// The names that one `use` adds. Unknown names are reported and left out.
