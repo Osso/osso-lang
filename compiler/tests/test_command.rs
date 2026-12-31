@@ -560,6 +560,26 @@ fn main() {}
 }
 
 #[test]
+fn literal_and_ordinary_candidates_can_each_expose_a_failure() {
+    let main = r#"pure fn wrong(mode: str) -> bool
+    requires "猫" == mode || mode == "犬"
+    ensures result
+{ mode == "犬" }
+pure fn other(sep: bytes) -> bool
+    requires sep == b"\xff\x00" || sep.len() == 3
+    ensures result
+{ sep.len() == 2 }
+fn main() {}
+"#;
+    let project = Project::new("literal_failures", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#"mode = "猫""#), "{report}");
+    assert!(report.contains(r#"failed: app "contract of other""#), "{report}");
+    assert!(report.contains("0 passed, 2 failed"), "{report}");
+}
+
+#[test]
 fn a_long_counterexample_can_simplify_without_changing_the_character_count() {
     let main = "pure fn fail(s: str) -> int
     requires s.char_count() == 1024
