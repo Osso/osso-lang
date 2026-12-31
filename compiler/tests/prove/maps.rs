@@ -21,7 +21,7 @@ pure fn same(x: int) ensures true {
     assert(Set::from([x,x]) == Set::from([x]));
 }
 pure fn count(x: int) ensures true {
-    assert(Set::from([x,x]).len() == 2);
+    assert(Set::from([x,x]).len() == 1);
 }
 "#,
     );
