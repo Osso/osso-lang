@@ -102,6 +102,17 @@ pub(super) fn known_integer(term: &str, state: &State) -> Option<Value> {
     literal(term).or_else(|| equated_value(term, state, literal))
 }
 
+fn range_visits(bounds: &[Term], inclusive: bool, order: &Order, state: &State) -> Step<Visits> {
+    let (start, end) = (&bounds[0], &bounds[1]);
+    match (known_integer(start, state), known_integer(end, state)) {
+        (Some(first), Some(last)) => Ok(range_sequence(first, last, inclusive, order)),
+        _ if matches!(order, Order::Up) => {
+            Ok(Visits::Symbolic { start: start.clone(), end: end.clone(), inclusive })
+        }
+        _ => unknown("`prove` needs known integer endpoints for a range loop"),
+    }
+}
+
 /// No path can read beyond the first over-budget item, but it can stop earlier.
 fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> Visits {
     let last = if inclusive { end } else { number::subtract(&end, &Value::int(1)) };
@@ -523,22 +534,7 @@ impl<'a> Prover<'a> {
         if let ExprKind::Range { start, end, inclusive } = &range.kind {
             let flows = self.eval_all(frame, &[start, end], state)?;
             return self.then(flows, |_, state, bounds| {
-                let sequence =
-                    match (known_integer(&bounds[0], &state), known_integer(&bounds[1], &state)) {
-                        (Some(first), Some(last)) => {
-                            range_sequence(first, last, *inclusive, &order)
-                        }
-                        _ if matches!(order, Order::Up) => Visits::Symbolic {
-                            start: bounds[0].clone(),
-                            end: bounds[1].clone(),
-                            inclusive: *inclusive,
-                        },
-                        _ => {
-                            return unknown(
-                                "`prove` needs known integer endpoints for a range loop",
-                            );
-                        }
-                    };
+                let sequence = range_visits(&bounds, *inclusive, &order, &state)?;
                 Ok(vec![(state, Exit::Value(sequence))])
             });
         }
@@ -628,14 +624,7 @@ impl<'a> Prover<'a> {
             let start = vec![(state, Exit::Value(unit.clone()))];
             let mut flows = this.visit_indices(length, start, |this, mut state, _, index| {
                 this.list_step()?;
-                let item = match &sequence {
-                    Sequence::List(list) => this.list_read(list, &index.to_string(), &mut state)?.1,
-                    Sequence::Bytes(data) => this.read_byte(data, &index.to_string())?.1,
-                    Sequence::Range { first, step } => {
-                        let value = number::add(first, &Value::int(index as i64 * step));
-                        super::numeric_term(&value, false)
-                    }
-                };
+                let item = this.sequence_item(&sequence, index, &mut state)?;
                 this.bind(frame, pattern, &item, &mut state)?;
                 let paths = this.eval(frame, body, state)?;
                 this.loop_paths(paths, &unit)
@@ -646,6 +635,22 @@ impl<'a> Prover<'a> {
                 }
             }
             Ok(flows)
+        })
+    }
+
+    fn sequence_item(
+        &mut self,
+        sequence: &Sequence,
+        index: usize,
+        state: &mut State,
+    ) -> Step<Term> {
+        Ok(match sequence {
+            Sequence::List(list) => self.list_read(list, &index.to_string(), state)?.1,
+            Sequence::Bytes(data) => self.read_byte(data, &index.to_string())?.1,
+            Sequence::Range { first, step } => {
+                let value = number::add(first, &Value::int(index as i64 * step));
+                super::numeric_term(&value, false)
+            }
         })
     }
 
