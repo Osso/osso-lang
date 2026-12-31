@@ -39,6 +39,14 @@ pure fn masked_integer(n: int) -> bool
         && n.bit_or(-4) == n % 4 - 4
 }
 
+pure fn packed_sample(value: int, index: int) -> int
+    requires 0 <= value && value < 256 && index >= 0
+    ensures result >= 0 && result < 4
+{
+    let bit = index * 2;
+    value.shift_right(6 - bit.bit_and(7)).bit_and(1.shift_left(2) - 1)
+}
+
 pure fn signed_shifts(n: int) -> bool
     ensures result
 {

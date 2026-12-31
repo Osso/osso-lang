@@ -467,22 +467,19 @@ fn bit_operation(path: &str, a: &str, b: &str, state: &State) -> Step<Term> {
     Ok(format!("(let ((x {value})) {result})"))
 }
 
-fn power_or_shift(path: &str, base: &str, exponent: &str, state: &State) -> Step<Term> {
-    const LIMIT: usize = 64;
-    let count = closures::known_integer(exponent, state)
-        .and_then(|n| n.as_small())
-        .and_then(|n| usize::try_from(n).ok());
-    let Some(n @ 0..=LIMIT) = count else {
-        return unknown(format!("`prove` needs a known exponent in 0..={LIMIT} for `{path}`"));
-    };
-    // SMT division by a positive integer rounds down, including for negative inputs.
-    Ok(match path {
-        "int::shift_left" => format!("(* {base} {})", 1u128 << n),
-        "int::shift_right" => format!("(div {base} {})", 1u128 << n),
-        _ if n == 0 => "1".into(),
-        _ if n == 1 => base.into(),
-        _ => format!("(let ((x {base})) (*{}))", " x".repeat(n)),
-    })
+const POWER_LIMIT: usize = 64;
+
+fn known_power(count: &str, state: &State) -> Option<usize> {
+    usize::try_from(closures::known_integer(count, state)?.as_small()?).ok()
+}
+
+fn integer_power(base: &str, exponent: &str, state: &State) -> Step<Term> {
+    match known_power(exponent, state) {
+        Some(0) => Ok("1".into()),
+        Some(1) => Ok(base.into()),
+        Some(n @ 2..=POWER_LIMIT) => Ok(format!("(let ((x {base})) (*{}))", " x".repeat(n))),
+        _ => unknown(format!("`prove` needs a known exponent in 0..={POWER_LIMIT} for `int::pow`")),
+    }
 }
 
 /// Choose between the floor and its successor. A negative half rounds down for `round`.
@@ -2777,6 +2774,24 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
+    fn shift_factor(&mut self, count: &str, state: &mut State) -> Step<Term> {
+        if let Some(n @ 0..=POWER_LIMIT) = known_power(count, state) {
+            return Ok((1u128 << n).to_string());
+        }
+        // The runtime range check already established a nonnegative count.
+        state.path.push(format!("(> {count} {POWER_LIMIT})"));
+        let exceeds_limit = self.may_reach(state);
+        state.path.pop();
+        if exceeds_limit? {
+            return unknown(format!("`prove` needs a shift count in 0..={POWER_LIMIT}"));
+        }
+        let mut factor = (1u128 << POWER_LIMIT).to_string();
+        for n in (0..POWER_LIMIT).rev() {
+            factor = format!("(ite (= bits {n}) {} {factor})", 1u128 << n);
+        }
+        Ok(format!("(let ((bits {count})) {factor})"))
+    }
+
     fn exact_number(&self, term: &str) -> Option<Value> {
         solver::read_number(term, |name| self.named_numbers.get(name).cloned())
     }
@@ -3488,7 +3503,16 @@ impl<'a> Prover<'a> {
             "int::bit_and" | "int::bit_or" | "int::bit_xor" => bit_operation(path, a, b, state)?,
             "int::pow" | "int::shift_left" | "int::shift_right" => {
                 self.require(state, format!("(<= 0 {b} {})", u32::MAX), site)?;
-                power_or_shift(path, a, b, state)?
+                if path == "int::pow" {
+                    integer_power(a, b, state)?
+                } else {
+                    let scale = self.shift_factor(b, state)?;
+                    match path {
+                        "int::shift_right" => format!("(div {a} {scale})"),
+                        _ if a == "1" => scale,
+                        _ => format!("(* {a} {scale})"),
+                    }
+                }
             }
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
             "float::abs" => format!("(fp.abs {a})"),
