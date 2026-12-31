@@ -389,7 +389,13 @@ impl Source<'_> {
     }
 
     fn paired_text(&mut self, target: Length, lengths: &[Length]) -> Option<String> {
-        let other = lengths.iter().find(|other| other.utf8_bytes != target.utf8_bytes)?;
+        let mut others = lengths.iter().filter(|other| other.utf8_bytes != target.utf8_bytes);
+        let count = others.clone().count();
+        let other = match count {
+            0 => return None,
+            1 => others.next()?,
+            _ => others.nth(self.below(count))?,
+        };
         let (bytes, chars) = if target.utf8_bytes {
             (target.count, other.count)
         } else {

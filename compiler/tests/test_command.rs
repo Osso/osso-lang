@@ -618,6 +618,20 @@ fn main() {}
 }
 
 #[test]
+fn a_later_text_length_pair_can_expose_a_failure() {
+    let main = "pure fn branches(s: str)
+    requires (s.byte_len() == 16 && s.char_count() == 4) || (s.byte_len() == 180 && s.char_count() == 60)
+    ensures true { assert(s.byte_len() == 16); }
+fn main() {}
+";
+    let project = Project::new("text_alternatives", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("assert(s.byte_len() == 16)"), "{report}");
+    assert!(report.contains("left:  180"), "{report}");
+}
+
+#[test]
 fn equal_parameters_can_share_a_nonempty_generated_value() {
     let main = r#"pure fn lists(xs: List<int>, ys: List<int>)
     requires xs == ys && xs.len() == 4 ensures true { assert(ys.len() == 4); }
