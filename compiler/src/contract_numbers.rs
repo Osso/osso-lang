@@ -7,7 +7,9 @@ use crate::hir::{Body, Conversion, Expr, ExprKind, LocalId};
 use crate::ir::Constant;
 use crate::literal;
 use crate::program::{ModuleId, Program};
-use crate::resolve::ItemId;
+use crate::resolve::{ItemId, Meaning};
+use crate::signature::Signature;
+use crate::standard::PRELUDE;
 use foldhash::HashMap;
 use osso_runtime::contract::{Equality, Hints};
 use osso_runtime::value::Data;
@@ -20,6 +22,7 @@ pub fn input_hints(
 ) -> HashMap<LocalId, Hints> {
     let mut constants = Constants::new(analysis);
     let mut inputs = HashMap::default();
+    let sized = sized_types(analysis, program);
     let mut pending: Vec<_> = body.requires.iter().map(|expr| (expr, false)).collect();
     while let Some((condition, conditional)) = pending.pop() {
         let ExprKind::Binary { operator, left, right } = &condition.kind else { continue };
@@ -33,6 +36,11 @@ pub fn input_hints(
         if let Some((local, earlier)) = equal_parameters(body, left, right) {
             let hints = inputs.entry(local).or_insert_with(Hints::default);
             hints.equalities.push(Equality { earlier, conditional });
+        } else if let Some((local, length)) = constants
+            .length_input(body, sized, left, right)
+            .or_else(|| constants.length_input(body, sized, right, left))
+        {
+            inputs.entry(local).or_default().lengths.push(length);
         } else if let Some((local, value)) = constants
             .literal_input(&left.kind, right, program, module)
             .or_else(|| constants.literal_input(&right.kind, left, program, module))
@@ -52,6 +60,33 @@ fn equal_parameters(body: &Body, left: &Expr, right: &Expr) -> Option<(LocalId, 
     let i = body.params.iter().position(|id| id == a)?;
     let j = body.params.iter().position(|id| id == b)?;
     Some((body.params[i.max(j)], i.min(j)))
+}
+
+/// The `bytes` and `List` of the prelude.
+fn sized_types(analysis: &Analysis, program: &Program) -> [ItemId; 2] {
+    let prelude = program.find(PRELUDE).expect("the prelude is part of every program");
+    let scope = &analysis.resolved.scopes[prelude.0 as usize];
+    ["bytes", "List"].map(|name| match scope.get(name) {
+        Some(Meaning::Item(item)) => item,
+        _ => panic!("the prelude declares `{name}`"),
+    })
+}
+
+/// The parameter in `parameter.len()`, for the `len` of one of these types.
+fn length_parameter(
+    analysis: &Analysis,
+    body: &Body,
+    sized: [ItemId; 2],
+    expr: &Expr,
+) -> Option<LocalId> {
+    let ExprKind::Call { callee, receiver: Some(receiver), .. } = &expr.kind else { return None };
+    let ExprKind::Local(id) = receiver.kind else { return None };
+    if !body.params.contains(&id) || !sized.contains(&callee.item) {
+        return None;
+    }
+    let Signature::Type(signature) = analysis.signatures.get(callee.item) else { return None };
+    let method = &signature.methods[callee.method? as usize];
+    (&*method.name == "len").then_some(id)
 }
 
 struct Constants<'a> {
@@ -103,6 +138,18 @@ impl<'a> Constants<'a> {
         let source = &program.module(module).source.text;
         let literal = self.argument_literal(expression, source)?;
         Some((*id, literal))
+    }
+
+    fn length_input(
+        &mut self,
+        body: &Body,
+        sized: [ItemId; 2],
+        call: &Expr,
+        value: &Expr,
+    ) -> Option<(LocalId, usize)> {
+        let local = length_parameter(self.analysis, body, sized, call)?;
+        let length = usize::try_from(self.known(value)?).ok()?;
+        Some((local, length))
     }
 
     fn argument_literal(&mut self, expr: &Expr, source: &str) -> Option<Constant> {
