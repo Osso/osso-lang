@@ -345,8 +345,8 @@ struct Prover<'a> {
     callbacks: HashMap<(BodyId, LocalId), &'a Expr>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
-    /// A sequence is determined by its length and its in-bounds items.
-    projections: HashMap<Type, Term>,
+    /// Projections of each source snapshot grouped by result type, including other branches.
+    projections: HashMap<(Term, Type), Vec<(Term, closures::ItemValue)>>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
     replacement_checks: foldhash::HashSet<Term>,
