@@ -80,6 +80,9 @@ fn root_of(file: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 fn load_file(path: &Path) -> Result<Project, String> {
+    if path.extension().is_none_or(|ext| ext != EXTENSION) {
+        return Err(format!("{}: an Osso source file must end in .{EXTENSION}", path.display()));
+    }
     let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
     let tested = stem.strip_suffix(TEST_SUFFIX).unwrap_or(stem);
     let beside = |stem: &str| path.with_file_name(format!("{stem}.{EXTENSION}"));

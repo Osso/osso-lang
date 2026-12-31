@@ -82,7 +82,7 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 
 ### Projects
 
-- [x] CHOSEN: a project is a directory with `osso.toml`, which has `name = "app"`. `src/main.osl` is the module `app`, and `src/db/store.osl` is `app::db::store`. A single file is also a program. For a file in the `src` of a project, a command uses the whole project; `run` and `build` accept only `main.osl` there.
+- [x] CHOSEN: a project is a directory with `osso.toml`, which has `name = "app"`. `src/main.osl` is the module `app`, and `src/db/store.osl` is `app::db::store`. A single `.osl` file is also a program. When loading a standalone program, reject other extensions and missing extensions instead of selecting a sibling `.osl` file. For a file in the `src` of a project, a command uses the whole project; `run` and `build` accept only `main.osl` there.
 
 ### Artifacts
 

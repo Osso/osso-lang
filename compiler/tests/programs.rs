@@ -2784,6 +2784,26 @@ fn bytes_can_go_to_both_outputs() {
 }
 
 #[test]
+fn a_wrong_extension_never_selects_another_program() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wrong_extension");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("other.osl"), "fn main() { print(456); }").unwrap();
+    for name in ["other.txt", "other"] {
+        std::fs::write(root.join(name), "fn main() { print(123); }").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_osso"))
+            .args(["run", name])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let error = text(&output.stderr);
+        assert!(error.contains(name) && error.contains(".osl"), "{error}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn each_command_names_the_wrong_argument() {
     for (args, problem) in [
         (&["build", "--fast", "a.osl"][..], "there is no option `--fast`"),
