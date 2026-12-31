@@ -138,11 +138,7 @@ struct MapView {
     entries: bool,
 }
 
-#[derive(Clone)]
-struct PairLiteral {
-    entries: Vec<Term>,
-    order: Option<Vec<usize>>,
-}
+type PairLiteral = Vec<(Option<Value>, Term)>;
 
 #[derive(Clone)]
 struct MapWrite {
@@ -1395,9 +1391,7 @@ impl<'a> Prover<'a> {
                         literal_key(&fields[0], frame.source)
                     });
                     let name = this.define(list, &ty)?;
-                    let literal =
-                        PairLiteral { entries: values, order: literal_entry_indices(keys) };
-                    this.pair_literals.insert(name.clone(), literal);
+                    this.pair_literals.insert(name.clone(), keys.zip(values).collect());
                     one(state, name)
                 })
             }
@@ -1651,15 +1645,51 @@ impl<'a> Prover<'a> {
         self.map_views.get(list).is_some_and(|view| view.entries)
     }
 
+    /// Visit each shared sublist once in each direction. The first occurrence
+    /// determines insertion order and the last determines the retained values.
+    fn known_pairs(&self, pairs: &str) -> Option<PairLiteral> {
+        if let Some(literal) = self.pair_literals.get(pairs) {
+            return Some(literal.clone());
+        }
+        let mut parts = Vec::new();
+        let mut repeated = false;
+        for reverse in [false, true] {
+            let mut pending = vec![pairs];
+            let mut seen = foldhash::HashSet::default();
+            let start = parts.len();
+            while let Some(term) = pending.pop() {
+                if !seen.insert(term) {
+                    repeated = true;
+                } else if let Some((a, b)) = self.concatenations.get(term) {
+                    pending.extend(if reverse {
+                        [a.as_str(), b.as_str()]
+                    } else {
+                        [b.as_str(), a.as_str()]
+                    });
+                } else {
+                    parts.push(self.pair_literals.get(term)?);
+                }
+            }
+            if !repeated {
+                break;
+            }
+            if reverse {
+                parts[start..].reverse();
+            }
+        }
+        Some(parts.into_iter().flatten().cloned().collect())
+    }
+
     fn map_from_list(&mut self, ty: &Type, pairs: &str, state: &State) -> Step<Term> {
         if self.entry_list(pairs) {
             return Ok(pairs.into());
         }
-        let literal = |term: &str| self.pair_literals.get(term);
-        if let Some(input) =
-            literal(pairs).or_else(|| closures::equated_value(pairs, state, literal))
+        if let Some(input) = self
+            .known_pairs(pairs)
+            .or_else(|| closures::equated_value(pairs, state, |term| self.known_pairs(term)))
         {
-            let PairLiteral { entries, order } = input.clone();
+            let (keys, entries): (Vec<_>, Vec<_>) = input.into_iter().unzip();
+            let order = literal_entry_indices(keys.into_iter());
             return self.map_from(ty, &entries, order.as_deref());
         }
         // If no key repeats, the entries keep their original order.
