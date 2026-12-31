@@ -177,6 +177,8 @@ struct Shared<'a> {
     builtin: Builtin,
     /// All `impl Trait for Type` items.
     implementations: Vec<ItemId>,
+    /// Exact trait queries on non-generic implementations need no substitution or bound checks.
+    concrete_impls: HashSet<(&'a Named, &'a Named)>,
     field_errors: error_params::Fields,
     records: HashMap<(ItemId, Option<usize>), Record<'a>>,
     variants: HashMap<(ItemId, &'a str), usize>,
@@ -206,6 +208,7 @@ impl<'a> Shared<'a> {
             builtin: Builtin::find(program, resolved),
             field_errors: error_params::Fields::collect(program, signatures),
             implementations: Vec::new(),
+            concrete_impls: HashSet::default(),
             records: HashMap::default(),
             variants: HashMap::default(),
             methods: HashMap::default(),
@@ -214,7 +217,14 @@ impl<'a> Shared<'a> {
             for index in 0..program.module(module).tree.items.len() as u32 {
                 let item = ItemId { module, index };
                 match signatures.get(item) {
-                    Signature::Impl { .. } => shared.implementations.push(item),
+                    Signature::Impl {
+                        generics, implemented, target: Type::Named(target), ..
+                    } => {
+                        shared.implementations.push(item);
+                        if generics.is_empty() {
+                            shared.concrete_impls.insert((target, implemented));
+                        }
+                    }
                     Signature::Type(ty) => shared.index_members(item, ty),
                     _ => {}
                 }
@@ -1428,6 +1438,11 @@ impl<'a> Checker<'a> {
 
     fn implements(&self, ty: &Type, wanted: &Named) -> bool {
         let builtin = self.builtin();
+        if let Type::Named(named) = ty
+            && self.shared.concrete_impls.contains(&(named, wanted))
+        {
+            return true;
+        }
         if *ty == Type::Unknown || self.is_never(ty) || self.declared_traits(ty).contains(wanted) {
             return true;
         }

@@ -2394,6 +2394,20 @@ fn generic_calls_infer_their_types() {
 }
 
 #[test]
+fn concrete_impls_distinguish_target_and_trait_arguments() {
+    let source = "trait Mark<T> {}
+        impl Mark<str> for List<int> {}
+        fn accept<A: Mark<str>>(a: A) {}
+        fn other<A: Mark<int>>(a: A) {}";
+    assert_eq!(errors(&format!("{source} fn run() {{ accept([1]); }}")), NONE);
+    for call in ["accept([true])", "other([1])"] {
+        let diagnostics = errors(&format!("{source} fn run() {{ {call}; }}"));
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(diagnostics[0].starts_with("E0402 "), "{diagnostics:?}");
+    }
+}
+
+#[test]
 fn an_impl_with_parameters_needs_its_bounds() {
     let source = "trait T { fn t(self); } impl<A: T> T for List<A> { fn t(self) {} }
         impl T for int { fn t(self) {} } struct P {} fn run<A: T>(a: A) {}";
