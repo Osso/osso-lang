@@ -1418,6 +1418,15 @@ impl<'a> Prover<'a> {
     ) -> Step<Vec<Term>> {
         let present = format!("(> (seq.len {result}) 0)");
         let length = self.filtered_length(list, each, result)?;
+        // Only a snapshot has distinct rows. Keep the bound on the path that took it.
+        if let Some((ty, _)) = self.set_views.get(list)
+            && let Some(count) = self.set_counts.get(ty)
+            && each.value.starts_with("(seq.contains ")
+            && let Some(other) = each.membership_source()
+            && self.params.iter().any(|param| param == other)
+        {
+            state.path.push(format!("(<= (seq.len {result}) ({count} {other}))"));
+        }
         Ok(vec![
             length,
             self.for_items(result, |_, item| {

@@ -415,6 +415,41 @@ pure fn overlap(a: Set<int>, b: Set<int>) -> int ensures result == a.len() + b.l
 }
 
 #[test]
+fn intersection_bounds_require_distinct_rows_and_positive_membership() {
+    let file = "intersection.osl";
+    write_program(
+        file,
+        r#"pure fn common(a: Set<int>, b: Set<int>) -> int
+    ensures result <= a.len() && result <= b.len()
+{
+    Set::from(a.values().filter(x => b.has(x))).len()
+}
+pure fn outside(a: Set<int>, b: Set<int>) -> int
+    requires !a.is_empty() && b.is_empty() ensures result <= b.len()
+{
+    a.values().filter(x => !b.has(x)).len()
+}
+pure fn repeats(a: List<int>, b: Set<int>) -> int
+    requires a == [1,1] && b.len() == 1 && b.has(1) ensures result <= b.len()
+{
+    a.filter(x => b.has(x)).len()
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: intersection "common""#,
+            r#"disproved: intersection "outside""#,
+            r#"disproved: intersection "repeats""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn set_membership_survives_filtered_and_shared_concatenations() {
     let file = "nested_sets.osl";
     let mut program = String::from(
