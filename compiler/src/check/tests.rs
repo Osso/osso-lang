@@ -2479,7 +2479,13 @@ fn constants_cannot_need_each_other() {
             "E0442 `A` needs `B`, which needs `C`, which needs `A` [write the value of one of them without the others]"
         ]
     );
-    assert_eq!(errors("const A: int = A;").len(), 1);
+    let overlapping = errors(
+        "const Entry: int = A + A; const A: int = B + C; const B: int = A; const C: int = A; const D: int = D;",
+    );
+    assert_eq!(overlapping.len(), 3, "{overlapping:?}");
+    assert!(overlapping[0].starts_with("E0442 `A` needs `C`, which needs `A`"));
+    assert!(overlapping[1].starts_with("E0442 `B` needs `A`, which needs `B`"));
+    assert!(overlapping[2].starts_with("E0442 `D` needs `D`"));
     assert_eq!(errors("const A: int = B * B; const B: int = C + C; const C: int = 1;"), NONE);
 }
 

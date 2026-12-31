@@ -246,19 +246,42 @@ impl<'a> Shared<'a> {
 
 /// Reports constants that need their own value, each in the module of the first one.
 fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)> {
-    let uses: HashMap<ItemId, &[Use]> =
-        constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
+    let uses = remove_unreferenced(constants);
     let mut reported = HashSet::default();
     let mut errors = Vec::new();
     for (first, _) in constants {
-        if let Some(path) = path_to_itself(&uses, *first)
+        if uses.contains_key(first)
             && !reported.contains(first)
+            && let Some(path) = path_to_itself(&uses, *first)
         {
             reported.extend(path.iter().map(|(item, _)| *item));
             errors.push((first.module, cycle_error(program, &path)));
         }
     }
     errors
+}
+
+/// Repeatedly discard constants with no incoming edge. In a valid program this removes
+/// the entire graph, so only errors need a search for a particular cycle.
+fn remove_unreferenced<'a>(constants: &[&'a Needs]) -> HashMap<ItemId, &'a [Use]> {
+    let mut incoming = HashMap::<ItemId, usize>::default();
+    for (_, uses) in constants {
+        for (item, _) in uses {
+            *incoming.entry(*item).or_default() += 1;
+        }
+    }
+    let mut uses: HashMap<_, _> = constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
+    let mut open: Vec<_> = uses.keys().copied().filter(|id| !incoming.contains_key(id)).collect();
+    while let Some(item) = open.pop() {
+        for (next, _) in uses.remove(&item).unwrap_or_default() {
+            let count = incoming.get_mut(next).expect("counted constant use");
+            *count -= 1;
+            if *count == 0 {
+                open.push(*next);
+            }
+        }
+    }
+    uses
 }
 
 /// The uses that lead from a constant back to it. The first entry is the constant itself.
