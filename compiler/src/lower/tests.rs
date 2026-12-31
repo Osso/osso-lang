@@ -657,7 +657,7 @@ fn early_drops_cover_more_than_one_group_of_variables() {
         });
     for i in 0..70 {
         let name = format!("list{i}");
-        let (slot, _) = function.names.iter().find(|(_, n)| &**n == name).unwrap();
+        let (slot, _) = function.names.iter().find(|(_, n)| **n == name).unwrap();
         assert_eq!(events.next(), Some(None), "length of {name}");
         assert_eq!(events.next(), Some(Some(*slot)), "early drop of {name}");
     }
