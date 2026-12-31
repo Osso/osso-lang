@@ -3207,7 +3207,7 @@ impl<'a> Prover<'a> {
         Ok(contains)
     }
 
-    fn text_parts(&mut self, source: &str, sep: &str, ty: &Type, state: &mut State) -> Step<Term> {
+    fn text_parts(&mut self, source: &str, sep: &str, ty: &Type) -> Step<Term> {
         if let (Some(text), Some(part)) =
             (self.indexed_texts.get(source), self.indexed_texts.get(sep))
             && !part.is_empty()
@@ -3225,10 +3225,12 @@ impl<'a> Prover<'a> {
         let head = format!("(str.substr {source} 0 {first})");
         let tail = format!("(str.substr {source} {after} (str.len {source}))");
         let pair = format!("(seq.++ {} {})", one_item(&head), one_item(&tail));
-        state.path.push(format!(
-            "(=> (and (>= {first} 0) (not (str.contains {tail} {sep}))) (= {parts} {pair}))"
-        ));
-        Ok(parts)
+        // Let the solver simplify reads of a known field before searching for a list model.
+        let single = one_item(source);
+        let value = format!(
+            "(ite (< {first} 0) {single} (ite (str.contains {tail} {sep}) {parts} {pair}))"
+        );
+        self.define(value, ty)
     }
 
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
@@ -3391,12 +3393,10 @@ impl<'a> Prover<'a> {
                 let text = path == "str::split";
                 let length = if text { "str.len" } else { "seq.len" };
                 self.require(state, format!("(> ({length} {b}) 0)"), site)?;
-                let parts = if text { self.text_parts(a, b, ty, state)? } else { self.symbol(ty)? };
+                let parts = if text { self.text_parts(a, b, ty)? } else { self.symbol(ty)? };
                 let count = self.length(&parts);
                 let matches = self.match_count(a, b, text, state)?;
                 state.path.push(format!("(= {count} (+ {matches} 1))"));
-                let single = one_item(a);
-                state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
                 if text {
                     let (prefix, index) = split_prefix(&parts);
                     let last = item_at(&parts, &index);
@@ -3404,6 +3404,9 @@ impl<'a> Prover<'a> {
                     state
                         .path
                         .push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
+                } else {
+                    let single = one_item(a);
+                    state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
                 }
                 parts
             }

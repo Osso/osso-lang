@@ -1150,7 +1150,7 @@ fn main() {}
 }
 
 #[test]
-fn empty_quoted_field_reaches_the_end_of_the_csv_row() {
+fn quoted_csv_fields_reach_the_end_of_the_row() {
     let file = "quoted.osl";
     write_program(
         file,
@@ -1158,12 +1158,19 @@ fn empty_quoted_field_reaches_the_end_of_the_csv_row() {
 pure fn one() -> bool
     ensures result
 { csv::parse("\"\"").ok().is_some() }
+pure fn comma() -> bool
+    ensures result
+{ csv::parse("\"a,b\",c").ok().is_some() }
 fn main() {}
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 0, "{report}");
-    assert_eq!(verdicts_without_locations(&report), [r#"proved: quoted "one""#], "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: quoted "one""#, r#"proved: quoted "comma""#],
+        "{report}"
+    );
 }
 
 #[test]
