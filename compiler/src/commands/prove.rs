@@ -286,12 +286,18 @@ impl Report<'_> {
             Verdict::Holds => None,
             Verdict::Unknown(reason) => Some(reason.clone()),
             Verdict::Example(_) if !instance.types.is_empty() => Some("the solver found a possible failure for this specialization, which cannot run as a standalone test".into()),
-            Verdict::Example(values) => Some(format!(
-                "the solver found the input `{}`, but replay did not confirm a failure; a contract that \
-                 it uses says too little, or `prove` knows a runtime function that it uses only \
-                 in part",
-                self.example(body, values)
-            )),
+            Verdict::Example(values) => {
+                let example = if values.is_empty() {
+                    "a possible failure in a call without arguments".into()
+                } else {
+                    format!("the input `{}`", self.example(body, values))
+                };
+                Some(format!(
+                    "the solver found {example}, but replay did not confirm a failure; a contract that \
+                     it uses says too little, or `prove` knows a runtime function that it uses only \
+                     in part"
+                ))
+            }
         }
     }
 

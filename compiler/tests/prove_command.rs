@@ -607,6 +607,7 @@ pure fn weak(n: int) -> int
 pure fn uses_weak(n: int) -> int
     ensures result == n || n < 0
 { weak(n) }
+pure fn no_args() -> int ensures result == 0 { weak(0) }
 fn main() {}
 ",
         r#"proved: proved "sum_to" at proved.osl:2
@@ -621,6 +622,8 @@ proved: proved "swap" at proved.osl:10
 proved: proved "weak" at proved.osl:19
 unknown: proved "uses_weak" at proved.osl:22
   the solver found the input `n = 0`, but replay did not confirm a failure; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
+unknown: proved "no_args" at proved.osl:25
+  the solver found a possible failure in a call without arguments, but replay did not confirm a failure; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
 "#,
     );
 }
