@@ -1321,6 +1321,87 @@ fn main() {}
 }
 
 #[test]
+fn symbolic_byte_updates_check_an_arbitrary_iteration() {
+    let file = "symbolic_byte_updates.osl";
+    write_program(
+        file,
+        r#"pure fn sub(input: bytes, row: int, step: int, row_size: int) -> bytes
+    requires row >= 0 && step >= 1 && row + row_size <= input.len()
+    ensures result.len() == input.len()
+{
+    let mut data = input;
+    for at in row + step..row + row_size {
+        data[at] = (data[at] + data[at - step]).bit_and(255);
+    }
+    data
+}
+pure fn inclusive(input: bytes, row: int, step: int, row_size: int) -> bytes
+    requires row >= 0 && step >= 1 && row + row_size <= input.len()
+    ensures result.len() == input.len()
+{
+    let mut data = input;
+    for at in row + step..=row + row_size {
+        data[at] = (data[at] + data[at - step]).bit_and(255);
+    }
+    data
+}
+pure fn wrong_length(input: bytes) -> bytes
+    requires input.len() >= 2
+    ensures result.len() == input.len() + 1
+{
+    let mut data = input;
+    for at in 0..input.len() {
+        data[at] = 0;
+    }
+    data
+}
+pure fn invalid_byte(input: bytes) -> bytes
+    requires input.len() >= 2
+    ensures result.len() == input.len()
+{
+    let mut data = input;
+    for at in 0..input.len() {
+        data[at] = 255 + at;
+    }
+    data
+}
+pure fn changes_scalar(input: bytes) -> bytes
+    ensures result.len() == input.len()
+{
+    let mut data = input;
+    let mut value = 0;
+    for at in 0..input.len() {
+        data[at] = { value = 1 - value; value };
+    }
+    data
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: symbolic_byte_updates "sub""#,
+            r#"disproved: symbolic_byte_updates "inclusive""#,
+            r#"disproved: symbolic_byte_updates "wrong_length""#,
+            r#"disproved: symbolic_byte_updates "invalid_byte""#,
+            r#"unknown: symbolic_byte_updates "changes_scalar""#,
+        ],
+        "{report}"
+    );
+    for reason in [
+        "is outside bytes of length",
+        "the contract does not hold: ensures result.len() == input.len() + 1",
+        "256 is not a byte",
+        "a symbolic byte loop must preserve its length and other outer variables",
+    ] {
+        assert!(report.contains(reason), "missing {reason:?}: {report}");
+    }
+}
+
+#[test]
 fn tuple_bounds_drive_utf8_continuation_loops() {
     let file = "scalars.osl";
     write_program(
