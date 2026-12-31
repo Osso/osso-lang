@@ -12,14 +12,22 @@ How `osso prove` and generated contract checks work. The contract is in [proofs.
 ## Literal arguments in generated checks
 
 `literal_inputs` in `compiler/src/contract_numbers.rs` walks each `requires`
-through `&&` and `||`. It collects direct `==` comparisons between a local and
-a text or byte literal or a known whole number, in either operand order.
-The comparison also recognizes an `int` parameter promoted to `num`.
-The shared evaluator applies the sign of a numeric literal before the `i64`
-range check. Only whole values qualify. Negative numbers cannot set lengths. Direct
-arguments can also be negative, zero, or between 1 and 8. The compiler follows constant aliases and reads a text or byte literal in its
-defining module. It does not evaluate calls or interpolated text to find these
-values. The linker keeps only the values for the corresponding parameters.
+through `&&` and `||`. It looks for a direct `==` comparison in either operand
+order. On the parameter side, it accepts a local reference or a local reference
+wrapped in an `int`-to-`num` conversion. The linker keeps hints only for parameter
+locals and uses their declared types. For example, `-257.0 == n` can suggest
+`-257` for `n: int`.
+
+On the value side, the compiler follows constant references, including alias
+chains across modules. It decodes a text or byte literal with the source of the
+module that defines it, not the source of the module that uses it. It does not
+evaluate calls or interpolated text for these hints.
+
+For numbers, the compiler uses the same evaluator as it does for length targets.
+It looks through numeric conversions and applies a literal's sign before it
+checks whether the value fits in `i64`. A direct argument hint can be any whole
+value that fits, including negative values, zero, and values from 1 to 8. A
+named length target must be greater than 8.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
 four can use these hints. For each parameter with hints on those candidates,
