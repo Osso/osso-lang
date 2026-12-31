@@ -2705,6 +2705,14 @@ impl<'a> Prover<'a> {
                 let sequence = this.define(new, &of)?;
                 this.record_read_source(&sequence, &old);
                 this.record_resize(&old, &sequence, path == "List::pop", &mut state);
+                if path == "List::push" {
+                    // A later read can reach this list through a map entry rather than the concat.
+                    let last = item_at(&sequence, &format!("(- (seq.len {sequence}) 1)"));
+                    state.path.push(format!(
+                        "(and (> (seq.len {sequence}) 0) (= {last} {}))",
+                        arguments[0]
+                    ));
+                }
                 sequence
             } else {
                 new
