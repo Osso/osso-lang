@@ -276,6 +276,37 @@ fn a_stored_closure_gives_its_value_away_unless_it_can_hold_a_resource() {
 }
 
 #[test]
+fn a_nested_native_resource_keeps_its_owner_at_last_use() {
+    for (leaf, keeps_owner) in [("std::fs::Writer", true), ("str", false)] {
+        // Declare each wrapper before the type in its field.
+        let functions = lowered(&format!(
+            "struct Outer {{ inner: Option<Middle> }}
+            struct Middle {{ inner: Option<Leaf> }}
+            struct Leaf {{ value: Option<{leaf}> }}
+            fn wrap(nested_owner: Outer) -> List<Outer> {{ [nested_owner] }}"
+        ));
+        let (function, owner) = functions
+            .iter()
+            .find_map(|function| {
+                let (slot, _) =
+                    function.names.iter().find(|(_, name)| &**name == "nested_owner")?;
+                Some((function, *slot))
+            })
+            .unwrap();
+        let transfer = function.code.iter().find(
+            |op| matches!(op, Op::Copy { from, .. } | Op::Take { from, .. } if *from == owner),
+        );
+        assert!(
+            matches!(
+                (keeps_owner, transfer),
+                (true, Some(Op::Copy { .. })) | (false, Some(Op::Take { .. }))
+            ),
+            "{leaf}: {transfer:?}"
+        );
+    }
+}
+
+#[test]
 fn a_closure_captures_only_the_fields_that_it_reads() {
     let captured = |body: &str| {
         let functions = lowered(&format!(
