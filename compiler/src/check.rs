@@ -246,7 +246,8 @@ impl<'a> Shared<'a> {
 
 /// Reports constants that need their own value, each in the module of the first one.
 fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)> {
-    let uses = remove_unreferenced(constants);
+    let mut uses: HashMap<_, _> = constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
+    prune_ends(&mut uses);
     let mut reported = HashSet::default();
     let mut errors = Vec::new();
     for (first, _) in constants {
@@ -261,19 +262,35 @@ fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)
     errors
 }
 
-/// Repeatedly discard constants with no incoming edge. In a valid program this removes
-/// the entire graph, so only errors need a search for a particular cycle.
-fn remove_unreferenced<'a>(constants: &[&'a Needs]) -> HashMap<ItemId, &'a [Use]> {
+/// Remove constants with no users, then (only for invalid programs) the acyclic
+/// dependencies of the remaining constants. Neither can be part of a cycle.
+fn prune_ends(uses: &mut HashMap<ItemId, &[Use]>) {
+    remove_unreferenced(uses);
+    if uses.is_empty() {
+        return;
+    }
+    let mut users = HashMap::<ItemId, Vec<Use>>::default();
+    for (&item, dependencies) in uses.iter() {
+        users.entry(item).or_default();
+        for &(dependency, span) in *dependencies {
+            users.entry(dependency).or_default().push((item, span));
+        }
+    }
+    remove_unreferenced(&mut users);
+    uses.retain(|item, _| users.contains_key(item));
+}
+
+fn remove_unreferenced(uses: &mut HashMap<ItemId, impl AsRef<[Use]>>) {
     let mut incoming = HashMap::<ItemId, usize>::default();
-    for (_, uses) in constants {
-        for (item, _) in uses {
+    for edges in uses.values() {
+        for (item, _) in edges.as_ref() {
             *incoming.entry(*item).or_default() += 1;
         }
     }
-    let mut uses: HashMap<_, _> = constants.iter().map(|(id, uses)| (*id, &uses[..])).collect();
     let mut open: Vec<_> = uses.keys().copied().filter(|id| !incoming.contains_key(id)).collect();
     while let Some(item) = open.pop() {
-        for (next, _) in uses.remove(&item).unwrap_or_default() {
+        let Some(edges) = uses.remove(&item) else { continue };
+        for (next, _) in edges.as_ref() {
             let count = incoming.get_mut(next).expect("counted constant use");
             *count -= 1;
             if *count == 0 {
@@ -281,7 +298,6 @@ fn remove_unreferenced<'a>(constants: &[&'a Needs]) -> HashMap<ItemId, &'a [Use]
             }
         }
     }
-    uses
 }
 
 /// The uses that lead from a constant back to it. The first entry is the constant itself.
