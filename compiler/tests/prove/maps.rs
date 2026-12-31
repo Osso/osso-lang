@@ -182,6 +182,35 @@ pure fn changed(x: int) ensures true {
 }
 
 #[test]
+fn nested_map_updates_retain_the_first_projected_bucket() {
+    let file = "two_rows.osl";
+    write_program(
+        file,
+        r#"pure fn append(mut indexes: Map<List<int>, Map<List<int>, List<int>>>, columns: List<int>, row: List<int>, number: int) {
+    let key = columns.map(i => row[i]);
+    if !indexes[columns].has(key) { indexes[columns][key] = []; }
+    indexes[columns][key].push(number);
+}
+pure fn both(a: List<int>, b: List<int>, columns: List<int>)
+    requires columns.all(i => i >= 0 && i < a.len() && i < b.len())
+    ensures true
+{
+    let mut indexes: Map<List<int>, Map<List<int>, List<int>>> = [columns: [:]];
+    append(mut indexes, columns, a, 0);
+    append(mut indexes, columns, b, 1);
+    let first = columns.map(i => a[i]);
+    let second = columns.map(i => b[i]);
+    assert(indexes[columns][first].first() == Some(0));
+    assert(indexes[columns][second].last() == Some(1));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: two_rows "both""#]);
+}
+
+#[test]
 fn projected_map_keys_select_the_updated_bucket() {
     let file = "index_rows.osl";
     write_program(

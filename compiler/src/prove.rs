@@ -1590,6 +1590,10 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(assert (= {} {entry}))", item_at(&result, &index)))?;
         let updated = self.position_term(&pair, &result, key)?;
         self.tell(&format!("(assert (= {updated} {index}))"))?;
+        // A read of this key must retain the nested value's own write history.
+        if let Some(fields) = self.record_fields.get(entry).cloned() {
+            self.record_fields.insert(item_at(&result, &updated), fields);
+        }
         let write = MapWrite { before: map.to_owned(), key: key.to_owned(), removed_at: None };
         self.map_writes.insert(result.clone(), write);
         Ok(result)
@@ -2278,7 +2282,7 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         match self.kind(ty)? {
             Kind::Map(pair) => {
-                let entry = self.data(&pair, 0, &[index.clone(), new])?;
+                let entry = self.record(&pair, vec![index.clone(), new])?;
                 let at = self.map_position(&pair, &data, index)?;
                 self.put_entry(ty, &data, index, &entry, at)
             }
@@ -3133,7 +3137,7 @@ impl<'a> Prover<'a> {
         let previous = self.option_value(ty, &present, value)?;
         let changed = match args {
             [_, _] => {
-                let entry = self.data(&pair, 0, args)?;
+                let entry = self.record(&pair, args.to_vec())?;
                 self.put_entry(of, map, key, &entry, (present, position))?
             }
             [_] => {
