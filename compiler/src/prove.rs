@@ -2800,6 +2800,7 @@ impl<'a> Prover<'a> {
                 | "List::fill"
                 | "List::push"
                 | "List::pop"
+                | "Set::insert"
                 | "Map::insert"
                 | "Map::remove"
         ) {
@@ -2827,9 +2828,15 @@ impl<'a> Prover<'a> {
                     let new = this.overwrite(&of, &old, &arguments, &mut state, site)?;
                     (new, this.data(ty, 0, &[])?)
                 }
-                "List::push" => {
-                    let new = this.push_item(&of, &old, &arguments[0], &mut state)?;
-                    (new, this.data(ty, 0, &[])?)
+                "List::push" | "Set::insert" => {
+                    let value = &arguments[0];
+                    let result = if path == "Set::insert" {
+                        let present = this.checked_membership(&of, &old, value, &mut state)?;
+                        format!("(not {present})")
+                    } else {
+                        this.data(ty, 0, &[])?
+                    };
+                    (this.push_item(&of, &old, value, &mut state)?, result)
                 }
                 "List::pop" => {
                     let (prefix, index) = split_prefix(&old);
@@ -2918,6 +2925,18 @@ impl<'a> Prover<'a> {
             let source = self.read_sources.get(old).map_or(old, String::as_str);
             self.read_sources.insert(list.into(), source.into());
         }
+    }
+
+    fn checked_membership(
+        &self,
+        of: &Type,
+        list: &str,
+        key: &str,
+        state: &mut State,
+    ) -> Step<Term> {
+        let (Kind::List(item) | Kind::Set(item)) = self.kind(of)? else { unreachable!() };
+        self.check_equality(&item, &mut Vec::new())?;
+        Ok(self.membership(list, key, state))
     }
 
     fn push_item(&mut self, of: &Type, list: &str, value: &str, state: &mut State) -> Step<Term> {
@@ -3864,10 +3883,7 @@ impl<'a> Prover<'a> {
             "List::enumerate" => self.pair_view(PairSource::List(a.into()), ty, state)?,
             "List::zip" => self.pair_view(PairSource::Zip(a.into(), b.into()), ty, state)?,
             "List::contains" | "Set::has" => {
-                let of = receiver.expect("a method");
-                let (Kind::List(item) | Kind::Set(item)) = self.kind(of)? else { unreachable!() };
-                self.check_equality(&item, &mut Vec::new())?;
-                self.membership(a, b, state)
+                self.checked_membership(receiver.expect("a method"), a, b, state)?
             }
             "bytes::starts_with" | "bytes::find" => {
                 // Native calls pass only explicit arguments. The prelude defaults start to zero.

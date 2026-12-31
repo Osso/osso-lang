@@ -43,6 +43,47 @@ pure fn count(x: int) ensures true {
 }
 
 #[test]
+fn set_insertion_reports_new_members_and_preserves_the_snapshot() {
+    let file = "insert_rows.osl";
+    write_program(
+        file,
+        r#"pure fn add(rows: List<List<int>>, row: List<int>, key: List<int>) ensures true {
+    let mut known = Set::from(rows);
+    let mut next = rows;
+    if !known.has(row) {
+        known.insert(row);
+        next.push(row);
+    }
+    assert(known.has(key) == next.contains(key));
+}
+pure fn flag(set: Set<int>, x: int, y: int) ensures true {
+    let mut next = set;
+    let fresh = next.insert(x);
+    assert(fresh == !set.has(x));
+    assert(next.has(x) && !next.is_empty());
+    assert(next.has(y) == (x == y || set.has(y)));
+    assert(!next.insert(x));
+}
+pure fn duplicate(x: int) ensures true {
+    let mut known = Set::from([x]);
+    assert(known.insert(x));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: insert_rows "add""#,
+            r#"proved: insert_rows "flag""#,
+            r#"disproved: insert_rows "duplicate""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn projected_row_keys_follow_the_captured_values() {
     let file = "row_keys.osl";
     write_program(
