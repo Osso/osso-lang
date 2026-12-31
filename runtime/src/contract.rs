@@ -302,7 +302,14 @@ impl Source<'_> {
     fn share_equal_arguments(&mut self, inputs: &[Input], args: &mut [Value], all: bool) {
         let groups = argument_groups(inputs, |_, _| all || self.below(2) == 0);
         for group in groups {
-            let source = group[self.below(group.len())];
+            // In a complete group, give a parameter with a literal hint priority.
+            // Otherwise each independent pair halves the chance of keeping its hint.
+            let source = if all {
+                group.iter().copied().find(|&i| !inputs[i].hints.literals.is_empty())
+            } else {
+                None
+            }
+            .unwrap_or_else(|| group[self.below(group.len())]);
             for i in group {
                 if source != i {
                     args[i] = args[source].clone();

@@ -620,7 +620,11 @@ fn main() {}
 
 #[test]
 fn equal_argument_chains_can_use_any_members_literal() {
-    let main = r#"pure fn long(a: bytes, b: bytes, c: bytes, d: bytes, e: bytes, f: bytes, g: bytes, h: bytes)
+    let main = r#"pure fn pairs(a: bytes, b: bytes, c: bytes, d: bytes, e: bytes, f: bytes, g: bytes, h: bytes)
+    requires a == b && b == b"123456780" && c == d && d == b"123456781"
+        && e == f && f == b"123456782" && g == h && h == b"123456783"
+    ensures true { assert(a != g); }
+pure fn long(a: bytes, b: bytes, c: bytes, d: bytes, e: bytes, f: bytes, g: bytes, h: bytes)
     requires a == b && b == c && c == d && d == e && e == f && f == g && g == h && a == b"123456789"
     ensures true { assert(h.len() == 9); }
 pure fn chain(a: bytes, b: bytes, c: bytes)
@@ -634,7 +638,7 @@ fn main() {}
     let project = Project::new("argument_chains", &[("main.osl", main)]);
     let (report, code) = project.test(&["--counts"]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.contains("4 passed, 0 failed"), "{report}");
+    assert!(report.contains("5 passed, 0 failed"), "{report}");
 }
 
 #[test]
