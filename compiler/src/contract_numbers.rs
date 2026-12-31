@@ -56,15 +56,18 @@ fn known(analysis: &Analysis, expr: &Expr) -> Option<i64> {
         ExprKind::Negate(value) => known(analysis, value)?.checked_neg(),
         ExprKind::Convert { value, .. } => known(analysis, value),
         ExprKind::Binary { operator, left, right } => {
-            let (left, right) = (known(analysis, left)?, known(analysis, right)?);
-            match operator {
-                BinaryOp::Add => left.checked_add(right),
-                BinaryOp::Sub => left.checked_sub(right),
-                BinaryOp::Mul => left.checked_mul(right),
-                BinaryOp::Div if left.checked_rem(right)? == 0 => left.checked_div(right),
-                _ => None,
-            }
+            whole_result(*operator, known(analysis, left)?, known(analysis, right)?)
         }
+        _ => None,
+    }
+}
+
+fn whole_result(operator: BinaryOp, left: i64, right: i64) -> Option<i64> {
+    match operator {
+        BinaryOp::Add => left.checked_add(right),
+        BinaryOp::Sub => left.checked_sub(right),
+        BinaryOp::Mul => left.checked_mul(right),
+        BinaryOp::Div if left.checked_rem(right)? == 0 => left.checked_div(right),
         _ => None,
     }
 }
