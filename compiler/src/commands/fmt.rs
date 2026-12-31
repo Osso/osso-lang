@@ -5,7 +5,8 @@ use osso::imports::{fix_sources, with_certain_fixes};
 use osso::program::Source;
 use osso::project::{self, Project, collect_files, shown_path};
 use osso::span::Lines;
-use std::io;
+use std::io::{self, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -72,9 +73,22 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     }
     println!("{name}");
     if !check {
-        std::fs::write(path, formatted).map_err(|error| format!("error: {name}: {error}"))?;
+        write_source(path, &formatted).map_err(|error| format!("error: {name}: {error}"))?;
     }
     Ok(true)
+}
+
+fn write_source(path: &Path, formatted: &str) -> io::Result<()> {
+    let target = path.canonicalize()?;
+    let source = std::fs::File::options().write(true).open(&target)?;
+    let metadata = source.metadata()?;
+    if metadata.nlink() > 1 {
+        return std::fs::write(path, formatted);
+    }
+    osso_runtime::system::write_atomic(&target, false, |file| {
+        file.set_permissions(metadata.permissions())?;
+        file.write_all(formatted.as_bytes())
+    })
 }
 
 /// The sources of the projects around the files, with the corrections.
