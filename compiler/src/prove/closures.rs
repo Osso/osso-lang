@@ -2,7 +2,8 @@
 //! A fold visits items in order. Other methods use an item that can be any of them.
 
 use super::{
-    Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, item_at, one_item, unknown,
+    Exit, Flows, Frame, Kind, PairSource, Prover, Replacement, State, Step, Term, item_at,
+    one_item, unknown,
 };
 use crate::hir::{Condition, Expr, ExprKind, LocalId, Pattern, Statement};
 use crate::ir::{Callee, FunctionId};
@@ -617,10 +618,8 @@ impl<'a> Prover<'a> {
             let (sequence, length) = match visits {
                 Visits::Exact(sequence, length) => (sequence, length),
                 Visits::Symbolic { start, end, inclusive } => {
-                    let index = this.symbol(&this.ty(frame, &pattern.ty))?;
-                    let upper = if inclusive { "<=" } else { "<" };
-                    let within = format!("(and (<= {start} {index}) ({upper} {index} {end}))");
-                    let state = this.byte_loop(frame, pattern, body, state, index, within)?;
+                    let end = if inclusive { format!("(+ {end} 1)") } else { end };
+                    let state = this.byte_loop(frame, pattern, body, state, start, end)?;
                     return Ok(vec![(state, Exit::Value(unit))]);
                 }
             };
@@ -665,9 +664,11 @@ impl<'a> Prover<'a> {
         pattern: &'a Pattern,
         body: &'a Expr,
         mut state: State,
-        index: Term,
-        within: Term,
+        start: Term,
+        end: Term,
     ) -> Step<State> {
+        let index = self.symbol(&self.ty(frame, &pattern.ty))?;
+        let within = format!("(and (<= {start} {index}) (< {index} {end}))");
         state.path.push(within.clone());
         let reachable = self.may_reach(&state)?;
         state.path.pop();
@@ -680,14 +681,16 @@ impl<'a> Prover<'a> {
             return unknown("`prove` needs known integer endpoints for a range loop");
         };
         self.list_step()?;
-        let length = self.length(&state.locals[&id]);
         let bytes = self.symbol(ty)?;
-        state.path.push(format!("(= {} {length})", self.length(&bytes)));
-        state.locals.insert(id, bytes.clone());
+        let old = state.locals.insert(id, bytes.clone()).expect("outer byte local");
+        state.path.push(format!("(= {} {})", self.length(&bytes), self.length(&old)));
         let mut iteration = state.clone();
         iteration.path.push(within);
         self.bind(frame, pattern, &index, &mut iteration)?;
+        let mut direct = true;
         for (after, exit) in self.eval(frame, body, iteration)? {
+            direct &= matches!(self.updates.get(&after.locals[&id]),
+                Some((source, at, Replacement::Item(_))) if source == &bytes && at == &index);
             let preserved = state.locals.iter().all(|(local, value)| {
                 if *local == id {
                     self.length_source(&after.locals[local]) == bytes
@@ -700,6 +703,9 @@ impl<'a> Prover<'a> {
                     "a symbolic byte loop must preserve its length and other outer variables",
                 );
             }
+        }
+        if direct {
+            self.updates.insert(bytes, (old, start, Replacement::Window { end, value: None }));
         }
         Ok(state)
     }

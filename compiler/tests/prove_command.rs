@@ -1367,6 +1367,26 @@ pure fn single(input: bytes, i: int) -> bytes
     for j in i..=i { data[j] = 0; }
     data
 }
+pure fn outside(input: bytes, start: int, end: int) -> bytes
+    requires start > 0 && start <= end && end < input.len()
+    ensures result[start - 1] == input[start - 1] && result[end] == input[end]
+{
+    let mut data = input;
+    for i in start..end { data[i] = 17; }
+    data
+}
+pure fn extra_write(input: bytes)
+    requires input.len() >= 2
+    requires input[0] == 0
+    ensures true
+{
+    let mut data = input;
+    for i in 1..input.len() {
+        let byte = { data[0] = 1; 17 };
+        data[i] = byte;
+    }
+    let n = 1.div(1 - data[0]);
+}
 pure fn temporary(input: bytes)
     ensures true
 {
@@ -1427,6 +1447,8 @@ fn main() {}
             r#"proved: symbolic_byte_updates "average""#,
             r#"proved: symbolic_byte_updates "empty""#,
             r#"disproved: symbolic_byte_updates "single""#,
+            r#"proved: symbolic_byte_updates "outside""#,
+            r#"disproved: symbolic_byte_updates "extra_write""#,
             r#"unknown: symbolic_byte_updates "temporary""#,
             r#"disproved: symbolic_byte_updates "inclusive""#,
             r#"disproved: symbolic_byte_updates "wrong_length""#,

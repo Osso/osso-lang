@@ -128,7 +128,11 @@ fn project(sort: &str, variant: usize, index: usize, value: &str) -> Term {
 enum Replacement {
     Item(Term),
     Range(Term),
-    Fill { end: Term, value: Term },
+    /// A fill has one value throughout. A loop can write a different byte at each index.
+    Window {
+        end: Term,
+        value: Option<Term>,
+    },
 }
 const BYTE_SEQUENCE: &str = "(Seq (Box (_ BitVec 8)))";
 const INDEXED_LITERAL_BYTES: usize = 256;
@@ -773,8 +777,9 @@ impl<'a> Prover<'a> {
         let (inside, value) = match replacement {
             Replacement::Item(item) if at == index => return item.clone(),
             Replacement::Item(item) => (format!("(= {index} {at})"), item.clone()),
-            Replacement::Fill { end, value } => {
-                (format!("(and (<= {at} {index}) (< {index} {end}))"), value.clone())
+            Replacement::Window { end, value } => {
+                let inside = format!("(and (<= {at} {index}) (< {index} {end}))");
+                (inside, value.clone().unwrap_or_else(|| item_at(list, index)))
             }
             Replacement::Range(part) => {
                 let offset = format!("(- {index} {at})");
@@ -2696,7 +2701,7 @@ impl<'a> Prover<'a> {
             // Reads follow the write history. The sequence only needs its length.
             let part = self.symbol(ty)?;
             state.path.push(format!("(= (seq.len {part}) {count})"));
-            (part, Replacement::Fill { end: end.clone(), value })
+            (part, Replacement::Window { end: end.clone(), value: Some(value) })
         } else {
             (args[1].clone(), Replacement::Range(args[1].clone()))
         };
