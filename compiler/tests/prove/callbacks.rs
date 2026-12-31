@@ -433,6 +433,83 @@ fn main() {}
 }
 
 #[test]
+fn enumerate_filter_preserves_the_remaining_pairs_and_indices() {
+    let file = "filter.osl";
+    write_program(
+        file,
+        r#"pure fn keep(items: List<int>, at: int, i: int)
+    ensures true
+{
+    let result_rows = items.enumerate().filter(pair => pair.0 != at);
+    let remove = 0 <= at && at < items.len();
+    assert(result_rows.len() == items.len() - if remove { 1 } else { 0 });
+    if 0 <= i && i < result_rows.len() {
+        let original = if remove && i >= at { i + 1 } else { i };
+        assert(result_rows[i] == (original, items[original]));
+    }
+}
+
+pure fn optional(items: bytes, start: Option<int>)
+    ensures true
+{
+    if let Some(index) = start && 0 <= index && index < items.len() {
+        let rows = items.enumerate().filter(pair => index != pair.0);
+        assert(rows.len() == items.len() - 1);
+        if index < rows.len() {
+            assert(rows.get(index) == Some((index + 1, items[index + 1])));
+        }
+    }
+}
+
+pure fn stale(x: int)
+    ensures true
+{
+    let rows = [x, x].enumerate().filter(pair => pair.0 != 0);
+    assert(rows[0].0 == 0);
+}
+
+pure fn modified(x: int)
+    ensures true
+{
+    let mut rows = [x, x].enumerate();
+    rows[1] = (0, x);
+    assert(rows.filter(pair => pair.0 != 0).len() == 1);
+}
+
+pure fn dependent()
+    ensures true
+{
+    let rows = [0, 1].enumerate().filter(pair => pair.0 != pair.1);
+    assert(rows.len() == 1);
+}
+
+pure fn again()
+    ensures true
+{
+    let rows = [0, 1].enumerate().filter(pair => pair.0 != 0);
+    assert(rows.filter(pair => pair.0 != 0).len() == 0);
+}
+
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: filter "keep""#,
+            r#"proved: filter "optional""#,
+            r#"disproved: filter "stale""#,
+            r#"disproved: filter "modified""#,
+            r#"disproved: filter "dependent""#,
+            r#"disproved: filter "again""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn slice_counts_follow_checked_bounds_and_clipping() {
     let file = "parts.osl";
     write_program(
