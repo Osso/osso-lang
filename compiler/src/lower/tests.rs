@@ -277,10 +277,11 @@ fn a_stored_closure_gives_its_value_away_unless_it_can_hold_a_resource() {
 
 #[test]
 fn a_nested_native_resource_keeps_its_owner_at_last_use() {
-    for (leaf, keeps_owner) in [("std::fs::Writer", true), ("str", false)] {
+    for (leaf, keeps_owner) in [("Writer", true), ("str", false)] {
         // Declare each wrapper before the type in its field.
         let functions = lowered(&format!(
-            "struct Outer {{ inner: Option<Middle> }}
+            "use std::fs::Writer;
+            struct Outer {{ inner: Option<Middle> }}
             struct Middle {{ inner: Option<Leaf> }}
             struct Leaf {{ value: Option<{leaf}> }}
             fn wrap(nested_owner: Outer) -> List<Outer> {{ [nested_owner] }}"
