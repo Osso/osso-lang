@@ -26,7 +26,7 @@ enum Sequence {
     Range { first: Value, step: i64 },
 }
 
-fn endpoint(term: &str, state: &State) -> Option<Value> {
+pub(super) fn known_integer(term: &str, state: &State) -> Option<Value> {
     if let Some(value) = term.strip_prefix("(- ").and_then(|s| s.strip_suffix(')')) {
         return Some(number::negate(&number::parse_int(value)?));
     }
@@ -455,7 +455,7 @@ impl<'a> Prover<'a> {
             let flows = self.eval_all(frame, &[start, end], state)?;
             return self.then(flows, |_, state, bounds| {
                 let (Some(first), Some(last)) =
-                    (endpoint(&bounds[0], &state), endpoint(&bounds[1], &state))
+                    (known_integer(&bounds[0], &state), known_integer(&bounds[1], &state))
                 else {
                     return unknown("`prove` needs known integer endpoints for a range loop");
                 };

@@ -415,7 +415,10 @@ pure fn middle(a: List<int>) -> int
 { a.take(2).skip(1).fold(0, (s,x) => s + x) }
 pure fn clipped() -> int
     ensures result == 1
-{ [1].take(9).skip(0).fold(0, (s,x) => s + x) }
+{ [1].take(170141183460469231731687303715884105728).skip(-1).fold(0, (s,x) => s + x) }
+pure fn negative() -> int
+    ensures result == 0
+{ [1, 2].take(-1).fold(0, (s,x) => s + x) }
 pure fn invalid() -> int
     ensures result == 1
 { [1].slice(0..2).fold(0, (s,x) => s + x) }
@@ -431,6 +434,7 @@ fn main() {}
             r#"proved: parts "tail""#,
             r#"proved: parts "middle""#,
             r#"proved: parts "clipped""#,
+            r#"proved: parts "negative""#,
             r#"disproved: parts "invalid""#,
         ],
         "{report}"

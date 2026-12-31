@@ -155,7 +155,7 @@ fn index_of(value: &Value) -> Option<usize> {
 }
 
 /// A count from the program: a negative one is 0, and a huge one is the maximum.
-pub(crate) fn count_of(value: &Value) -> usize {
+pub fn count_of(value: &Value) -> usize {
     if let Some(count) = value.as_small() {
         return count.max(0) as usize;
     }

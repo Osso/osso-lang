@@ -2964,7 +2964,8 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         let count = self.fold_length(list, state).and_then(|length| {
-            let prefix = n.parse::<i128>().ok()?.clamp(0, length as i128) as usize;
+            let count = closures::known_integer(n, state)?;
+            let prefix = osso_runtime::native::count_of(&count).min(length);
             Some(if take { prefix } else { length - prefix })
         });
         let part = if take {
