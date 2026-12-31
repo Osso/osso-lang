@@ -51,11 +51,12 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 109, "{report}");
+    assert_eq!(proved, 110, "{report}");
     for law in [
         "gcd_parity",
         "integer_powers",
         "signed_shifts",
+        "masked_integer",
         "optional_success",
         "nearest_integer",
         "ratio_parts",
@@ -138,6 +139,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "int::pow",
         "int::shift_left",
         "int::shift_right",
+        "int::bit_and",
+        "int::bit_or",
+        "int::bit_xor",
         "num::fixed",
         "num::round",
         "num::numerator",
@@ -393,6 +397,35 @@ pure fn large() -> int
     for exponent in ["-1", "4294967296"] {
         assert!(report.contains(&format!("{exponent} is not a valid exponent")), "{report}");
     }
+}
+
+#[test]
+fn integer_masks_keep_high_bits_and_reject_false_low_bits() {
+    let file = "masks.osl";
+    write_program(
+        file,
+        r#"pure fn runs() -> bool
+    ensures result
+{
+    (-2).bit_and(85) == 84 && (-3).bit_or(5) == -3
+        && (-1).bit_xor(18446744073709551615) == -18446744073709551616
+        && 0.bit_and(-2) == 0
+}
+pure fn wrong() -> int
+    ensures result == -1
+{ (-1).bit_and(255) }
+pure fn symbolic(n: int, mask: int) -> int
+    ensures result == mask.bit_and(n)
+{ n.bit_and(mask) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: masks "runs""#, r#"disproved: masks "wrong""#, r#"unknown: masks "symbolic""#,],
+        "{report}"
+    );
 }
 
 #[test]

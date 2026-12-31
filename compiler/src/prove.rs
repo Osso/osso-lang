@@ -426,6 +426,40 @@ fn numeric_term(value: &Value, is_num: bool) -> Term {
     if sign.is_empty() { term } else { format!("(- {term})") }
 }
 
+/// A run of set bits selects the difference of two low-bit remainders.
+/// Positive moduli give the same bits for negative and nonnegative inputs.
+fn masked_bits(mut mask: u64) -> Term {
+    let mut runs = Vec::new();
+    while mask != 0 {
+        let start = mask.trailing_zeros();
+        let end = start + (mask >> start).trailing_ones();
+        let high = 1u128 << end;
+        let low = 1u128 << start;
+        runs.push(format!("(- (mod x {high}) (mod x {low}))"));
+        mask -= (high - low) as u64;
+    }
+    match runs.len() {
+        0 => "0".into(),
+        1 => runs.pop().unwrap(),
+        _ => format!("(+ {})", runs.join(" ")),
+    }
+}
+
+fn bit_operation(path: &str, a: &str, b: &str, state: &State) -> Step<Term> {
+    let mask = |term| u64::try_from(closures::known_integer(term, state)?.as_wide()?).ok();
+    let Some((value, mask)) = mask(b).map(|m| (a, m)).or_else(|| mask(a).map(|m| (b, m))) else {
+        return unknown(format!("`prove` needs a known unsigned 64-bit mask for `{path}`"));
+    };
+    let shared = masked_bits(mask);
+    let result = match path {
+        "int::bit_and" => shared,
+        "int::bit_or" => format!("(- (+ x {mask}) {shared})"),
+        "int::bit_xor" => format!("(- (+ x {mask}) (* 2 {shared}))"),
+        _ => unreachable!("a bit operation"),
+    };
+    Ok(format!("(let ((x {value})) {result})"))
+}
+
 fn power_or_shift(path: &str, base: &str, exponent: &str, state: &State) -> Step<Term> {
     const LIMIT: usize = 64;
     let count = closures::known_integer(exponent, state)
@@ -3444,6 +3478,7 @@ impl<'a> Prover<'a> {
                     "(ite (and (< {b} 0) (not (= (mod {a} {b}) 0))) (- (div {a} {b}) 1) (div {a} {b}))"
                 )
             }
+            "int::bit_and" | "int::bit_or" | "int::bit_xor" => bit_operation(path, a, b, state)?,
             "int::pow" | "int::shift_left" | "int::shift_right" => {
                 self.require(state, format!("(<= 0 {b} {})", u32::MAX), site)?;
                 power_or_shift(path, a, b, state)?
