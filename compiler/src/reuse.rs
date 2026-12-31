@@ -46,34 +46,10 @@ pub fn keys(
     let entries = map_parallel(codes, |code| names.function(code));
     let mut known: HashMap<Part, Entry> =
         codes.iter().map(|code| Part::Function(code.id)).zip(entries).collect();
-    // A function of the runtime can make a value of a type of `std`, which has no other trace here.
-    let mut always = Vec::new();
     for item in names.types() {
         known.insert(Part::Type(item), names.ty(item));
     }
-    for (item, method, implementer, callee) in implementations {
-        let Type::Named(implementer) = implementer else { continue };
-        let entry = known.entry(Part::Method(*item, *method)).or_insert_with(|| Entry {
-            hash: hash_of(&(names.item(*item), method)),
-            uses: Vec::new(),
-        });
-        let Callee::Function(function) = *callee else { continue };
-        let registration = Part::Implementation(*item, *method, implementer.item);
-        entry.uses.push(registration);
-        let hash =
-            hash_of(&(entry.hash, names.item(implementer.item), names.function_name(function)));
-        known.insert(registration, Entry { hash, uses: vec![Part::Function(function)] });
-        // The runtime calls `show` and `compare` of a type itself.
-        if let Some(ty) = known.get_mut(&Part::Type(implementer.item)) {
-            ty.uses.push(registration);
-        }
-        let is_std = |item: ItemId| is_standard(&program.module(item.module).source.name);
-        if is_std(implementer.item)
-            && matches!(function, FunctionId::Body(body) if !is_std(body.item))
-        {
-            always.push(registration);
-        }
-    }
+    let always = names.register_methods(implementations, &mut known);
     map_parallel(tests, |test| {
         let mut open = always.clone();
         open.push(Part::Function(*test));
@@ -109,6 +85,39 @@ struct Names<'a> {
 }
 
 impl Names<'_> {
+    /// Return registrations for standard types the runtime can create without a visible type use.
+    fn register_methods(
+        &self,
+        implementations: &[Implementation],
+        known: &mut HashMap<Part, Entry>,
+    ) -> Vec<Part> {
+        let is_std = |item: ItemId| is_standard(&self.program.module(item.module).source.name);
+        let mut always = Vec::new();
+        for (item, method, implementer, callee) in implementations {
+            let Type::Named(implementer) = implementer else { continue };
+            let entry = known.entry(Part::Method(*item, *method)).or_insert_with(|| Entry {
+                hash: hash_of(&(self.item(*item), method)),
+                uses: Vec::new(),
+            });
+            let Callee::Function(function) = *callee else { continue };
+            let registration = Part::Implementation(*item, *method, implementer.item);
+            entry.uses.push(registration);
+            let hash =
+                hash_of(&(entry.hash, self.item(implementer.item), self.function_name(function)));
+            known.insert(registration, Entry { hash, uses: vec![Part::Function(function)] });
+            // The runtime calls `show` and `compare` of a type itself.
+            if let Some(ty) = known.get_mut(&Part::Type(implementer.item)) {
+                ty.uses.push(registration);
+            }
+            if is_std(implementer.item)
+                && matches!(function, FunctionId::Body(body) if !is_std(body.item))
+            {
+                always.push(registration);
+            }
+        }
+        always
+    }
+
     fn types(&self) -> impl Iterator<Item = ItemId> {
         let items = self.program.ids().flat_map(|module| {
             let count = self.program.module(module).tree.items.len() as u32;
