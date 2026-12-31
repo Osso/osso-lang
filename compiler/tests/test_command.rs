@@ -625,8 +625,9 @@ fn equal_argument_chains_can_use_any_members_literal() {
         && e == f && f == b"123456782" && g == h && h == b"123456783"
     ensures true { assert(a != g); }
 pure fn long(a: bytes, b: bytes, c: bytes, d: bytes, e: bytes, f: bytes, g: bytes, h: bytes)
-    requires a == b && b == c && c == d && d == e && e == f && f == g && g == h && a == b"123456789"
-    ensures true { assert(h.len() == 9); }
+    requires a == b && b == c && c == d && d == e && e == f && f == g && g == h
+        && (a == b"aaaaaaaaa" || a == b) && h == b"123456789"
+    ensures true { assert(a == b"123456789"); }
 pure fn chain(a: bytes, b: bytes, c: bytes)
     requires a == b && b == c && c == b"123456789" ensures true { assert(a.len() == 9); }
 pure fn shared(a: bytes, b: bytes, c: bytes)

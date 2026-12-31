@@ -304,12 +304,13 @@ impl Source<'_> {
         for group in groups {
             // In a complete group, give a parameter with a literal hint priority.
             // Otherwise each independent pair halves the chance of keeping its hint.
-            let source = if all {
-                group.iter().copied().find(|&i| !inputs[i].hints.literals.is_empty())
-            } else {
-                None
-            }
-            .unwrap_or_else(|| group[self.below(group.len())]);
+            let hinted: Vec<_> = group
+                .iter()
+                .copied()
+                .filter(|&i| all && !inputs[i].hints.literals.is_empty())
+                .collect();
+            let choices = if hinted.is_empty() { &group } else { &hinted };
+            let source = choices[self.below(choices.len())];
             for i in group {
                 if source != i {
                     args[i] = args[source].clone();
