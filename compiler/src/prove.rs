@@ -3709,7 +3709,7 @@ impl<'a> Prover<'a> {
             "str::strip_suffix" => self.strip_text(a, b, false, ty)?,
             "Map::from" => self.map_from_list(ty, a)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
-                self.map_view(receiver.expect("a method"), a, path, ty)?
+                self.map_view(receiver.expect("a method"), a, path, ty, state)?
             }
             "Map::has" | "Map::get" => {
                 let (present, value) = self.map_lookup(receiver.expect("a method"), a, b)?;

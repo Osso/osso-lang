@@ -259,13 +259,7 @@ impl<'a> Prover<'a> {
                 }
                 (_, Kind::List(item)) => {
                     let each = this.list_item(path, &value, closure, &item, &state)?;
-                    let result = this.list_result(path, &value, each, ty)?;
-                    if path == "List::map" {
-                        let count = this.fold_length(&value, &state);
-                        this.counted_part(result, count, ty, &mut state)?
-                    } else {
-                        result
-                    }
+                    this.list_result(path, &value, each, ty, &mut state)?
                 }
                 _ => return unknown(format!("`prove` does not know `{path}`")),
             };
@@ -900,6 +894,22 @@ impl<'a> Prover<'a> {
         list: &str,
         each: Option<ItemValue>,
         ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let result = self.list_operation(path, list, each, ty)?;
+        if path != "List::map" {
+            return Ok(result);
+        }
+        let count = self.fold_length(list, state);
+        self.counted_part(result, count, ty, state)
+    }
+
+    fn list_operation(
+        &mut self,
+        path: &str,
+        list: &str,
+        each: Option<ItemValue>,
+        ty: &Type,
     ) -> Step<Term> {
         let Some(each) = each else { return self.empty_result(path, ty) };
         let holds = |item: &str| each.at(item);
@@ -978,7 +988,14 @@ impl<'a> Prover<'a> {
         ])
     }
 
-    pub(super) fn map_view(&mut self, of: &Type, map: &str, path: &str, ty: &Type) -> Step<Term> {
+    pub(super) fn map_view(
+        &mut self,
+        of: &Type,
+        map: &str,
+        path: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
         let Kind::Map(pair) = self.kind(of)? else { unreachable!("map receiver") };
         let view = if path == "Map::entries" {
             self.short(map.into(), ty)?
@@ -986,7 +1003,7 @@ impl<'a> Prover<'a> {
             let item = self.unused_name();
             let field = usize::from(path == "Map::values");
             let value = self.field(&pair, 0, field, &item)?;
-            self.list_result("List::map", map, Some(ItemValue { item, value }), ty)?
+            self.list_result("List::map", map, Some(ItemValue { item, value }), ty, state)?
         };
         let Type::Tuple(fields) = &pair else { unreachable!("entry pair") };
         if path != "Map::values"
