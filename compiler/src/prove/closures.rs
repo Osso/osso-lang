@@ -1346,11 +1346,43 @@ impl<'a> Prover<'a> {
             state.path.push(format!("(=> {inside} (= {item} (str.at {text} {index})))"));
         }
         if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
-            let key = self.field(&pair, 0, 0, &self.item(&map, index))?;
-            let position = self.position_term(&pair, &map, &key)?;
-            state.path.push(format!("(=> {inside} (= {position} {index}))"));
+            state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);
         }
         Ok((inside, item))
+    }
+
+    fn key_position_fact(
+        &mut self,
+        pair: &Type,
+        map: &str,
+        index: &str,
+        inside: &str,
+    ) -> Step<Term> {
+        let key = self.field(pair, 0, 0, &self.item(map, index))?;
+        let position = self.position_term(pair, map, &key)?;
+        Ok(format!("(=> {inside} (= {position} {index}))"))
+    }
+
+    pub(super) fn bound_map_input(
+        &mut self,
+        pair: &Type,
+        map: &str,
+        state: &mut State,
+    ) -> Step<()> {
+        let Type::Tuple(fields) = pair else { unreachable!("entry pair") };
+        let Some(count) = self.finite_size(&fields[0], &mut Default::default()) else {
+            return Ok(());
+        };
+        state.path.push(format!("(<= (seq.len {map}) {count})"));
+        // A size bound alone still permits solver examples with duplicate keys.
+        if count <= STEP_LIMIT as u64 {
+            for i in 0..count {
+                let index = i.to_string();
+                let inside = self.has_index(map, &index);
+                state.path.push(self.key_position_fact(pair, map, &index, &inside)?);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn map_lookup(&mut self, ty: &Type, map: &str, key: &str) -> Step<(Term, Term)> {

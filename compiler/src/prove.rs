@@ -598,10 +598,8 @@ impl<'a> Prover<'a> {
         for param in &frame.body.params {
             let ty = self.ty(frame, &frame.body.locals[param.0 as usize].ty);
             let value = self.symbol(&ty)?;
-            if let Kind::Map(Type::Tuple(pair)) = self.kind(&ty)?
-                && let Some(count) = self.finite_size(&pair[0], &mut HashMap::default())
-            {
-                state.path.push(format!("(<= (seq.len {value}) {count})"));
+            if let Kind::Map(pair) = self.kind(&ty)? {
+                self.bound_map_input(&pair, &value, &mut state)?;
             }
             self.params.push(value.clone());
             state.locals.insert(*param, value);
