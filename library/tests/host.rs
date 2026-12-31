@@ -85,7 +85,8 @@ fn build_library(root: &Path, options: &[&str]) -> PathBuf {
     let output = build(root, options);
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{error}");
-    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim_end())
+    use std::os::unix::ffi::OsStrExt;
+    PathBuf::from(std::ffi::OsStr::from_bytes(output.stdout.strip_suffix(b"\n").unwrap()))
 }
 
 fn check_calls(library: &Library) {
@@ -218,6 +219,10 @@ fn live_opens_the_exact_path_reported_by_build() {
     let raw = root.with_file_name(std::ffi::OsStr::from_bytes(b"live_path_\xff"));
     std::fs::rename(&root, &raw).unwrap();
     symlink(&raw, &root).unwrap();
+    assert_eq!(
+        build_library(&root, &["--library", "--release"]),
+        raw.canonicalize().unwrap().join(".osso/release/liblive_path.so")
+    );
     let live: Live<Function<(), i64>> = Live::new(osso(), &root, |lib| lib.function("value"));
     assert_eq!(live.get().unwrap().call(()), Ok(111));
     std::fs::remove_file(root).unwrap();

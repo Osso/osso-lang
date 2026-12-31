@@ -21,7 +21,8 @@ pub struct Live<T> {
 }
 
 impl<T> Live<T> {
-    /// Builds and loads the project. `project` is the directory with `osso.toml`.
+    /// Builds and loads the project. `project` names the directory with `osso.toml`.
+    /// The compiler argument must be UTF-8, but a link can lead to a non-UTF-8 path.
     pub fn new(
         command: impl Into<PathBuf>,
         project: impl Into<PathBuf>,

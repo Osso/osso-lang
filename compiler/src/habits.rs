@@ -388,7 +388,7 @@ mod tests {
     fn errors(text: &str) -> Vec<Diagnostic> {
         let mut sources = vec![Source {
             name: "app".to_string(),
-            file: "app.osl".to_string(),
+            file: "app.osl".into(),
             text: text.to_string(),
         }];
         standard::add_needed(&mut sources);
