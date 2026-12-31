@@ -311,24 +311,37 @@ fn path_to_itself(
     groups: &HashMap<ItemId, ItemId>,
     first: ItemId,
 ) -> Option<Vec<Use>> {
-    let mut seen = HashSet::default();
-    let mut paths = vec![vec![(first, Span::new(0, 0))]];
-    while let Some(path) = paths.pop() {
-        let last = path[path.len() - 1].0;
-        for next in uses.get(&last).copied().unwrap_or_default() {
-            if groups[&next.0] != groups[&first] {
-                continue;
+    let mut parents = HashMap::default();
+    let mut open = vec![first];
+    while let Some(last) = open.pop() {
+        for &(next, span) in uses[&last] {
+            if next == first {
+                return Some(cycle_path(&parents, first, last, span));
             }
-            let path = [&path[..], &[*next]].concat();
-            if next.0 == first {
-                return Some(path);
-            }
-            if seen.insert(next.0) {
-                paths.push(path);
+            if groups[&next] == groups[&first] && !parents.contains_key(&next) {
+                parents.insert(next, (last, span));
+                open.push(next);
             }
         }
     }
     None
+}
+
+fn cycle_path(
+    parents: &HashMap<ItemId, Use>,
+    first: ItemId,
+    mut last: ItemId,
+    span: Span,
+) -> Vec<Use> {
+    let mut path = vec![(first, span)];
+    while last != first {
+        let (parent, reference) = parents[&last];
+        path.push((last, reference));
+        last = parent;
+    }
+    path.push((first, Span::new(0, 0)));
+    path.reverse();
+    path
 }
 
 fn cycle_error(program: &Program, path: &[Use]) -> Diagnostic {
