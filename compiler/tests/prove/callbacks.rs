@@ -550,6 +550,55 @@ fn main() {}
 }
 
 #[test]
+fn list_search_reads_the_source_at_the_matching_position() {
+    let file = "matches.osl";
+    write_program(
+        file,
+        r#"pure fn choose(items: List<int>, target: int) ensures true {
+    let rows = items.enumerate();
+    if let Some((at, value)) = rows.find(p => p.1 == target) {
+        assert(items[at] == value);
+        assert(rows.filter(p => p.0 != at).len() == items.len() - 1);
+    }
+}
+pure fn after(items: List<int>, skip: int, target: int) ensures true {
+    let rows = items.enumerate().filter(p => p.0 != skip);
+    if let Some((at, value)) = rows.find(p => p.1 == target) {
+        assert(at != skip && items[at] == value);
+    }
+}
+pure fn selected(items: bytes, target: int) ensures true {
+    if let Some((at, value)) = items.enumerate().filter(p => p.1 == target).first() {
+        assert(items[at] == value);
+    }
+}
+pure fn zipped(items: List<int>, names: List<str>, target: int) ensures true {
+    if let Some(i) = items.zip(names).position(p => p.0 == target) {
+        assert(i < names.len() && items[i] == target);
+    }
+}
+pure fn miss() ensures true {
+    assert([42].enumerate().find(p => p.1 == 0).is_some());
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: matches "choose""#,
+            r#"proved: matches "after""#,
+            r#"proved: matches "selected""#,
+            r#"proved: matches "zipped""#,
+            r#"disproved: matches "miss""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn slice_counts_follow_checked_bounds_and_clipping() {
     let file = "parts.osl";
     write_program(

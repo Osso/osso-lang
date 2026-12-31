@@ -934,21 +934,6 @@ impl<'a> Prover<'a> {
         ty: &Type,
         state: &mut State,
     ) -> Step<Term> {
-        let result = self.list_operation(path, list, each, ty)?;
-        if path != "List::map" {
-            return Ok(result);
-        }
-        let count = self.fold_length(list, state);
-        self.counted_part(result, count, ty, state)
-    }
-
-    fn list_operation(
-        &mut self,
-        path: &str,
-        list: &str,
-        each: Option<ItemValue>,
-        ty: &Type,
-    ) -> Step<Term> {
         let Some(each) = each else { return self.empty_result(path, ty) };
         let holds = |item: &str| each.at(item);
         let fails = |item: &str| format!("(not {})", each.at(item));
@@ -965,11 +950,11 @@ impl<'a> Prover<'a> {
                 self.record_mapped_entries(list, &each, &result, ty)?;
                 self.map_facts(list, &each, &result)
             }
-            "List::filter" => self.filter_facts(list, &each, &result)?,
+            "List::filter" => self.filter_facts(list, &each, &result, state)?,
             "List::find" | "List::position" => {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
                 let found = self.field(ty, SOME as usize, 0, &result)?;
-                vec![self.first_match(list, &each, &is_some, |index, item| {
+                vec![self.first_match(list, &each, &is_some, Some(state), |index, item| {
                     let value = if path == "List::find" { item } else { index };
                     format!("(= {found} {value})")
                 })?]
@@ -982,6 +967,9 @@ impl<'a> Prover<'a> {
         }
         if path == "List::filter" {
             self.filters.insert(result.clone(), (list.into(), each));
+        } else if path == "List::map" {
+            let count = self.fold_length(list, state);
+            return self.counted_part(result, count, ty, state);
         }
         Ok(result)
     }
@@ -1038,7 +1026,13 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn filter_facts(&mut self, list: &str, each: &ItemValue, result: &str) -> Step<Vec<Term>> {
+    fn filter_facts(
+        &mut self,
+        list: &str,
+        each: &ItemValue,
+        result: &str,
+        state: &mut State,
+    ) -> Step<Vec<Term>> {
         let present = format!("(> (seq.len {result}) 0)");
         let length = self.filtered_length(list, each, result)?;
         Ok(vec![
@@ -1051,7 +1045,7 @@ impl<'a> Prover<'a> {
                 format!("(=> {} (seq.contains {result} {}))", each.at(item), one_item(item))
             }),
             format!("(=> {} (= {result} {list}))", self.for_items(list, |_, item| each.at(item))),
-            self.first_match(list, each, &present, |_, item| {
+            self.first_match(list, each, &present, Some(state), |_, item| {
                 format!("(= {} {item})", item_at(result, "0"))
             })?,
         ])
@@ -1259,9 +1253,10 @@ impl<'a> Prover<'a> {
         let item = self.unused_name();
         let value = format!("(= {} {key})", self.field(pair, 0, 0, &item)?);
         let present = format!("(>= {position} 0)");
-        let fact = self.first_match(map, &ItemValue { item, value }, &present, |index, _| {
-            format!("(= {position} {index})")
-        })?;
+        let fact =
+            self.first_match(map, &ItemValue { item, value }, &present, None, |index, _| {
+                format!("(= {position} {index})")
+            })?;
         self.tell(&format!("(assert {fact})"))?;
         Ok((present, position))
     }
@@ -1281,11 +1276,17 @@ impl<'a> Prover<'a> {
         list: &str,
         each: &ItemValue,
         present: &str,
+        state: Option<&mut State>,
         found: impl FnOnce(&str, &str) -> Term,
     ) -> Step<Term> {
         let first = self.unused_name();
         self.tell(&format!("(declare-const {first} Int)"))?;
-        let item = self.item(list, &first);
+        // A list search observes the source at its witness, just like a direct read.
+        // Map lookup searches the underlying entries, not a list view.
+        let item = match state {
+            Some(state) => self.list_read(list, &first, state)?.1,
+            None => self.item(list, &first),
+        };
         let before = self.visited(list, &first, each, false);
         let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
         let valid = self.has_index(list, &first);
