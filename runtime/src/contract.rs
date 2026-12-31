@@ -26,6 +26,8 @@ pub enum Checked {
     Generated(usize),
     /// The check had only this number of inputs that meet `requires`, so it says little.
     TooFew(usize),
+    /// The only possible call does not meet `requires`.
+    NoValidCall,
     Broken(String),
 }
 
@@ -47,6 +49,13 @@ const MAX_DEPTH: usize = 10;
 /// Calls the function at `code`, which checks its own contract. The thread must be running a
 /// program. `numbers` are those that `requires` names, such as 32 in `key.len() == 32`.
 pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
+    if inputs.is_empty() {
+        return match call(code, &[]) {
+            Call::Returned => Checked::Generated(1),
+            Call::Rejected => Checked::NoValidCall,
+            Call::Panicked(panic) => Checked::Broken(smallest(code, inputs, Vec::new(), panic)),
+        };
+    }
     let start = Instant::now();
     // The others are frequent without this.
     let named: Vec<i64> =

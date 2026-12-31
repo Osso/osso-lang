@@ -108,7 +108,8 @@ fn show_results(tests: &[Test], report: &test_run::Report, counts: bool) {
     if counts {
         for &(index, count) in &report.counts {
             let test = &tests[index];
-            println!("checked: {} \"{}\": {count} generated inputs", test.module, test.name);
+            let unit = if count == 1 { "input" } else { "inputs" };
+            println!("checked: {} \"{}\": {count} generated {unit}", test.module, test.name);
         }
     }
     for failure in &report.failures {

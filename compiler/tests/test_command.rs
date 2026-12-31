@@ -806,6 +806,35 @@ fn main() {}
 }
 
 #[test]
+fn parameterless_contracts_check_the_only_call_once() {
+    let main = r#"pure fn answer() -> int ensures result == 42 { 42 }
+pure fn disabled() -> int requires false ensures false { 1 }
+pure fn wrong() -> int ensures result == 3 { 2 }
+fn main() {}
+"#;
+    let project = Project::new("no_params", &[("main.osl", main)]);
+    for args in [&["--counts"][..], &["--counts", "--release", "--contracts"]] {
+        let (report, code) = project.test(args);
+        assert_eq!(code, 1, "{report}");
+        assert!(
+            report
+                .lines()
+                .any(|line| line == r#"checked: app "contract of answer": 1 generated input"#),
+            "{report}"
+        );
+        assert!(report.contains("its only call did not meet `requires`"), "{report}");
+        assert!(report.contains(r#"failed: app "contract of wrong""#), "{report}");
+        assert!(
+            report.ends_with("1 passed, 1 failed, 0 unchanged since their last pass"),
+            "{report}"
+        );
+        let (warm, code) = project.test(args);
+        assert_eq!(code, 1, "{warm}");
+        assert!(warm.ends_with("0 passed, 1 failed, 1 unchanged since their last pass"), "{warm}");
+    }
+}
+
+#[test]
 fn insufficient_inputs_report_the_threshold_and_do_not_cache_a_pass() {
     let main = r#"pure fn rare(sep: bytes) -> int
     requires sep.slice(..) == b","

@@ -41,6 +41,10 @@ impl Report {
                 return Ok(());
             }
             Checked::Broken(reason) => (reason, false),
+            Checked::NoValidCall => (
+                "generated inputs that met `requires`: 0; the function has no parameters and its only call did not meet `requires`.".into(),
+                true,
+            ),
             Checked::TooFew(count) => (
                 format!(
                     "generated inputs that met `requires`: {count}; a pass needs at least {}. Add a test that calls the function with a valid input.",
