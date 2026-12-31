@@ -403,6 +403,25 @@ fn check_with_events(source: &str) -> Vec<String> {
 }
 
 #[test]
+fn missing_result_help_requires_a_writable_type() {
+    let check = |result: &str| check_with_events(&format!("fn f() {result} {{ {EVENT_FAILURE} }}"));
+    assert_eq!(
+        check(""),
+        [
+            "E0401 expected `()`, found `Failure<Detail>` [if this is the result of the function, declare it: `-> events::Failure<events::Detail>`]"
+        ]
+    );
+    assert_eq!(check("-> events::Failure<events::Detail>"), NONE);
+    assert_eq!(
+        errors("fn f() { [] }"),
+        [
+            "E0401 expected `()`, found `List<_>` [if this is the result of the function, declare its full type after `->`]"
+        ]
+    );
+    assert_eq!(errors("fn f() -> List<int> { [] }"), NONE);
+}
+
+#[test]
 fn fallible_mismatch_help_qualifies_the_combined_type() {
     let check = |annotation: &str| {
         check_with_events(&format!(

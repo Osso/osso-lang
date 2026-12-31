@@ -1320,7 +1320,11 @@ impl<'a> Checker<'a> {
     }
 
     fn annotation(&self, ty: &Type) -> Option<String> {
-        self.render_type(&self.inference.resolve(ty), &|item| self.annotation_name(item))
+        let resolved = self.inference.resolve(ty);
+        if resolved.any(&|part| matches!(part, Type::Variable(_) | Type::Unknown)) {
+            return None;
+        }
+        self.render_type(&resolved, &|item| self.annotation_name(item))
     }
 
     /// Unlike a diagnostic description, a suggested annotation must resolve at the use site.
@@ -1945,6 +1949,15 @@ impl<'a> Checker<'a> {
         is_result_equal && found_params == params
     }
 
+    fn result_help(&self, found: &Type) -> String {
+        match self.annotation(found) {
+            Some(text) => format!("if this is the result of the function, declare it: `-> {text}`"),
+            None => {
+                "if this is the result of the function, declare its full type after `->`".into()
+            }
+        }
+    }
+
     fn mismatch(&mut self, found: &Type, wanted: &Type, span: Span) {
         let message = format!("expected `{}`, found `{}`", self.show(wanted), self.show(found));
         let builtin = self.builtin();
@@ -2056,10 +2069,7 @@ impl<'a> Checker<'a> {
             _ if *wanted == Type::unit() && self.is_test && self.is(found, builtin.bool) => {
                 error.help("a test needs `assert(...)` around its condition")
             }
-            _ if *wanted == Type::unit() => error.help(format!(
-                "if this is the result of the function, declare it: `-> {}`",
-                self.show(found)
-            )),
+            _ if *wanted == Type::unit() => error.help(self.result_help(found)),
             _ if self.is(found, builtin.bytes)
                 && self.source[..span.start as usize].ends_with(".join(") =>
             {

@@ -317,13 +317,7 @@ impl<'a> Checker<'a> {
         others: impl Iterator<Item = &'t Type>,
     ) -> Option<String> {
         let mut shared = self.declared_traits(&self.inference.resolve(seed));
-        shared.retain(|named| {
-            named.item.module != self.builtin().show.module
-                && !named
-                    .args
-                    .iter()
-                    .any(|arg| arg.any(&|ty| matches!(ty, Type::Variable(_) | Type::Unknown)))
-        });
+        shared.retain(|named| named.item.module != self.builtin().show.module);
         for other in others {
             if shared.is_empty() {
                 return None;
