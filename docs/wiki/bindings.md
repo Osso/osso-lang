@@ -10,6 +10,8 @@ The other direction is in [Osso in a Rust program](libraries.md).
 4. Declare the same functions without a body in the module, here `src/native.osl`: `pub fn double(value: int) -> int ! ForeignError;`.
 5. Run `osso check`. It builds the crate when its files changed, and compares both sides.
 
+If you edit the crate while Cargo builds it, `osso` rejects the result when it detects the change. Build again with stable inputs. Cargo can create or update `bindings/Cargo.lock`; its contents count for cache reuse, not for this check.
+
 | Osso | Rust |
 |---|---|
 | `int` | `i64`; an int that does not fit is a `ForeignError` |

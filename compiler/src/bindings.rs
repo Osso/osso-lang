@@ -56,7 +56,8 @@ fn build(root: &Path) -> Result<PathBuf, String> {
     let source = root.join(CRATE);
     let fail = |error: io::Error| format!("{}: {error}", source.display());
     let object = |hash: u64| directory.join(format!("{hash:016x}.so"));
-    let current = object(hash_files(&source).map_err(fail)?);
+    let before = hash_files(&source).map_err(fail)?;
+    let current = object(before.all);
     if current.is_file() {
         return Ok(current);
     }
@@ -73,13 +74,20 @@ fn build(root: &Path) -> Result<PathBuf, String> {
     if !status.success() {
         return Err(format!("{}: the Rust libraries have errors", source.display()));
     }
+    let after = hash_files(&source).map_err(fail)?;
+    if before.inputs != after.inputs {
+        std::fs::remove_dir_all(target).map_err(fail)?;
+        return Err(format!(
+            "{}: Rust library files changed during the build; build again",
+            source.display()
+        ));
+    }
     let built = target.join("release").join(object_name(&source)?);
     if !built.is_file() {
         let help = "write `crate-type = [\"cdylib\"]` below `[lib]`";
         return Err(format!("{}: {help}", source.join(MANIFEST).display()));
     }
-    // The first build can add `Cargo.lock`, which is one of the files.
-    let object = object(hash_files(&source).map_err(fail)?);
+    let object = object(after.all);
     remove_old_objects(&directory).map_err(fail)?;
     std::fs::rename(built, &object).map_err(fail)?;
     std::fs::remove_dir_all(target).map_err(fail)?;
@@ -106,8 +114,15 @@ fn object_name(source: &Path) -> Result<String, String> {
 
 /// Changes with the files of the crate and with the version of `osso-binding`, but not with the place
 /// of the project.
-fn hash_files(root: &Path) -> io::Result<u64> {
+struct CrateHash {
+    inputs: u64,
+    all: u64,
+}
+
+fn hash_files(root: &Path) -> io::Result<CrateHash> {
     let mut hasher = DefaultHasher::new();
+    let lock = root.join("Cargo.lock");
+    let mut lock_bytes = None;
     SUPPORT.hash(&mut hasher);
     let mut open = vec![root.to_path_buf()];
     while let Some(directory) = open.pop() {
@@ -120,13 +135,18 @@ fn hash_files(root: &Path) -> io::Result<u64> {
                 if entry.file_name().is_none_or(|name| name != "target") {
                     open.push(entry);
                 }
+            } else if entry == lock {
+                lock_bytes = Some(std::fs::read(&entry)?);
             } else {
                 entry.strip_prefix(root).unwrap_or(&entry).hash(&mut hasher);
                 std::fs::read(&entry)?.hash(&mut hasher);
             }
         }
     }
-    Ok(hasher.finish())
+    // Cargo can create or update the lockfile. Include it in the cache key, not the edit check.
+    let inputs = hasher.finish();
+    lock_bytes.hash(&mut hasher);
+    Ok(CrateHash { inputs, all: hasher.finish() })
 }
 
 fn remove_old_objects(directory: &Path) -> io::Result<()> {
