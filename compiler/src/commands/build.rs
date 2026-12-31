@@ -37,11 +37,12 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         },
         false => PathBuf::from(THIS_PROGRAM),
     };
-    let inputs = std::mem::take(&mut project.inputs);
+    let mut inputs = std::mem::take(&mut project.inputs);
     let compiled = match if is_library { compile_library } else { compile }(project, mode) {
         Ok(compiled) => compiled,
         Err(code) => return code,
     };
+    inputs.extend(compiled.included);
     let directory = output.parent().filter(|directory| !directory.as_os_str().is_empty());
     let written = directory
         .map_or(Ok(()), std::fs::create_dir_all)

@@ -30,6 +30,9 @@ use infer::{Inference, any_variable};
 use osso_runtime::code::Constant;
 use osso_runtime::effect::Effect;
 use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// A loop that `loop` writes better: only `loop` can be the last value of a function.
 const ENDLESS: &str = "while true";
@@ -62,6 +65,7 @@ pub struct AttributePlace {
 
 #[derive(Default)]
 pub struct Checked {
+    pub included: BTreeSet<PathBuf>,
     pub bodies: Vec<(BodyId, Body)>,
     pub attributes: Vec<(AttributePlace, Attribute)>,
     pub errors: Vec<(ModuleId, Diagnostic)>,
@@ -95,6 +99,7 @@ pub fn check(program: &Program, resolved: &Resolved, signatures: &Signatures) ->
     if checked.errors.is_empty() {
         checked.errors = error_params::check(&shared, uses);
     }
+    checked.included = shared.included.into_inner().unwrap();
     checked
 }
 
@@ -179,6 +184,8 @@ enum TraitQuery<'a> {
 }
 
 struct Shared<'a> {
+    /// Parallel module checks can read the same file from bodies and attributes.
+    included: Mutex<BTreeSet<PathBuf>>,
     program: &'a Program,
     resolved: &'a Resolved,
     signatures: &'a Signatures,
@@ -208,6 +215,7 @@ impl<'a> Record<'a> {
 impl<'a> Shared<'a> {
     fn new(program: &'a Program, resolved: &'a Resolved, signatures: &'a Signatures) -> Self {
         let mut shared = Self {
+            included: Mutex::default(),
             program,
             resolved,
             signatures,

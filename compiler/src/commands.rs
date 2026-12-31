@@ -119,6 +119,7 @@ fn parse(mut sources: Vec<Source>) -> Program {
 
 /// A program that is ready to run.
 struct Compiled {
+    included: std::collections::BTreeSet<std::path::PathBuf>,
     image: Image,
     bindings: Bindings,
 }
@@ -132,9 +133,9 @@ fn compile(project: Project, mode: Mode) -> Result<Compiled, ExitCode> {
         return Err(ExitCode::from(FAILURE));
     }
     // Not freed: that is a tenth of the work for a large project, and the process ends with the run.
-    let (program, analysis) = (ManuallyDrop::new(program), ManuallyDrop::new(analysis));
+    let (program, mut analysis) = (ManuallyDrop::new(program), ManuallyDrop::new(analysis));
     let image = link::build(&program, &analysis, &name, mode).map_err(fail)?;
-    Ok(Compiled { image, bindings })
+    Ok(Compiled { image, bindings, included: std::mem::take(&mut analysis.included) })
 }
 
 /// As `compile`, for the public functions of the main module.
@@ -142,7 +143,7 @@ fn compile_library(project: Project, mode: Mode) -> Result<Compiled, ExitCode> {
     let name = project.name.clone();
     let (program, analysis, bindings) = analyze_project(project)?;
     match link::build_library(&program, &analysis, &name, mode) {
-        Ok(image) => Ok(Compiled { image, bindings }),
+        Ok(image) => Ok(Compiled { image, bindings, included: analysis.included }),
         Err(LibraryError::Program(module, errors)) => {
             let errors: Vec<_> = errors.into_iter().map(|error| (module, error)).collect();
             report(&program, &errors);

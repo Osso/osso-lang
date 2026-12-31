@@ -11,6 +11,7 @@ use osso_binding::Interface;
 
 /// A program without errors.
 pub struct Analysis {
+    pub included: std::collections::BTreeSet<std::path::PathBuf>,
     pub resolved: Resolved,
     pub signatures: Signatures,
     /// Keep these entries in strictly increasing `BodyId` order for `Self::body`.
@@ -57,7 +58,13 @@ fn run_stages(
     fail_on(check_foreign(&signatures))?;
     let checked = check(program, &resolved, &signatures);
     fail_on(checked.errors)?;
-    Ok(Analysis { resolved, signatures, bodies: checked.bodies, attributes: checked.attributes })
+    Ok(Analysis {
+        resolved,
+        signatures,
+        bodies: checked.bodies,
+        attributes: checked.attributes,
+        included: checked.included,
+    })
 }
 
 fn fail_on(errors: Vec<(ModuleId, Diagnostic)>) -> Result<(), Vec<(ModuleId, Diagnostic)>> {

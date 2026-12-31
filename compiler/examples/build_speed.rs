@@ -38,6 +38,7 @@ fn main() {
             signatures,
             bodies: checked.bodies,
             attributes: checked.attributes,
+            included: checked.included,
         };
         let image = link::build(&program, &analysis, "bench", Mode::Dev).unwrap();
         let compiled = start.elapsed();

@@ -878,6 +878,7 @@ impl<'a> Checker<'a> {
                 return self.invalid(span);
             }
         };
+        self.shared.included.lock().unwrap().insert(file.clone());
         if !is_text {
             let ty = self.plain(self.builtin().bytes);
             return hir::Expr { kind: ExprKind::Literal(Constant::Bytes(data.into())), ty, span };

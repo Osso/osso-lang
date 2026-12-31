@@ -960,7 +960,13 @@ fn build_rejects_output_collisions_with_inputs() {
     let write = |file: &str, source: &str| std::fs::write(root.join(file), source).unwrap();
     write("app", "fn main() { print(42); }\n");
     symlink("app", root.join("app.osl")).unwrap();
-    write("main.osl", "fn main() {}\n");
+    write(
+        "main.osl",
+        "fn main() { print(include_text(\"text\")); print(include_bytes(\"raw\")); }\n",
+    );
+    write("text", "kept");
+    write("data", "bytes");
+    symlink("data", root.join("raw")).unwrap();
     write("project/osso.toml", "name = \"collision\"\n");
     write(
         "project/src/main.osl",
@@ -985,6 +991,8 @@ fn build_rejects_output_collisions_with_inputs() {
     };
     reject(&["build", "app.osl"], "app");
     reject(&["build", "main.osl", "-o", "main.osl"], "main.osl");
+    reject(&["build", "main.osl", "-o", "text"], "text");
+    reject(&["build", "main.osl", "-o", "data"], "data");
     reject(&["build", "project", "-o", "src-alias/values.osl"], "project/src/values.osl");
     reject(&["build", "project", "-o", "project/src/main.test.osl"], "project/src/main.test.osl");
     reject(&["build", "project", "-o", "project/osso.toml"], "project/osso.toml");
