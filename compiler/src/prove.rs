@@ -3928,6 +3928,24 @@ impl<'a> Prover<'a> {
         self.byte_literals.get(term).map(|bytes| bytes.as_ref())
     }
 
+    fn byte_parts(&mut self, source: &str, sep: &str, ty: &Type) -> Step<Term> {
+        let (Some(data), Some(part)) = (self.known_bytes(source), self.known_bytes(sep)) else {
+            return self.symbol(ty);
+        };
+        if part.is_empty() || data.len() > INDEXED_LITERAL_BYTES {
+            return self.symbol(ty);
+        }
+        let mut fields = Vec::new();
+        let mut start = 0;
+        for end in memchr::memmem::find_iter(data, part) {
+            fields.push(byte_sequence(&data[start..end]));
+            start = end + part.len();
+        }
+        fields.push(byte_sequence(&data[start..]));
+        let sort = self.sort(ty)?;
+        Ok(self.list_literal(&sort, &fields))
+    }
+
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
         if text {
             let pattern = self.indexed_texts.get(part)?;
@@ -4103,7 +4121,11 @@ impl<'a> Prover<'a> {
                 let text = path == "str::split";
                 let length = if text { "str.len" } else { "seq.len" };
                 self.require(state, format!("(> ({length} {b}) 0)"), site)?;
-                let parts = if text { self.text_parts(a, b, ty, state)? } else { self.symbol(ty)? };
+                let parts = if text {
+                    self.text_parts(a, b, ty, state)?
+                } else {
+                    self.byte_parts(a, b, ty)?
+                };
                 let count = self.length(&parts);
                 let matches = self.match_count(a, b, text, state)?;
                 state.path.push(format!("(= {count} (+ {matches} 1))"));

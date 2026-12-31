@@ -825,6 +825,38 @@ pure fn wrong() -> List<str>
 }
 
 #[test]
+fn byte_split_keeps_empty_fields_and_partial_scalars() {
+    let file = "byte_parts.osl";
+    write_program(
+        file,
+        r#"pure fn fields() ensures true {
+    let parts = "éé".to_bytes().split(b"\xa9");
+    assert(parts == [b"\xc3", b"\xc3", b""]);
+    assert(b"\xffaa\xff\xff".split(b"\xff") == [b"", b"aa", b"", b""]);
+    assert(b"aaaaa".split(b"aa") == [b"", b"", b"a"]);
+    assert(b"".split(b"x") == [b""]);
+}
+pure fn inside(xs: List<int>) -> List<bytes>
+    requires xs.len() == 1
+    ensures result == [b"y"]
+{ xs.map(n => b"x,y".split(b",")[1]) }
+pure fn wrong() -> List<bytes> ensures result == [b"a"] { b"a,".split(b",") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: byte_parts "fields""#,
+            r#"proved: byte_parts "inside""#,
+            r#"disproved: byte_parts "wrong""#
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn splitting_with_an_empty_separator_panics_before_returning() {
     let file = "split_text.osl";
     write_program(
