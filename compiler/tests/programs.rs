@@ -866,6 +866,54 @@ fn a_file_of_a_project_uses_the_whole_project() {
 }
 
 #[test]
+fn run_and_fmt_keep_the_exact_bytes_of_project_paths() {
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("loader-path-bytes-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let raw_name = OsStr::from_bytes(b"proj-\xff");
+    let unicode_name = "proj-�";
+    let raw = root.join(raw_name);
+    let unicode = root.join(unicode_name);
+    symlink(raw_name, root.join("goodname")).unwrap();
+    let osso = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_osso")).args(args).current_dir(&root).output().unwrap()
+    };
+
+    for (project, message) in [(&raw, "real"), (&unicode, "wrong")] {
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::write(project.join("osso.toml"), "name = \"app\"\n").unwrap();
+        fs::write(project.join("message"), message).unwrap();
+        fs::write(
+            project.join("src/main.osl"),
+            "fn main() { print(include_text(\"../message\")); }\n",
+        )
+        .unwrap();
+    }
+    let ran = osso(&["run", "goodname"]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(text(&ran.stdout), "real\n");
+
+    let sources = [(raw.join("src/main.osl"), 111), (unicode.join("src/main.osl"), 222)];
+    for (source, value) in &sources {
+        fs::write(source, format!("fn main(){{print({value});}}\n")).unwrap();
+    }
+    let formatted = osso(&["fmt", "goodname", unicode_name]);
+    assert!(formatted.status.success(), "{}", text(&formatted.stderr));
+    for (source, value) in sources {
+        assert_eq!(
+            fs::read_to_string(&source).unwrap(),
+            format!("fn main() {{\n    print({value});\n}}\n"),
+            "{source:?}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn repeat_builds_keep_method_and_default_tables_in_order() {
     let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/programs/field_defaults.osl");
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ordered_tables");
