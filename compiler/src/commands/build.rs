@@ -21,7 +21,11 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let project = match load_program(Path::new(path)) {
+    build(Path::new(path), output, mode, is_library)
+}
+
+fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> ExitCode {
+    let project = match load_program(path) {
         Ok(project) => project,
         Err(message) => return fail(message),
     };
