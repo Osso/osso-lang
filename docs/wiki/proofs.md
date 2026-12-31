@@ -1,11 +1,35 @@
 # Proofs
 
-How `osso prove` works. The contract is in [proofs.md](../specs/proofs.md).
+How `osso prove` and generated contract checks work. The contract is in [proofs.md](../specs/proofs.md).
+
+## Solver checks
 
 1. **Execute.** `compiler/src/prove.rs` runs the typed tree of a function on symbols. Each value is a term of SMT-LIB, and each way through the function has a list of facts.
 2. **Ask.** At each place that can panic, and at each `ensures`, it asks Z3 for values that meet the facts and break the condition. No values: the condition becomes a fact. Values: a possible counterexample. For a single parameter and a single length equality to a nonnegative integer literal in either order, a witness can show that the precondition is possible. ASCII characters witness `str.byte_len()`, zero bytes witness `bytes.len()` and zero integers witness `List<int>.len()`. The storage size must fit in `isize`. The prover skips only the feasibility query. It checks the body with arbitrary items of that length. Each query has a 10-second timeout. Z3 has a 256 MiB memory high watermark, not a hard process limit. Depending on the solver tactic, Z3 can interrupt a query or exit with a memory error. Neither outcome proves a contract. A solver exit does not stop independent checks. A contract that depends on the failed proof can also remain `unknown`.
 3. **Call.** The prover can inline a resolved Osso body without a contract, including [supported direct calls with mutable arguments](#direct-calls-with-mutable-places). For a supported call with a contract, the caller must meet `requires` and then knows only `ensures`. The prover checks each combination of function and concrete type arguments separately. For example, `identity<int>` and `identity<bool>` need two proofs. Selecting `identity` by name or with `--all` still gives `unknown` for the generic declaration. Recursion at the same types reuses the same obligation. For example, a call from `step<bool>` to `step<int>` can reuse the latter proof on the next `step<int>` call. To stop unbounded expansion such as `T` to `List<T>`, the prover limits the combined type arguments of a contract dependency to 32 type parts. `List<int>` counts as two. A call can also branch into many different types. Each selected function has a separate limit of 16 specializations per dependency, including indirect calls. This makes recursion an induction, so it assumes that the calls end.
 4. **Check the example.** The values become arguments of the compiled function. Only a real panic gives `disproved`. A generic specialization has no standalone test. A solver example for it blocks the caller's proof but does not count as a failure of the caller. The prover can still replay an example it finds for the caller itself.
+
+## Literal arguments in generated checks
+
+`literal_inputs` in `compiler/src/contract_numbers.rs` walks each `requires`
+through `&&` and `||`. It collects direct `==` comparisons between a local and
+an exact text or byte literal, in either operand order. It does not follow other
+operators or resolve named constants, calls, or interpolated text to find
+literals. The linker attaches these values only to the corresponding parameters.
+
+In `runtime/src/contract.rs`, only the first two candidates in each group of
+four can use these hints. For each parameter with hints on those candidates,
+the generator makes a deterministic draw to decide whether to select one of its
+literals. The other two candidates use ordinary generation, without literal or
+named-number hints. Selection does not choose a branch or solve the condition.
+The check still runs the complete `requires` and rejects inputs that do not meet it.
+
+Each candidate has a shared budget of 4,096 for named length targets and
+selected literals. Text uses its UTF-8 byte length and a byte literal uses its
+byte count. If a selected literal does not fit, the generator uses the normal
+shape-based path, which can still try a named length target on that candidate.
+If that target does not fit either, it uses an ordinary count of at most eight.
+When a literal fits, its byte count can guide later numeric arguments.
 
 ## Direct calls with mutable places
 
