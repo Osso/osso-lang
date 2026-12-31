@@ -211,7 +211,7 @@ impl<'a> Checker<'a> {
         look_up(self.shared.program, self.shared.resolved, self.module, name)
     }
 
-    fn visible_item(&self, module: ModuleId, name: &str) -> Option<Meaning> {
+    pub(super) fn visible_item(&self, module: ModuleId, name: &str) -> Option<Meaning> {
         let meaning = self.shared.resolved.scopes[module.0 as usize].get(name)?;
         let Meaning::Item(item) = meaning else { return None };
         let declaration = &self.shared.program.module(item.module).tree.items[item.index as usize];

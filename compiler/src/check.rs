@@ -1309,46 +1309,72 @@ impl<'a> Checker<'a> {
         self.shared.signatures.of_type(item)
     }
 
-    /// The type as the user writes it.
     fn show(&self, ty: &Type) -> String {
-        let texts = |types: &[Type]| types.iter().map(|ty| self.show(ty)).collect::<Vec<_>>();
-        let list = |types: &[Type]| texts(types).join(", ");
-        // The order of the members in the type depends on the order in which files were read.
-        let union = |members: &[Type]| {
-            let mut texts = texts(members);
-            texts.sort();
-            texts.join(" | ")
-        };
-        match self.inference.resolve(ty) {
-            Type::Named(named) => self.show_named(&named),
-            Type::Traits(traits) => {
-                traits.iter().map(|named| self.show_named(named)).collect::<Vec<_>>().join(" & ")
-            }
-            Type::Tuple(items) if items.len() == 1 => format!("({},)", self.show(&items[0])),
-            Type::Tuple(items) => format!("({})", list(&items)),
-            Type::Function { params, result } => {
-                format!("fn({}) -> {}", list(&params), self.show(&result))
-            }
-            Type::Fallible { value, errors } => {
-                let errors = if errors.is_empty() { "{}".into() } else { union(&errors) };
-                format!("{} ! {errors}", self.show(&value))
-            }
-            Type::Union(members) => union(&members),
-            Type::Param(index) => {
-                self.generics.names.get(index as usize).copied().unwrap_or("_").to_string()
-            }
-            Type::SelfType => "Self".into(),
-            Type::Variable(_) | Type::Unknown => "_".into(),
-        }
+        self.render_type(&self.inference.resolve(ty), &|id| Some(self.short_name(id)))
+            .expect("short names are always available")
     }
 
     fn show_named(&self, named: &Named) -> String {
-        let name = self.type_signature(named.item).map_or("_", |signature| &signature.name);
-        if named.args.is_empty() {
-            return name.to_string();
+        self.show(&Type::Named(named.clone()))
+    }
+
+    fn short_name(&self, item: ItemId) -> String {
+        self.type_signature(item).map_or("_", |signature| &signature.name).into()
+    }
+
+    /// Unlike a diagnostic description, a suggested annotation must resolve at the use site.
+    fn annotation_name(&self, item: ItemId) -> Option<String> {
+        let name = &self.type_signature(item)?.name;
+        if !self.generics.positions.contains_key(name.as_ref())
+            && self.meaning(name) == Some(Meaning::Item(item))
+        {
+            return Some(name.to_string());
         }
-        let args: Vec<_> = named.args.iter().map(|arg| self.show(arg)).collect();
-        format!("{name}<{}>", args.join(", "))
+        let module = &self.shared.program.module(item.module).source.name;
+        let prefix = module.rsplit("::").next()?;
+        (self.meaning(prefix) == Some(Meaning::Module(item.module))
+            && self.visible_item(item.module, name) == Some(Meaning::Item(item)))
+        .then(|| format!("{prefix}::{name}"))
+    }
+
+    fn render_type(&self, ty: &Type, name: &impl Fn(ItemId) -> Option<String>) -> Option<String> {
+        let render = |ty: &Type| self.render_type(ty, name);
+        let texts = |types: &[Type]| types.iter().map(render).collect::<Option<Vec<_>>>();
+        let list = |types: &[Type]| Some(texts(types)?.join(", "));
+        let named = |ty: &Named| {
+            let text = name(ty.item)?;
+            if ty.args.is_empty() {
+                return Some(text);
+            }
+            Some(format!("{text}<{}>", list(&ty.args)?))
+        };
+        // The order of the members in the type depends on the order in which files were read.
+        let union = |members: &[Type]| {
+            let mut texts = texts(members)?;
+            texts.sort();
+            Some(texts.join(" | "))
+        };
+        Some(match ty {
+            Type::Named(ty) => named(ty)?,
+            Type::Traits(traits) => {
+                traits.iter().map(named).collect::<Option<Vec<_>>>()?.join(" & ")
+            }
+            Type::Tuple(items) if items.len() == 1 => format!("({},)", render(&items[0])?),
+            Type::Tuple(items) => format!("({})", list(items)?),
+            Type::Function { params, result } => {
+                format!("fn({}) -> {}", list(params)?, render(result)?)
+            }
+            Type::Fallible { value, errors } => {
+                let errors = if errors.is_empty() { "{}".into() } else { union(errors)? };
+                format!("{} ! {errors}", render(value)?)
+            }
+            Type::Union(members) => union(members)?,
+            Type::Param(index) => {
+                self.generics.names.get(*index as usize).copied().unwrap_or("_").to_string()
+            }
+            Type::SelfType => "Self".into(),
+            Type::Variable(_) | Type::Unknown => "_".into(),
+        })
     }
 
     // Traits

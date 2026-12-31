@@ -306,19 +306,16 @@ impl<'a> Checker<'a> {
             values.iter().position(|value| self.element_mismatch(&value.ty, ty).is_some())?;
         let (before, rest) = values.split_at(index);
         let others = before.iter().chain(&rest[1..]);
-        let shared = self.shared_list_trait(&rest[0].ty, others.map(|value| &value.ty))?;
-        Some(format!(
-            "write the type of the list: `let items: List<{}> = [...];`",
-            self.show_named(&shared)
-        ))
+        let annotation = self.shared_list_annotation(&rest[0].ty, others.map(|value| &value.ty))?;
+        Some(format!("write the type of the list: `let items: {annotation} = [...];`"))
     }
 
     /// Keep the seed's trait order while intersecting exact traits across the list.
-    fn shared_list_trait<'t>(
+    fn shared_list_annotation<'t>(
         &self,
         seed: &Type,
         others: impl Iterator<Item = &'t Type>,
-    ) -> Option<Named> {
+    ) -> Option<String> {
         let mut shared = self.declared_traits(&self.inference.resolve(seed));
         shared.retain(|named| {
             named.item.module != self.builtin().show.module
@@ -338,7 +335,10 @@ impl<'a> Checker<'a> {
                 self.declared_traits(&self.inference.resolve(other)).into_iter().collect();
             shared.retain(|named| traits.contains(named));
         }
-        shared.into_iter().find(|named| !self.takes_self(named))
+        shared.into_iter().filter(|named| !self.takes_self(named)).find_map(|named| {
+            let list = self.generic(self.builtin().list, vec![Type::Traits([named].into())]);
+            self.render_type(&list, &|item| self.annotation_name(item))
+        })
     }
 
     /// Whether a method of the trait or of a parent has a parameter with `Self`.
