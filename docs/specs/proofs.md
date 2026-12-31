@@ -144,6 +144,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 ## Tests asserting this spec
 
+- [`nested_map_updates_retain_the_first_projected_bucket`](../../compiler/tests/prove/maps.rs) expects `proved` after two updates through one outer map entry. It checks the first item for the first projected key and the last item for the second projected key. See [nested map updates](../wiki/proofs.md#nested-map-updates) for the proof rule and its limits.
+
 - [`overwritten_struct_fields_keep_set_snapshots`](../../compiler/tests/prove/maps.rs) expects `proved` for `nested`: insertion at a symbolic index in a struct's list field and replacement of a separate slot do not add `8` at the other two indices. It expects `disproved` for `stale`: replacing the only set in a struct's list field with an empty set invalidates the old membership claim.
 
 - [`symbolic_byte_updates_check_an_arbitrary_iteration`](../../compiler/tests/prove_command.rs) expects `proved` for `outside`, which checks `start - 1` and `end` after a write at `0 + i + 0 - 0` over `start..end`. It expects `disproved` for `negative`, which writes at `0 - i` for positive `i`, and for `extra_write`, where a write at index 0 before the final indexed assignment causes division by zero after the loop. [`symbolic_byte_writes_keep_only_uniform_values`](../../compiler/tests/prove_command.rs) expects `proved` for `paint`, which checks the assigned outer integer inside an inclusive range and preservation outside it, and for `constant`, which checks a literal assignment. It expects `disproved` for `varies`, which claims equal bytes at indices 0 and 1 after an index-dependent write. The test checks verdicts, not how the prover found the counterexample.
