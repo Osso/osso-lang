@@ -14,10 +14,10 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 ### Front end
 
 - [x] PROPOSED: the module is the compilation unit. Function signatures are explicit, so bodies check in parallel.
-- [x] CHOSEN: each build compiles all modules, in parallel, and there is no cache of modules. This replaces the PROPOSED rule that a rebuild stops at a module whose interface is unchanged: a full build meets the target, and a cache would add files, disk use and stale states.
+- [x] CHOSEN: each build compiles all modules, in parallel when the number of work items, available CPUs and stack budget permit. There is no cache of modules. This replaces the PROPOSED rule that a rebuild stops at a module whose interface is unchanged: a full build meets the target, and a cache would add files, disk use and stale states.
 - [x] CHOSEN: `osso eval '6 * 7'` and a standalone `print(42)` run with an address space limit of 1152 MiB, without an allocator setting in the environment.
 - [x] CHOSEN: the `osso` command uses the mimalloc allocator. With the allocator of the system, the threads waited for the memory map of the kernel: the median of `osso run` above was 217 ms instead of 158 ms, and it used 18% more user instructions.
-- [x] CHOSEN: each thread of the compiler has the stack of an Osso program, 256 MiB, because the compiler calls itself for each level of the code. With the default of 2 MiB, a sum of 800 terms ended it with a signal. A sum of 25,600 terms works now. There is no fixed limit for the depth. Under a finite address space limit the compiler budgets half the limit for stacks, including the main stack. It uses the main stack alone when the budget cannot fit two extra workers. This leaves room for the compiler's data without reducing recursion depth.
+- [x] CHOSEN: each thread of the compiler has the stack of an Osso program, 256 MiB, because the compiler calls itself for each level of the code. With the default of 2 MiB, a sum of 800 terms ended it with a signal. A sum of 25,600 terms works now. There is no fixed limit for the depth. On Linux, the compiler uses half the soft address space limit (`RLIMIT_AS`) to cap the number of new worker stacks. It counts the existing main stack against this budget. If there is room for fewer than two new workers, it does the work on the main stack. This rule limits new stack reservations. It does not reduce stack size, guarantee that half the address space is free, or make compilation possible under every limit.
 - [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
 - [x] CHOSEN: for integer `/=`, E0401 suggests `a = a.div(b);` only when repeating the target has no side effects. For an index that can change state, suggest saving it first and omit the edit.
@@ -83,7 +83,7 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 ## Tests asserting this spec
 
 - Test modules in `runtime/src/`
-- `compiler/tests/programs.rs`: every program in dev and release, panics in both
+- `compiler/tests/programs.rs`: every program in dev and release, panics in both. `compiler_stacks_leave_room_for_lowering_under_one_gib` checks that `osso test` compiles a source file with 32,768 generated functions and passes its one test under a 1 GiB address space limit. It does not assert a worker count.
 - `compiler/src/lower/tests.rs`: `a_single_character_lookup_emits_no_list_construction` compares the emitted runtime targets with `char_at`, `byte_at` and `char_count`. `compiler/tests/programs/utf16.osl` checks the values and evaluation order. `a_char_list_index_outside_the_text_panics_in_both_modes` checks both list and byte bounds messages, source positions, and visible variables.
 - `compiler/tests/libraries.rs`: Rust libraries in both
 - `compiler/examples/build_speed.rs`: a measurement, not a test
