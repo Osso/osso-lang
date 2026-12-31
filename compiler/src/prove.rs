@@ -167,6 +167,7 @@ enum PairSource {
     List(Term),
     Bytes(Term),
     Zip(Term, Term),
+    Without { pairs: Term, at: Term },
 }
 
 /// The error ends the proof.
@@ -808,6 +809,7 @@ impl<'a> Prover<'a> {
             PairSource::List(items) | PairSource::Bytes(items) => {
                 count(items).map_or_else(|| self.length(items), |n| n.to_string())
             }
+            PairSource::Without { .. } => unreachable!("a filter creates this view"),
             PairSource::Zip(left, right) => {
                 let (a, b) = (self.length(left), self.length(right));
                 match (count(left), count(right)) {

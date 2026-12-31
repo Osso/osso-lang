@@ -169,6 +169,16 @@ impl ItemValue {
         suffix.starts_with('"').then_some(suffix)
     }
 
+    /// Match either order of `pair.0 != at`. The other side must be independent
+    /// of the callback item, including when it is a field of a captured value.
+    fn excluded_index(&self, field: &str) -> Option<&str> {
+        let sides = self.value.strip_prefix("(not (= ")?.strip_suffix("))")?;
+        let at = sides
+            .strip_prefix(&format!("{field} "))
+            .or_else(|| sides.strip_suffix(&format!(" {field}")))?;
+        (!at.contains(&self.item)).then_some(at)
+    }
+
     fn at(&self, item: &str) -> Term {
         format!("(let (({} {item})) {})", self.item, self.value)
     }
@@ -1017,8 +1027,9 @@ impl<'a> Prover<'a> {
 
     fn filter_facts(&mut self, list: &str, each: &ItemValue, result: &str) -> Step<Vec<Term>> {
         let present = format!("(> (seq.len {result}) 0)");
+        let length = self.filtered_length(list, each, result)?;
         Ok(vec![
-            format!("(<= (seq.len {result}) {})", self.length(list)),
+            length,
             self.for_items(result, |_, item| {
                 format!("(and {} (seq.contains {list} {}))", each.at(item), one_item(item))
             }),
@@ -1031,6 +1042,20 @@ impl<'a> Prover<'a> {
                 format!("(= {} {item})", item_at(result, "0"))
             })?,
         ])
+    }
+
+    fn filtered_length(&mut self, list: &str, each: &ItemValue, result: &str) -> Step<Term> {
+        let len = self.length(list);
+        if let Some((PairSource::List(_) | PairSource::Bytes(_), pair)) =
+            self.pair_views.get(list).cloned()
+            && let Some(at) = each.excluded_index(&self.field(&pair, 0, 0, &each.item)?)
+        {
+            let removed = self.has_index(list, at);
+            let source = PairSource::Without { pairs: list.into(), at: at.into() };
+            self.pair_views.insert(result.into(), (source, pair));
+            return Ok(format!("(= (seq.len {result}) (- {len} (ite {removed} 1 0)))"));
+        }
+        Ok(format!("(<= (seq.len {result}) {len})"))
     }
 
     pub(super) fn map_view(
@@ -1066,18 +1091,26 @@ impl<'a> Prover<'a> {
         Ok(view)
     }
 
-    fn pair_fields(
+    fn read_pair(
         &mut self,
         source: PairSource,
+        ty: &Type,
         index: &str,
         state: &mut State,
-    ) -> Step<[Term; 2]> {
+    ) -> Step<Term> {
         let mut read = |items: &str| self.list_read(items, index, state).map(|(_, item)| item);
-        Ok(match source {
+        let fields = match source {
             PairSource::List(items) => [index.into(), read(&items)?],
             PairSource::Bytes(data) => [index.into(), self.read_byte(&data, index)?.1],
             PairSource::Zip(left, right) => [read(&left)?, read(&right)?],
-        })
+            PairSource::Without { pairs, at } => {
+                // A valid result index can reach `at` only if `at` is below the source length.
+                let original =
+                    format!("(ite (and (<= 0 {at}) (<= {at} {index})) (+ {index} 1) {index})");
+                return Ok(self.list_read(&pairs, &original, state)?.1);
+            }
+        };
+        self.data(ty, 0, &fields)
     }
 
     /// Relate each observed item to its source without quantifying over all indices.
@@ -1098,8 +1131,7 @@ impl<'a> Prover<'a> {
             state.path.push(format!("(=> {inside} (= {item} {original}))"));
         }
         if let Some((source, ty)) = self.pair_views.get(list).cloned() {
-            let fields = self.pair_fields(source, index, state)?;
-            let pair = self.data(&ty, 0, &fields)?;
+            let pair = self.read_pair(source, &ty, index, state)?;
             state.path.push(format!("(=> {inside} (= {item} {pair}))"));
         }
         if let Some(text) = self.character_source(list) {
