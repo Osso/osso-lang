@@ -83,6 +83,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
         map_writes: HashMap::default(),
+        query_assertions: String::new(),
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
@@ -306,6 +307,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
+    /// Permanent facts after a map write, asserted inside each query scope.
+    query_assertions: String,
     /// A view's map snapshot and, for observable keys, the entry type.
     map_views: HashMap<Term, (Term, Option<Type>)>,
     /// Source sequences at the time of `enumerate` or `zip`, and the resulting pair type.
@@ -604,6 +607,13 @@ impl<'a> Prover<'a> {
     // Z3
 
     fn tell(&mut self, command: &str) -> Step<()> {
+        // Z3 5.3.3 can stall in `push`, outside the query timeout, when it processes
+        // assertions about updated map sequences. Keep declarations in the outer scope.
+        if !self.map_writes.is_empty() && command.starts_with("(assert ") {
+            self.query_assertions.push_str(command);
+            self.query_assertions.push('\n');
+            return Ok(());
+        }
         self.solver.tell(command).map_err(Verdict::Unknown)
     }
 
@@ -637,8 +647,11 @@ impl<'a> Prover<'a> {
 
     fn ask(&mut self, facts: &[Term], query: Query) -> Step<Answer> {
         self.tell("(push)")?;
+        if !self.query_assertions.is_empty() {
+            self.solver.tell(&self.query_assertions).map_err(Verdict::Unknown)?;
+        }
         for fact in facts {
-            self.tell(&format!("(assert {fact})"))?;
+            self.solver.tell(&format!("(assert {fact})")).map_err(Verdict::Unknown)?;
         }
         let answer = self.solver.check(query).map_err(Verdict::Unknown)?;
         if let Answer::Possible = answer {
