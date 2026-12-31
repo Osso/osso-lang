@@ -1564,14 +1564,9 @@ impl<'a> Prover<'a> {
         format!("(=> {inside} (= {first} {index}))")
     }
 
-    pub(super) fn bound_key_input(
-        &mut self,
-        ty: &Type,
-        kind: &Kind,
-        rows: &str,
-        state: &mut State,
-    ) -> Step<()> {
-        let key = match kind {
+    pub(super) fn bound_key_input(&mut self, ty: &Type, rows: &str, state: &mut State) -> Step<()> {
+        let kind = self.kind(ty)?;
+        let key = match &kind {
             Kind::Map(Type::Tuple(fields)) => &fields[0],
             Kind::Set(item) => {
                 if matches!(self.kind(item)?, Kind::Bool) {
@@ -1582,7 +1577,7 @@ impl<'a> Prover<'a> {
                 state.path.push(format!("(= ({count} {rows}) (seq.len {rows}))"));
                 item
             }
-            _ => unreachable!("map or set input"),
+            _ => return Ok(()),
         };
         let Some(count) = self.finite_size(key, &mut Default::default()) else {
             return Ok(());
@@ -1595,7 +1590,7 @@ impl<'a> Prover<'a> {
         for i in 0..count {
             let index = i.to_string();
             let inside = self.has_index(rows, &index);
-            let fact = match kind {
+            let fact = match &kind {
                 Kind::Map(pair) => self.key_position_fact(pair, rows, &index, &inside)?,
                 _ => Self::first_position_fact(rows, &self.item(rows, &index), &index, &inside),
             };

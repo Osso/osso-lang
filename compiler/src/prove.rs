@@ -616,12 +616,7 @@ impl<'a> Prover<'a> {
         for param in &frame.body.params {
             let ty = self.ty(frame, &frame.body.locals[param.0 as usize].ty);
             let value = self.symbol(&ty)?;
-            match self.kind(&ty)? {
-                kind @ (Kind::Map(_) | Kind::Set(_)) => {
-                    self.bound_key_input(&ty, &kind, &value, &mut state)?;
-                }
-                _ => {}
-            }
+            self.bound_key_input(&ty, &value, &mut state)?;
             self.params.push(value.clone());
             state.locals.insert(*param, value);
         }
