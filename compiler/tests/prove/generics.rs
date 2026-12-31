@@ -353,3 +353,108 @@ fn main() {}
         "{report}"
     );
 }
+
+#[test]
+fn direct_mut_arguments_write_back_distinct_roots_on_each_return() {
+    let file = "mut_args_return.osl";
+    write_program(
+        file,
+        r#"pure fn update(mut first: int, mut second: int, stop: bool) -> int {
+    first += 2;
+    second += first;
+    if stop { return first + second; }
+    first += 4;
+    second += 1;
+    first + second
+}
+pure fn updated(stop: bool) -> (int, int, int)
+    ensures result == if stop { (20, 5, 15) } else { (25, 9, 16) }
+{
+    let mut first = 3;
+    let mut second = 10;
+    let returned = update(mut first, mut second, stop);
+    (returned, first, second)
+}
+pure fn stale() ensures true {
+    let mut first = 3;
+    let mut second = 10;
+    update(mut first, mut second, true);
+    assert(second == 10);
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: mut_args_return "updated""#, r#"disproved: mut_args_return "stale""#],
+        "{report}"
+    );
+    assert!(report.contains("the assertion is false: assert(second == 10)"), "{report}");
+}
+
+#[test]
+fn direct_mut_self_and_mut_arguments_write_back_named_indexed_places() {
+    let file = "mut_args_method.osl";
+    write_program(
+        file,
+        r#"struct Counter {
+    value: int,
+
+    pure fn add(mut self, mut listed: int, mut mapped: int) {
+        self.value += listed;
+        listed += mapped;
+        mapped += self.value;
+    }
+}
+pure fn adjusted() ensures true {
+    let mut counter = Counter { value: 2 };
+    let mut list = [3, 5];
+    let mut map = [4: 7, 9: 11];
+    counter.add(mapped: mut map[4], listed: mut list[1]);
+    assert(counter.value == 7);
+    assert(list == [3, 12]);
+    assert(map[4] == 14 && map[9] == 11);
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "adjusted", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: mut_args_method "adjusted""#],
+        "{report}"
+    );
+}
+
+#[test]
+fn direct_mut_arguments_with_the_same_root_stay_unknown() {
+    let file = "mut_args_same_root.osl";
+    write_program(
+        file,
+        r#"pure fn read_after_write(mut left: int, mut right: int) -> int {
+    left = 7;
+    right += 1;
+    right
+}
+pure fn maybe_aliased(overlap: bool) -> int
+    ensures result == if overlap { 8 } else { 5 }
+{
+    let mut numbers = [2, 4];
+    let index = if overlap { 0 } else { 1 };
+    read_after_write(mut numbers[0], mut numbers[index])
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "maybe_aliased", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"unknown: mut_args_same_root "maybe_aliased""#],
+        "{report}"
+    );
+    assert!(report.contains("two mutable arguments have the same base variable"), "{report}");
+}
