@@ -414,6 +414,10 @@ fn integer_masks_keep_high_bits_and_reject_false_low_bits() {
 pure fn wrong() -> int
     ensures result == -1
 { (-1).bit_and(255) }
+pure fn aligned(n: int, mask: int) -> int
+    requires -4 == mask
+    ensures result % 4 == 0 && n <= result && result < n + 4
+{ (n + 3).bit_and(mask) }
 pure fn symbolic(n: int, mask: int) -> int
     ensures result == mask.bit_and(n)
 { n.bit_and(mask) }
@@ -423,7 +427,12 @@ pure fn symbolic(n: int, mask: int) -> int
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"proved: masks "runs""#, r#"disproved: masks "wrong""#, r#"unknown: masks "symbolic""#,],
+        [
+            r#"proved: masks "runs""#,
+            r#"disproved: masks "wrong""#,
+            r#"proved: masks "aligned""#,
+            r#"unknown: masks "symbolic""#,
+        ],
         "{report}"
     );
 }

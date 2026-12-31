@@ -38,12 +38,23 @@ enum Sequence {
     Range { first: Value, step: i64 },
 }
 
+fn equated_terms<'s>(term: &str, state: &'s State) -> impl Iterator<Item = &'s str> {
+    let first = format!("{term} ");
+    let last = format!(" {term}");
+    state.path.iter().filter_map(move |fact| {
+        let sides = fact.strip_prefix("(= ")?.strip_suffix(')')?;
+        sides.strip_prefix(&first).or_else(|| sides.strip_suffix(&last))
+    })
+}
+
 pub(super) fn known_integer(term: &str, state: &State) -> Option<Value> {
-    if let Some(value) = term.strip_prefix("(- ").and_then(|s| s.strip_suffix(')')) {
-        return Some(number::negate(&number::parse_int(value)?));
-    }
-    number::parse_int(term)
-        .or_else(|| Prover::exact_count(term, state).map(|n| Value::wide(n as i128)))
+    let literal = |term: &str| {
+        if let Some(value) = term.strip_prefix("(- ").and_then(|s| s.strip_suffix(')')) {
+            return Some(number::negate(&number::parse_int(value)?));
+        }
+        number::parse_int(term)
+    };
+    literal(term).or_else(|| equated_terms(term, state).find_map(literal))
 }
 
 /// No path can read beyond the first over-budget item, but it can stop earlier.
@@ -207,12 +218,7 @@ impl<'a> Prover<'a> {
     }
 
     pub(super) fn exact_count(length: &str, state: &State) -> Option<usize> {
-        let first = format!("{length} ");
-        let last = format!(" {length}");
-        state.path.iter().find_map(|fact| {
-            let sides = fact.strip_prefix("(= ")?.strip_suffix(')')?;
-            sides.strip_prefix(&first).or_else(|| sides.strip_suffix(&last))?.parse().ok()
-        })
+        equated_terms(length, state).find_map(|term| term.parse().ok())
     }
 
     fn list_step(&mut self) -> Step<()> {

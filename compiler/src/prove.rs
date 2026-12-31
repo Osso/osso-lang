@@ -446,11 +446,18 @@ fn masked_bits(mut mask: u64) -> Term {
 }
 
 fn bit_operation(path: &str, a: &str, b: &str, state: &State) -> Step<Term> {
-    let mask = |term| u64::try_from(closures::known_integer(term, state)?.as_wide()?).ok();
-    let Some((value, mask)) = mask(b).map(|m| (a, m)).or_else(|| mask(a).map(|m| (b, m))) else {
-        return unknown(format!("`prove` needs a known unsigned 64-bit mask for `{path}`"));
+    let select = |(value, mask)| {
+        let n = closures::known_integer(mask, state)?.as_wide()?;
+        let bits = u64::try_from(if n < 0 { !n } else { n }).ok()?;
+        Some((value, mask, bits, n < 0))
     };
-    let shared = masked_bits(mask);
+    let Some((value, mask, bits, inverted)) = [(a, b), (b, a)].into_iter().find_map(select) else {
+        return unknown(format!(
+            "`prove` needs a known 64-bit mask or its complement for `{path}`"
+        ));
+    };
+    let selected = masked_bits(bits);
+    let shared = if inverted { format!("(- x {selected})") } else { selected };
     let result = match path {
         "int::bit_and" => shared,
         "int::bit_or" => format!("(- (+ x {mask}) {shared})"),
