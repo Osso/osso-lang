@@ -22,8 +22,14 @@ pub struct Input {
 #[derive(Clone, Default)]
 pub struct Hints {
     pub literals: Vec<Constant>,
-    pub lengths: Vec<usize>,
+    pub lengths: Vec<Length>,
     pub equalities: Vec<Equality>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Length {
+    pub count: usize,
+    pub utf8_bytes: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -308,13 +314,8 @@ impl Source<'_> {
         Some(self.named[index] as usize)
     }
 
-    fn count(&mut self, lengths: &[usize]) -> usize {
-        let target = if !lengths.is_empty() && self.below(2) == 0 {
-            Some(lengths[self.below(lengths.len())])
-        } else {
-            self.named_count()
-        };
-        let count = match target {
+    fn count(&mut self, target: Option<usize>) -> usize {
+        let count = match target.or_else(|| self.named_count()) {
             Some(count) if count <= self.room => {
                 self.room -= count;
                 count
@@ -375,13 +376,17 @@ impl Source<'_> {
                 return Some(literal.value());
             }
         }
-        let lengths = if guided { input.hints.lengths.as_slice() } else { &[] };
-        self.draw(&input.shape, 0, lengths)
+        let lengths = &input.hints.lengths;
+        let target = (guided && !lengths.is_empty() && self.below(2) == 0)
+            .then(|| lengths[self.below(lengths.len())]);
+        self.draw(&input.shape, 0, target)
     }
 
-    fn string(&mut self) -> String {
-        let count = self.count(&[]);
-        if count <= MAX_ITEMS || self.below(2) == 0 {
+    fn string(&mut self, target: Option<Length>) -> String {
+        let direct_bytes = target.map(|t| t.utf8_bytes && t.count <= self.room);
+        let count = self.count(target.map(|t| t.count));
+        let bytes = direct_bytes.unwrap_or_else(|| count > MAX_ITEMS && self.below(2) != 0);
+        if !bytes {
             return (0..count).map(|_| CHARS[self.below(CHARS.len())]).collect();
         }
         let mut text = String::with_capacity(count);
@@ -396,10 +401,10 @@ impl Source<'_> {
 
     /// `None` when the value would have too many levels.
     fn value(&mut self, shape: &Shape, depth: usize) -> Option<Value> {
-        self.draw(shape, depth, &[])
+        self.draw(shape, depth, None)
     }
 
-    fn draw(&mut self, shape: &Shape, depth: usize, lengths: &[usize]) -> Option<Value> {
+    fn draw(&mut self, shape: &Shape, depth: usize, target: Option<Length>) -> Option<Value> {
         if depth > MAX_DEPTH {
             return None;
         }
@@ -412,16 +417,18 @@ impl Source<'_> {
                 number::divide(&Value::int(self.int()), &divisor)?
             }
             Shape::Float => Value::float(self.float()),
-            Shape::Str => Value::str(self.string()),
+            Shape::Str => Value::str(self.string(target)),
             Shape::Bytes => {
-                let count = self.count(lengths);
+                let count = self.count(target.map(|t| t.count));
                 Value::object(Data::Bytes((0..count).map(|_| self.next() as u8).collect()))
             }
             Shape::Option(_) if self.below(3) == 0 => Value::option(None),
             Shape::Option(item) => Value::some(self.value(item, next)?),
-            Shape::List(item) => Value::list(self.items(item, next, false, lengths)?),
+            Shape::List(item) => {
+                Value::list(self.items(item, next, false, target.map(|t| t.count))?)
+            }
             Shape::Set(item) => {
-                let items = self.items(item, next, true, &[])?;
+                let items = self.items(item, next, true, None)?;
                 Value::set(items.into_iter().map(|item| (item, ())).collect())
             }
             Shape::Map(entry) => self.map(&entry.0, &entry.1, next)?,
@@ -445,7 +452,7 @@ impl Source<'_> {
     }
 
     fn map(&mut self, key: &Shape, value: &Shape, depth: usize) -> Option<Value> {
-        let keys = self.items(key, depth, true, &[])?;
+        let keys = self.items(key, depth, true, None)?;
         let entries: Option<_> =
             keys.into_iter().map(|k| Some((k, self.value(value, depth)?))).collect();
         Some(Value::map(entries?))
@@ -466,10 +473,10 @@ impl Source<'_> {
         item: &Shape,
         depth: usize,
         keys: bool,
-        lengths: &[usize],
+        target: Option<usize>,
     ) -> Option<Vec<Value>> {
         // Nested lists would grow with a power of the depth.
-        let count = self.count(lengths);
+        let count = self.count(target);
         let count = if depth > 3 { count.min(1) } else { count };
         if keys && count > MAX_ITEMS && matches!(item, Shape::Int) {
             return Some(self.distinct_keys(count));

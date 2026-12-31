@@ -544,12 +544,16 @@ fn generated_text_targets_both_byte_and_character_counts() {
 pure fn by_chars(s: str) -> int
     requires s.char_count() == 257 && s.byte_len() > 257
 { s.byte_len() }
+pure fn mixed(a: str, b: str, c: str, d: str, e: str)
+    requires a.byte_len() == 11 && 12 == b.char_count() && c.byte_len() == 13
+        && d.char_count() == 14 && e.byte_len() == 15
+    ensures true { assert(a.byte_len() + b.char_count() == 23); }
 fn main() {}
 ";
     let project = Project::new("text_lengths", &[("main.osl", main)]);
     assert_eq!(
         project.test(&[]),
-        ("2 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+        ("3 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
     );
 }
 

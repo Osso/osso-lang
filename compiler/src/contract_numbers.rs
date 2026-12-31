@@ -11,7 +11,7 @@ use crate::resolve::ItemId;
 use crate::signature::Signature;
 use crate::standard::PRELUDE;
 use foldhash::HashMap;
-use osso_runtime::contract::{Equality, Hints};
+use osso_runtime::contract::{Equality, Hints, Length};
 use osso_runtime::value::Data;
 
 pub fn input_hints(
@@ -117,20 +117,23 @@ impl<'a> Constants<'a> {
         program: &Program,
         call: &Expr,
         value: &Expr,
-    ) -> Option<(LocalId, usize)> {
+    ) -> Option<(LocalId, Length)> {
         let ExprKind::Call { callee, receiver: Some(receiver), .. } = &call.kind else {
             return None;
         };
         let ExprKind::Local(local) = receiver.kind else { return None };
         let Signature::Type(ty) = self.analysis.signatures.get(callee.item) else { return None };
-        if program.module(callee.item.module).source.name != PRELUDE
-            || !matches!(&*ty.name, "bytes" | "List")
-            || &*ty.methods[callee.method? as usize].name != "len"
-        {
+        if program.module(callee.item.module).source.name != PRELUDE {
             return None;
         }
-        let length = usize::try_from(self.known(value)?).ok()?;
-        Some((local, length))
+        let method = &ty.methods[callee.method? as usize].name;
+        let utf8_bytes = match (&*ty.name, &**method) {
+            ("str", "byte_len") => true,
+            ("str", "char_count") | ("bytes" | "List", "len") => false,
+            _ => return None,
+        };
+        let count = usize::try_from(self.known(value)?).ok()?;
+        Some((local, Length { count, utf8_bytes }))
     }
 
     fn argument_literal(&mut self, expr: &Expr, source: &str) -> Option<Constant> {
