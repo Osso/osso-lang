@@ -21,7 +21,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
 - [x] CHOSEN: for integer `/=`, E0401 suggests `a = a.div(b);` only when repeating the target has no side effects. For an index that can change state, suggest saving it first and omit the edit.
-- [ ] CHOSEN: E0401 suggests a `List<Trait>` annotation only for a list whose items all implement the same trait with the same type arguments. The trait and its parents must have no method parameter of type `Self` or of a type that contains `Self`. Otherwise, give the enum help for mixed items. Give the enum help for mixed map keys or values, too.
+- [ ] CHOSEN: When the compiler infers the item type of a list and reports a mixed-item E0401, suggest a `List<Trait>` annotation only if all items other than `Never` share a declared trait with identical, fully resolved type arguments. Do not suggest traits from the module that defines built-in `Show`. Neither the trait nor any of its parent traits can have a method parameter whose type is or contains `Self`. If no trait meets these conditions, suggest an enum. For mixed map keys or values whose types the compiler infers, suggest an enum, not a list annotation.
 - [x] CHOSEN: the parser recovers at statement and item boundaries, so one run reports all independent errors.
 
 ### Backends
