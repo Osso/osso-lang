@@ -1287,9 +1287,13 @@ impl<'a> Prover<'a> {
 
     pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Step<Term> {
         let hit = self.list_contains(list, key);
-        if let Some((ty, set)) = self.set_views.get(list) {
+        // A write may change membership. Link only the original snapshot to its set;
+        // the sequence operation determines whether the edited list retains the key.
+        let source = self.read_sources.get(list).map_or(list, String::as_str);
+        if let Some((ty, set)) = self.set_views.get(source) {
             let member = self.checked_membership(ty, set, key, state)?;
-            state.path.push(format!("(= {hit} {member})"));
+            let original = self.list_contains(source, key);
+            state.path.push(format!("(= {original} {member})"));
         }
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
@@ -1464,7 +1468,8 @@ impl<'a> Prover<'a> {
         }
         if let Some((ty, set)) = self.set_views.get(list) {
             let member = self.checked_membership(ty, set, &item, state)?;
-            state.path.push(format!("(=> {inside} {member})"));
+            let first = format!("(seq.indexof {list} {} 0)", one_item(&item));
+            state.path.push(format!("(=> {inside} (and {member} (= {first} {index})))"));
         }
         if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
             state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);

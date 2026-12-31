@@ -324,6 +324,21 @@ fn set_values_snapshots_are_independent() {
     assert(before.len() == input.len());
     assert(before.contains(key) == input.has(key));
 }
+pure fn edit(input: Set<int>, i: int, j: int, key: int)
+    requires 0 <= i && i < input.len() && 0 <= j && j < input.len() && i != j
+    ensures true
+{
+    let values = input.values();
+    assert(values[i] != values[j]);
+    let mut copy = values;
+    copy.push(key);
+    assert(Set::from(copy).has(values[i]));
+}
+pure fn append() ensures true {
+    let mut values = Set::from([1, 2]).values();
+    values.push(3);
+    assert(Set::from(values).has(2));
+}
 pure fn wrong_after_write(x: int) requires x == 700000 ensures true {
     let set = Set::from([x, x]);
     let mut list = set.values();
@@ -336,7 +351,12 @@ pure fn wrong_after_write(x: int) requires x == 700000 ensures true {
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"proved: set_values "snapshot""#, r#"disproved: set_values "wrong_after_write""#],
+        [
+            r#"proved: set_values "snapshot""#,
+            r#"proved: set_values "edit""#,
+            r#"proved: set_values "append""#,
+            r#"disproved: set_values "wrong_after_write""#
+        ],
         "{report}"
     );
     assert!(report.contains("assert(set.has(x + 1))"), "{report}");
