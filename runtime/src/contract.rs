@@ -440,17 +440,19 @@ impl Source<'_> {
                     items.iter().map(|item| self.value(item, next)).collect::<Option<_>>()?;
                 Value::record(TypeId::TUPLE, 0, fields)
             }
-            Shape::Declared(ty, args) => {
-                let variants = &type_info(*ty).variants;
-                let variant = self.below(variants.len());
-                let shapes = variants[variant].shapes.iter();
-                let fields = shapes
-                    .map(|shape| self.value(&shape.substitute(args), next))
-                    .collect::<Option<_>>()?;
-                Value::record(*ty, variant as u32, fields)
-            }
+            Shape::Declared(ty, args) => self.record(*ty, args, next)?,
             Shape::Param(_) | Shape::Opaque => return None,
         })
+    }
+
+    fn record(&mut self, ty: TypeId, args: &[Shape], depth: usize) -> Option<Value> {
+        let variants = &type_info(ty).variants;
+        let variant = self.below(variants.len());
+        let shapes = variants[variant].shapes.iter();
+        let fields = shapes
+            .map(|shape| self.value(&shape.substitute(args), depth))
+            .collect::<Option<_>>()?;
+        Some(Value::record(ty, variant as u32, fields))
     }
 
     fn items(
