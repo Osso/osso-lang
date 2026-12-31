@@ -209,6 +209,7 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 - `list_overwrite_replays_an_invalid_range_and_a_stale_read` in `compiler/tests/prove_command.rs` passed. It confirms two `disproved` results with concrete `List<int>` values: a replacement that extends past the end and a false claim that an overwritten item retains its old value. It does not exercise negative offsets or symbolic invalid ranges.
 - `list_enumerate` checks the saved pairs and a fresh enumeration after an indexed source write. It also checks an indexed replacement on a copy of the pairs, an unchanged position, the original snapshot, an unchanged pair after `push`, both `pop` results, and a remaining prefix read. `list_zip` separately checks a pair replacement and an unchanged position.
 - `pop_leaves_prefix`, `split_join`, and `split_lines` in the same fixture check the removed item, the remaining prefix, and two ways to reconstruct split text. `split_lines_replays_dropped_final_text` checks the failure when the last part is missing.
+- `finite_keys_bound_the_number_of_map_entries` checks Boolean keys and pairs of three-valued enums. It also checks an impossible precondition, an incorrect upper bound, and a list that can contain duplicates.
 - `distinct_entry_keys`, `distinct_keys`, and `distinct_key_reads` check observed key positions. Repeated values and ordinary lists of pairs do not have a uniqueness guarantee.
 
 ## Known gaps (current cycle)
