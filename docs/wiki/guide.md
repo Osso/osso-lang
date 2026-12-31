@@ -362,9 +362,10 @@ Write a direct equality with the parameter on either side, for example
 `sep == b"\xff\x00" && data.len() == 4`. The generator can also use a direct equality
 between parameters of the same type. For `xs == ys && ys == b"123456789"`,
 it can copy the suggested bytes from `ys` to `xs`. The checker still tests the full
-`requires` and also tries ordinary candidates without the hints. Text and byte
-literals must fit in the shared 4,096 budget for named length targets and literal
-bytes. Numbers do not use this budget. The checker does not guarantee
+`requires` and also tries ordinary candidates without the hints. Direct comparisons
+such as `a.len() == 12`, `s.byte_len() == 24` and `t.char_count() == 6` can guide
+each argument separately. Direct and pooled length targets share a budget of
+4,096 with text and byte literals. Numeric arguments do not use this budget. The checker does not guarantee
 that it will try each suggested value or that any input will meet `requires`.
 See [argument hints](proofs.md#argument-hints-in-generated-checks).
 

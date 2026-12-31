@@ -37,7 +37,8 @@ For whole-number hints, the compiler uses the same evaluator as it does for
 length targets. It looks through numeric conversions and applies a literal's
 sign before it checks whether the value fits in `i64`. A direct argument hint
 can be any whole value that fits, including negative values, zero, and values
-from 1 to 8. A named length target must be greater than 8.
+from 1 to 8. Only numbers greater than 8 enter the shared number pool.
+A direct length target can also be 0 through 8.
 
 If whole-number evaluation does not produce a hint for a `num` parameter, the
 compiler accepts a signed decimal or exponent literal that has a fractional
@@ -61,11 +62,11 @@ direct or named-number hints. Selection does not choose a branch or solve the
 condition. The check still runs the complete `requires` and rejects inputs that
 do not meet it.
 
-Each candidate has a shared budget of 4,096 for named length targets and
+Each candidate has a shared budget of 4,096 for direct and pooled length targets and
 selected text and byte literals. Text uses its UTF-8 byte length and a byte
 literal uses its byte count. If a selected literal does not fit, the generator
-uses the normal shape-based path, which can still try a named length target on
-that candidate. If that target does not fit either, it uses an ordinary count
+uses the normal shape-based path, which can still select a direct or pooled
+length target. If the selected target does not fit, it uses an ordinary count
 of at most eight. When a text or byte literal fits, its byte count can guide
 later numeric arguments. A directly selected numeric hint (whole number, exact fraction, or `float`)
 does not use the budget or add a value to the list that guides later numeric
