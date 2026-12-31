@@ -918,11 +918,21 @@ pure fn list_slice(items: List<int>, start: int, end: int) -> List<int>
 pure fn list_enumerate(items: List<str>, index: int)
     ensures true
 {
-    let pairs = items.enumerate();
+    let mut source = items;
+    let pairs = source.enumerate();
     assert(pairs == items.enumerate());
     assert(pairs.len() == items.len());
     if 0 <= index && index < items.len() {
         let pair = (index, items[index]);
+        let replacement = items[index] + "!";
+        source[index] = replacement;
+        assert(source.enumerate().get(index) == Some((index, replacement)));
+        let mut changed = pairs;
+        changed[0] = (-1, "changed");
+        assert(changed[0] == (-1, "changed"));
+        if index != 0 {
+            assert(changed[index] == pair);
+        }
         assert(pairs.get(index) == Some(pair));
         assert(pairs[index] == pair);
     } else {
