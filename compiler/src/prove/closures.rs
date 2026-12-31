@@ -1052,7 +1052,7 @@ impl<'a> Prover<'a> {
         Ok((present, self.field(&pair, 0, 1, &self.item(map, &position))?))
     }
 
-    /// An insertion or replacement leaves every other key at its old position, if present.
+    /// A different key retains its pair. Only removal of an earlier pair shifts it.
     fn preserve_other_keys(
         &mut self,
         pair: &Type,
@@ -1062,16 +1062,24 @@ impl<'a> Prover<'a> {
     ) -> Step<()> {
         let mut after = map.to_owned();
         let mut at = position.to_owned();
-        while let Some((before, written)) = self.map_writes.get(&after).cloned() {
+        while let Some(write) = self.map_writes.get(&after).cloned() {
+            let (before, written) = (write.before, write.key);
             if written == key {
                 break;
             }
             let old = self.position_term(pair, &before, key)?;
+            let expected = match write.removed_at {
+                Some(index) => {
+                    let shorter = format!("(< (seq.len {after}) (seq.len {before}))");
+                    format!("(ite (and {shorter} (< {index} {old})) (- {old} 1) {old})")
+                }
+                None => old.clone(),
+            };
             let entry = item_at(&after, &at);
             let previous = item_at(&before, &old);
             self.tell(&format!(
                 "(assert (=> (distinct {key} {written}) (ite (>= {old} 0) \
-                 (and (= {at} {old}) (= {entry} {previous})) (< {at} 0))))"
+                 (and (= {at} {expected}) (= {entry} {previous})) (< {at} 0))))"
             ))?;
             after = before;
             at = old;

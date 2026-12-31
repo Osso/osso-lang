@@ -126,6 +126,14 @@ fn project(sort: &str, variant: usize, index: usize, value: &str) -> Term {
     format!("(f{sort}_{variant}_{index} {value})")
 }
 
+#[derive(Clone)]
+struct MapWrite {
+    before: Term,
+    key: Term,
+    /// For `remove`, the key's position before the call. A branch can skip the call.
+    removed_at: Option<Term>,
+}
+
 enum Replacement {
     Item(Term),
     Range(Term),
@@ -296,8 +304,8 @@ struct Prover<'a> {
     read_sources: HashMap<Term, Term>,
     /// Entry sorts with a declared key position function.
     position_sorts: Vec<String>,
-    /// The previous map and the only key that may have been inserted or replaced.
-    map_writes: HashMap<Term, (Term, Term)>,
+    /// The only key that may have changed since the previous map.
+    map_writes: HashMap<Term, MapWrite>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
     /// Source sequences at the time of `enumerate` or `zip`, and the resulting pair type.
@@ -1147,7 +1155,7 @@ impl<'a> Prover<'a> {
     fn record_conditional_write(&mut self, selected: &str, a: &str, b: &str) {
         for (changed, original) in [(a, b), (b, a)] {
             if let Some(write) = self.map_writes.get(changed)
-                && write.0 == original
+                && write.before == original
             {
                 self.map_writes.insert(selected.to_owned(), write.clone());
                 return;
@@ -1440,7 +1448,8 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(assert (= {} {entry}))", item_at(&result, &index)))?;
         let updated = self.position_term(&pair, &result, key)?;
         self.tell(&format!("(assert (= {updated} {index}))"))?;
-        self.map_writes.insert(result.clone(), (map.to_owned(), key.to_owned()));
+        let write = MapWrite { before: map.to_owned(), key: key.to_owned(), removed_at: None };
+        self.map_writes.insert(result.clone(), write);
         Ok(result)
     }
 
@@ -2818,6 +2827,12 @@ impl<'a> Prover<'a> {
                 let shorter = splice_item(map, &position, None);
                 let result = self.define(format!("(ite {present} {shorter} {map})"), of)?;
                 let after = self.position_term(&pair, &result, key)?;
+                let write = MapWrite {
+                    before: map.to_owned(),
+                    key: key.clone(),
+                    removed_at: Some(position),
+                };
+                self.map_writes.insert(result.clone(), write);
                 state.path.push(format!("(< {after} 0)"));
                 state.path.push(format!(
                     "(= (seq.len {result}) (- (seq.len {map}) (ite {present} 1 0)))"
