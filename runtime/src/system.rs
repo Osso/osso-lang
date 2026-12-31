@@ -230,11 +230,16 @@ fn replacement_target(path: &Path) -> io::Result<PathBuf> {
     let mut target = path.to_path_buf();
     loop {
         match fs::read_link(&target) {
-            Ok(next) => target.set_file_name(next),
+            Ok(next) if next.is_absolute() => target = next,
+            Ok(next) => target = containing_directory(&target).canonicalize()?.join(next),
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(target),
             Err(error) => return Err(error),
         }
     }
+}
+
+fn containing_directory(path: &Path) -> &Path {
+    path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."))
 }
 
 /// Publish a complete file by rename. The caller chooses whether to resolve symbolic links.
@@ -243,10 +248,7 @@ pub fn write_atomic(
     sync: bool,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    let directory = match target.parent() {
-        Some(parent) if parent != Path::new("") => parent,
-        _ => Path::new("."),
-    };
+    let directory = containing_directory(target);
     let (new, mut file) = create_beside(directory, target)?;
     let written = write(&mut file).and_then(|()| if sync { file.sync_all() } else { Ok(()) });
     drop(file);

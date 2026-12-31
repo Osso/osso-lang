@@ -78,15 +78,17 @@ fn main() -> () ! IoError {
     fs::remove_file(twin)?;
     let next = fs::join(directory, "a/next");
     let leaf = fs::join(directory, "a/leaf");
-    fs::create_link("leaf", next)?;
-    fs::create_link("next", twin)?;
+    // Each link fits in a Linux path. Their unexpanded parent components together do not.
+    let prefix = "b/../".repeat(450);
+    fs::create_link("{prefix}leaf", next)?;
+    fs::create_link("{prefix}next", twin)?;
     fs::replace_text(twin, "made")?;
     assert(fs::read_text(leaf)? == "made");
-    assert(fs::read_link(twin)? == "next");
+    assert(fs::read_link(twin)? == "{prefix}next");
     fs::remove_file(leaf)?;
     fs::replace_bytes(next, b"again", sync: true)?;
     assert(fs::read_bytes(leaf)? == b"again");
-    assert(fs::read_link(next)? == "leaf");
+    assert(fs::read_link(next)? == "{prefix}leaf");
     fs::remove_file(leaf)?;
     fs::remove_file(next)?;
     fs::remove_file(twin)?;
