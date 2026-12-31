@@ -157,7 +157,7 @@ For an exact loop count, `literal_length` follows length-preserving writes and r
 
 ### Byte search
 
-For `bytes.count(part)`, `literal_count` uses the same `known_bytes` lookup as `literal_length`, but on the current source and pattern terms. If both terms supply bytes, it counts exact matches from left to right without overlap. An empty pattern counts all byte boundaries. Either operand can be a byte literal or a converted text literal. The lookup does not follow writes or reversals for contents: an indexed write preserves the length, but the new term does not reuse the original bytes. For a nonempty separator, `bytes.split(part)` uses the same match count plus one for the number of parts. An exact count does not determine the contents of the parts.
+For `bytes.count(part)`, `literal_count` uses the same `known_bytes` lookup as `literal_length`, but on the current source and pattern terms. If both terms supply bytes, it counts exact matches from left to right without overlap. An empty pattern counts all byte boundaries. Either operand can be a byte literal or a converted text literal. The lookup does not follow writes or reversals for contents: an indexed write preserves the length, but the new term does not reuse the original bytes. For a nonempty separator, `bytes.split(part)` uses the same match count plus one for the number of parts. See [exact byte split fields](#exact-byte-split-fields) for when the prover also knows the field contents.
 
 [`literal_utf8_counts_match_bytes_not_scalars`](../../compiler/tests/prove/text.rs) checks a converted source and pattern, a pattern that matches only a UTF-8 continuation byte, overlapping occurrences, an empty pattern, a raw source with invalid UTF-8, and the split length. It also checks that an alias saved before a write keeps its original count and that the same count claim after the write is disproved.
 
@@ -312,10 +312,20 @@ The `split_lines` law in [the proof fixtures](../../compiler/tests/contracts/law
 
 Otherwise, `text_parts` returns a fresh list term, which is not available in an arbitrary-item callback. The prover constrains its length to the match count plus one and adds these implications:
 
-- If the match count is zero, the list equals `[source]`. `bytes.split` uses this implication too.
+- If the match count is zero, the list equals `[source]`.
 - If `str.contains(source, sep)` holds and `str.contains(suffix, sep)` does not, the list equals `[prefix, suffix]`. The [first text split helper](#first-text-split) supplies the prefix and suffix. The guard uses the same source containment test as the match-count model, not a test on the index.
 
 The suffix starts after the full separator, so overlapping occurrences do not count as further matches. For example, `"aaa".split("aa")` gives `["", "a"]`. Neither implication determines the fields for two or more non-overlapping matches. Reads and joins use the fresh list term, not a conditional (`ite`) list. The solver must use the implications to derive exact fields in the zero- and one-match cases.
+
+## Exact byte split fields
+
+`bytes.split` checks for a nonempty separator before it models the result. If `known_bytes` supplies both operands and the source has at most 256 bytes, `byte_parts` returns a literal list of exact byte sequences, even inside a callback. The limit applies to the source, not the separator. Either operand can be a byte literal, including invalid UTF-8, or the result of `to_bytes()` on a tracked text literal.
+
+The model consumes matches from left to right without overlap and keeps every empty field, including the final field after a trailing separator. An empty source gives `[b""]`. It does not check UTF-8 boundaries: `"éé".to_bytes().split(b"\xa9")` gives `[b"\xc3", b"\xc3", b""]`.
+
+Outside this literal rule, `byte_parts` returns a fresh list term, which is not available in an arbitrary-item callback. The prover constrains the length to the match count plus one and the list to `[source]` on a miss. An exact positive match count alone does not determine the fields, even if the source and separator are known but the source exceeds 256 bytes.
+
+[`byte_split_keeps_empty_fields_and_partial_scalars`](../../compiler/tests/prove/text.rs) covers invalid UTF-8, a split inside a UTF-8 scalar, overlapping occurrences, an empty source, a field read inside a callback, and a false contract that omits a trailing empty field.
 
 ## Partial text replacement
 
