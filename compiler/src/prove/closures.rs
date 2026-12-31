@@ -1569,8 +1569,15 @@ impl<'a> Prover<'a> {
         }
         if let Some((ty, set)) = self.set_views.get(list) {
             let member = self.checked_membership(ty, set, &item, state)?;
-            let first = format!("(seq.indexof {list} {} 0)", one_item(&item));
-            state.path.push(format!("(=> {inside} (and {member} (= {first} {index})))"));
+            state.path.push(format!("(=> {inside} {member})"));
+        }
+        // A conditional can hide which snapshot supplied this index. Observe each
+        // fresh snapshot at that index without assuming its creation path ran.
+        for snapshot in self.set_views.keys() {
+            let valid = self.has_index(snapshot, index);
+            let unit = one_item(&item_at(snapshot, index));
+            let first = format!("(seq.indexof {snapshot} {unit} 0)");
+            state.path.push(format!("(=> {valid} (= {first} {index}))"));
         }
         if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
             state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);

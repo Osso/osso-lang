@@ -304,6 +304,39 @@ pure fn wrong_membership(x: int) -> bool
 }
 
 #[test]
+fn conditional_snapshot_reads_distinguish_the_selected_items() {
+    let file = "chosen_values.osl";
+    write_program(
+        file,
+        r#"pure fn choose(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2 ensures true {
+    let xs = if flag { donor.values() } else { [None, None] };
+    if flag { assert(xs[0] != xs[1]); }
+}
+pure fn two(a: Set<int>, b: Set<int>, flag: bool) requires a.len() == 2 && b.len() == 2 ensures true {
+    let xs = if flag { a.values() } else { b.values() };
+    assert(xs[0] != xs[1]);
+}
+pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2 ensures true {
+    let xs = if flag { donor.values() } else { [None, None] };
+    assert(xs[0] != xs[1]);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: chosen_values "choose""#,
+            r#"proved: chosen_values "two""#,
+            r#"disproved: chosen_values "opposite""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("flag = false"), "{report}");
+}
+
+#[test]
 fn conditional_overwrite_uses_snapshot_membership_only_when_selected() {
     let file = "conditional_values.osl";
     write_program(
