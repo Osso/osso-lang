@@ -90,13 +90,25 @@ impl Program {
     }
 }
 
-/// Applies `work` to every item on all processors and keeps the order.
+/// Leave at least half the address space for program data. The main thread already
+/// has a compiler stack; a single worker runs on that stack.
+fn parallelism() -> usize {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: limit is writable and RLIMIT_AS is a valid resource on Linux.
+    if unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut limit) } != 0 {
+        panic!("cannot read the address space limit: {}", std::io::Error::last_os_error());
+    }
+    let stacks = limit.rlim_cur as usize / 2 / STACK;
+    let cpus = std::thread::available_parallelism().map_or(1, |count| count.get());
+    cpus.min(stacks.saturating_sub(1).max(1))
+}
+
+/// Applies `work` to every item in parallel and keeps the order.
 ///
 /// The threads have ended when this returns. `osso test` needs that: it copies the process, and a
 /// thread that is ending can hold a lock, which nobody would release in the copy.
 pub fn map_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
-    let threads = threads.min(items.len());
+    let threads = parallelism().min(items.len());
     if threads <= 1 {
         return items.iter().map(work).collect();
     }
@@ -152,7 +164,7 @@ mod tests {
 
     #[test]
     fn parallel_work_leaves_no_thread_behind() {
-        let threads = std::thread::available_parallelism().map_or(1, |count| count.get()).min(4);
+        let threads = parallelism().min(4);
         // Each thread waits for the others, so each one gets an item.
         let all = std::sync::Barrier::new(threads);
         let items: Vec<usize> = (0..threads).collect();

@@ -390,7 +390,24 @@ fn fmt_check_names_the_files_and_the_command() {
     assert_eq!(text(&result.stderr), "these files need a new format: run `osso fmt`\n");
 }
 
-/// Each thread of the compiler reserves a large stack, so the system refuses some of them here.
+#[test]
+fn compiler_stacks_leave_room_for_lowering_under_one_gib() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stack_budget.osl");
+    let mut source = String::from("fn main() {}\ntest \"one\" { assert(other1(2) == 3); }\n");
+    for i in 0..32768 {
+        source.push_str(&format!("fn other{i}(n: int) -> int {{ n + {i} }}\n"));
+    }
+    std::fs::write(&file, source).unwrap();
+    let output = Command::new("prlimit")
+        .args(["--as=1073741824", env!("CARGO_BIN_EXE_osso"), "test"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(text(&output.stdout).starts_with("1 passed, 0 failed"));
+}
+
 #[test]
 fn the_compiler_works_under_a_memory_limit() {
     let output = Command::new("prlimit")
