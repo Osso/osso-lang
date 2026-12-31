@@ -69,7 +69,15 @@ fn before_promotion(kind: &ExprKind) -> (&ExprKind, bool) {
 
 pub struct Constants<'a> {
     analysis: &'a Analysis,
-    values: HashMap<ItemId, Option<i64>>,
+    values: HashMap<ItemId, Resolved<'a>>,
+}
+
+/// Retain the defining module for literals whose escapes refer to source text.
+#[derive(Clone, Copy)]
+struct Resolved<'a> {
+    module: ModuleId,
+    expression: &'a Expr,
+    whole: Option<i64>,
 }
 
 /// Each number, and their sum: `HEAD + 20 * i + 20 <= data.len()` needs more than each of them.
@@ -93,24 +101,20 @@ impl<'a> Constants<'a> {
         local: &ExprKind,
         value: &Expr,
         program: &Program,
-        mut module: ModuleId,
+        module: ModuleId,
     ) -> Option<(LocalId, Constant)> {
         let (local, promoted) = before_promotion(local);
         let ExprKind::Local(id) = local else { return None };
-        if let Some(number) = self.known(value) {
+        let resolved = self.resolve(module, value)?;
+        if let Some(number) = resolved.whole {
             return Some((*id, Constant::Number(number.to_string().into())));
         }
         // Promotion permits a comparison with a fraction, not a fractional int argument.
         if promoted {
             return None;
         }
-        let mut expression = value;
-        while let ExprKind::Const(item) = expression.kind {
-            module = item.module;
-            expression = &self.analysis.body(BodyId { item, method: None })?.value;
-        }
-        let source = &program.module(module).source.text;
-        let literal = self.argument_literal(expression, source)?;
+        let source = &program.module(resolved.module).source.text;
+        let literal = self.argument_literal(resolved.expression, source)?;
         Some((*id, literal))
     }
 
@@ -190,7 +194,7 @@ impl<'a> Constants<'a> {
     fn known(&mut self, expr: &Expr) -> Option<i64> {
         match &expr.kind {
             ExprKind::Literal(Constant::Number(text)) => whole_literal(text),
-            ExprKind::Const(item) => self.constant(*item),
+            ExprKind::Const(item) => self.constant(*item)?.whole,
             ExprKind::Negate(value) => match &value.kind {
                 // The magnitude of i64::MIN does not fit until the sign is applied.
                 ExprKind::Literal(Constant::Number(text)) => {
@@ -206,14 +210,24 @@ impl<'a> Constants<'a> {
         }
     }
 
-    fn constant(&mut self, item: ItemId) -> Option<i64> {
+    fn resolve<'b>(&mut self, module: ModuleId, expression: &'b Expr) -> Option<Resolved<'b>>
+    where
+        'a: 'b,
+    {
+        if let ExprKind::Const(item) = expression.kind {
+            return self.constant(item);
+        }
+        Some(Resolved { module, expression, whole: self.known(expression) })
+    }
+
+    fn constant(&mut self, item: ItemId) -> Option<Resolved<'a>> {
         if let Some(value) = self.values.get(&item) {
-            return *value;
+            return Some(*value);
         }
         let body = self.analysis.body(BodyId { item, method: None })?;
-        let value = self.known(&body.value);
+        let value = self.resolve(item.module, &body.value)?;
         self.values.insert(item, value);
-        value
+        Some(value)
     }
 }
 

@@ -835,6 +835,11 @@ fn main() {}
 fn named_literals_use_the_defining_module_for_escapes() {
     let main = r#"use app::fields;
 const LINE: bytes = fields::TERM;
+const ALIAS: bytes = LINE;
+pure fn separator(end: bytes) -> bytes
+    requires end == ALIAS
+    ensures result == b"\r\n"
+{ end }
 pure fn parse(key: str, data: bytes, end: bytes) -> bytes
     requires key == fields::KEY && LINE == end
     ensures result == data
@@ -847,7 +852,12 @@ pub const KEY: str = "環境\n";
     let project = Project::new("constant_hints", &[("main.osl", main), ("fields.osl", fields)]);
     let (report, code) = project.test(&["--counts"]);
     assert_eq!(code, 0, "{report}");
-    assert!(report.contains(r#""contract of parse": 500 generated inputs"#), "{report}");
+    for name in ["separator", "parse"] {
+        assert!(
+            report.contains(&format!("\"contract of {name}\": 500 generated inputs")),
+            "{report}"
+        );
+    }
 }
 
 #[test]
