@@ -4,7 +4,7 @@
 use super::{
     Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, item_at, one_item, unknown,
 };
-use crate::hir::{Expr, ExprKind};
+use crate::hir::{Expr, ExprKind, Pattern};
 use crate::ir::{Callee, FunctionId};
 use crate::types::Type;
 use osso_runtime::value::{NONE, SOME};
@@ -156,7 +156,9 @@ impl<'a> Prover<'a> {
 
     fn list_step(&mut self) -> Step<()> {
         if self.list_steps == 64 {
-            return unknown("the proof needs more than 64 steps across folds, extrema and sorts");
+            return unknown(
+                "the proof needs more than 64 steps across list loops, folds, extrema and sorts",
+            );
         }
         self.list_steps += 1;
         Ok(())
@@ -391,18 +393,58 @@ impl<'a> Prover<'a> {
                 return unknown("`prove` needs an exact list length for `List::fold`");
             };
             this.trust("List::fold");
-            let mut sums = this.eval(frame, start, state)?;
-            for index in 0..length {
-                if !sums.iter().any(|(_, exit)| matches!(exit, Exit::Value(_))) {
-                    break;
-                }
-                sums = this.then(sums, |this, mut state, sum| {
-                    let item = this.fold_item(&list, index, &mut state)?;
-                    this.apply(combine, vec![sum, item], state)
-                })?;
-            }
-            Ok(sums)
+            let sums = this.eval(frame, start, state)?;
+            this.visit_list(&list, length, sums, |this, state, sum, item| {
+                this.apply(combine, vec![sum, item], state)
+            })
         })
+    }
+
+    pub(super) fn for_list(
+        &mut self,
+        frame: Frame<'a>,
+        pattern: &'a Pattern,
+        values: &'a Expr,
+        body: &'a Expr,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        if self.in_closure {
+            return unknown("it loops over a list inside an arbitrary-item callback");
+        }
+        let flows = self.eval(frame, values, state)?;
+        self.then(flows, |this, state, list| {
+            let list = this.short(list, &this.ty(frame, &values.ty))?;
+            let Some(length) = this.fold_length(&list, &state) else {
+                return unknown("`prove` needs an exact list length for `for`");
+            };
+            let unit = this.data(&Type::unit(), 0, &[])?;
+            let start = vec![(state, Exit::Value(unit.clone()))];
+            let flows = this.visit_list(&list, length, start, |this, mut state, _, item| {
+                this.bind(frame, pattern, &item, &mut state)?;
+                this.eval(frame, body, state)
+            })?;
+            this.then(flows, |_, state, _| Ok(vec![(state, Exit::Value(unit.clone()))]))
+        })
+    }
+
+    /// Visit the original list even when the body assigns to the source variable.
+    fn visit_list(
+        &mut self,
+        list: &str,
+        length: usize,
+        mut flows: Flows<Term>,
+        mut visit: impl FnMut(&mut Self, State, Term, Term) -> Step<Flows<Term>>,
+    ) -> Step<Flows<Term>> {
+        for index in 0..length {
+            if !flows.iter().any(|(_, exit)| matches!(exit, Exit::Value(_))) {
+                break;
+            }
+            flows = self.then(flows, |this, mut state, value| {
+                let item = this.fold_item(list, index, &mut state)?;
+                visit(this, state, value, item)
+            })?;
+        }
+        Ok(flows)
     }
 
     fn list_item(

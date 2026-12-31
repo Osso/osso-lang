@@ -1240,13 +1240,15 @@ impl<'a> Prover<'a> {
             ExprKind::Call { callee, receiver, args } => {
                 self.call(frame, callee, receiver.as_deref(), args, expr, state)
             }
-            ExprKind::Loop(_)
-            | ExprKind::While { .. }
-            | ExprKind::For { .. }
-            | ExprKind::Break(_)
-            | ExprKind::Continue => {
-                unknown("it has a loop; `prove` knows only recursion with a contract")
+            ExprKind::For { pattern, values, iterate: None, body }
+                if matches!(self.kind(&self.ty(frame, &values.ty)), Ok(Kind::List(_))) =>
+            {
+                self.for_list(frame, pattern, values, body, state)
             }
+            ExprKind::Loop(_) | ExprKind::While { .. } | ExprKind::For { .. } => {
+                unknown("`prove` supports only `for` loops over lists of known length")
+            }
+            ExprKind::Break(_) | ExprKind::Continue => unknown("it uses `break` or `continue`"),
             ExprKind::CallValue { callee, args } => self.call_value(frame, callee, args, state),
             ExprKind::Function(_) | ExprKind::Closure { .. } => {
                 unknown("it uses a function as a value")

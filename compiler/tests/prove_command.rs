@@ -785,6 +785,61 @@ fn main() {}
 }
 
 #[test]
+fn list_loops_use_a_snapshot_and_stop_on_return() {
+    let file = "list_loops.osl";
+    write_program(
+        file,
+        r#"pure fn snapshot(xs: List<int>) -> int
+    requires xs.len() == 3
+    ensures result == xs[0] + xs[1] + xs[2]
+{
+    let mut source = xs;
+    let mut sum = 0;
+    for x in source { source[2] = 0; sum += x; }
+    sum
+}
+pure fn first(n: int) -> int
+    ensures result == n
+{
+    for (i, x) in [(0, n), (1, 0)] { assert(i == 0); return x; }
+    0
+}
+pure fn wrong(n: int) -> int
+    ensures result == n
+{ let mut s = 0; for x in [n, 1] { s += x; } s }
+pure fn unbounded(xs: List<int>)
+    requires xs.len() > 2
+{ for x in xs { assert(x == x); } }
+pure fn budget(xs: List<int>)
+    requires xs.len() == 65
+{ for _ in xs {} }
+pure fn stopped()
+    ensures true
+{ for _ in [1] { break; } }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: list_loops "snapshot""#,
+            r#"proved: list_loops "first""#,
+            r#"disproved: list_loops "wrong""#,
+            r#"unknown: list_loops "unbounded""#,
+            r#"unknown: list_loops "budget""#,
+            r#"unknown: list_loops "stopped""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result == n"), "{report}");
+    assert!(report.contains("needs an exact list length for `for`"), "{report}");
+    assert!(report.contains("more than 64 steps"), "{report}");
+    assert!(report.contains("uses `break` or `continue`"), "{report}");
+}
+
+#[test]
 fn a_search_returns_the_first_match() {
     let source = "pure fn first(xs: List<int>) -> Option<int>
     ensures result == xs.first()
@@ -936,7 +991,7 @@ fn main() {}
         r#"unknown: unknown "never" at unknown.osl:2
   no input meets `requires`
 unknown: unknown "looped" at unknown.osl:5
-  it has a loop; `prove` knows only recursion with a contract
+  `prove` supports only `for` loops over lists of known length
 unknown: unknown "counted" at unknown.osl:9
   `count` is recursive; give it an `ensures`
 unknown: unknown "change" at unknown.osl:23
