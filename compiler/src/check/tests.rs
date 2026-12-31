@@ -3325,7 +3325,20 @@ fn a_literal_key_is_in_a_map_once() {
     };
     assert_eq!(body_errors("let _ = [\"a\": 1, \"b\": 2, \"a\": 3];"), [twice("\"a\"")]);
     assert_eq!(body_errors("let _ = [-1: 1, 1: 2, -1: 3];"), [twice("-1")]);
-    assert_eq!(body_errors("let a = 1; let _ = [a: 1, a: 2, \"{a}\".byte_len(): 3];"), NONE);
+    for (first, second) in [("1", "01"), ("0", "-0"), ("1", "1.0"), ("1e1", "10.0")] {
+        let body = format!("let _ = [{first}: 1, {second}: 2];");
+        assert_eq!(body_errors(&body), [twice(second)], "{body}");
+    }
+
+    // These exact rationals round to the same f64, but they are different map keys.
+    assert_eq!(body_errors("let _ = [9007199254740992.25: 1, 9007199254740992.5: 2];"), NONE);
+    for body in [
+        "let a = 1; let _ = [a: 1, a: 2, \"{a}\".byte_len(): 3];",
+        "let _ = [1: 1, 1 + 0: 2, 1 + 0: 3];",
+        "let a = 1; let _ = [\"1\": 1, \"{a}\": 2, \"{a}\": 3];",
+    ] {
+        assert_eq!(body_errors(body), NONE, "{body}");
+    }
 }
 
 #[test]
