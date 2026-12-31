@@ -99,12 +99,10 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
     let named = if guided { named } else { &[] };
     let mut source =
         Source { state: case as u64, size, named, room: MAX_NAMED_ITEMS, known: named.to_vec() };
-    let mut args =
-        inputs.iter().map(|input| source.argument(input, guided)).collect::<Option<Vec<_>>>()?;
     if guided && inputs.iter().any(|input| !input.hints.equalities.is_empty()) {
-        source.share_equal_arguments(inputs, &mut args, case.is_multiple_of(4));
+        return source.shared_arguments(inputs, case.is_multiple_of(4));
     }
-    Some(args)
+    inputs.iter().map(|input| source.argument(input, guided)).collect()
 }
 
 fn argument_groups(
@@ -321,9 +319,10 @@ impl Source<'_> {
         count
     }
 
-    /// Join selected equalities before copying. A later literal can then reach the
-    /// whole chain without making every candidate satisfy every arm of an `||`.
-    fn share_equal_arguments(&mut self, inputs: &[Input], args: &mut [Value], all: bool) {
+    /// Draw once at the first position of each group, using the chosen member's
+    /// hints. Later positions reuse that draw without spending more length budget.
+    fn shared_arguments(&mut self, inputs: &[Input], all: bool) -> Option<Vec<Value>> {
+        let mut sources: Vec<_> = (0..inputs.len()).collect();
         let groups = argument_groups(inputs, |_, _| all || self.below(2) == 0);
         for group in groups {
             // In a complete group, give a parameter with a literal hint priority.
@@ -334,13 +333,21 @@ impl Source<'_> {
                 .filter(|&i| all && !inputs[i].hints.literals.is_empty())
                 .collect();
             let choices = if hinted.is_empty() { &group } else { &hinted };
-            let source = choices[self.below(choices.len())];
-            for i in group {
-                if source != i {
-                    args[i] = args[source].clone();
-                }
+            let first = group[0];
+            sources[first] = choices[self.below(choices.len())];
+            for &i in &group[1..] {
+                sources[i] = first;
             }
         }
+        let mut args: Vec<Value> = Vec::with_capacity(inputs.len());
+        for source in sources {
+            let value = match args.get(source) {
+                Some(previous) => previous.clone(),
+                None => self.argument(&inputs[source], true)?,
+            };
+            args.push(value);
+        }
+        Some(args)
     }
 
     fn argument(&mut self, input: &Input, guided: bool) -> Option<Value> {

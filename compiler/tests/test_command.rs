@@ -643,6 +643,20 @@ fn main() {}
 }
 
 #[test]
+fn equal_arguments_use_one_named_length_draw() {
+    let main = "pure fn shared(a: bytes, b: bytes, c: bytes, d: bytes, e: bytes, f: bytes, g: bytes, h: bytes, extra: bytes)
+    requires a == b && b == c && c == d && d == e && e == f && f == g && g == h
+        && a.len() == 2048 && extra.len() == 2048
+    ensures true { assert(h.len() == extra.len()); }
+fn main() {}
+";
+    let project = Project::new("shared_budget", &[("main.osl", main)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("1 passed, 0 failed"), "{report}");
+}
+
+#[test]
 fn equal_arguments_shrink_together() {
     let main = "pure fn pair(a: List<int>, b: List<int>)
     requires a == b && a.len() == 4 ensures true { assert(a != b); }
