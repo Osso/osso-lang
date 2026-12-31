@@ -4,7 +4,7 @@
 use super::{
     Exit, Flows, Frame, Kind, PairSource, Prover, State, Step, Term, item_at, one_item, unknown,
 };
-use crate::hir::{Expr, ExprKind, Pattern};
+use crate::hir::{Condition, Expr, ExprKind, Pattern};
 use crate::ir::{Callee, FunctionId};
 use crate::lower::counted::Order;
 use crate::types::Type;
@@ -12,6 +12,18 @@ use osso_runtime::number;
 use osso_runtime::value::{NONE, SOME, Value};
 
 const STEP_LIMIT: usize = 64;
+
+fn while_exits(paths: Flows<Term>, unit: &str, pending: &mut Vec<State>) -> Flows<Term> {
+    let mut exits = Vec::new();
+    for (state, exit) in paths {
+        match exit {
+            Exit::Value(_) | Exit::Continue => pending.push(state),
+            Exit::Break => exits.push((state, Exit::Value(unit.into()))),
+            Exit::Return(_) => exits.push((state, exit)),
+        }
+    }
+    exits
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Closure<'a> {
@@ -487,6 +499,41 @@ impl<'a> Prover<'a> {
             };
             Ok(vec![(state, Exit::Value((source(sequence), length)))])
         })
+    }
+
+    pub(super) fn while_loop(
+        &mut self,
+        frame: Frame<'a>,
+        condition: &'a Condition,
+        body: &'a Expr,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        if self.in_closure {
+            return unknown("it loops inside an arbitrary-item callback");
+        }
+        let unit = self.data(&Type::unit(), 0, &[])?;
+        let mut pending = vec![state];
+        let mut done = Vec::new();
+        while let Some(state) = pending.pop() {
+            // Exits in the guard belong to the enclosing scope, not to this body.
+            let exits = self.hold(frame, condition, state, &mut |this, state, holds| {
+                if !this.may_reach(&state)? {
+                    return Ok(Vec::new());
+                }
+                if !holds {
+                    return Ok(vec![(state, Exit::Value(unit.clone()))]);
+                }
+                this.list_step()?;
+                let paths = this.eval(frame, body, state)?;
+                let paths = this.loop_paths(paths, &unit)?;
+                Ok(while_exits(paths, &unit, &mut pending))
+            })?;
+            done.extend(exits);
+            if done.len() + pending.len() > super::MAX_FLOWS {
+                return unknown("the function has too many paths");
+            }
+        }
+        Ok(done)
     }
 
     pub(super) fn for_sequence(

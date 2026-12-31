@@ -1287,8 +1287,9 @@ impl<'a> Prover<'a> {
             ExprKind::For { pattern, values, iterate: None, body } => {
                 self.for_sequence(frame, pattern, values, body, state)
             }
-            ExprKind::Loop(_) | ExprKind::While { .. } | ExprKind::For { .. } => {
-                unknown("it uses a loop other than a built-in `for` loop")
+            ExprKind::While { condition, body } => self.while_loop(frame, condition, body, state),
+            ExprKind::Loop(_) | ExprKind::For { .. } => {
+                unknown("it uses `loop` or a custom iterator")
             }
             ExprKind::Break(None) => Ok(vec![(state, Exit::Break)]),
             ExprKind::Continue => Ok(vec![(state, Exit::Continue)]),
@@ -1463,7 +1464,7 @@ impl<'a> Prover<'a> {
         self.ty(frame, result)
     }
 
-    /// Evaluates the condition of an `if` and then the side for each result, with its variables.
+    /// Evaluates an `if` or `while` condition and each side with its variables.
     fn hold(
         &mut self,
         frame: Frame<'a>,

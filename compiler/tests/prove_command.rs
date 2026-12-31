@@ -1144,6 +1144,64 @@ fn main() {}
 }
 
 #[test]
+fn while_proofs_need_every_reachable_path_to_finish() {
+    let file = "guards.osl";
+    write_program(
+        file,
+        r#"pure fn count(n: int) -> int
+    requires n >= 0 && n <= 4
+    ensures result == n
+{
+    let mut i = 0;
+    while i < n { i += 1; }
+    i
+}
+pure fn take(v: Option<int>) -> int
+    ensures result == v.unwrap_or(0)
+{
+    let mut next = v;
+    let mut n = 0;
+    while let Some(x) = next { next = None; n += x; continue; }
+    n
+}
+pure fn wrong(stop: bool) -> int
+    ensures result == 0
+{
+    let mut n = 0;
+    while stop { n = 1; break; }
+    n
+}
+pure fn unfinished(again: bool) -> int
+    ensures result == 1
+{ while again {} 1 }
+pure fn limit() -> int
+    ensures result == 64
+{ let mut i = 0; while i < 64 { i += 1; } i }
+pure fn over() -> int
+    ensures result == 65
+{ let mut i = 0; while i < 65 { i += 1; } i }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: guards "count""#,
+            r#"proved: guards "take""#,
+            r#"disproved: guards "wrong""#,
+            r#"unknown: guards "unfinished""#,
+            r#"proved: guards "limit""#,
+            r#"unknown: guards "over""#,
+        ],
+        "{report}"
+    );
+    assert_eq!(report.matches("more than 64 steps").count(), 2, "{report}");
+    assert!(report.contains("stop = true"), "{report}");
+}
+
+#[test]
 fn loop_exits_keep_writes_and_target_the_innermost_body() {
     let file = "exits.osl";
     write_program(
