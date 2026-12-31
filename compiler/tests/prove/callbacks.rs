@@ -397,6 +397,42 @@ fn main() {}
 }
 
 #[test]
+fn map_and_concat_carry_counts_but_filter_does_not() {
+    let file = "transforms.osl";
+    write_program(
+        file,
+        r#"pure fn mapped(a: List<int>) -> int
+    requires a.len() == 2
+    ensures result == a[0] + a[1] + 2
+{ a.map(x => x + 1).fold(0, (s,x) => s + x) }
+pure fn merged(a: List<int>) -> int
+    requires a.len() == 1
+    ensures result == a[0] + 3
+{ (a + [1,2]).fold(0, (s,x) => s + x) }
+pure fn octets(a: bytes) -> int
+    requires a.len() == 1
+    ensures result == 256 * a[0] + 255
+{ let mut s = 0; for b in a + b"\xff" { s = s * 256 + b; } s }
+pure fn filtered(n: int) -> int
+    ensures true
+{ [1,n].filter(x => x > 0).fold(0, (s,x) => s + x) }
+fn main() {}
+"#,
+    );
+    let (report, _) = osso(&["prove", "--all", file]);
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: transforms "mapped""#,
+            r#"proved: transforms "merged""#,
+            r#"proved: transforms "octets""#,
+            r#"unknown: transforms "filtered""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn slice_counts_follow_checked_bounds_and_clipping() {
     let file = "parts.osl";
     write_program(

@@ -150,7 +150,7 @@ impl<'a> Prover<'a> {
     ) -> Step<Flows<Term>> {
         let of = self.ty(closure.frame, &receiver.ty);
         let flows = self.eval(closure.frame, receiver, state)?;
-        self.then(flows, |this, state, value| {
+        self.then(flows, |this, mut state, value| {
             let value = this.short(value, &of)?;
             let result = match (path, this.kind(&of)?) {
                 (
@@ -166,7 +166,13 @@ impl<'a> Prover<'a> {
                 }
                 (_, Kind::List(item)) => {
                     let each = this.list_item(path, &value, closure, &item, &state)?;
-                    this.list_result(path, &value, each, ty)?
+                    let result = this.list_result(path, &value, each, ty)?;
+                    if path == "List::map" {
+                        let count = this.fold_length(&value, &state);
+                        this.counted_part(result, count, ty, &mut state)?
+                    } else {
+                        result
+                    }
                 }
                 _ => return unknown(format!("`prove` does not know `{path}`")),
             };

@@ -1604,6 +1604,12 @@ impl<'a> Prover<'a> {
         if matches!(kind, Kind::Bytes) {
             self.concatenations.insert(term.clone(), (a.into(), b.into()));
         }
+        if matches!(kind, Kind::List(_) | Kind::Bytes) {
+            let count = self
+                .fold_length(a, state)
+                .and_then(|left| left.checked_add(self.fold_length(b, state)?));
+            return self.counted_part(term, count, ty, state);
+        }
         if matches!(kind, Kind::Int) {
             return Ok(self.integer_facts(operator, a, b, term, state));
         }
