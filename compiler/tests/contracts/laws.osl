@@ -679,6 +679,12 @@ pure fn byte_split_once(data: bytes, part: bytes) -> bool
     let Some((before, after)) = data.split_once(part) else {
         return !data.contains(part);
     };
+    if !part.is_empty() && data.count(part) == 1 {
+        assert(data.split(part) == [before, after]);
+        let first = before + part;
+        let expected = if after.is_empty() { [first] } else { [first, after] };
+        assert(data.split_inclusive(part) == expected);
+    }
     before + part + after == data
 }
 

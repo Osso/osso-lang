@@ -3960,6 +3960,10 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let parts = self.byte_parts(data, sep, ty, inclusive)?;
         let matches = self.match_count(data, sep, false, state)?;
+        if !self.literal_lengths.contains_key(&parts) {
+            let fields = single_byte_split(data, sep, inclusive);
+            state.path.push(format!("(=> (= {matches} 1) (= {parts} {fields}))"));
+        }
         let count = self.length(&parts);
         let single = one_item(data);
         let joiner = if inclusive {
@@ -4295,6 +4299,18 @@ fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Te
 /// then a false contract is `proved` (https://github.com/Z3Prover/z3/issues/11545).
 fn one_item(item: &str) -> Term {
     format!("(seq.unit (box {item}))")
+}
+
+fn single_byte_split(data: &str, sep: &str, inclusive: bool) -> Term {
+    let index = format!("(seq.indexof {data} {sep} 0)");
+    let before = format!("(seq.extract {data} 0 {index})");
+    let after = sequence_tail(data, &format!("(+ {index} (seq.len {sep}))"));
+    let tail = one_item(&after);
+    if !inclusive {
+        return format!("(seq.++ {} {tail})", one_item(&before));
+    }
+    let head = one_item(&format!("(seq.++ {before} {sep})"));
+    format!("(ite (= (seq.len {after}) 0) {head} (seq.++ {head} {tail}))")
 }
 
 fn byte_match_facts(data: &str, part: &str, index: &str) -> Term {
