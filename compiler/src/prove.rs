@@ -425,6 +425,14 @@ fn numeric_term(value: &osso_runtime::value::Value, is_num: bool) -> Term {
     if sign.is_empty() { term } else { format!("(- {term})") }
 }
 
+/// A long quotient can get a solver name before either part is read.
+fn literal_ratio(term: &str, name: &str) -> Option<Term> {
+    let literal = read_value(&Shape::Num, term)?;
+    let top = numeric_term(&number::numerator(&literal), false);
+    let bottom = numeric_term(&number::denominator(&literal), false);
+    Some(format!("(and (= (numerator {name}) {top}) (= (denominator {name}) {bottom}))"))
+}
+
 /// Choose between the floor and its successor. A negative half rounds down for `round`.
 fn nearest_integer(value: &str) -> Term {
     format!(
@@ -645,6 +653,11 @@ impl<'a> Prover<'a> {
         let sort = self.sort(ty)?;
         let name = self.unused_name();
         self.tell(&format!("(define-fun {name} () {sort} {term})"))?;
+        if sort == "Real"
+            && let Some(facts) = literal_ratio(&term, &name)
+        {
+            self.tell(&format!("(assert {facts})"))?;
+        }
         if let Some(parts) = self.concatenations.get(&term).cloned() {
             self.concatenations.insert(name.clone(), parts);
         }
@@ -2715,17 +2728,15 @@ impl<'a> Prover<'a> {
     /// The reduced denominator identifies whole numbers and half-integers. Other
     /// fractions need not be in lowest terms in the solver's model.
     fn ratio_part(value: &str, numerator: bool, state: &mut State) -> Term {
-        if let Some(literal) = read_value(&Shape::Num, value) {
-            let part = if numerator { number::numerator } else { number::denominator };
-            return numeric_term(&part(&literal), false);
-        }
         let top = format!("(numerator {value})");
         let bottom = format!("(denominator {value})");
-        state.path.push(format!(
-            "(and (> {bottom} 0) (= {value} (/ (to_real {top}) (to_real {bottom})))
+        state.path.push(literal_ratio(value, value).unwrap_or_else(|| {
+            format!(
+                "(and (> {bottom} 0) (= {value} (/ (to_real {top}) (to_real {bottom})))
                 (= (= {bottom} 1) (is_int {value}))
                 (= (= {bottom} 2) (= (- {value} (to_real (to_int {value}))) 0.5)))"
-        ));
+            )
+        }));
         if numerator { top } else { bottom }
     }
 
