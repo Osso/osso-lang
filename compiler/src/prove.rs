@@ -3929,12 +3929,12 @@ impl<'a> Prover<'a> {
     }
 
     fn byte_parts(&mut self, source: &str, sep: &str, ty: &Type, inclusive: bool) -> Step<Term> {
-        let (Some(data), Some(part)) = (self.known_bytes(source), self.known_bytes(sep)) else {
-            return self.symbol(ty);
+        let literals = self.known_bytes(source).zip(self.known_bytes(sep));
+        let Some((data, part)) =
+            literals.filter(|(data, part)| !part.is_empty() && data.len() <= INDEXED_LITERAL_BYTES)
+        else {
+            return Ok(format!("(split_bytes {source} {sep} {inclusive})"));
         };
-        if part.is_empty() || data.len() > INDEXED_LITERAL_BYTES {
-            return self.symbol(ty);
-        }
         let mut fields = Vec::new();
         let mut start = 0;
         for at in memchr::memmem::find_iter(data, part) {

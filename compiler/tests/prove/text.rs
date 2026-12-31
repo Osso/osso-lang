@@ -889,6 +889,39 @@ pure fn empty() -> List<bytes> ensures true { b"".split_inclusive(b"") }
 }
 
 #[test]
+fn equal_byte_splits_give_equal_fields_including_in_callbacks() {
+    let file = "repeat_split.osl";
+    write_program(
+        file,
+        r#"pure fn repeated(a: bytes, b: bytes, sep: bytes)
+    requires a == b && !sep.is_empty()
+    ensures true
+{
+    assert(a.split(sep) == b.split(sep));
+    assert(a.split_inclusive(sep) == b.split_inclusive(sep));
+}
+pure fn callbacks(rows: List<bytes>) -> bool ensures result {
+    rows.all(row => row.split(b",") == row.split(b","))
+}
+pure fn different(data: bytes) -> bool requires data == b"," ensures result {
+    data.split(b",") == data.split_inclusive(b",")
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: repeat_split "repeated""#,
+            r#"proved: repeat_split "callbacks""#,
+            r#"disproved: repeat_split "different""#
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn splitting_with_an_empty_separator_panics_before_returning() {
     let file = "split_text.osl";
     write_program(
