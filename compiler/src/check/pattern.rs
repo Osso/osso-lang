@@ -17,6 +17,10 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::rc::Rc;
 
+/// Only the emptiness of a type argument matters, not its nesting depth.
+/// Thus `Next<T>` and `Next<List<T>>` cannot grow the search indefinitely.
+type EmptyTypes = HashMap<(ItemId, Vec<bool>), bool>;
+
 impl<'a> Checker<'a> {
     /// Checks a pattern against the type of the value and declares its variables.
     pub(super) fn pattern(
@@ -602,8 +606,13 @@ impl<'a> Checker<'a> {
     fn missing_pattern(&self, rows: &Matrix<'_>, ty: &Type) -> Option<(Missing, bool)> {
         // Only the constructors of the selected witness need names in the current scope.
         let writable = Cell::new(true);
-        let gap =
-            rows.missing_with(ty, &|part| self.space(part), &|part, constructor, name, fields| {
+        let cache = RefCell::new(EmptyTypes::default());
+        let empty = |part: &Type| self.proven_empty(part, &[], &mut cache.borrow_mut());
+        let gap = rows.missing_with(
+            ty,
+            &|part| self.space(part),
+            &empty,
+            &|part, constructor, name, fields| {
                 if let (Type::Union(members), Constructor::Variant(index)) = (part, constructor) {
                     let field = fields.into_iter().next().expect("an error case has one field");
                     if field != Missing::Any {
@@ -631,7 +640,8 @@ impl<'a> Checker<'a> {
                     return Missing::Built { name, fields };
                 }
                 Missing::Built { name: name.into(), fields }
-            })?;
+            },
+        )?;
         Some((gap, writable.get()))
     }
 
@@ -670,6 +680,44 @@ impl<'a> Checker<'a> {
             }
             PatternKind::Or(choices) => Shape::Or(all(choices)),
         }
+    }
+
+    /// A wildcard needs a possible value. Unknown parameters and cycles are not proofs of emptiness.
+    fn proven_empty(&self, ty: &Type, params: &[bool], cache: &mut EmptyTypes) -> bool {
+        let mut empty = |part: &Type| self.proven_empty(part, params, cache);
+        match ty {
+            Type::Tuple(fields) => fields.iter().any(empty),
+            Type::Union(errors) => errors.iter().all(empty),
+            Type::Fallible { value, errors } => empty(value) && errors.iter().all(empty),
+            Type::Param(index) => params.get(*index as usize) == Some(&true),
+            Type::Named(named) => {
+                let args = named.args.iter().map(empty).collect();
+                self.empty_declaration((named.item, args), cache)
+            }
+            _ => false,
+        }
+    }
+
+    fn empty_declaration(&self, key: (ItemId, Vec<bool>), cache: &mut EmptyTypes) -> bool {
+        if let Some(&known) = cache.get(&key) {
+            return known;
+        }
+        let Some(signature) = self.type_signature(key.0) else { return false };
+        cache.insert(key.clone(), false);
+        let mut empty = |ty: &Type| self.proven_empty(ty, &key.1, cache);
+        let result = match &signature.body {
+            TypeBody::Trait => false,
+            TypeBody::Struct(fields) => fields.iter().any(|field| empty(&field.ty)),
+            TypeBody::Enum(variants) => variants.iter().all(|(_, fields)| match fields {
+                VariantFields::Unit => false,
+                VariantFields::Tuple(types) => types.iter().any(&mut empty),
+                VariantFields::Record(fields) => fields.iter().any(|field| empty(&field.ty)),
+            }),
+        };
+        if result {
+            cache.insert(key, true);
+        }
+        result
     }
 
     fn space(&self, ty: &Type) -> Space<Type> {

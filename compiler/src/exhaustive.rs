@@ -99,9 +99,8 @@ impl<'a> Matrix<'a> {
     }
 
     pub fn missing<T: Clone>(&self, ty: &T, space: &impl Fn(&T) -> Space<T>) -> Option<Missing> {
-        self.missing_with(ty, space, &|_, _, name, fields| Missing::Built {
-            name: name.into(),
-            fields,
+        self.missing_with(ty, space, &|part| is_empty(part, space), &|_, _, name, fields| {
+            Missing::Built { name: name.into(), fields }
         })
     }
 
@@ -109,12 +108,14 @@ impl<'a> Matrix<'a> {
         &self,
         ty: &T,
         space: &impl Fn(&T) -> Space<T>,
+        empty: &impl Fn(&T) -> bool,
         build: &impl Fn(&T, &Constructor, &str, Vec<Missing>) -> Missing,
     ) -> Option<Missing> {
         if self.rows.iter().any(|row| matches_all(row[0])) {
             return None;
         }
-        uncovered(self, std::slice::from_ref(ty), space, build).map(|mut values| values.remove(0))
+        uncovered(self, std::slice::from_ref(ty), space, empty, build)
+            .map(|mut values| values.remove(0))
     }
 
     /// Whether `row` can match a value that no earlier row matches.
@@ -218,6 +219,7 @@ fn uncovered<T: Clone>(
     column: &Matrix,
     types: &[T],
     space: &impl Fn(&T) -> Space<T>,
+    empty: &impl Fn(&T) -> bool,
     build: &impl Fn(&T, &Constructor, &str, Vec<Missing>) -> Missing,
 ) -> Option<Vec<Missing>> {
     let Some((first, rest)) = types.split_first() else {
@@ -225,17 +227,17 @@ fn uncovered<T: Clone>(
     };
     let rows = &column.rows;
     let any_first = |rows: &[Row]| {
-        let mut values = uncovered(&defaults(rows), rest, space, build)?;
+        let mut values = uncovered(&defaults(rows), rest, space, empty, build)?;
         values.insert(0, Missing::Any);
         Some(values)
     };
     // Without a constructor in the column, the type does not matter. This also ends recursion.
-    if column.only_wildcards() && !is_empty(first, space) {
-        return any_first(rows);
+    if column.only_wildcards() {
+        return if empty(first) { None } else { any_first(rows) };
     }
     let built = |constructor: Constructor, name: &str, fields: &[T]| {
         let inner = column.specialize(&constructor, fields.len());
-        let mut values = uncovered(&inner, &[fields, rest].concat(), space, build)?;
+        let mut values = uncovered(&inner, &[fields, rest].concat(), space, empty, build)?;
         let rest = values.split_off(fields.len());
         let mut result = vec![build(first, &constructor, name, values)];
         result.extend(rest);
