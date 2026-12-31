@@ -2452,9 +2452,9 @@ impl<'a> Prover<'a> {
                 this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
                 let length = format!("(- {end} {start})");
                 let part = format!("(seq.extract {items} {start} {length})");
-                if this.updates.contains_key(items) || this.slices.contains_key(items) {
-                    this.slices.insert(part.clone(), (items.clone(), start.clone()));
-                }
+                // A read at i uses the original position start + i. Otherwise Z3 must
+                // recover that position from an extract with a symbolic start.
+                this.slices.insert(part.clone(), (items.clone(), start.clone()));
                 let part = this.list_part(items, part, &ty, &mut state, |text| {
                     format!("(str.substr {text} {start} {length})")
                 })?;
