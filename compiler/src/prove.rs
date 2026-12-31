@@ -11,7 +11,7 @@ mod solver;
 
 use crate::analysis::Analysis;
 use crate::ast::BinaryOp;
-use crate::check::BodyId;
+use crate::check::{BodyId, literal_key};
 use crate::effect;
 use crate::foreign::path_in_module;
 use crate::hir::{
@@ -1397,11 +1397,13 @@ impl<'a> Prover<'a> {
                 let parts: Vec<_> = entries.iter().flat_map(|(key, value)| [key, value]).collect();
                 let flows = self.eval_all(frame, &parts, state)?;
                 let Kind::Map(pair) = self.kind(&ty)? else { unreachable!("map literal") };
+                let keys = entries.iter().map(|(key, _)| literal_key(key, frame.source));
+                let count = distinct_key_count(keys);
                 self.then(flows, |this, state, parts| {
                     let (pairs, _) = parts.as_chunks::<2>();
                     let entries = pairs.iter().map(|fields| this.data(&pair, 0, fields));
                     let entries = entries.collect::<Step<Vec<_>>>()?;
-                    one(state, this.map_from(&ty, &entries)?)
+                    one(state, this.map_from(&ty, &entries, count)?)
                 })
             }
             ExprKind::Range { .. } | ExprKind::Length => unknown("it uses a range"),
@@ -1415,16 +1417,20 @@ impl<'a> Prover<'a> {
         list
     }
 
-    fn map_from(&mut self, ty: &Type, entries: &[Term]) -> Step<Term> {
+    fn map_from(&mut self, ty: &Type, entries: &[Term], count: Option<usize>) -> Step<Term> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map construction") };
-        let Some((first, rest)) = entries.split_first() else {
-            return Ok(format!("(as seq.empty {})", self.sort(ty)?));
-        };
-        let mut map = sequence(&self.sort(ty)?, std::iter::once(one_item(first)));
-        for entry in rest {
+        let sort = self.sort(ty)?;
+        if entries.len() <= 1 {
+            return Ok(self.list_literal(&sort, entries));
+        }
+        let mut map = sequence(&sort, std::iter::once(one_item(&entries[0])));
+        for entry in &entries[1..] {
             let key = self.field(&pair, 0, 0, entry)?;
             let at = self.map_position(&pair, &map, &key)?;
             map = self.put_entry(ty, &map, &key, entry, at)?;
+        }
+        if let Some(count) = count {
+            self.literal_lengths.insert(map.clone(), count);
         }
         Ok(map)
     }
@@ -2194,9 +2200,14 @@ impl<'a> Prover<'a> {
             && path_in_module(&self.analysis.signatures, native.item, native.method) == "Map::from"
         {
             self.trust("Map::from");
+            let keys = entries.iter().map(|entry| {
+                let ExprKind::Tuple(fields) = &entry.kind else { return None };
+                literal_key(&fields[0], frame.source)
+            });
+            let count = distinct_key_count(keys);
             let flows = self.eval_all(frame, &entries.iter().collect::<Vec<_>>(), state)?;
             return self.then(flows, |this, state, entries| {
-                Ok(vec![(state, Exit::Value(this.map_from(&ty, &entries)?))])
+                Ok(vec![(state, Exit::Value(this.map_from(&ty, &entries, count)?))])
             });
         }
         if let (Some(receiver), [start, combine]) = (receiver, args)
@@ -3875,6 +3886,12 @@ fn splice(list: &str, start: &str, end: &str, middle: &str) -> Term {
         "(seq.++ (seq.extract {list} 0 {start}) {middle} \
          (seq.extract {list} {end} (seq.len {list})))"
     )
+}
+
+/// A computed key may replace a previous entry, even if the expressions differ.
+fn distinct_key_count(keys: impl Iterator<Item = Option<Value>>) -> Option<usize> {
+    let keys = keys.collect::<Option<foldhash::HashSet<_>>>()?;
+    Some(keys.len())
 }
 
 fn item_at(list: &str, index: &str) -> Term {
