@@ -14,10 +14,11 @@ How `osso prove` and generated contract checks work. The contract is in [proofs.
 `literal_inputs` in `compiler/src/contract_numbers.rs` walks each `requires`
 through `&&` and `||`. It collects direct `==` comparisons between a local and
 a text or byte literal or a known whole number, in either operand order.
-For numbers it uses the same evaluator as length targets, including numeric
-constants and signs. The evaluator uses whole values that fit in `i64`. Direct
-arguments can also be negative, zero, or between 1 and 8. The compiler does not
-resolve named text or byte constants, calls, or interpolated text to find these
+The comparison also recognizes an `int` parameter promoted to `num`.
+The shared evaluator applies the sign of a numeric literal before the `i64`
+range check. Only whole values qualify. Negative numbers cannot set lengths. Direct
+arguments can also be negative, zero, or between 1 and 8. The compiler follows constant aliases and reads a text or byte literal in its
+defining module. It does not evaluate calls or interpolated text to find these
 values. The linker keeps only the values for the corresponding parameters.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of

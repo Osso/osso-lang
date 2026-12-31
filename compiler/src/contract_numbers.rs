@@ -2,17 +2,19 @@
 
 use crate::analysis::Analysis;
 use crate::ast::BinaryOp;
-use crate::check::BodyId;
-use crate::hir::{Body, Conversion, Expr, ExprKind, LocalId, Part};
+use crate::check::{BodyId, literal_value};
+use crate::hir::{Body, Conversion, Expr, ExprKind, LocalId};
 use crate::ir::Constant;
 use crate::literal;
+use crate::program::{ModuleId, Program};
 use crate::resolve::ItemId;
 use foldhash::HashMap;
 
 pub fn literal_inputs(
     analysis: &Analysis,
     body: &Body,
-    source: &str,
+    program: &Program,
+    module: ModuleId,
 ) -> HashMap<LocalId, Vec<Constant>> {
     let mut constants = Constants::new(analysis);
     let mut inputs = HashMap::default();
@@ -23,8 +25,8 @@ pub fn literal_inputs(
             BinaryOp::And | BinaryOp::Or => pending.extend([right.as_ref(), left.as_ref()]),
             BinaryOp::Eq => {
                 if let Some((local, value)) = constants
-                    .literal_input(&left.kind, right, source)
-                    .or_else(|| constants.literal_input(&right.kind, left, source))
+                    .literal_input(&left.kind, right, program, module)
+                    .or_else(|| constants.literal_input(&right.kind, left, program, module))
                 {
                     inputs.entry(local).or_insert_with(Vec::new).push(value);
                 }
@@ -61,23 +63,26 @@ impl<'a> Constants<'a> {
         &mut self,
         local: &ExprKind,
         value: &Expr,
-        source: &str,
+        program: &Program,
+        mut module: ModuleId,
     ) -> Option<(LocalId, Constant)> {
         let local = match local {
             ExprKind::Convert { conversion: Conversion::IntToNum, value } => &value.kind,
             other => other,
         };
         let ExprKind::Local(id) = local else { return None };
-        let value = match &value.kind {
-            ExprKind::Literal(value @ (Constant::Bytes(_) | Constant::Str(_))) => value.clone(),
-            ExprKind::String(parts) => match parts.as_slice() {
-                [] => Constant::Str("".into()),
-                [Part::Text(span)] => literal::string(span.text(source)),
-                _ => return None,
-            },
-            _ => Constant::Number(self.known(value)?.to_string().into()),
-        };
-        Some((*id, value))
+        let mut expression = value;
+        while let ExprKind::Const(item) = expression.kind {
+            module = item.module;
+            expression = &self.analysis.body(BodyId { item, method: None })?.value;
+        }
+        if matches!(
+            expression.kind,
+            ExprKind::String(_) | ExprKind::Literal(Constant::Bytes(_) | Constant::Str(_))
+        ) {
+            return Some((*id, literal_value(expression, &program.module(module).source.text)?));
+        }
+        Some((*id, Constant::Number(self.known(expression)?.to_string().into())))
     }
 
     fn add_numbers(&mut self, expr: &Expr, found: &mut Vec<i64>) {

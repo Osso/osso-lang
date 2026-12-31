@@ -407,8 +407,7 @@ impl<'a> Linker<'a> {
         if signature.receiver == Some(true) || signature.params.iter().any(|param| param.mutable) {
             return Err("it has a `mut` parameter");
         }
-        let mut literals =
-            literal_inputs(self.analysis, body, &self.program.module(id.item.module).source.text);
+        let mut literals = literal_inputs(self.analysis, body, self.program, id.item.module);
         let input = |id: &LocalId| {
             let local = &body.locals[id.0 as usize];
             Input {

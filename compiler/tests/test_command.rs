@@ -560,6 +560,25 @@ fn main() {}
 }
 
 #[test]
+fn named_literals_use_the_defining_module_for_escapes() {
+    let main = r#"use app::fields;
+const LINE: bytes = fields::TERM;
+pure fn parse(key: str, data: bytes, end: bytes) -> bytes
+    requires key == fields::KEY && LINE == end
+    ensures result == data
+{ bytes::join(data.split(end), end) }
+fn main() {}
+"#;
+    let fields = r#"pub const TERM: bytes = b"\r\n";
+pub const KEY: str = "環境\n";
+"#;
+    let project = Project::new("constant_hints", &[("main.osl", main), ("fields.osl", fields)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains(r#""contract of parse": 500 generated inputs"#), "{report}");
+}
+
+#[test]
 fn whole_number_equalities_guide_the_compared_parameter() {
     let main = r#"pure fn packet(sep: bytes, data: bytes, n: int) -> int
     requires sep == b"\xff\x00" && data.len() == 64 && n == 257
