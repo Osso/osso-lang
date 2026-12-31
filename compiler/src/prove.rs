@@ -3242,6 +3242,30 @@ impl<'a> Prover<'a> {
         Ok(count)
     }
 
+    fn find_text(
+        &mut self,
+        text: &str,
+        part: &str,
+        start: &str,
+        ty: &Type,
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<Term> {
+        let first = self.char_index(text, start)?;
+        self.require(state, format!("(>= {first} 0)"), site)?;
+        let index = format!("(str.indexof {text} {part} {first})");
+        let at = format!("(byte_offset {text} {index})");
+        let tail = format!("(str.substr {text} {first} (- (str.len {text}) {first}))");
+        let rest = format!("(str.substr {text} {index} (- (str.len {text}) {index}))");
+        let found = format!("(>= {index} 0)");
+        state.path.push(format!("(= {found} (str.contains {tail} {part}))"));
+        state.path.push(format!("(= (= {index} {first}) (str.prefixof {part} {tail}))"));
+        state
+            .path
+            .push(format!("(=> {found} (and (<= {start} {at}) (str.prefixof {part} {rest})))"));
+        self.byte_offset_from_char(text, &index, ty)
+    }
+
     fn find_bytes(
         &mut self,
         data: &str,
@@ -3323,6 +3347,10 @@ impl<'a> Prover<'a> {
             "str::next_char_boundary" => self.adjacent_boundary(a, b, true, ty)?,
             "str::previous_char_boundary" => self.adjacent_boundary(a, b, false, ty)?,
             "str::contains" => self.text_contains(a, b)?,
+            "str::find" => {
+                let start = values.get(2).map_or("0", String::as_str);
+                self.find_text(a, b, start, ty, state, site)?
+            }
             "str::count" | "bytes::count" => self.match_count(a, b, path == "str::count", state)?,
             "str::replace" => {
                 self.symbol_allowed()?;

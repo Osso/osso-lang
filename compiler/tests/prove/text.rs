@@ -490,6 +490,46 @@ fn converting_a_long_literal_preserves_the_original_after_a_write() {
 }
 
 #[test]
+fn text_search_uses_the_first_match_from_a_byte_boundary() {
+    let file = "text_search.osl";
+    write_program(
+        file,
+        r#"pure fn hit(s: str, part: str, start: int) -> bool
+    requires s.is_char_boundary(start)
+    ensures result
+{
+    match s.find(part, start) {
+        Some(at) => at >= start && s.is_char_boundary(at) && s.starts_with(part, at),
+        None => !s.slice(start..).contains(part),
+    }
+}
+pure fn empty(s: str, start: int) -> Option<int>
+    requires s.is_char_boundary(start)
+    ensures result == Some(start)
+{ s.find("", start) }
+pure fn repeated() -> bool
+    ensures result
+{ "é🙂éé".find("é") == Some(0) && "é🙂éé".find("é", 2) == Some(6) }
+pure fn wrong() -> Option<int>
+    ensures result == Some(2)
+{ "é🙂éé".find("é", 2) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: text_search "hit""#,
+            r#"proved: text_search "empty""#,
+            r#"proved: text_search "repeated""#,
+            r#"disproved: text_search "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn text_slices_that_split_a_character_are_replayed() {
     let file = "text_slice_replay.osl";
     // Generated strings do not contain `!`, so only solver inputs can reach either slice.
@@ -515,6 +555,13 @@ pure fn invalid_prefix(s: str) -> bool
 {
     s.starts_with("", 1)
 }
+
+pure fn invalid_find(s: str) -> Option<int>
+    requires s == "é!"
+    ensures true
+{
+    s.find("", 1)
+}
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -524,7 +571,8 @@ pure fn invalid_prefix(s: str) -> bool
     assert!(report.contains("disproved: text_slice_replay \"invalid_start\" at "), "{report}");
     assert!(report.contains("1..1 splits a character"), "{report}");
     assert!(report.contains("disproved: text_slice_replay \"invalid_prefix\" at "), "{report}");
-    assert!(report.contains("the position 1 is inside a character"), "{report}");
+    assert!(report.contains("disproved: text_slice_replay \"invalid_find\" at "), "{report}");
+    assert_eq!(report.matches("the position 1 is inside a character").count(), 2, "{report}");
     assert!(report.contains(r#"s = "é!""#), "{report}");
 }
 
