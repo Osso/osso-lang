@@ -1111,6 +1111,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0406", span, message));
             return self.invalid(span);
         }
+        let before = self.changes.len();
         let mut values = Vec::new();
         for (arg, param) in args.iter().zip(params.iter()) {
             if !arg.is_plain() {
@@ -1119,6 +1120,8 @@ impl<'a> Checker<'a> {
             }
             values.push(self.expect(&arg.value, param));
         }
+        let plain = values.iter().map(|value| (value, false));
+        self.check_old_value(None, plain, before..self.changes.len(), self.text(callee.span));
         let kind = ExprKind::CallValue { callee: Box::new(callee), args: values };
         hir::Expr { kind, ty: Type::clone(result), span }
     }
@@ -1140,21 +1143,25 @@ impl<'a> Checker<'a> {
         let args = self.arguments(signature, &params, args, span);
         self.settle(&result, want);
         let unchanged = receiver.as_ref().filter(|_| signature.receiver == Some(false));
-        self.check_old_value(unchanged, &args, before..self.changes.len(), &signature.name);
+        let values = args.iter().map(|arg| (&arg.value, arg.mutable));
+        self.check_old_value(unchanged, values, before..self.changes.len(), &signature.name);
         let receiver = receiver.map(Box::new);
         hir::Expr { kind: ExprKind::Call { callee, receiver, args }, ty: result, span }
     }
 
     /// Reports a whole variable that an argument after it changes: the function would get the value
     /// from before the change. `changes` are those of the arguments.
-    fn check_old_value(
+    fn check_old_value<'b>(
         &mut self,
-        receiver: Option<&hir::Expr>,
-        args: &[Arg],
+        receiver: Option<&'b hir::Expr>,
+        args: impl Iterator<Item = (&'b hir::Expr, bool)> + Clone,
         changes: Range<usize>,
         name: &str,
     ) {
-        let plain = args.iter().filter(|arg| !arg.mutable).map(|arg| &arg.value);
+        if changes.is_empty() {
+            return;
+        }
+        let plain = args.clone().filter_map(|(value, mutable)| (!mutable).then_some(value));
         for value in receiver.into_iter().chain(plain) {
             let ExprKind::Local(local) = value.kind else { continue };
             let is_later = |(changed, place): &&(hir::LocalId, Span)| {
@@ -1162,13 +1169,13 @@ impl<'a> Checker<'a> {
             };
             // The function itself changes a `mut` argument, after it has all its values.
             let is_argument =
-                |place: Span| args.iter().any(|arg| arg.mutable && arg.value.span == place);
+                |place: Span| args.clone().any(|(arg, mutable)| mutable && arg.span == place);
             let mut changes = self.changes[changes.clone()].iter().filter(is_later);
             let Some((_, place)) = changes.find(|(_, place)| !is_argument(*place)) else {
                 continue;
             };
-            let changing = args.iter().find(|arg| arg.value.span.end >= place.end);
-            let changing = changing.map_or(*place, |arg| arg.value.span);
+            let changing = args.clone().find(|(arg, _)| arg.span.end >= place.end);
+            let changing = changing.map_or(*place, |(arg, _)| arg.span);
             let variable = &self.locals[local.0 as usize].name;
             let message =
                 format!("`{name}` gets `{variable}` from before this argument changes it");
