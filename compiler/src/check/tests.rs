@@ -2488,6 +2488,34 @@ fn a_function_of_a_generic_type_can_ignore_its_parameter() {
 }
 
 #[test]
+fn associated_functions_infer_owner_generics_from_nested_results() {
+    let source = "struct Factory<A, Spare, B> {
+        first: A, spare: Spare, second: B,
+        fn empty<Unused, Key: Ord>(key: Key) -> List<(A, B)> { [] }
+    }
+    struct Unordered {}";
+    let check = |body: &str| errors(&format!("{source} fn run() {{ {body} }}"));
+    for body in [
+        "let make: fn(int) -> List<(str, bool)> = Factory::empty::<bool>;",
+        "let result: List<(str, bool)> = Factory::empty::<bool>(1);",
+    ] {
+        assert_eq!(check(body), NONE, "{body}");
+    }
+    for body in [
+        "let make: fn(Unordered) -> List<(str, bool)> = Factory::empty::<bool>;",
+        "let result: List<(str, bool)> = Factory::empty::<bool>(Unordered {});",
+    ] {
+        assert_eq!(
+            check(body),
+            [
+                "E0402 `Unordered` does not implement `Ord` [name the trait in the header of the type: `struct Unordered: Ord`]"
+            ],
+            "{body}"
+        );
+    }
+}
+
+#[test]
 fn an_err_as_a_statement_names_return() {
     let start = "fn f(n: int) -> int ! str { if n > 1 {";
     let expected = "E0403 `Err(...)?` is not a statement [write `return Err(...);`]";
