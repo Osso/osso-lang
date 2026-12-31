@@ -77,6 +77,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         names: 0,
         tuple_fields: HashMap::default(),
         literal_lengths: HashMap::default(),
+        pair_literals: HashMap::default(),
         list_steps: 0,
         updates: HashMap::default(),
         slices: HashMap::default(),
@@ -125,6 +126,12 @@ type Term = String;
 
 fn project(sort: &str, variant: usize, index: usize, value: &str) -> Term {
     format!("(f{sort}_{variant}_{index} {value})")
+}
+
+#[derive(Clone)]
+struct PairLiteral {
+    entries: Vec<Term>,
+    order: Option<Vec<usize>>,
 }
 
 #[derive(Clone)]
@@ -296,6 +303,8 @@ struct Prover<'a> {
     tuple_fields: HashMap<Term, Vec<Term>>,
     /// Exact lengths of list literals and their aliases, for ordered folds.
     literal_lengths: HashMap<Term, usize>,
+    /// The evaluated pairs of a list literal, before any later writes to its local.
+    pair_literals: HashMap<Term, PairLiteral>,
     list_steps: usize,
     /// Length-preserving writes: the old sequence, the start and the replacement.
     updates: HashMap<Term, (Term, Term, Replacement)>,
@@ -1272,8 +1281,22 @@ impl<'a> Prover<'a> {
             ExprKind::List(items) => {
                 let flows = self.eval_all(frame, &items.iter().collect::<Vec<_>>(), state)?;
                 let sort = self.sort(&ty)?;
+                let pairs =
+                    matches!(self.kind(&ty)?, Kind::List(Type::Tuple(fields)) if fields.len() == 2);
                 self.then(flows, |this, state, values| {
-                    one(state, this.list_literal(&sort, &values))
+                    let list = this.list_literal(&sort, &values);
+                    if !pairs {
+                        return one(state, list);
+                    }
+                    let keys = items.iter().map(|entry| {
+                        let ExprKind::Tuple(fields) = &entry.kind else { return None };
+                        literal_key(&fields[0], frame.source)
+                    });
+                    let name = this.define(list, &ty)?;
+                    let literal =
+                        PairLiteral { entries: values, order: literal_entry_indices(keys) };
+                    this.pair_literals.insert(name.clone(), literal);
+                    one(state, name)
                 })
             }
             ExprKind::Not(value) => {
@@ -1502,9 +1525,15 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
-    /// Without a literal list we do not know which keys repeat. If no entry was
-    /// lost, every pair is still present in its original position.
-    fn map_from_list(&mut self, ty: &Type, pairs: &str) -> Step<Term> {
+    fn map_from_list(&mut self, ty: &Type, pairs: &str, state: &State) -> Step<Term> {
+        let literal = |term: &str| self.pair_literals.get(term);
+        if let Some(input) =
+            literal(pairs).or_else(|| closures::equated_value(pairs, state, literal))
+        {
+            let PairLiteral { entries, order } = input.clone();
+            return self.map_from(ty, &entries, order.as_deref());
+        }
+        // Without the input pairs we only know that losing no entries preserves their order.
         let map = self.symbol(ty)?;
         let before = self.length(pairs);
         let after = self.length(&map);
@@ -2235,22 +2264,6 @@ impl<'a> Prover<'a> {
                 self.trust(&path);
                 return self.slice(site, items, start, end, *inclusive, state);
             }
-        }
-        if let (Callee::Native(native), None, [arg]) = (&code, receiver, args)
-            && let ExprKind::List(entries) = &arg.value.kind
-            && path_in_module(&self.analysis.signatures, native.item, native.method) == "Map::from"
-        {
-            self.trust("Map::from");
-            let keys = entries.iter().map(|entry| {
-                let ExprKind::Tuple(fields) = &entry.kind else { return None };
-                literal_key(&fields[0], frame.source)
-            });
-            let order = literal_entry_indices(keys);
-            let flows = self.eval_all(frame, &entries.iter().collect::<Vec<_>>(), state)?;
-            return self.then(flows, |this, state, entries| {
-                let map = this.map_from(&ty, &entries, order.as_deref())?;
-                Ok(vec![(state, Exit::Value(map))])
-            });
         }
         if let (Some(receiver), [start, combine]) = (receiver, args)
             && start.param == 0
@@ -3760,7 +3773,7 @@ impl<'a> Prover<'a> {
             "str::ends_with" => self.text_edge(a, b, false)?,
             "str::strip_prefix" => self.strip_text(a, b, true, ty)?,
             "str::strip_suffix" => self.strip_text(a, b, false, ty)?,
-            "Map::from" => self.map_from_list(ty, a)?,
+            "Map::from" => self.map_from_list(ty, a, state)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
                 self.map_view(receiver.expect("a method"), a, path, ty, state)?
             }

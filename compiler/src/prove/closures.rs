@@ -68,7 +68,11 @@ enum Sequence {
 
 /// Follow standalone equalities through solver names. A compound term can be
 /// the query or the value, but we never split two arbitrary SMT expressions.
-fn equated_value<T>(term: &str, state: &State, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+pub(super) fn equated_value<T>(
+    term: &str,
+    state: &State,
+    read: impl Fn(&str) -> Option<T>,
+) -> Option<T> {
     let first = format!("{term} ");
     let last = format!(" {term}");
     let mut edges: HashMap<&str, Vec<&str>> = HashMap::default();
