@@ -857,6 +857,38 @@ pure fn wrong() -> List<bytes> ensures result == [b"a"] { b"a,".split(b",") }
 }
 
 #[test]
+fn inclusive_byte_fields_and_join_preserve_separators() {
+    let file = "inclusive.osl";
+    write_program(
+        file,
+        r#"pure fn lines() ensures true {
+    assert(b"aaa".split_inclusive(b"aa") == [b"aa", b"a"]);
+    assert(b"".split_inclusive(b"\n") == []);
+    assert(b"\n\xff\n".split_inclusive(b"\n") == [b"\n", b"\xff\n"]);
+    assert(bytes::join([], b"/") == b"");
+}
+pure fn combine(a: bytes, b: bytes, sep: bytes) -> bytes
+    ensures result == a + sep + sep + b
+{ bytes::join([a, b"", b], sep) }
+pure fn wrong() -> bytes ensures result == b"abc" { bytes::join([b"a", b"bc"], b"-") }
+pure fn empty() -> List<bytes> ensures true { b"".split_inclusive(b"") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: inclusive "lines""#,
+            r#"proved: inclusive "combine""#,
+            r#"disproved: inclusive "wrong""#,
+            r#"disproved: inclusive "empty""#
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn splitting_with_an_empty_separator_panics_before_returning() {
     let file = "split_text.osl";
     write_program(

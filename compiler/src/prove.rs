@@ -3928,7 +3928,7 @@ impl<'a> Prover<'a> {
         self.byte_literals.get(term).map(|bytes| bytes.as_ref())
     }
 
-    fn byte_parts(&mut self, source: &str, sep: &str, ty: &Type) -> Step<Term> {
+    fn byte_parts(&mut self, source: &str, sep: &str, ty: &Type, inclusive: bool) -> Step<Term> {
         let (Some(data), Some(part)) = (self.known_bytes(source), self.known_bytes(sep)) else {
             return self.symbol(ty);
         };
@@ -3937,13 +3937,43 @@ impl<'a> Prover<'a> {
         }
         let mut fields = Vec::new();
         let mut start = 0;
-        for end in memchr::memmem::find_iter(data, part) {
+        for at in memchr::memmem::find_iter(data, part) {
+            let next = at + part.len();
+            let end = if inclusive { next } else { at };
             fields.push(byte_sequence(&data[start..end]));
-            start = end + part.len();
+            start = next;
         }
-        fields.push(byte_sequence(&data[start..]));
+        if !inclusive || start < data.len() {
+            fields.push(byte_sequence(&data[start..]));
+        }
         let sort = self.sort(ty)?;
         Ok(self.list_literal(&sort, &fields))
+    }
+
+    fn split_bytes(
+        &mut self,
+        data: &str,
+        sep: &str,
+        ty: &Type,
+        inclusive: bool,
+        state: &mut State,
+    ) -> Step<Term> {
+        let parts = self.byte_parts(data, sep, ty, inclusive)?;
+        let matches = self.match_count(data, sep, false, state)?;
+        let count = self.length(&parts);
+        let single = one_item(data);
+        let joiner = if inclusive {
+            // A suffix can overlap an earlier match, so it does not decide the tail.
+            state.path.push(format!("(<= {matches} {count} (+ {matches} 1))"));
+            state.path.push(format!("(= (= {count} 0) (= (seq.len {data}) 0))"));
+            byte_sequence(&[])
+        } else {
+            state.path.push(format!("(= {count} (+ {matches} 1))"));
+            sep.to_owned()
+        };
+        state.path.push(format!("(=> (and (= {matches} 0) (> {count} 0)) (= {parts} {single}))"));
+        state.path.push(format!("(= (join_bytes {parts} {joiner}) {data})"));
+        Ok(parts)
     }
 
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
@@ -4117,28 +4147,23 @@ impl<'a> Prover<'a> {
                 result
             }
             "str::split_once" => self.split_text_once(a, b, ty)?,
-            "str::split" | "bytes::split" => {
-                let text = path == "str::split";
-                let length = if text { "str.len" } else { "seq.len" };
-                self.require(state, format!("(> ({length} {b}) 0)"), site)?;
-                let parts = if text {
-                    self.text_parts(a, b, ty, state)?
-                } else {
-                    self.byte_parts(a, b, ty)?
-                };
+            "bytes::join" => self.join_bytes(a, values.get(1), state),
+            "bytes::split" | "bytes::split_inclusive" => {
+                self.require(state, format!("(> (seq.len {b}) 0)"), site)?;
+                self.split_bytes(a, b, ty, path == "bytes::split_inclusive", state)?
+            }
+            "str::split" => {
+                self.require(state, format!("(> (str.len {b}) 0)"), site)?;
+                let parts = self.text_parts(a, b, ty, state)?;
                 let count = self.length(&parts);
-                let matches = self.match_count(a, b, text, state)?;
+                let matches = self.match_count(a, b, true, state)?;
                 state.path.push(format!("(= {count} (+ {matches} 1))"));
                 let single = one_item(a);
                 state.path.push(format!("(=> (= {matches} 0) (= {parts} {single}))"));
-                if text {
-                    let (prefix, index) = split_prefix(&parts);
-                    let last = item_at(&parts, &index);
-                    let start = with_separator(&prefix, b);
-                    state
-                        .path
-                        .push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
-                }
+                let (prefix, index) = split_prefix(&parts);
+                let last = item_at(&parts, &index);
+                let start = with_separator(&prefix, b);
+                state.path.push(format!("(= (join_text {parts} {b}) {a} (str.++ {start} {last}))"));
                 parts
             }
             "List::join" if self.is_text_list(receiver.expect("a method"))? => {

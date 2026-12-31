@@ -651,9 +651,15 @@ pure fn byte_count(data: bytes, part: bytes) -> int
         result == data.len() + 1
     } else {
         let pieces = data.split(part);
+        let inclusive = data.split_inclusive(part);
         let found = data.contains(part);
         result <= data.len()
             && result + 1 == pieces.len()
+            && bytes::join(pieces, part) == data
+            && bytes::join(inclusive) == data
+            && inclusive.is_empty() == data.is_empty()
+            && result <= inclusive.len()
+            && inclusive.len() <= result + 1
             && (found || pieces == [data])
             && (result > 0) == found
     }

@@ -211,6 +211,8 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "bytes::contains",
         "bytes::count",
         "bytes::split",
+        "bytes::split_inclusive",
+        "bytes::join",
         "bytes::enumerate",
         "bytes::push",
         "bytes::overwrite",

@@ -1589,6 +1589,27 @@ impl<'a> Prover<'a> {
         Ok(format!("(ite {present} (and {hit} {before}) {absent})"))
     }
 
+    pub(super) fn join_bytes(
+        &self,
+        parts: &str,
+        separator: Option<&Term>,
+        state: &mut State,
+    ) -> Term {
+        let empty = super::byte_sequence(&[]);
+        let sep = separator.unwrap_or(&empty);
+        let joined = format!("(join_bytes {parts} {sep})");
+        if let Some(n) = self.fold_length(parts, state).filter(|&n| n <= STEP_LIMIT) {
+            let items = (0..n).map(|i| self.item(parts, &i.to_string())).collect::<Vec<_>>();
+            let value = match items.as_slice() {
+                [] => empty,
+                [one] => one.clone(),
+                _ => format!("(seq.++ {})", items.join(&format!(" {sep} "))),
+            };
+            state.path.push(format!("(= {joined} {value})"));
+        }
+        joined
+    }
+
     /// Quantify over positions rather than all possible key-value tuples.
     pub(super) fn maps_equal(&self, a: &str, b: &str) -> Term {
         let included =

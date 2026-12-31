@@ -67,6 +67,7 @@ impl Solver {
         solver.tell(&format!("(declare-fun byte_rank ({bytes}) Real)"))?;
         solver.tell("(declare-fun text_chars (String) (Seq (Box String)))")?;
         solver.tell("(declare-fun join_text ((Seq (Box String)) String) String)")?;
+        solver.tell(&format!("(declare-fun join_bytes ((Seq (Box {bytes})) {bytes}) {bytes})"))?;
         Ok(solver)
     }
 
