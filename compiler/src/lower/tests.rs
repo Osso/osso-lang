@@ -634,3 +634,26 @@ fn a_value_that_nothing_needs_any_more_is_dropped_before_a_change() {
     let needed_later = "let list = names[1]; names[1][0] = 5; print(\"{list}\");";
     assert!(!drops_before_change(needed_later));
 }
+
+#[test]
+fn early_drops_cover_more_than_one_group_of_variables() {
+    let mut body = String::new();
+    for i in 0..70 {
+        body.push_str(&format!(
+            "let list{i} = names[{i}]; if list{i}.len() > 2 {{ print(\"long\"); }}"
+        ));
+    }
+    let functions =
+        lowered(&format!("fn app(mut names: Map<int, List<int>>) {{ {body} names[1][0] = 5; }}"));
+    let before_change = functions
+        .iter()
+        .find_map(|function| {
+            let at = function.code.iter().position(|op| matches!(op, Op::ItemAddress { .. }))?;
+            Some(&function.code[..at])
+        })
+        .unwrap();
+    let drops = before_change
+        .windows(2)
+        .filter(|pair| matches!(pair, [Op::Take { to, .. }, Op::Drop { slot }] if to == slot));
+    assert_eq!(drops.count(), 70);
+}

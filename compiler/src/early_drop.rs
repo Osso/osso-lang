@@ -142,12 +142,16 @@ fn find_drops(
             after = ahead;
         }
         if is_stable {
-            for (index, set) in &mut found {
-                if let Op::Label(label) = function.code[*index] {
-                    *set |= needed[label.0 as usize];
-                }
-            }
+            include_jump_drops(&function.code, &mut found, &needed);
             return found;
+        }
+    }
+}
+
+fn include_jump_drops(code: &[Op], found: &mut [(usize, u64)], needed: &[u64]) {
+    for (index, set) in found {
+        if let Op::Label(label) = code[*index] {
+            *set |= needed[label.0 as usize];
         }
     }
 }
