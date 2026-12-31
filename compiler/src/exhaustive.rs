@@ -4,6 +4,7 @@
 //! constructor of its type, and continues with the fields of that constructor.
 
 use crate::ir::Constant;
+use foldhash::HashMap;
 use osso_runtime::number;
 use osso_runtime::value::Value;
 use std::borrow::{Borrow, Cow};
@@ -82,11 +83,23 @@ impl fmt::Display for Missing {
 #[derive(Default)]
 pub struct Matrix<'a> {
     rows: Vec<Row<'a>>,
+    /// The root has no remaining columns. Store each variant's field rows already specialized.
+    variants: HashMap<usize, Vec<Row<'a>>>,
 }
 
 impl<'a> Matrix<'a> {
     pub fn push(&mut self, pattern: &'a Shape) {
-        append_choices(&mut self.rows, pattern, &[]);
+        match pattern {
+            Shape::Or(choices) => choices.iter().for_each(|choice| self.push(choice)),
+            Shape::Constructor(Constructor::Variant(index), fields) => {
+                self.variants.entry(*index).or_default().push(fields.iter().collect());
+            }
+            _ => self.rows.push(vec![pattern]),
+        }
+    }
+
+    fn variant_rows(&self, index: usize) -> &[Row<'a>] {
+        self.variants.get(&index).map_or(&[], Vec::as_slice)
     }
 
     pub fn missing<T: Clone>(&self, ty: &T, space: &impl Fn(&T) -> Space<T>) -> Option<Missing> {
@@ -104,6 +117,14 @@ impl<'a> Matrix<'a> {
     ) -> Option<Missing> {
         if self.rows.iter().any(|row| matches_all(row[0])) {
             return None;
+        }
+        if !self.variants.is_empty()
+            && let Space::Sum(cases) = space(ty)
+        {
+            return cases.iter().enumerate().find_map(|(index, case)| {
+                let fields = uncovered(self.variant_rows(index), &case.fields, space, build)?;
+                Some(build(ty, &Constructor::Variant(index), &case.name, fields))
+            });
         }
         uncovered(&self.rows, std::slice::from_ref(ty), space, build)
             .map(|mut values| values.remove(0))
@@ -125,7 +146,34 @@ impl<'a> Matrix<'a> {
         ty: &T,
         space: &impl Fn(&T) -> S,
     ) -> bool {
-        useful(&self.rows, &[row], std::slice::from_ref(ty), space)
+        if self.variants.is_empty() {
+            return useful(&self.rows, &[row], std::slice::from_ref(ty), space);
+        }
+        if self.rows.iter().any(|row| matches!(row[0], Shape::Any)) {
+            return false;
+        }
+        match row {
+            Shape::Or(choices) => choices.iter().any(|choice| self.is_useful_in(choice, ty, space)),
+            Shape::Constructor(Constructor::Variant(index), fields) => {
+                let previous = self.variant_rows(*index);
+                if previous.is_empty() || fields.is_empty() {
+                    return previous.is_empty();
+                }
+                let cases = space(ty);
+                let Space::Sum(cases) = cases.borrow() else { return true };
+                let row: Row = fields.iter().collect();
+                useful(previous, &row, &cases[*index].fields, space)
+            }
+            Shape::Any => {
+                let cases = space(ty);
+                let Space::Sum(cases) = cases.borrow() else { return true };
+                cases.iter().enumerate().any(|(index, case)| {
+                    let row = vec![&Shape::Any; case.fields.len()];
+                    useful(self.variant_rows(index), &row, &case.fields, space)
+                })
+            }
+            _ => useful(&self.rows, &[row], std::slice::from_ref(ty), space),
+        }
     }
 }
 
@@ -401,6 +449,23 @@ mod tests {
             missing_text(&[pair(0, 0), pair(0, 1), pair(1, 1)], 'p').unwrap(),
             "(false, true)"
         );
+    }
+
+    #[test]
+    fn choices_cover_only_their_own_variant_fields() {
+        let leaf = variant(0, vec![]);
+        let node = |left| variant(1, vec![left, Shape::Any, Shape::Any]);
+        let shallow = node(leaf.clone());
+        let deep = node(node(Shape::Any));
+        let choices = Shape::Or(vec![leaf.clone(), shallow.clone()]);
+        let mut tree = Matrix::default();
+        tree.push(&choices);
+        assert!(!tree.is_useful(&shallow, &'t', &space));
+        assert!(tree.is_useful(&Shape::Or(vec![leaf, deep.clone()]), &'t', &space));
+        assert_eq!(tree.missing(&'t', &space).unwrap().to_string(), "Node(Node(_, _, _), _, _)");
+        tree.push(&deep);
+        assert!(!tree.is_useful(&Shape::Any, &'t', &space));
+        assert_eq!(tree.missing(&'t', &space), None);
     }
 
     #[test]
