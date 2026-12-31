@@ -519,6 +519,25 @@ fn check_gives_errors_as_json() {
 }
 
 #[test]
+fn suggested_digit_check_requires_nonempty_ascii_digits() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("digit_help.osl");
+    for method in ["isdigit", "is_digit", "is_numeric"] {
+        std::fs::write(&file, format!(r#"fn main() {{ print("".{method}()); }}"#)).unwrap();
+        let result = osso(&["check", "--json", file.to_str().unwrap()]);
+        assert_eq!(result.status.code(), Some(2));
+        let error: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(error["code"], "E0404");
+        let help = error["help"].as_str().unwrap();
+        assert!(help.contains("ASCII"), "{help}");
+        let predicate = help.split('`').nth(1).unwrap();
+        let expression = format!(r#"["", "0", "123", "3a", "١", "²"].map(text => {predicate})"#);
+        let result = osso(&["eval", &expression]);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(text(&result.stdout), "[false, true, true, false, false, false]\n");
+    }
+}
+
+#[test]
 fn check_rejects_out_of_range_exact_exponents() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("exact_exponents.osl");
     let args = ["check", "--json", file.to_str().unwrap()];

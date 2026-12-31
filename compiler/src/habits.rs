@@ -173,7 +173,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("str", "zfill") => "write `text.pad_start(width, \"0\")`",
         ("str", "reverse" | "reversed" | "rev") => "write `text.chars().reversed().join(\"\")`",
         ("str", "isdigit" | "is_digit" | "is_numeric") => {
-            "write `text.chars().all(c => \"0123456789\".contains(c))`"
+            "for one or more ASCII digits, write `!text.is_empty() && text.chars().all(c => \"0123456789\".contains(c))`"
         }
         ("Fallible", "unwrap" | "expect") => {
             "use `match`, `unwrap_or`, or `?` in a function that can fail"
