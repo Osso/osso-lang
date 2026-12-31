@@ -84,6 +84,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
         map_writes: HashMap::default(),
+        set_writes: HashMap::default(),
         map_inputs: HashMap::default(),
         query_assertions: String::new(),
         map_views: HashMap::default(),
@@ -328,6 +329,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
+    /// Insertions grouped by set type, including writes through possibly equal indices.
+    set_writes: HashMap<Type, Vec<(Term, Term, Term)>>,
     /// Pair list snapshots for lookups after Map::from.
     map_inputs: HashMap<Term, Term>,
     /// Permanent facts after a map write, asserted inside each query scope.
@@ -2929,6 +2932,14 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let (Kind::List(item) | Kind::Set(item)) = self.kind(of)? else { unreachable!() };
         self.check_equality(&item, &mut Vec::new())?;
+        if let Some(writes) = self.set_writes.get(of) {
+            let unit = one_item(key);
+            for (old, inserted, new) in writes {
+                state.path.push(format!(
+                    "(= (seq.contains {new} {unit}) (or (= {inserted} {key}) (seq.contains {old} {unit})))"
+                ));
+            }
+        }
         Ok(self.membership(list, key, state))
     }
 
@@ -2944,7 +2955,12 @@ impl<'a> Prover<'a> {
         let new = format!("(seq.++ {list} {item})");
         if matches!(self.kind(of)?, Kind::Set(_)) {
             let present = self.checked_membership(of, list, value, state)?;
-            let set = self.define(format!("(ite {present} {list} {new})"), of)?;
+            let set = self.define(new, of)?;
+            self.set_writes.entry(of.clone()).or_default().push((
+                list.into(),
+                value.into(),
+                set.clone(),
+            ));
             return Ok((set, format!("(not {present})")));
         }
         if self.is_text_list(of)? {
