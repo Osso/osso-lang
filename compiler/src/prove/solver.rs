@@ -46,6 +46,8 @@ impl Solver {
         solver.tell("(set-option :memory_high_watermark_mb 256)")?;
         // Without `let` in the values of a model.
         solver.tell("(set-option :pp.min_alias_size 1000000)(set-option :pp.max_depth 1000000)")?;
+        solver.tell("(declare-fun numerator (Real) Int)")?;
+        solver.tell("(declare-fun denominator (Real) Int)")?;
         solver.tell("(declare-fun byte_len (String) Int)")?;
         solver.declare_order()?;
         solver.tell("(declare-fun text_count (String String) Int)")?;

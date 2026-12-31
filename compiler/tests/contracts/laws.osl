@@ -59,6 +59,14 @@ pure fn rounded(a: num) -> int
     a.ceil()
 }
 
+pure fn ratio_parts(value: num) -> bool
+    ensures result
+{
+    let n = value.numerator();
+    let d = value.denominator();
+    d > 0 && n / d == value && value.floor() == n.div(d)
+}
+
 pure fn nearest_integer(value: num) -> (int, int)
     ensures (value - result.0).abs() <= 0.5 && (value - result.1).abs() <= 0.5
     ensures (value - result.0).abs() != 0.5 || result.0.abs() > value.abs()

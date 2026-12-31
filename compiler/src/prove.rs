@@ -425,11 +425,11 @@ fn numeric_term(value: &osso_runtime::value::Value, is_num: bool) -> Term {
 }
 
 /// Choose between the floor and its successor. A negative half rounds down for `round`.
-fn nearest_integer(value: &str, round_up_at_half: &str) -> Term {
+fn nearest_integer(value: &str) -> Term {
     format!(
         "(let ((x {value})) (let ((low (to_int x))) \
          (let ((part (- x (to_real low)))) \
-         (ite (or (> part 0.5) (and (= part 0.5) {round_up_at_half})) (+ low 1) low))))"
+         (ite (or (> part 0.5) (and (= part 0.5) (>= x 0.0))) (+ low 1) low))))"
     )
 }
 
@@ -2188,7 +2188,6 @@ impl<'a> Prover<'a> {
         }
         let path = path_in_module(&self.analysis.signatures, id.item, id.method);
         let result = match path.as_str() {
-            "num::round_even" => nearest_integer(value, "(= (mod low 2) 1)"),
             "bytes::enumerate" => self.pair_view(PairSource::Bytes(value.into()), ty, state)?,
             _ => return Ok(None),
         };
@@ -2710,6 +2709,19 @@ impl<'a> Prover<'a> {
             result = format!("(ite (= {kind} {selected}) {read} {result})");
         }
         Ok(result)
+    }
+
+    /// The reduced denominator identifies whole numbers and half-integers. Other
+    /// fractions need not be in lowest terms in the solver's model.
+    fn ratio_part(value: &str, numerator: bool, state: &mut State) -> Term {
+        let top = format!("(numerator {value})");
+        let bottom = format!("(denominator {value})");
+        state.path.push(format!(
+            "(and (> {bottom} 0) (= {value} (/ (to_real {top}) (to_real {bottom})))
+                (= (= {bottom} 1) (is_int {value}))
+                (= (= {bottom} 2) (= (- {value} (to_real (to_int {value}))) 0.5)))"
+        ));
+        if numerator { top } else { bottom }
     }
 
     /// Grouping never changes the first digit or the leading minus sign. A half rounds
@@ -3409,7 +3421,10 @@ impl<'a> Prover<'a> {
             }
             "num::floor" => format!("(to_int {a})"),
             "num::ceil" => format!("(- (to_int (- {a})))"),
-            "num::round" => nearest_integer(a, "(>= x 0.0)"),
+            "num::round" => nearest_integer(a),
+            "num::numerator" | "num::denominator" => {
+                Self::ratio_part(a, path == "num::numerator", state)
+            }
             "str::is_empty" => format!("(= {a} \"\")"),
             "str::char_count" => format!("(str.len {a})"),
             "str::chars" => self.character_view(format!("(text_chars {a})"), a, ty, state)?,
