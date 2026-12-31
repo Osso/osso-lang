@@ -347,6 +347,15 @@ impl<'a> Checker<'a> {
     }
 
     fn missing_prefix(&mut self, before: &[Name]) {
+        if let [name] = before
+            && name.text.as_ref() == "Self"
+            && self.self_trait.is_some()
+        {
+            let message = "`Self` in a trait does not name a concrete type";
+            let help = "use the trait name for a function with a body, or call a method on a value";
+            self.report(Diagnostic::new("E0400", name.span, message).help(help));
+            return;
+        }
         if let Some(error) = full_path_error(self.shared.program, self.module, before) {
             self.report(error);
             return;
@@ -432,6 +441,17 @@ impl<'a> Checker<'a> {
             self.check_method_access(item, method, name);
             return Some(Target::Associated(item, index, method));
         }
+        self.missing_type_member(item, signature, name, empty_call);
+        None
+    }
+
+    fn missing_type_member(
+        &mut self,
+        item: ItemId,
+        signature: &TypeSignature,
+        name: &Name,
+        empty_call: Option<(Span, Want)>,
+    ) {
         let message = format!("`{}` has no `{}`", signature.name, name.text);
         let error = Diagnostic::new("E0404", name.span, message);
         let builtin = self.builtin();
@@ -453,7 +473,6 @@ impl<'a> Checker<'a> {
                 }
             });
         }
-        None
     }
 
     fn empty_collection(&self, item: ItemId, word: &str) -> Option<(&'static str, &'static str)> {

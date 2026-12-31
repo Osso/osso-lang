@@ -2125,6 +2125,20 @@ fn a_module_call_spelling_edit_requires_a_callable_item() {
 }
 
 #[test]
+fn self_in_a_trait_is_not_a_concrete_function_owner() {
+    let source = "trait Wrap { fn wrap(n: int) -> int { n + 1 }
+        fn next(self, n: int) -> int { Self::wrap(n) } }";
+    assert_eq!(
+        errors(source),
+        [
+            "E0400 `Self` in a trait does not name a concrete type [use the trait name for a function with a body, or call a method on a value]"
+        ]
+    );
+    assert_eq!(errors(&source.replace("Self::", "Wrap::")), NONE);
+    assert_eq!(errors(&source.replace("trait", "struct")), NONE);
+}
+
+#[test]
 fn a_trait_function_without_a_body_needs_a_concrete_owner() {
     let check = |expr: &str| {
         errors(&format!(
