@@ -3140,6 +3140,17 @@ fn an_if_without_else_can_leave_the_function() {
 }
 
 #[test]
+fn default_methods_share_the_trait_arguments_but_not_method_parameters() {
+    let source = "trait Pair<A, B> {
+        fn first(self) -> A;
+        fn second(self) -> B;
+        fn pick<C>(self, last: C) -> (A, C) { (self.first(), last) }
+        fn swap(self) -> (B, A) { (self.second(), self.first()) }
+    }";
+    assert_eq!(errors(source), NONE);
+}
+
+#[test]
 fn a_single_bound_keeps_the_type_arguments_of_its_inherited_trait() {
     let source = "trait Other {} trait Root<T> {} trait Middle<T>: Other & Root<List<T>> {}
         trait Child<T>: Middle<T> {}

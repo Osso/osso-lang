@@ -442,20 +442,23 @@ fn check_module(
             ItemKind::Trait(item) => (&item.generics[..], &item.methods),
             ItemKind::Impl(item) => (&item.generics[..], &item.methods),
         };
-        let (signatures, bounds, self_type) = match signature {
+        let (signatures, bounds, self_type, self_trait) = match signature {
             Signature::Type(ty) => {
-                let is_trait = matches!(item.kind, ItemKind::Trait(_));
-                let args = (0..generics.len() as u32).map(Type::Param).collect();
-                let named = Type::Named(Named { item: id, args });
-                (&ty.methods, &ty.generics[..], if is_trait { Type::SelfType } else { named })
+                let (receiver, own) = receiver_types(id, ty);
+                (&ty.methods, &ty.generics[..], receiver, own)
             }
             Signature::Impl { generics, target, methods, .. } => {
-                (methods, &generics[..], target.clone())
+                (methods, &generics[..], target.clone(), None)
             }
             _ => continue,
         };
         let scope = generics.iter().collect();
-        let outer = Outer { generics: &scope, bounds, item: id, self_type: &self_type };
+        let outer = Outer {
+            generics: &scope,
+            bounds,
+            self_trait: self_trait.as_ref(),
+            self_type: &self_type,
+        };
         if let Signature::Type(ty) = signature {
             let types = ty.body.records().into_iter().flatten();
             if types.clone().any(|field| field.has_default) {
@@ -656,11 +659,21 @@ pub fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
     }
 }
 
+fn receiver_types(item: ItemId, signature: &TypeSignature) -> (Type, Option<Named>) {
+    let args = (0..signature.generics.len() as u32).map(Type::Param).collect();
+    let named = Named { item, args };
+    if matches!(signature.body, TypeBody::Trait) {
+        (Type::SelfType, Some(named))
+    } else {
+        (Type::Named(named), None)
+    }
+}
+
 /// The type or trait around a method.
 struct Outer<'a> {
     generics: &'a GenericScope<'a>,
     bounds: &'a [GenericSignature],
-    item: ItemId,
+    self_trait: Option<&'a Named>,
     self_type: &'a Type,
 }
 
@@ -719,7 +732,7 @@ struct Checker<'a> {
     bounds: Cow<'a, [GenericSignature]>,
     self_type: Option<&'a Type>,
     /// The trait whose default method this is.
-    self_trait: Option<Named>,
+    self_trait: Option<&'a Named>,
     inference: Inference,
     locals: Vec<Local>,
     /// The closure depth at which each local is declared.
@@ -767,11 +780,6 @@ struct InPlace {
 
 impl<'a> Checker<'a> {
     fn new(shared: &'a Shared<'a>, module: ModuleId, outer: Option<&Outer<'a>>) -> Self {
-        let is_trait = outer.is_some_and(|outer| *outer.self_type == Type::SelfType);
-        let self_trait = outer.filter(|_| is_trait).map(|outer| Named {
-            item: outer.item,
-            args: (0..outer.generics.names.len() as u32).map(Type::Param).collect(),
-        });
         Self {
             shared,
             module,
@@ -779,7 +787,7 @@ impl<'a> Checker<'a> {
             generics: outer.map(|outer| Cow::Borrowed(outer.generics)).unwrap_or_default(),
             bounds: outer.map(|outer| Cow::Borrowed(outer.bounds)).unwrap_or_default(),
             self_type: outer.map(|outer| outer.self_type),
-            self_trait,
+            self_trait: outer.and_then(|outer| outer.self_trait),
             inference: Inference::default(),
             locals: Vec::new(),
             depths: Vec::new(),
@@ -1440,7 +1448,6 @@ impl<'a> Checker<'a> {
                 .map_or(Vec::new(), |generic| self.with_parents(generic.bounds.clone(), wanted)),
             Type::SelfType => self
                 .self_trait
-                .as_ref()
                 .map_or(Vec::new(), |own| self.with_parents(vec![own.clone()], wanted)),
             _ => Vec::new(),
         }
