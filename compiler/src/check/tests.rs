@@ -461,6 +461,43 @@ fn err_local_help_qualifies_the_suggested_binding_type() {
 }
 
 #[test]
+fn error_patterns_qualify_nested_arguments() {
+    let check = |arm: &str| {
+        check_with_events(&format!(
+            "fn f(value: {COMBINED_EVENT_RESULT}) {{ match value {{ Ok(_) => {{}}, Err(e: str) => {{}}, {arm} }} }}"
+        ))
+    };
+    let gap = "Err(e: events::Failure<events::Detail>)";
+    assert_eq!(
+        check(""),
+        [format!("E0426 the match does not cover `{gap}` [add an arm: `{gap} => ...,`]")]
+    );
+    assert_eq!(check(&format!("{gap} => {{}}")), NONE);
+}
+
+#[test]
+fn imported_functions_do_not_bring_their_error_types_into_scope() {
+    let events = "pub enum Bad { Oops, Other } pub fn fail() -> int ! Bad { 1 }
+        pub fn read() -> int ! Bad | str { 1 }";
+    let app = "use app::events::{fail, read};
+        fn f() -> int ! str { fail() }
+        fn g() -> int ! str { fail()? }
+        fn test_errors() {
+            match read() { Ok(_) => {}, Err(e: str) => {} }
+            match fail() { Ok(_) => {}, Err(Oops) => {} }
+        }";
+    assert_eq!(
+        check_all(&[("app", app), ("app::events", events)]),
+        [
+            "E0401 expected `int ! str`, found `int ! Bad` [handle the error with `match`]",
+            "E0411 `?` returns `Bad`, which the result type `int ! str` does not have [include the missing error in the result type, or handle the error]",
+            "E0426 the match does not cover `Err(e: Bad)` [bring the missing types into scope before adding this arm]",
+            "E0420 `Oops` is a variant of `Bad`, not a name here [bring the enum into scope and qualify the variant]",
+        ]
+    );
+}
+
+#[test]
 fn a_match_covers_every_value() {
     let start = "enum E { X, Y(int) } struct S { a: int } fn f() -> bool ! E | S { true }";
     let matching = |arms: &str| errors(&format!("{start} fn c() {{ match f() {{ {arms} }} }}"));

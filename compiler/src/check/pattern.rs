@@ -7,13 +7,13 @@ use crate::exhaustive::{Case, Constructor, Matrix, Missing, Shape, Space};
 use crate::hir::{Pattern, PatternKind};
 use crate::ir::Constant;
 use crate::literal;
-use crate::resolve::{ItemId, Meaning, suggest};
+use crate::resolve::{ItemId, suggest};
 use crate::signature::{FieldSignature, TypeBody, VariantFields};
 use crate::span::Span;
 use crate::types::{Named, Type};
 use osso_runtime::number::compare;
 use std::borrow::Cow;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::cmp::Ordering;
 
 impl<'a> Checker<'a> {
@@ -202,8 +202,11 @@ impl<'a> Checker<'a> {
         let &index = self.shared.variants.get(&(named.item, &name.text))?;
         let declared = &signature.name;
         let message = format!("`{0}` is a variant of `{declared}`, not a name here", name.text);
-        let full = format!("{}::{}", self.pattern_name(named.item, declared), name.text);
-        self.report(Diagnostic::new("E0420", name.span, message).fix(name.span, full));
+        let error = Diagnostic::new("E0420", name.span, message);
+        self.report(match self.annotation_name(named.item) {
+            Some(prefix) => error.fix(name.span, format!("{prefix}::{}", name.text)),
+            None => error.help("bring the enum into scope and qualify the variant"),
+        });
         Some((named.item, index))
     }
 
@@ -569,9 +572,13 @@ impl<'a> Checker<'a> {
             let message = "this arm never matches, because earlier arms cover it";
             self.report(Diagnostic::new("E0427", span, message).help("remove it"));
         }
-        if let Some(gap) = gap {
+        if let Some((gap, writable)) = gap {
             let message = format!("the match does not cover `{gap}`");
-            let help = format!("add an arm: `{gap} => ...,`");
+            let help = if writable {
+                format!("add an arm: `{gap} => ...,`")
+            } else {
+                "bring the missing types into scope before adding this arm".into()
+            };
             self.report(Diagnostic::new("E0426", span, message).help(help));
         }
     }
@@ -582,42 +589,55 @@ impl<'a> Checker<'a> {
         let shape = self.shape(pattern);
         let mut rows = Matrix::default();
         rows.push(&shape);
-        if let Some(gap) = self.missing_pattern(&rows, &ty) {
+        if let Some((gap, _)) = self.missing_pattern(&rows, &ty) {
             let message = format!("this pattern does not match `{gap}`");
             let help = "add `else { ... }` to a `let`, or use `match`";
             self.report(Diagnostic::new("E0426", pattern.span, message).help(help));
         }
     }
 
-    /// A module import permits `events::Item`, but does not put `Item` in scope.
-    fn pattern_name(&self, item: ItemId, name: &str) -> String {
-        let module = &self.shared.program.module(item.module).source.name;
-        let prefix = module.rsplit("::").next().expect("a module has a name");
-        if self.meaning(prefix) == Some(Meaning::Module(item.module))
-            && let Some(signature) = self.type_signature(item)
-            && self.meaning(&signature.name) != Some(Meaning::Item(item))
-        {
-            return format!("{prefix}::{name}");
-        }
-        name.into()
+    fn missing_pattern(&self, rows: &Matrix<'_>, ty: &Type) -> Option<(Missing, bool)> {
+        // Only the constructors of the selected witness need names in the current scope.
+        let writable = Cell::new(true);
+        let gap =
+            rows.missing_with(ty, &|part| self.space(part), &|part, constructor, name, fields| {
+                if let (Type::Union(members), Constructor::Variant(index)) = (part, constructor) {
+                    if fields[0] != Missing::Any {
+                        return fields.into_iter().next().unwrap();
+                    }
+                    let text = self.annotation(&members[*index]).unwrap_or_else(|| {
+                        writable.set(false);
+                        self.show(&members[*index])
+                    });
+                    return Missing::Built { name: format!("e: {text}"), fields };
+                }
+                if let Type::Named(named) = part {
+                    let name = self.constructor_name(named.item, name).unwrap_or_else(|| {
+                        writable.set(false);
+                        name.into()
+                    });
+                    let variant = match constructor {
+                        Constructor::Variant(index) => Some(*index),
+                        _ => None,
+                    };
+                    if let Some(record) = self.shared.records.get(&(named.item, variant)) {
+                        let name = record_pattern(&name, record.fields, &fields);
+                        return Missing::Built { name, fields: Vec::new() };
+                    }
+                    return Missing::Built { name, fields };
+                }
+                Missing::Built { name: name.into(), fields }
+            })?;
+        Some((gap, writable.get()))
     }
 
-    fn missing_pattern(&self, rows: &Matrix<'_>, ty: &Type) -> Option<Missing> {
-        rows.missing_with(ty, &|part| self.space(part), &|part, constructor, name, fields| {
-            if let Type::Named(named) = part {
-                let name = self.pattern_name(named.item, name);
-                let variant = match constructor {
-                    Constructor::Variant(index) => Some(*index),
-                    _ => None,
-                };
-                if let Some(record) = self.shared.records.get(&(named.item, variant)) {
-                    let name = record_pattern(&name, record.fields, &fields);
-                    return Missing::Built { name, fields: Vec::new() };
-                }
-                return Missing::Built { name, fields };
-            }
-            Missing::Built { name: name.into(), fields }
-        })
+    fn constructor_name(&self, item: ItemId, name: &str) -> Option<String> {
+        if item == self.builtin().option || item == self.builtin().bool {
+            return Some(name.into());
+        }
+        let declared = &self.type_signature(item)?.name;
+        let suffix = name.strip_prefix(declared.as_ref())?;
+        Some(format!("{}{suffix}", self.annotation_name(item)?))
     }
 
     fn shape(&self, pattern: &Pattern) -> Shape {
@@ -660,13 +680,8 @@ impl<'a> Checker<'a> {
                 return Space::Sum(vec![case("Ok", Type::clone(value)), case("Err", error)]);
             }
             Type::Union(members) => {
-                let case = |member: &Type| {
-                    let mut name = self.show(member);
-                    if let Type::Named(named) = member {
-                        name = self.pattern_name(named.item, &name);
-                    }
-                    Case { name: format!("e: {name}"), fields: vec![member.clone()] }
-                };
+                let case =
+                    |member: &Type| Case { name: String::new(), fields: vec![member.clone()] };
                 return Space::Sum(members.iter().map(case).collect());
             }
             Type::Named(named) => named,
