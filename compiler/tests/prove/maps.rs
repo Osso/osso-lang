@@ -1,6 +1,41 @@
 use super::{osso, osso_with_timeout, verdicts_without_locations, write_program};
 
 #[test]
+fn set_counts_follow_callbacks_equal_sets_and_conditional_inserts() {
+    let file = "set_counts.osl";
+    write_program(
+        file,
+        r#"pure fn duplicate(xs: List<int>) ensures true {
+    assert(xs.all(x => Set::from([x, x]).len() == 1));
+}
+pure fn same(a: Set<int>, b: Set<int>) requires a == b ensures a.len() == b.len() {}
+pure fn branch(p: bool) ensures true {
+    let mut a = Set::from([1]);
+    if p { a.insert(2); } else { a.insert(3); }
+    assert(a.len() == 2);
+}
+pure fn wrong(p: bool) ensures true {
+    let mut a = Set::from([1]);
+    if p { a.insert(1); } else { a.insert(2); }
+    assert(a.len() == 2);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: set_counts "duplicate""#,
+            r#"proved: set_counts "same""#,
+            r#"proved: set_counts "branch""#,
+            r#"disproved: set_counts "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn set_membership_uses_the_input_rows_not_their_count() {
     let file = "known_rows.osl";
     write_program(

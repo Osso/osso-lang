@@ -1978,7 +1978,12 @@ impl<'a> Prover<'a> {
         if let Kind::Set(item) = kind {
             self.check_equality(item, &mut Vec::new())?;
             let sort = self.sort(item)?;
-            return Ok(self.sets_equal(a, b, &sort));
+            let equal = self.sets_equal(a, b, &sort);
+            if !matches!(self.kind(item)?, Kind::Bool) {
+                let count = self.set_count_function(ty)?;
+                state.path.push(format!("(=> {equal} (= ({count} {a}) ({count} {b})))"));
+            }
+            return Ok(equal);
         }
         self.check_equality(ty, &mut Vec::new())?;
         // Reversing both lists preserves equality and inequality.

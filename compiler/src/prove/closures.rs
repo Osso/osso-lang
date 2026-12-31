@@ -1180,27 +1180,42 @@ impl<'a> Prover<'a> {
             return Ok(format!("(+ (ite {yes} 1 0) (ite {no} 1 0))"));
         }
         self.check_equality(&item, &mut Vec::new())?;
+        let exact = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT);
+        // A callback retains its result expression, not the path of the sample item.
+        if self.in_closure
+            && let Some(n) = exact
+        {
+            return Ok(self.first_occurrences(set, n));
+        }
         let count = self.set_count_function(ty)?;
         let size = format!("({count} {set})");
         let length = self.length(set);
         state.path.push(format!("(<= 0 {size} {length})"));
         state.path.push(format!("(= (= {size} 0) (= {length} 0))"));
-        if let Some(n) = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT) {
+        if let Some(n) = exact {
             let exact = self.first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
         }
+        self.record_set_counts(ty, &count, state);
+        Ok(size)
+    }
+
+    fn record_set_counts(&self, ty: &Type, count: &str, state: &mut State) {
         if let Some(writes) = self.set_writes.get(ty) {
             for (old, key, new) in writes {
+                if let Some(n) = self.literal_length(old).filter(|&n| n <= STEP_LIMIT) {
+                    let exact = self.first_occurrences(old, n);
+                    state.path.push(format!("(= ({count} {old}) {exact})"));
+                }
                 let present = self.list_contains(old, key);
                 state
                     .path
                     .push(format!("(= ({count} {new}) (+ ({count} {old}) (ite {present} 0 1)))"));
             }
         }
-        Ok(size)
     }
 
-    fn set_count_function(&mut self, ty: &Type) -> Step<String> {
+    pub(super) fn set_count_function(&mut self, ty: &Type) -> Step<String> {
         if let Some(name) = self.set_counts.get(ty) {
             return Ok(name.clone());
         }
