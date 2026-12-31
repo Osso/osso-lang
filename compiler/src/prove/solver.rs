@@ -220,6 +220,10 @@ fn build(shape: &Shape, term: &Term) -> Option<Value> {
             build_sequence(term, build_byte).map(|bytes| Value::object(Data::Bytes(bytes)))
         }
         (Shape::List(item), _) => build_sequence(term, |value| build(item, value)).map(Value::list),
+        (Shape::Set(item), _) => {
+            let items = build_sequence(term, |value| build(item, value))?;
+            Some(Value::set(items.into_iter().map(|item| (item, ())).collect()))
+        }
         (Shape::Map(entry), _) => build_map(entry, term),
         (Shape::Option(item), _) => {
             build_data(term, |_| Some((TypeId::OPTION, vec![(**item).clone()])))
@@ -419,6 +423,21 @@ mod tests {
         let [first, second] = value.as_list() else { panic!("expected two byte values") };
         assert_eq!(first.as_bytes(), &[0xff, 0x00, 0x80]);
         assert!(second.as_bytes().is_empty());
+    }
+
+    #[test]
+    fn reads_set_witnesses_and_collapses_duplicate_items() {
+        let shape = Shape::Set(Box::new(Shape::Int));
+        let empty = read_value(&shape, "(as seq.empty (Seq (Box Int)))").unwrap();
+        assert!(matches!(empty.data(), Some(Data::Set(items)) if items.is_empty()));
+
+        let sequence = "(seq.++ (seq.unit (box 1)) (seq.unit (box (- 2))) (seq.unit (box 1)))";
+        let value = read_value(&shape, sequence).unwrap();
+        let Some(Data::Set(items)) = value.data() else { panic!("expected a set") };
+        assert_eq!(items.len(), 2);
+        assert!(items.contains_key(&Value::int(1)));
+        assert!(items.contains_key(&Value::int(-2)));
+        assert!(read_value(&shape, r#"(seq.unit (box "text"))"#).is_none());
     }
 
     #[test]
