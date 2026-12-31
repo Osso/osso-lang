@@ -1137,6 +1137,20 @@ fn main() {}
 }
 
 #[test]
+fn failed_draws_observe_the_sampling_limit() {
+    // Drawing the list costs time, then every attempt exceeds the record depth limit.
+    let mut main = String::from("struct Layer0 { item: int }\n");
+    for i in 1..=10 {
+        main.push_str(&format!("struct Layer{i} {{ item: Layer{} }}\n", i - 1));
+    }
+    main.push_str("pure fn nested(xs: List<Map<int, str>>, y: Layer10) -> int\n    requires xs.len() == 4096 ensures result == 4096 { xs.len() }\nfn main() {}\n");
+    let project = Project::new("failed_draws", &[("main.osl", &main)]);
+    let (report, code) = project.test(&["--limit", "5"]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("generated inputs that met `requires`: 0;"), "{report}");
+}
+
+#[test]
 fn panic_text_does_not_make_a_test_undecided() {
     let main = r#"pure fn stops(n: int) -> int
     ensures true

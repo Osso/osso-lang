@@ -81,14 +81,14 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
         numbers.iter().copied().filter(|number| *number > MAX_ITEMS as i64).collect();
     let mut accepted = 0;
     for case in 0..MOST {
+        if accepted == ENOUGH || start.elapsed() >= TIME {
+            break;
+        }
         let Some(args) = generate_arguments(inputs, &named, case) else { continue };
         match call(code, &args) {
             Call::Rejected => {}
             Call::Returned => accepted += 1,
             Call::Panicked(panic) => return Checked::Broken(smallest(code, inputs, args, panic)),
-        }
-        if accepted == ENOUGH || start.elapsed() > TIME {
-            break;
         }
     }
     if accepted < MIN_INPUTS { Checked::TooFew(accepted) } else { Checked::Generated(accepted) }
