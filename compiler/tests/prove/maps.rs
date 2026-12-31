@@ -166,6 +166,23 @@ fn projected_map_keys_select_the_updated_bucket() {
     next[columns][key].push(number);
     next
 }
+pure fn changed(xs: List<int>, value: int) requires !xs.is_empty() ensures true {
+    let key = xs.map(x => 0);
+    let mut updated = xs;
+    updated[0] = updated[0] + 1;
+    let projected = updated.map(x => 0);
+    let mut m = [key: value];
+    assert(m.has(projected));
+    assert(m.get(projected) == Some(value));
+    m.insert(projected, 3);
+    assert(m.len() == 1 && m[key] == 3);
+    m.remove(projected);
+    assert(m.is_empty());
+}
+pure fn longer(x: int) ensures true {
+    let index = [[x].map(i => 0): 1];
+    assert(index.has([x,x].map(i => 0)));
+}
 pure fn wrong(x: int) ensures true {
     let columns = [x];
     let index = [columns.map(i => i): 1];
@@ -177,7 +194,12 @@ pure fn wrong(x: int) ensures true {
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"proved: index_rows "note""#, r#"disproved: index_rows "wrong""#,],
+        [
+            r#"proved: index_rows "note""#,
+            r#"proved: index_rows "changed""#,
+            r#"disproved: index_rows "longer""#,
+            r#"disproved: index_rows "wrong""#,
+        ],
         "{report}"
     );
 }

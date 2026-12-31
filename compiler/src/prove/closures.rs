@@ -1146,13 +1146,16 @@ impl<'a> Prover<'a> {
     fn projection_equalities(&self, key: &str, current: &Projection) -> Vec<Term> {
         let mut facts = Vec::new();
         for (other, prior) in &self.projections {
-            if other == key || prior.source != current.source || prior.ty != current.ty {
+            if other == key || prior.ty != current.ty {
                 continue;
             }
-            let same = self.for_items(&current.source, |_, item| {
-                format!("(= {} {})", prior.each.at(item), current.each.at(item))
+            let lengths =
+                format!("(= {} {})", self.length(&prior.source), self.length(&current.source));
+            let same = self.for_items(&current.source, |index, item| {
+                let before = self.item(&prior.source, index);
+                format!("(= {} {})", prior.each.at(&before), current.each.at(item))
             });
-            facts.push(format!("(=> {same} (= {other} {key}))"));
+            facts.push(format!("(=> (and {lengths} {same}) (= {other} {key}))"));
         }
         facts
     }
