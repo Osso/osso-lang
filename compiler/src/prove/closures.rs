@@ -1038,7 +1038,7 @@ impl<'a> Prover<'a> {
         if !self.needs_view_read(list)
             && let Some(target) = each.compared_value(&each.item, true)
         {
-            let hit = self.membership(list, target, state)?;
+            let hit = self.membership(list, target, state);
             return Ok(if all { format!("(not {hit})") } else { hit });
         }
         let none = match self.select_candidate(list, &each, state)? {
@@ -1291,16 +1291,40 @@ impl<'a> Prover<'a> {
         Ok(values)
     }
 
-    pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Step<Term> {
-        let hit = self.list_contains(list, key);
-        // A write may change membership. Link only the original snapshot to its set;
-        // the sequence operation determines whether the edited list retains the key.
-        let source = self.read_sources.get(list).map_or(list, String::as_str);
-        if let Some((ty, set)) = self.set_views.get(source) {
-            let member = self.checked_membership(ty, set, key, state)?;
-            let original = self.list_contains(source, key);
-            state.path.push(format!("(= {original} {member})"));
+    pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
+        self.snapshot_membership(list, key, state);
+        self.membership_facts(list, key, state)
+    }
+
+    /// A filter or concatenation may share snapshots. Visit each source once per key.
+    fn snapshot_membership(&self, list: &str, key: &str, state: &mut State) {
+        if self.set_views.is_empty() {
+            return;
         }
+        let mut pending = vec![list];
+        let mut seen = foldhash::HashSet::default();
+        while let Some(source) = pending.pop() {
+            if !seen.insert(source) {
+                continue;
+            }
+            if let Some((ty, set)) = self.set_views.get(source) {
+                self.set_write_facts(ty, key, state);
+                let member = self.membership_facts(set, key, state);
+                let original = self.list_contains(source, key);
+                state.path.push(format!("(= {original} {member})"));
+                pending.push(set);
+            } else if let Some((a, b)) = self.concatenations.get(source) {
+                pending.extend([a.as_str(), b.as_str()]);
+            } else if let Some((input, _)) = self.filters.get(source) {
+                pending.push(input);
+            } else if let Some(old) = self.read_sources.get(source) {
+                pending.push(old);
+            }
+        }
+    }
+
+    fn membership_facts(&self, list: &str, key: &str, state: &mut State) -> Term {
+        let hit = self.list_contains(list, key);
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
             state.path.push(format!("(= {hit} {matches})"));
@@ -1309,7 +1333,7 @@ impl<'a> Prover<'a> {
         // Z3 does not always connect seq.contains on boxed values to an indexed read.
         let absent = self.for_items(list, |_, item| format!("(not (= {item} {key}))"));
         state.path.push(format!("(=> (not {hit}) {absent})"));
-        Ok(hit)
+        hit
     }
 
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.

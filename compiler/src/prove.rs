@@ -3263,6 +3263,11 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let (Kind::List(item) | Kind::Set(item)) = self.kind(of)? else { unreachable!() };
         self.check_equality(&item, &mut Vec::new())?;
+        self.set_write_facts(of, key, state);
+        Ok(self.membership(list, key, state))
+    }
+
+    fn set_write_facts(&self, of: &Type, key: &str, state: &mut State) {
         if let Some(writes) = self.set_writes.get(of) {
             let unit = one_item(key);
             for SetWrite { before, key: changed, after, removed } in writes {
@@ -3275,7 +3280,6 @@ impl<'a> Prover<'a> {
                 state.path.push(format!("(= (seq.contains {after} {unit}) {now})"));
             }
         }
-        self.membership(list, key, state)
     }
 
     fn change_set(

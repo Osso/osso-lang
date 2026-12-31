@@ -1054,6 +1054,24 @@ pure fn set_values(s: Set<int>, key: int) -> List<int>
     s.values()
 }
 
+pure fn set_union(a: Set<int>, b: Set<int>, key: int) -> Set<int>
+    ensures result.has(key) == (a.has(key) || b.has(key))
+{
+    Set::from(a.values() + b.values())
+}
+
+pure fn set_intersection(a: Set<int>, b: Set<int>, key: int) -> Set<int>
+    ensures result.has(key) == (a.has(key) && b.has(key))
+{
+    Set::from(a.values().filter(x => b.has(x)))
+}
+
+pure fn set_difference(a: Set<int>, b: Set<int>, key: int) -> Set<int>
+    ensures result.has(key) == (a.has(key) && !b.has(key))
+{
+    Set::from(a.values().filter(x => !b.has(x)))
+}
+
 pure fn set_insert(s: Set<int>, key: int, other: int) -> (bool, Set<int>)
     ensures result.0 == !s.has(key)
     ensures result.1.has(other) == (key == other || s.has(other))
