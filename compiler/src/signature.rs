@@ -313,7 +313,7 @@ pub(crate) struct GenericScope<'a> {
 }
 
 impl<'a> FromIterator<&'a ast::Generic> for GenericScope<'a> {
-    fn from_iter(iter: impl IntoIterator<Item = &'a ast::Generic>) -> Self {
+    fn from_iter<I: IntoIterator<Item = &'a ast::Generic>>(iter: I) -> Self {
         let mut scope = Self::default();
         scope.extend(iter);
         scope
