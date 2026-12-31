@@ -1430,12 +1430,12 @@ impl<'a> Prover<'a> {
                 let flows = self.eval_all(frame, &parts, state)?;
                 let Kind::Map(pair) = self.kind(&ty)? else { unreachable!("map literal") };
                 let keys = entries.iter().map(|(key, _)| literal_key(key, frame.source));
-                let count = distinct_key_count(keys);
+                let order = literal_entry_indices(keys);
                 self.then(flows, |this, state, parts| {
                     let (pairs, _) = parts.as_chunks::<2>();
                     let entries = pairs.iter().map(|fields| this.data(&pair, 0, fields));
                     let entries = entries.collect::<Step<Vec<_>>>()?;
-                    one(state, this.map_from(&ty, &entries, count)?)
+                    one(state, this.map_from(&ty, &entries, order.as_deref())?)
                 })
             }
             ExprKind::Range { .. } | ExprKind::Length => unknown("it uses a range"),
@@ -1449,22 +1449,22 @@ impl<'a> Prover<'a> {
         list
     }
 
-    fn map_from(&mut self, ty: &Type, entries: &[Term], count: Option<usize>) -> Step<Term> {
+    fn map_from(&mut self, ty: &Type, entries: &[Term], order: Option<&[usize]>) -> Step<Term> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map construction") };
         let sort = self.sort(ty)?;
         if entries.len() <= 1 {
             return Ok(self.list_literal(&sort, entries));
         }
-        if count == Some(entries.len()) {
+        if let Some(order) = order {
             self.symbol_allowed()?;
-            let sequence = sequence(&sort, entries.iter().map(|entry| one_item(entry)));
+            let sequence = sequence(&sort, order.iter().map(|&i| one_item(&entries[i])));
             let map = self.define(sequence, ty)?;
-            for (index, entry) in entries.iter().enumerate() {
-                let key = self.field(&pair, 0, 0, entry)?;
+            for (index, &i) in order.iter().enumerate() {
+                let key = self.field(&pair, 0, 0, &entries[i])?;
                 let position = self.position_term(&pair, &map, &key)?;
                 self.tell(&format!("(assert (= {position} {index}))"))?;
             }
-            self.literal_lengths.insert(map.clone(), entries.len());
+            self.literal_lengths.insert(map.clone(), order.len());
             return Ok(map);
         }
         let mut map = sequence(&sort, std::iter::once(one_item(&entries[0])));
@@ -1472,9 +1472,6 @@ impl<'a> Prover<'a> {
             let key = self.field(&pair, 0, 0, entry)?;
             let at = self.map_position(&pair, &map, &key)?;
             map = self.put_entry(ty, &map, &key, entry, at)?;
-        }
-        if let Some(count) = count {
-            self.literal_lengths.insert(map.clone(), count);
         }
         Ok(map)
     }
@@ -2248,10 +2245,10 @@ impl<'a> Prover<'a> {
                 let ExprKind::Tuple(fields) = &entry.kind else { return None };
                 literal_key(&fields[0], frame.source)
             });
-            let count = distinct_key_count(keys);
+            let order = literal_entry_indices(keys);
             let flows = self.eval_all(frame, &entries.iter().collect::<Vec<_>>(), state)?;
             return self.then(flows, |this, state, entries| {
-                Ok(vec![(state, Exit::Value(this.map_from(&ty, &entries, count)?))])
+                one(state, this.map_from(&ty, &entries, order.as_deref())?)
             });
         }
         if let (Some(receiver), [start, combine]) = (receiver, args)
@@ -3932,10 +3929,19 @@ fn splice(list: &str, start: &str, end: &str, middle: &str) -> Term {
     )
 }
 
-/// A computed key may replace a previous entry, even if the expressions differ.
-fn distinct_key_count(keys: impl Iterator<Item = Option<Value>>) -> Option<usize> {
-    let keys = keys.collect::<Option<foldhash::HashSet<_>>>()?;
-    Some(keys.len())
+/// Select the last pair for each key in order of first insertion, after evaluating every pair.
+fn literal_entry_indices(keys: impl Iterator<Item = Option<Value>>) -> Option<Vec<usize>> {
+    let mut positions = HashMap::default();
+    let mut order = Vec::new();
+    for (index, key) in keys.enumerate() {
+        let position = *positions.entry(key?).or_insert(order.len());
+        if position == order.len() {
+            order.push(index);
+        } else {
+            order[position] = index;
+        }
+    }
+    Some(order)
 }
 
 fn item_at(list: &str, index: &str) -> Term {
