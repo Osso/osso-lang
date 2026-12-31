@@ -155,6 +155,25 @@ pure fn helper() -> int { 1 }
 }
 
 #[test]
+fn a_json_field_rename_invalidates_only_tests_that_reach_the_type() {
+    let source = r#"use std::json;
+use std::json::Json;
+struct Data { #[Json { name: "title" }] x: int }
+pub fn encode() -> str { json::encode(Data { x: 1 }) }
+fn main() {}"#;
+    let tests = r#"use app::encode;
+test "json" { assert(encode().contains("title")); }
+test "unrelated" {}"#;
+    let project = Project::new("json_attribute", &[("main.osl", source), ("main.test.osl", tests)]);
+    assert_eq!(project.test(&[]).1, 0);
+    project.write("main.osl", &source.replace("title", "label"));
+    let (output, status) = project.test(&[]);
+    assert_eq!(status, 1, "{output}");
+    assert!(output.contains("failed: app \"json\""), "{output}");
+    assert!(output.ends_with("0 passed, 1 failed, 1 unchanged since their last pass"), "{output}");
+}
+
+#[test]
 fn a_direct_call_does_not_hide_a_change_to_the_show_hook() {
     let source = r#"pub struct Shown: Show {
     pub pure fn show(self) -> str { "custom" }

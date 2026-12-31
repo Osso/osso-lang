@@ -49,6 +49,11 @@ pub fn keys(
     for item in names.types() {
         known.insert(Part::Type(item), names.ty(item));
     }
+    for (place, attribute) in &analysis.attributes {
+        let ty = known.get_mut(&Part::Type(place.item)).expect("a reflected type");
+        let name = names.item(attribute.item);
+        ty.hash = hash_of(&(ty.hash, place.variant, place.field, name, &attribute.fields));
+    }
     let always = names.register_methods(implementations, &mut known);
     map_parallel(tests, |test| {
         let mut open = always.clone();
@@ -248,7 +253,7 @@ impl Names<'_> {
         }
     }
 
-    /// The names and types of the fields, and the attributes.
+    /// The field layout and default values.
     fn ty(&self, item: ItemId) -> Entry {
         let mut hasher = DefaultHasher::new();
         let mut uses = Vec::new();
@@ -273,12 +278,6 @@ impl Names<'_> {
         uses.extend(
             defaults.map(|(index, _)| Part::Function(FunctionId::Default(body, index as u32))),
         );
-        for (place, attribute) in &self.analysis.attributes {
-            if place.item == item {
-                let name = self.item(attribute.item);
-                (place.variant, place.field, name, &attribute.fields).hash(&mut hasher);
-            }
-        }
         Entry { hash: hasher.finish(), uses }
     }
 }
