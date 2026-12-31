@@ -189,6 +189,53 @@ pure fn wrong_snapshot_count() -> bool
 }
 
 #[test]
+fn literal_map_lengths_bound_view_folds_and_loops() {
+    let file = "map_literal_lengths.osl";
+    write_program(
+        file,
+        r#"pure fn literal_values() -> int
+    ensures result == 447
+{ [2: 4, 1: 4, 3: 7].values().fold(0, (acc, digit) => acc * 10 + digit) }
+
+pure fn reversed_keys() -> int
+    ensures result == 312
+{
+    let mut digits = 0;
+    for key in [2: 4, 1: 4, 3: 7].keys().reversed() {
+        digits = digits * 10 + key;
+    }
+    digits
+}
+
+pure fn replaced_values() -> int
+    ensures result == 47
+{ Map::from([(1, 2), (01, 4), (3, 7)]).values().fold(0, (acc, digit) => acc * 10 + digit) }
+
+pure fn symbolic_visits(k: int) -> int
+    ensures result == 2
+{
+    let mut visits = 0;
+    for _ in [1: 2, k: 4].values() { visits += 1; }
+    visits
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_literal_lengths "literal_values""#,
+            r#"proved: map_literal_lengths "reversed_keys""#,
+            r#"proved: map_literal_lengths "replaced_values""#,
+            r#"unknown: map_literal_lengths "symbolic_visits""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("needs an exact length for `for`"), "{report}");
+}
+
+#[test]
 fn removing_an_entry_preserves_the_order_of_the_others() {
     let file = "map_remove.osl";
     write_program(
