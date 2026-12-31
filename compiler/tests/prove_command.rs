@@ -937,6 +937,14 @@ pure fn sum(xs: List<int>) -> int
     requires xs.len() == 2
     ensures result == xs[0] + xs[1]
 { let mut s = 0; for i in 0..xs.len() { s += xs[i]; } s }
+pure fn wide() -> int
+    ensures result == 1
+{
+    let mut s = 0;
+    for i in 170141183460469231731687303715884105728..=170141183460469231731687303715884105729 { s += i; }
+    for i in -170141183460469231731687303715884105728..=-170141183460469231731687303715884105728 { s += 2 * i; }
+    s
+}
 pure fn off_by_one() -> int
     ensures result == 3
 { let mut n = 0; for _ in 0..=3 { n += 1; } n }
@@ -954,6 +962,7 @@ fn main() {}
             r#"proved: ranges "digits""#,
             r#"proved: ranges "empty""#,
             r#"proved: ranges "sum""#,
+            r#"proved: ranges "wide""#,
             r#"disproved: ranges "off_by_one""#,
             r#"unknown: ranges "budget""#,
         ],

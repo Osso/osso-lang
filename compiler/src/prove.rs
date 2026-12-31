@@ -406,7 +406,11 @@ fn utf16_order(text: &str, a: &str, b: &str) -> Term {
 }
 
 fn number_term(text: &str, is_num: bool) -> Term {
-    let value = show(&number::parse_num(text).expect("the lexer checked the number"));
+    numeric_term(&number::parse_num(text).expect("the lexer checked the number"), is_num)
+}
+
+fn numeric_term(value: &osso_runtime::value::Value, is_num: bool) -> Term {
+    let value = show(value);
     let (sign, digits) = value.strip_prefix('-').map_or(("", &*value), |digits| ("-", digits));
     let term = match digits.split_once('/') {
         Some((top, bottom)) => format!("(/ {top}.0 {bottom}.0)"),

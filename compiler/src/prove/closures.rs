@@ -7,7 +7,10 @@ use super::{
 use crate::hir::{Expr, ExprKind, Pattern};
 use crate::ir::{Callee, FunctionId};
 use crate::types::Type;
-use osso_runtime::value::{NONE, SOME};
+use osso_runtime::number;
+use osso_runtime::value::{NONE, SOME, Value};
+
+const STEP_LIMIT: usize = 64;
 
 #[derive(Clone, Copy)]
 pub(super) struct Closure<'a> {
@@ -19,14 +22,27 @@ pub(super) struct Closure<'a> {
 enum Sequence {
     List(Term),
     Bytes(Term),
-    Range(i128),
+    Range(Value),
 }
 
-fn endpoint(term: &str, state: &State) -> Option<i128> {
+fn endpoint(term: &str, state: &State) -> Option<Value> {
     if let Some(value) = term.strip_prefix("(- ").and_then(|s| s.strip_suffix(')')) {
-        return value.parse::<i128>().ok()?.checked_neg();
+        return Some(number::negate(&number::parse_int(value)?));
     }
-    term.parse().ok().or_else(|| Prover::exact_count(term, state).map(|n| n as i128))
+    number::parse_int(term)
+        .or_else(|| Prover::exact_count(term, state).map(|n| Value::wide(n as i128)))
+}
+
+/// No path can read beyond the first over-budget item, but it can stop earlier.
+fn range_visits(first: &Value, last: &Value, inclusive: bool) -> usize {
+    if number::compare(first, last) == Some(std::cmp::Ordering::Greater) {
+        return 0;
+    }
+    let distance = number::subtract(last, first);
+    match distance.as_wide() {
+        Some(n) if n <= STEP_LIMIT as i128 => n as usize + usize::from(inclusive),
+        _ => STEP_LIMIT + 1,
+    }
 }
 
 /// The value of a closure, as a term that contains the name of its item.
@@ -175,7 +191,7 @@ impl<'a> Prover<'a> {
     }
 
     fn list_step(&mut self) -> Step<()> {
-        if self.list_steps == 64 {
+        if self.list_steps == STEP_LIMIT {
             return unknown(
                 "the proof needs more than 64 steps across loops, folds, extrema and sorts",
             );
@@ -435,11 +451,7 @@ impl<'a> Prover<'a> {
                 else {
                     return unknown("`prove` needs known integer endpoints for a range loop");
                 };
-                let count =
-                    last.saturating_sub(first).saturating_add(i128::from(*inclusive)).max(0);
-                let Ok(length) = usize::try_from(count) else {
-                    return unknown("the range is too long for `prove`");
-                };
+                let length = range_visits(&first, &last, *inclusive);
                 Ok(vec![(state, Exit::Value((Sequence::Range(first), length)))])
             });
         }
@@ -484,7 +496,8 @@ impl<'a> Prover<'a> {
                     Sequence::List(list) => this.list_read(list, &index.to_string(), &mut state)?.1,
                     Sequence::Bytes(data) => this.read_byte(data, &index.to_string())?.1,
                     Sequence::Range(first) => {
-                        super::number_term(&(first + index as i128).to_string(), false)
+                        let value = number::add(first, &Value::int(index as i64));
+                        super::numeric_term(&value, false)
                     }
                 };
                 this.bind(frame, pattern, &item, &mut state)?;
