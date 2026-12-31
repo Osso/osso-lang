@@ -102,6 +102,15 @@ fn argument_positions(
     }
 }
 
+/// An implicit conversion still reads the whole variable, unlike a field or index.
+fn whole_variable(mut value: &hir::Expr) -> Option<hir::LocalId> {
+    while let ExprKind::Convert { value: inner, .. } = &value.kind {
+        value = inner;
+    }
+    let ExprKind::Local(local) = value.kind else { return None };
+    Some(local)
+}
+
 /// Prefer the first argument that reads a stale value, then the first change found for it.
 fn stale_argument<'b>(
     receiver: Option<&'b hir::Expr>,
@@ -114,7 +123,7 @@ fn stale_argument<'b>(
         if mutable {
             // The callee changes a `mut` argument only after all arguments have been read.
             deferred.insert(value.span);
-        } else if let ExprKind::Local(local) = value.kind {
+        } else if let Some(local) = whole_variable(value) {
             reads.entry(local).or_insert(value.span.end);
         }
     }
