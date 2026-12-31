@@ -1149,6 +1149,13 @@ pure fn checked(n: int) -> int ! Small | Large
     n
 }
 
+pure fn optional_success(n: int, value: Option<int>) -> Option<int> ! Small | Large
+    ensures result.ok() == if n >= 1 && n <= 10 { Some(value) } else { None }
+{
+    let _ = checked(n)?;
+    value
+}
+
 pure fn passed(n: int) -> int ! Small | Large
     ensures match result {
         Ok(value) => value > 1,
