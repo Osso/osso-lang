@@ -3378,6 +3378,11 @@ fn an_argument_that_changes_a_variable_before_it() {
     assert_eq!(errors("print(both(p, p.next() + 1))"), error("both"));
     assert_eq!(errors("print(both(p, { p.at = 3; 1 }))"), error("both"));
     assert_eq!(errors("change(p, mut q, p.next())"), error("change"));
+    assert_eq!(errors("let f = both; print(f(p, p.next()))"), error("f"));
+    assert_eq!(
+        errors("let g: fn(P, int) -> int = (value, n) => both(value, n); print(g(p, p.next()))"),
+        error("g")
+    );
     // A part is read before the change, and `mut` arguments are the variable itself.
     for call in [
         "print(p.at.max(p.next()))",
@@ -3385,6 +3390,8 @@ fn an_argument_that_changes_a_variable_before_it() {
         "print(both(p, q.next()))",
         "change(p, mut p)",
         "change(q, mut p, p.next())",
+        "let f = both; let old = p; print(f(old, p.next()))",
+        "let g: fn(int, P) -> int = (n, value) => both(value, n); print(g(p.next(), p))",
     ] {
         assert_eq!(errors(call), NONE, "{call}");
     }
