@@ -14,23 +14,28 @@ How `osso prove` and generated contract checks work. The contract is in [proofs.
 `literal_inputs` in `compiler/src/contract_numbers.rs` walks each `requires`
 through `&&` and `||`. It collects direct `==` comparisons between a local and
 a text or byte literal or a known whole number, in either operand order.
-For numbers it uses the same evaluator as length targets, including constants
-and signs. It does not resolve named text or byte constants, calls or interpolated
-text to find literals. The linker attaches these values only to the corresponding parameters.
+For numbers it uses the same evaluator as length targets, including numeric
+constants and signs. The evaluator uses whole values that fit in `i64`. Direct
+arguments can also be negative, zero, or between 1 and 8. The compiler does not
+resolve named text or byte constants, calls, or interpolated text to find these
+values. The linker keeps only the values for the corresponding parameters.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
 four can use these hints. For each parameter with hints on those candidates,
 the generator makes a deterministic draw to decide whether to select one of its
-literals. The other two candidates use ordinary generation, without literal or
-named-number hints. Selection does not choose a branch or solve the condition.
-The check still runs the complete `requires` and rejects inputs that do not meet it.
+suggested values. The other two candidates use ordinary generation, without
+direct or named-number hints. Selection does not choose a branch or solve the
+condition. The check still runs the complete `requires` and rejects inputs that
+do not meet it.
 
 Each candidate has a shared budget of 4,096 for named length targets and
-selected literals. Text uses its UTF-8 byte length and a byte literal uses its
-byte count. If a selected literal does not fit, the generator uses the normal
-shape-based path, which can still try a named length target on that candidate.
-If that target does not fit either, it uses an ordinary count of at most eight.
-When a literal fits, its byte count can guide later numeric arguments.
+selected text and byte literals. Text uses its UTF-8 byte length and a byte
+literal uses its byte count. If a selected literal does not fit, the generator
+uses the normal shape-based path, which can still try a named length target on
+that candidate. If that target does not fit either, it uses an ordinary count
+of at most eight. When a text or byte literal fits, its byte count can guide
+later numeric arguments. A directly selected whole number does not use the
+budget or add a value to the list that guides later numeric arguments.
 
 ## Direct calls with mutable places
 
