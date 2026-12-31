@@ -3243,8 +3243,9 @@ impl<'a> Prover<'a> {
         let head = format!("(str.substr {source} 0 {first})");
         let tail = format!("(str.substr {source} {after} (str.len {source}))");
         let pair = format!("(seq.++ {} {})", one_item(&head), one_item(&tail));
+        // Share the presence test with match_count so joins need not solve an index search.
         state.path.push(format!(
-            "(=> (and (>= {first} 0) (not (str.contains {tail} {sep}))) (= {parts} {pair}))"
+            "(=> (and (str.contains {source} {sep}) (not (str.contains {tail} {sep}))) (= {parts} {pair}))"
         ));
         Ok(parts)
     }
