@@ -991,6 +991,8 @@ impl<'a> Prover<'a> {
                 "Option" => {}
                 name => return unknown(format!("it uses `{name}`, which `prove` does not know")),
             }
+        } else if signature.has_hidden_data() {
+            return unknown(format!("`{}` has hidden runtime data", signature.name));
         }
         let field = |ty: &Type| ty.substitute(&named.args, None);
         Ok(Kind::Data(match &signature.body {

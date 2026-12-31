@@ -354,6 +354,33 @@ pure fn wrong_preservation(input: Map<str, List<int>>, key: str, other: str) -> 
 }
 
 #[test]
+fn hidden_runtime_values_are_not_singleton_keys() {
+    let file = "opaque_keys.osl";
+    write_program(
+        file,
+        r#"use std::hash::Hasher;
+struct Key { object: Hasher }
+pure fn count(m: Map<Hasher, int>) -> int ensures result <= 1 { m.len() }
+pure fn nested(m: Map<Key, int>) -> int ensures result <= 1 { m.len() }
+fn main() {
+    let left = Hasher::sha256();
+    let right = Hasher::sha256();
+    print(Map::from([(left, 1), (right, 2)]).len());
+    print(Map::from([(Key { object: left }, 1), (Key { object: right }, 2)]).len());
+}
+"#,
+    );
+    let (output, code) = osso(&["run", file]);
+    assert_eq!((output.as_str(), code), ("2\n2\n", 0));
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"unknown: opaque_keys "count""#, r#"unknown: opaque_keys "nested""#,]
+    );
+}
+
+#[test]
 fn finite_keys_bound_the_number_of_map_entries() {
     let file = "finite_keys.osl";
     write_program(
