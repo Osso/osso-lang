@@ -42,7 +42,20 @@ The types are those of [Rust libraries in a project](bindings.md), without `Hand
 
 - A call copies its arguments and its result. A struct with 13 numbers takes about 0.35 microseconds with `--release` and 0.55 without. Send one list instead of many calls.
 - `refresh` waits for the build. Call it where a pause is allowed, or on another thread.
-- A loaded library stays in memory until the process ends, about 12 MB for each load.
+- Each load keeps a separate in-memory file and an open descriptor until the process ends, even after you drop `Live`. This keeps previously bound functions valid. An unchanged `refresh()` does not load another copy. See [reload cost](#reload-cost).
 - Osso keeps 1 MiB of the stack of the thread free. A thread with 2 MiB has less than 1 MiB for Osso code.
 - The end of the process in Osso also ends the Rust program.
 - `osso` and `libosso_library.so` must come from the same build, in one directory.
+
+## Reload cost
+
+With the release compiler and library at `25271178`, a Linux host used `Live` to
+build `pub fn size(xs: List<int>) -> int { xs.len() + 0 }`, then changed the
+constant seven times. The host called the new function after each change and
+checked that a second `refresh()` returned `false`.
+
+The eight `/proc/self/fd` entries for `memfd:osso-library` were 11,054,063 bytes
+each. All eight remained after the host dropped `Live`. The host's `VmRSS` in
+`/proc/self/status` went from 2,344 KiB before loading to 37,908 KiB after the
+eighth load. File sizes and resident memory measure different things. Do not
+add them. These figures are for this program and build, not a fixed cost.
