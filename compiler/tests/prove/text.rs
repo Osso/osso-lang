@@ -668,6 +668,41 @@ fn utf16_offset_sum_replays_a_negative_default_inside_a_surrogate_pair() {
 }
 
 #[test]
+fn text_split_preserves_fields_and_skips_overlapping_matches() {
+    let file = "split_parts.osl";
+    write_program(
+        file,
+        r#"pure fn fields() -> List<str>
+    ensures result == ["a", "", "é", ""]
+{ "a,,é,".split(",") }
+pure fn lines(s: str) -> List<str>
+    requires s == "a\nb"
+    ensures result == ["a", "b"]
+{ s.strip_prefix("\u{feff}").unwrap_or(s).split("\n") }
+pure fn overlapping(s: str) -> List<str>
+    requires s == "aaa"
+    ensures result == ["", "a"]
+{ s.split("aa") }
+pure fn wrong() -> List<str>
+    ensures result == ["x", "y"]
+{ "x🙂y🙂".split("🙂") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [
+            r#"proved: split_parts "fields""#,
+            r#"proved: split_parts "lines""#,
+            r#"proved: split_parts "overlapping""#,
+            r#"disproved: split_parts "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn splitting_with_an_empty_separator_panics_before_returning() {
     let file = "split_text.osl";
     write_program(

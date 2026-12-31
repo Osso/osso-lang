@@ -3207,6 +3207,30 @@ impl<'a> Prover<'a> {
         Ok(contains)
     }
 
+    fn text_parts(&mut self, source: &str, sep: &str, ty: &Type, state: &mut State) -> Step<Term> {
+        if let (Some(text), Some(part)) =
+            (self.indexed_texts.get(source), self.indexed_texts.get(sep))
+            && !part.is_empty()
+            && text.len() <= INDEXED_LITERAL_BYTES
+        {
+            let (text, part) = (text.clone(), part.clone());
+            let values =
+                text.split(part.as_ref()).map(|s| self.literal(s)).collect::<Step<Vec<_>>>()?;
+            let sort = self.sort(ty)?;
+            return Ok(self.list_literal(&sort, &values));
+        }
+        let parts = self.symbol(ty)?;
+        let first = format!("(str.indexof {source} {sep} 0)");
+        let after = format!("(+ {first} (str.len {sep}))");
+        let head = format!("(str.substr {source} 0 {first})");
+        let tail = format!("(str.substr {source} {after} (str.len {source}))");
+        let pair = format!("(seq.++ {} {})", one_item(&head), one_item(&tail));
+        state.path.push(format!(
+            "(=> (and (>= {first} 0) (not (str.contains {tail} {sep}))) (= {parts} {pair}))"
+        ));
+        Ok(parts)
+    }
+
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
         if text {
             let pattern = self.indexed_texts.get(part)?;
@@ -3367,7 +3391,7 @@ impl<'a> Prover<'a> {
                 let text = path == "str::split";
                 let length = if text { "str.len" } else { "seq.len" };
                 self.require(state, format!("(> ({length} {b}) 0)"), site)?;
-                let parts = self.symbol(ty)?;
+                let parts = if text { self.text_parts(a, b, ty, state)? } else { self.symbol(ty)? };
                 let count = self.length(&parts);
                 let matches = self.match_count(a, b, text, state)?;
                 state.path.push(format!("(= {count} (+ {matches} 1))"));
