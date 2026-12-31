@@ -198,20 +198,66 @@ fn a_mixed_list_names_the_trait_of_its_items() {
         struct A: Same & Shape { fn area(self) -> int { 1 } fn same(self, other: A) -> bool { true } }
         struct B: Same & Shape { fn area(self) -> int { 2 } fn same(self, other: B) -> bool { true } }
         struct C: Same { fn same(self, other: C) -> bool { true } }";
-    let of =
-        |items: &str| check_all(&[("app", &format!("{source} fn f() {{ let a = {items}; }}"))]);
+    let of = |body: &str| errors(&format!("{source} fn f() {{ {body} }}"));
     assert_eq!(
-        of("[A {}, B {}]"),
+        of("let items = [A {}, B {}];"),
         [
             "E0401 this item is `B`, but the others are `A` [write the type of the list: `let items: List<Shape> = [...];`]"
         ]
     );
+    assert_eq!(of("let items: List<Shape> = [A {}, B {}];"), NONE);
     assert_eq!(
-        of("[A {}, C {}]"),
+        of("let items = [A {}, C {}];"),
         [
             "E0401 this item is `C`, but the others are `A` [all items have one type; for a mix, declare an `enum` with a variant for each type]"
         ]
     );
+}
+
+#[test]
+fn mixed_list_help_requires_identical_trait_arguments() {
+    let source = "trait Label<T> { fn label(self) -> T; }
+        struct A: Label<int> { fn label(self) -> int { 1 } }
+        struct B: Label<int> { fn label(self) -> int { 2 } }
+        struct C: Label<str> { fn label(self) -> str { \"c\" } }";
+    let of = |body: &str| errors(&format!("{source} fn f() {{ {body} }}"));
+    assert_eq!(of("let items = [A {}, A {}];"), NONE);
+    assert_eq!(
+        of("let items = [A {}, B {}];"),
+        [
+            "E0401 this item is `B`, but the others are `A` [write the type of the list: `let items: List<Label<int>> = [...];`]"
+        ]
+    );
+    assert_eq!(of("let items: List<Label<int>> = [A {}, B {}];"), NONE);
+    assert_eq!(
+        of("let items = [A {}, C {}];"),
+        [
+            "E0401 this item is `C`, but the others are `A` [all items have one type; for a mix, declare an `enum` with a variant for each type]"
+        ]
+    );
+}
+
+#[test]
+fn mixed_collection_help_requires_one_trait_for_the_whole_list() {
+    let source = "trait Tag {} trait Other {}
+        struct A: Tag & Other {} struct B: Tag {} struct C: Other {} struct D: Other & Tag {}";
+    let of = |body: &str| errors(&format!("{source} fn f() {{ {body} }}"));
+    let message =
+        |item, help| format!("E0401 this item is `{item}`, but the others are `A` [{help}]");
+    let use_enum =
+        "all items have one type; for a mix, declare an `enum` with a variant for each type";
+    let use_tag = "write the type of the list: `let items: List<Tag> = [...];`";
+    assert_eq!(
+        of("let items = [A {}, B {}, C {}];"),
+        [message("B", use_enum), message("C", use_enum)]
+    );
+    assert_eq!(
+        of("let items = [A {}, D {}, B {}];"),
+        [message("D", use_tag), message("B", use_tag)]
+    );
+    assert_eq!(of("let items: List<Tag> = [A {}, D {}, B {}];"), NONE);
+    assert_eq!(of("let items = [A {}: 1, B {}: 2];"), [message("B", use_enum)]);
+    assert_eq!(of("let items = [1: A {}, 2: B {}];"), [message("B", use_enum)]);
 }
 
 #[test]

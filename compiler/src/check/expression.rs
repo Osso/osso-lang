@@ -29,6 +29,10 @@ const HANDLE_FIRST: &str = "handle the error first, for example with `?`";
 /// The help for operands of different types that no better help fits.
 const CONVERT: &str = "convert one side to the type of the other";
 
+/// The help for a mixed collection when there is no applicable list annotation.
+const ENUM_ITEMS: &str =
+    "all items have one type; for a mix, declare an `enum` with a variant for each type";
+
 /// Whether both types come from one declaration, so only their arguments differ.
 fn same_item(left: &Type, right: &Type) -> bool {
     matches!((left, right), (Type::Named(a), Type::Named(b)) if a.item == b.item)
@@ -204,7 +208,7 @@ impl<'a> Checker<'a> {
     fn list(&mut self, items: &'a [ast::Expr], want: Want) -> (ExprKind, Type) {
         let list = self.builtin().list;
         let wanted = self.wanted_args(want, list).map(|args| args[0].clone());
-        let (values, item) = self.elements(items.iter().collect(), wanted);
+        let (values, item) = self.elements(items.iter().collect(), wanted, true);
         (ExprKind::List(values), self.generic(list, vec![item]))
     }
 
@@ -217,10 +221,11 @@ impl<'a> Checker<'a> {
         let builtin = self.builtin();
         let wanted = self.wanted_args(want, builtin.map);
         let part = |index: usize| wanted.as_ref().map(|args| args[index].clone());
-        let (keys, key) = self.elements(entries.iter().map(|(key, _)| key).collect(), part(0));
+        let (keys, key) =
+            self.elements(entries.iter().map(|(key, _)| key).collect(), part(0), false);
         self.reject_repeated_keys(&keys);
         let (values, value) =
-            self.elements(entries.iter().map(|(_, value)| value).collect(), part(1));
+            self.elements(entries.iter().map(|(_, value)| value).collect(), part(1), false);
         self.require(&key, Named { item: builtin.hash, args: [].into() }, span);
         let entries = keys.into_iter().zip(values).collect();
         (ExprKind::Map(entries), self.generic(builtin.map, vec![key, value]))
@@ -245,6 +250,7 @@ impl<'a> Checker<'a> {
         &mut self,
         items: Vec<&'a ast::Expr>,
         wanted: Option<Type>,
+        is_list: bool,
     ) -> (Vec<hir::Expr>, Type) {
         if let Some(wanted) = wanted {
             let values = items.into_iter().map(|item| self.expect(item, &wanted)).collect();
@@ -260,46 +266,78 @@ impl<'a> Checker<'a> {
         }
         let ty = self.common_type(&values);
         let ty = if self.is_never(&ty) { self.inference.fresh() } else { ty };
-        (values.into_iter().map(|value| self.element(value, &ty)).collect(), ty)
+        let help = is_list.then(|| self.list_element_help(&values, &ty)).flatten();
+        let help = help.as_deref().unwrap_or(ENUM_ITEMS);
+        (values.into_iter().map(|value| self.element(value, &ty, help)).collect(), ty)
+    }
+
+    /// The types for the mixed-collection diagnostic, rather than a regular coercion.
+    fn element_mismatch<'t>(
+        &'t self,
+        found: &'t Type,
+        others: &'t Type,
+    ) -> Option<(&'t Type, &'t Type)> {
+        let (found, others) = (self.inference.shallow(found), self.inference.shallow(others));
+        let (Type::Named(own), Type::Named(other)) = (found, others) else { return None };
+        if own.item == other.item || self.is_never(found) {
+            return None;
+        }
+        let both_numbers = self.is_number(found) && self.is_number(others);
+        (!both_numbers).then_some((found, others))
     }
 
     /// An item of a list or map without a wanted type; the other items gave the type.
-    fn element(&mut self, value: hir::Expr, ty: &Type) -> hir::Expr {
-        let (found, others) = (self.inference.shallow(&value.ty), self.inference.shallow(ty));
-        let (Type::Named(own), Type::Named(other)) = (found, others) else {
+    fn element(&mut self, value: hir::Expr, ty: &Type, help: &str) -> hir::Expr {
+        let Some((found, others)) = self.element_mismatch(&value.ty, ty) else {
             return self.coerce(value, ty);
         };
-        let is_number = self.is_number(found) && self.is_number(others);
-        if own.item == other.item || is_number || self.is_never(found) {
-            return self.coerce(value, ty);
-        }
         let message = format!(
             "this item is `{}`, but the others are `{}`",
             self.show(found),
             self.show(others)
         );
-        let help = match self.shared_trait(found, others) {
-            Some(shared) => format!(
-                "write the type of the list: `let items: List<{}> = [...];`",
-                self.show_named(&shared)
-            ),
-            None => {
-                "all items have one type; for a mix, declare an `enum` with a variant for each \
-                     type"
-                    .into()
-            }
-        };
         self.report(Diagnostic::new("E0401", value.span, message).help(help));
         self.invalid(value.span)
     }
 
-    /// The first trait that both types declare and that can be the type of a value.
-    fn shared_trait(&self, one: &Type, other: &Type) -> Option<Named> {
-        let others = self.declared_traits(other);
-        let shared = self.declared_traits(one).into_iter().filter(|named| {
-            others.iter().any(|other| other.item == named.item)
-                && named.item.module != self.builtin().show.module
+    /// Look for an annotation only after a mismatch, using the item types before coercion.
+    fn list_element_help(&self, values: &[hir::Expr], ty: &Type) -> Option<String> {
+        let index =
+            values.iter().position(|value| self.element_mismatch(&value.ty, ty).is_some())?;
+        let (before, rest) = values.split_at(index);
+        let others = before.iter().chain(&rest[1..]);
+        let shared = self.shared_list_trait(&rest[0].ty, others.map(|value| &value.ty))?;
+        Some(format!(
+            "write the type of the list: `let items: List<{}> = [...];`",
+            self.show_named(&shared)
+        ))
+    }
+
+    /// Keep the seed's trait order while intersecting exact traits across the list.
+    fn shared_list_trait<'t>(
+        &self,
+        seed: &Type,
+        others: impl Iterator<Item = &'t Type>,
+    ) -> Option<Named> {
+        let mut shared = self.declared_traits(&self.inference.resolve(seed));
+        shared.retain(|named| {
+            named.item.module != self.builtin().show.module
+                && !named
+                    .args
+                    .iter()
+                    .any(|arg| arg.any(&|ty| matches!(ty, Type::Variable(_) | Type::Unknown)))
         });
+        for other in others {
+            if shared.is_empty() {
+                return None;
+            }
+            if self.is_never(other) {
+                continue;
+            }
+            let traits: HashSet<_> =
+                self.declared_traits(&self.inference.resolve(other)).into_iter().collect();
+            shared.retain(|named| traits.contains(named));
+        }
         shared.into_iter().find(|named| !self.takes_self(named))
     }
 

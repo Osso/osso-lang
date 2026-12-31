@@ -21,6 +21,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
 - [x] CHOSEN: for integer `/=`, E0401 suggests `a = a.div(b);` only when repeating the target has no side effects. For an index that can change state, suggest saving it first and omit the edit.
+- [ ] CHOSEN: E0401 suggests a `List<Trait>` annotation only for a list whose items all implement the same trait with the same type arguments. The trait and its parents must have no method parameter of type `Self` or of a type that contains `Self`. Otherwise, give the enum help for mixed items. Give the enum help for mixed map keys or values, too.
 - [x] CHOSEN: the parser recovers at statement and item boundaries, so one run reports all independent errors.
 
 ### Backends
@@ -83,6 +84,7 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 ## Tests asserting this spec
 
+- `compiler/src/check/tests.rs`: `a_mixed_list_names_the_trait_of_its_items`, `mixed_list_help_requires_identical_trait_arguments`, and `mixed_collection_help_requires_one_trait_for_the_whole_list` check E0401 help and the suggested annotations.
 - Test modules in `runtime/src/`
 - `compiler/tests/programs.rs`: every program in dev and release, panics in both. `compiler_stacks_leave_room_for_lowering_under_one_gib` checks that `osso test` compiles a source file with 32,768 generated functions and passes its one test under a 1 GiB address space limit. It does not assert a worker count.
 - `compiler/src/lower/tests.rs`: `a_single_character_lookup_emits_no_list_construction` compares the emitted runtime targets with `char_at`, `byte_at` and `char_count`. `compiler/tests/programs/utf16.osl` checks the values and evaluation order. `a_char_list_index_outside_the_text_panics_in_both_modes` checks both list and byte bounds messages, source positions, and visible variables.
