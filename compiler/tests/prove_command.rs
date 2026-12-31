@@ -1441,7 +1441,15 @@ pure fn outside(input: bytes, start: int, end: int) -> bytes
     ensures result[start - 1] == input[start - 1] && result[end] == input[end]
 {
     let mut data = input;
-    for i in start..end { data[i] = 17; }
+    for i in start..end { data[0 + i + 0 - 0] = 17; }
+    data
+}
+pure fn negative(input: bytes) -> bytes
+    requires input.len() > 1
+    ensures result.len() == input.len()
+{
+    let mut data = input;
+    for i in 1..input.len() { data[0 - i] = 17; }
     data
 }
 pure fn extra_write(input: bytes)
@@ -1517,6 +1525,7 @@ fn main() {}
             r#"proved: symbolic_byte_updates "empty""#,
             r#"disproved: symbolic_byte_updates "single""#,
             r#"proved: symbolic_byte_updates "outside""#,
+            r#"disproved: symbolic_byte_updates "negative""#,
             r#"disproved: symbolic_byte_updates "extra_write""#,
             r#"unknown: symbolic_byte_updates "temporary""#,
             r#"disproved: symbolic_byte_updates "inclusive""#,

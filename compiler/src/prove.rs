@@ -1698,6 +1698,11 @@ impl<'a> Prover<'a> {
         term: Term,
         state: &mut State,
     ) -> Term {
+        match (op, a, b) {
+            (BinaryOp::Add | BinaryOp::Sub, _, "0") => return a.into(),
+            (BinaryOp::Add, "0", _) => return b.into(),
+            _ => {}
+        }
         if matches!(op, BinaryOp::Add | BinaryOp::Sub)
             && let (Some(left), Some(right)) = (number::parse_int(a), number::parse_int(b))
         {
