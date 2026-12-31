@@ -638,6 +638,15 @@ impl Shared<'_> {
     }
 }
 
+/// Compare literal keys by runtime value, not numeric spelling. A float cannot be hashed.
+pub fn literal_key(expr: &hir::Expr, source: &str) -> Option<osso_runtime::value::Value> {
+    let constant = literal_value(expr, source)?;
+    if matches!(constant, Constant::Float(_)) {
+        return None;
+    }
+    Some(constant.value())
+}
+
 /// The value of a literal, also with a minus or as a num.
 pub fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
     match &expr.kind {

@@ -1,6 +1,6 @@
 //! Expressions and statements.
 
-use super::{Checker, InPlace, LoopContext, Record, literal_value};
+use super::{Checker, InPlace, LoopContext, Record, literal_key};
 use crate::ast::{self, BinaryOp, Literal};
 use crate::diagnostic::Diagnostic;
 use crate::habits::Habit;
@@ -230,7 +230,7 @@ impl<'a> Checker<'a> {
     fn reject_repeated_keys(&mut self, keys: &[hir::Expr]) {
         let mut seen = HashSet::default();
         for key in keys {
-            if let Some(value) = literal_value(key, self.source)
+            if let Some(value) = literal_key(key, self.source)
                 && !seen.insert(value)
             {
                 let message = format!("the key `{}` is in this map twice", self.text(key.span));
