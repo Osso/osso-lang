@@ -1117,6 +1117,17 @@ impl<'a> Prover<'a> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map receiver") };
         let (present, position) = self.map_position(&pair, map, key)?;
         self.preserve_other_keys(&pair, map, key, &position)?;
+        if let Some((left, right)) = self.map_merges.get(map).cloned() {
+            let (in_left, a) = self.map_position(&pair, &left, key)?;
+            let (in_right, b) = self.map_position(&pair, &right, key)?;
+            let entry = item_at(map, &position);
+            let first = item_at(&left, &a);
+            let last = item_at(&right, &b);
+            self.tell(&format!(
+                "(assert (and (= {present} (or {in_left} {in_right})) \
+                 (=> {present} (= {entry} (ite {in_right} {last} {first})))))"
+            ))?;
+        }
         Ok((present, self.field(&pair, 0, 1, &self.item(map, &position))?))
     }
 

@@ -84,6 +84,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
         map_writes: HashMap::default(),
+        map_merges: HashMap::default(),
         query_assertions: String::new(),
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
@@ -323,6 +324,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
+    /// Both entry snapshots for Map::from(left.entries() + right.entries()).
+    map_merges: HashMap<Term, (Term, Term)>,
     /// Permanent facts after a map write, asserted inside each query scope.
     query_assertions: String,
     /// A view's map snapshot and, for observable keys, the entry type.
@@ -1532,8 +1535,12 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
+    fn entry_list(&self, list: &str) -> bool {
+        self.map_views.get(list).is_some_and(|view| view.entries)
+    }
+
     fn map_from_list(&mut self, ty: &Type, pairs: &str, state: &State) -> Step<Term> {
-        if self.map_views.get(pairs).is_some_and(|view| view.entries) {
+        if self.entry_list(pairs) {
             return Ok(pairs.into());
         }
         let literal = |term: &str| self.pair_literals.get(term);
@@ -1552,6 +1559,9 @@ impl<'a> Prover<'a> {
         let Type::Tuple(fields) = &pair else { unreachable!("entry pair") };
         if self.check_equality(&fields[0], &mut Vec::new()).is_ok() {
             self.map_endpoints(&pair, pairs, &map)?;
+            if let Some(sources) = self.concatenations.get(pairs) {
+                self.map_merges.insert(map.clone(), sources.clone());
+            }
         }
         Ok(map)
     }
@@ -3151,7 +3161,7 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         let term = format!("(seq.++ {a} {b})");
-        if bytes {
+        if bytes || (self.entry_list(a) && self.entry_list(b)) {
             self.concatenations.insert(term.clone(), (a.into(), b.into()));
         }
         let count = self
