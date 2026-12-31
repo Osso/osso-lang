@@ -1078,8 +1078,9 @@ impl<'a> Prover<'a> {
             let entry = item_at(&after, &at);
             let previous = item_at(&before, &old);
             self.tell(&format!(
-                "(assert (=> (distinct {key} {written}) (ite (>= {old} 0) \
-                 (and (= {at} {expected}) (= {entry} {previous})) (< {at} 0))))"
+                "(assert (=> (distinct {key} {written}) \
+                 (and (= (>= {old} 0) (>= {at} 0)) \
+                      (=> (>= {old} 0) (and (= {at} {expected}) (= {entry} {previous}))))))"
             ))?;
             after = before;
             at = old;
