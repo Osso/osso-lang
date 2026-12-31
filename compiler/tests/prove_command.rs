@@ -51,7 +51,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 104, "{report}");
+    assert_eq!(proved, 105, "{report}");
     for law in [
         "gcd_parity",
         "optional_success",
@@ -93,6 +93,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "list_fill",
         "byte_edges",
         "byte_search",
+        "reverse_byte_search",
         "byte_count",
         "byte_split_once",
         "known_prefix",
@@ -159,6 +160,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "bytes::starts_with",
         "bytes::ends_with",
         "bytes::find",
+        "bytes::rfind",
         "bytes::contains",
         "bytes::count",
         "bytes::split",
@@ -1150,6 +1152,31 @@ fn main() {}
             r#"disproved: counted "wrong""#,
             r#"unknown: counted "dynamic""#,
         ],
+        "{report}"
+    );
+}
+
+#[test]
+fn reverse_byte_search_distinguishes_overlapping_binary_matches() {
+    let file = "binary_search.osl";
+    write_program(
+        file,
+        r#"pure fn last() -> bool
+    ensures result
+{
+    b"\xff\0\xff\0\xff".rfind(b"\xff\0\xff") == Some(2)
+        && b"\0".rfind(b"\0\0") == None
+}
+pure fn wrong() -> Option<int>
+    ensures result == Some(0)
+{ b"\xff\0\xff\0\xff".rfind(b"\xff\0\xff") }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: binary_search "last""#, r#"disproved: binary_search "wrong""#,],
         "{report}"
     );
 }

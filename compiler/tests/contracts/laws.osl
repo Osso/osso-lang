@@ -579,6 +579,18 @@ pure fn byte_search(data: bytes, part: bytes, start: int, candidate: int)
     }
 }
 
+pure fn reverse_byte_search(data: bytes, part: bytes) -> bool
+    ensures result
+{
+    assert(data.rfind(b"") == Some(data.len()));
+    let Some(at) = data.rfind(part) else {
+        return !data.contains(part);
+    };
+    data.starts_with(part, at)
+        && data.slice(..at) + part + data.slice(at + part.len()..) == data
+        && (at == data.len() || data.find(part, at + 1) == None)
+}
+
 pure fn byte_count(data: bytes, part: bytes) -> int
     ensures if part.is_empty() {
         result == data.len() + 1

@@ -3354,13 +3354,18 @@ impl<'a> Prover<'a> {
         let matches = bytes_match_at(data, part, start);
         state.path.push(format!("(= (= {index} {start}) {matches})"));
         let found = format!("(>= {index} 0)");
-        let at_hit = bytes_match_at(data, part, &index);
-        let end = format!("(+ {index} (seq.len {part}))");
-        let after = sequence_tail(data, &end);
-        let rebuilt = format!("(seq.++ (seq.extract {data} 0 {index}) {part} {after})");
-        state.path.push(format!(
-            "(=> {found} (and (<= {start} {index}) (<= {end} (seq.len {data})) {at_hit} (= {rebuilt} {data})))"
-        ));
+        let hit = byte_match_facts(data, part, &index);
+        state.path.push(format!("(=> {found} (and (<= {start} {index}) {hit}))"));
+        self.option_value(ty, &found, index)
+    }
+
+    fn rfind_bytes(&mut self, data: &str, part: &str, ty: &Type, state: &mut State) -> Step<Term> {
+        let index = format!("(last_byte_match {data} {part})");
+        let found = bytes_contain(data, part);
+        let hit = byte_match_facts(data, part, &index);
+        let later = format!("(seq.indexof {data} {part} (+ {index} 1))");
+        state.path.push(format!("(=> {found} (and (>= {index} 0) {hit} (= {later} (- 1))))"));
+        state.path.push(format!("(=> (= (seq.len {part}) 0) (= {index} (seq.len {data})))"));
         self.option_value(ty, &found, index)
     }
 
@@ -3510,6 +3515,7 @@ impl<'a> Prover<'a> {
                     self.find_bytes(a, b, start, ty, state)?
                 }
             }
+            "bytes::rfind" => self.rfind_bytes(a, b, ty, state)?,
             "bytes::contains" => bytes_contain(a, b),
             "bytes::ends_with" => bytes_match_at(a, b, &format!("(- (seq.len {a}) (seq.len {b}))")),
             "List::get" | "List::first" | "List::last" => {
@@ -3588,6 +3594,14 @@ fn binary_word(data: &str, at: &str, size: usize, signed: bool, big: &str) -> Te
 /// then a false contract is `proved` (https://github.com/Z3Prover/z3/issues/11545).
 fn one_item(item: &str) -> Term {
     format!("(seq.unit (box {item}))")
+}
+
+fn byte_match_facts(data: &str, part: &str, index: &str) -> Term {
+    let at_hit = bytes_match_at(data, part, index);
+    let end = format!("(+ {index} (seq.len {part}))");
+    let after = sequence_tail(data, &end);
+    let rebuilt = format!("(seq.++ (seq.extract {data} 0 {index}) {part} {after})");
+    format!("(and (<= {end} (seq.len {data})) {at_hit} (= {rebuilt} {data}))")
 }
 
 fn bytes_contain(data: &str, part: &str) -> Term {
