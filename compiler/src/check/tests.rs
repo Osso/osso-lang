@@ -237,6 +237,62 @@ fn mixed_list_help_requires_identical_trait_arguments() {
     );
 }
 
+fn mixed_list_in_modules(imports: &str, argument: &str, binding: &str) -> Vec<String> {
+    let traits = "pub trait Tag<T> {} pub struct Token {}";
+    let items = format!(
+        "use traits::{{Tag, Token}}; pub struct A: Tag<{argument}> {{}} pub struct B: Tag<{argument}> {{}}"
+    );
+    let app =
+        format!("use items::{{A, B}}; {imports} fn f() {{ let {binding} = [A {{}}, B {{}}]; }}");
+    check_all(&[("traits", traits), ("items", &items), ("app", &app)])
+}
+
+#[test]
+fn mixed_list_help_names_a_directly_imported_trait() {
+    let imports = "use traits::Tag;";
+    assert_eq!(
+        mixed_list_in_modules(imports, "int", "items"),
+        [
+            "E0401 this item is `B`, but the others are `A` [write the type of the list: `let items: List<Tag<int>> = [...];`]"
+        ]
+    );
+    assert_eq!(mixed_list_in_modules(imports, "int", "items: List<Tag<int>>"), NONE);
+}
+
+#[test]
+fn mixed_list_help_qualifies_a_trait_shadowed_by_a_local_trait() {
+    let imports = "use traits; trait Tag<T> {}";
+    assert_eq!(
+        mixed_list_in_modules(imports, "int", "items"),
+        [
+            "E0401 this item is `B`, but the others are `A` [write the type of the list: `let items: List<traits::Tag<int>> = [...];`]"
+        ]
+    );
+    assert_eq!(mixed_list_in_modules(imports, "int", "items: List<traits::Tag<int>>"), NONE);
+}
+
+#[test]
+fn mixed_list_help_suggests_an_enum_for_an_inaccessible_trait_argument() {
+    assert_eq!(
+        mixed_list_in_modules("use traits::Tag;", "Token", "items"),
+        [
+            "E0401 this item is `B`, but the others are `A` [all items have one type; for a mix, declare an `enum` with a variant for each type]"
+        ]
+    );
+}
+
+#[test]
+fn mixed_list_help_qualifies_a_trait_argument_visible_through_its_module() {
+    let imports = "use traits; use traits::Tag;";
+    assert_eq!(
+        mixed_list_in_modules(imports, "Token", "items"),
+        [
+            "E0401 this item is `B`, but the others are `A` [write the type of the list: `let items: List<Tag<traits::Token>> = [...];`]"
+        ]
+    );
+    assert_eq!(mixed_list_in_modules(imports, "Token", "items: List<Tag<traits::Token>>"), NONE);
+}
+
 #[test]
 fn mixed_collection_help_requires_one_trait_for_the_whole_list() {
     let source = "trait Tag {} trait Other {}
