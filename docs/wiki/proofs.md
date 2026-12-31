@@ -56,7 +56,7 @@ After the bounds check on a list or byte slice, `slice_count` computes a width f
 
 An explicit fixed-width range does not need an exact source length or a numeric start. This lookup matches terms; it does not use symbolic bound equalities or simplify general differences. `counted_part` records the exact result length on the current path so a bounded fold or loop can use it. See `binary_read_loop` in the [test evidence](../specs/proofs.md#tests-asserting-this-spec) for the two-byte case at a symbolic offset.
 
-For `take` and `skip`, `clipped_part` needs an exact source length and uses `known_integer` for the argument. It recognizes integer numerals, negated numerals and standalone equalities to a nonnegative integer that fits `usize` on the current path. The runtime's `count_of` clips the argument to `0..=usize::MAX` before the prover limits it to the source length. `counted_part` records the result length as a path equality. If count recognition fails, the prover still models the part but adds no exact length through this mechanism. See `slice_counts_follow_checked_bounds_and_clipping` in the [test evidence](../specs/proofs.md#tests-asserting-this-spec).
+For `take` and `skip`, `clipped_part` needs an exact source length and uses `known_integer` for the argument. See [known integers](#known-integers) for how it reads the argument. The runtime's `count_of` clips the argument to `0..=usize::MAX` before the prover limits it to the source length. `counted_part` records the result length as a path equality. If count recognition fails, the prover still models the part but adds no exact length through this mechanism. See `slice_counts_follow_checked_bounds_and_clipping` in the [test evidence](../specs/proofs.md#tests-asserting-this-spec).
 
 ## Byte reads, writes and direct slices
 
@@ -162,17 +162,21 @@ For a width of `size` bytes, the result is `None` unless `0 <= at <= data.len() 
 
 A proof that uses the model lists `std::binary::read` as a trusted function. See [binary read coverage](../specs/proofs.md#what-prove-knows) for the supported calls.
 
+## Known integers
+
+`known_integer` in [`compiler/src/prove/closures.rs`](../../compiler/src/prove/closures.rs) reads an integer numeral or a unary minus applied to one. If the term does not supply a literal, it looks for a standalone equality to such a literal in the current path facts, in either operand order. It does not follow equality chains or ask the solver to infer a value. The lookup does not require the integer to fit `usize`; `exact_count` uses the same equality search but reads only values that parse as `usize`.
+
 ## Integer powers and shifts
 
-`compiler/src/prove.rs` checks that the exponent or shift count is in `0..=4294967295` (`u32::MAX`) before it calls `power_or_shift`. The helper uses `known_integer` in `compiler/src/prove/closures.rs`. It reads an integer literal or a direct equality with a nonnegative integer in the current path facts, such as `requires e == 3`. It does not ask the solver to infer an exact value from other constraints. If the panic check passes, the helper still needs a known value in `0..=64`; otherwise it gives `unknown`.
+`compiler/src/prove.rs` checks that the exponent or shift count is in `0..=4294967295` (`u32::MAX`) before it calls `power_or_shift`. If the panic check passes, the helper still needs a value from `known_integer` in `0..=64`; otherwise it gives `unknown`.
 
 For `int::pow`, the SMT term is `1` for exponent 0 and the base for exponent 1. For exponents 2 through 64, it binds the base once and uses that value as each factor in an exact integer product. For shifts, the helper computes the exact positive factor `2^count`. `int::shift_left` uses SMT integer multiplication; `int::shift_right` uses SMT `div`, which rounds down with a positive divisor. For example, `(-3).shift_right(1)` gives `-2`, not `-1`. A proof that uses these models lists the methods it uses as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for test coverage.
 
 ## Signed integer masks
 
-In [`compiler/src/prove.rs`](../../compiler/src/prove.rs), `bit_operation` uses `known_integer` to find a mask. It checks the argument first and then the receiver. A numeral must fit `u64`; a direct equality in the current path can also supply the value, but that lookup first requires the numeral to fit `usize`. The lookup does not ask the solver to infer a constant from other facts. If neither operand supplies a mask, the call gives `unknown`.
+In [`compiler/src/prove.rs`](../../compiler/src/prove.rs), `bit_operation` uses `known_integer` to check the argument first and then the receiver. It accepts a nonnegative mask that fits `u64` or a negative mask whose bitwise complement fits `u64`. If neither operand supplies such a mask, the call gives `unknown`.
 
-`masked_bits` splits the mask into runs of set bits. For a run from bit `lo` through bit `hi - 1`, it computes `(x mod 2^hi) - (x mod 2^lo)`, where `x` is the other operand. The positive moduli select the low two’s-complement bits even when `x` is negative. A run that includes bit 63 uses `2^64` as its upper modulus. The prover sums the run values to get the shared bits `s`; a zero mask gives `s = 0`. AND returns `s`, OR returns `x + mask - s`, and XOR returns `x + mask - 2*s`. These operations use exact SMT integers, not a 64-bit conversion of `x` or the result. The proof report lists the modeled methods as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for fixture coverage and gaps.
+`masked_bits` splits the nonnegative mask, or the complement of a negative mask, into runs of set bits. For a run from bit `lo` through bit `hi - 1`, it computes `(x mod 2^hi) - (x mod 2^lo)`, where `x` is the other operand. The positive moduli select the low two’s-complement bits even when `x` is negative. A run that includes bit 63 uses `2^64` as its upper modulus. The sum `t` of the run values is zero when there are no set bits. The shared bits `s` are `t` for a nonnegative mask and `x - t` for a negative mask. AND returns `s`, OR returns `x + mask - s`, and XOR returns `x + mask - 2*s`, using the original signed mask. The model uses exact SMT integers and lists the modeled methods as trusted.
 
 ## Ratio parts and nearest-integer rounding
 
