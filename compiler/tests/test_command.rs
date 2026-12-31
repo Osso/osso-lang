@@ -596,6 +596,25 @@ fn main() {}
 }
 
 #[test]
+fn equal_parameters_can_share_a_nonempty_generated_value() {
+    let main = r#"pure fn lists(xs: List<int>, ys: List<int>)
+    requires xs == ys && xs.len() == 4 ensures true { assert(ys.len() == 4); }
+pure fn packets(xs: bytes, ys: bytes)
+    requires ys == xs && xs.len() == 4 ensures true { assert(ys.len() == 4); }
+pure fn texts(xs: str, ys: str)
+    requires xs == ys && xs.char_count() == 4 ensures true { assert(ys.char_count() == 4); }
+fn main() {}
+"#;
+    let project = Project::new("equal_arguments", &[("main.osl", main)]);
+    for args in [&["--counts"][..], &["--counts", "--release", "--contracts"]] {
+        let (report, code) = project.test(args);
+        assert_eq!(code, 0, "{report}");
+        assert_eq!(report.matches("generated inputs\n").count(), 3, "{report}");
+        assert!(report.contains("3 passed, 0 failed"), "{report}");
+    }
+}
+
+#[test]
 fn literal_requirements_guide_only_the_compared_arguments() {
     let main = r#"pure fn packet(data: bytes, sep: bytes) -> bytes
     requires sep == b"\xff\x00" && data.len() == 4

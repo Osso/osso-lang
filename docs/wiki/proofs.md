@@ -9,11 +9,11 @@ How `osso prove` and generated contract checks work. The contract is in [proofs.
 3. **Call.** The prover can inline a resolved Osso body without a contract, including [supported direct calls with mutable arguments](#direct-calls-with-mutable-places). For a supported call with a contract, the caller must meet `requires` and then knows only `ensures`. The prover checks each combination of function and concrete type arguments separately. For example, `identity<int>` and `identity<bool>` need two proofs. Selecting `identity` by name or with `--all` still gives `unknown` for the generic declaration. Recursion at the same types reuses the same obligation. For example, a call from `step<bool>` to `step<int>` can reuse the latter proof on the next `step<int>` call. To stop unbounded expansion such as `T` to `List<T>`, the prover limits the combined type arguments of a contract dependency to 32 type parts. `List<int>` counts as two. A call can also branch into many different types. Each selected function has a separate limit of 16 specializations per dependency, including indirect calls. This makes recursion an induction, so it assumes that the calls end.
 4. **Check the example.** The values become arguments of the compiled function. Only a real panic gives `disproved`. A generic specialization has no standalone test. A solver example for it blocks the caller's proof but does not count as a failure of the caller. The prover can still replay an example it finds for the caller itself.
 
-## Literal arguments in generated checks
+## Argument hints in generated checks
 
-`literal_inputs` in `compiler/src/contract_numbers.rs` walks each `requires`
+`input_hints` in `compiler/src/contract_numbers.rs` walks each `requires`
 through `&&` and `||`. It looks for a direct `==` comparison in either operand
-order. On the parameter side, it accepts a local reference or a local reference
+order. When both operands are distinct parameters of the same type, the later parameter can take a copy of the earlier generated value. The hint stores the argument index in declaration order, not the local ID. This reuses the existing value without drawing another length. For literal hints on the parameter side, it accepts a local reference or a local reference
 wrapped in an `int`-to-`num` conversion. The linker keeps hints only for parameter
 locals and uses their declared types. For example, `-257.0 == n` can suggest
 `-257` for `n: int`.

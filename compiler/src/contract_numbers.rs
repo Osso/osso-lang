@@ -9,14 +9,15 @@ use crate::literal;
 use crate::program::{ModuleId, Program};
 use crate::resolve::ItemId;
 use foldhash::HashMap;
+use osso_runtime::contract::Hint;
 use osso_runtime::value::Data;
 
-pub fn literal_inputs(
+pub fn input_hints(
     analysis: &Analysis,
     body: &Body,
     program: &Program,
     module: ModuleId,
-) -> HashMap<LocalId, Vec<Constant>> {
+) -> HashMap<LocalId, Vec<Hint>> {
     let mut constants = Constants::new(analysis);
     let mut inputs = HashMap::default();
     let mut pending: Vec<_> = body.requires.iter().collect();
@@ -25,17 +26,30 @@ pub fn literal_inputs(
         match operator {
             BinaryOp::And | BinaryOp::Or => pending.extend([right.as_ref(), left.as_ref()]),
             BinaryOp::Eq => {
-                if let Some((local, value)) = constants
+                if let Some((local, earlier)) = equal_parameters(body, left, right) {
+                    inputs.entry(local).or_insert_with(Vec::new).push(Hint::Earlier(earlier));
+                } else if let Some((local, value)) = constants
                     .literal_input(&left.kind, right, program, module)
                     .or_else(|| constants.literal_input(&right.kind, left, program, module))
                 {
-                    inputs.entry(local).or_insert_with(Vec::new).push(value);
+                    inputs.entry(local).or_insert_with(Vec::new).push(Hint::Literal(value));
                 }
             }
             _ => {}
         }
     }
     inputs
+}
+
+/// Generate in declaration order even when the comparison is written in reverse.
+fn equal_parameters(body: &Body, left: &Expr, right: &Expr) -> Option<(LocalId, usize)> {
+    let (ExprKind::Local(a), ExprKind::Local(b)) = (&left.kind, &right.kind) else { return None };
+    if a == b || left.ty != right.ty {
+        return None;
+    }
+    let i = body.params.iter().position(|id| id == a)?;
+    let j = body.params.iter().position(|id| id == b)?;
+    Some((body.params[i.max(j)], i.min(j)))
 }
 
 struct Constants<'a> {

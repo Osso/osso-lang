@@ -16,7 +16,13 @@ use std::time::{Duration, Instant};
 pub struct Input {
     pub name: String,
     pub shape: Shape,
-    pub literals: Vec<Constant>,
+    pub hints: Vec<Hint>,
+}
+
+#[derive(Clone)]
+pub enum Hint {
+    Literal(Constant),
+    Earlier(usize),
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -87,7 +93,11 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
     let named = if guided { named } else { &[] };
     let mut source =
         Source { state: case as u64, size, named, room: MAX_NAMED_ITEMS, known: named.to_vec() };
-    inputs.iter().map(|input| source.argument(input, guided)).collect()
+    let mut args = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        args.push(source.argument(input, guided, &args)?);
+    }
+    Some(args)
 }
 
 /// Calls the function with one input. Gives the failure, if there is one.
@@ -250,9 +260,12 @@ impl Source<'_> {
         count
     }
 
-    fn argument(&mut self, input: &Input, guided: bool) -> Option<Value> {
-        if guided && !input.literals.is_empty() && self.below(2) == 0 {
-            let literal = &input.literals[self.below(input.literals.len())];
+    fn argument(&mut self, input: &Input, guided: bool, args: &[Value]) -> Option<Value> {
+        if guided && !input.hints.is_empty() && self.below(2) == 0 {
+            let literal = match &input.hints[self.below(input.hints.len())] {
+                Hint::Earlier(index) => return Some(args[*index].clone()),
+                Hint::Literal(literal) => literal,
+            };
             let size = match literal {
                 Constant::Str(text) => text.len(),
                 Constant::Bytes(data) => data.len(),

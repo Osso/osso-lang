@@ -3,7 +3,7 @@
 use crate::analysis::Analysis;
 use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
-use crate::contract_numbers::{literal_inputs, numbers};
+use crate::contract_numbers::{input_hints, numbers};
 use crate::diagnostic::Diagnostic;
 use crate::foreign::{self, path_in_module};
 use crate::hir::{Body, LocalId};
@@ -407,13 +407,13 @@ impl<'a> Linker<'a> {
         if signature.receiver == Some(true) || signature.params.iter().any(|param| param.mutable) {
             return Err("it has a `mut` parameter");
         }
-        let mut literals = literal_inputs(self.analysis, body, self.program, id.item.module);
+        let mut hints = input_hints(self.analysis, body, self.program, id.item.module);
         let input = |id: &LocalId| {
             let local = &body.locals[id.0 as usize];
             Input {
                 name: local.name.to_string(),
                 shape: self.shape(&local.ty),
-                literals: literals.remove(id).unwrap_or_default(),
+                hints: hints.remove(id).unwrap_or_default(),
             }
         };
         let inputs: Vec<_> = body.params.iter().map(input).collect();
