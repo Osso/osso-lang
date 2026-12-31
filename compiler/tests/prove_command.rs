@@ -456,9 +456,14 @@ pure fn negative() -> int
 pure fn invalid() -> int
     ensures true
 { 1.shift_right(4294967296) }
-pure fn large() -> int
-    ensures result == -1
-{ (-3).shift_right(65) }
+pure fn boundary(bits: int) -> int
+    requires bits >= 0 && bits <= 64
+    ensures result < 18446744073709551616
+{ 1.shift_left(bits) }
+pure fn large(bits: int) -> int
+    requires 0 <= bits && bits <= 65
+    ensures result < 0
+{ (-3).shift_right(bits) }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -470,10 +475,12 @@ pure fn large() -> int
             r#"disproved: shifts "truncated""#,
             r#"disproved: shifts "negative""#,
             r#"disproved: shifts "invalid""#,
+            r#"disproved: shifts "boundary""#,
             r#"unknown: shifts "large""#,
         ],
         "{report}"
     );
+    assert!(report.contains("bits = 64"), "{report}");
     for count in ["-1", "4294967296"] {
         assert!(report.contains(&format!("{count} is not a valid number of bits")), "{report}");
     }

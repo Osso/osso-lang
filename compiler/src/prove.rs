@@ -2774,6 +2774,24 @@ impl<'a> Prover<'a> {
         Ok(result)
     }
 
+    fn scale_integer(
+        &mut self,
+        path: &str,
+        base: &str,
+        count: &str,
+        state: &mut State,
+    ) -> Step<Term> {
+        if path == "int::pow" {
+            return integer_power(base, count, state);
+        }
+        let scale = self.shift_factor(count, state)?;
+        Ok(match path {
+            "int::shift_right" => format!("(div {base} {scale})"),
+            _ if base == "1" => scale,
+            _ => format!("(* {base} {scale})"),
+        })
+    }
+
     fn shift_factor(&mut self, count: &str, state: &mut State) -> Step<Term> {
         if let Some(n @ 0..=POWER_LIMIT) = known_power(count, state) {
             return Ok((1u128 << n).to_string());
@@ -2785,11 +2803,11 @@ impl<'a> Prover<'a> {
         if exceeds_limit? {
             return unknown(format!("`prove` needs a shift count in 0..={POWER_LIMIT}"));
         }
-        let mut factor = (1u128 << POWER_LIMIT).to_string();
-        for n in (0..POWER_LIMIT).rev() {
-            factor = format!("(ite (= bits {n}) {} {factor})", 1u128 << n);
-        }
-        Ok(format!("(let ((bits {count})) {factor})"))
+        let cases: String =
+            (0..POWER_LIMIT).map(|n| format!("(ite (= bits {n}) {} ", 1u128 << n)).collect();
+        let last = 1u128 << POWER_LIMIT;
+        let close = ")".repeat(POWER_LIMIT);
+        Ok(format!("(let ((bits {count})) {cases}{last}{close})"))
     }
 
     fn exact_number(&self, term: &str) -> Option<Value> {
@@ -3503,16 +3521,7 @@ impl<'a> Prover<'a> {
             "int::bit_and" | "int::bit_or" | "int::bit_xor" => bit_operation(path, a, b, state)?,
             "int::pow" | "int::shift_left" | "int::shift_right" => {
                 self.require(state, format!("(<= 0 {b} {})", u32::MAX), site)?;
-                if path == "int::pow" {
-                    integer_power(a, b, state)?
-                } else {
-                    let scale = self.shift_factor(b, state)?;
-                    match path {
-                        "int::shift_right" => format!("(div {a} {scale})"),
-                        _ if a == "1" => scale,
-                        _ => format!("(* {a} {scale})"),
-                    }
-                }
+                self.scale_integer(path, a, b, state)?
             }
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
             "float::abs" => format!("(fp.abs {a})"),
