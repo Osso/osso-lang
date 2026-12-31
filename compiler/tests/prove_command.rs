@@ -1063,6 +1063,41 @@ fn main() {}
 }
 
 #[test]
+fn tuple_bounds_drive_utf8_continuation_loops() {
+    let file = "scalars.osl";
+    write_program(
+        file,
+        r#"use std::utf8::{decode, Decoded};
+pure fn pair() -> Decoded
+    ensures result == Decoded::Scalar(233, 2)
+{ decode(b"\xc3\xa9") }
+pure fn missing() -> Decoded
+    ensures result == Decoded::Incomplete
+{ decode(b"\xe2\x82") }
+pure fn four() -> Decoded
+    ensures result == Decoded::Scalar(128512, 4)
+{ decode(b"\xf0\x9f\x98\x80") }
+pure fn invalid() -> Decoded
+    ensures result == Decoded::Incomplete
+{ decode(b"\xed\xa0\x80") }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: scalars "pair""#,
+            r#"proved: scalars "missing""#,
+            r#"proved: scalars "four""#,
+            r#"disproved: scalars "invalid""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn counted_loop_methods_preserve_order_and_inclusion() {
     let file = "counted.osl";
     write_program(

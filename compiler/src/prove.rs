@@ -75,6 +75,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         open: 0,
         pending: Vec::new(),
         names: 0,
+        tuple_fields: HashMap::default(),
         literal_lengths: HashMap::default(),
         list_steps: 0,
         updates: HashMap::default(),
@@ -276,12 +277,14 @@ struct Prover<'a> {
     /// Declarations that can refer to each other.
     pending: Vec<(String, String)>,
     names: usize,
+    /// Keep the field terms of constructed tuples, including literal loop bounds.
+    tuple_fields: HashMap<Term, Vec<Term>>,
     /// Exact lengths of list literals and their aliases, for ordered folds.
     literal_lengths: HashMap<Term, usize>,
     list_steps: usize,
     /// Length-preserving writes: the old sequence, the start and the replacement.
     updates: HashMap<Term, (Term, Term, Replacement)>,
-    /// A slice of a changed sequence and its starting position in that sequence.
+    /// A checked slice and its starting position in the source sequence.
     slices: HashMap<Term, (Term, Term)>,
     /// An observation after a list mutation also observes the original list at that index.
     read_sources: HashMap<Term, Term>,
@@ -858,6 +861,9 @@ impl<'a> Prover<'a> {
 
     fn field(&mut self, ty: &Type, variant: usize, index: usize, value: &str) -> Step<Term> {
         let name = self.sort(ty)?;
+        if let Some(fields) = self.tuple_fields.get(value) {
+            return Ok(fields[index].clone());
+        }
         Ok(project(&name, variant, index, value))
     }
 
@@ -1433,7 +1439,12 @@ impl<'a> Prover<'a> {
     ) -> Step<Flows<Term>> {
         let flows = self.eval_all(frame, fields, state)?;
         self.then(flows, |this, state, values| {
-            Ok(vec![(state, Exit::Value(this.data(ty, variant, &values)?))])
+            let mut value = this.data(ty, variant, &values)?;
+            if matches!(ty, Type::Tuple(_)) && !values.is_empty() {
+                value = this.short(value, ty)?;
+                this.tuple_fields.insert(value.clone(), values);
+            }
+            Ok(vec![(state, Exit::Value(value))])
         })
     }
 
