@@ -51,10 +51,11 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 108, "{report}");
+    assert_eq!(proved, 109, "{report}");
     for law in [
         "gcd_parity",
         "integer_powers",
+        "signed_shifts",
         "optional_success",
         "nearest_integer",
         "ratio_parts",
@@ -135,6 +136,8 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "Option::and_then",
         "Option::is_some_and",
         "int::pow",
+        "int::shift_left",
+        "int::shift_right",
         "num::fixed",
         "num::round",
         "num::numerator",
@@ -389,6 +392,47 @@ pure fn large() -> int
     );
     for exponent in ["-1", "4294967296"] {
         assert!(report.contains(&format!("{exponent} is not a valid exponent")), "{report}");
+    }
+}
+
+#[test]
+fn signed_shifts_round_down_and_replay_invalid_counts() {
+    let file = "shifts.osl";
+    write_program(
+        file,
+        r#"pure fn scale(n: int, bits: int) -> int
+    requires bits == 4
+    ensures result == n * 16
+{ n.shift_left(bits) }
+pure fn truncated() -> int
+    ensures result == -1
+{ (-3).shift_right(1) }
+pure fn negative() -> int
+    ensures true
+{ 1.shift_left(-1) }
+pure fn invalid() -> int
+    ensures true
+{ 1.shift_right(4294967296) }
+pure fn large() -> int
+    ensures result == -1
+{ (-3).shift_right(65) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: shifts "scale""#,
+            r#"disproved: shifts "truncated""#,
+            r#"disproved: shifts "negative""#,
+            r#"disproved: shifts "invalid""#,
+            r#"unknown: shifts "large""#,
+        ],
+        "{report}"
+    );
+    for count in ["-1", "4294967296"] {
+        assert!(report.contains(&format!("{count} is not a valid number of bits")), "{report}");
     }
 }
 

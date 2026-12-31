@@ -27,6 +27,16 @@ pure fn integer_powers(n: int) -> bool
         && 2.pow(64) == 18446744073709551616
 }
 
+pure fn signed_shifts(n: int) -> bool
+    ensures result
+{
+    n.shift_left(0) == n
+        && n.shift_right(0) == n
+        && n.shift_left(64).shift_right(64) == n
+        && n.shift_right(8) == n.div(256)
+        && n.shift_right(8).shift_left(8) + n % 256 == n
+}
+
 pure fn gcd_parity(n: int) -> int
     ensures result == if n % 2 == 0 { 2 } else { 1 }
 {

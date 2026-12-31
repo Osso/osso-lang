@@ -43,9 +43,9 @@ pub struct int: Show & Ord & Hash {
     pub pure fn bit_or(self, other: int) -> int;
     /// The bits that exactly one of the numbers has.
     pub pure fn bit_xor(self, other: int) -> int;
-    /// The same as `self * 2.pow(count)`. No bit is lost. It panics when `count` is negative.
+    /// The same as `self * 2.pow(count)`. No bit is lost. Counts outside `0..=4294967295` panic.
     pub pure fn shift_left(self, count: int) -> int;
-    /// The same as `self.div(2.pow(count))`. It panics when `count` is negative.
+    /// The same as `self.div(2.pow(count))`, rounded down. Counts outside `0..=4294967295` panic.
     pub pure fn shift_right(self, count: int) -> int;
     /// How many bits the number has without its sign: 8 for 255 and -255, 9 for 256, and 0 for 0.
     pub pure fn bit_length(self) -> int;
