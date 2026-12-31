@@ -76,11 +76,11 @@ impl fmt::Display for Missing {
 }
 
 /// Earlier unguarded patterns, shared by all later arms.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Matrix<'a> {
     rows: Vec<Row<'a>>,
-    /// The root has no remaining columns. Store each variant's field rows already specialized.
-    variants: HashMap<usize, Vec<Row<'a>>>,
+    /// A single column can be indexed recursively. Keep sibling fields together in rows.
+    variants: HashMap<usize, Matrix<'a>>,
 }
 
 impl<'a> Matrix<'a> {
@@ -88,7 +88,11 @@ impl<'a> Matrix<'a> {
         match pattern {
             Shape::Or(choices) => choices.iter().for_each(|choice| self.push(choice)),
             Shape::Constructor(Constructor::Variant(index), fields) => {
-                self.variants.entry(*index).or_default().push(fields.iter().collect());
+                let child = self.variants.entry(*index).or_default();
+                match fields.as_slice() {
+                    [field] => child.push(field),
+                    _ => child.push_fields(fields.iter().collect()),
+                }
             }
             _ => self.rows.push(vec![pattern]),
         }
@@ -110,8 +114,7 @@ impl<'a> Matrix<'a> {
         if self.rows.iter().any(|row| matches_all(row[0])) {
             return None;
         }
-        uncovered(Column::Root(self), std::slice::from_ref(ty), space, build)
-            .map(|mut values| values.remove(0))
+        uncovered(self, std::slice::from_ref(ty), space, build).map(|mut values| values.remove(0))
     }
 
     /// Whether `row` can match a value that no earlier row matches.
@@ -130,10 +133,7 @@ impl<'a> Matrix<'a> {
         ty: &T,
         space: &impl Fn(&T) -> S,
     ) -> bool {
-        if !self.variants.is_empty() && self.rows.iter().any(|row| matches!(row[0], Shape::Any)) {
-            return false;
-        }
-        useful(Column::Root(self), &[row], std::slice::from_ref(ty), space)
+        useful(self, &[row], std::slice::from_ref(ty), space)
     }
 }
 
@@ -151,72 +151,51 @@ fn matches_all(shape: &Shape) -> bool {
 
 type Row<'a> = Vec<&'a Shape>;
 
-#[derive(Clone, Copy)]
-enum Column<'a> {
-    Root(&'a Matrix<'a>),
-    Fields(&'a [Row<'a>]),
-}
-
-impl<'a> Column<'a> {
-    fn rows(self) -> &'a [Row<'a>] {
-        match self {
-            Self::Root(matrix) => &matrix.rows,
-            Self::Fields(rows) => rows,
+impl<'a> Matrix<'a> {
+    fn push_fields(&mut self, row: Row<'a>) {
+        if let [Shape::Or(choices), rest @ ..] = &row[..] {
+            for choice in choices {
+                self.push_fields([&[choice], rest].concat());
+            }
+        } else {
+            self.rows.push(row);
         }
     }
 
-    fn expanded<'r>(self, rows: &'r [Row<'a>]) -> Column<'r> {
-        match self {
-            Self::Root(_) => self,
-            Self::Fields(_) => Column::Fields(rows),
-        }
+    fn only_wildcards(&self) -> bool {
+        self.variants.is_empty() && self.rows.iter().all(|row| *row[0] == Shape::Any)
     }
 
-    fn only_wildcards(self, rows: &[Row]) -> bool {
-        !matches!(self, Self::Root(matrix) if !matrix.variants.is_empty())
-            && rows.iter().all(|row| *row[0] == Shape::Any)
+    fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.variants.is_empty()
     }
 
-    fn specialize(
-        self,
-        rows: &[Row<'a>],
-        constructor: &Constructor,
-        arity: usize,
-    ) -> Cow<'a, [Row<'a>]> {
-        if let (Self::Root(matrix), Constructor::Variant(index)) = (self, constructor)
-            && rows.is_empty()
+    fn specialize(&self, constructor: &Constructor, arity: usize) -> Cow<'_, Self> {
+        if let Constructor::Variant(index) = constructor
+            && self.rows.is_empty()
         {
-            return Cow::Borrowed(matrix.variants.get(index).map_or(&[], Vec::as_slice));
+            return self
+                .variants
+                .get(index)
+                .map_or_else(|| Cow::Owned(Self::default()), Cow::Borrowed);
         }
-        Cow::Owned(specialize(rows, constructor, arity))
+        Cow::Owned(specialize(&self.rows, constructor, arity))
     }
 }
 
-/// Replaces each `Or` in the first column by one row for each choice.
-fn expand<'r, 'a>(rows: &'r [Row<'a>]) -> Cow<'r, [Row<'a>]> {
-    if !rows.iter().any(|row| matches!(row[0], Shape::Or(_))) {
-        return Cow::Borrowed(rows);
-    }
-    let mut expanded = Vec::new();
-    for row in rows {
-        append_choices(&mut expanded, row[0], &row[1..]);
-    }
-    Cow::Owned(expanded)
-}
-
-fn append_choices<'a>(rows: &mut Vec<Row<'a>>, first: &'a Shape, rest: &[&'a Shape]) {
-    if let Shape::Or(choices) = first {
-        for choice in choices {
-            append_choices(rows, choice, rest);
+impl<'a> FromIterator<Row<'a>> for Matrix<'a> {
+    fn from_iter(rows: impl IntoIterator<Item = Row<'a>>) -> Self {
+        let mut matrix = Self::default();
+        for row in rows {
+            matrix.push_fields(row);
         }
-    } else {
-        rows.push([&[first], rest].concat());
+        matrix
     }
 }
 
 /// The rows that accept `constructor`, with its fields in place of the first column.
-fn specialize<'a>(rows: &[Row<'a>], constructor: &Constructor, arity: usize) -> Vec<Row<'a>> {
-    let mut result = Vec::new();
+fn specialize<'a>(rows: &[Row<'a>], constructor: &Constructor, arity: usize) -> Matrix<'a> {
+    let mut result = Matrix::default();
     for row in rows {
         let mut fields: Row = match row[0] {
             Shape::Any => vec![&Shape::Any; arity],
@@ -224,46 +203,46 @@ fn specialize<'a>(rows: &[Row<'a>], constructor: &Constructor, arity: usize) -> 
             _ => continue,
         };
         fields.extend(&row[1..]);
-        result.push(fields);
+        result.push_fields(fields);
     }
     result
 }
 
 /// The rows that accept a value that no constructor in the first column names.
-fn defaults<'a>(rows: &[Row<'a>]) -> Vec<Row<'a>> {
+fn defaults<'a>(rows: &[Row<'a>]) -> Matrix<'a> {
     let open = rows.iter().filter(|row| *row[0] == Shape::Any);
     open.map(|row| row[1..].to_vec()).collect()
 }
 
 fn uncovered<T: Clone>(
-    column: Column,
+    column: &Matrix,
     types: &[T],
     space: &impl Fn(&T) -> Space<T>,
     build: &impl Fn(&T, &Constructor, &str, Vec<Missing>) -> Missing,
 ) -> Option<Vec<Missing>> {
     let Some((first, rest)) = types.split_first() else {
-        return column.rows().is_empty().then(Vec::new);
+        return column.is_empty().then(Vec::new);
     };
-    let rows = expand(column.rows());
+    let rows = &column.rows;
     let any_first = |rows: &[Row]| {
-        let mut values = uncovered(Column::Fields(&defaults(rows)), rest, space, build)?;
+        let mut values = uncovered(&defaults(rows), rest, space, build)?;
         values.insert(0, Missing::Any);
         Some(values)
     };
     // Without a constructor in the column, the type does not matter. This also ends recursion.
-    if column.only_wildcards(&rows) && !is_empty(first, space) {
-        return any_first(&rows);
+    if column.only_wildcards() && !is_empty(first, space) {
+        return any_first(rows);
     }
     let built = |constructor: Constructor, name: &str, fields: &[T]| {
-        let inner = column.specialize(&rows, &constructor, fields.len());
-        let mut values = uncovered(Column::Fields(&inner), &[fields, rest].concat(), space, build)?;
+        let inner = column.specialize(&constructor, fields.len());
+        let mut values = uncovered(&inner, &[fields, rest].concat(), space, build)?;
         let rest = values.split_off(fields.len());
         let mut result = vec![build(first, &constructor, name, values)];
         result.extend(rest);
         Some(result)
     };
     match space(first) {
-        Space::Integer | Space::Open => any_first(&rows),
+        Space::Integer | Space::Open => any_first(rows),
         Space::Product { name, fields } => built(Constructor::Product, &name, &fields),
         Space::Sum(cases) => cases
             .iter()
@@ -282,7 +261,7 @@ fn below(a: &Value, b: &Value) -> bool {
 }
 
 /// Keep the rest of each row that covers the point, or the gap immediately to its right.
-fn numeric_tails<'a>(rows: &[Row<'a>], point: &Value, after: bool) -> Vec<Row<'a>> {
+fn numeric_tails<'a>(rows: &[Row<'a>], point: &Value, after: bool) -> Matrix<'a> {
     let covers = |row: &&Row| match row[0] {
         Shape::Any => true,
         Shape::Interval(lo, hi) if !below(point, lo) => {
@@ -304,7 +283,7 @@ fn useful_interval(
     start: &Value,
     end: &Value,
     integer: bool,
-    mut useful_tail: impl FnMut(&[Row]) -> bool,
+    mut useful_tail: impl FnMut(&Matrix) -> bool,
 ) -> bool {
     if useful_tail(&numeric_tails(rows, start, false)) {
         return true;
@@ -327,42 +306,41 @@ fn useful_interval(
 }
 
 fn useful<T: Clone, S: Borrow<Space<T>>>(
-    column: Column,
+    column: &Matrix,
     row: &[&Shape],
     types: &[T],
     space: &impl Fn(&T) -> S,
 ) -> bool {
-    let Some((first, rest)) = types.split_first() else { return column.rows().is_empty() };
-    let rows = expand(column.rows());
+    let Some((first, rest)) = types.split_first() else { return column.is_empty() };
+    if !column.variants.is_empty() && column.rows.iter().any(|row| matches!(row[0], Shape::Any)) {
+        return false;
+    }
     match row[0] {
-        Shape::Or(choices) => {
-            let expanded = column.expanded(&rows);
-            choices
-                .iter()
-                .any(|choice| useful(expanded, &[&[choice], &row[1..]].concat(), types, space))
-        }
+        Shape::Or(choices) => choices
+            .iter()
+            .any(|choice| useful(column, &[&[choice], &row[1..]].concat(), types, space)),
         Shape::Interval(start, end) => useful_interval(
-            &rows,
+            &column.rows,
             start,
             end,
             matches!(space(first).borrow(), Space::Integer),
-            |tails| useful(Column::Fields(tails), &row[1..], rest, space),
+            |tails| useful(tails, &row[1..], rest, space),
         ),
         Shape::Constructor(constructor, fields) => {
-            let inner = column.specialize(&rows, constructor, fields.len());
+            let inner = column.specialize(constructor, fields.len());
             // No earlier arm can cover this constructor. Do not build its type's entire case list.
             if inner.is_empty() {
                 return true;
             }
             if fields.is_empty() {
-                return useful(Column::Fields(&inner), &row[1..], rest, space);
+                return useful(&inner, &row[1..], rest, space);
             }
             let types = [field_types(space(first).borrow(), constructor), rest].concat();
             let mut fields: Row = fields.iter().collect();
             fields.extend(&row[1..]);
-            useful(Column::Fields(&inner), &fields, &types, space)
+            useful(&inner, &fields, &types, space)
         }
-        Shape::Any => useful_wildcard(column, &rows, &row[1..], types, space),
+        Shape::Any => useful_wildcard(column, &row[1..], types, space),
     }
 }
 
@@ -374,21 +352,20 @@ fn field_types<'a, T>(space: &'a Space<T>, constructor: &Constructor) -> &'a [T]
     }
 }
 
-fn useful_wildcard<'a, T: Clone, S: Borrow<Space<T>>>(
-    column: Column<'a>,
-    rows: &[Row<'a>],
+fn useful_wildcard<T: Clone, S: Borrow<Space<T>>>(
+    column: &Matrix,
     tail: &[&Shape],
     types: &[T],
     space: &impl Fn(&T) -> S,
 ) -> bool {
     let rest = &types[1..];
     let whole = |constructor: Constructor, fields: &[T]| {
-        let inner = column.specialize(rows, &constructor, fields.len());
+        let inner = column.specialize(&constructor, fields.len());
         let row = [&vec![&Shape::Any; fields.len()][..], tail].concat();
-        useful(Column::Fields(&inner), &row, &[fields, rest].concat(), space)
+        useful(&inner, &row, &[fields, rest].concat(), space)
     };
-    let open = || useful(Column::Fields(&defaults(rows)), tail, rest, space);
-    if column.only_wildcards(rows) {
+    let open = || useful(&defaults(&column.rows), tail, rest, space);
+    if column.only_wildcards() {
         return open();
     }
     match space(&types[0]).borrow() {
@@ -412,6 +389,7 @@ mod tests {
         match ty {
             't' => Space::Sum(vec![case("Leaf", ""), case("Node", "tit")]),
             'b' => Space::Sum(vec![case("true", ""), case("false", "")]),
+            'w' => Space::Sum(vec![case("Empty", ""), case("Wrap", "b")]),
             'p' => Space::Product { name: String::new(), fields: vec!['b', 'b'] },
             'n' => Space::Sum(Vec::new()),
             _ => Space::Open,
@@ -465,6 +443,22 @@ mod tests {
             missing_text(&[pair(0, 0), pair(0, 1), pair(1, 1)], 'p').unwrap(),
             "(false, true)"
         );
+    }
+
+    #[test]
+    fn wrapped_choices_keep_the_outer_case_and_inner_gap() {
+        let wrap = |field| variant(1, vec![field]);
+        let yes = variant(0, vec![]);
+        let no = variant(1, vec![]);
+        let rows = [variant(0, vec![]), wrap(yes.clone())];
+        let mut cases = matrix(&rows);
+        assert_eq!(cases.missing(&'w', &space).unwrap().to_string(), "Wrap(false)");
+        assert!(!cases.is_useful(&wrap(yes.clone()), &'w', &space));
+        let either = wrap(Shape::Or(vec![yes, no]));
+        assert!(cases.is_useful(&either, &'w', &space));
+        cases.push(&either);
+        assert!(!cases.is_useful(&wrap(Shape::Any), &'w', &space));
+        assert_eq!(cases.missing(&'w', &space), None);
     }
 
     #[test]
