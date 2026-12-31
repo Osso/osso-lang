@@ -3,6 +3,7 @@
 
 use std::binary;
 use std::binary::{Format, Order};
+use std::utf8::{Decoded, decode};
 
 pure fn remainder(a: int, b: int) -> int
     requires b != 0
@@ -631,6 +632,23 @@ pure fn binary_read_at(data: bytes, at: int) -> Option<int>
     }
 {
     binary::read(data, at, Format::U16, Order::Big)
+}
+
+pure fn decoded_width(data: bytes, at: int) -> Decoded
+    requires at >= 0 && at <= data.len()
+    ensures match result {
+        Decoded::Scalar(point, size) => at + size <= data.len() && match size {
+            1 => point >= 0 && point <= 0x7f,
+            2 => point >= 0x80 && point <= 0x7ff,
+            3 => point >= 0x800 && point <= 0xffff && (point < 0xd800 || point > 0xdfff),
+            4 => point >= 0x10000 && point <= 0x10ffff,
+            _ => false,
+        },
+        Decoded::Invalid(n) => n >= 1 && n <= 3 && at + n <= data.len(),
+        Decoded::Incomplete => data.len() - at < 4,
+    }
+{
+    decode(data, at)
 }
 
 pure fn binary_read_loop(data: bytes, at: int) -> Option<int>
