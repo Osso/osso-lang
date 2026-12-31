@@ -221,18 +221,18 @@ pure fn symbolic_visits(k: int) -> int
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 3, "{report}");
+    assert_eq!(code, 1, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
         [
             r#"proved: map_literal_lengths "literal_values""#,
             r#"proved: map_literal_lengths "reversed_keys""#,
             r#"proved: map_literal_lengths "replaced_values""#,
-            r#"unknown: map_literal_lengths "symbolic_visits""#,
+            r#"disproved: map_literal_lengths "symbolic_visits""#,
         ],
         "{report}"
     );
-    assert!(report.contains("needs an exact length for `for`"), "{report}");
+    assert!(report.contains("k = 1"), "{report}");
 }
 
 #[test]
