@@ -277,6 +277,51 @@ pure fn wrong_first_value(pairs: List<(int, int)>) -> Option<int>
 }
 
 #[test]
+fn run_lookup_finds_a_key_and_uses_its_rightmost_value() {
+    let file = "runs.osl";
+    write_program(
+        file,
+        r#"pure fn seen(runs: List<(int, int)>, width: int) -> bool
+    ensures result == runs.any(run => run.0 == width)
+{ Map::from(runs).has(width) }
+
+pure fn rightmost(runs: List<(int, int)>, width: int, i: int) -> Option<int>
+    requires 0 <= i && i < runs.len()
+    requires runs[i].0 == width
+    requires runs.skip(i + 1).all(run => run.0 != width)
+    ensures result == Some(runs[i].1)
+{ Map::from(runs).get(width) }
+
+pure fn wrong_maximum_value(runs: List<(int, int)>) -> Option<int>
+    requires runs.len() == 2
+    requires runs[0] == (700000, 9)
+    requires runs[1] == (700000, 3)
+    ensures result == Some(9)
+{ Map::from(runs).get(700000) }
+"#,
+    );
+    for name in ["seen", "rightmost"] {
+        let (report, code) = osso_with_timeout(&["prove", &format!("runs::{name}"), file]);
+        assert_eq!(code, 0, "{report}");
+        assert_eq!(
+            verdicts_without_locations(&report),
+            [format!(r#"proved: runs "{name}""#)],
+            "{report}"
+        );
+    }
+
+    let (report, code) = osso_with_timeout(&["prove", "runs::wrong_maximum_value", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"disproved: runs "wrong_maximum_value""#],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result == Some(9)"), "{report}");
+    assert!(report.contains("runs = [(700000, 9), (700000, 3)]"), "{report}");
+}
+
+#[test]
 fn map_views_keep_insertion_order_and_repeated_values() {
     let file = "map_views.osl";
     write_program(
