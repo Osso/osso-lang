@@ -889,13 +889,13 @@ fn run_and_fmt_keep_the_exact_bytes_of_project_paths() {
         fs::write(project.join("message"), message).unwrap();
         fs::write(
             project.join("src/main.osl"),
-            "fn main() { print(include_text(\"../message\")); }\n",
+            "fn main() { print(include_text(\"../message\")); print(include_bytes(\"../message\")[0]); }\n",
         )
         .unwrap();
     }
     let ran = osso(&["run", "goodname"]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
-    assert_eq!(text(&ran.stdout), "real\n");
+    assert_eq!(text(&ran.stdout), "real\n114\n");
 
     let sources = [(raw.join("src/main.osl"), 111), (unicode.join("src/main.osl"), 222)];
     for (source, value) in &sources {
