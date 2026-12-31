@@ -2120,6 +2120,52 @@ fn recursive_expansions_distinguish_comparisons_within_one_error_pair() {
     }
 }
 
+const RECURSIVE_COMPARISON_EITHER: &str = "type Either<T> = Other | T;";
+
+#[test]
+fn recursive_fields_distinguish_union_comparisons_within_one_error_pair() {
+    assert_masked_recursive_union_conflict(
+        [
+            "E<(Other | int, Other | int | str, List<List<List<int>>>)>",
+            "E<(Other | str, Other | int | str, List<List<List<int>>>)>",
+        ],
+        |first| {
+            format!(
+                "{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {RECURSIVE_COMPARISON_EITHER}
+                struct Chain<X, A, B, C, D> {{
+                    value: int ! X | E<(Either<A>, U<A, B, C>, D)>,
+                    next: Option<Chain<E<(Either<int>, V<B, C, A>, List<D>)>, B, C, A, List<D>>>,
+                }}
+                fn take(x: Chain<Other, {first}, int, int, int>) {{}}"
+            )
+        },
+    );
+}
+
+#[test]
+fn recursive_calls_distinguish_union_comparisons_within_one_error_pair() {
+    assert_masked_recursive_union_conflict(
+        [
+            "E<(F<Other | int>, F<Other | int | str>, List<List<List<int>>>)>",
+            "E<(F<Other | str>, F<Other | int | str>, List<List<List<int>>>)>",
+        ],
+        |first| {
+            format!(
+                "{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {RECURSIVE_COMPARISON_EITHER}
+                struct F<T> {{}}
+                fn chain<X, A, B, C, D>(x: X, a: A, b: B, c: C, d: D) {{
+                    let result: int ! X | E<(F<Either<A>>, F<U<A, B, C>>, D)> = Err(x);
+                    print(result);
+                    let first: F<Either<int>> = F {{}};
+                    let second: F<V<B, C, A>> = F {{}};
+                    chain(E {{ v: (first, second, [d]) }}, b, c, a, [d]);
+                }}
+                fn take(a: {first}) {{ chain(Other {{}}, a, 2, 3, 4); }}"
+            )
+        },
+    );
+}
+
 #[test]
 fn third_recursive_field_expansion_checks_a_shifted_nested_parameter() {
     let cases = [
