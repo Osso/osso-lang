@@ -13,7 +13,7 @@ How `osso prove` and generated contract checks work. The contract is in [proofs.
 
 `input_hints` in `compiler/src/contract_numbers.rs` walks each `requires`
 through `&&` and `||`. It looks for a direct `==` comparison in either operand
-order. For two distinct parameters of the same type, the later parameter records the earlier argument index, not the local ID. Before drawing the arguments, `shared_arguments` uses all equality hints on the first candidate in each group of four. On the second, it makes one yes/no draw per comparison so that different arms of `||` can still apply. For each connected group, it draws once at the group's first position and reuses the value at the remaining positions. On the first candidate it chooses the source at random among members with literal hints, if any. That member can still draw an ordinary value. Otherwise it chooses from the whole group. This lets a later parameter supply the value when an earlier hint belongs to a different arm of `||`. Only the single draw spends length budget or records lengths for later arguments. For literal hints on the parameter side, it accepts a local reference or a local reference
+order. For two distinct parameters of the same type, the later parameter records the earlier argument index, not the local ID. Before drawing the arguments, `shared_arguments` uses all equality hints on the first candidate in each group of four. On the second, it makes one yes/no draw per comparison so that different arms of `||` can still apply. For each connected group, it draws once at the group's first position and reuses the value at the remaining positions. On the first candidate it chooses the source at random among members with direct literal or length hints, if any. That member can still draw an ordinary value. Otherwise it chooses from the whole group. This lets a later parameter supply the value when an earlier hint belongs to a different arm of `||`. Only the single draw spends length budget or records lengths for later arguments. For literal hints on the parameter side, it accepts a local reference or a local reference
 wrapped in an `int`-to-`num` conversion. The linker keeps hints only for parameter
 locals and uses their declared types. For example, `-257.0 == n` can suggest
 `-257` for `n: int`.
@@ -50,9 +50,11 @@ negation of a fractional division. A promoted `int` parameter cannot take a
 fractional hint.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
-four can use these hints. For each parameter with hints on those candidates,
-the generator makes a deterministic draw to decide whether to select one of its
-suggested values. The other two candidates use ordinary generation, without
+four can use these hints. For each draw, only the chosen source parameter's
+hints apply. The generator can select one suggested literal or use the ordinary
+shape generator. For `bytes` and `List` parameters it can select a target from
+direct `param.len() == N` comparisons before trying the shared number pool.
+The target applies to the outer value, not nested list items. The other two candidates use ordinary generation, without
 direct or named-number hints. Selection does not choose a branch or solve the
 condition. The check still runs the complete `requires` and rejects inputs that
 do not meet it.

@@ -643,6 +643,19 @@ fn main() {}
 }
 
 #[test]
+fn lengths_guide_the_compared_collections() {
+    let main = "pure fn sizes(a: bytes, b: List<int>, c: bytes, d: List<int>, e: bytes)
+    requires a.len() == 11 && 12 == b.len() && c.len() == 13 && d.len() == 14 && e.len() == 15
+    ensures true { assert(a.len() + e.len() == 26); }
+fn main() {}
+";
+    let project = Project::new("length_hints", &[("main.osl", main)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("1 passed, 0 failed"), "{report}");
+}
+
+#[test]
 fn equal_arguments_use_one_named_length_draw() {
     let main = "pure fn shared(a: bytes, b: bytes, c: bytes, d: bytes, e: bytes, f: bytes, g: bytes, h: bytes, extra: bytes)
     requires a == b && b == c && c == d && d == e && e == f && f == g && g == h

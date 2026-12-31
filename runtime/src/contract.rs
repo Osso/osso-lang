@@ -22,6 +22,7 @@ pub struct Input {
 #[derive(Clone, Default)]
 pub struct Hints {
     pub literals: Vec<Constant>,
+    pub lengths: Vec<usize>,
     pub equalities: Vec<Equality>,
 }
 
@@ -307,8 +308,13 @@ impl Source<'_> {
         Some(self.named[index] as usize)
     }
 
-    fn count(&mut self) -> usize {
-        let count = match self.named_count() {
+    fn count(&mut self, lengths: &[usize]) -> usize {
+        let target = if !lengths.is_empty() && self.below(2) == 0 {
+            Some(lengths[self.below(lengths.len())])
+        } else {
+            self.named_count()
+        };
+        let count = match target {
             Some(count) if count <= self.room => {
                 self.room -= count;
                 count
@@ -325,12 +331,15 @@ impl Source<'_> {
         let mut sources: Vec<_> = (0..inputs.len()).collect();
         let groups = argument_groups(inputs, |_, _| all || self.below(2) == 0);
         for group in groups {
-            // In a complete group, give a parameter with a literal hint priority.
+            // In a complete group, give a parameter with a direct hint priority.
             // Otherwise each independent pair halves the chance of keeping its hint.
             let hinted: Vec<_> = group
                 .iter()
                 .copied()
-                .filter(|&i| all && !inputs[i].hints.literals.is_empty())
+                .filter(|&i| {
+                    let hints = &inputs[i].hints;
+                    all && (!hints.literals.is_empty() || !hints.lengths.is_empty())
+                })
                 .collect();
             let choices = if hinted.is_empty() { &group } else { &hinted };
             let first = group[0];
@@ -366,11 +375,12 @@ impl Source<'_> {
                 return Some(literal.value());
             }
         }
-        self.value(&input.shape, 0)
+        let lengths = if guided { input.hints.lengths.as_slice() } else { &[] };
+        self.draw(&input.shape, 0, lengths)
     }
 
     fn string(&mut self) -> String {
-        let count = self.count();
+        let count = self.count(&[]);
         if count <= MAX_ITEMS || self.below(2) == 0 {
             return (0..count).map(|_| CHARS[self.below(CHARS.len())]).collect();
         }
@@ -386,6 +396,10 @@ impl Source<'_> {
 
     /// `None` when the value would have too many levels.
     fn value(&mut self, shape: &Shape, depth: usize) -> Option<Value> {
+        self.draw(shape, depth, &[])
+    }
+
+    fn draw(&mut self, shape: &Shape, depth: usize, lengths: &[usize]) -> Option<Value> {
         if depth > MAX_DEPTH {
             return None;
         }
@@ -405,18 +419,18 @@ impl Source<'_> {
             }),
             Shape::Str => Value::str(self.string()),
             Shape::Bytes => {
-                let count = self.count();
+                let count = self.count(lengths);
                 Value::object(Data::Bytes((0..count).map(|_| self.next() as u8).collect()))
             }
             Shape::Option(_) if self.below(3) == 0 => Value::option(None),
             Shape::Option(item) => Value::some(self.value(item, next)?),
-            Shape::List(item) => Value::list(self.items(item, next, false)?),
+            Shape::List(item) => Value::list(self.items(item, next, false, lengths)?),
             Shape::Set(item) => {
-                let items = self.items(item, next, true)?;
+                let items = self.items(item, next, true, &[])?;
                 Value::set(items.into_iter().map(|item| (item, ())).collect())
             }
             Shape::Map(entry) => {
-                let keys = self.items(&entry.0, next, true)?;
+                let keys = self.items(&entry.0, next, true, &[])?;
                 let entries: Option<_> =
                     keys.into_iter().map(|key| Some((key, self.value(&entry.1, next)?))).collect();
                 Value::map(entries?)
@@ -439,9 +453,16 @@ impl Source<'_> {
         })
     }
 
-    fn items(&mut self, item: &Shape, depth: usize, keys: bool) -> Option<Vec<Value>> {
+    fn items(
+        &mut self,
+        item: &Shape,
+        depth: usize,
+        keys: bool,
+        lengths: &[usize],
+    ) -> Option<Vec<Value>> {
         // Nested lists would grow with a power of the depth.
-        let count = if depth > 3 { self.count().min(1) } else { self.count() };
+        let count = self.count(lengths);
+        let count = if depth > 3 { count.min(1) } else { count };
         if keys && count > MAX_ITEMS && matches!(item, Shape::Int) {
             return Some(self.distinct_keys(count));
         }
