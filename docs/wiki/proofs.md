@@ -38,7 +38,9 @@ length targets. It looks through numeric conversions and applies a literal's
 sign before it checks whether the value fits in `i64`. A direct argument hint
 can be any whole value that fits, including negative values, zero, and values
 from 1 to 8. Only numbers greater than 8 enter the shared number pool.
-A direct length target can also be 0 through 8.
+A direct length target can also be 0 through 8. `before_promotion` looks through
+an `int`-to-`num` conversion on a length call, so `s.byte_len() == 32 / 2`
+retains the byte unit. A fractional result cannot supply a length.
 
 If whole-number evaluation does not produce a hint for a `num` parameter, the
 compiler accepts a signed decimal or exponent literal that has a fractional

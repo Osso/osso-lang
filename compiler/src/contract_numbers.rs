@@ -61,6 +61,13 @@ fn equal_parameters(body: &Body, left: &Expr, right: &Expr) -> Option<(LocalId, 
     Some((body.params[i.max(j)], i.min(j)))
 }
 
+fn before_promotion(kind: &ExprKind) -> (&ExprKind, bool) {
+    match kind {
+        ExprKind::Convert { conversion: Conversion::IntToNum, value } => (&value.kind, true),
+        other => (other, false),
+    }
+}
+
 struct Constants<'a> {
     analysis: &'a Analysis,
     values: HashMap<ItemId, Option<i64>>,
@@ -90,10 +97,7 @@ impl<'a> Constants<'a> {
         program: &Program,
         mut module: ModuleId,
     ) -> Option<(LocalId, Constant)> {
-        let (local, promoted) = match local {
-            ExprKind::Convert { conversion: Conversion::IntToNum, value } => (&value.kind, true),
-            other => (other, false),
-        };
+        let (local, promoted) = before_promotion(local);
         let ExprKind::Local(id) = local else { return None };
         let mut expression = value;
         while let ExprKind::Const(item) = expression.kind {
@@ -118,7 +122,8 @@ impl<'a> Constants<'a> {
         call: &Expr,
         value: &Expr,
     ) -> Option<(LocalId, Length)> {
-        let ExprKind::Call { callee, receiver: Some(receiver), .. } = &call.kind else {
+        let (kind, _) = before_promotion(&call.kind);
+        let ExprKind::Call { callee, receiver: Some(receiver), .. } = kind else {
             return None;
         };
         let ExprKind::Local(local) = receiver.kind else { return None };

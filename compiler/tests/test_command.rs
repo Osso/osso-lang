@@ -696,6 +696,24 @@ fn main() {}
 }
 
 #[test]
+fn promoted_lengths_keep_their_parameter_and_unit() {
+    let main = "pure fn pair(s: str) requires s.byte_len() == 32 / 2 && 4.0 == s.char_count()
+    ensures true { assert(s.byte_len() != 16); }
+pure fn sizes(a: List<int>, b: bytes, c: List<int>, d: bytes)
+    requires a.len() == 22 / 2 && 12.0 == b.len() && c.len() == 1.3e1 && 28 / 2 == d.len()
+    ensures true { assert(a.len() == 11); }
+pure fn fractional(s: str) requires s.byte_len() == 3 / 2 ensures true { assert(false); }
+fn main() {}
+";
+    let project = Project::new("promoted_lengths", &[("main.osl", main)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("assert(s.byte_len() != 16)"), "{report}");
+    assert!(report.contains("too few inputs: main \"contract of fractional\""), "{report}");
+    assert!(report.contains("1 passed, 1 failed"), "{report}");
+}
+
+#[test]
 fn lengths_guide_the_compared_collections() {
     let main = "pure fn sizes(a: bytes, b: List<int>, c: bytes, d: List<int>, e: bytes)
     requires a.len() == 11 && 12 == b.len() && c.len() == 13 && d.len() == 14 && e.len() == 15
