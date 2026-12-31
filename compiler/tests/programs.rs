@@ -561,6 +561,20 @@ fn check_reports_trait_signature_errors_at_distinct_locations() {
 }
 
 #[test]
+fn run_reports_a_trait_associated_function_without_a_body() {
+    let main = "fn main() { print(Wrap::wrap(41)); }";
+    let source = format!("trait Wrap {{ fn wrap(n: int) -> int; }}\n{main}");
+    let (stdout, stderr, code) = run("trait_wrap_without_body", &source);
+    assert_eq!((stdout.as_str(), code), ("", 2), "{stderr}");
+    assert!(stderr.contains("error[E0432]: `Wrap::wrap` has no body and no receiver"), "{stderr}");
+    assert!(stderr.contains("trait_wrap_without_body.osl:2:25\n"), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+
+    let source = format!("trait Wrap {{ fn wrap(n: int) -> int {{ n + 1 }} }}\n{main}");
+    assert_eq!(output("trait_wrap_with_body", &source), "42\n");
+}
+
+#[test]
 fn check_and_run_report_a_wrong_main() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("wrong_main.osl");
     for (source, message) in [
