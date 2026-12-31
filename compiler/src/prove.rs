@@ -1890,6 +1890,10 @@ impl<'a> Prover<'a> {
         if let Kind::Float = kind {
             return Ok(format!("(fp.eq {a} {b})"));
         }
+        if let Kind::Map(pair) = kind {
+            self.check_equality(pair, &mut Vec::new())?;
+            return Ok(self.maps_equal(a, b));
+        }
         self.check_equality(ty, &mut Vec::new())?;
         // Reversing both lists preserves equality and inequality.
         let (a, b) = match (self.reversed.get(a), self.reversed.get(b)) {

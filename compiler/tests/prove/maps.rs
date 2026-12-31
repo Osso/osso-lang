@@ -998,18 +998,50 @@ fn main() {}
 }
 
 #[test]
-fn map_comparisons_are_unknown() {
-    let file = "map_unknown.osl";
-    let source = r#"
-pure fn same_maps(left: Map<int, str>, right: Map<int, str>) -> bool
+fn direct_map_comparisons_ignore_order_but_keep_key_value_pairs() {
+    let file = "map_equal.osl";
+    write_program(
+        file,
+        r#"pure fn same_maps(left: Map<int, str>, right: Map<int, str>) -> bool
     ensures result == (right == left)
 { left == right }
+pure fn reordered(x: int, y: int) ensures true {
+    let a = [1: x, 2: y];
+    let b = [2: y, 1: x];
+    assert(a == b);
+    assert(a.entries() != b.entries());
+    assert(a != [1: x, 3: y]);
+    assert((a == [2: x, 1: y]) == (x == y));
+}
+pure fn wrong(x: int) ensures true {
+    assert([1: x, 2: x] != [2: x, 1: x]);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_equal "same_maps""#,
+            r#"proved: map_equal "reordered""#,
+            r#"disproved: map_equal "wrong""#
+        ],
+        "{report}"
+    );
+}
+
+#[test]
+fn nested_map_comparisons_are_unknown() {
+    let file = "map_unknown.osl";
+    let source = r#"
 pure fn same_map_lists(left: List<Map<int, str>>, right: List<Map<int, str>>) -> bool
     ensures result == (right == left)
 { left == right }
 pure fn same_optional_maps(left: Option<Map<int, str>>, right: Option<Map<int, str>>) -> bool
     ensures result == (right == left)
 { left == right }
+pure fn map_values(m: Map<int, Map<int, str>>) -> bool ensures result { m == m }
 pure fn membership(items: List<Map<int, str>>, item: Map<int, str>) -> bool
     ensures !result || !items.is_empty()
 { items.contains(item) }
@@ -1020,7 +1052,7 @@ fn main() {}
     assert_eq!(code, 3, "{report}");
     let order = "equality ignores entry order";
     let expected = [
-        ("same_maps", order),
+        ("map_values", order),
         ("same_map_lists", order),
         ("same_optional_maps", order),
         ("membership", order),
