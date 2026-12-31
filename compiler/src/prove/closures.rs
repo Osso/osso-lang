@@ -1103,7 +1103,7 @@ impl<'a> Prover<'a> {
             return Ok(());
         };
         let key = self.field(&pair, 0, 0, &each.item)?;
-        if let Some(fields) = self.tuple_fields.get(&each.value)
+        if let Some(fields) = self.record_fields.get(&each.value)
             && fields.len() == 2
             && fields[0] == key
             && let Kind::List(output) = self.kind(ty)?

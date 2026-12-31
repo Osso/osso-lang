@@ -101,6 +101,37 @@ pure fn duplicate(x: int) ensures true {
 }
 
 #[test]
+fn overwritten_struct_fields_keep_set_snapshots() {
+    let file = "bucket.osl";
+    write_program(
+        file,
+        r#"struct Bucket { slots: List<Set<int>> }
+pure fn nested(base: Set<int>, i: int, j: int)
+    requires !base.has(8) && 0 <= i && i < 2 && 0 <= j && j < 2
+    ensures true
+{
+    let mut rows = [Bucket { slots: [base, base, base] }];
+    rows[0].slots[i].insert(7);
+    rows[0].slots[2] = Set::from([8]);
+    assert(!rows[0].slots[j].has(8));
+}
+pure fn stale(x: int) ensures true {
+    let mut bucket = Bucket { slots: [Set::from([x])] };
+    bucket.slots[0] = Set::from([]);
+    assert(bucket.slots[0].has(x));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: bucket "nested""#, r#"disproved: bucket "stale""#,],
+        "{report}"
+    );
+}
+
+#[test]
 fn projected_row_keys_follow_the_captured_values() {
     let file = "row_keys.osl";
     write_program(

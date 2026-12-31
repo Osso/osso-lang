@@ -75,7 +75,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         open: 0,
         pending: Vec::new(),
         names: 0,
-        tuple_fields: HashMap::default(),
+        record_fields: HashMap::default(),
         literal_lengths: HashMap::default(),
         pair_literals: HashMap::default(),
         list_steps: 0,
@@ -312,8 +312,8 @@ struct Prover<'a> {
     /// Declarations that can refer to each other.
     pending: Vec<(String, String)>,
     names: usize,
-    /// Keep the field terms of constructed tuples, including literal loop bounds.
-    tuple_fields: HashMap<Term, Vec<Term>>,
+    /// Fields of constructed tuples and structs, including snapshots after writes.
+    record_fields: HashMap<Term, Vec<Term>>,
     /// Exact lengths of list literals and their aliases, for ordered folds.
     literal_lengths: HashMap<Term, usize>,
     /// The evaluated pairs of a list literal, before any later writes to its local.
@@ -993,6 +993,13 @@ impl<'a> Prover<'a> {
         })
     }
 
+    fn record(&mut self, ty: &Type, fields: Vec<Term>) -> Step<Term> {
+        let value = self.data(ty, 0, &fields)?;
+        let value = self.short(value, ty)?;
+        self.record_fields.insert(value.clone(), fields);
+        Ok(value)
+    }
+
     fn is_variant(&mut self, ty: &Type, variant: usize, value: &str) -> Step<Term> {
         let name = self.sort(ty)?;
         Ok(format!("((_ is {name}_{variant}) {value})"))
@@ -1000,7 +1007,7 @@ impl<'a> Prover<'a> {
 
     fn field(&mut self, ty: &Type, variant: usize, index: usize, value: &str) -> Step<Term> {
         let name = self.sort(ty)?;
-        if let Some(fields) = self.tuple_fields.get(value) {
+        if let Some(fields) = self.record_fields.get(value) {
             return Ok(fields[index].clone());
         }
         Ok(project(&name, variant, index, value))
@@ -1281,7 +1288,7 @@ impl<'a> Prover<'a> {
                             None => this.field(&ty, 0, index, values.last().expect("a spread"))?,
                         });
                     }
-                    one(state, this.data(&ty, 0, &all)?)
+                    one(state, this.record(&ty, all)?)
                 })
             }
             ExprKind::Variant { variant, fields, .. } => {
@@ -1665,11 +1672,11 @@ impl<'a> Prover<'a> {
     ) -> Step<Flows<Term>> {
         let flows = self.eval_all(frame, fields, state)?;
         self.then(flows, |this, state, values| {
-            let mut value = this.data(ty, variant, &values)?;
-            if matches!(ty, Type::Tuple(_)) && !values.is_empty() {
-                value = this.short(value, ty)?;
-                this.tuple_fields.insert(value.clone(), values);
-            }
+            let value = if matches!(ty, Type::Tuple(_)) && !values.is_empty() {
+                this.record(ty, values)?
+            } else {
+                this.data(ty, variant, &values)?
+            };
             Ok(vec![(state, Exit::Value(value))])
         })
     }
@@ -2206,7 +2213,7 @@ impl<'a> Prover<'a> {
                         self.field(&of, 0, position, &old)?
                     });
                 }
-                let whole = self.data(&of, 0, &fields)?;
+                let whole = self.record(&of, fields)?;
                 self.write(frame, value, indexes, whole, state)
             }
             ExprKind::Index { value, .. } => {
