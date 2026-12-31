@@ -606,8 +606,7 @@ impl<'a> Checker<'a> {
     fn missing_pattern(&self, rows: &Matrix<'_>, ty: &Type) -> Option<(Missing, bool)> {
         // Only the constructors of the selected witness need names in the current scope.
         let writable = Cell::new(true);
-        let cache = RefCell::new(EmptyTypes::default());
-        let empty = |part: &Type| self.proven_empty(part, &[], &mut cache.borrow_mut());
+        let empty = |part: &Type| self.has_no_values(part);
         let gap = rows.missing_with(
             ty,
             &|part| self.space(part),
@@ -615,14 +614,7 @@ impl<'a> Checker<'a> {
             &|part, constructor, name, fields| {
                 if let (Type::Union(members), Constructor::Variant(index)) = (part, constructor) {
                     let field = fields.into_iter().next().expect("an error case has one field");
-                    if field != Missing::Any {
-                        return field;
-                    }
-                    let text = self.annotation(&members[*index]).unwrap_or_else(|| {
-                        writable.set(false);
-                        self.show(&members[*index])
-                    });
-                    return Missing::Built { name: format!("e: {text}"), fields: Vec::new() };
+                    return self.error_witness(&members[*index], field, &writable);
                 }
                 if let Type::Named(named) = part {
                     let name = self.constructor_name(named.item, name).unwrap_or_else(|| {
@@ -643,6 +635,17 @@ impl<'a> Checker<'a> {
             },
         )?;
         Some((gap, writable.get()))
+    }
+
+    fn error_witness(&self, member: &Type, field: Missing, writable: &Cell<bool>) -> Missing {
+        if field != Missing::Any {
+            return field;
+        }
+        let text = self.annotation(member).unwrap_or_else(|| {
+            writable.set(false);
+            self.show(member)
+        });
+        Missing::Built { name: format!("e: {text}"), fields: Vec::new() }
     }
 
     fn constructor_name(&self, item: ItemId, name: &str) -> Option<String> {
@@ -679,6 +682,22 @@ impl<'a> Checker<'a> {
                 variant(*member as usize, vec![self.shape(pattern)])
             }
             PatternKind::Or(choices) => Shape::Or(all(choices)),
+        }
+    }
+
+    /// A cycle may temporarily hide a proof found later in another field.
+    /// Keep only proven facts across passes, until no more can be added.
+    fn has_no_values(&self, ty: &Type) -> bool {
+        let mut cache = EmptyTypes::default();
+        loop {
+            let known = cache.len();
+            if self.proven_empty(ty, &[], &mut cache) {
+                return true;
+            }
+            cache.retain(|_, empty| *empty);
+            if cache.len() == known {
+                return false;
+            }
         }
     }
 
