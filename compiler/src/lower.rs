@@ -38,53 +38,51 @@ use osso_runtime::native;
 use osso_runtime::value::{TypeId, Value};
 use std::ops::Range;
 
-/// The types that contain a function value or a value of a trait. With `is_native_included`, also the
-/// types without fields, because Rust code can keep something in them, and all types that contain them.
-fn holders(
-    program: &Program,
-    signatures: &Signatures,
-    prelude: ModuleId,
-    is_native_included: bool,
-) -> HashSet<ItemId> {
-    let mut found = HashSet::default();
-    let mut open = Vec::new();
-    for module in program.ids().filter(|module| *module != prelude) {
-        for index in 0..program.module(module).tree.items.len() as u32 {
-            let item = ItemId { module, index };
-            let Some(signature) = signatures.of_type(item) else { continue };
-            let types = signature.body.types();
-            if !types.is_empty() {
-                open.push((item, types));
-            } else if is_native_included && matches!(signature.body, TypeBody::Struct(_)) {
-                found.insert(item);
-            }
+/// Propagate from fields to their enclosing types, independent of declaration order.
+fn holders(signatures: &Signatures, prelude: ModuleId) -> (HashSet<ItemId>, HashSet<ItemId>) {
+    let mut parents: HashMap<ItemId, Vec<ItemId>> = HashMap::default();
+    let mut functions = Vec::new();
+    let mut native = Vec::new();
+    for (item, signature) in signatures.iter().filter(|(item, _)| item.module != prelude) {
+        let Signature::Type(signature) = signature else { continue };
+        let fields = signature.body.types();
+        if fields.is_empty() && matches!(signature.body, TypeBody::Struct(_)) {
+            native.push(item);
+        }
+        let mut record = |child| {
+            parents.entry(child).or_default().push(item);
+            false
+        };
+        if fields.iter().any(|ty| holds_value(ty, &mut record)) {
+            functions.push(item);
         }
     }
-    loop {
-        let before = open.len();
-        open.retain(|(item, types)| {
-            let holds = types.iter().any(|ty| can_hold(ty, &found));
-            if holds {
-                found.insert(*item);
+    let mut propagate = |mut pending: Vec<ItemId>, found: &mut HashSet<ItemId>| {
+        while let Some(item) = pending.pop() {
+            if found.insert(item) {
+                pending.extend(parents.remove(&item).unwrap_or_default());
             }
-            !holds
-        });
-        if open.len() == before {
-            return found;
         }
-    }
+    };
+    let mut function_holders = HashSet::default();
+    propagate(functions, &mut function_holders);
+    // Functions can capture resources. Rust can also store resources in fieldless structs.
+    let mut resources = function_holders.clone();
+    propagate(native, &mut resources);
+    (resources, function_holders)
 }
 
 /// A generic function cannot know it, but then its caller still has the value.
-fn can_hold(ty: &Type, holders: &HashSet<ItemId>) -> bool {
-    let any = |types: &[Type]| types.iter().any(|ty| can_hold(ty, holders));
-    match ty {
-        Type::Named(named) => holders.contains(&named.item) || any(&named.args),
-        Type::Tuple(types) | Type::Union(types) => any(types),
-        Type::Fallible { value, errors } => can_hold(value, holders) || any(errors),
+fn holds_value(ty: &Type, named: &mut impl FnMut(ItemId) -> bool) -> bool {
+    ty.visit_until(&mut |part| match part {
+        Type::Named(ty) => named(ty.item),
         Type::Function { .. } | Type::Traits(_) => true,
-        Type::Param(_) | Type::SelfType | Type::Variable(_) | Type::Unknown => false,
-    }
+        _ => false,
+    })
+}
+
+fn can_hold(ty: &Type, holders: &HashSet<ItemId>) -> bool {
+    holds_value(ty, &mut |item| holders.contains(&item))
 }
 
 /// Everything that lowering reads besides the body itself.
@@ -154,6 +152,7 @@ impl<'a> Context<'a> {
                 Some((id.item, literal_value(&body.value, source)?))
             })
             .collect();
+        let (resources, function_holders) = holders(&analysis.signatures, prelude);
         Self {
             contracts: true,
             show_variables: true,
@@ -174,8 +173,8 @@ impl<'a> Context<'a> {
             fallible: item("Fallible"),
             joined: ["str", "bytes", "List"].map(item),
             numbers: ["int", "num", "float", "bool"].map(item),
-            resources: holders(program, &analysis.signatures, prelude, true),
-            function_holders: holders(program, &analysis.signatures, prelude, false),
+            resources,
+            function_holders,
             automatic: ["Show", "Ord"].map(item),
         }
     }
