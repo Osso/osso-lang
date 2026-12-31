@@ -162,11 +162,11 @@ For a width of `size` bytes, the result is `None` unless `0 <= at <= data.len() 
 
 A proof that uses the model lists `std::binary::read` as a trusted function. See [binary read coverage](../specs/proofs.md#what-prove-knows) for the supported calls.
 
-## Integer powers
+## Integer powers and shifts
 
-In `a89c4f6`, `compiler/src/prove.rs` checks `0 <= exponent <= u32::MAX` for a panic before it calls `integer_power`. The helper uses `known_integer` in `compiler/src/prove/closures.rs`. It reads an integer literal or a direct equality with a nonnegative integer in the current path facts, such as `requires e == 3`. It does not ask the solver to infer an exact value from other constraints.
+`compiler/src/prove.rs` checks that the exponent or shift count is in `0..=4294967295` (`u32::MAX`) before it calls `power_or_shift`. The helper uses `known_integer` in `compiler/src/prove/closures.rs`. It reads an integer literal or a direct equality with a nonnegative integer in the current path facts, such as `requires e == 3`. It does not ask the solver to infer an exact value from other constraints. If the panic check passes, the helper still needs a known value in `0..=64`; otherwise it gives `unknown`.
 
-The SMT term is `1` for exponent 0 and the base for exponent 1. For exponents 2 through 64, it binds the base once and multiplies that value by itself as many times as the exponent specifies, using exact integer arithmetic rather than SMT real exponentiation. A proof that uses this model lists `int::pow` as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for test coverage.
+For `int::pow`, the SMT term is `1` for exponent 0 and the base for exponent 1. For exponents 2 through 64, it binds the base once and uses that value as each factor in an exact integer product. For shifts, the helper computes the exact positive factor `2^count`. `int::shift_left` uses SMT integer multiplication; `int::shift_right` uses SMT `div`, which rounds down with a positive divisor. For example, `(-3).shift_right(1)` gives `-2`, not `-1`. A proof that uses these models lists the methods it uses as trusted. See the [proof spec](../specs/proofs.md#tests-asserting-this-spec) for test coverage.
 
 ## Ratio parts and nearest-integer rounding
 
