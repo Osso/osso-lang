@@ -731,7 +731,8 @@ struct Checker<'a> {
     generics: Cow<'a, GenericScope<'a>>,
     bounds: Cow<'a, [GenericSignature]>,
     self_type: Option<&'a Type>,
-    /// The trait whose default method this is.
+    /// The enclosing trait and its type parameters, shared by its method checks.
+    /// `Self` trait lookup uses this reference; it does not include method parameters.
     self_trait: Option<&'a Named>,
     inference: Inference,
     locals: Vec<Local>,
