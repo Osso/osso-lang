@@ -581,6 +581,21 @@ fn main() {}
 }
 
 #[test]
+fn integer_keys_keep_values_related_to_earlier_draws() {
+    let main = r#"pure fn derived(n: int, s: Set<int>)
+    requires n == 257 && s.len() == 9 && s.has(n + 2) ensures true {
+    assert(!s.has(n + 2));
+}
+fn main() {}
+"#;
+    let project = Project::new("derived_keys", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("assert(!s.has(n + 2))"), "{report}");
+    assert!(report.contains("259"), "{report}");
+}
+
+#[test]
 fn literal_requirements_guide_only_the_compared_arguments() {
     let main = r#"pure fn packet(data: bytes, sep: bytes) -> bytes
     requires sep == b"\xff\x00" && data.len() == 4

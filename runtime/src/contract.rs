@@ -347,25 +347,26 @@ impl Source<'_> {
         (0..count).map(|_| self.value(item, depth)).collect()
     }
 
-    /// Sample without replacement so a named length survives insertion into a set or map.
+    /// Keep related draws in order. Fill only the missing keys without replacement.
     fn distinct_keys(&mut self, count: usize) -> Vec<Value> {
-        let limit = self.size.max(count) as i64;
-        let mut pool: Vec<_> = (-limit..=limit).collect();
-        // A requirement can name a key outside the ordinary range as well as a size.
-        for &n in self.named {
-            if n >= limit {
-                pool.extend([n - 1, n, n.saturating_add(1)]);
+        let mut seen = std::collections::HashSet::with_capacity(count);
+        let mut keys = Vec::with_capacity(count);
+        for _ in 0..count {
+            let key = self.int();
+            if seen.insert(key) {
+                keys.push(Value::int(key));
             }
         }
-        pool.sort_unstable();
-        pool.dedup();
-        (0..count)
-            .map(|_| {
+        if keys.len() < count {
+            let limit = self.size.max(count) as i64;
+            let mut pool: Vec<_> = (-limit..=limit).filter(|k| !seen.contains(k)).collect();
+            while keys.len() < count {
                 let key = pool.swap_remove(self.below(pool.len()));
                 self.known.push(key);
-                Value::int(key)
-            })
-            .collect()
+                keys.push(Value::int(key));
+            }
+        }
+        keys
     }
 }
 
