@@ -296,7 +296,7 @@ struct Prover<'a> {
     read_sources: HashMap<Term, Term>,
     /// Entry sorts with a declared key position function.
     position_sorts: Vec<String>,
-    /// The previous map and the key inserted or replaced in it.
+    /// The previous map and the only key that may have been inserted or replaced.
     map_writes: HashMap<Term, (Term, Term)>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
@@ -1136,10 +1136,23 @@ impl<'a> Prover<'a> {
                 let ty = self.ty(frame, &frame.body.locals[local.0 as usize].ty);
                 let selected = self.select(condition, a, b);
                 *value = self.short(selected, &ty)?;
+                self.record_conditional_write(value, a, b);
             }
         }
         let value = if a == b { a } else { self.select(condition, &a, &b) };
         Ok(vec![(state, Exit::Value(value))])
+    }
+
+    /// If one branch kept the map and the other wrote one key, both preserve other keys.
+    fn record_conditional_write(&mut self, selected: &str, a: &str, b: &str) {
+        for (changed, original) in [(a, b), (b, a)] {
+            if let Some(write) = self.map_writes.get(changed)
+                && write.0 == original
+            {
+                self.map_writes.insert(selected.to_owned(), write.clone());
+                return;
+            }
+        }
     }
 
     // Expressions
