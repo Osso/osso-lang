@@ -184,7 +184,7 @@ impl<'a> Matrix<'a> {
 }
 
 impl<'a> FromIterator<Row<'a>> for Matrix<'a> {
-    fn from_iter(rows: impl IntoIterator<Item = Row<'a>>) -> Self {
+    fn from_iter<I: IntoIterator<Item = Row<'a>>>(rows: I) -> Self {
         let mut matrix = Self::default();
         for row in rows {
             matrix.push_fields(row);
