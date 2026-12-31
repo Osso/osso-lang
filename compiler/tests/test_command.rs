@@ -539,6 +539,27 @@ fn main() {}
 }
 
 #[test]
+fn literal_requirements_guide_only_the_compared_arguments() {
+    let main = r#"pure fn packet(data: bytes, sep: bytes) -> bytes
+    requires sep == b"\xff\x00" && data.len() == 4
+    ensures result == data
+{ bytes::join(data.split(sep), sep) }
+pure fn choices(mode: str, n: int) -> int
+    requires ("猫" == mode || mode == "犬") && n > 0
+    ensures result == n
+{ n }
+fn main() {}
+"#;
+    let project = Project::new("literal_hints", &[("main.osl", main)]);
+    for args in [&["--counts"][..], &["--counts", "--release", "--contracts"]] {
+        let (report, code) = project.test(args);
+        assert_eq!(code, 0, "{report}");
+        assert!(report.contains("2 passed, 0 failed"), "{report}");
+        assert!(report.contains(r#""contract of choices": 500 generated inputs"#), "{report}");
+    }
+}
+
+#[test]
 fn a_long_counterexample_can_simplify_without_changing_the_character_count() {
     let main = "pure fn fail(s: str) -> int
     requires s.char_count() == 1024

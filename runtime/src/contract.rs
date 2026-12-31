@@ -3,7 +3,7 @@
 //! The arguments are the same in each run, so a failure repeats and a pass can be reused. They are
 //! small: an `int` has no overflow, and a large number would only make loops long.
 
-use crate::code::{self, Panic};
+use crate::code::{self, Constant, Panic};
 use crate::number;
 use crate::operations::{describe, type_info};
 use crate::reflect::Shape;
@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 pub struct Input {
     pub name: String,
     pub shape: Shape,
+    pub literals: Vec<Constant>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -59,7 +60,8 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
             case / 2 % (MAX_ITEMS + 1)
         };
         // A number can also be a limit, as in `byte < 256`, where such a length does not help.
-        let named = if case % 4 < 2 { &named[..] } else { &[] };
+        let guided = case % 4 < 2;
+        let named = if guided { &named[..] } else { &[] };
         let mut source = Source {
             state: case as u64,
             size,
@@ -68,7 +70,7 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
             known: named.to_vec(),
         };
         let args: Option<Vec<Value>> =
-            inputs.iter().map(|input| source.value(&input.shape, 0)).collect();
+            inputs.iter().map(|input| source.argument(input, guided)).collect();
         let Some(args) = args else { continue };
         match call(code, &args) {
             Call::Rejected => {}
@@ -240,6 +242,23 @@ impl Source<'_> {
         };
         self.known.push(count as i64);
         count
+    }
+
+    fn argument(&mut self, input: &Input, guided: bool) -> Option<Value> {
+        if guided && !input.literals.is_empty() && self.below(2) == 0 {
+            let literal = &input.literals[self.below(input.literals.len())];
+            let size = match literal {
+                Constant::Str(text) => text.len(),
+                Constant::Bytes(data) => data.len(),
+                _ => unreachable!("only text and byte literals guide arguments"),
+            };
+            if size <= self.room {
+                self.room -= size;
+                self.known.push(size as i64);
+                return Some(literal.value());
+            }
+        }
+        self.value(&input.shape, 0)
     }
 
     fn string(&mut self) -> String {
