@@ -622,7 +622,7 @@ proved: proved "swap" at proved.osl:10
 proved: proved "weak" at proved.osl:19
 unknown: proved "uses_weak" at proved.osl:22
   the solver found the input `n = 0`, but replay did not confirm a failure; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
-unknown: proved "no_args" at proved.osl:25
+unknown: proved "no_args" at proved.osl:24
   the solver found a possible failure in a call without arguments, but replay did not confirm a failure; a contract that it uses says too little, or `prove` knows a runtime function that it uses only in part
 "#,
     );
