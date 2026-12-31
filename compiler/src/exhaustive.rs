@@ -332,9 +332,15 @@ fn useful<T: Clone, S: Borrow<Space<T>>>(
     let Some((first, rest)) = types.split_first() else { return column.rows().is_empty() };
     let rows = expand(column.rows());
     match row[0] {
-        Shape::Or(choices) => choices
-            .iter()
-            .any(|choice| useful(column, &[&[choice], &row[1..]].concat(), types, space)),
+        Shape::Or(choices) => {
+            let expanded = match column {
+                Column::Root(_) => column,
+                Column::Fields(_) => Column::Fields(&rows),
+            };
+            choices
+                .iter()
+                .any(|choice| useful(expanded, &[&[choice], &row[1..]].concat(), types, space))
+        }
         Shape::Interval(start, end) => useful_interval(
             &rows,
             start,
@@ -362,25 +368,34 @@ fn useful<T: Clone, S: Borrow<Space<T>>>(
             fields.extend(&row[1..]);
             useful(Column::Fields(&inner), &fields, &types, space)
         }
-        Shape::Any => {
-            let whole = |constructor: Constructor, fields: &[T]| {
-                let inner = column.specialize(&rows, &constructor, fields.len());
-                let row = [&vec![&Shape::Any; fields.len()][..], &row[1..]].concat();
-                useful(Column::Fields(&inner), &row, &[fields, rest].concat(), space)
-            };
-            let open = || useful(Column::Fields(&defaults(&rows)), &row[1..], rest, space);
-            if column.only_wildcards(&rows) {
-                return open();
-            }
-            match space(first).borrow() {
-                Space::Integer | Space::Open => open(),
-                Space::Product { fields, .. } => whole(Constructor::Product, fields),
-                Space::Sum(cases) => cases
-                    .iter()
-                    .enumerate()
-                    .any(|(index, case)| whole(Constructor::Variant(index), &case.fields)),
-            }
-        }
+        Shape::Any => useful_wildcard(column, &rows, &row[1..], types, space),
+    }
+}
+
+fn useful_wildcard<'a, T: Clone, S: Borrow<Space<T>>>(
+    column: Column<'a>,
+    rows: &[Row<'a>],
+    tail: &[&Shape],
+    types: &[T],
+    space: &impl Fn(&T) -> S,
+) -> bool {
+    let rest = &types[1..];
+    let whole = |constructor: Constructor, fields: &[T]| {
+        let inner = column.specialize(rows, &constructor, fields.len());
+        let row = [&vec![&Shape::Any; fields.len()][..], tail].concat();
+        useful(Column::Fields(&inner), &row, &[fields, rest].concat(), space)
+    };
+    let open = || useful(Column::Fields(&defaults(rows)), tail, rest, space);
+    if column.only_wildcards(rows) {
+        return open();
+    }
+    match space(&types[0]).borrow() {
+        Space::Integer | Space::Open => open(),
+        Space::Product { fields, .. } => whole(Constructor::Product, fields),
+        Space::Sum(cases) => cases
+            .iter()
+            .enumerate()
+            .any(|(index, case)| whole(Constructor::Variant(index), &case.fields)),
     }
 }
 
