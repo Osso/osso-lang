@@ -1330,7 +1330,13 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn membership_facts(&self, list: &str, key: &str, state: &mut State) -> Term {
+    fn membership_facts<'b>(&'b self, mut list: &'b str, key: &str, state: &mut State) -> Term {
+        // Absence and projected membership also need only one copy of a doubled list.
+        while let Some((left, right)) = self.concatenations.get(list)
+            && left == right
+        {
+            list = left;
+        }
         let hit = self.list_contains(list, key);
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
@@ -1344,13 +1350,7 @@ impl<'a> Prover<'a> {
     }
 
     /// Instantiate only the requested membership test. Quantifying over all strings can stall Z3.
-    fn list_contains<'b>(&'b self, mut list: &'b str, item: &str) -> Term {
-        // Doubling a shared sequence changes its length, but not its members.
-        while let Some((left, right)) = self.concatenations.get(list)
-            && left == right
-        {
-            list = left;
-        }
+    fn list_contains(&self, list: &str, item: &str) -> Term {
         match self.filters.get(list) {
             // Inside a callback, use the quantified facts for the callback's index.
             Some((source, each)) if !self.in_closure => {
