@@ -2684,7 +2684,9 @@ impl<'a> Prover<'a> {
             let (new, result) = match path {
                 "bytes::push" => {
                     let unit = one_item(&this.checked_byte(&arguments[0], &mut state, site)?);
-                    (format!("(seq.++ {old} {unit})"), this.data(ty, 0, &[])?)
+                    let new = format!("(seq.++ {old} {unit})");
+                    let bytes = this.resize_sequence(&of, &old, new, false, &mut state)?;
+                    (bytes, this.data(ty, 0, &[])?)
                 }
                 "bytes::overwrite" | "List::overwrite" | "bytes::fill" | "List::fill" => {
                     let new = this.overwrite(&of, &old, &arguments, &mut state, site)?;
@@ -2697,25 +2699,10 @@ impl<'a> Prover<'a> {
                 "List::pop" => {
                     let (prefix, index) = split_prefix(&old);
                     let (present, last) = this.list_read(&old, &index, &mut state)?;
-                    (prefix, this.option_value(ty, &present, last)?)
+                    let list = this.resize_sequence(&of, &old, prefix, true, &mut state)?;
+                    (list, this.option_value(ty, &present, last)?)
                 }
                 _ => this.change_map(&of, &old, &arguments, ty, &mut state)?,
-            };
-            let new = if matches!(path, "List::push" | "List::pop" | "bytes::push") {
-                let sequence = this.define(new, &of)?;
-                this.record_read_source(&sequence, &old);
-                this.record_resize(&old, &sequence, path == "List::pop", &mut state);
-                if path == "List::push" {
-                    // A later read can reach this list through a map entry rather than the concat.
-                    let last = item_at(&sequence, &format!("(- (seq.len {sequence}) 1)"));
-                    state.path.push(format!(
-                        "(and (> (seq.len {sequence}) 0) (= {last} {}))",
-                        arguments[0]
-                    ));
-                }
-                sequence
-            } else {
-                new
             };
             this.write(frame, place, indexes, new, &mut state)?;
             Ok(vec![(state, Exit::Value(result))])
@@ -2758,6 +2745,20 @@ impl<'a> Prover<'a> {
         Ok(format!("((_ int2bv 8) {value})"))
     }
 
+    fn resize_sequence(
+        &mut self,
+        of: &Type,
+        old: &str,
+        new: Term,
+        pop: bool,
+        state: &mut State,
+    ) -> Step<Term> {
+        let sequence = self.define(new, of)?;
+        self.record_read_source(&sequence, old);
+        self.record_resize(old, &sequence, pop, state);
+        Ok(sequence)
+    }
+
     fn record_resize(&self, old: &str, new: &str, pop: bool, state: &mut State) {
         let Some(count) = self.fold_length(old, state) else { return };
         let length = if pop {
@@ -2780,7 +2781,7 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn push_item(&self, of: &Type, list: &str, value: &str, state: &mut State) -> Step<Term> {
+    fn push_item(&mut self, of: &Type, list: &str, value: &str, state: &mut State) -> Step<Term> {
         let item = one_item(value);
         let new = format!("(seq.++ {list} {item})");
         if self.is_text_list(of)? {
@@ -2788,7 +2789,11 @@ impl<'a> Prover<'a> {
                 r#"(= (join_text {new} "") (str.++ (join_text {list} "") {value}))"#
             ));
         }
-        Ok(new)
+        let sequence = self.resize_sequence(of, list, new, false, state)?;
+        // A later read can reach this list through a map entry rather than the concat.
+        let last = item_at(&sequence, &format!("(- (seq.len {sequence}) 1)"));
+        state.path.push(format!("(and (> (seq.len {sequence}) 0) (= {last} {value}))"));
+        Ok(sequence)
     }
 
     fn change_map(
