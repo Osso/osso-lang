@@ -699,14 +699,7 @@ impl<'a> Prover<'a> {
         self.bind(frame, pattern, &index, &mut iteration)?;
         let paths = self.eval(frame, body, iteration)?;
         for (after, exit) in &paths {
-            let preserved = state.locals.iter().all(|(local, value)| {
-                if *local == id {
-                    self.length_source(&after.locals[local]) == bytes
-                } else {
-                    after.locals[local] == *value
-                }
-            });
-            if !preserved || !matches!(exit, Exit::Value(_)) {
+            if !matches!(exit, Exit::Value(_)) || !self.preserves_byte_loop(&state, after, id) {
                 return unknown(
                     "a symbolic byte loop must preserve its length and other outer variables",
                 );
@@ -716,6 +709,13 @@ impl<'a> Prover<'a> {
             self.updates.insert(bytes, (old, start, window));
         }
         Ok(state)
+    }
+
+    fn preserves_byte_loop(&self, before: &State, after: &State, id: LocalId) -> bool {
+        before.locals.iter().all(|(local, value)| {
+            let updated = &after.locals[local];
+            if *local == id { self.length_source(updated) == value } else { updated == value }
+        })
     }
 
     fn write_window(

@@ -1690,6 +1690,23 @@ impl<'a> Prover<'a> {
         Ok(term)
     }
 
+    fn simplify_sum(op: BinaryOp, a: &str, b: &str) -> Option<Term> {
+        match (op, a, b) {
+            (BinaryOp::Add | BinaryOp::Sub, _, "0") => return Some(a.into()),
+            (BinaryOp::Add, "0", _) => return Some(b.into()),
+            (BinaryOp::Add | BinaryOp::Sub, _, _) => {}
+            _ => return None,
+        }
+        let left = number::parse_int(a)?;
+        let right = number::parse_int(b)?;
+        let value = if op == BinaryOp::Add {
+            number::add(&left, &right)
+        } else {
+            number::subtract(&left, &right)
+        };
+        Some(numeric_term(&value, false))
+    }
+
     fn integer_facts(
         &mut self,
         op: BinaryOp,
@@ -1698,20 +1715,8 @@ impl<'a> Prover<'a> {
         term: Term,
         state: &mut State,
     ) -> Term {
-        match (op, a, b) {
-            (BinaryOp::Add | BinaryOp::Sub, _, "0") => return a.into(),
-            (BinaryOp::Add, "0", _) => return b.into(),
-            _ => {}
-        }
-        if matches!(op, BinaryOp::Add | BinaryOp::Sub)
-            && let (Some(left), Some(right)) = (number::parse_int(a), number::parse_int(b))
-        {
-            let value = if op == BinaryOp::Add {
-                number::add(&left, &right)
-            } else {
-                number::subtract(&left, &right)
-            };
-            return numeric_term(&value, false);
+        if let Some(sum) = Self::simplify_sum(op, a, b) {
+            return sum;
         }
         let nonnegative = |x: &str| x == "0" || self.nonnegative.contains(x);
         match op {
