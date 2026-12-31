@@ -1180,11 +1180,40 @@ impl<'a> Prover<'a> {
             return Ok(format!("(+ (ite {yes} 1 0) (ite {no} 1 0))"));
         }
         self.check_equality(&item, &mut Vec::new())?;
-        let Some(count) = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT) else {
-            return unknown("set length needs a known sequence length of at most 64");
-        };
+        let count = self.set_count_function(ty)?;
+        let size = format!("({count} {set})");
+        let length = self.length(set);
+        state.path.push(format!("(<= 0 {size} {length})"));
+        state.path.push(format!("(= (= {size} 0) (= {length} 0))"));
+        if let Some(n) = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT) {
+            let exact = self.first_occurrences(set, n);
+            state.path.push(format!("(= {size} {exact})"));
+        }
+        if let Some(writes) = self.set_writes.get(ty) {
+            for (old, key, new) in writes {
+                let present = self.list_contains(old, key);
+                state
+                    .path
+                    .push(format!("(= ({count} {new}) (+ ({count} {old}) (ite {present} 0 1)))"));
+            }
+        }
+        Ok(size)
+    }
+
+    fn set_count_function(&mut self, ty: &Type) -> Step<String> {
+        if let Some(name) = self.set_counts.get(ty) {
+            return Ok(name.clone());
+        }
+        let name = self.unused_name();
+        let sort = self.sort(ty)?;
+        self.tell(&format!("(declare-fun {name} ({sort}) Int)"))?;
+        self.set_counts.insert(ty.clone(), name.clone());
+        Ok(name)
+    }
+
+    fn first_occurrences(&self, set: &str, count: usize) -> Term {
         if count <= 1 {
-            return Ok(count.to_string());
+            return count.to_string();
         }
         // The sequence can have duplicates. Count only the first position for each item.
         let mut sum = String::from("(+ 1");
@@ -1192,7 +1221,7 @@ impl<'a> Prover<'a> {
             let unit = one_item(&self.item(set, &i.to_string()));
             sum.push_str(&format!(" (ite (= (seq.indexof {set} {unit} 0) {i}) 1 0)"));
         }
-        Ok(sum + ")")
+        sum + ")"
     }
 
     pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {

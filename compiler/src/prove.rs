@@ -85,6 +85,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         position_sorts: Vec::new(),
         map_writes: HashMap::default(),
         set_writes: HashMap::default(),
+        set_counts: HashMap::default(),
         map_inputs: HashMap::default(),
         query_assertions: String::new(),
         map_views: HashMap::default(),
@@ -364,6 +365,8 @@ struct Prover<'a> {
     map_writes: HashMap<Term, MapWrite>,
     /// Insertions grouped by set type, including writes through possibly equal indices.
     set_writes: HashMap<Type, Vec<(Term, Term, Term)>>,
+    /// A function from each set representation to its number of distinct members.
+    set_counts: HashMap<Type, String>,
     /// Pair list snapshots for lookups after Map::from.
     map_inputs: HashMap<Term, Term>,
     /// Permanent facts after a map write, asserted inside each query scope.

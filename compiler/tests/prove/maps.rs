@@ -42,7 +42,15 @@ pure fn flags(input: Set<bool>, flag: bool) ensures true {
     assert(updated.len() == input.len() + (if fresh { 1 } else { 0 }));
 }
 pure fn wrong(x: int, y: int) ensures true { assert(Set::from([x,y]).len() == 2); }
-pure fn unbounded(input: Set<int>) ensures true { assert(input.len() >= 0); }
+pure fn unbounded(input: Set<int>, key: int) ensures true {
+    assert(input.len() >= 0);
+    assert((input.len() == 0) == input.is_empty());
+    let mut next = input;
+    let fresh = next.insert(key);
+    next.insert(key);
+    assert(next.len() == input.len() + (if fresh { 1 } else { 0 }));
+}
+pure fn bound(xs: List<int>) ensures true { assert(Set::from(xs).len() <= xs.len()); }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -59,7 +67,8 @@ pure fn unbounded(input: Set<int>) ensures true { assert(input.len() >= 0); }
             r#"proved: known_rows "count""#,
             r#"proved: known_rows "flags""#,
             r#"disproved: known_rows "wrong""#,
-            r#"unknown: known_rows "unbounded""#,
+            r#"proved: known_rows "unbounded""#,
+            r#"proved: known_rows "bound""#,
         ],
         "{report}"
     );
