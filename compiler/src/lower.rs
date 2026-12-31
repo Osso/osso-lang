@@ -95,7 +95,8 @@ pub struct Context<'a> {
     pub show_variables: bool,
     program: &'a Program,
     signatures: &'a Signatures,
-    implementations: Vec<ItemId>,
+    /// A trait has one implementation for all arguments of a target type.
+    implementations: HashMap<(ItemId, ItemId), ItemId>,
     /// The constants whose value is a literal: each use is the literal itself.
     literals: HashMap<ItemId, Constant>,
     /// `assert` reports both sides of a comparison, so it is not an ordinary call.
@@ -137,7 +138,12 @@ impl<'a> Context<'a> {
                 let count = program.module(module).tree.items.len() as u32;
                 (0..count).map(move |index| ItemId { module, index })
             })
-            .filter(|item| matches!(analysis.signatures.get(*item), Signature::Impl { .. }))
+            .filter_map(|item| match analysis.signatures.get(item) {
+                Signature::Impl { implemented, target: Type::Named(target), .. } => {
+                    Some(((implemented.item, target.item), item))
+                }
+                _ => None,
+            })
             .collect();
         let is_constant = |id: &BodyId| {
             id.method.is_none() && matches!(analysis.signatures.get(id.item), Signature::Const(_))
@@ -326,15 +332,7 @@ impl<'a> Context<'a> {
             let found = self.methods(item).iter().position(|method| method.name == *name)?;
             Some(self.code(item, Some(found as u32)))
         };
-        let implemented = |item: &&ItemId| match self.signatures.get(**item) {
-            Signature::Impl { implemented, target, .. } => {
-                // A trait has one implementation for all arguments of a type.
-                implemented.item == callee.item
-                    && matches!(target, Type::Named(target) if target.item == named.item)
-            }
-            _ => false,
-        };
-        let foreign = self.implementations.iter().find(implemented);
+        let foreign = self.implementations.get(&(callee.item, named.item));
         // A method of the type itself with the same name is not the one of the trait.
         position(foreign.copied().unwrap_or(named.item))
             // The default method of the trait.
