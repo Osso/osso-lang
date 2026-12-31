@@ -319,6 +319,30 @@ pure fn stale() ensures true {
 }
 
 #[test]
+fn small_fills_change_membership_counts_and_byte_sequences() {
+    let file = "filled_span.osl";
+    write_program(
+        file,
+        r#"pure fn replace(x: int, y: int) requires x != y ensures true {
+    let mut xs = Set::from([y]).values();
+    xs.fill(0, 1, x);
+    assert(!xs.contains(y));
+    let mut data = [1, 2, 3];
+    data.fill(0, 3, x);
+    assert(Set::from(data).len() == 1);
+    let mut bytes = b"abcd";
+    bytes.fill(1, 2, 120);
+    bytes.fill(4, 0, 90);
+    assert(bytes == b"axxd");
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("proved: filled_span \"replace\""), "{report}");
+}
+
+#[test]
 fn fill_replays_invalid_counts_bytes_and_stale_reads() {
     let file = "fill_replay.osl";
     write_program(

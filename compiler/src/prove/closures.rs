@@ -13,7 +13,7 @@ use foldhash::HashMap;
 use osso_runtime::number;
 use osso_runtime::value::{NONE, SOME, Value};
 
-const STEP_LIMIT: usize = 64;
+pub(super) const STEP_LIMIT: usize = 64;
 
 fn set_count_bounds(size: &str, length: &str) -> Term {
     format!("(and (<= 0 {size} {length}) (= (= {size} 0) (= {length} 0)))")

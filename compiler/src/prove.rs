@@ -3139,9 +3139,7 @@ impl<'a> Prover<'a> {
                 Kind::Bytes => self.checked_byte(value, state, site)?,
                 _ => value.clone(),
             };
-            // Reads follow the write history. The sequence only needs its length.
-            let part = self.symbol(ty)?;
-            state.path.push(format!("(= (seq.len {part}) {count})"));
+            let part = self.filled_span(ty, &count, &value, state)?;
             (part, Replacement::Window { end: end.clone(), value: Some(value) })
         } else {
             (args[1].clone(), Replacement::Range(args[1].clone()))
@@ -3151,6 +3149,23 @@ impl<'a> Prover<'a> {
         self.record_read_source(&changed, data);
         self.updates.insert(changed.clone(), (data.into(), at.clone(), replacement));
         Ok(changed)
+    }
+
+    fn filled_span(
+        &mut self,
+        ty: &Type,
+        count: &str,
+        value: &str,
+        state: &mut State,
+    ) -> Step<Term> {
+        if let Ok(n @ 0..=closures::STEP_LIMIT) = count.parse::<usize>() {
+            let sort = self.sort(ty)?;
+            return Ok(sequence(&sort, std::iter::repeat_n(one_item(value), n)));
+        }
+        // For larger or symbolic spans, direct reads still follow the write history.
+        let part = self.symbol(ty)?;
+        state.path.push(format!("(= (seq.len {part}) {count})"));
+        Ok(part)
     }
 
     fn checked_byte(&mut self, value: &str, state: &mut State, site: Site<'a>) -> Step<Term> {
