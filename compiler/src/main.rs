@@ -1,6 +1,7 @@
 mod commands;
 
 use osso::image::THIS_PROGRAM;
+use osso_runtime::native::report_error;
 use osso_runtime::task::STACK;
 use std::ffi::OsString;
 use std::path::Path;
@@ -53,7 +54,7 @@ fn main() -> ExitCode {
         Ok(None) => command(args),
         Ok(Some(image)) => with_stack(|| commands::exit_code(osso::load::run_stored(image, args))),
         Err(error) => {
-            eprintln!("error: the program cannot read itself: {error}");
+            report_error(format_args!("error: the program cannot read itself: {error}"));
             ExitCode::from(FAILURE)
         }
     }
@@ -65,11 +66,11 @@ fn with_stack(run: impl FnOnce() -> ExitCode + Send) -> ExitCode {
         match thread.spawn_scoped(scope, run) {
             Ok(main) => main.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
             Err(error) => {
-                eprintln!(
+                report_error(format_args!(
                     "error: the system cannot start the main thread: {error}\nhelp: check the address \
                      space limit `ulimit -v`; the main stack reserves {} MiB",
                     STACK >> 20
-                );
+                ));
                 ExitCode::from(101)
             }
         }
@@ -86,7 +87,7 @@ fn command(mut args: Vec<OsString>) -> ExitCode {
     let mut words = Vec::with_capacity(args.len());
     for arg in &args {
         let Some(word) = arg.to_str() else {
-            eprintln!("error: the argument {} is not UTF-8", arg.display());
+            report_error(format_args!("error: the argument {} is not UTF-8", arg.display()));
             return ExitCode::from(FAILURE);
         };
         words.push(word);
@@ -116,14 +117,14 @@ fn dispatch(args: &[&str], program_args: Vec<OsString>) -> ExitCode {
             return ExitCode::SUCCESS;
         }
         [] => {
-            eprintln!("{USAGE}");
+            report_error(USAGE);
             return ExitCode::from(FAILURE);
         }
         [word, ..] => {
             let is_program = word.ends_with(".osl");
             let form =
                 if is_program { format!("; write `osso run {word}`") } else { String::new() };
-            eprintln!("error: there is no command `{word}`{form}\n\n{USAGE}");
+            report_error(format_args!("error: there is no command `{word}`{form}\n\n{USAGE}"));
             return ExitCode::from(FAILURE);
         }
     };

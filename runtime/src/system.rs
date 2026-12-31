@@ -254,7 +254,7 @@ pub fn write_atomic(
     drop(file);
     written.and_then(|()| fs::rename(&new, target)).inspect_err(|_| {
         if let Err(error) = fs::remove_file(&new) {
-            eprintln!("cannot remove {}: {error}", new.display());
+            crate::native::report_error(format_args!("cannot remove {}: {error}", new.display()));
         }
     })?;
     if sync { fs::File::open(directory)?.sync_all() } else { Ok(()) }

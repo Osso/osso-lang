@@ -69,10 +69,10 @@ fn test(
         build_tests(&program, &analysis, mode, select, reuse).map_err(fail)?;
     drop((program, analysis));
     if tests.is_empty() && !only.is_empty() {
-        eprintln!(
+        super::report_error(format_args!(
             "error: no test and no checked contract has `{only}` in its module or name\nhelp: \
              `osso test` checks only contracts of `pure` functions whose parameters are plain data"
-        );
+        ));
         return Err(ExitCode::from(FAILURE));
     }
     let (ran, report) = if let Some((image, open)) = pending {

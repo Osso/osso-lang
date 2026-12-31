@@ -15,7 +15,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let check = args.contains(&"--check");
     let paths: Vec<&str> = args.iter().copied().filter(|arg| *arg != "--check").collect();
     if let Some(option) = paths.iter().find(|path| path.starts_with('-')) {
-        eprintln!("error: there is no option `{option}`");
+        super::report_error(format_args!("error: there is no option `{option}`"));
         return ExitCode::from(FAILURE);
     }
     let paths = if paths.is_empty() { vec!["."] } else { paths };
@@ -23,7 +23,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut failed = false;
     for path in paths {
         if let Err(error) = collect_sources(Path::new(path), &mut files) {
-            eprintln!("error: {path}: {error}");
+            super::report_error(format_args!("error: {path}: {error}"));
             failed = true;
         }
     }
@@ -33,7 +33,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         match format_file(&file, check, &mut projects) {
             Ok(file_changed) => changed |= file_changed,
             Err(message) => {
-                eprintln!("{message}");
+                super::report_error(message);
                 failed = true;
             }
         }
@@ -41,7 +41,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     match (failed, check && changed) {
         (true, _) => ExitCode::from(FAILURE),
         (_, true) => {
-            eprintln!("these files need a new format: run `osso fmt`");
+            super::report_error("these files need a new format: run `osso fmt`");
             ExitCode::from(1)
         }
         _ => ExitCode::SUCCESS,

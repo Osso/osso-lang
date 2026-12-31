@@ -11,7 +11,7 @@ pub const USAGE: &str = "eval '<expression>'";
 
 pub fn run(args: &[&str]) -> ExitCode {
     let [expression] = args else {
-        eprintln!("usage: osso {USAGE}");
+        super::report_error(format_args!("usage: osso {USAGE}"));
         return ExitCode::from(FAILURE);
     };
     let (root, mut sources) = match load_around(Path::new(".")) {

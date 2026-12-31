@@ -85,7 +85,10 @@ fn build(root: &Path) -> Result<PathBuf, String> {
 }
 
 fn build_crate(source: &Path, target: &Path) -> Result<(), String> {
-    eprintln!("building the Rust libraries in {}", source.display());
+    osso_runtime::native::report_error(format_args!(
+        "building the Rust libraries in {}",
+        source.display()
+    ));
     let status = Command::new("cargo")
         .args(["build", "--quiet", "--release", "--manifest-path"])
         .arg(source.join(MANIFEST))

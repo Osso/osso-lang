@@ -554,10 +554,15 @@ pub(crate) fn write_out(data: &[u8]) {
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
         // A full disk is not a bug either.
         Err(error) => {
-            write_error(format!("error: cannot write to standard output: {error}\n").as_bytes());
+            report_error(format_args!("error: cannot write to standard output: {error}"));
             std::process::exit(1)
         }
     }
+}
+
+/// Report a diagnostic without replacing the result of a command or a task if stderr fails.
+pub fn report_error(message: impl std::fmt::Display) {
+    write_error(format!("{message}\n").as_bytes());
 }
 
 /// A message that cannot be written has no other place to go, and the program can still do its work.

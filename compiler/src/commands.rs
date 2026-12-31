@@ -17,6 +17,7 @@ use osso::program::{ModuleId, Program, Source};
 use osso::project::Project;
 use osso::span::Lines;
 use osso::standard;
+use osso_runtime::native::report_error;
 use std::mem::ManuallyDrop;
 use std::process::ExitCode;
 
@@ -48,12 +49,16 @@ fn report(program: &Program, errors: &[(ModuleId, Diagnostic)]) {
         let lines = files.entry(module).or_insert_with(|| Lines::new(&source.text));
         let text = error.render_lines(&source.file, lines);
         match more {
-            0 => eprintln!("{text}"),
-            1 => eprintln!("{text}note: 1 more place in this file has the same error\n"),
-            more => eprintln!("{text}note: {more} more places in this file have the same error\n"),
+            0 => report_error(text),
+            1 => report_error(format_args!(
+                "{text}note: 1 more place in this file has the same error\n"
+            )),
+            more => report_error(format_args!(
+                "{text}note: {more} more places in this file have the same error\n"
+            )),
         }
     }
-    eprintln!("{shown} error{}", if shown == 1 { "" } else { "s" });
+    report_error(format_args!("{shown} error{}", if shown == 1 { "" } else { "s" }));
 }
 
 pub const DOC_USAGE: &str = "doc <name>";
@@ -74,7 +79,7 @@ pub fn doc(args: &[&str]) -> ExitCode {
 
 /// Reports wrong arguments with the form of the command.
 fn wrong_use(problem: &str, usage: &str) -> ExitCode {
-    eprintln!("error: {problem}\nusage: osso {usage}");
+    report_error(format_args!("error: {problem}\nusage: osso {usage}"));
     ExitCode::from(FAILURE)
 }
 
@@ -159,7 +164,7 @@ fn analyze_project(project: Project) -> Result<(Program, Analysis, Bindings), Ex
 }
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {
-    eprintln!("error: {message}");
+    report_error(format_args!("error: {message}"));
     ExitCode::from(FAILURE)
 }
 
@@ -176,7 +181,7 @@ pub fn exit_code(outcome: Result<Outcome, String>) -> ExitCode {
     match outcome {
         Ok(Outcome::Done) => ExitCode::SUCCESS,
         Ok(Outcome::Failed(error)) => {
-            eprintln!("error: {error}");
+            report_error(format_args!("error: {error}"));
             ExitCode::from(1)
         }
         Ok(Outcome::Panicked(panic)) => {

@@ -89,7 +89,9 @@ pub fn run(
     unsafe { std::env::set_var("TMPDIR", &directory) };
     let report = run_all(tests, indexes, address, limit);
     if let Err(error) = std::fs::remove_dir_all(&directory) {
-        eprintln!("cannot remove the files of the tests in {directory}: {error}");
+        osso_runtime::native::report_error(format_args!(
+            "cannot remove the files of the tests in {directory}: {error}"
+        ));
     }
     report
 }

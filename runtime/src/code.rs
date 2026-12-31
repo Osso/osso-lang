@@ -142,7 +142,7 @@ impl Panic {
     pub fn print(&self) {
         // On the screen of a full-screen program, the report would disappear with the program.
         crate::terminal::close();
-        eprint!("panic: {}\n{}", self.message, self.trace);
+        crate::native::write_error(format!("panic: {}\n{}", self.message, self.trace).as_bytes());
     }
 }
 
