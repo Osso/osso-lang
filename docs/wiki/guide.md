@@ -377,9 +377,9 @@ report a minimum or suggest a different input. A panic or a failed
 postcondition is a failure.
 
 For a function with parameters, the checker tries at most 10,000 candidates and
-stops at 500 accepted inputs. It checks the two-second sampling limit after a
-call returns normally or rejects the input. This limit does not interrupt a
-call. The separate per-test `--limit` also applies to functions with no
+stops at 500 accepted inputs. It checks the two-second sampling limit before
+each attempt, even if the previous attempt could not generate an argument.
+This limit does not interrupt generation or a call. The separate per-test `--limit` also applies to functions with no
 parameters. If the check ends without a failure and fewer than 20 inputs met
 `requires`, it reports `too few inputs` with the count and the minimum for a
 pass. It suggests a test that calls the function with a valid input.
@@ -424,6 +424,10 @@ The low cost for a record assumes that the compiler can remove most of the work.
 So in the inner loop of a program: give a function that changes one buffer the buffer itself (`mut data: bytes`) and not the record that has it; make one int from two small ones for the key of a map (`y * width + x`); write `list.push(x)` and not `list += [x]`, which makes a list first (360); and use `div` or floats, not `/` on ints. Elsewhere, write the code that is easiest to read.
 
 To count split parts, call `len()` directly on `text.split(separator)` or `data.split(separator)` for `str` or `bytes`. This counts the parts, including empty ones, without building a list. An empty separator still causes a panic. If you store the result of `split` first, it still builds a list.
+
+## Build an executable or library
+
+Run `osso build` to build the project in the current directory. Use `--library` to build a shared library instead. If the default output path or the path you give with `-o` resolves to a source file, a test file, or the `osso.toml` manifest that the build loaded, the command stops without replacing that file. Use `-o` with a different path to continue. This check also applies when the output path is a symbolic link to one of those files.
 
 ## Find more
 
