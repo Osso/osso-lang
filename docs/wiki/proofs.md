@@ -24,7 +24,7 @@ module that defines it, not the source of the module that uses it. It does not
 evaluate calls or interpolated text for these hints.
 
 For `float`, the compiler retains the bits of the signed literal, including a
-fractional value. It does not evaluate floating-point arithmetic.
+fractional value. It applies unary minus but does not evaluate binary floating-point operations.
 For exact numbers, the compiler uses the same evaluator as it does for length targets.
 It looks through numeric conversions and applies a literal's sign before it
 checks whether the value fits in `i64`. A direct argument hint can be any whole
