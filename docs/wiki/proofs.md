@@ -166,6 +166,14 @@ A proof that uses the model lists `std::binary::read` as a trusted function. See
 
 `known_integer` in [`compiler/src/prove/closures.rs`](../../compiler/src/prove/closures.rs) reads an integer numeral or a unary minus applied to one. If the term does not supply a literal, it looks for a standalone equality to such a literal in the current path facts, in either operand order. It does not follow equality chains or ask the solver to infer a value. The lookup does not require the integer to fit `usize`; `exact_count` uses the same equality search but reads only values that parse as `usize`.
 
+### Facts from assumed contracts
+
+`assume_contract` in [`compiler/src/prove.rs`](../../compiler/src/prove.rs) splits a contract condition at its outer `&&` and repeats the split for operands that also start with `&&`. It evaluates the operands from left to right and adds each result to the path before it evaluates the next operand. For example, in `n != 0 && 12.div(n) == 3`, the first operand supplies the guard for division. If an operand evaluates to the literal `false`, the prover does not evaluate the remaining operands of that condition.
+
+This applies to `requires` at entry to the function under proof and to `ensures` that the prover assumes after a call in a function body. Thus, `requires lo == -6 && hi == -2` supplies both endpoints for `lo..hi`. A callee's assumed `ensures result >= 0 && result == 3` can supply the endpoint in `0..length()`. The same lookup can supply a known exponent, shift count, or bit mask when the relevant operand has a direct equality to an integer literal and the value meets the operation's limits.
+
+The split does not descend under `||`, negation, or another expression. For example, `(n == 1 || n == 2) && n > 0` does not supply either equality as an unconditional fact. The prover does not use this split when it checks a callee's `requires`, checks the current function's `ensures`, or evaluates `&&` in ordinary code. A call inside a contract expression does not import the callee's `ensures`. These limits do not prevent the solver from using the full condition in a proof query, but the known-integer lookup does not use solver inference.
+
 ## Integer powers and shifts
 
 In [`compiler/src/prove.rs`](../../compiler/src/prove.rs), both models first check the runtime panic condition: the exponent or shift count must be in `0..=4294967295` (`u32::MAX`). The check adds this range to the current path. Both helpers use `known_power`, which reads a known integer with `known_integer` and converts it to `usize`.
