@@ -1310,16 +1310,13 @@ impl<'a> Checker<'a> {
     }
 
     fn show(&self, ty: &Type) -> String {
-        self.render_type(&self.inference.resolve(ty), &|id| Some(self.short_name(id)))
+        let short = |id| Some(self.type_signature(id).map_or("_", |s| &s.name).into());
+        self.render_type(&self.inference.resolve(ty), &short)
             .expect("short names are always available")
     }
 
     fn show_named(&self, named: &Named) -> String {
         self.show(&Type::Named(named.clone()))
-    }
-
-    fn short_name(&self, item: ItemId) -> String {
-        self.type_signature(item).map_or("_", |signature| &signature.name).into()
     }
 
     /// Unlike a diagnostic description, a suggested annotation must resolve at the use site.
@@ -1337,22 +1334,31 @@ impl<'a> Checker<'a> {
         .then(|| format!("{prefix}::{name}"))
     }
 
+    fn render_union(
+        &self,
+        members: &[Type],
+        name: &impl Fn(ItemId) -> Option<String>,
+    ) -> Option<String> {
+        if members.is_empty() {
+            return Some("{}".into());
+        }
+        let mut texts =
+            members.iter().map(|ty| self.render_type(ty, name)).collect::<Option<Vec<_>>>()?;
+        // Member order depends on the order in which files were read.
+        texts.sort();
+        Some(texts.join(" | "))
+    }
+
     fn render_type(&self, ty: &Type, name: &impl Fn(ItemId) -> Option<String>) -> Option<String> {
         let render = |ty: &Type| self.render_type(ty, name);
-        let texts = |types: &[Type]| types.iter().map(render).collect::<Option<Vec<_>>>();
-        let list = |types: &[Type]| Some(texts(types)?.join(", "));
+        let list =
+            |types: &[Type]| Some(types.iter().map(render).collect::<Option<Vec<_>>>()?.join(", "));
         let named = |ty: &Named| {
             let text = name(ty.item)?;
             if ty.args.is_empty() {
                 return Some(text);
             }
             Some(format!("{text}<{}>", list(&ty.args)?))
-        };
-        // The order of the members in the type depends on the order in which files were read.
-        let union = |members: &[Type]| {
-            let mut texts = texts(members)?;
-            texts.sort();
-            Some(texts.join(" | "))
         };
         Some(match ty {
             Type::Named(ty) => named(ty)?,
@@ -1365,10 +1371,9 @@ impl<'a> Checker<'a> {
                 format!("fn({}) -> {}", list(params)?, render(result)?)
             }
             Type::Fallible { value, errors } => {
-                let errors = if errors.is_empty() { "{}".into() } else { union(errors)? };
-                format!("{} ! {errors}", render(value)?)
+                format!("{} ! {}", render(value)?, self.render_union(errors, name)?)
             }
-            Type::Union(members) => union(members)?,
+            Type::Union(members) => self.render_union(members, name)?,
             Type::Param(index) => {
                 self.generics.names.get(*index as usize).copied().unwrap_or("_").to_string()
             }
