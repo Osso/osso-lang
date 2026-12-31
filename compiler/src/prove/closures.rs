@@ -1048,7 +1048,35 @@ impl<'a> Prover<'a> {
     pub(super) fn map_lookup(&mut self, ty: &Type, map: &str, key: &str) -> Step<(Term, Term)> {
         let Kind::Map(pair) = self.kind(ty)? else { unreachable!("map receiver") };
         let (present, position) = self.map_position(&pair, map, key)?;
+        self.preserve_other_keys(&pair, map, key, &position)?;
         Ok((present, self.field(&pair, 0, 1, &self.item(map, &position))?))
+    }
+
+    /// An insertion or replacement leaves every other key at its old position, if present.
+    fn preserve_other_keys(
+        &mut self,
+        pair: &Type,
+        map: &str,
+        key: &str,
+        position: &str,
+    ) -> Step<()> {
+        let mut after = map.to_owned();
+        let mut at = position.to_owned();
+        while let Some((before, written)) = self.map_writes.get(&after).cloned() {
+            if written == key {
+                break;
+            }
+            let old = self.position_term(pair, &before, key)?;
+            let entry = item_at(&after, &at);
+            let previous = item_at(&before, &old);
+            self.tell(&format!(
+                "(assert (=> (distinct {key} {written}) (ite (>= {old} 0) \
+                 (and (= {at} {old}) (= {entry} {previous})) (< {at} 0))))"
+            ))?;
+            after = before;
+            at = old;
+        }
+        Ok(())
     }
 
     /// Equal sequences and keys must give the same position, even through a field access.

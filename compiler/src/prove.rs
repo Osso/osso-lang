@@ -82,6 +82,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         slices: HashMap::default(),
         read_sources: HashMap::default(),
         position_sorts: Vec::new(),
+        map_writes: HashMap::default(),
         key_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
@@ -295,6 +296,8 @@ struct Prover<'a> {
     read_sources: HashMap<Term, Term>,
     /// Entry sorts with a declared key position function.
     position_sorts: Vec<String>,
+    /// The previous map and the key inserted or replaced in it.
+    map_writes: HashMap<Term, (Term, Term)>,
     /// An entries or keys view refers to the map snapshot that produced it and its pair type.
     key_views: HashMap<Term, (Term, Type)>,
     /// Source sequences at the time of `enumerate` or `zip`, and the resulting pair type.
@@ -1424,6 +1427,7 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(assert (= {} {entry}))", item_at(&result, &index)))?;
         let updated = self.position_term(&pair, &result, key)?;
         self.tell(&format!("(assert (= {updated} {index}))"))?;
+        self.map_writes.insert(result.clone(), (map.to_owned(), key.to_owned()));
         Ok(result)
     }
 
