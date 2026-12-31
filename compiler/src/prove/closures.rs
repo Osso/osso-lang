@@ -1598,6 +1598,9 @@ impl<'a> Prover<'a> {
         let empty = super::byte_sequence(&[]);
         let sep = separator.unwrap_or(&empty);
         let joined = format!("(join_bytes {parts} {sep})");
+        if let Some(data) = self.split_joins.get(&joined) {
+            return data.clone();
+        }
         if let Some(n) = self.fold_length(parts, state).filter(|&n| n <= STEP_LIMIT) {
             let items = (0..n).map(|i| self.item(parts, &i.to_string())).collect::<Vec<_>>();
             let value = match items.as_slice() {

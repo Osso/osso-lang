@@ -903,6 +903,12 @@ fn equal_byte_splits_give_equal_fields_including_in_callbacks() {
 pure fn callbacks(rows: List<bytes>) -> bool ensures result {
     rows.all(row => row.split(b",") == row.split(b","))
 }
+pure fn mixed(sep: bytes) requires sep == b"," ensures true {
+    assert(b"a,b,c".split(sep) == b"a,b,c".split(b","));
+}
+pure fn restore(rows: List<bytes>) -> List<bytes> ensures result == rows {
+    rows.map(row => bytes::join(row.split_inclusive(b"\n")))
+}
 pure fn different(data: bytes) -> bool requires data == b"," ensures result {
     data.split(b",") == data.split_inclusive(b",")
 }
@@ -915,6 +921,8 @@ pure fn different(data: bytes) -> bool requires data == b"," ensures result {
         [
             r#"proved: repeat_split "repeated""#,
             r#"proved: repeat_split "callbacks""#,
+            r#"proved: repeat_split "mixed""#,
+            r#"proved: repeat_split "restore""#,
             r#"disproved: repeat_split "different""#
         ],
         "{report}"

@@ -106,6 +106,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         pending_prefixes: Vec::new(),
         concatenations: HashMap::default(),
         byte_views: HashMap::default(),
+        split_joins: HashMap::default(),
         pending_bytes: Some(Vec::new()),
         params: Vec::new(),
         stack: vec![instance.body],
@@ -401,6 +402,8 @@ struct Prover<'a> {
     concatenations: HashMap<Term, (Term, Term)>,
     /// A conversion and its aliases have the same text source. A write makes a new term.
     byte_views: HashMap<Term, Term>,
+    /// A callback keeps its return term but not its local split facts.
+    split_joins: HashMap<Term, Term>,
     /// Delay literal byte sequences until an operation needs them. Then emit new ones immediately.
     pending_bytes: Option<Vec<(Term, Box<str>)>>,
     params: Vec<Term>,
@@ -3929,11 +3932,12 @@ impl<'a> Prover<'a> {
     }
 
     fn byte_parts(&mut self, source: &str, sep: &str, ty: &Type, inclusive: bool) -> Step<Term> {
+        let split = format!("(split_bytes {source} {sep} {inclusive})");
         let literals = self.known_bytes(source).zip(self.known_bytes(sep));
         let Some((data, part)) =
             literals.filter(|(data, part)| !part.is_empty() && data.len() <= INDEXED_LITERAL_BYTES)
         else {
-            return Ok(format!("(split_bytes {source} {sep} {inclusive})"));
+            return Ok(split);
         };
         let mut fields = Vec::new();
         let mut start = 0;
@@ -3947,7 +3951,9 @@ impl<'a> Prover<'a> {
             fields.push(byte_sequence(&data[start..]));
         }
         let sort = self.sort(ty)?;
-        Ok(self.list_literal(&sort, &fields))
+        let parts = self.list_literal(&sort, &fields);
+        self.tell(&format!("(assert (= {split} {parts}))"))?;
+        Ok(parts)
     }
 
     fn split_bytes(
@@ -3976,7 +3982,11 @@ impl<'a> Prover<'a> {
             sep.to_owned()
         };
         state.path.push(format!("(=> (and (= {matches} 0) (> {count} 0)) (= {parts} {single}))"));
-        state.path.push(format!("(= (join_bytes {parts} {joiner}) {data})"));
+        let joined = format!("(join_bytes {parts} {joiner})");
+        if self.in_closure {
+            self.split_joins.insert(joined.clone(), data.into());
+        }
+        state.path.push(format!("(= {joined} {data})"));
         Ok(parts)
     }
 
