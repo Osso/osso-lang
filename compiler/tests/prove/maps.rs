@@ -765,6 +765,7 @@ pure fn repeats(xs: List<bool>) -> int ensures result <= 2 { xs.len() }
 pure fn options(s: Set<Option<bool>>) -> int ensures result <= 3 { s.len() }
 pure fn bits(s: Set<(bool, bool)>) -> int ensures result <= 4 { s.len() }
 pure fn too_small(s: Set<Option<bool>>) -> int ensures result < 3 { s.len() }
+pure fn nibble(s: Set<(bool, bool, bool, bool)>) -> int ensures result < 16 { s.len() }
 pure fn formed(rows: List<Option<bool>>) -> int ensures result <= 3 { Set::from(rows).len() }
 pure fn each(groups: List<List<Option<bool>>>) ensures true {
     assert(groups.all(rows => Set::from(rows).len() <= 3));
@@ -788,6 +789,7 @@ pure fn repeated(rows: List<Option<bool>>) requires rows.len() > 3 ensures true 
             r#"proved: finite_keys "options""#,
             r#"proved: finite_keys "bits""#,
             r#"disproved: finite_keys "too_small""#,
+            r#"disproved: finite_keys "nibble""#,
             r#"proved: finite_keys "formed""#,
             r#"proved: finite_keys "each""#,
             r#"disproved: finite_keys "repeated""#,

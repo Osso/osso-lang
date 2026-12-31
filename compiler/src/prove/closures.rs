@@ -1545,8 +1545,8 @@ impl<'a> Prover<'a> {
         }
         if let Some((ty, set)) = self.set_views.get(list) {
             let member = self.checked_membership(ty, set, &item, state)?;
-            state.path.push(format!("(=> {inside} {member})"));
-            state.path.push(Self::first_position_fact(list, &item, index, &inside));
+            let first = format!("(seq.indexof {list} {} 0)", one_item(&item));
+            state.path.push(format!("(=> {inside} (and {member} (= {first} {index})))"));
         }
         if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
             state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);
@@ -1564,11 +1564,6 @@ impl<'a> Prover<'a> {
         let key = self.field(pair, 0, 0, &self.item(map, index))?;
         let position = self.position_term(pair, map, &key)?;
         Ok(format!("(=> {inside} (= {position} {index}))"))
-    }
-
-    fn first_position_fact(list: &str, item: &str, index: &str, inside: &str) -> Term {
-        let first = format!("(seq.indexof {list} {} 0)", one_item(item));
-        format!("(=> {inside} (= {first} {index}))")
     }
 
     pub(super) fn bound_key_input(&mut self, ty: &Type, rows: &str, state: &mut State) -> Step<()> {
@@ -1594,12 +1589,20 @@ impl<'a> Prover<'a> {
         if count > STEP_LIMIT as u64 {
             return Ok(());
         }
+        // One inverse per set parameter enforces uniqueness without a sequence search per row.
+        if matches!(kind, Kind::Set(_)) {
+            let sort = self.sort(key)?;
+            self.tell(&format!("(declare-fun position_{rows} ({sort}) Int)"))?;
+        }
         for i in 0..count {
             let index = i.to_string();
             let inside = self.has_index(rows, &index);
             let fact = match &kind {
                 Kind::Map(pair) => self.key_position_fact(pair, rows, &index, &inside)?,
-                _ => Self::first_position_fact(rows, &self.item(rows, &index), &index, &inside),
+                _ => {
+                    let item = item_at(rows, &index);
+                    format!("(=> {inside} (= (position_{rows} {item}) {index}))")
+                }
             };
             state.path.push(fact);
         }
