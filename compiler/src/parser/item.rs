@@ -379,8 +379,12 @@ impl Parser<'_> {
         self.expect(Token::Colon)?;
         let mutable = self.parameter_mutability(&name, mutable);
         let ty = self.ty()?;
-        let default = if self.eat(Token::Eq) { Some(self.expr()?) } else { None };
+        let default = self.default_value()?;
         Ok(Param { mutable, name, ty, default })
+    }
+
+    fn default_value(&mut self) -> Parse<Option<Box<Expr>>> {
+        if self.eat(Token::Eq) { Ok(Some(Box::new(self.expr()?))) } else { Ok(None) }
     }
 
     /// Recover `name: mut T` and `name: &mut T` without losing comments or later parameters.
@@ -643,7 +647,7 @@ impl Parser<'_> {
         let name = self.name()?;
         self.expect(Token::Colon)?;
         let ty = self.ty()?;
-        let default = if self.eat(Token::Eq) { Some(self.expr()?) } else { None };
+        let default = self.default_value()?;
         Ok(Field { attributes, public, name, ty, default, span: self.since(start) })
     }
 

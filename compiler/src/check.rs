@@ -430,7 +430,7 @@ fn check_module(
                 let outer = Outer { generics, bounds, item: id, self_type: &self_type };
                 let checker = Checker::new(shared, module, &[], Some(&outer));
                 let fields = declared_fields(&item.kind);
-                let defaults = fields.into_iter().map(|field| field.default.as_ref());
+                let defaults = fields.into_iter().map(|field| field.default.as_deref());
                 add(whole, checker.only_defaults(defaults.zip(types.map(|field| &field.ty))));
             }
             let outer = Outer { generics, bounds, item: id, self_type: &self_type };
@@ -599,7 +599,7 @@ impl Shared<'_> {
     fn default_literal(&self, item: ItemId, index: u32, ty: &Type) -> Option<Constant> {
         let module = self.program.module(item.module);
         let fields = declared_fields(&module.tree.items[item.index as usize].kind);
-        let default = fields[index as usize].default.as_ref()?;
+        let default = fields[index as usize].default.as_deref()?;
         let mut checker = Checker::new(self, item.module, &[], None);
         let value = checker.expect(default, ty);
         let (body, _, _) = checker.finish(Body::plain(value));
@@ -798,7 +798,7 @@ impl<'a> Checker<'a> {
         }
         let arguments = function.params.iter().zip(&signature.params);
         let defaults = self
-            .check_defaults(arguments.map(|(param, known)| (param.default.as_ref(), &known.ty)));
+            .check_defaults(arguments.map(|(param, known)| (param.default.as_deref(), &known.ty)));
         for (param, signature) in function.params.iter().zip(&signature.params) {
             let name = &param.name;
             params.push(self.declare(&name.text, signature.ty.clone(), param.mutable, name.span));
@@ -966,7 +966,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let params = function.params.iter().zip(&signature.params);
-        Some(self.only_defaults(params.map(|(param, known)| (param.default.as_ref(), &known.ty))))
+        Some(self.only_defaults(params.map(|(param, known)| (param.default.as_deref(), &known.ty))))
     }
 
     fn test(mut self, body: &'a ast::Block) -> BodyCheck {

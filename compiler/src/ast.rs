@@ -80,7 +80,7 @@ pub struct Param {
     pub mutable: bool,
     pub name: Name,
     pub ty: Type,
-    pub default: Option<Expr>,
+    pub default: Option<Box<Expr>>,
 }
 
 #[derive(Debug)]
@@ -124,7 +124,7 @@ pub struct Field {
     pub public: bool,
     pub name: Name,
     pub ty: Type,
-    pub default: Option<Expr>,
+    pub default: Option<Box<Expr>>,
     pub span: Span,
 }
 
