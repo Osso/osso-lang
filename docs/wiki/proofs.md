@@ -89,6 +89,14 @@ The prover marks `text.byte_offset_from_utf16(units).unwrap_or(0)` as nonnegativ
 
 This sign fact does not establish that any input position has a corresponding byte offset. It does not give the sum the boundary or order facts of a successful conversion.
 
+## Text search
+
+`find_text` in `compiler/src/prove.rs` converts the start byte offset to a Unicode scalar index with `char_index`. It checks that this index is valid before the search, even if `part` is empty. The default start is zero, and the boundary at the end of the text is valid.
+
+The model uses `str.indexof` to find the first exact match in scalar order at or after that index. It converts a hit with `byte_offset_from_char`, so `Some(at)` gives an absolute UTF-8 byte offset from the beginning of the original text, not a scalar index or an offset from `start`. A miss gives `None`. An empty part matches at `start`.
+
+On the current proof path, the model relates a hit to `contains` on the suffix from `start`. It relates a hit at `start` to a prefix match on that suffix. For any hit, it records that `at >= start` and that `part` matches at the returned position.
+
 ## Text prefix and suffix removal
 
 `strip_text` in `compiler/src/prove.rs` uses `text_edge` to test the selected edge. It builds the remainder with `str.substr`. The start is `str.len(part)` for a prefix and zero for a suffix. The count is `str.len(text) - str.len(part)`. These lengths and offsets measure Unicode scalars, not UTF-8 bytes.
