@@ -354,6 +354,34 @@ pure fn wrong_preservation(input: Map<str, List<int>>, key: str, other: str) -> 
 }
 
 #[test]
+fn finite_keys_bound_the_number_of_map_entries() {
+    let file = "finite_keys.osl";
+    write_program(
+        file,
+        r#"enum Flag { None, Value(bool) }
+pure fn flags(m: Map<bool, int>) -> int ensures result <= 2 { m.len() }
+pure fn pairs(m: Map<(Flag, Flag), str>) -> int ensures result <= 9 { m.len() }
+pure fn impossible(m: Map<bool, int>) requires m.len() == 3 ensures false {}
+pure fn wrong(m: Map<bool, int>) -> int ensures result <= 1 { m.len() }
+pure fn repeats(xs: List<bool>) -> int ensures result <= 2 { xs.len() }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains("no input meets `requires`"), "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: finite_keys "flags""#,
+            r#"proved: finite_keys "pairs""#,
+            r#"unknown: finite_keys "impossible""#,
+            r#"disproved: finite_keys "wrong""#,
+            r#"disproved: finite_keys "repeats""#,
+        ]
+    );
+}
+
+#[test]
 fn key_uniqueness_applies_only_to_map_key_views() {
     let file = "map_key_uniqueness.osl";
     write_program(

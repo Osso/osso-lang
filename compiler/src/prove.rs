@@ -598,6 +598,11 @@ impl<'a> Prover<'a> {
         for param in &frame.body.params {
             let ty = self.ty(frame, &frame.body.locals[param.0 as usize].ty);
             let value = self.symbol(&ty)?;
+            if let Kind::Map(Type::Tuple(pair)) = self.kind(&ty)?
+                && let Some(count) = self.finite_size(&pair[0], &mut HashMap::default())
+            {
+                state.path.push(format!("(<= (seq.len {value}) {count})"));
+            }
             self.params.push(value.clone());
             state.locals.insert(*param, value);
         }
@@ -617,6 +622,30 @@ impl<'a> Prover<'a> {
             }
         }
         Ok(())
+    }
+
+    /// A map can contain each key only once. Count combinations of finite fields per variant.
+    fn finite_size(&self, ty: &Type, sizes: &mut HashMap<Type, Option<u64>>) -> Option<u64> {
+        if let Some(size) = sizes.get(ty) {
+            return *size;
+        }
+        let variants = match self.kind(ty).ok()? {
+            Kind::Bool => return Some(2),
+            Kind::Data(variants) => variants,
+            _ => return None,
+        };
+        // The sort is already declared. A recursive reference has no known finite bound.
+        sizes.insert(ty.clone(), None);
+        let mut total = 0u64;
+        for fields in variants {
+            let mut combinations = 1u64;
+            for field in fields {
+                combinations = combinations.checked_mul(self.finite_size(&field, sizes)?)?;
+            }
+            total = total.checked_add(combinations)?;
+        }
+        sizes.insert(ty.clone(), Some(total));
+        Some(total)
     }
 
     /// ASCII text, zero bytes or zero integers witness the length. The body
