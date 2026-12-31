@@ -141,11 +141,18 @@ impl<'a> Prover<'a> {
 
     /// Only a complete equality on this path gives an exact count. A fact inside
     /// an implication, or one about a previous list before a push, does not.
-    fn fold_length(&self, list: &str, state: &State) -> Option<usize> {
-        if let Some(&length) = self.literal_lengths.get(self.length_source(list)) {
+    pub(super) fn fold_length(&self, list: &str, state: &State) -> Option<usize> {
+        let source = self.length_source(list);
+        if let Some(&length) = self.literal_lengths.get(source) {
             return Some(length);
         }
-        let length = self.length(list);
+        if let Some(data) = self.byte_literals.get(source) {
+            return Some(data.len());
+        }
+        Self::exact_count(&self.length(list), state)
+    }
+
+    pub(super) fn exact_count(length: &str, state: &State) -> Option<usize> {
         let first = format!("{length} ");
         let last = format!(" {length}");
         state.path.iter().find_map(|fact| {

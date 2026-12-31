@@ -840,6 +840,50 @@ fn main() {}
 }
 
 #[test]
+fn loop_views_use_source_counts_at_creation() {
+    let file = "views.osl";
+    write_program(
+        file,
+        r#"pure fn pairs(xs: List<int>) -> int
+    requires xs.len() == 3
+    ensures result == xs[0] + xs[1] + 1
+{
+    let mut sum = 0;
+    for (i, x) in [0, 1].zip(xs) { sum += i + x; }
+    sum
+}
+pure fn indices(n: int) -> int
+    ensures result == n + 1
+{ let mut s = 0; for (i, x) in [n, 0].enumerate() { s += i + x; } s }
+pure fn octets(data: bytes) -> int
+    requires 2 == data.len()
+    ensures result == data[1]
+{ let mut s = 0; for (i, b) in data.enumerate() { s += i * b; } s }
+pure fn text(t: str) -> int
+    requires t.char_count() == 1
+    ensures result == 3
+{ let mut s = 0; for _ in "éa".chars() { s += 1; } for _ in t.chars() { s += 1; } s }
+pure fn partial(xs: List<int>)
+    ensures true
+{ for _ in xs.zip([1]) {} }
+fn main() {}
+"#,
+    );
+    let (report, _) = osso(&["prove", "--all", file]);
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: views "pairs""#,
+            r#"proved: views "indices""#,
+            r#"proved: views "octets""#,
+            r#"proved: views "text""#,
+            r#"unknown: views "partial""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn a_search_returns_the_first_match() {
     let source = "pure fn first(xs: List<int>) -> Option<int>
     ensures result == xs.first()

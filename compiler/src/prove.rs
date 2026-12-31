@@ -643,11 +643,17 @@ impl<'a> Prover<'a> {
     fn pair_view(&mut self, source: PairSource, ty: &Type, state: &mut State) -> Step<Term> {
         let Kind::List(pair) = self.kind(ty)? else { unreachable!("a list of pairs") };
         let view = self.symbol(ty)?;
+        let count = |items: &str| self.fold_length(items, state);
         let length = match &source {
-            PairSource::List(items) | PairSource::Bytes(items) => self.length(items),
+            PairSource::List(items) | PairSource::Bytes(items) => {
+                count(items).map_or_else(|| self.length(items), |n| n.to_string())
+            }
             PairSource::Zip(left, right) => {
                 let (a, b) = (self.length(left), self.length(right));
-                format!("(ite (<= {a} {b}) {a} {b})")
+                match (count(left), count(right)) {
+                    (Some(x), Some(y)) => x.min(y).to_string(),
+                    _ => format!("(ite (<= {a} {b}) {a} {b})"),
+                }
             }
         };
         state.path.push(format!("(= (seq.len {view}) {length})"));
@@ -2838,7 +2844,14 @@ impl<'a> Prover<'a> {
     ) -> Step<Term> {
         let view = self.short(list, ty)?;
         self.char_views.insert(view.clone());
-        state.path.push(format!("(= (seq.len {view}) (str.len {text}))"));
+        let length = format!("(str.len {text})");
+        let count = self
+            .indexed_texts
+            .get(text)
+            .map(|s| s.chars().count())
+            .or_else(|| Self::exact_count(&length, state));
+        let length = count.map_or(length, |n| n.to_string());
+        state.path.push(format!("(= (seq.len {view}) {length})"));
         state.path.push(format!(r#"(= (join_text {view} "") {text})"#));
         Ok(view)
     }
