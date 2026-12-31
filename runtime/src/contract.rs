@@ -329,30 +329,35 @@ impl Source<'_> {
         count
     }
 
-    /// Draw once at the first position of each group, using the chosen member's
-    /// hints. Later positions reuse that draw without spending more length budget.
+    /// In a complete group, prefer direct hints. Otherwise each independent
+    /// pair halves the chance of keeping its hint.
+    fn choose_source(&mut self, inputs: &[Input], group: &[usize], all: bool) -> usize {
+        let hinted: Vec<_> = group
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let hints = &inputs[i].hints;
+                all && (!hints.literals.is_empty() || !hints.lengths.is_empty())
+            })
+            .collect();
+        let choices = if hinted.is_empty() { group } else { &hinted };
+        choices[self.below(choices.len())]
+    }
+
+    /// Draw once at the first position of each group. Later positions reuse
+    /// that draw without spending more length budget.
     fn shared_arguments(&mut self, inputs: &[Input], all: bool) -> Option<Vec<Value>> {
         let mut sources: Vec<_> = (0..inputs.len()).map(|i| (i, Vec::new())).collect();
         let groups = argument_groups(inputs, |_, _| all || self.below(2) == 0);
         for group in groups {
-            // In a complete group, give a parameter with a direct hint priority.
-            // Otherwise each independent pair halves the chance of keeping its hint.
-            let hinted: Vec<_> = group
-                .iter()
-                .copied()
-                .filter(|&i| {
-                    let hints = &inputs[i].hints;
-                    all && (!hints.literals.is_empty() || !hints.lengths.is_empty())
-                })
-                .collect();
-            let choices = if hinted.is_empty() { &group } else { &hinted };
             let first = group[0];
-            sources[first].0 = choices[self.below(choices.len())];
-            if matches!(inputs[first].shape, Shape::Str) {
-                for &i in &group {
-                    sources[first].1.extend_from_slice(&inputs[i].hints.lengths);
-                }
-            }
+            let source = self.choose_source(inputs, &group, all);
+            let lengths = if matches!(inputs[first].shape, Shape::Str) {
+                group.iter().flat_map(|&i| inputs[i].hints.lengths.iter().copied()).collect()
+            } else {
+                Vec::new()
+            };
+            sources[first] = (source, lengths);
             for &i in &group[1..] {
                 sources[i].0 = first;
             }
