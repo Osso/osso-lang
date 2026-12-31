@@ -845,7 +845,7 @@ impl<'a> Prover<'a> {
 
     /// An earlier pair can stop a search before a later predicate panics.
     fn search_prefix(&mut self, list: &str, state: &State) -> Step<Vec<Term>> {
-        if !self.pair_views.contains_key(list) {
+        if !self.needs_view_read(list) {
             return Ok(Vec::new());
         }
         let count = self.fold_length(list, state).filter(|&n| n <= STEP_LIMIT).unwrap_or(1);
@@ -1323,7 +1323,7 @@ impl<'a> Prover<'a> {
         Ok(Some(format!("(seq.indexof {items} {} 0)", one_item(target))))
     }
 
-    /// On a bounded pair view, select the first match directly. The length can be
+    /// On a bounded view, select the first match directly. The length can be
     /// specific to one path, so only that path can fix the witness.
     fn select_candidate(
         &mut self,
@@ -1332,8 +1332,12 @@ impl<'a> Prover<'a> {
         first: &str,
         state: &mut State,
     ) -> Step<bool> {
-        let Some((source, pair)) = self.pair_views.get(list).cloned() else { return Ok(false) };
-        if let Some(at) = self.projection_hit(&source, &pair, each)? {
+        if !self.needs_view_read(list) {
+            return Ok(false);
+        }
+        if let Some((source, pair)) = self.pair_views.get(list).cloned()
+            && let Some(at) = self.projection_hit(&source, &pair, each)?
+        {
             let valid = self.has_index(list, "hit");
             state.path.push(format!("(= {first} (let ((hit {at})) (ite {valid} hit (- 1))))"));
             return Ok(true);

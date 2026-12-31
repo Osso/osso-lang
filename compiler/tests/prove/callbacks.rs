@@ -646,6 +646,51 @@ fn main() {}
 }
 
 #[test]
+fn searches_keep_surviving_view_items_after_an_indexed_write() {
+    let file = "survivors.osl";
+    write_program(
+        file,
+        r#"pure fn letters() ensures true {
+    let mut v = "éλé".chars();
+    v[0] = "ø";
+    assert(v.position(c => c == "é") == Some(2));
+    assert(v.find(c => c == "é") == Some("é"));
+}
+pure fn reverse() ensures true {
+    let mut v = [3,4,3].reversed();
+    v[0] = 7;
+    assert(v.position(c => c == 3) == Some(2));
+    assert(v.find(c => c == 3) == Some(3));
+}
+pure fn numbered() ensures true {
+    let mut v = [1,2,3].enumerate();
+    v[0] = (4,7);
+    assert(v.position(c => c == (2,3)) == Some(2));
+    assert(v.find(c => c == (2,3)) == Some((2,3)));
+}
+pure fn stale() ensures true {
+    let mut v = "éλé".chars();
+    v[0] = "ø";
+    assert(v.position(c => c == "é") == Some(0));
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: survivors "letters""#,
+            r#"proved: survivors "reverse""#,
+            r#"proved: survivors "numbered""#,
+            r#"disproved: survivors "stale""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn slice_counts_follow_checked_bounds_and_clipping() {
     let file = "parts.osl";
     write_program(
