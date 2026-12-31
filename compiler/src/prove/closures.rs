@@ -1110,8 +1110,16 @@ impl<'a> Prover<'a> {
             PairSource::Zip(left, right) => [read(&left)?, read(&right)?],
             PairSource::Without { pairs, at } => {
                 // A valid result index can reach `at` only if `at` is below the source length.
-                let original =
-                    format!("(ite (and (<= 0 {at}) (<= {at} {index})) (+ {index} 1) {index})");
+                let shifted = format!("(and (<= 0 {at}) (<= {at} {index}))");
+                let next = format!("(+ {index} 1)");
+                // A conditional byte index hides the two bv2int terms from Z3. Split only
+                // at bytes: nested list views must not double the reads at every level.
+                if matches!(self.pair_views.get(&pairs), Some((PairSource::Bytes(_), _))) {
+                    let before = self.list_read(&pairs, index, state)?.1;
+                    let after = self.list_read(&pairs, &next, state)?.1;
+                    return Ok(format!("(ite {shifted} {after} {before})"));
+                }
+                let original = format!("(ite {shifted} {next} {index})");
                 return Ok(self.list_read(&pairs, &original, state)?.1);
             }
         };

@@ -529,6 +529,11 @@ pure fn duplicate(x: int) -> int
 pure fn outside(x: int) -> int
     ensures result == 3 * x
 { [x,x,x].enumerate().filter(p => p.0 != -1).fold(0, (s,p) => s + p.1) }
+pure fn byte_miss(a: bytes, k: int) -> int
+    requires a.len() == 2
+    requires k >= 2
+    ensures result == 10 * a[0] + 1 + a[1]
+{ a.enumerate().filter(p => p.0 != k).fold(0, (s,p) => 10 * s + p.0 + p.1) }
 pure fn varying(at: int) -> int
     ensures result == 2 || result == 3
 { [1,1,1].enumerate().filter(p => p.0 != at).fold(0, (s,p) => s + p.1) }
@@ -543,6 +548,7 @@ fn main() {}
             r#"proved: remaining "all_but""#,
             r#"proved: remaining "duplicate""#,
             r#"proved: remaining "outside""#,
+            r#"proved: remaining "byte_miss""#,
             r#"unknown: remaining "varying""#,
         ],
         "{report}"
