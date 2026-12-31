@@ -963,9 +963,21 @@ impl<'a> Prover<'a> {
         }
         let none = match self.select_candidate(list, &each, state)? {
             Some(at) => format!("(< {at} 0)"),
-            None => self.for_items(list, |_, item| format!("(not {})", each.at(item))),
+            None => self.no_match(list, &each)?,
         };
         Ok(if all { none } else { format!("(not {none})") })
+    }
+
+    fn no_match(&mut self, list: &str, each: &ItemValue) -> Step<Term> {
+        // A quantified index is local to the formula. Build the pair from its inputs
+        // there, without emitting observations about that index on the outer path.
+        if let Some((source, ty)) = self.pair_views.get(list).cloned()
+            && !matches!(source, PairSource::Without { .. })
+        {
+            let pair = self.read_pair(source, &ty, "index", None)?;
+            return Ok(self.for_items(list, |_, _| format!("(not {})", each.at(&pair))));
+        }
+        Ok(self.for_items(list, |_, item| format!("(not {})", each.at(item))))
     }
 
     fn list_result(
@@ -1139,26 +1151,37 @@ impl<'a> Prover<'a> {
         source: PairSource,
         ty: &Type,
         index: &str,
-        state: &mut State,
+        mut state: Option<&mut State>,
     ) -> Step<Term> {
-        let mut read = |items: &str| self.list_read(items, index, state).map(|(_, item)| item);
+        let byte_filter = matches!(&source, PairSource::Without { pairs, .. }
+            if matches!(self.pair_views.get(pairs), Some((PairSource::Bytes(_), _))));
+        let mut read = |items: &str, at: &str| match state.as_deref_mut() {
+            Some(state) => self.list_read(items, at, state).map(|(_, item)| item),
+            None => Ok(self.item(items, at)),
+        };
         let fields = match source {
-            PairSource::List(items) => [index.into(), read(&items)?],
-            PairSource::Bytes(data) => [index.into(), self.read_byte(&data, index)?.1],
-            PairSource::Zip(left, right) => [read(&left)?, read(&right)?],
+            PairSource::List(items) => [index.into(), read(&items, index)?],
+            PairSource::Bytes(data) => {
+                let byte = match state {
+                    Some(_) => self.read_byte(&data, index)?.1,
+                    None => self.byte_item(&data, index),
+                };
+                [index.into(), byte]
+            }
+            PairSource::Zip(left, right) => [read(&left, index)?, read(&right, index)?],
             PairSource::Without { pairs, at } => {
                 // A valid result index can reach `at` only if `at` is below the source length.
                 let shifted = format!("(and (<= 0 {at}) (<= {at} {index}))");
                 let next = format!("(+ {index} 1)");
                 // A conditional byte index hides the two bv2int terms from Z3. Split only
                 // at bytes: nested list views must not double the reads at every level.
-                if matches!(self.pair_views.get(&pairs), Some((PairSource::Bytes(_), _))) {
-                    let before = self.list_read(&pairs, index, state)?.1;
-                    let after = self.list_read(&pairs, &next, state)?.1;
+                if byte_filter {
+                    let before = read(&pairs, index)?;
+                    let after = read(&pairs, &next)?;
                     return Ok(format!("(ite {shifted} {after} {before})"));
                 }
                 let original = format!("(ite {shifted} {next} {index})");
-                return Ok(self.list_read(&pairs, &original, state)?.1);
+                return read(&pairs, &original);
             }
         };
         self.data(ty, 0, &fields)
@@ -1182,7 +1205,7 @@ impl<'a> Prover<'a> {
             state.path.push(format!("(=> {inside} (= {item} {original}))"));
         }
         if let Some((source, ty)) = self.pair_views.get(list).cloned() {
-            let pair = self.read_pair(source, &ty, index, state)?;
+            let pair = self.read_pair(source, &ty, index, Some(state))?;
             state.path.push(format!("(=> {inside} (= {item} {pair}))"));
         }
         if let Some(text) = self.character_source(list) {

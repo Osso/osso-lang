@@ -3242,9 +3242,13 @@ impl<'a> Prover<'a> {
         self.option_value(ty, &present, byte)
     }
 
+    fn byte_item(&self, data: &str, index: &str) -> Term {
+        format!("(bv2int {})", self.item(data, index))
+    }
+
     fn read_byte(&mut self, data: &str, index: &str) -> Step<(Term, Term)> {
         let present = self.has_index(data, index);
-        let byte = format!("(bv2int {})", self.item(data, index));
+        let byte = self.byte_item(data, index);
         let Some(text) = self.byte_views.get(data).cloned() else {
             return Ok((present, byte));
         };

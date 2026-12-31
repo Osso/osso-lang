@@ -710,6 +710,12 @@ pure fn no_hit(items: List<int>, at: int) requires at >= items.len() ensures tru
 pure fn early(a: List<int>) requires a.len() == 3 ensures true {
     assert(!a.enumerate().all(p => p.0 != 0 && a[3] == 0));
 }
+pure fn unbounded(a: List<int>, data: bytes) ensures true {
+    assert(a.enumerate().all(p => 0 <= p.0 && p.0 < a.len()));
+    assert(a.enumerate().all(p => p.1 == a[p.0]));
+    assert(data.enumerate().all(p => p.1 >= 0 && p.1 < 256));
+    assert(!a.zip(a).any(p => p.0 != p.1));
+}
 pure fn wrong(x: int) ensures true {
     assert([x,x+1].enumerate().all(p => p.1 == x));
 }
@@ -726,6 +732,7 @@ fn main() {}
             r#"proved: truth "indexed""#,
             r#"proved: truth "no_hit""#,
             r#"proved: truth "early""#,
+            r#"proved: truth "unbounded""#,
             r#"disproved: truth "wrong""#,
         ],
         "{report}"
