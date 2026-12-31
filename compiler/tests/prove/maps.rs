@@ -1,6 +1,41 @@
 use super::{osso, osso_with_timeout, verdicts_without_locations, write_program};
 
 #[test]
+fn skipped_list_writes_do_not_exclude_set_count_counterexamples() {
+    let file = "set_count_guard.osl";
+    for (parameters, setup, observe) in [
+        (", xs: List<int>", "", "other.len() >= 0"),
+        ("", "let xs = [1, 1];", "xs.all(x => other.len() >= 0)"),
+    ] {
+        let precondition =
+            if parameters.is_empty() { "" } else { "&& xs.len() == 2 && xs[0] == 1 && xs[1] == 1" };
+        write_program(
+            file,
+            &format!(
+                r#"pure fn guard(i: int, other: Set<int>{parameters}) requires i >= 0 {precondition} ensures true {{
+    {setup}
+    let mut old = Set::from(xs);
+    old.insert(2);
+    if i < 2 {{
+        let mut copy = xs;
+        copy[i] = 2;
+        let mut updated = Set::from(copy);
+        updated.insert(3);
+    }}
+    assert({observe});
+    assert(i != 2);
+}}
+"#
+            ),
+        );
+        let (report, code) = osso(&["prove", "--all", file]);
+        assert_eq!(code, 1, "{report}");
+        assert!(report.contains("assert(i != 2)"), "{report}");
+        assert!(report.contains("i = 2"), "{report}");
+    }
+}
+
+#[test]
 fn set_counts_follow_callbacks_equal_sets_and_conditional_inserts() {
     let file = "set_counts.osl";
     write_program(

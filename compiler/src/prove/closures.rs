@@ -1189,7 +1189,7 @@ impl<'a> Prover<'a> {
         if self.in_closure
             && let Some(n) = exact
         {
-            return Ok(self.first_occurrences(set, n));
+            return Ok(Self::first_occurrences(set, n));
         }
         let count = self.set_count_function(ty)?;
         let size = format!("({count} {set})");
@@ -1199,7 +1199,7 @@ impl<'a> Prover<'a> {
         }
         state.path.push(set_count_bounds(&size, &self.length(set)));
         if let Some(n) = exact {
-            let exact = self.first_occurrences(set, n);
+            let exact = Self::first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
         }
         self.record_set_counts(ty, &count, state);
@@ -1223,10 +1223,14 @@ impl<'a> Prover<'a> {
         if let Some(writes) = self.set_writes.get(ty) {
             for (old, key, new) in writes {
                 if let Some(n) = self.fold_length(old, state).filter(|&n| n <= STEP_LIMIT) {
-                    let exact = self.first_occurrences(old, n);
-                    state.path.push(format!("(= ({count} {old}) {exact})"));
+                    // A recorded write can come from another branch. Its spliced sequence
+                    // need not have the source length when the write's index is invalid here.
+                    let exact = Self::first_occurrences(old, n);
+                    state
+                        .path
+                        .push(format!("(=> (= (seq.len {old}) {n}) (= ({count} {old}) {exact}))"));
                 }
-                let present = self.list_contains(old, key);
+                let present = format!("(seq.contains {old} {})", one_item(key));
                 state
                     .path
                     .push(format!("(= ({count} {new}) (+ ({count} {old}) (ite {present} 0 1)))"));
@@ -1245,14 +1249,14 @@ impl<'a> Prover<'a> {
         Ok(name)
     }
 
-    fn first_occurrences(&self, set: &str, count: usize) -> Term {
+    fn first_occurrences(set: &str, count: usize) -> Term {
         if count <= 1 {
             return count.to_string();
         }
         // The sequence can have duplicates. Count only the first position for each item.
         let mut sum = String::from("(+ 1");
         for i in 1..count {
-            let unit = one_item(&self.item(set, &i.to_string()));
+            let unit = one_item(&item_at(set, &i.to_string()));
             sum.push_str(&format!(" (ite (= (seq.indexof {set} {unit} 0) {i}) 1 0)"));
         }
         sum + ")"
