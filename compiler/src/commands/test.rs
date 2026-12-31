@@ -6,7 +6,7 @@ use osso::load;
 use osso::project::{ARTIFACTS, load as load_project};
 use osso::test_run::{self, Failure};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -198,9 +198,6 @@ impl Passes {
         }
         std::fs::create_dir_all(file.parent().expect("the file is in a directory"))?;
         let bytes: Vec<u8> = keys.iter().flatten().flat_map(|word| word.to_le_bytes()).collect();
-        // Another run at the same time never sees half of the file.
-        let new = file.with_extension(std::process::id().to_string());
-        std::fs::write(&new, bytes)?;
-        std::fs::rename(new, file)
+        osso_runtime::system::write_atomic(file, false, |output| output.write_all(&bytes))
     }
 }
