@@ -477,7 +477,7 @@ fn propagate(
             }
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
-            let show = |ty: &Type| Checker::new(shared, module, &[], None).show(ty);
+            let show = |ty: &Type| Checker::new(shared, module, None).show(ty);
             if let Some(error) = substituted_error(&members, *span, show) {
                 reported.insert((module, *span));
                 errors.push((module, error));

@@ -29,6 +29,7 @@ use foldhash::{HashMap, HashSet};
 use infer::{Inference, any_variable};
 use osso_runtime::code::Constant;
 use osso_runtime::effect::Effect;
+use std::borrow::Cow;
 
 /// A loop that `loop` writes better: only `loop` can be the last value of a function.
 const ENDLESS: &str = "while true";
@@ -413,7 +414,7 @@ fn check_module(
         let (generics, methods) = match &item.kind {
             ItemKind::Function(function) => {
                 let Signature::Function(signature) = signature else { continue };
-                let checker = Checker::new(shared, module, &[], None);
+                let checker = Checker::new(shared, module, None);
                 if let Some(checked) =
                     checker.function_or_defaults(function, signature, &mut errors_of_uses)
                 {
@@ -423,7 +424,7 @@ fn check_module(
             }
             ItemKind::Const(constant) => {
                 let Signature::Const(ty) = signature else { continue };
-                let mut checker = Checker::new(shared, module, &[], None);
+                let mut checker = Checker::new(shared, module, None);
                 checker.pure = true;
                 let mut uses = Vec::new();
                 add(whole, checker.constant(&constant.value, ty, &mut uses));
@@ -432,7 +433,7 @@ fn check_module(
             }
             ItemKind::Test(test) => {
                 errors_of_uses.extend(test.uses.iter().filter_map(unknown_effect));
-                add(whole, Checker::new(shared, module, &[], None).test(&test.body));
+                add(whole, Checker::new(shared, module, None).test(&test.body));
                 continue;
             }
             ItemKind::Alias(_) => continue,
@@ -453,23 +454,22 @@ fn check_module(
             }
             _ => continue,
         };
+        let scope = generics.iter().collect();
+        let outer = Outer { generics: &scope, bounds, item: id, self_type: &self_type };
         if let Signature::Type(ty) = signature {
             let types = ty.body.records().into_iter().flatten();
             if types.clone().any(|field| field.has_default) {
-                let outer = Outer { generics, bounds, item: id, self_type: &self_type };
-                let checker = Checker::new(shared, module, &[], Some(&outer));
+                let checker = Checker::new(shared, module, Some(&outer));
                 let fields = declared_fields(&item.kind);
                 let defaults = fields.into_iter().map(|field| field.default.as_deref());
                 add(whole, checker.only_defaults(defaults.zip(types.map(|field| &field.ty))));
             }
-            let outer = Outer { generics, bounds, item: id, self_type: &self_type };
-            let checker = Checker::new(shared, module, &[], Some(&outer));
+            let checker = Checker::new(shared, module, Some(&outer));
             errors_of_uses.extend(checker.declared_parts(&item.kind, generics, ty));
         }
         if let (ItemKind::Impl(tree), Signature::Impl { implemented, .. }) = (&item.kind, signature)
         {
-            let outer = Outer { generics, bounds, item: id, self_type: &self_type };
-            let mut checker = Checker::new(shared, module, &[], Some(&outer));
+            let mut checker = Checker::new(shared, module, Some(&outer));
             checker.require_parents(implemented, &self_type, tree.implemented.span);
             checker.generic_bounds(generics, bounds);
             let mut limited = Vec::new();
@@ -479,8 +479,7 @@ fn check_module(
             errors_of_uses.extend(checker.errors);
         }
         for (index, (method, signature)) in methods.iter().zip(signatures).enumerate() {
-            let outer = Outer { generics, bounds, item: id, self_type: &self_type };
-            let checker = Checker::new(shared, module, &[], Some(&outer));
+            let checker = Checker::new(shared, module, Some(&outer));
             if let Some(checked) =
                 checker.function_or_defaults(&method.function, signature, &mut errors_of_uses)
             {
@@ -571,7 +570,7 @@ fn check_attributes(
     for (index, item) in shared.program.module(module).tree.items.iter().enumerate() {
         let id = ItemId { module, index: index as u32 };
         for (place, attribute) in written_attributes(id, item) {
-            let checker = Checker::new(shared, module, &[], None);
+            let checker = Checker::new(shared, module, None);
             let (attribute, new_errors) = checker.attribute(attribute);
             errors.extend(new_errors);
             found.extend(place.zip(attribute));
@@ -629,7 +628,7 @@ impl Shared<'_> {
         let module = self.program.module(item.module);
         let fields = declared_fields(&module.tree.items[item.index as usize].kind);
         let default = fields[index as usize].default.as_deref()?;
-        let mut checker = Checker::new(self, item.module, &[], None);
+        let mut checker = Checker::new(self, item.module, None);
         let value = checker.expect(default, ty);
         let (body, _, _) = checker.finish(Body::plain(value));
         literal_value(&body.value, &module.source.text)
@@ -659,7 +658,7 @@ pub fn literal_value(expr: &hir::Expr, source: &str) -> Option<Constant> {
 
 /// The type or trait around a method.
 struct Outer<'a> {
-    generics: &'a [ast::Generic],
+    generics: &'a GenericScope<'a>,
     bounds: &'a [GenericSignature],
     item: ItemId,
     self_type: &'a Type,
@@ -716,8 +715,8 @@ struct Checker<'a> {
     shared: &'a Shared<'a>,
     module: ModuleId,
     source: &'a str,
-    generics: GenericScope<'a>,
-    bounds: Vec<GenericSignature>,
+    generics: Cow<'a, GenericScope<'a>>,
+    bounds: Cow<'a, [GenericSignature]>,
     self_type: Option<&'a Type>,
     /// The trait whose default method this is.
     self_trait: Option<Named>,
@@ -767,27 +766,18 @@ struct InPlace {
 }
 
 impl<'a> Checker<'a> {
-    fn new(
-        shared: &'a Shared<'a>,
-        module: ModuleId,
-        generics: &'a [ast::Generic],
-        outer: Option<&Outer<'a>>,
-    ) -> Self {
+    fn new(shared: &'a Shared<'a>, module: ModuleId, outer: Option<&Outer<'a>>) -> Self {
         let is_trait = outer.is_some_and(|outer| *outer.self_type == Type::SelfType);
         let self_trait = outer.filter(|_| is_trait).map(|outer| Named {
             item: outer.item,
-            args: (0..outer.generics.len() as u32).map(Type::Param).collect(),
+            args: (0..outer.generics.names.len() as u32).map(Type::Param).collect(),
         });
         Self {
             shared,
             module,
             source: &shared.program.module(module).source.text,
-            generics: outer
-                .map_or(&[][..], |outer| outer.generics)
-                .iter()
-                .chain(generics)
-                .collect(),
-            bounds: outer.map_or(Vec::new(), |outer| outer.bounds.to_vec()),
+            generics: outer.map(|outer| Cow::Borrowed(outer.generics)).unwrap_or_default(),
+            bounds: outer.map(|outer| Cow::Borrowed(outer.bounds)).unwrap_or_default(),
             self_type: outer.map(|outer| outer.self_type),
             self_trait,
             inference: Inference::default(),
@@ -976,8 +966,10 @@ impl<'a> Checker<'a> {
         signature: &'a FunctionSignature,
         errors: &mut Vec<Diagnostic>,
     ) -> Option<BodyCheck> {
-        self.generics.extend(&function.generics);
-        self.bounds.extend(signature.generics.iter().cloned());
+        if !function.generics.is_empty() {
+            self.generics.to_mut().extend(&function.generics);
+            self.bounds.to_mut().extend_from_slice(&signature.generics);
+        }
         self.generic_bounds(&function.generics, &signature.generics);
         let mut limited = Vec::new();
         for (param, known) in function.params.iter().zip(&signature.params) {
