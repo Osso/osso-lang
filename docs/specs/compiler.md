@@ -90,6 +90,8 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
 ## Tests asserting this spec
 
+- `compiler/tests/libraries.rs`: `binding_cache_rejects_inputs_changed_during_build` checks exit code 2 on a changed input, a fresh result on the next run and reuse on the third.
+
 - `host/tests/rejected.rs`: `rejected_files_do_not_keep_open_descriptors` checks descriptor counts after repeated loader errors.
 - `library/tests/host.rs`: `a_change_gives_the_new_code_or_an_error` checks new code, build and binding errors, recovery and a retained function after reload and drop.
 

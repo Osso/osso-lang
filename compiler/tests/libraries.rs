@@ -607,9 +607,9 @@ fn main() -> () ! ForeignError {
 
     let args = ["run", root.to_str().unwrap()];
     let (out, errors, code) = osso(&args);
-    assert_ne!(code, 0, "{errors}");
-    assert!(out.is_empty(), "unexpected stdout: {out:?}");
+    assert_eq!((out.as_str(), code), ("", 2), "{errors}");
     assert!(errors.contains("changed during the build"), "{errors}");
+    assert_eq!(files_in(&root.join(".osso/bindings")), 0);
 
     let (out, errors, code) = osso(&args);
     assert_eq!((out.as_str(), code), ("63\n", 0), "{errors}");
