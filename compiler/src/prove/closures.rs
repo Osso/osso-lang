@@ -1280,19 +1280,36 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// A witness alone cannot rule out a miss: it has no required value on that path.
-    fn observe_candidates(&mut self, list: &str, each: &ItemValue, state: &mut State) -> Step<()> {
-        let Some((source, pair)) = self.pair_views.get(list).cloned() else { return Ok(()) };
+    /// On a bounded pair view, select the first match directly. The length can be
+    /// specific to one path, so only that path can fix the witness.
+    fn select_candidate(
+        &mut self,
+        list: &str,
+        each: &ItemValue,
+        first: &str,
+        state: &mut State,
+    ) -> Step<bool> {
+        let Some((source, pair)) = self.pair_views.get(list).cloned() else { return Ok(false) };
         if matches!(source, PairSource::List(_) | PairSource::Bytes(_))
             && let Some(at) = each.compared_index(&self.field(&pair, 0, 0, &each.item)?, true)
         {
             self.list_read(list, at, state)?;
-        } else if let Some(count) = self.fold_length(list, state).filter(|&n| n <= STEP_LIMIT) {
-            for i in 0..count {
-                self.list_read(list, &i.to_string(), state)?;
-            }
+            let valid = self.has_index(list, at);
+            state.path.push(format!("(= {first} (ite {valid} {at} (- 1)))"));
+            return Ok(true);
         }
-        Ok(())
+        let Some(count) = self.fold_length(list, state).filter(|&n| n <= STEP_LIMIT) else {
+            return Ok(false);
+        };
+        let mut choice = String::new();
+        for i in 0..count {
+            let item = self.list_read(list, &i.to_string(), state)?.1;
+            choice.push_str(&format!("(ite {} {i} ", each.at(&item)));
+        }
+        choice.push_str("(- 1)");
+        choice.extend(std::iter::repeat_n(')', count));
+        state.path.push(format!("(= {first} {choice})"));
+        Ok(true)
     }
 
     /// A match has an index where the predicate holds. All earlier items fail it.
@@ -1308,20 +1325,23 @@ impl<'a> Prover<'a> {
         self.tell(&format!("(declare-const {first} Int)"))?;
         // A list search observes the source at its witness, just like a direct read.
         // Map lookup searches the underlying entries, not a list view.
-        let item = match state {
+        let (item, selected) = match state {
             Some(state) => {
-                self.observe_candidates(list, each, state)?;
-                self.list_read(list, &first, state)?.1
+                let selected = self.select_candidate(list, each, &first, state)?;
+                (self.list_read(list, &first, state)?.1, selected)
             }
-            None => self.item(list, &first),
+            None => (self.item(list, &first), false),
         };
-        let before = self.visited(list, &first, each, false);
-        let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
         let valid = self.has_index(list, &first);
         // Z3 does not infer membership from an indexed read alone.
         let member = format!("(seq.contains {list} {})", one_item(&item));
-        let matches = each.at(&item);
         let value = found(&first, &item);
+        if selected {
+            return Ok(format!("(ite {present} (and {valid} {member} {value}) (< {first} 0))"));
+        }
+        let before = self.visited(list, &first, each, false);
+        let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
+        let matches = each.at(&item);
         Ok(format!("(ite {present} (and {valid} {member} {matches} {before} {value}) {absent})"))
     }
 
