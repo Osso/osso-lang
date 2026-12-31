@@ -62,18 +62,8 @@ fn build(root: &Path) -> Result<PathBuf, String> {
         return Ok(current);
     }
     write_support(&artifacts.join("osso-binding")).map_err(fail)?;
-    eprintln!("building the Rust libraries in {}", source.display());
     let target = directory.join("target");
-    let status = Command::new("cargo")
-        .args(["build", "--quiet", "--release", "--manifest-path"])
-        .arg(source.join(MANIFEST))
-        .arg("--target-dir")
-        .arg(&target)
-        .status()
-        .map_err(|error| format!("cannot run `cargo`: {error}"))?;
-    if !status.success() {
-        return Err(format!("{}: the Rust libraries have errors", source.display()));
-    }
+    build_crate(&source, &target)?;
     let after = hash_files(&source).map_err(fail)?;
     if before.inputs != after.inputs {
         std::fs::remove_dir_all(target).map_err(fail)?;
@@ -92,6 +82,21 @@ fn build(root: &Path) -> Result<PathBuf, String> {
     std::fs::rename(built, &object).map_err(fail)?;
     std::fs::remove_dir_all(target).map_err(fail)?;
     Ok(object)
+}
+
+fn build_crate(source: &Path, target: &Path) -> Result<(), String> {
+    eprintln!("building the Rust libraries in {}", source.display());
+    let status = Command::new("cargo")
+        .args(["build", "--quiet", "--release", "--manifest-path"])
+        .arg(source.join(MANIFEST))
+        .arg("--target-dir")
+        .arg(target)
+        .status()
+        .map_err(|error| format!("cannot run `cargo`: {error}"))?;
+    if !status.success() {
+        return Err(format!("{}: the Rust libraries have errors", source.display()));
+    }
+    Ok(())
 }
 
 fn write_support(directory: &Path) -> io::Result<()> {
