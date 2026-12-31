@@ -19,9 +19,18 @@ pure fn empty(known: Set<int>, x: int) requires known.is_empty() ensures true {
 pure fn absent(known: Set<int>) requires known.has(7) ensures true {
     assert(!known.has(7));
 }
-pure fn same(x: int) ensures true {
-    assert(Set::from([x,x]) == Set::from([x]));
+pure fn same(x: int, y: int) ensures true {
+    let mut known = Set::from([x, y, x]);
+    let old = known;
+    known.insert(y);
+    assert(known == old);
+    assert(known == Set::from([y, x]));
+    assert((known == Set::from([x])) == (x == y));
 }
+pure fn duplicates(x: int) ensures true {
+    assert(Set::from([x, x]) != Set::from([x]));
+}
+pure fn nested(items: List<Set<int>>) ensures true { assert(items == items); }
 pure fn count(x: int) ensures true {
     assert(Set::from([x,x]).len() == 1);
 }
@@ -35,7 +44,9 @@ pure fn count(x: int) ensures true {
             r#"proved: known_rows "lookup""#,
             r#"proved: known_rows "empty""#,
             r#"disproved: known_rows "absent""#,
-            r#"unknown: known_rows "same""#,
+            r#"proved: known_rows "same""#,
+            r#"disproved: known_rows "duplicates""#,
+            r#"unknown: known_rows "nested""#,
             r#"unknown: known_rows "count""#,
         ],
         "{report}"

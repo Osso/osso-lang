@@ -1585,14 +1585,13 @@ impl<'a> Prover<'a> {
         Ok(format!("(ite {present} (and {hit} {before}) {absent})"))
     }
 
-    /// Compare complete entries, not key and value sets independently. Equal maps
-    /// can have different insertion orders, so their entry sequences need not match.
-    pub(super) fn maps_equal(&self, a: &str, b: &str) -> Term {
+    /// Order and multiplicity do not affect membership. For maps each item is a whole pair.
+    pub(super) fn same_members(&self, a: &str, b: &str) -> Term {
         let included =
-            |left, right| self.for_items(left, |_, pair| self.list_contains(right, pair));
+            |left, right| self.for_items(left, |_, item| self.list_contains(right, item));
         let ab = included(a, b);
         let ba = included(b, a);
-        format!("(and (= (seq.len {a}) (seq.len {b})) {ab} {ba})")
+        format!("(and {ab} {ba})")
     }
 
     /// Z3 needs an index to use the facts about a mapped list.

@@ -1890,9 +1890,15 @@ impl<'a> Prover<'a> {
         if let Kind::Float = kind {
             return Ok(format!("(fp.eq {a} {b})"));
         }
-        if let Kind::Map(pair) = kind {
-            self.check_equality(pair, &mut Vec::new())?;
-            return Ok(self.maps_equal(a, b));
+        if let Kind::Map(item) | Kind::Set(item) = kind {
+            self.check_equality(item, &mut Vec::new())?;
+            let same = self.same_members(a, b);
+            // Only maps store one entry per key. Set::from can retain duplicates.
+            return Ok(if matches!(kind, Kind::Map(_)) {
+                format!("(and (= (seq.len {a}) (seq.len {b})) {same})")
+            } else {
+                same
+            });
         }
         self.check_equality(ty, &mut Vec::new())?;
         // Reversing both lists preserves equality and inequality.
