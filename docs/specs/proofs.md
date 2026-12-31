@@ -126,6 +126,8 @@ The contract for `requires`, `ensures` and `osso prove`. Marks (USER, PROPOSED, 
 
 ## Tests asserting this spec
 
+- [`sequence_length_witnesses_do_not_constrain_the_items`](../../compiler/tests/prove_command.rs) expects `proved` for length 64 on `List<int>` and `bytes`, with the equality written in opposite orders. It expects `disproved` for a claim that the first item is zero in each length-one sequence, and `unknown` with `` no input meets `requires` `` for conflicting byte lengths. It checks verdicts, not which solver queries the prover skips.
+
 - `compiler/tests/programs.rs`: a broken contract in dev, and in release with and without `--contracts`
 - `compiler/tests/test_command.rs`: generated inputs
 - `compiler/tests/prove_command.rs`: `list_loops_use_a_snapshot_and_stop_on_return` checks proofs for a symbolic length-three list changed during iteration and for tuple binding with an early return. It checks a `disproved` result for a false postcondition and `unknown` results for a lower bound without an exact length and a 65-item loop.
