@@ -6,13 +6,13 @@ use std::ffi::{CStr, CString, c_void};
 use std::fs::File;
 use std::io::{self, Write};
 use std::marker::PhantomData;
-use std::os::fd::{FromRawFd, IntoRawFd};
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::Path;
 
 type Call = unsafe extern "C" fn(usize, *const u8, usize) -> Buffer;
 type Free = unsafe extern "C" fn(Buffer);
 
-/// A loaded library. It stays in memory until the process ends, so its functions are always valid.
+/// The host never unloads the library, so its functions remain valid until process exit.
 pub struct Library {
     interface: Interface,
     call: Call,
@@ -30,7 +30,7 @@ impl Library {
     fn load(bytes: &[u8]) -> Result<Self, String> {
         // SAFETY: a library of this version has these four functions with these types.
         unsafe {
-            let object = open_object(&memory_file(bytes).map_err(|error| error.to_string())?)?;
+            let object = open_object(memory_file(bytes).map_err(|error| error.to_string())?)?;
             let version = find(object, LIBRARY_VERSION)?;
             let version = std::mem::transmute::<*mut c_void, extern "C" fn() -> u32>(version)();
             if version != VERSION {
@@ -159,9 +159,7 @@ impl Drop for Answer {
     }
 }
 
-/// Puts the library in a file in memory and gives its path. `dlopen` gives an object that it already
-/// has for a known path, so each library needs its own, and the file stays open.
-fn memory_file(bytes: &[u8]) -> io::Result<CString> {
+fn memory_file(bytes: &[u8]) -> io::Result<File> {
     // SAFETY: the name is a C string, and the new descriptor belongs to the file alone.
     let mut file = unsafe {
         let descriptor = libc::memfd_create(c"osso-library".as_ptr(), libc::MFD_CLOEXEC);
@@ -171,19 +169,23 @@ fn memory_file(bytes: &[u8]) -> io::Result<CString> {
         File::from_raw_fd(descriptor)
     };
     file.write_all(bytes)?;
-    let path = format!("/proc/self/fd/{}", file.into_raw_fd());
-    Ok(CString::new(path).expect("the path has no zero"))
+    Ok(file)
 }
 
 /// # Safety
 /// The start code of the object must be safe to run.
-unsafe fn open_object(path: &CStr) -> Result<*mut c_void, String> {
+unsafe fn open_object(file: File) -> Result<*mut c_void, String> {
+    let path =
+        CString::new(format!("/proc/self/fd/{}", file.as_raw_fd())).expect("the path has no zero");
     // SAFETY: the path is a C string, and `dlerror` gives one after an error.
     unsafe {
         let object = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
         if object.is_null() {
             return Err(CStr::from_ptr(libc::dlerror()).to_string_lossy().into_owned());
         }
+        // dlopen returns the loaded object for a known path. Reserve that path
+        // for the lifetime of the object, but only after a successful load.
+        std::mem::forget(file);
         Ok(object)
     }
 }
