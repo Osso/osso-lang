@@ -1897,19 +1897,14 @@ impl<'a> Prover<'a> {
         if let Kind::Float = kind {
             return Ok(format!("(fp.eq {a} {b})"));
         }
-        if let Kind::Map(item) | Kind::Set(item) = kind {
+        if let Kind::Map(pair) = kind {
+            self.check_equality(pair, &mut Vec::new())?;
+            return Ok(self.maps_equal(a, b));
+        }
+        if let Kind::Set(item) = kind {
             self.check_equality(item, &mut Vec::new())?;
             let sort = self.sort(item)?;
-            let unit = one_item("member");
-            let same = format!(
-                "(forall ((member {sort})) (= (seq.contains {a} {unit}) (seq.contains {b} {unit})))"
-            );
-            // Only maps store one entry per key. Set::from can retain duplicates.
-            return Ok(if matches!(kind, Kind::Map(_)) {
-                format!("(and (= (seq.len {a}) (seq.len {b})) {same})")
-            } else {
-                same
-            });
+            return Ok(self.sets_equal(a, b, &sort));
         }
         self.check_equality(ty, &mut Vec::new())?;
         // Reversing both lists preserves equality and inequality.
@@ -1942,7 +1937,7 @@ impl<'a> Prover<'a> {
             }
             (BinaryOp::Add, Kind::Str) => return self.concat_text(a, b),
             (BinaryOp::Add, Kind::List(_) | Kind::Bytes) => {
-                return self.concat_sequence(a, b, ty, matches!(kind, Kind::Bytes), state);
+                return self.concat_sequence(a, b, ty, state);
             }
             _ if matches!(kind, Kind::Bool | Kind::Str | Kind::Bytes)
                 || matches!(ty, Type::Tuple(_)) =>
@@ -3430,18 +3425,9 @@ impl<'a> Prover<'a> {
         (a, b)
     }
 
-    fn concat_sequence(
-        &mut self,
-        a: &str,
-        b: &str,
-        ty: &Type,
-        bytes: bool,
-        state: &mut State,
-    ) -> Step<Term> {
+    fn concat_sequence(&mut self, a: &str, b: &str, ty: &Type, state: &mut State) -> Step<Term> {
         let term = format!("(seq.++ {a} {b})");
-        if bytes || (self.entry_list(a) && self.entry_list(b)) {
-            self.concatenations.insert(term.clone(), (a.into(), b.into()));
-        }
+        self.concatenations.insert(term.clone(), (a.into(), b.into()));
         let count = self
             .fold_length(a, state)
             .and_then(|left| left.checked_add(self.fold_length(b, state)?));

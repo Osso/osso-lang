@@ -1371,7 +1371,10 @@ impl<'a> Prover<'a> {
         present: &str,
         entry: &str,
     ) -> Step<()> {
-        if let Some((left, right)) = self.concatenations.get(input).cloned() {
+        if let Some((left, right)) = self.concatenations.get(input).cloned()
+            && self.entry_list(&left)
+            && self.entry_list(&right)
+        {
             let (in_left, a) = self.map_position(pair, &left, key)?;
             let (in_right, b) = self.map_position(pair, &right, key)?;
             let first = item_at(&left, &a);
@@ -1583,6 +1586,39 @@ impl<'a> Prover<'a> {
         let before = self.visited(list, &first, each, false, None);
         let absent = self.for_items(list, |_, value| format!("(not {})", each.at(value)));
         Ok(format!("(ite {present} (and {hit} {before}) {absent})"))
+    }
+
+    /// Quantify over positions rather than all possible key-value tuples.
+    pub(super) fn maps_equal(&self, a: &str, b: &str) -> Term {
+        let included =
+            |left, right| self.for_items(left, |_, pair| self.list_contains(right, pair));
+        let ab = included(a, b);
+        let ba = included(b, a);
+        format!("(and (= (seq.len {a}) (seq.len {b})) {ab} {ba})")
+    }
+
+    /// The sequence behind a set can contain duplicates. Quantifying over members
+    /// lets an assumed equality apply directly to later `has` checks.
+    pub(super) fn sets_equal(&self, a: &str, b: &str, sort: &str) -> Term {
+        for (whole, base) in [(a, b), (b, a)] {
+            if let Some((left, right)) = self.concatenations.get(whole) {
+                let extra = if left == base {
+                    right
+                } else if right == base {
+                    left
+                } else {
+                    continue;
+                };
+                if self.literal_lengths.get(extra) == Some(&1) {
+                    return self.list_contains(base, &self.item(extra, "0"));
+                }
+                return self.for_items(extra, |_, item| self.list_contains(base, item));
+            }
+        }
+        let unit = one_item("member");
+        format!(
+            "(forall ((member {sort})) (= (seq.contains {a} {unit}) (seq.contains {b} {unit})))"
+        )
     }
 
     /// Z3 needs an index to use the facts about a mapped list.

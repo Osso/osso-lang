@@ -29,7 +29,7 @@ All solver queries use the same assertion scope rules, including reachability, m
 
 ## Direct map comparisons
 
-For `==` or `!=` with map operands, `equality` first checks that the key-value pair type has modeled structural equality. `equality` then requires equal sequence lengths and uses `same_members` to check that every entry in each sequence occurs in the other sequence. It tests membership of the full `(key, value)` pair, not of the key and value separately. `!=` negates this check. Maps with the same pairs in a different insertion order compare equal, but their `entries()` lists can compare unequal because list equality checks order.
+For `==` or `!=` with map operands, `equality` first checks that the key-value pair type has modeled structural equality. `equality` then requires equal sequence lengths and uses `maps_equal` to check that every entry in each sequence occurs in the other sequence. It tests membership of the full `(key, value)` pair, not of the key and value separately. `!=` negates this check. Maps with the same pairs in a different insertion order compare equal, but their `entries()` lists can compare unequal because list equality checks order.
 
 Symbolic map inputs can have duplicate keys at positions where the solver does not enforce key uniqueness. The comparison checks total sequence length and membership, not how many times each pair occurs. A solver witness with duplicate keys does not represent an Osso map: decoding replaces earlier values at those keys and reduces the entry count. Replay rejects that witness and gives `unknown`, not `disproved`. A representable witness must still fail when the compiled function runs before the prover reports `disproved`. Support for the comparison does not guarantee a verdict of `proved` or `disproved`.
 
@@ -37,7 +37,7 @@ The rule applies only when the operands themselves are maps. A comparison of `Li
 
 ## Direct set comparisons
 
-For `==` or `!=` with set operands, `equality` first requires modeled structural equality for the item type. It uses `same_members` to check that every item in each sequence occurs in the other. Unlike map comparison, it does not require equal sequence lengths. Item order and repetition do not affect the result. `!=` negates this check.
+For `==` or `!=` with set operands, `equality` first requires modeled structural equality for the item type. `sets_equal` asks whether every possible member has the same membership in both sequences. This lets a later `has` check use an assumed equality. If one sequence concatenates the other with extra items, only the extra items need to be present in the original sequence. Unlike map comparison, it does not require equal sequence lengths. Item order and repetition do not affect the result. `!=` negates this check.
 
 This rule applies only to sets compared directly. The prover gives `unknown` for structural equality of values that contain sets, such as `List<Set<int>>`, even for a comparison with itself. Direct set comparison also gives `unknown` if the item type is or contains a map, set, or float. The structural check does not recursively apply the direct collection rules.
 
