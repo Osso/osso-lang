@@ -92,8 +92,8 @@ fn prove_functions(function: &str, path: &str) -> Result<Outcome, ExitCode> {
         .filter(|is_proved| !is_proved)
         .count();
     for (contract, reason) in &unknown {
-        println!("unknown: {} \"{}\" at {}", contract.module, contract.name, contract.place);
-        println!("  {reason}");
+        report_line!("unknown: {} \"{}\" at {}", contract.module, contract.name, contract.place);
+        report_line!("  {reason}");
     }
     Ok(Outcome { disproved: broken, unknown: failed - broken + unknown.len() })
 }
@@ -112,7 +112,7 @@ fn select_contracts<'a>(
                 "there is no function `{function}` with `requires` or `ensures`"
             )));
         }
-        println!("no function has `requires` or `ensures`, so there is nothing to prove");
+        report_line!("no function has `requires` or `ensures`, so there is nothing to prove");
     }
     Ok(selected)
 }
@@ -218,11 +218,16 @@ impl Report<'_> {
     /// Prints the result for a function and gives whether it is proved.
     fn show(&self, contract: &Contract) -> bool {
         let title = |result: &str| {
-            println!("{result}: {} \"{}\" at {}", contract.module, contract.name, contract.place);
+            report_line!(
+                "{result}: {} \"{}\" at {}",
+                contract.module,
+                contract.name,
+                contract.place
+            );
         };
         if let Some(reason) = self.disproved.get(&contract.body) {
             title("disproved");
-            reason.trim_end().lines().for_each(|line| println!("  {line}"));
+            reason.trim_end().lines().for_each(|line| report_line!("  {line}"));
             return false;
         }
         let root = Instance::plain(contract.body);
@@ -230,7 +235,7 @@ impl Report<'_> {
             Dependencies::Checked(used) => used,
             Dependencies::TooMany(body) => {
                 title("unknown");
-                println!(
+                report_line!(
                     "  it needs more than {MAX_SPECIALIZATIONS} specializations of `{}`",
                     self.name_of(*body)
                 );
@@ -241,9 +246,9 @@ impl Report<'_> {
             if let Some(reason) = self.problem(instance) {
                 title("unknown");
                 if *instance == root {
-                    println!("  {reason}");
+                    report_line!("  {reason}");
                 } else {
-                    println!(
+                    report_line!(
                         "  it uses the contract of `{}`: {reason}",
                         self.name_of(instance.body)
                     );
@@ -261,8 +266,8 @@ impl Report<'_> {
             let mut seen = foldhash::HashSet::default();
             let names: Vec<_> =
                 used.iter().filter(|i| seen.insert(i.body)).map(|i| self.name_of(i.body)).collect();
-            println!("  with the contracts of: {}", names.join(", "));
-            println!("  assumes: every call ends, and the stack is large enough");
+            report_line!("  with the contracts of: {}", names.join(", "));
+            report_line!("  assumes: every call ends, and the stack is large enough");
         }
         let mut trusts: Vec<_> = std::iter::once(root)
             .chain(used)
@@ -272,7 +277,7 @@ impl Report<'_> {
         trusts.sort_unstable();
         trusts.dedup();
         if !trusts.is_empty() {
-            println!("  trusts the models of: {}", trusts.join(", "));
+            report_line!("  trusts the models of: {}", trusts.join(", "));
         }
     }
 

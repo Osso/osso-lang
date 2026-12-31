@@ -1,3 +1,9 @@
+macro_rules! report_line {
+    ($($arg:tt)*) => {
+        crate::write_report(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
 mod commands;
 
 use osso::image::THIS_PROGRAM;
@@ -77,6 +83,18 @@ fn with_stack(run: impl FnOnce() -> ExitCode + Send) -> ExitCode {
     })
 }
 
+/// A reader can stop early without changing a test, proof or check result.
+fn write_report(message: std::fmt::Arguments<'_>) {
+    use std::io::{ErrorKind, Write};
+    let mut out = std::io::stdout().lock();
+    if let Err(error) = out.write_fmt(message).and_then(|()| out.flush())
+        && error.kind() != ErrorKind::BrokenPipe
+    {
+        report_error(format_args!("error: cannot write to standard output: {error}"));
+        std::process::exit(FAILURE.into());
+    }
+}
+
 fn command(mut args: Vec<OsString>) -> ExitCode {
     let mut program_args = Vec::new();
     if args.first().is_some_and(|name| name == "run")
@@ -99,7 +117,7 @@ fn dispatch(args: &[&str], program_args: Vec<OsString>) -> ExitCode {
     if let [command, "--help" | "-h"] = args
         && let Some((usage, details)) = command_help(command)
     {
-        println!("usage: osso {usage}\n\n{details}");
+        report_line!("usage: osso {usage}\n\n{details}");
         return ExitCode::SUCCESS;
     }
     let run: fn(&[&str]) -> ExitCode = match args {
@@ -113,7 +131,7 @@ fn dispatch(args: &[&str], program_args: Vec<OsString>) -> ExitCode {
         ["fmt", ..] => commands::fmt::run,
         ["help" | "--help" | "-h"] => return help(),
         ["version" | "--version" | "-V"] => {
-            println!("osso {}", env!("CARGO_PKG_VERSION"));
+            report_line!("osso {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         [] => {
@@ -205,6 +223,6 @@ Example: osso fmt --check src",
 }
 
 fn help() -> ExitCode {
-    println!("{USAGE}");
+    report_line!("{USAGE}");
     ExitCode::SUCCESS
 }

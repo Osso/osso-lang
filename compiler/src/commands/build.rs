@@ -42,7 +42,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         .and_then(|()| write(&base, &compiled.image, compiled.bindings.object.as_deref(), &output));
     match written {
         Ok(()) => {
-            println!("{}", output.display());
+            report_line!("{}", output.display());
             ExitCode::SUCCESS
         }
         Err(error) => fail(format!("{}: {error}", output.display())),

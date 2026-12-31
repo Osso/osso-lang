@@ -71,7 +71,7 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     if formatted == source {
         return Ok(false);
     }
-    println!("{name}");
+    report_line!("{name}");
     if !check {
         write_source(path, &formatted).map_err(|error| format!("error: {name}: {error}"))?;
     }

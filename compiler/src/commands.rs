@@ -73,7 +73,7 @@ pub fn doc(args: &[&str]) -> ExitCode {
             DOC_USAGE,
         );
     };
-    print!("{text}");
+    crate::write_report(format_args!("{text}"));
     ExitCode::SUCCESS
 }
 

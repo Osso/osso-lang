@@ -89,7 +89,7 @@ fn test(
 fn show_summary(failures: &[Failure], ran: usize, unchanged: usize, elapsed: Duration) -> bool {
     let passed = ran - failures.len();
     let failed = failures.iter().filter(|failure| !failure.is_undecided).count();
-    println!(
+    report_line!(
         "{passed} passed, {failed} failed, {unchanged} unchanged since their last pass, in {} ms",
         elapsed.as_millis()
     );
@@ -109,7 +109,7 @@ fn show_results(tests: &[Test], report: &test_run::Report, counts: bool) {
         for &(index, count) in &report.counts {
             let test = &tests[index];
             let unit = if count == 1 { "input" } else { "inputs" };
-            println!("checked: {} \"{}\": {count} generated {unit}", test.module, test.name);
+            report_line!("checked: {} \"{}\": {count} generated {unit}", test.module, test.name);
         }
     }
     for failure in &report.failures {
@@ -119,14 +119,14 @@ fn show_results(tests: &[Test], report: &test_run::Report, counts: bool) {
 
 fn show_failure(test: &Test, failure: &Failure) {
     let result = if failure.is_undecided { "too few inputs" } else { "failed" };
-    println!("{result}: {} \"{}\" at {}", test.module, test.name, test.place);
-    let lines = |text: &str| text.trim_end().lines().for_each(|line| println!("  {line}"));
+    report_line!("{result}: {} \"{}\" at {}", test.module, test.name, test.place);
+    let lines = |text: &str| text.trim_end().lines().for_each(|line| report_line!("  {line}"));
     lines(&failure.reason);
     if !failure.output.is_empty() {
-        println!("  output:");
+        report_line!("  output:");
         lines(&failure.output);
     }
-    println!();
+    report_line!("");
 }
 
 /// A filter selects all tests with this module and name together.
