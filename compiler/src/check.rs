@@ -215,22 +215,23 @@ impl<'a> Shared<'a> {
         };
         for module in program.ids() {
             for index in 0..program.module(module).tree.items.len() as u32 {
-                let item = ItemId { module, index };
-                match signatures.get(item) {
-                    Signature::Impl {
-                        generics, implemented, target: Type::Named(target), ..
-                    } => {
-                        shared.implementations.push(item);
-                        if generics.is_empty() {
-                            shared.concrete_impls.insert((target, implemented));
-                        }
-                    }
-                    Signature::Type(ty) => shared.index_members(item, ty),
-                    _ => {}
-                }
+                shared.index_item(ItemId { module, index });
             }
         }
         shared
+    }
+
+    fn index_item(&mut self, item: ItemId) {
+        match self.signatures.get(item) {
+            Signature::Impl { generics, implemented, target: Type::Named(target), .. } => {
+                self.implementations.push(item);
+                if generics.is_empty() {
+                    self.concrete_impls.insert((target, implemented));
+                }
+            }
+            Signature::Type(ty) => self.index_members(item, ty),
+            _ => {}
+        }
     }
 
     fn index_members(&mut self, item: ItemId, ty: &'a TypeSignature) {
