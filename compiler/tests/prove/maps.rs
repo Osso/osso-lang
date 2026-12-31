@@ -195,6 +195,49 @@ pure fn project_tuple_key(starts: Map<(int, int), int>) -> Map<int, int>
 }
 
 #[test]
+fn merging_map_entries_prefers_present_local_values() {
+    let file = "map_entry_merge.osl";
+    write_program(
+        file,
+        r#"pure fn combine(base: Map<str, bool>, local: Map<str, bool>, key: str) -> Map<str, bool>
+    ensures result.get(key) == (if local.has(key) { local.get(key) } else { base.get(key) })
+{ Map::from(base.entries() + local.entries()) }
+
+pure fn cancel(base: Map<str, Option<int>>, local: Map<str, Option<int>>, key: str) -> Map<str, Option<int>>
+    requires base.get(key) == Some(Some(1))
+    requires local.get(key) == Some(None)
+    ensures result.get(key) == Some(None)
+{ Map::from(base.entries() + local.entries()) }
+
+pure fn wrong_base_precedence(base: Map<str, bool>, local: Map<str, bool>) -> Map<str, bool>
+    requires base.entries() == [("am", true)]
+    requires local.entries() == [("am", false)]
+    ensures result.get("am") == base.get("am")
+{ Map::from(base.entries() + local.entries()) }
+"#,
+    );
+    let (report, code) = osso_with_timeout(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_entry_merge "combine""#,
+            r#"proved: map_entry_merge "cancel""#,
+            r#"disproved: map_entry_merge "wrong_base_precedence""#,
+        ],
+        "{report}"
+    );
+    assert!(
+        report
+            .contains(r#"the contract does not hold: ensures result.get("am") == base.get("am")"#),
+        "{report}"
+    );
+    for witness in [r#"base = ["am": true]"#, r#"local = ["am": false]"#] {
+        assert!(report.contains(witness), "missing {witness}: {report}");
+    }
+}
+
+#[test]
 fn map_from_pairs_keeps_the_first_key_and_the_last_value() {
     let file = "map_pair_edges.osl";
     write_program(
