@@ -377,7 +377,7 @@ impl Facts for Context<'_> {
 /// Lowers one body, with its closures and default values.
 pub fn lower(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
     let source = &context.program.module(id.item.module).source.text;
-    let mut shared = Shared { context, id, body, source, done: Vec::new(), closures: 0 };
+    let mut shared = Shared { context, id, body, source, done: Vec::with_capacity(1), closures: 0 };
     for (index, default) in body.defaults.iter().enumerate() {
         if let Some(default) = default {
             let function = FunctionId::Default(id, index as u32);
@@ -421,7 +421,7 @@ fn opened_callee(op: &Op) -> Option<BodyId> {
 fn lower_opened(context: &Context, id: BodyId, body: &Body) -> Vec<Function> {
     let source = &context.program.module(id.item.module).source.text;
     let closures = FIRST_OPENED_CLOSURE;
-    let mut shared = Shared { context, id, body, source, done: Vec::new(), closures };
+    let mut shared = Shared { context, id, body, source, done: Vec::with_capacity(1), closures };
     lower_body(&mut shared, FunctionId::Opened(id));
     shared.done
 }

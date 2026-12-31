@@ -570,8 +570,11 @@ impl<'a> Linker<'a> {
         context: &Context,
         entries: &[FunctionId],
     ) -> (Vec<Function>, Vec<Implementation>) {
-        let functions = map_parallel(&self.analysis.bodies, |(id, body)| lower(context, *id, body));
-        let mut functions: Vec<_> = functions.into_iter().flatten().collect();
+        let groups = map_parallel(&self.analysis.bodies, |(id, body)| lower(context, *id, body));
+        let mut functions = Vec::with_capacity(groups.iter().map(Vec::len).sum());
+        for group in groups {
+            functions.extend(group);
+        }
         add_opened(context, self.analysis, &mut functions);
         let implementations = context.implementations();
         let roots = self.entry_table(entries, &implementations);
