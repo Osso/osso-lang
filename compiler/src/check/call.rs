@@ -1,8 +1,8 @@
 //! Names with a path, calls and methods.
 
-use super::Checker;
 use super::expression::Want;
 use super::infer::any_variable;
+use super::{Checker, TraitQuery};
 use crate::ast::{self, Name};
 use crate::diagnostic::Diagnostic;
 use crate::habits::{self, Habit};
@@ -1462,7 +1462,7 @@ impl<'a> Checker<'a> {
             Some(Method { callee, signature: &signature.methods[index] })
         };
         let from_traits = || {
-            self.declared_traits(ty)
+            self.trait_candidates(ty, TraitQuery::Method(name))
                 .iter()
                 .find_map(|named| in_type(named.item, &named.args, Some(ty.clone())))
         };

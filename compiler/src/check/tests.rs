@@ -2408,6 +2408,16 @@ fn concrete_impls_distinguish_target_and_trait_arguments() {
 }
 
 #[test]
+fn a_shared_method_name_uses_the_first_applicable_impl() {
+    let source = "trait A { fn pick(self) -> int; } trait B { fn pick(self) -> str; }
+        trait Marker {} impl Marker for int {}
+        impl<T: Marker> A for List<T> { fn pick(self) -> int { 1 } }
+        impl<T> B for List<T> { fn pick(self) -> str { \"b\" } }
+        fn number() -> int { [1].pick() } fn text() -> str { [true].pick() }";
+    assert_eq!(errors(source), NONE);
+}
+
+#[test]
 fn recursive_impls_keep_their_own_bounds() {
     let source = "trait A {} trait B {}
         impl<T: A> A for List<T> {} impl<T: B> B for List<T> {}
