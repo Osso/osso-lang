@@ -291,25 +291,32 @@ impl<'a> Resolver<'a> {
                 let last = segments.last().expect("a path has a segment");
                 self.path(segments, &name, module).map(|meaning| vec![(last, meaning)])
             }
-            Some(names) => {
-                self.program.find(&name).ok_or_else(|| self.missing_module(segments, &name)).map(
-                    |target| {
-                        let mut found = Vec::new();
-                        for name in names {
-                            match self.member(target, name, module) {
-                                Ok(meaning) => found.push((name, meaning)),
-                                Err(error) => self.errors.push((module, error)),
-                            }
-                        }
-                        found
-                    },
-                )
-            }
+            Some(names) => self
+                .program
+                .find(&name)
+                .ok_or_else(|| self.missing_module(segments, &name))
+                .map(|target| self.import_members(module, target, names)),
         };
         result.unwrap_or_else(|error| {
             self.errors.push((module, error));
             Vec::new()
         })
+    }
+
+    fn import_members(
+        &mut self,
+        module: ModuleId,
+        target: ModuleId,
+        names: &'a [Name],
+    ) -> Vec<(&'a Name, Meaning)> {
+        let mut found = Vec::with_capacity(names.len());
+        for name in names {
+            match self.member(target, name, module) {
+                Ok(meaning) => found.push((name, meaning)),
+                Err(error) => self.errors.push((module, error)),
+            }
+        }
+        found
     }
 
     /// A full path is a module, or an item in a module.
@@ -336,11 +343,12 @@ impl<'a> Resolver<'a> {
         let span = segments[0].span.to(segments.last().expect("a module path").span);
         let error = Diagnostic::new("E0200", span, format!("there is no module `{name}`"));
         let full = self.full_names(name);
+        match &full[..] {
+            [only] => return error.fix(span, *only),
+            [] => {}
+            _ => return error.help(format!("write the full path: `{}`", full.join("` or `"))),
+        }
         match closest(name, self.program.importable_names().chain(standard::names())) {
-            _ if full.len() == 1 => error.fix(span, full[0]),
-            _ if full.len() > 1 => {
-                error.help(format!("write the full path: `{}`", full.join("` or `")))
-            }
             Some(near) => error.fix(span, near),
             None if name.starts_with("std::") => {
                 let all: Vec<_> = standard::names().filter(|name| *name != PRELUDE).collect();
