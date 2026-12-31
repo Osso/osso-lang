@@ -1053,6 +1053,7 @@ failed: app "contract of stops" at src/main.osl:27
 #[test]
 fn counts_report_only_fresh_generated_contract_passes() {
     let main = "pure fn identity(n: int) -> int
+    requires n == 123456789
     ensures result == n
 { n }
 fn main() {}
@@ -1072,8 +1073,10 @@ fn main() {}
             assert_eq!((lines.as_slice(), code), (expected, 0), "{args:?}");
         };
 
-        assert_report(&["--only", "contract of identity"], &[passed]);
-        assert_report(&["--counts"], &["1 passed, 0 failed, 1 unchanged since their last pass"]);
+        assert_report(&contract_only, &[checked, passed]);
+        assert_report(&["--only", "ordinary"], &[passed]);
+        assert_report(&contract_only, &[reused]);
+        assert_report(&["--counts"], &["0 passed, 0 failed, 2 unchanged since their last pass"]);
 
         project.write("main.osl", &main.replace("{ n }", "{ if n == 0 { 0 } else { n } }"));
         assert_report(&contract_only, &[checked, passed]);

@@ -129,8 +129,6 @@ pub struct Contract {
     pub place: String,
     /// The parameters, or why the contract cannot be checked.
     pub inputs: Result<Vec<Input>, &'static str>,
-    /// The numbers that `requires` names.
-    pub numbers: Vec<i64>,
     pub body: BodyId,
 }
 
@@ -148,11 +146,28 @@ impl Contract {
             uses: Vec::new(),
             offset: 0,
             inputs: Some(self.inputs.ok()?),
-            numbers: self.numbers,
+            numbers: Vec::new(),
             example: None,
             body: self.body,
             key: 0,
         })
+    }
+}
+
+/// Only selected generated checks need candidate values. Prepare them before pass lookup.
+fn prepare_generation(program: &Program, analysis: &Analysis, tests: &mut [Test]) {
+    let mut constants = Constants::new(analysis);
+    for test in tests {
+        let Some(inputs) = &mut test.inputs else { continue };
+        if inputs.is_empty() || test.example.is_some() {
+            continue;
+        }
+        let body = analysis.body(test.body).expect("checked contract body");
+        let mut hints = input_hints(&mut constants, body, program, test.body.item.module);
+        for (id, input) in body.params.iter().zip(inputs) {
+            input.hints = hints.remove(id).unwrap_or_default();
+        }
+        test.numbers = numbers(&mut constants, body);
     }
 }
 
@@ -162,6 +177,7 @@ pub fn build_contracts(
     analysis: &Analysis,
     tests: &mut [Test],
 ) -> Result<Image, String> {
+    prepare_generation(program, analysis, tests);
     let linker = Linker::new(program, analysis);
     let entries: Vec<_> = tests.iter().map(|test| FunctionId::Body(test.body)).collect();
     let (image, offsets) = linker.link_entries(Mode::Dev, &entries)?;
@@ -192,6 +208,7 @@ pub fn build_tests(
         tests.extend(linker.contracts().filter_map(Contract::into_test));
     }
     tests.retain(select);
+    prepare_generation(program, analysis, &mut tests);
     if tests.is_empty() {
         return Ok(TestBuild { tests, pending: None });
     }
@@ -376,7 +393,6 @@ impl<'a> Linker<'a> {
 
     /// The functions of the project with a contract.
     fn contracts(&self) -> impl Iterator<Item = Contract> {
-        let mut constants = Constants::new(self.analysis);
         self.analysis.bodies.iter().filter_map(move |(id, body)| {
             let condition = body.requires.first().or(body.ensures.first())?;
             let source = &self.program.module(id.item.module).source;
@@ -384,20 +400,14 @@ impl<'a> Linker<'a> {
                 module: source.name.clone(),
                 name: function_name(FunctionId::Body(*id), *id, &self.analysis.signatures),
                 place: test_place(self.program, id.item.module, condition.span.start),
-                inputs: self.inputs(*id, body, &mut constants),
-                numbers: numbers(&mut constants, body),
+                inputs: self.inputs(*id, body),
                 body: *id,
             })
         })
     }
 
     /// The parameters of a function, or why no input for it can be generated.
-    fn inputs(
-        &self,
-        id: BodyId,
-        body: &Body,
-        constants: &mut Constants<'_>,
-    ) -> Result<Vec<Input>, &'static str> {
+    fn inputs(&self, id: BodyId, body: &Body) -> Result<Vec<Input>, &'static str> {
         let signature = self.signature(id);
         if !signature.pure {
             return Err("it is not a `pure fn`");
@@ -413,13 +423,12 @@ impl<'a> Linker<'a> {
         if signature.receiver == Some(true) || signature.params.iter().any(|param| param.mutable) {
             return Err("it has a `mut` parameter");
         }
-        let mut hints = input_hints(constants, body, self.program, id.item.module);
         let input = |id: &LocalId| {
             let local = &body.locals[id.0 as usize];
             Input {
                 name: local.name.to_string(),
                 shape: self.shape(&local.ty),
-                hints: hints.remove(id).unwrap_or_default(),
+                hints: Default::default(),
             }
         };
         let inputs: Vec<_> = body.params.iter().map(input).collect();
