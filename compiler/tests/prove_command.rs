@@ -83,7 +83,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 111, "{report}");
+    assert_eq!(proved, 114, "{report}");
     for law in [
         "gcd_parity",
         "integer_powers",
@@ -114,6 +114,9 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "text_split_once",
         "text_rsplit_once",
         "last_suffix",
+        "set_from_rows",
+        "set_insert",
+        "set_remove",
         "map_entries",
         "distinct_entry_keys",
         "distinct_keys",
@@ -236,6 +239,12 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "List::fill",
         "List::pop",
         "List::join",
+        "Set::from",
+        "Set::has",
+        "Set::is_empty",
+        "Set::len",
+        "Set::insert",
+        "Set::remove",
         "Map::insert",
         "Map::remove",
         "Map::from",

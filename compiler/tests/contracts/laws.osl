@@ -1037,6 +1037,34 @@ pure fn pop_leaves_prefix(items: List<int>) -> (Option<int>, List<int>)
     (last, remaining)
 }
 
+pure fn set_from_rows(rows: List<int>, key: int) -> Set<int>
+    ensures result.has(key) == rows.contains(key)
+    ensures result.is_empty() == rows.is_empty()
+    ensures result.len() <= rows.len()
+{
+    Set::from(rows)
+}
+
+pure fn set_insert(s: Set<int>, key: int, other: int) -> (bool, Set<int>)
+    ensures result.0 == !s.has(key)
+    ensures result.1.has(other) == (key == other || s.has(other))
+    ensures result.1.len() == s.len() + (if result.0 { 1 } else { 0 })
+{
+    let mut out = s;
+    let fresh = out.insert(key);
+    (fresh, out)
+}
+
+pure fn set_remove(s: Set<int>, key: int, other: int) -> (bool, Set<int>)
+    ensures result.0 == s.has(key)
+    ensures result.1.has(other) == (key != other && s.has(other))
+    ensures result.1.len() == s.len() - (if result.0 { 1 } else { 0 })
+{
+    let mut out = s;
+    let removed = out.remove(key);
+    (removed, out)
+}
+
 pure fn map_entries(names: Map<int, str>, key: int) -> List<(int, str)>
     ensures names.has(key) == names.get(key).is_some()
     ensures !names.has(key) || names.get(key) == Some(names[key])
