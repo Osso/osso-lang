@@ -236,6 +236,44 @@ pure fn symbolic_visits(k: int) -> int
 }
 
 #[test]
+fn map_from_literal_pairs_keeps_first_positions_and_final_values() {
+    let file = "map_from_literal_replacements.osl";
+    let values = "Map::from([
+        (30, 1), (10, 2), (40, 3), (20, 4),
+        (30, 5), (10, 6), (40, 7), (20, 8),
+        (30, 9), (10, 10), (40, 11), (20, 12),
+        (20, 13), (40, 14), (10, 15), (30, 16),
+    ]).values()";
+    write_program(
+        file,
+        &format!(
+            "pure fn final_values() -> List<int>
+    ensures result == [16, 15, 14, 13]
+{{ {values} }}
+
+pure fn stale_values() -> List<int>
+    ensures result == [1, 2, 3, 4]
+{{ {values} }}
+"
+        ),
+    );
+    let (report, code) = osso_with_timeout(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_from_literal_replacements "final_values""#,
+            r#"disproved: map_from_literal_replacements "stale_values""#,
+        ],
+        "{report}"
+    );
+    assert!(
+        report.contains("the contract does not hold: ensures result == [1, 2, 3, 4]"),
+        "{report}"
+    );
+}
+
+#[test]
 fn fresh_map_views_use_updated_rows_in_insertion_order() {
     let file = "map_updated_views.osl";
     write_program(
