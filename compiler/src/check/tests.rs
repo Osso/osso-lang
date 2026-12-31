@@ -3398,3 +3398,18 @@ fn an_argument_that_changes_a_variable_before_it() {
         assert_eq!(errors(call), NONE, "{call}");
     }
 }
+
+#[test]
+fn implicit_conversions_keep_whole_local_argument_reads() {
+    for ty in ["num", "Show"] {
+        let check = |value| {
+            analysis_codes(&format!(
+                "fn bump(mut p: int) -> int {{ p += 1; p }}
+                 fn take(value: {ty}, n: int) {{}}
+                 fn main() {{ let mut p: int = 0; take({value}, bump(mut p)); }}"
+            ))
+        };
+        assert_eq!(check("p"), ["E0446"], "{ty}");
+        assert_eq!(check("p + 1"), NONE, "{ty}");
+    }
+}
