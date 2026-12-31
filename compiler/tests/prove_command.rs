@@ -1321,6 +1321,48 @@ fn main() {}
 }
 
 #[test]
+fn symbolic_byte_writes_keep_only_uniform_values() {
+    let file = "paint.osl";
+    write_program(
+        file,
+        r#"pure fn paint(input: bytes, first: int, last: int, value: int, at: int) -> bytes
+    requires first >= 0 && last < input.len() && value >= 0 && value <= 255
+    requires 0 <= at && at < input.len()
+    ensures result[at] == if first <= at && at <= last { value } else { input[at] }
+{
+    let mut data = input;
+    for i in first..=last { data[i] = value; }
+    data
+}
+pure fn constant(input: bytes) -> bytes
+    requires input.len() > 0
+    ensures result[0] == 17
+{
+    let mut data = input;
+    for i in 0..input.len() { data[i] = 17; }
+    data
+}
+pure fn varies(input: bytes) -> bytes
+    requires input.len() > 1
+    ensures result[0] == result[1]
+{
+    let mut data = input;
+    for i in 0..input.len() { data[i] = i.bit_and(255); }
+    data
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: paint "paint""#, r#"proved: paint "constant""#, r#"disproved: paint "varies""#,],
+        "{report}"
+    );
+}
+
+#[test]
 fn symbolic_byte_updates_check_an_arbitrary_iteration() {
     let file = "symbolic_byte_updates.osl";
     write_program(

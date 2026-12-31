@@ -39,6 +39,16 @@ enum Visits {
     Symbolic { start: Term, end: Term, inclusive: bool },
 }
 
+/// `checked_byte` wraps the integer in a bit-vector conversion. Only constants
+/// and terms already held at loop entry are independent of the arbitrary index.
+fn invariant_byte(item: &str, state: &State) -> bool {
+    let Some(value) = item.strip_prefix("((_ int2bv 8) ").and_then(|term| term.strip_suffix(')'))
+    else {
+        return false;
+    };
+    value.parse::<u8>().is_ok() || state.locals.values().any(|local| local == value)
+}
+
 fn indexed_assignment(body: &Expr) -> Option<(LocalId, &Type)> {
     let ExprKind::Block { statements, value: None } = &body.kind else { return None };
     let [bindings @ .., Statement::Assign { place, .. }] = &statements[..] else { return None };
@@ -687,10 +697,8 @@ impl<'a> Prover<'a> {
         let mut iteration = state.clone();
         iteration.path.push(within);
         self.bind(frame, pattern, &index, &mut iteration)?;
-        let mut direct = true;
-        for (after, exit) in self.eval(frame, body, iteration)? {
-            direct &= matches!(self.updates.get(&after.locals[&id]),
-                Some((source, at, Replacement::Item(_))) if source == &bytes && at == &index);
+        let paths = self.eval(frame, body, iteration)?;
+        for (after, exit) in &paths {
             let preserved = state.locals.iter().all(|(local, value)| {
                 if *local == id {
                     self.length_source(&after.locals[local]) == bytes
@@ -704,10 +712,33 @@ impl<'a> Prover<'a> {
                 );
             }
         }
-        if direct {
-            self.updates.insert(bytes, (old, start, Replacement::Window { end, value: None }));
+        if let Some(window) = self.write_window(&state, id, &paths, &index, end) {
+            self.updates.insert(bytes, (old, start, window));
         }
         Ok(state)
+    }
+
+    fn write_window(
+        &self,
+        state: &State,
+        id: LocalId,
+        paths: &Flows<Term>,
+        index: &str,
+        end: Term,
+    ) -> Option<Replacement> {
+        let mut writes = paths.iter().map(|(after, _)| {
+            let (source, at, Replacement::Item(item)) = self.updates.get(&after.locals[&id])?
+            else {
+                return None;
+            };
+            (source == &state.locals[&id] && at == index).then_some(item)
+        });
+        let first = writes.next()??;
+        let mut uniform = invariant_byte(first, state);
+        for write in writes {
+            uniform &= write? == first;
+        }
+        Some(Replacement::Window { end, value: uniform.then(|| first.clone()) })
     }
 
     /// A branch with a loop exit cannot merge its locals with the other branch.
