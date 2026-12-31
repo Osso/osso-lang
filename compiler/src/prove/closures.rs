@@ -288,9 +288,6 @@ impl<'a> Prover<'a> {
         let Some((map, _)) = self.map_views.get(self.length_source(list)) else {
             return Ok(None);
         };
-        if !self.map_writes.contains_key(map) {
-            return Ok(None);
-        }
         let snapshot = map.clone();
         self.unique_map_size(&snapshot, state)
     }

@@ -259,6 +259,16 @@ pure fn iterate_after_remove() -> int
     digits
 }
 
+pure fn visit_after_either_insert(first: bool) -> int
+    ensures result == 2
+{
+    let mut rows = ["a": 7];
+    if first { rows.insert("b", 3); } else { rows.insert("c", 4); }
+    let mut visits = 0;
+    for _ in rows.keys() { visits += 1; }
+    visits
+}
+
 pure fn visit_after_conditional_insert(add_row: bool) -> int
     ensures result >= 0
 {
@@ -277,6 +287,7 @@ pure fn visit_after_conditional_insert(add_row: bool) -> int
         [
             r#"proved: map_updated_views "fold_after_insert""#,
             r#"proved: map_updated_views "iterate_after_remove""#,
+            r#"proved: map_updated_views "visit_after_either_insert""#,
             r#"unknown: map_updated_views "visit_after_conditional_insert""#,
         ],
         "{report}"
