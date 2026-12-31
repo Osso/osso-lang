@@ -368,7 +368,9 @@ See [literal argument generation](proofs.md#literal-arguments-in-generated-check
 A check tries at most 10,000 candidates and uses at most 500 inputs that meet
 `requires`. It checks the two-second limit after each call returns or rejects
 an input. If fewer than 20 inputs meet `requires` and no test failure occurs,
-it reports `too few inputs`, not a pass.
+it reports `too few inputs` with the count and the minimum for a pass.
+The next run tries again. Add a test that calls the function with a valid input
+to check that case directly.
 
 Use `osso test --counts` to see how many generated inputs each contract check
 used. Before the test summary, it prints one line for each generated contract

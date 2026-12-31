@@ -43,7 +43,8 @@ impl Report {
             Checked::Broken(reason) => (reason, false),
             Checked::TooFew(count) => (
                 format!(
-                    "too few generated inputs meet `requires`: {count}; only a test that calls the function checks its contract"
+                    "generated inputs that met `requires`: {count}; a pass needs at least {}. Add a test that calls the function with a valid input.",
+                    contract::MIN_INPUTS
                 ),
                 true,
             ),

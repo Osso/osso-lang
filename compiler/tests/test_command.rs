@@ -774,16 +774,41 @@ fn main() {}
 }
 
 #[test]
+fn insufficient_inputs_report_the_threshold_and_do_not_cache_a_pass() {
+    let main = r#"pure fn rare(sep: bytes) -> int
+    requires sep.slice(..) == b","
+    ensures result == 1
+{ sep.len() }
+pure fn none(n: int) -> int requires n < n { n }
+fn main() {}
+"#;
+    let project = Project::new("insufficient", &[("main.osl", main)]);
+    for args in [&[][..], &["--counts"]] {
+        let (report, code) = project.test(args);
+        assert_eq!(code, 0, "{report}");
+        for count in [3, 0] {
+            let expected =
+                format!("generated inputs that met `requires`: {count}; a pass needs at least 20.");
+            assert!(report.contains(&expected), "{report}");
+        }
+        assert!(
+            report.ends_with("0 passed, 0 failed, 0 unchanged since their last pass"),
+            "{report}"
+        );
+    }
+}
+
+#[test]
 fn panic_text_does_not_make_a_test_undecided() {
     let main = r#"pure fn stops(n: int) -> int
     ensures true
-{ panic("too few generated inputs meet `requires`: from a panic"); }
+{ panic("generated inputs that met `requires`: 0; a pass needs at least 20."); }
 pure fn rare(n: int) -> int
     requires n * n == 15241578750190521
 { n }
 fn main() {}
 "#;
-    let tests = r#"test "stops" { panic("too few generated inputs meet `requires`: from a panic"); }
+    let tests = r#"test "stops" { panic("generated inputs that met `requires`: 0; a pass needs at least 20."); }
 "#;
     let project = Project::new("panic_status", &[("main.osl", main), ("main.test.osl", tests)]);
 

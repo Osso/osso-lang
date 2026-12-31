@@ -33,7 +33,7 @@ pub enum Checked {
 const ENOUGH: usize = 500;
 const MOST: usize = 10_000;
 /// With fewer inputs than this, the check says little.
-const LEAST: usize = 20;
+pub const MIN_INPUTS: usize = 20;
 const TIME: Duration = Duration::from_secs(2);
 /// The largest number, and the number of inputs before each larger one.
 const MAX_SIZE: usize = 100;
@@ -81,7 +81,7 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
             break;
         }
     }
-    if accepted < LEAST { Checked::TooFew(accepted) } else { Checked::Generated(accepted) }
+    if accepted < MIN_INPUTS { Checked::TooFew(accepted) } else { Checked::Generated(accepted) }
 }
 
 /// Calls the function with one input. Gives the failure, if there is one.
