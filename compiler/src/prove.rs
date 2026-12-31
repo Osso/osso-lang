@@ -290,6 +290,8 @@ enum Kind {
     Str,
     Bytes,
     List(Type),
+    /// A sequence of members, possibly repeated. Only membership and emptiness observe it.
+    Set(Type),
     /// A sequence of entry tuples. Map equality ignores their order, so it is not sequence equality.
     Map(Type),
     /// The types of the fields of each variant.
@@ -912,6 +914,7 @@ impl<'a> Prover<'a> {
                 "str" => return Ok(Kind::Str),
                 "bytes" => return Ok(Kind::Bytes),
                 "List" => return Ok(Kind::List(named.args[0].clone())),
+                "Set" => return Ok(Kind::Set(named.args[0].clone())),
                 "Map" => return Ok(Kind::Map(Type::Tuple(named.args.clone()))),
                 "Option" => {}
                 name => return unknown(format!("it uses `{name}`, which `prove` does not know")),
@@ -940,7 +943,7 @@ impl<'a> Prover<'a> {
             Kind::Float => return Ok("Float64".into()),
             Kind::Str => return Ok("String".into()),
             Kind::Bytes => return Ok(BYTE_SEQUENCE.into()),
-            Kind::List(item) | Kind::Map(item) => {
+            Kind::List(item) | Kind::Set(item) | Kind::Map(item) => {
                 return Ok(format!("(Seq (Box {}))", self.sort(&item)?));
             }
             Kind::Data(variants) => variants,
@@ -1888,6 +1891,9 @@ impl<'a> Prover<'a> {
         match self.kind(ty)? {
             Kind::Float => unknown("it compares values that contain a float"),
             Kind::Map(_) => unknown("it compares maps, whose equality ignores entry order"),
+            Kind::Set(_) => {
+                unknown("it compares sets, whose equality ignores order and duplicates")
+            }
             Kind::List(item) => self.check_equality(&item, seen),
             Kind::Data(variants) => {
                 variants.iter().flatten().try_for_each(|field| self.check_equality(field, seen))
@@ -3832,6 +3838,7 @@ impl<'a> Prover<'a> {
             "str::ends_with" => self.text_edge(a, b, false)?,
             "str::strip_prefix" => self.strip_text(a, b, true, ty)?,
             "str::strip_suffix" => self.strip_text(a, b, false, ty)?,
+            "Set::from" => a.to_owned(),
             "Map::from" => self.map_from_list(ty, a, state)?,
             "Map::entries" | "Map::keys" | "Map::values" => {
                 self.map_view(receiver.expect("a method"), a, path, ty, state)?
@@ -3847,14 +3854,16 @@ impl<'a> Prover<'a> {
                 self.fold_length(a, state).map_or_else(|| self.length(a), |n| n.to_string())
             }
             "Map::len" => self.length(a),
-            "bytes::is_empty" | "List::is_empty" | "Map::is_empty" => {
+            "bytes::is_empty" | "List::is_empty" | "Map::is_empty" | "Set::is_empty" => {
                 format!("(= (seq.len {a}) 0)")
             }
             "List::reversed" => self.reverse_list(a, ty, state)?,
             "List::enumerate" => self.pair_view(PairSource::List(a.into()), ty, state)?,
             "List::zip" => self.pair_view(PairSource::Zip(a.into(), b.into()), ty, state)?,
-            "List::contains" => {
-                self.check_equality(receiver.expect("a method"), &mut Vec::new())?;
+            "List::contains" | "Set::has" => {
+                let of = receiver.expect("a method");
+                let (Kind::List(item) | Kind::Set(item)) = self.kind(of)? else { unreachable!() };
+                self.check_equality(&item, &mut Vec::new())?;
                 self.list_contains(a, b)
             }
             "bytes::starts_with" | "bytes::find" => {

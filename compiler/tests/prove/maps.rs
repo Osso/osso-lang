@@ -1,6 +1,46 @@
 use super::{osso, osso_with_timeout, verdicts_without_locations, write_program};
 
 #[test]
+fn set_membership_uses_the_input_rows_not_their_count() {
+    let file = "known_rows.osl";
+    write_program(
+        file,
+        r#"pure fn lookup(rows: List<List<int>>, row: List<int>) ensures true {
+    let known = Set::from(rows);
+    assert(known.has(row) == rows.contains(row));
+    assert(known.is_empty() == rows.is_empty());
+    assert(Set::from([row, row]).has(row));
+}
+pure fn empty(known: Set<int>, x: int) requires known.is_empty() ensures true {
+    assert(!known.has(x));
+}
+pure fn absent(known: Set<int>) requires known.has(7) ensures true {
+    assert(!known.has(7));
+}
+pure fn same(x: int) ensures true {
+    assert(Set::from([x,x]) == Set::from([x]));
+}
+pure fn count(x: int) ensures true {
+    assert(Set::from([x,x]).len() == 2);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: known_rows "lookup""#,
+            r#"proved: known_rows "empty""#,
+            r#"disproved: known_rows "absent""#,
+            r#"unknown: known_rows "same""#,
+            r#"unknown: known_rows "count""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn grouping_a_row_changes_only_its_key() {
     let file = "map_group_rows.osl";
     write_program(
