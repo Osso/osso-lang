@@ -2248,7 +2248,8 @@ impl<'a> Prover<'a> {
             let order = literal_entry_indices(keys);
             let flows = self.eval_all(frame, &entries.iter().collect::<Vec<_>>(), state)?;
             return self.then(flows, |this, state, entries| {
-                one(state, this.map_from(&ty, &entries, order.as_deref())?)
+                let map = this.map_from(&ty, &entries, order.as_deref())?;
+                Ok(vec![(state, Exit::Value(map))])
             });
         }
         if let (Some(receiver), [start, combine]) = (receiver, args)
