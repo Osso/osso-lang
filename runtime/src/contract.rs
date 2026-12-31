@@ -188,12 +188,7 @@ fn smallest(code: usize, inputs: &[Input], mut args: Vec<Value>, mut panic: Pani
     format!("{}{input}\n{}", panic.message, panic.trace)
 }
 
-fn smaller_failure(
-    code: usize,
-    inputs: &[Input],
-    args: &[Value],
-    start: Instant,
-) -> Option<(Vec<Value>, Panic)> {
+fn shrink_groups(inputs: &[Input], args: &[Value]) -> Vec<Vec<usize>> {
     let mut conditional = false;
     let mut joined = argument_groups(inputs, |i, edge| {
         let equal = args[i] == args[edge.earlier];
@@ -210,6 +205,16 @@ fn smaller_failure(
             }
         }
     }
+    joined
+}
+
+fn smaller_failure(
+    code: usize,
+    inputs: &[Input],
+    args: &[Value],
+    start: Instant,
+) -> Option<(Vec<Value>, Panic)> {
+    let joined = shrink_groups(inputs, args);
     for group in joined.into_iter().chain((0..inputs.len()).map(|i| vec![i])) {
         let index = group[0];
         for value in smaller(&inputs[index].shape, &args[index]) {

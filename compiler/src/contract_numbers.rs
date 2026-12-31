@@ -23,23 +23,21 @@ pub fn input_hints(
     let mut pending: Vec<_> = body.requires.iter().map(|expr| (expr, false)).collect();
     while let Some((condition, conditional)) = pending.pop() {
         let ExprKind::Binary { operator, left, right } = &condition.kind else { continue };
-        match operator {
-            BinaryOp::And | BinaryOp::Or => {
-                let conditional = conditional || matches!(operator, BinaryOp::Or);
-                pending.extend([(right.as_ref(), conditional), (left.as_ref(), conditional)]);
-            }
-            BinaryOp::Eq => {
-                if let Some((local, earlier)) = equal_parameters(body, left, right) {
-                    let hints = inputs.entry(local).or_insert_with(Hints::default);
-                    hints.equalities.push(Equality { earlier, conditional });
-                } else if let Some((local, value)) = constants
-                    .literal_input(&left.kind, right, program, module)
-                    .or_else(|| constants.literal_input(&right.kind, left, program, module))
-                {
-                    inputs.entry(local).or_default().literals.push(value);
-                }
-            }
-            _ => {}
+        if matches!(operator, BinaryOp::And | BinaryOp::Or) {
+            let conditional = conditional || matches!(operator, BinaryOp::Or);
+            pending.extend([(right.as_ref(), conditional), (left.as_ref(), conditional)]);
+        }
+        if !matches!(operator, BinaryOp::Eq) {
+            continue;
+        }
+        if let Some((local, earlier)) = equal_parameters(body, left, right) {
+            let hints = inputs.entry(local).or_insert_with(Hints::default);
+            hints.equalities.push(Equality { earlier, conditional });
+        } else if let Some((local, value)) = constants
+            .literal_input(&left.kind, right, program, module)
+            .or_else(|| constants.literal_input(&right.kind, left, program, module))
+        {
+            inputs.entry(local).or_default().literals.push(value);
         }
     }
     inputs
