@@ -14,7 +14,7 @@ If you edit the crate while Cargo builds it, `osso` rejects the result when it d
 
 Use real directories, not symbolic links, for `.osso`, `.osso/bindings`, its `target`, `.osso/osso-binding` and its `src`. The compiler replaces generated support files by rename so that it does not write through links to your source files.
 
-If `bindings/Cargo.toml` exists, the scan follows links under `bindings/` and includes an existing `Cargo.lock`. It skips directories named `target`. `osso build` refuses to replace a scanned file with the final executable or library. Cache cleanup removes only regular `.so` files. It keeps a previous object if a scanned file links to it, even through another symbolic link.
+If `bindings/Cargo.toml` exists, the scan follows links under `bindings/` and includes an existing `Cargo.lock`. It skips directories named `target`. `osso build` refuses to replace a scanned file with the final executable or library. On a rebuild, cache cleanup removes regular `.so` files in `.osso/bindings/`, even ones that you put there. It keeps a previous object if a scanned file links to it, even through another symbolic link.
 
 | Osso | Rust |
 |---|---|

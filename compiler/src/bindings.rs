@@ -54,21 +54,18 @@ const SUPPORT: [(&str, &str); 2] = [
 ];
 
 fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
-    let artifacts = root.join(ARTIFACTS);
-    let directory = artifacts.join(CRATE);
     let source = root.join(CRATE);
     let fail = |error: io::Error| format!("{}: {error}", source.display());
+    let artifacts = artifact_directory(root, ARTIFACTS).map_err(fail)?;
+    let directory = artifact_directory(&artifacts, CRATE).map_err(fail)?;
     let object = |hash: u64| directory.join(format!("{hash:016x}.so"));
-    artifact_directory(&artifacts).map_err(fail)?;
-    artifact_directory(&directory).map_err(fail)?;
     let before = hash_files(&source).map_err(fail)?;
     let current = object(before.all);
     if current.is_file() {
         return Ok((current, before.files));
     }
-    write_support(&artifacts.join("osso-binding")).map_err(fail)?;
-    let target = directory.join("target");
-    artifact_directory(&target).map_err(fail)?;
+    write_support(&artifacts).map_err(fail)?;
+    let target = artifact_directory(&directory, "target").map_err(fail)?;
     build_crate(&source, &target)?;
     let after = hash_files(&source).map_err(fail)?;
     if before.inputs != after.inputs {
@@ -109,24 +106,22 @@ fn build_crate(source: &Path, target: &Path) -> Result<(), String> {
 }
 
 /// Do not redirect generated support files or cache cleanup into the source tree.
-fn artifact_directory(path: &Path) -> io::Result<()> {
-    match std::fs::create_dir(path) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            if path.symlink_metadata()?.is_dir() {
-                return Ok(());
-            }
-            Err(io::Error::other(format!(
-                "{} must be a directory, not a file or link",
-                path.display()
-            )))
-        }
-        result => result,
+fn artifact_directory(parent: &Path, name: &str) -> io::Result<PathBuf> {
+    let path = parent.join(name);
+    match std::fs::create_dir(&path) {
+        Ok(()) => Ok(path),
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        Err(_) if path.symlink_metadata()?.is_dir() => Ok(path),
+        Err(_) => Err(io::Error::other(format!(
+            "{} must be a directory, not a file or link",
+            path.display()
+        ))),
     }
 }
 
-fn write_support(directory: &Path) -> io::Result<()> {
-    artifact_directory(directory)?;
-    artifact_directory(&directory.join("src"))?;
+fn write_support(artifacts: &Path) -> io::Result<()> {
+    let directory = artifact_directory(artifacts, "osso-binding")?;
+    artifact_directory(&directory, "src")?;
     SUPPORT.iter().try_for_each(|(name, text)| {
         osso_runtime::system::write_atomic(&directory.join(name), false, |file| {
             file.write_all(text.as_bytes())
