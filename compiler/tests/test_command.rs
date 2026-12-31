@@ -535,7 +535,7 @@ fn repeated_constant_dependencies_guide_generated_lengths() {
         main.push_str(&format!("const N{}: int = N{i} + N{i};\n", i + 1));
     }
     main.push_str(
-        "const SIZE: int = N32 / N24;
+        "const SIZE: num = N32 / N24;
         pure fn probe(s: bytes) -> int requires s.len() == SIZE { s.len() }
         pure fn check_size(n: int) -> int requires n == SIZE ensures result == 256 { n }
         fn main() {}\n",
