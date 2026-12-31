@@ -118,6 +118,13 @@ pure fn text_split_once(text: str, sep: str) -> bool
     }
 }
 
+pure fn last_suffix(head: str, suffix: str) -> bool
+    ensures result
+{
+    let text = head + suffix;
+    text.rfind(suffix) == Some(head.byte_len()) && text.rsplit_once(suffix) == Some((head, ""))
+}
+
 pure fn text_rsplit_once(text: str, sep: str) -> bool
     ensures result
 {

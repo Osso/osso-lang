@@ -3251,8 +3251,12 @@ impl<'a> Prover<'a> {
         let index = format!("(last_match {text} {part})");
         let (found, _, _) = self.text_match(text, part, &index)?;
         let after = format!("(+ (byte_offset {text} {index}) (byte_len {part}))");
+        // A suffix starts at the last possible position, even when matches overlap.
         self.tell(&format!(
-            "(assert (= {found} (>= {index} 0)))
+            "(assert (=> (str.suffixof {part} {text}) (and {found}
+                 (= (+ {index} (str.len {part})) (str.len {text}))
+                 (= {after} (byte_len {text})))))
+             (assert (= {found} (>= {index} 0)))
              (assert (=> {found} (and (= (str.indexof {text} {part} (+ {index} 1)) (- 1))
                  (<= (+ {index} (str.len {part})) (str.len {text}))
                  (= (char_index {text} {after}) (+ {index} (str.len {part}))))))"
