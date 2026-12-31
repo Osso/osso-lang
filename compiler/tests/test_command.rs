@@ -622,6 +622,9 @@ fn a_later_text_length_pair_can_expose_a_failure() {
     let main = "pure fn branches(s: str)
     requires (s.byte_len() == 16 && s.char_count() == 4) || (s.byte_len() == 180 && s.char_count() == 60)
     ensures true { assert(s.byte_len() == 16); }
+pure fn split(a: str, b: str)
+    requires a == b && a.byte_len() == 16 && b.char_count() == 4
+    ensures true { assert(a != b); }
 fn main() {}
 ";
     let project = Project::new("text_alternatives", &[("main.osl", main)]);
@@ -629,6 +632,8 @@ fn main() {}
     assert_eq!(code, 1, "{report}");
     assert!(report.contains("assert(s.byte_len() == 16)"), "{report}");
     assert!(report.contains("left:  180"), "{report}");
+    assert!(report.contains("assert(a != b)"), "{report}");
+    assert!(report.contains("0 passed, 2 failed"), "{report}");
 }
 
 #[test]

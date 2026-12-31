@@ -51,14 +51,14 @@ negation of a fractional division. A promoted `int` parameter cannot take a
 fractional hint.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
-four can use these hints. For each draw, only the chosen source parameter's
-hints apply. The generator can select one suggested literal or use the ordinary
+four can use these hints. Each draw uses its chosen source parameter's hints,
+except that a selected string group pools length hints from all its members. The generator can select one suggested literal or use the ordinary
 shape generator. For `bytes` and `List` parameters it can select a target from
 direct `param.len() == N` comparisons before trying the shared number pool.
 The target applies to the outer value, not nested list items. A direct `str`
 target uses the compared unit: UTF-8 bytes for `byte_len()` and Unicode scalars
 for `char_count()`. A target from the shared number pool can use either unit.
-When both direct units occur on the same parameter, `paired_text` can combine
+When both direct units occur on the same parameter or in a selected string group, `paired_text` can combine
 the selected target with a random hint in the other unit. Each scalar leaves
 one to four bytes for each remaining scalar. A combined draw charges and records
 only the byte count. Single-unit draws remain possible, including under `||`.

@@ -106,10 +106,13 @@ fn generate_arguments(inputs: &[Input], named: &[i64], case: usize) -> Option<Ve
     let named = if guided { named } else { &[] };
     let mut source =
         Source { state: case as u64, size, named, room: MAX_NAMED_ITEMS, known: named.to_vec() };
-    if guided && inputs.iter().any(|input| !input.hints.equalities.is_empty()) {
+    if !guided {
+        return inputs.iter().map(|input| source.value(&input.shape, 0)).collect();
+    }
+    if inputs.iter().any(|input| !input.hints.equalities.is_empty()) {
         return source.shared_arguments(inputs, case.is_multiple_of(4));
     }
-    inputs.iter().map(|input| source.argument(input, guided)).collect()
+    inputs.iter().map(|input| source.argument(input, &input.hints.lengths)).collect()
 }
 
 fn argument_groups(
@@ -329,7 +332,7 @@ impl Source<'_> {
     /// Draw once at the first position of each group, using the chosen member's
     /// hints. Later positions reuse that draw without spending more length budget.
     fn shared_arguments(&mut self, inputs: &[Input], all: bool) -> Option<Vec<Value>> {
-        let mut sources: Vec<_> = (0..inputs.len()).collect();
+        let mut sources: Vec<_> = (0..inputs.len()).map(|i| (i, Vec::new())).collect();
         let groups = argument_groups(inputs, |_, _| all || self.below(2) == 0);
         for group in groups {
             // In a complete group, give a parameter with a direct hint priority.
@@ -344,25 +347,32 @@ impl Source<'_> {
                 .collect();
             let choices = if hinted.is_empty() { &group } else { &hinted };
             let first = group[0];
-            sources[first] = choices[self.below(choices.len())];
+            sources[first].0 = choices[self.below(choices.len())];
+            if matches!(inputs[first].shape, Shape::Str) {
+                for &i in &group {
+                    sources[first].1.extend_from_slice(&inputs[i].hints.lengths);
+                }
+            }
             for &i in &group[1..] {
-                sources[i] = first;
+                sources[i].0 = first;
             }
         }
         let mut args: Vec<Value> = Vec::with_capacity(inputs.len());
-        for source in sources {
+        for (source, lengths) in sources {
+            let input = &inputs[source];
             let value = match args.get(source) {
                 Some(previous) => previous.clone(),
-                None => self.argument(&inputs[source], true)?,
+                None if lengths.is_empty() => self.argument(input, &input.hints.lengths)?,
+                None => self.argument(input, &lengths)?,
             };
             args.push(value);
         }
         Some(args)
     }
 
-    fn argument(&mut self, input: &Input, guided: bool) -> Option<Value> {
+    fn argument(&mut self, input: &Input, lengths: &[Length]) -> Option<Value> {
         let literals = &input.hints.literals;
-        if guided && !literals.is_empty() && self.below(2) == 0 {
+        if !literals.is_empty() && self.below(2) == 0 {
             let literal = &literals[self.below(literals.len())];
             let size = match literal {
                 Constant::Str(text) => text.len(),
@@ -376,9 +386,8 @@ impl Source<'_> {
                 return Some(literal.value());
             }
         }
-        let lengths = &input.hints.lengths;
-        let target = (guided && !lengths.is_empty() && self.below(2) == 0)
-            .then(|| lengths[self.below(lengths.len())]);
+        let target =
+            (!lengths.is_empty() && self.below(2) == 0).then(|| lengths[self.below(lengths.len())]);
         if let Some(length) = target
             && matches!(input.shape, Shape::Str)
             && let Some(text) = self.paired_text(length, lengths)
