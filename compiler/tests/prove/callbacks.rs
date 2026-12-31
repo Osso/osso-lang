@@ -583,6 +583,15 @@ pure fn zipped(items: List<int>, names: List<str>, target: int) ensures true {
         assert(i < names.len() && items[i] == target);
     }
 }
+pure fn zip_hit() ensures true {
+    let rows = [5, 7, 7].zip([10, 20]);
+    assert(rows.find(p => p.0 == 7) == Some((7, 20)));
+    assert(rows.position(p => p.0 == 7) == Some(1));
+}
+pure fn present(items: List<int>, at: int) requires 0 <= at && at < items.len() ensures true {
+    let rows = items.enumerate();
+    assert(rows.find(p => at == p.0) == Some((at, items[at])));
+}
 pure fn miss() ensures true {
     assert([42].enumerate().find(p => p.1 == 0).is_some());
 }
@@ -598,6 +607,8 @@ fn main() {}
             r#"proved: matches "after""#,
             r#"proved: matches "selected""#,
             r#"proved: matches "zipped""#,
+            r#"proved: matches "zip_hit""#,
+            r#"proved: matches "present""#,
             r#"disproved: matches "miss""#,
         ],
         "{report}"

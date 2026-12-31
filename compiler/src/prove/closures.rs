@@ -169,10 +169,14 @@ impl ItemValue {
         suffix.starts_with('"').then_some(suffix)
     }
 
-    /// Match either order of `pair.0 != at`. The other side must be independent
-    /// of the callback item, including when it is a field of a captured value.
-    fn excluded_index(&self, field: &str) -> Option<&str> {
-        let sides = self.value.strip_prefix("(not (= ")?.strip_suffix("))")?;
+    /// Match either operand order. The other side must be independent of the item.
+    fn compared_index(&self, field: &str, equal: bool) -> Option<&str> {
+        let comparison = if equal {
+            &self.value
+        } else {
+            self.value.strip_prefix("(not ")?.strip_suffix(')')?
+        };
+        let sides = comparison.strip_prefix("(= ")?.strip_suffix(')')?;
         let at = sides
             .strip_prefix(&format!("{field} "))
             .or_else(|| sides.strip_suffix(&format!(" {field}")))?;
@@ -1053,7 +1057,7 @@ impl<'a> Prover<'a> {
         let len = self.length(list);
         if let Some((PairSource::List(_) | PairSource::Bytes(_), pair)) =
             self.pair_views.get(list).cloned()
-            && let Some(at) = each.excluded_index(&self.field(&pair, 0, 0, &each.item)?)
+            && let Some(at) = each.compared_index(&self.field(&pair, 0, 0, &each.item)?, false)
         {
             let removed = self.has_index(list, at);
             let source = PairSource::Without { pairs: list.into(), at: at.into() };
@@ -1276,6 +1280,21 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// A witness alone cannot rule out a miss: it has no required value on that path.
+    fn observe_candidates(&mut self, list: &str, each: &ItemValue, state: &mut State) -> Step<()> {
+        let Some((source, pair)) = self.pair_views.get(list).cloned() else { return Ok(()) };
+        if matches!(source, PairSource::List(_) | PairSource::Bytes(_))
+            && let Some(at) = each.compared_index(&self.field(&pair, 0, 0, &each.item)?, true)
+        {
+            self.list_read(list, at, state)?;
+        } else if let Some(count) = self.fold_length(list, state).filter(|&n| n <= STEP_LIMIT) {
+            for i in 0..count {
+                self.list_read(list, &i.to_string(), state)?;
+            }
+        }
+        Ok(())
+    }
+
     /// A match has an index where the predicate holds. All earlier items fail it.
     fn first_match(
         &mut self,
@@ -1290,7 +1309,10 @@ impl<'a> Prover<'a> {
         // A list search observes the source at its witness, just like a direct read.
         // Map lookup searches the underlying entries, not a list view.
         let item = match state {
-            Some(state) => self.list_read(list, &first, state)?.1,
+            Some(state) => {
+                self.observe_candidates(list, each, state)?;
+                self.list_read(list, &first, state)?.1
+            }
             None => self.item(list, &first),
         };
         let before = self.visited(list, &first, each, false);
