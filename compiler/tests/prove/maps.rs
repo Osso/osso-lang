@@ -312,6 +312,13 @@ fn set_membership_survives_filtered_and_shared_concatenations() {
 {
     Set::from(a.values().filter(x => b.has(x)) + c.values())
 }
+pure fn captured(a: Set<int>, b: Set<int>, c: Set<int>, key: int) ensures true {
+    let union = Set::from(b.values() + c.values());
+    let included = Set::from(a.values().filter(x => union.has(x)));
+    let excluded = Set::from(a.values().filter(x => !union.has(x)));
+    assert(included.has(key) == (a.has(key) && (b.has(key) || c.has(key))));
+    assert(excluded.has(key) == (a.has(key) && !b.has(key) && !c.has(key)));
+}
 pure fn appended(a: Set<int>, b: Set<int>, key: int, x: int) ensures true {
     let mut union = a.values() + b.values();
     union.push(x);
@@ -335,6 +342,7 @@ pure fn shared(a: Set<int>, key: int) ensures true {
         verdicts_without_locations(&report),
         [
             r#"proved: nested_sets "either""#,
+            r#"proved: nested_sets "captured""#,
             r#"proved: nested_sets "appended""#,
             r#"proved: nested_sets "shared""#
         ],

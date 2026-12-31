@@ -179,6 +179,19 @@ impl ItemValue {
         suffix.starts_with('"').then_some(suffix)
     }
 
+    /// Direct `x => other.has(x)` or its negation. Use the receiver only to look
+    /// up existing snapshot sources, never as a new solver expression.
+    fn membership_source(&self) -> Option<&str> {
+        let predicate = self
+            .value
+            .strip_prefix("(not ")
+            .and_then(|s| s.strip_suffix(')'))
+            .unwrap_or(&self.value);
+        predicate
+            .strip_prefix("(seq.contains ")?
+            .strip_suffix(&format!(" {})", one_item(&self.item)))
+    }
+
     /// Match either operand order. The other side must be independent of the item.
     fn compared_value(&self, field: &str, equal: bool) -> Option<&str> {
         let comparison = if equal {
@@ -1315,7 +1328,8 @@ impl<'a> Prover<'a> {
                 pending.push(set);
             } else if let Some((a, b)) = self.concatenations.get(source) {
                 pending.extend([a.as_str(), b.as_str()]);
-            } else if let Some((input, _)) = self.filters.get(source) {
+            } else if let Some((input, predicate)) = self.filters.get(source) {
+                pending.extend(predicate.membership_source());
                 // A parent concatenation observes the actual filtered sequence, not
                 // the direct membership expression for this filter.
                 if !self.in_closure && source != list {
