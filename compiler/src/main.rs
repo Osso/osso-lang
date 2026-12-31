@@ -193,7 +193,8 @@ Example: osso check --json main.osl",
         ),
         "fmt" => (
             "fmt [--check] [path...]",
-            "Format files and update imports in place. Without a path, use the current directory.
+            "Format files and update imports. Without a path, use the current directory.
+Refuse edits to files with multiple hard links.
   --check    List files that need formatting without writing them. Exit 1 if any need changes.
 
 Example: osso fmt --check src",

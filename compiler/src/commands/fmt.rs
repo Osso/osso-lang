@@ -83,7 +83,7 @@ fn write_source(path: &Path, formatted: &str) -> io::Result<()> {
     let source = std::fs::File::options().write(true).open(&target)?;
     let metadata = source.metadata()?;
     if metadata.nlink() > 1 {
-        return std::fs::write(path, formatted);
+        return Err(io::Error::other("cannot format a file with multiple hard links"));
     }
     osso_runtime::system::write_atomic(&target, false, |file| {
         file.set_permissions(metadata.permissions())?;

@@ -396,6 +396,35 @@ fn fmt_keeps_the_source_when_writing_fails() {
 }
 
 #[test]
+fn fmt_refuses_only_edits_to_files_with_multiple_hard_links() {
+    use std::os::unix::fs::MetadataExt;
+    let root =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-hard-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let source = root.join("main.osl");
+    let copy = root.join("other.osl");
+    let original = "fn main(){print(42);}\n";
+    std::fs::write(&source, original).unwrap();
+    std::fs::hard_link(&source, &copy).unwrap();
+    let inode = source.metadata().unwrap().ino();
+    let path = source.to_str().unwrap();
+    assert_eq!(osso(&["fmt", "--check", path]).status.code(), Some(1));
+    let result = osso(&["fmt", path]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        text(&result.stderr).contains("main.osl: cannot format a file with multiple hard links")
+    );
+    for file in [&source, &copy] {
+        assert_eq!(file.metadata().unwrap().ino(), inode);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), original);
+    }
+    std::fs::write(&source, "fn main() {\n    print(42);\n}\n").unwrap();
+    assert!(osso(&["fmt", path]).status.success());
+    assert_eq!(source.metadata().unwrap().ino(), inode);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn fmt_preserves_a_symbolic_link_and_the_target_mode() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let root =
