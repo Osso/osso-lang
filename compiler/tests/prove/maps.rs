@@ -292,6 +292,17 @@ pure fn rightmost(runs: List<(int, int)>, width: int, i: int) -> Option<int>
     ensures result == Some(runs[i].1)
 { Map::from(runs).get(width) }
 
+pure fn rightmost_nested_suffix(runs: List<(int, int)>, width: int, i: int) -> Option<int>
+    requires 0 <= i && i < runs.len()
+    requires runs[i].0 == width
+    requires runs.slice(i..).skip(1).all(run => run.0 != width)
+    ensures result == Some(runs[i].1)
+{ Map::from(runs).get(width) }
+
+pure fn nested_suffix_position() -> Option<int>
+    ensures result == Some(1)
+{ [1, 2, 3, 2].slice(1..).skip(1).position(x => x == 2) }
+
 pure fn wrong_maximum_value(runs: List<(int, int)>) -> Option<int>
     requires runs.len() == 2
     requires runs[0] == (700000, 9)
@@ -300,7 +311,7 @@ pure fn wrong_maximum_value(runs: List<(int, int)>) -> Option<int>
 { Map::from(runs).get(700000) }
 "#,
     );
-    for name in ["seen", "rightmost"] {
+    for name in ["seen", "rightmost", "rightmost_nested_suffix", "nested_suffix_position"] {
         let (report, code) = osso_with_timeout(&["prove", &format!("runs::{name}"), file]);
         assert_eq!(code, 0, "{report}");
         assert_eq!(
