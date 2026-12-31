@@ -947,6 +947,27 @@ impl<'a> Prover<'a> {
         }
     }
 
+    fn quantify_view(
+        &mut self,
+        list: &str,
+        mut each: ItemValue,
+        all: bool,
+        state: &mut State,
+    ) -> Step<Term> {
+        // `all` stops on the first failure, `any` on the first success.
+        if all {
+            each.value = match each.value.strip_prefix("(not ").and_then(|s| s.strip_suffix(')')) {
+                Some(inner) => inner.into(),
+                None => format!("(not {})", each.value),
+            };
+        }
+        let none = match self.select_candidate(list, &each, state)? {
+            Some(at) => format!("(< {at} 0)"),
+            None => self.for_items(list, |_, item| format!("(not {})", each.at(item))),
+        };
+        Ok(if all { none } else { format!("(not {none})") })
+    }
+
     fn list_result(
         &mut self,
         path: &str,
@@ -956,12 +977,8 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         let Some(each) = each else { return self.empty_result(path, ty) };
-        if path == "List::all" {
-            return Ok(self.for_items(list, |_, item| each.at(item)));
-        }
-        if path == "List::any" {
-            let none = self.for_items(list, |_, item| format!("(not {})", each.at(item)));
-            return Ok(format!("(not {none})"));
+        if matches!(path, "List::all" | "List::any") {
+            return self.quantify_view(list, each, path == "List::all", state);
         }
         let result = self.symbol(ty)?;
         let facts = match path {
@@ -1329,21 +1346,19 @@ impl<'a> Prover<'a> {
         &mut self,
         list: &str,
         each: &ItemValue,
-        first: &str,
         state: &mut State,
-    ) -> Step<bool> {
+    ) -> Step<Option<Term>> {
         if !self.needs_view_read(list) {
-            return Ok(false);
+            return Ok(None);
         }
         if let Some((source, pair)) = self.pair_views.get(list).cloned()
             && let Some(at) = self.projection_hit(&source, &pair, each)?
         {
             let valid = self.has_index(list, "hit");
-            state.path.push(format!("(= {first} (let ((hit {at})) (ite {valid} hit (- 1))))"));
-            return Ok(true);
+            return Ok(Some(format!("(let ((hit {at})) (ite {valid} hit (- 1)))")));
         }
         let Some(count) = self.fold_length(list, state).filter(|&n| n <= STEP_LIMIT) else {
-            return Ok(false);
+            return Ok(None);
         };
         let mut choice = String::new();
         for i in 0..count {
@@ -1352,8 +1367,7 @@ impl<'a> Prover<'a> {
         }
         choice.push_str("(- 1)");
         choice.extend(std::iter::repeat_n(')', count));
-        state.path.push(format!("(= {first} {choice})"));
-        Ok(true)
+        Ok(Some(choice))
     }
 
     /// A match has an index where the predicate holds. All earlier items fail it.
@@ -1371,8 +1385,11 @@ impl<'a> Prover<'a> {
         // Map lookup searches the underlying entries, not a list view.
         let (item, selected) = match state {
             Some(state) => {
-                let selected = self.select_candidate(list, each, &first, state)?;
-                (self.list_read(list, &first, state)?.1, selected)
+                let selected = self.select_candidate(list, each, state)?;
+                if let Some(at) = &selected {
+                    state.path.push(format!("(= {first} {at})"));
+                }
+                (self.list_read(list, &first, state)?.1, selected.is_some())
             }
             None => (self.item(list, &first), false),
         };

@@ -691,6 +691,48 @@ fn main() {}
 }
 
 #[test]
+fn all_and_any_observe_pairs_until_the_first_decisive_item() {
+    let file = "truth.osl";
+    write_program(
+        file,
+        r#"pure fn byte_all(a: bytes) requires a.len() == 1 ensures true {
+    assert(a.enumerate().all(p => p.0 < 1));
+}
+pure fn zipped_any(x: int) ensures true {
+    assert([x,x+1].zip([3,4]).any(p => p.0 == x+1 && p.1 == 4));
+}
+pure fn indexed(items: List<int>, at: int) requires 0 <= at && at < items.len() ensures true {
+    assert(items.enumerate().any(p => p.0 == at));
+}
+pure fn no_hit(items: List<int>, at: int) requires at >= items.len() ensures true {
+    assert(items.enumerate().all(p => p.0 != at));
+}
+pure fn early(a: List<int>) requires a.len() == 3 ensures true {
+    assert(!a.enumerate().all(p => p.0 != 0 && a[3] == 0));
+}
+pure fn wrong(x: int) ensures true {
+    assert([x,x+1].enumerate().all(p => p.1 == x));
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: truth "byte_all""#,
+            r#"proved: truth "zipped_any""#,
+            r#"proved: truth "indexed""#,
+            r#"proved: truth "no_hit""#,
+            r#"proved: truth "early""#,
+            r#"disproved: truth "wrong""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn slice_counts_follow_checked_bounds_and_clipping() {
     let file = "parts.osl";
     write_program(
