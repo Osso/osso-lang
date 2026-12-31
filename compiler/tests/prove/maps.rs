@@ -137,6 +137,58 @@ pure fn wrong_count(n: int) -> int
 }
 
 #[test]
+fn exact_map_length_bounds_view_loops() {
+    let file = "map_view_loops.osl";
+    write_program(
+        file,
+        r#"pure fn count_keys(input: Map<str, List<int>>) -> int
+    requires input.len() == 2
+    ensures result == 2
+{
+    let mut visits = 0;
+    for k in input.keys() {
+        let _ = input[k];
+        visits += 1;
+    }
+    visits
+}
+
+pure fn count_values(input: Map<str, List<int>>) -> int
+    requires input.len() == 2
+    ensures result == 2
+{
+    let mut visits = 0;
+    for _ in input.values() { visits += 1; }
+    visits
+}
+
+pure fn wrong_snapshot_count() -> bool
+    ensures result
+{
+    let mut input = ["first": [1], "second": [2]];
+    let snapshot = input.keys();
+    input.insert("third", [3]);
+    let mut visits = 0;
+    for _ in snapshot { visits += 1; }
+    visits == input.len()
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_view_loops "count_keys""#,
+            r#"proved: map_view_loops "count_values""#,
+            r#"disproved: map_view_loops "wrong_snapshot_count""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("the contract does not hold: ensures result"), "{report}");
+}
+
+#[test]
 fn removing_an_entry_preserves_the_order_of_the_others() {
     let file = "map_remove.osl";
     write_program(
