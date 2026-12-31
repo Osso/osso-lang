@@ -560,6 +560,26 @@ fn main() {}
 }
 
 #[test]
+fn whole_number_equalities_guide_the_compared_parameter() {
+    let main = r#"pure fn packet(sep: bytes, data: bytes, n: int) -> int
+    requires sep == b"\xff\x00" && data.len() == 64 && n == 257
+    ensures result == 321
+{ data.len() + n }
+const MARK: int = 257;
+pure fn negative(n: int) -> int
+    requires -MARK == n
+    ensures result == 257
+{ -n }
+fn main() {}
+"#;
+    let project = Project::new("whole_equals", &[("main.osl", main)]);
+    let (report, code) = project.test(&["--counts"]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("2 passed, 0 failed"), "{report}");
+    assert!(report.contains(r#""contract of negative": 500 generated inputs"#), "{report}");
+}
+
+#[test]
 fn literal_and_ordinary_candidates_can_each_expose_a_failure() {
     let main = r#"pure fn wrong(mode: str) -> bool
     requires "猫" == mode || mode == "犬"

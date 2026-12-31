@@ -9,7 +9,12 @@ use crate::literal;
 use crate::resolve::ItemId;
 use foldhash::HashMap;
 
-pub fn literal_inputs(body: &Body, source: &str) -> HashMap<LocalId, Vec<Constant>> {
+pub fn literal_inputs(
+    analysis: &Analysis,
+    body: &Body,
+    source: &str,
+) -> HashMap<LocalId, Vec<Constant>> {
+    let mut constants = Constants::new(analysis);
     let mut inputs = HashMap::default();
     let mut pending: Vec<_> = body.requires.iter().collect();
     while let Some(condition) = pending.pop() {
@@ -17,8 +22,9 @@ pub fn literal_inputs(body: &Body, source: &str) -> HashMap<LocalId, Vec<Constan
         match operator {
             BinaryOp::And | BinaryOp::Or => pending.extend([right.as_ref(), left.as_ref()]),
             BinaryOp::Eq => {
-                if let Some((local, value)) = literal_input(&left.kind, &right.kind, source)
-                    .or_else(|| literal_input(&right.kind, &left.kind, source))
+                if let Some((local, value)) = constants
+                    .literal_input(&left.kind, right, source)
+                    .or_else(|| constants.literal_input(&right.kind, left, source))
                 {
                     inputs.entry(local).or_insert_with(Vec::new).push(value);
                 }
@@ -29,20 +35,6 @@ pub fn literal_inputs(body: &Body, source: &str) -> HashMap<LocalId, Vec<Constan
     inputs
 }
 
-fn literal_input(local: &ExprKind, value: &ExprKind, source: &str) -> Option<(LocalId, Constant)> {
-    let ExprKind::Local(id) = local else { return None };
-    let value = match value {
-        ExprKind::Literal(value @ (Constant::Bytes(_) | Constant::Str(_))) => value.clone(),
-        ExprKind::String(parts) => match parts.as_slice() {
-            [] => Constant::Str("".into()),
-            [Part::Text(span)] => literal::string(span.text(source)),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    Some((*id, value))
-}
-
 struct Constants<'a> {
     analysis: &'a Analysis,
     values: HashMap<ItemId, Option<i64>>,
@@ -51,7 +43,7 @@ struct Constants<'a> {
 /// Each number, and their sum: `HEAD + 20 * i + 20 <= data.len()` needs more than each of them.
 pub fn numbers(analysis: &Analysis, body: &Body) -> Vec<i64> {
     let mut found = Vec::new();
-    let mut constants = Constants { analysis, values: HashMap::default() };
+    let mut constants = Constants::new(analysis);
     body.requires.iter().for_each(|condition| constants.add_numbers(condition, &mut found));
     let sum = found.iter().try_fold(0_i64, |sum, number| sum.checked_add(*number));
     found.extend(sum);
@@ -60,7 +52,30 @@ pub fn numbers(analysis: &Analysis, body: &Body) -> Vec<i64> {
     found
 }
 
-impl Constants<'_> {
+impl<'a> Constants<'a> {
+    fn new(analysis: &'a Analysis) -> Self {
+        Self { analysis, values: HashMap::default() }
+    }
+
+    fn literal_input(
+        &mut self,
+        local: &ExprKind,
+        value: &Expr,
+        source: &str,
+    ) -> Option<(LocalId, Constant)> {
+        let ExprKind::Local(id) = local else { return None };
+        let value = match &value.kind {
+            ExprKind::Literal(value @ (Constant::Bytes(_) | Constant::Str(_))) => value.clone(),
+            ExprKind::String(parts) => match parts.as_slice() {
+                [] => Constant::Str("".into()),
+                [Part::Text(span)] => literal::string(span.text(source)),
+                _ => return None,
+            },
+            _ => Constant::Number(self.known(value)?.to_string().into()),
+        };
+        Some((*id, value))
+    }
+
     fn add_numbers(&mut self, expr: &Expr, found: &mut Vec<i64>) {
         if let Some(number) = self.known(expr) {
             return found.push(number);

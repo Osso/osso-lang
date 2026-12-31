@@ -13,9 +13,10 @@ How `osso prove` and generated contract checks work. The contract is in [proofs.
 
 `literal_inputs` in `compiler/src/contract_numbers.rs` walks each `requires`
 through `&&` and `||`. It collects direct `==` comparisons between a local and
-an exact text or byte literal, in either operand order. It does not follow other
-operators or resolve named constants, calls, or interpolated text to find
-literals. The linker attaches these values only to the corresponding parameters.
+a text or byte literal or a known whole number, in either operand order.
+For numbers it uses the same evaluator as length targets, including constants
+and signs. It does not resolve named text or byte constants, calls or interpolated
+text to find literals. The linker attaches these values only to the corresponding parameters.
 
 In `runtime/src/contract.rs`, only the first two candidates in each group of
 four can use these hints. For each parameter with hints on those candidates,
