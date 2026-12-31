@@ -175,10 +175,8 @@ struct Shared<'a> {
     resolved: &'a Resolved,
     signatures: &'a Signatures,
     builtin: Builtin,
-    /// All `impl Trait for Type` items.
-    implementations: Vec<ItemId>,
-    /// Exact trait queries on non-generic implementations need no substitution or bound checks.
-    concrete_impls: HashSet<(&'a Named, &'a Named)>,
+    /// Declaration order by target and requested trait (including parents), or all traits.
+    implementations: HashMap<(ItemId, Option<ItemId>), Vec<ItemId>>,
     field_errors: error_params::Fields,
     records: HashMap<(ItemId, Option<usize>), Record<'a>>,
     variants: HashMap<(ItemId, &'a str), usize>,
@@ -207,8 +205,7 @@ impl<'a> Shared<'a> {
             signatures,
             builtin: Builtin::find(program, resolved),
             field_errors: error_params::Fields::collect(program, signatures),
-            implementations: Vec::new(),
-            concrete_impls: HashSet::default(),
+            implementations: HashMap::default(),
             records: HashMap::default(),
             variants: HashMap::default(),
             methods: HashMap::default(),
@@ -223,15 +220,21 @@ impl<'a> Shared<'a> {
 
     fn index_item(&mut self, item: ItemId) {
         match self.signatures.get(item) {
-            Signature::Impl { generics, implemented, target: Type::Named(target), .. } => {
-                self.implementations.push(item);
-                if generics.is_empty() {
-                    self.concrete_impls.insert((target, implemented));
+            Signature::Impl { implemented, target: Type::Named(target), .. } => {
+                self.implementations.entry((target.item, None)).or_default().push(item);
+                let traits =
+                    self.signatures.trait_ids_with_parents(std::slice::from_ref(implemented));
+                for id in traits {
+                    self.implementations.entry((target.item, Some(id))).or_default().push(item);
                 }
             }
             Signature::Type(ty) => self.index_members(item, ty),
             _ => {}
         }
+    }
+
+    fn candidates(&self, target: &Named, wanted: Option<ItemId>) -> &[ItemId] {
+        self.implementations.get(&(target.item, wanted)).map_or(&[], Vec::as_slice)
     }
 
     fn index_members(&mut self, item: ItemId, ty: &'a TypeSignature) {
@@ -1379,7 +1382,7 @@ impl<'a> Checker<'a> {
             let own = signature.traits.iter().map(|t| t.substitute(&named.args, Some(ty)));
             self.with_parents(&own.collect::<Vec<_>>())
         });
-        let mut implementations = self.shared.implementations.iter();
+        let mut implementations = self.shared.candidates(named, Some(wanted.item)).iter();
         own.contains(wanted)
             || implementations.any(|item| {
                 self.implemented_by(*item, named)
@@ -1404,7 +1407,7 @@ impl<'a> Checker<'a> {
 
     /// The first bound that keeps an `impl` of the trait from this type.
     fn missing_bound(&self, ty: &Named, wanted: &Named) -> Option<(Type, Named)> {
-        let mut implementations = self.shared.implementations.iter();
+        let mut implementations = self.shared.candidates(ty, Some(wanted.item)).iter();
         implementations.find_map(|item| {
             let (implemented, missing) = self.implemented_by(*item, ty)?;
             missing.into_iter().next().filter(|_| implemented == *wanted)
@@ -1413,11 +1416,15 @@ impl<'a> Checker<'a> {
 
     /// The traits that a type declares. Automatic traits are not in the list.
     fn declared_traits(&self, ty: &Type) -> Vec<Named> {
+        self.trait_candidates(ty, None)
+    }
+
+    fn trait_candidates(&self, ty: &Type, wanted: Option<ItemId>) -> Vec<Named> {
         match ty {
             Type::Named(named) => {
                 let Some(signature) = self.type_signature(named.item) else { return Vec::new() };
                 let own = signature.traits.iter().map(|t| t.substitute(&named.args, Some(ty)));
-                let implementations = self.shared.implementations.iter();
+                let implementations = self.shared.candidates(named, wanted).iter();
                 let foreign = implementations.filter_map(|item| {
                     let (implemented, missing) = self.implemented_by(*item, named)?;
                     missing.is_empty().then_some(implemented)
@@ -1439,12 +1446,10 @@ impl<'a> Checker<'a> {
 
     fn implements(&self, ty: &Type, wanted: &Named) -> bool {
         let builtin = self.builtin();
-        if let Type::Named(named) = ty
-            && self.shared.concrete_impls.contains(&(named, wanted))
+        if *ty == Type::Unknown
+            || self.is_never(ty)
+            || self.trait_candidates(ty, Some(wanted.item)).contains(wanted)
         {
-            return true;
-        }
-        if *ty == Type::Unknown || self.is_never(ty) || self.declared_traits(ty).contains(wanted) {
             return true;
         }
         let all = |types: &[Type]| types.iter().all(|ty| self.implements(ty, wanted));
@@ -1501,7 +1506,7 @@ impl<'a> Checker<'a> {
         if is_reflect && has_hidden_data {
             return false;
         }
-        if self.declared_traits(ty).contains(wanted) {
+        if self.trait_candidates(ty, Some(wanted.item)).contains(wanted) {
             return true;
         }
         checked.push(named.item);
@@ -1599,7 +1604,10 @@ impl<'a> Checker<'a> {
         if let Type::Variable(_) = ty {
             return false;
         }
-        let declared = self.declared_traits(&ty).into_iter().find(|own| own.item == wanted.item);
+        let declared = self
+            .trait_candidates(&ty, Some(wanted.item))
+            .into_iter()
+            .find(|own| own.item == wanted.item);
         if let Some(own) = declared {
             let [own, wanted] = [own, wanted.clone()].map(|named| Type::Traits([named].into()));
             self.inference.unify(&own, &wanted);

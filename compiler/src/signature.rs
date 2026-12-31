@@ -155,6 +155,22 @@ impl Signatures {
         &self.items[item.module.0 as usize][item.index as usize]
     }
 
+    /// Trait declarations in expansion order. No type arguments are needed for item lookup.
+    pub fn trait_ids_with_parents(&self, traits: &[Named]) -> Vec<ItemId> {
+        let mut all: Vec<_> = traits.iter().map(|named| named.item).collect();
+        let mut next = 0;
+        while let Some(&item) = all.get(next) {
+            next += 1;
+            let Some(signature) = self.of_type(item) else { continue };
+            for parent in &signature.traits {
+                if !all.contains(&parent.item) {
+                    all.push(parent.item);
+                }
+            }
+        }
+        all
+    }
+
     /// The signature of a struct, enum or trait.
     pub fn of_type(&self, item: ItemId) -> Option<&TypeSignature> {
         match self.get(item) {

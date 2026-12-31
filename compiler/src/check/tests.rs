@@ -2408,6 +2408,21 @@ fn concrete_impls_distinguish_target_and_trait_arguments() {
 }
 
 #[test]
+fn recursive_impls_keep_their_own_bounds() {
+    let source = "trait A {} trait B {}
+        impl<T: A> A for List<T> {} impl<T: B> B for List<T> {}
+        impl A for int {} impl B for str {}
+        fn accept<T: A>(value: T) {}";
+    assert_eq!(errors(&format!("{source} fn run() {{ accept([[[1]]]); }}")), NONE);
+    assert_eq!(
+        errors(&format!("{source} fn run() {{ accept([[[\"x\"]]]); }}")),
+        [
+            "E0402 `List<List<List<str>>>` does not implement `A` [`List<List<str>>` must implement `A`]"
+        ]
+    );
+}
+
+#[test]
 fn an_impl_with_parameters_needs_its_bounds() {
     let source = "trait T { fn t(self); } impl<A: T> T for List<A> { fn t(self) {} }
         impl T for int { fn t(self) {} } struct P {} fn run<A: T>(a: A) {}";

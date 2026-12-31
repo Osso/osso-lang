@@ -240,16 +240,16 @@ impl<'a> Context<'a> {
     /// The code of every method of a trait for every type that implements it.
     pub fn implementations(&self) -> Vec<(ItemId, u32, Type, Callee)> {
         let mut found = Vec::new();
-        let mut add = |implemented: &Named, implementer: &Type| {
-            for index in 0..self.methods(implemented.item).len() as u32 {
+        let mut add = |item: ItemId, implementer: &Type| {
+            for index in 0..self.methods(item).len() as u32 {
                 let callee = hir::Callee {
-                    item: implemented.item,
+                    item,
                     method: Some(index),
                     type_args: Vec::new(),
                     implementer: Some(implementer.clone()),
                 };
                 let code = self.callee(&callee);
-                found.push((implemented.item, index, implementer.clone(), code));
+                found.push((item, index, implementer.clone(), code));
             }
         };
         for module in self.program.ids() {
@@ -258,33 +258,20 @@ impl<'a> Context<'a> {
                 match self.signatures.get(item) {
                     Signature::Type(signature) if signature.body != TypeBody::Trait => {
                         let ty = Type::Named(Named { item, args: [].into() });
-                        let traits = self.with_parents(&signature.traits);
-                        traits.iter().for_each(|implemented| add(implemented, &ty));
+                        let traits = self.signatures.trait_ids_with_parents(&signature.traits);
+                        traits.into_iter().for_each(|id| add(id, &ty));
                     }
                     Signature::Impl { implemented, target, .. } => {
-                        let traits = self.with_parents(std::slice::from_ref(implemented));
-                        traits.iter().for_each(|implemented| add(implemented, target));
+                        let traits = self
+                            .signatures
+                            .trait_ids_with_parents(std::slice::from_ref(implemented));
+                        traits.into_iter().for_each(|id| add(id, target));
                     }
                     _ => {}
                 }
             }
         }
         found
-    }
-
-    fn with_parents(&self, traits: &[Named]) -> Vec<Named> {
-        let mut all = traits.to_vec();
-        let mut next = 0;
-        while let Some(named) = all.get(next) {
-            next += 1;
-            let Some(signature) = self.signatures.of_type(named.item) else { continue };
-            for parent in &signature.traits {
-                if !all.iter().any(|known| known.item == parent.item) {
-                    all.push(parent.clone());
-                }
-            }
-        }
-        all
     }
 
     /// Whether the body belongs to fields, or to a function that is declared without a body.
