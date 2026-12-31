@@ -3,7 +3,9 @@
 //! Both passes go backwards through the code and keep a set of what the code after an operation still
 //! uses. A set is a word with a bit for each member.
 
+use crate::early_drop::drop_after_last_use;
 use crate::ir::{Function, Label, Op, Slot};
+use crate::same_place::reuse_addresses;
 use std::ops::Range;
 
 /// What lowering knows about the values of a function.
@@ -31,25 +33,41 @@ impl Kept {
     }
 }
 
-/// Changes each copy of a variable that nothing uses again to `Op::Take`, and each read of a field to
-/// `Op::TakeField`.
-pub fn take_at_last_use(function: &mut Function, kept: &Kept) {
+/// Find candidate moves and the address operations needed by the later passes in one scan.
+pub fn optimize_ownership(function: &mut Function, kept: &Kept) {
     let mut can_take = vec![true; function.slots as usize];
     for slot in kept.variables.iter().chain(&function.address_params) {
         can_take[slot.0 as usize] = false;
     }
     let mut variables = Vec::new();
+    let mut has_addresses = !function.address_params.is_empty();
+    let mut places = 0;
     for op in &function.code {
         match op {
             Op::Copy { from, .. } if std::mem::take(&mut can_take[from.0 as usize]) => {
                 variables.push(*from);
             }
             _ if op.fills_address() => {
+                has_addresses = true;
+                if matches!(op, Op::ItemAddress { .. } | Op::FieldAddress { .. }) {
+                    places += 1;
+                }
                 op.fills().into_iter().for_each(|to| can_take[to.0 as usize] = false);
             }
             _ => {}
         }
     }
+    take_variables(function, kept, &variables);
+    take_fields(function, kept);
+    if has_addresses {
+        drop_after_last_use(function, kept);
+    }
+    if places >= 2 {
+        reuse_addresses(function);
+    }
+}
+
+fn take_variables(function: &mut Function, kept: &Kept, variables: &[Slot]) {
     for group in variables.chunks(u64::BITS as usize) {
         for index in last_copies(function, group) {
             // The last use can also be a copy of a borrowed part, which has no reference to take.
@@ -61,7 +79,6 @@ pub fn take_at_last_use(function: &mut Function, kept: &Kept) {
             }
         }
     }
-    take_fields(function, kept);
 }
 
 /// The copies of these variables with no use after them.

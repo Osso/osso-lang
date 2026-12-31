@@ -16,7 +16,6 @@ mod tests;
 use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp};
 use crate::check::{BodyId, literal_value};
-use crate::early_drop::drop_after_last_use;
 use crate::effect::Facts;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
@@ -24,11 +23,10 @@ use crate::ir::{
     Callee, Constant, Function, FunctionId, Helper, Items, Label, Native, Op, Operand, Operands,
     Position, Slot,
 };
-use crate::last_use::{Kept, take_at_last_use};
+use crate::last_use::{Kept, optimize_ownership};
 use crate::literal;
 use crate::program::{ModuleId, Program};
 use crate::resolve::{ItemId, Meaning};
-use crate::same_place::reuse_addresses;
 use crate::signature::{FunctionSignature, Signature, Signatures, TypeBody};
 use crate::span::Span;
 use crate::standard::PRELUDE;
@@ -619,9 +617,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             positions: std::mem::take(&mut self.positions),
             names: std::mem::take(&mut self.names),
         };
-        take_at_last_use(&mut function, &self.kept);
-        drop_after_last_use(&mut function, &self.kept);
-        reuse_addresses(&mut function);
+        optimize_ownership(&mut function, &self.kept);
         self.shared.done.push(function);
     }
 

@@ -7,10 +7,6 @@
 use crate::ir::{Function, Op, Operands, Slot, Slots};
 
 pub fn reuse_addresses(function: &mut Function) {
-    let finds_place = |op: &&Op| matches!(op, Op::ItemAddress { .. } | Op::FieldAddress { .. });
-    if function.code.iter().filter(finds_place).nth(1).is_none() {
-        return;
-    }
     let mut known = Known::new(function);
     for position in 0..function.code.len() {
         known.pass(&mut function.code, position);
