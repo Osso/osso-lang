@@ -488,13 +488,8 @@ impl<'a> Prover<'a> {
                     }
                 };
                 this.bind(frame, pattern, &item, &mut state)?;
-                let mut paths = this.eval(frame, body, state)?;
-                for (_, exit) in &mut paths {
-                    if matches!(exit, Exit::Continue) {
-                        *exit = Exit::Value(unit.clone());
-                    }
-                }
-                Ok(paths)
+                let paths = this.eval(frame, body, state)?;
+                this.loop_paths(paths, &unit)
             })?;
             for (_, exit) in &mut flows {
                 if matches!(exit, Exit::Value(_) | Exit::Break) {
@@ -503,6 +498,23 @@ impl<'a> Prover<'a> {
             }
             Ok(flows)
         })
+    }
+
+    /// A branch with a loop exit cannot merge its locals with the other branch.
+    /// Discard impossible paths before they multiply at the next iteration.
+    fn loop_paths(&mut self, paths: Flows<Term>, unit: &str) -> Step<Flows<Term>> {
+        let split = paths.len() > 1;
+        let mut reachable = Vec::new();
+        for (state, mut exit) in paths {
+            if split && !self.may_reach(&state)? {
+                continue;
+            }
+            if matches!(exit, Exit::Continue) {
+                exit = Exit::Value(unit.into());
+            }
+            reachable.push((state, exit));
+        }
+        Ok(reachable)
     }
 
     fn visit_indices(

@@ -460,12 +460,8 @@ impl<'a> Prover<'a> {
             state = next;
             state.path.push(holds);
         }
-        if !self.has_length_witness(frame) {
-            match self.ask(&state.path)? {
-                Answer::Impossible => return unknown("no input meets `requires`"),
-                Answer::Possible => self.tell("(pop)")?,
-                Answer::Unknown => {}
-            }
+        if !self.has_length_witness(frame) && !self.may_reach(&state)? {
+            return unknown("no input meets `requires`");
         }
         for (mut state, exit) in self.eval(frame, &frame.body.value, state)? {
             let value = exit.function_value();
@@ -523,6 +519,15 @@ impl<'a> Prover<'a> {
 
     fn tell(&mut self, command: &str) -> Step<()> {
         self.solver.tell(command).map_err(Verdict::Unknown)
+    }
+
+    fn may_reach(&mut self, state: &State) -> Step<bool> {
+        match self.ask(&state.path)? {
+            Answer::Impossible => return Ok(false),
+            Answer::Possible => self.tell("(pop)")?,
+            Answer::Unknown => {}
+        }
+        Ok(true)
     }
 
     fn ask(&mut self, facts: &[Term]) -> Step<Answer> {
