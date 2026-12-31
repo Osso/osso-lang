@@ -205,17 +205,12 @@ fn append(path: &str, text: &str) -> io::Result<()> {
 
 /// Writes a new file next to the old one and gives it the name, so nobody sees a part of it.
 fn replace(path: &str, data: &[u8], sync: bool) -> io::Result<()> {
-    let old = match fs::canonicalize(path) {
-        Ok(target) => Some((fs::metadata(&target)?, target)),
+    let target = replacement_target(Path::new(path))?;
+    let permissions = match fs::metadata(&target) {
+        Ok(known) if known.is_file() => Some(known.permissions()),
+        Ok(_) => return Err(io::Error::other("only a regular file can be replaced")),
         Err(error) if error.kind() == ErrorKind::NotFound => None,
         Err(error) => return Err(error),
-    };
-    if old.as_ref().is_some_and(|(known, _)| !known.is_file()) {
-        return Err(io::Error::other("only a regular file can be replaced"));
-    }
-    let (permissions, target) = match old {
-        Some((known, target)) => (Some(known.permissions()), target),
-        None => (None, PathBuf::from(path)),
     };
     write_atomic(&target, sync, |file| {
         if let Some(permissions) = permissions {
@@ -223,6 +218,23 @@ fn replace(path: &str, data: &[u8], sync: bool) -> io::Result<()> {
         }
         file.write_all(data)
     })
+}
+
+/// `canonicalize` detects cycles but cannot give the destination of a dangling link.
+fn replacement_target(path: &Path) -> io::Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(target) => return Ok(target),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut target = path.to_path_buf();
+    loop {
+        match fs::read_link(&target) {
+            Ok(next) => target.set_file_name(next),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(target),
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Publish a complete file by rename. The caller chooses whether to resolve symbolic links.
