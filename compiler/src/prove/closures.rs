@@ -1209,7 +1209,10 @@ impl<'a> Prover<'a> {
             if matches!(self.pair_views.get(pairs), Some((PairSource::Bytes(_), _))));
         let mut read = |items: &str, at: &str| match state.as_deref_mut() {
             Some(state) => self.list_read(items, at, state).map(|(_, item)| item),
-            None => Ok(self.item(items, at)),
+            None => match self.pair_views.get(items).cloned() {
+                Some((source, ty)) => self.read_pair(source, &ty, at, None),
+                None => Ok(self.item(items, at)),
+            },
         };
         let fields = match source {
             PairSource::List(items) => [index.into(), read(&items, index)?],

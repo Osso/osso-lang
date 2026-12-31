@@ -716,6 +716,16 @@ pure fn unbounded(a: List<int>, data: bytes) ensures true {
     assert(data.enumerate().all(p => p.1 >= 0 && p.1 < 256));
     assert(!a.zip(a).any(p => p.0 != p.1));
 }
+pure fn nested(a: List<int>, b: List<int>, d: bytes)
+    requires !a.is_empty() && !b.is_empty() && a[0] == b[0]
+    requires d.len() > 0 && d[0] == 211
+    ensures true
+{
+    assert(a.enumerate().enumerate().all(p => p.0 == p.1.0));
+    assert(a.zip(b).enumerate().any(p => p.1.0 == p.1.1));
+    assert(d.enumerate().enumerate().any(p => p.0 + p.1.1 == 211));
+    assert(a.enumerate().zip(b).any(p => p.0.0 == 0 && p.0.1 == a[0]));
+}
 pure fn wrong(x: int) ensures true {
     assert([x,x+1].enumerate().all(p => p.1 == x));
 }
@@ -733,6 +743,7 @@ fn main() {}
             r#"proved: truth "no_hit""#,
             r#"proved: truth "early""#,
             r#"proved: truth "unbounded""#,
+            r#"proved: truth "nested""#,
             r#"disproved: truth "wrong""#,
         ],
         "{report}"
