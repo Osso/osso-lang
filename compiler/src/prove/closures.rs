@@ -1013,6 +1013,12 @@ impl<'a> Prover<'a> {
                 None => format!("(not {})", each.value),
             };
         }
+        if !self.needs_view_read(list)
+            && let Some(target) = each.compared_value(&each.item, true)
+        {
+            let hit = self.list_contains(list, target);
+            return Ok(if all { format!("(not {hit})") } else { hit });
+        }
         let none = match self.select_candidate(list, &each, state)? {
             Some(at) => format!("(< {at} 0)"),
             None => self.no_match(list, &each)?,

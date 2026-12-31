@@ -8,6 +8,8 @@ fn set_membership_uses_the_input_rows_not_their_count() {
         r#"pure fn lookup(rows: List<List<int>>, row: List<int>) ensures true {
     let known = Set::from(rows);
     assert(known.has(row) == rows.contains(row));
+    assert(known.has(row) == rows.any(candidate => candidate == row));
+    assert(!known.has(row) == rows.all(candidate => row != candidate));
     assert(known.is_empty() == rows.is_empty());
     assert(Set::from([row, row]).has(row));
 }
