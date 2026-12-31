@@ -43,6 +43,34 @@ pure fn count(x: int) ensures true {
 }
 
 #[test]
+fn projected_row_keys_follow_the_captured_values() {
+    let file = "row_keys.osl";
+    write_program(
+        file,
+        r#"pure fn lookup(rows: List<List<int>>, source: List<int>, shift: int) -> bool
+    ensures result == rows.contains(source.map(y => y + shift))
+{
+    Set::from(rows).has(source.map(x => x + shift))
+}
+pure fn changed(x: int) ensures true {
+    let source = [x];
+    let mut shift = 1;
+    let first = source.map(x => x + shift);
+    shift = 2;
+    assert(first == source.map(y => y + shift));
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: row_keys "lookup""#, r#"disproved: row_keys "changed""#,],
+        "{report}"
+    );
+}
+
+#[test]
 fn grouping_a_row_changes_only_its_key() {
     let file = "map_group_rows.osl";
     write_program(

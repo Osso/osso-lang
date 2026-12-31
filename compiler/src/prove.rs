@@ -92,6 +92,7 @@ pub fn prove(program: &Program, analysis: &Analysis, instance: &Instance) -> Res
         char_views: foldhash::HashSet::default(),
         callbacks: HashMap::default(),
         filters: HashMap::default(),
+        projections: HashMap::default(),
         replacements: HashMap::default(),
         replacement_checks: foldhash::HashSet::default(),
         indexed_texts: foldhash::HashMap::default(),
@@ -344,6 +345,8 @@ struct Prover<'a> {
     callbacks: HashMap<(BodyId, LocalId), &'a Expr>,
     /// A filtered list has a value if its source has it and the predicate accepts it.
     filters: HashMap<Term, (Term, closures::ItemValue)>,
+    /// Last projection of a source sequence at each result type.
+    projections: HashMap<(Term, Type), (Term, closures::ItemValue)>,
     /// Replacement result to source, pattern and replacement text.
     replacements: HashMap<Term, (Term, Term, Term)>,
     replacement_checks: foldhash::HashSet<Term>,

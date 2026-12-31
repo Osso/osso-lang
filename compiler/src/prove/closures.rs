@@ -1056,7 +1056,7 @@ impl<'a> Prover<'a> {
                 self.record_mapped_entries(list, &each, &result, ty)?;
                 let count = self.fold_length(list, state);
                 self.counted_part(result.clone(), count, ty, state)?;
-                self.map_facts(list, &each, &result)
+                self.map_facts(list, each, &result, ty)
             }
             "List::filter" => {
                 let facts = self.filter_facts(list, &each, &result, state)?;
@@ -1107,7 +1107,7 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
-    fn map_facts(&self, list: &str, each: &ItemValue, result: &str) -> Vec<Term> {
+    fn map_facts(&mut self, list: &str, each: ItemValue, result: &str, ty: &Type) -> Vec<Term> {
         let mut facts = vec![
             format!("(= (seq.len {result}) {})", self.length(list)),
             self.for_items(list, |index, item| {
@@ -1118,6 +1118,15 @@ impl<'a> Prover<'a> {
             let joined = super::with_separator(list, suffix);
             facts.push(format!(r#"(= (join_text {result} "") {joined})"#));
         }
+        // A lookup with a projected key need not read any individual column.
+        let key = (list.to_owned(), ty.clone());
+        if let Some((previous, projection)) = self.projections.get(&key) {
+            let same = self.for_items(list, |_, item| {
+                format!("(= {} {})", projection.at(item), each.at(item))
+            });
+            facts.push(format!("(=> {same} (= {previous} {result}))"));
+        }
+        self.projections.insert(key, (result.to_owned(), each));
         facts
     }
 
