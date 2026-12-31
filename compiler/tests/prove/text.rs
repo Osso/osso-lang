@@ -3,6 +3,20 @@ use std::fmt::Write;
 use super::{osso, write_program};
 
 #[test]
+fn text_counterexample_preserves_error_like_literal() {
+    let file = "error_like_literal.osl";
+    write_program(file, r#"pure fn f(x: str) -> bool ensures result { x != "(error here)" }"#);
+    let (report, code) = osso(&["prove", "f", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"disproved: error_like_literal "f""#],
+        "{report}"
+    );
+    assert!(report.lines().any(|line| line.trim() == r#"x = "(error here)""#), "{report}");
+}
+
+#[test]
 fn literal_utf8_offsets_match_unicode_scalars() {
     let file = "literal_utf8.osl";
     write_program(
