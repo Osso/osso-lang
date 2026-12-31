@@ -534,12 +534,21 @@ fn repeated_constant_dependencies_guide_generated_lengths() {
     for i in 0..32 {
         main.push_str(&format!("const N{}: int = N{i} + N{i};\n", i + 1));
     }
-    main.push_str("pure fn probe(s: bytes) -> int\n    requires s.len() == N32 / N24\n{ s.len() }\nfn main() {}\n");
+    main.push_str(
+        "const SIZE: int = N32 / N24;
+        pure fn probe(s: bytes) -> int requires s.len() == SIZE { s.len() }
+        pure fn check_size(n: int) -> int requires n == SIZE ensures result == 256 { n }
+        fn main() {}\n",
+    );
     let project = Project::new("shared_constants", &[("main.osl", &main)]);
     assert_eq!(
         project.test(&[]),
-        ("1 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
+        ("2 passed, 0 failed, 0 unchanged since their last pass".into(), 0)
     );
+    project.write("main.osl", &main.replace("N32 / N24", "N32 / N23"));
+    let (report, status) = project.test(&["--only", "check_size"]);
+    assert_eq!(status, 1, "{report}");
+    assert!(report.contains("n = 512"), "{report}");
 }
 
 #[test]

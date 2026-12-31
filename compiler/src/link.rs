@@ -3,7 +3,7 @@
 use crate::analysis::Analysis;
 use crate::ast::ItemKind;
 use crate::check::{AttributePlace, BodyId};
-use crate::contract_numbers::{input_hints, numbers};
+use crate::contract_numbers::{Constants, input_hints, numbers};
 use crate::diagnostic::Diagnostic;
 use crate::foreign::{self, path_in_module};
 use crate::hir::{Body, LocalId};
@@ -376,22 +376,28 @@ impl<'a> Linker<'a> {
 
     /// The functions of the project with a contract.
     fn contracts(&self) -> impl Iterator<Item = Contract> {
-        self.analysis.bodies.iter().filter_map(|(id, body)| {
+        let mut constants = Constants::new(self.analysis);
+        self.analysis.bodies.iter().filter_map(move |(id, body)| {
             let condition = body.requires.first().or(body.ensures.first())?;
             let source = &self.program.module(id.item.module).source;
             (!is_standard(&source.name)).then(|| Contract {
                 module: source.name.clone(),
                 name: function_name(FunctionId::Body(*id), *id, &self.analysis.signatures),
                 place: test_place(self.program, id.item.module, condition.span.start),
-                inputs: self.inputs(*id, body),
-                numbers: numbers(self.analysis, body),
+                inputs: self.inputs(*id, body, &mut constants),
+                numbers: numbers(&mut constants, body),
                 body: *id,
             })
         })
     }
 
     /// The parameters of a function, or why no input for it can be generated.
-    fn inputs(&self, id: BodyId, body: &Body) -> Result<Vec<Input>, &'static str> {
+    fn inputs(
+        &self,
+        id: BodyId,
+        body: &Body,
+        constants: &mut Constants<'_>,
+    ) -> Result<Vec<Input>, &'static str> {
         let signature = self.signature(id);
         if !signature.pure {
             return Err("it is not a `pure fn`");
@@ -407,7 +413,7 @@ impl<'a> Linker<'a> {
         if signature.receiver == Some(true) || signature.params.iter().any(|param| param.mutable) {
             return Err("it has a `mut` parameter");
         }
-        let mut hints = input_hints(self.analysis, body, self.program, id.item.module);
+        let mut hints = input_hints(constants, body, self.program, id.item.module);
         let input = |id: &LocalId| {
             let local = &body.locals[id.0 as usize];
             Input {

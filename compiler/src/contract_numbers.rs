@@ -15,12 +15,11 @@ use osso_runtime::contract::{Equality, Hints, Length};
 use osso_runtime::value::Data;
 
 pub fn input_hints(
-    analysis: &Analysis,
+    constants: &mut Constants<'_>,
     body: &Body,
     program: &Program,
     module: ModuleId,
 ) -> HashMap<LocalId, Hints> {
-    let mut constants = Constants::new(analysis);
     let mut inputs = HashMap::default();
     let mut pending: Vec<_> = body.requires.iter().map(|expr| (expr, false)).collect();
     while let Some((condition, conditional)) = pending.pop() {
@@ -68,15 +67,14 @@ fn before_promotion(kind: &ExprKind) -> (&ExprKind, bool) {
     }
 }
 
-struct Constants<'a> {
+pub struct Constants<'a> {
     analysis: &'a Analysis,
     values: HashMap<ItemId, Option<i64>>,
 }
 
 /// Each number, and their sum: `HEAD + 20 * i + 20 <= data.len()` needs more than each of them.
-pub fn numbers(analysis: &Analysis, body: &Body) -> Vec<i64> {
+pub fn numbers(constants: &mut Constants<'_>, body: &Body) -> Vec<i64> {
     let mut found = Vec::new();
-    let mut constants = Constants::new(analysis);
     body.requires.iter().for_each(|condition| constants.add_numbers(condition, &mut found));
     let sum = found.iter().try_fold(0_i64, |sum, number| sum.checked_add(*number));
     found.extend(sum);
@@ -86,7 +84,7 @@ pub fn numbers(analysis: &Analysis, body: &Body) -> Vec<i64> {
 }
 
 impl<'a> Constants<'a> {
-    fn new(analysis: &'a Analysis) -> Self {
+    pub fn new(analysis: &'a Analysis) -> Self {
         Self { analysis, values: HashMap::default() }
     }
 
@@ -99,17 +97,17 @@ impl<'a> Constants<'a> {
     ) -> Option<(LocalId, Constant)> {
         let (local, promoted) = before_promotion(local);
         let ExprKind::Local(id) = local else { return None };
-        let mut expression = value;
-        while let ExprKind::Const(item) = expression.kind {
-            module = item.module;
-            expression = &self.analysis.body(BodyId { item, method: None })?.value;
-        }
-        if let Some(number) = self.known(expression) {
+        if let Some(number) = self.known(value) {
             return Some((*id, Constant::Number(number.to_string().into())));
         }
         // Promotion permits a comparison with a fraction, not a fractional int argument.
         if promoted {
             return None;
+        }
+        let mut expression = value;
+        while let ExprKind::Const(item) = expression.kind {
+            module = item.module;
+            expression = &self.analysis.body(BodyId { item, method: None })?.value;
         }
         let source = &program.module(module).source.text;
         let literal = self.argument_literal(expression, source)?;
