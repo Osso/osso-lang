@@ -59,7 +59,7 @@ later numeric arguments. A directly selected numeric hint (whole number, exact f
 does not use the budget or add a value to the list that guides later numeric
 arguments.
 
-When a set or map needs more than eight integer keys, `Source::distinct_keys` samples without replacement. It draws from `-limit..=limit`, where `limit` is the larger of the selected count and the candidate size. Each selected key can guide later numbers. The ordinary length budget and nesting limits still apply. Lists can still contain repeated integers.
+When a set or map needs more than eight integer keys, `Source::distinct_keys` samples without replacement. The pool contains `-limit..=limit`, where `limit` is the larger of the selected count and the candidate size. It also contains the named length targets and their immediate neighbors, clipped to `i64`, without duplicates. Each selected key can guide later numbers. The ordinary length budget and nesting limits still apply. Lists can still contain repeated integers.
 
 ## Direct calls with mutable places
 

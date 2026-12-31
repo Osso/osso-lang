@@ -351,6 +351,14 @@ impl Source<'_> {
     fn distinct_keys(&mut self, count: usize) -> Vec<Value> {
         let limit = self.size.max(count) as i64;
         let mut pool: Vec<_> = (-limit..=limit).collect();
+        // A requirement can name a key outside the ordinary range as well as a size.
+        for &n in self.named {
+            if n >= limit {
+                pool.extend([n - 1, n, n.saturating_add(1)]);
+            }
+        }
+        pool.sort_unstable();
+        pool.dedup();
         (0..count)
             .map(|_| {
                 let key = pool.swap_remove(self.below(pool.len()));

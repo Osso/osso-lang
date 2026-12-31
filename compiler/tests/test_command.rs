@@ -561,13 +561,22 @@ fn named_lengths_survive_integer_key_insertion() {
 pure fn table(m: Map<int, bool>) -> int requires m.len() == 64 ensures result == 64 {
     m.keys().len()
 }
+pure fn wanted(s: Set<int>) requires s.len() == 9 && s.has(257) ensures true {
+    assert(s.has(257));
+}
 fn main() {}
 "#;
     let project = Project::new("integer_keys", &[("main.osl", main)]);
     for args in [&["--counts"][..], &["--counts", "--release", "--contracts"]] {
         let (report, code) = project.test(args);
         assert_eq!(code, 0, "{report}");
-        assert_eq!(report.matches(": 500 generated inputs").count(), 2, "{report}");
+        for name in ["keys", "table"] {
+            assert!(
+                report.contains(&format!("\"contract of {name}\": 500 generated inputs")),
+                "{report}"
+            );
+        }
+        assert!(report.contains("3 passed, 0 failed"), "{report}");
     }
 }
 
