@@ -15,11 +15,13 @@ pub struct Bindings {
     pub libraries: Vec<&'static Library>,
     /// The shared object of the project.
     pub object: Option<PathBuf>,
+    /// Files in the snapshot that selected the shared object.
+    pub inputs: Vec<PathBuf>,
 }
 
 impl Bindings {
     pub fn standard() -> Self {
-        Self { libraries: osso_std::libraries(), object: None }
+        Self { libraries: osso_std::libraries(), object: None, inputs: Vec::new() }
     }
 
     /// Builds the crate if its files changed.
@@ -28,7 +30,8 @@ impl Bindings {
         if let Some(root) = &project.root
             && root.join(CRATE).join(MANIFEST).is_file()
         {
-            let object = build(root)?;
+            let (object, inputs) = build(root)?;
+            bindings.inputs = inputs;
             bindings.libraries.extend(load(&object)?);
             bindings.object = Some(object);
         }
@@ -50,7 +53,7 @@ const SUPPORT: [(&str, &str); 2] = [
     ("src/lib.rs", include_str!("../../binding/src/lib.rs")),
 ];
 
-fn build(root: &Path) -> Result<PathBuf, String> {
+fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
     let artifacts = root.join(ARTIFACTS);
     let directory = artifacts.join(CRATE);
     let source = root.join(CRATE);
@@ -59,7 +62,7 @@ fn build(root: &Path) -> Result<PathBuf, String> {
     let before = hash_files(&source).map_err(fail)?;
     let current = object(before.all);
     if current.is_file() {
-        return Ok(current);
+        return Ok((current, before.files));
     }
     write_support(&artifacts.join("osso-binding")).map_err(fail)?;
     let target = directory.join("target");
@@ -81,7 +84,7 @@ fn build(root: &Path) -> Result<PathBuf, String> {
     remove_old_objects(&directory).map_err(fail)?;
     std::fs::rename(built, &object).map_err(fail)?;
     std::fs::remove_dir_all(target).map_err(fail)?;
-    Ok(object)
+    Ok((object, after.files))
 }
 
 fn build_crate(source: &Path, target: &Path) -> Result<(), String> {
@@ -123,6 +126,7 @@ fn object_name(source: &Path) -> Result<String, String> {
 /// Changes with the files of the crate and with the version of `osso-binding`, but not with the place
 /// of the project.
 struct CrateHash {
+    files: Vec<PathBuf>,
     inputs: u64,
     all: u64,
 }
@@ -131,6 +135,7 @@ fn hash_files(root: &Path) -> io::Result<CrateHash> {
     let mut hasher = DefaultHasher::new();
     let lock = root.join("Cargo.lock");
     let mut lock_bytes = None;
+    let mut files = Vec::new();
     SUPPORT.hash(&mut hasher);
     let mut open = vec![root.to_path_buf()];
     while let Some(directory) = open.pop() {
@@ -143,18 +148,21 @@ fn hash_files(root: &Path) -> io::Result<CrateHash> {
                 if entry.file_name().is_none_or(|name| name != "target") {
                     open.push(entry);
                 }
-            } else if entry == lock {
+                continue;
+            }
+            if entry == lock {
                 lock_bytes = Some(std::fs::read(&entry)?);
             } else {
                 entry.strip_prefix(root).unwrap_or(&entry).hash(&mut hasher);
                 std::fs::read(&entry)?.hash(&mut hasher);
             }
+            files.push(entry);
         }
     }
     // Cargo can create or update the lockfile. Include it in the cache key, not the edit check.
     let inputs = hasher.finish();
     lock_bytes.hash(&mut hasher);
-    Ok(CrateHash { inputs, all: hasher.finish() })
+    Ok(CrateHash { files, inputs, all: hasher.finish() })
 }
 
 fn remove_old_objects(directory: &Path) -> io::Result<()> {

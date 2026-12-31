@@ -43,6 +43,7 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         Err(code) => return code,
     };
     inputs.extend(compiled.included);
+    inputs.extend(compiled.bindings.inputs);
     let directory = output.parent().filter(|directory| !directory.as_os_str().is_empty());
     let written = directory
         .map_or(Ok(()), std::fs::create_dir_all)

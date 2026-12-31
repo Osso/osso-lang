@@ -572,6 +572,21 @@ fn the_example_of_a_library_gives_its_expected_output() {
 }
 
 #[test]
+fn build_preserves_binding_inputs_on_cold_and_cached_builds() {
+    let root = copy_binding_example("binding-output");
+    for name in ["src/lib.rs", "Cargo.toml", "Cargo.lock"] {
+        let input = root.join("bindings").join(name);
+        let before = std::fs::read(&input).unwrap();
+        let (_, errors, code) =
+            osso(&["build", root.to_str().unwrap(), "-o", input.to_str().unwrap()]);
+        assert_eq!(code, 2, "{errors}");
+        assert!(errors.contains("is an input"), "{errors}");
+        assert_eq!(std::fs::read(&input).unwrap(), before);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn moving_a_binding_project_preserves_passes_until_the_crate_changes() {
     let root = copy_binding_example("binding-pass");
     std::fs::write(root.join("src/main.test.osl"), "test \"plain\" { assert(2 + 2 == 4); }")

@@ -427,7 +427,7 @@ To count split parts, call `len()` directly on `text.split(separator)` or `data.
 
 ## Build an executable or library
 
-Run `osso build` to build the project in the current directory. Use `--library` to build a shared library instead. If the default output path or the path you give with `-o` resolves to a source file, test file, `osso.toml` manifest or file that the build read with `include_text` or `include_bytes`, the command stops without replacing that file. Use `-o` with a different path to continue. This check also applies when the output path is a symbolic link to one of those files.
+Run `osso build` to build the project in the current directory. Use `--library` to build a shared library instead. If the default output path or the path you give with `-o` resolves to a loaded source file, test file, `osso.toml` manifest, file read by `include_text` or `include_bytes`, or file used to identify the Rust binding build, the command stops without replacing that file. Use `-o` with a different path to continue. This check also applies when the output path is a symbolic link to one of those files.
 
 ## Find more
 
