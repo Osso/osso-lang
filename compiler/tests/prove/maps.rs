@@ -65,6 +65,9 @@ fn extra_set_items_change_equality_only_for_new_members() {
     assert(known == Set::from(rows + [row]));
     assert((Set::from([row] + rows) == old) == old.has(row));
 }
+pure fn matching(a: Set<int>, b: Set<int>, key: int) requires a == b ensures true {
+    assert(a.has(key) == b.has(key));
+}
 pure fn changed(n: int) ensures true {
     let xs = [n];
     assert(Set::from(xs) == Set::from(xs + [n, n + 1]));
@@ -75,7 +78,11 @@ pure fn changed(n: int) ensures true {
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"proved: set_append "appended""#, r#"disproved: set_append "changed""#],
+        [
+            r#"proved: set_append "appended""#,
+            r#"proved: set_append "matching""#,
+            r#"disproved: set_append "changed""#
+        ],
         "{report}"
     );
 }
