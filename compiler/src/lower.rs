@@ -132,13 +132,10 @@ impl<'a> Context<'a> {
             _ => panic!("the prelude declares `{name}`"),
         };
         let (assert, reflect, float) = (item("assert"), item("Reflect"), item("float"));
-        let implementations = program
-            .ids()
-            .flat_map(|module| {
-                let count = program.module(module).tree.items.len() as u32;
-                (0..count).map(move |index| ItemId { module, index })
-            })
-            .filter_map(|item| match analysis.signatures.get(item) {
+        let implementations = analysis
+            .signatures
+            .iter()
+            .filter_map(|(item, signature)| match signature {
                 Signature::Impl { implemented, target: Type::Named(target), .. } => {
                     Some(((implemented.item, target.item), item))
                 }
@@ -258,23 +255,19 @@ impl<'a> Context<'a> {
                 found.push((item, index, implementer.clone(), code));
             }
         };
-        for module in self.program.ids() {
-            for index in 0..self.program.module(module).tree.items.len() as u32 {
-                let item = ItemId { module, index };
-                match self.signatures.get(item) {
-                    Signature::Type(signature) if signature.body != TypeBody::Trait => {
-                        let ty = Type::Named(Named { item, args: [].into() });
-                        let traits = self.signatures.trait_ids_with_parents(&signature.traits);
-                        traits.into_iter().for_each(|id| add(id, &ty));
-                    }
-                    Signature::Impl { implemented, target, .. } => {
-                        let traits = self
-                            .signatures
-                            .trait_ids_with_parents(std::slice::from_ref(implemented));
-                        traits.into_iter().for_each(|id| add(id, target));
-                    }
-                    _ => {}
+        for (item, signature) in self.signatures.iter() {
+            match signature {
+                Signature::Type(signature) if signature.body != TypeBody::Trait => {
+                    let ty = Type::Named(Named { item, args: [].into() });
+                    let traits = self.signatures.trait_ids_with_parents(&signature.traits);
+                    traits.into_iter().for_each(|id| add(id, &ty));
                 }
+                Signature::Impl { implemented, target, .. } => {
+                    let traits =
+                        self.signatures.trait_ids_with_parents(std::slice::from_ref(implemented));
+                    traits.into_iter().for_each(|id| add(id, target));
+                }
+                _ => {}
             }
         }
         found

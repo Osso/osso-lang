@@ -217,16 +217,14 @@ impl<'a> Shared<'a> {
             variants: HashMap::default(),
             methods: HashMap::default(),
         };
-        for module in program.ids() {
-            for index in 0..program.module(module).tree.items.len() as u32 {
-                shared.index_item(ItemId { module, index });
-            }
+        for (item, signature) in signatures.iter() {
+            shared.index_item(item, signature);
         }
         shared
     }
 
-    fn index_item(&mut self, item: ItemId) {
-        match self.signatures.get(item) {
+    fn index_item(&mut self, item: ItemId, signature: &'a Signature) {
+        match signature {
             Signature::Impl { implemented, target: Type::Named(target), .. } => {
                 self.index_impl(item, target.item, implemented);
             }

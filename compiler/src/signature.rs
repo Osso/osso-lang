@@ -155,6 +155,16 @@ impl Signatures {
         &self.items[item.module.0 as usize][item.index as usize]
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = (ItemId, &Signature)> {
+        self.items.iter().enumerate().flat_map(|(module, items)| {
+            let module = ModuleId(module as u32);
+            items
+                .iter()
+                .enumerate()
+                .map(move |(index, signature)| (ItemId { module, index: index as u32 }, signature))
+        })
+    }
+
     /// Trait declarations in expansion order. No type arguments are needed for item lookup.
     pub fn trait_ids_with_parents(&self, traits: &[Named]) -> Vec<ItemId> {
         let mut all: Vec<_> = traits.iter().map(|named| named.item).collect();
