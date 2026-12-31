@@ -4,7 +4,7 @@
 //! Without such an operation, the drop at the end of the scope is enough.
 
 use crate::ir::{Function, Op, Position, Slot, Slots};
-use crate::last_use::{Kept, used_by};
+use crate::last_use::{Kept, include_borrows, used_by, variable_bits};
 
 /// What the code after a point does with each variable. A set is a word with a bit for each variable.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -77,17 +77,9 @@ fn places(
     addresses: &Slots,
     kept: &Kept,
 ) -> Vec<(usize, Slot)> {
-    let mut own = vec![0; function.slots as usize];
-    for (bit, slot) in variables.iter().enumerate() {
-        own[slot.0 as usize] = 1 << bit;
-    }
-    // A use of an address or of a borrowed value is a use of the variable that it comes from.
+    let own = variable_bits(function, variables);
     let mut members = own.clone();
-    for op in function.code.iter().filter(|op| op.fills_address()) {
-        if let Some(to) = op.fills() {
-            members[to.0 as usize] |= used_by(op, &members);
-        }
-    }
+    include_borrows(function, &mut members);
     let before = |op: &Op, after: Ahead| {
         if let Op::Drop { slot } = op {
             let own = own[slot.0 as usize];

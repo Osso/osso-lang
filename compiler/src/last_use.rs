@@ -63,7 +63,7 @@ pub fn optimize_ownership(function: &mut Function, kept: &Kept) {
             _ => {}
         }
     }
-    take_variables(function, kept, &variables);
+    take_variables(function, kept, &variables, addresses.is_some());
     take_fields(function, kept);
     if let Some(addresses) = addresses {
         drop_after_last_use(function, kept, &addresses);
@@ -73,9 +73,9 @@ pub fn optimize_ownership(function: &mut Function, kept: &Kept) {
     }
 }
 
-fn take_variables(function: &mut Function, kept: &Kept, variables: &[Slot]) {
+fn take_variables(function: &mut Function, kept: &Kept, variables: &[Slot], has_addresses: bool) {
     for group in variables.chunks(u64::BITS as usize) {
-        for index in last_copies(function, group) {
+        for index in last_copies(function, group, has_addresses) {
             // The last use can also be a copy of a borrowed part, which has no reference to take.
             if let Op::Copy { to, from } = function.code[index]
                 && group.contains(&from)
@@ -87,17 +87,27 @@ fn take_variables(function: &mut Function, kept: &Kept, variables: &[Slot]) {
     }
 }
 
-/// The copies of these variables with no use after them.
-fn last_copies(function: &Function, variables: &[Slot]) -> Vec<usize> {
+pub fn variable_bits(function: &Function, variables: &[Slot]) -> Vec<u64> {
     let mut members = vec![0; function.slots as usize];
     for (bit, slot) in variables.iter().enumerate() {
         members[slot.0 as usize] = 1 << bit;
     }
-    // A use of an address or of a borrowed value is a use of the variable that it comes from.
+    members
+}
+
+/// A use of an address or a borrowed value also uses the variable that it comes from.
+pub fn include_borrows(function: &Function, members: &mut [u64]) {
     for op in function.code.iter().filter(|op| op.fills_address()) {
-        if let Some(to) = op.fills() {
-            members[to.0 as usize] |= used_by(op, &members);
-        }
+        let to = op.fills().expect("an address has a destination");
+        members[to.0 as usize] |= used_by(op, members);
+    }
+}
+
+/// The copies of these variables with no use after them.
+fn last_copies(function: &Function, variables: &[Slot], has_addresses: bool) -> Vec<usize> {
+    let mut members = variable_bits(function, variables);
+    if has_addresses {
+        include_borrows(function, &mut members);
     }
     find_backwards(function, |op| {
         let uses = used_by(op, &members);
