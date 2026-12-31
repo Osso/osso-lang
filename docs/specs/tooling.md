@@ -75,8 +75,8 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 - [x] CHOSEN: when the condition of an `if` or a `while` breaks at `&&` or `||`, the `{` is on its own line, so that the block does not look like a part of the condition.
 - [x] CHOSEN: `fmt` changes `let mut` to `let` when nothing changes the variable and the program has no errors. The compiler has no warnings: what a tool can correct needs no message.
 - [x] CHOSEN: `fmt` writes a string expression with `{{` or `}}` and without an interpolation or an escape as a raw string: `"a {{ b"` becomes `r"a { b"`. It keeps the original spelling in patterns and test names.
-- [x] CHOSEN: `fmt` formats all `.osl` files below the directory, also files that are not in the `src` of a project, such as examples. `check` reads only the program.
-- [x] CHOSEN: `fmt --check` changes no file and exits with 1 when a file needs a change. For a source file with one hard link, `fmt` writes the complete replacement before it changes the original. It follows symbolic links and keeps the target mode. Tests: `fmt_keeps_the_source_when_writing_fails`, `fmt_preserves_a_symbolic_link_and_the_target_mode`.
+- [x] CHOSEN: `fmt` visits `.osl` files below the directory, including examples outside `src`. It skips hidden entries and does not descend through directory links during this walk. `check` reads only the program.
+- [x] CHOSEN: `fmt --check` changes no file. It exits with 1 if a file needs a change and 2 if any input has an error. For a source file with one hard link, `fmt` writes the complete replacement before it changes the original. It follows symbolic links and keeps the target's read, write and execute permissions. The file and its directory must be writable. If the process stops during a write, a `.new-*` file can remain. Tests: `fmt_keeps_the_source_when_writing_fails`, `fmt_preserves_a_symbolic_link_and_the_target_mode`.
 
 ### Projects
 
