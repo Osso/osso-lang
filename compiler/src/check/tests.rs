@@ -3140,6 +3140,16 @@ fn an_if_without_else_can_leave_the_function() {
 }
 
 #[test]
+fn a_single_bound_keeps_the_type_arguments_of_its_inherited_trait() {
+    let source = "trait Other {} trait Root<T> {} trait Middle<T>: Other & Root<List<T>> {}
+        trait Child<T>: Middle<T> {}
+        fn use_root<T: Root<List<int>>>(value: T) {}
+        fn pass<T: Child<int>>(value: T) { use_root(value); }";
+    assert_eq!(errors(source), NONE);
+    assert_eq!(errors(&source.replace("Child<int>", "Child<str>")).len(), 1);
+}
+
+#[test]
 fn a_diamond_reports_each_missing_parent_once_in_expansion_order() {
     let source = "trait Root<T> {}
         trait Left<T>: Root<T> {}

@@ -1156,7 +1156,7 @@ impl<'a> Checker<'a> {
     fn require_structural_traits(&mut self, signature: &TypeSignature, header: &[ast::PathType]) {
         let Some(first) = header.first() else { return };
         let builtin = self.builtin();
-        for wanted in self.with_parents(&signature.traits) {
+        for wanted in self.with_parents(signature.traits.clone(), TraitQuery::All) {
             if ![builtin.hash, builtin.reflect].contains(&wanted.item) {
                 continue;
             }
@@ -1343,10 +1343,14 @@ impl<'a> Checker<'a> {
 
     // Traits
 
-    /// All traits that a declaration gives, with the parents of each trait.
-    fn with_parents(&self, traits: &[Named]) -> Vec<Named> {
+    fn with_parents(&self, traits: Vec<Named>, query: TraitQuery<'_>) -> Vec<Named> {
+        let wanted = match query {
+            TraitQuery::Trait(item) => Some(item),
+            TraitQuery::All | TraitQuery::Method(_) => None,
+        };
         self.shared.signatures.expand_parents(
-            traits.to_vec(),
+            traits,
+            wanted,
             |named| named.item,
             |named, parent| parent.substitute(&named.args, None),
         )
@@ -1355,7 +1359,7 @@ impl<'a> Checker<'a> {
     /// An `impl` gives only the methods of its own trait, so the type needs each parent without it.
     fn require_parents(&mut self, implemented: &Named, target: &Type, span: Span) {
         let Type::Named(named) = target else { return };
-        for parent in self.with_parents(std::slice::from_ref(implemented)).iter().skip(1) {
+        for parent in self.with_parents(vec![implemented.clone()], TraitQuery::All).iter().skip(1) {
             if self.has_directly(target, named, parent) {
                 continue;
             }
@@ -1385,7 +1389,7 @@ impl<'a> Checker<'a> {
         }
         let own = self.type_signature(named.item).map_or(Vec::new(), |signature| {
             let own = signature.traits.iter().map(|t| t.substitute(&named.args, Some(ty)));
-            self.with_parents(&own.collect::<Vec<_>>())
+            self.with_parents(own.collect(), TraitQuery::Trait(wanted.item))
         });
         let mut implementations =
             self.shared.candidates(named, TraitQuery::Trait(wanted.item)).iter();
@@ -1435,17 +1439,17 @@ impl<'a> Checker<'a> {
                     let (implemented, missing) = self.implemented_by(*item, named)?;
                     missing.is_empty().then_some(implemented)
                 });
-                self.with_parents(&own.chain(foreign).collect::<Vec<_>>())
+                self.with_parents(own.chain(foreign).collect(), wanted)
             }
-            Type::Traits(traits) => self.with_parents(traits),
+            Type::Traits(traits) => self.with_parents(traits.to_vec(), wanted),
             Type::Param(index) => self
                 .bounds
                 .get(*index as usize)
-                .map_or(Vec::new(), |generic| self.with_parents(&generic.bounds)),
+                .map_or(Vec::new(), |generic| self.with_parents(generic.bounds.clone(), wanted)),
             Type::SelfType => self
                 .self_trait
                 .as_ref()
-                .map_or(Vec::new(), |own| self.with_parents(std::slice::from_ref(own))),
+                .map_or(Vec::new(), |own| self.with_parents(vec![own.clone()], wanted)),
             _ => Vec::new(),
         }
     }

@@ -305,7 +305,7 @@ impl<'a> Checker<'a> {
 
     /// Whether a method of the trait or of a parent has a parameter with `Self`.
     fn takes_self(&self, named: &Named) -> bool {
-        self.with_parents(std::slice::from_ref(named)).iter().any(|named| {
+        self.with_parents(vec![named.clone()], super::TraitQuery::All).iter().any(|named| {
             let methods = self.type_signature(named.item).map_or(&[][..], |found| &found.methods);
             let mut params = methods.iter().flat_map(|method| &method.params);
             params.any(|param| param.ty.any(&|ty| *ty == Type::SelfType))

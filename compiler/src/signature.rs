@@ -169,28 +169,38 @@ impl Signatures {
     /// Trait declarations in expansion order. No type arguments are needed for item lookup.
     pub fn trait_ids_with_parents(&self, traits: &[Named]) -> Vec<ItemId> {
         let ids = traits.iter().map(|named| named.item).collect();
-        self.expand_parents(ids, |id| *id, |_, parent| parent.item)
+        self.expand_parents(ids, None, |id| *id, |_, parent| parent.item)
     }
 
-    /// Keep the declared order, then visit each inherited trait once in breadth-first order.
+    /// Keep declarations in order. A single-trait query needs only its first
+    /// inherited match in breadth-first order, not its siblings' arguments.
     pub(crate) fn expand_parents<T>(
         &self,
         mut all: Vec<T>,
+        wanted: Option<ItemId>,
         id: impl Fn(&T) -> ItemId,
         inherit: impl Fn(&T, &Named) -> T,
     ) -> Vec<T> {
         let mut seen: foldhash::HashSet<_> = all.iter().map(&id).collect();
+        if wanted.is_some_and(|item| seen.contains(&item)) {
+            return all;
+        }
         let mut next = 0;
         while next < all.len() {
-            let item = id(&all[next]);
-            if let Some(signature) = self.of_type(item) {
-                for parent in &signature.traits {
-                    if seen.insert(parent.item) {
-                        all.push(inherit(&all[next], parent));
-                    }
+            let child = next;
+            next += 1;
+            let Some(signature) = self.of_type(id(&all[child])) else { continue };
+            if let Some(item) = wanted
+                && let Some(parent) = signature.traits.iter().find(|p| p.item == item)
+            {
+                all.push(inherit(&all[child], parent));
+                break;
+            }
+            for parent in &signature.traits {
+                if seen.insert(parent.item) {
+                    all.push(inherit(&all[child], parent));
                 }
             }
-            next += 1;
         }
         all
     }
