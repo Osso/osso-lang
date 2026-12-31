@@ -1203,7 +1203,7 @@ impl<'a> Prover<'a> {
     fn record_set_counts(&self, ty: &Type, count: &str, state: &mut State) {
         if let Some(writes) = self.set_writes.get(ty) {
             for (old, key, new) in writes {
-                if let Some(n) = self.literal_length(old).filter(|&n| n <= STEP_LIMIT) {
+                if let Some(n) = self.fold_length(old, state).filter(|&n| n <= STEP_LIMIT) {
                     let exact = self.first_occurrences(old, n);
                     state.path.push(format!("(= ({count} {old}) {exact})"));
                 }

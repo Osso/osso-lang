@@ -14,6 +14,11 @@ pure fn branch(p: bool) ensures true {
     if p { a.insert(2); } else { a.insert(3); }
     assert(a.len() == 2);
 }
+pure fn seed(xs: List<int>, p: bool) requires xs.len() == 1 && xs[0] == 9 ensures true {
+    let mut a = Set::from(xs);
+    if p { a.insert(2); } else { a.insert(3); }
+    assert(a.len() == 2);
+}
 pure fn wrong(p: bool) ensures true {
     let mut a = Set::from([1]);
     if p { a.insert(1); } else { a.insert(2); }
@@ -29,6 +34,7 @@ pure fn wrong(p: bool) ensures true {
             r#"proved: set_counts "duplicate""#,
             r#"proved: set_counts "same""#,
             r#"proved: set_counts "branch""#,
+            r#"proved: set_counts "seed""#,
             r#"disproved: set_counts "wrong""#,
         ],
         "{report}"
