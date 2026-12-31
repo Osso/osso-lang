@@ -960,22 +960,23 @@ impl<'a> Prover<'a> {
     // Types
 
     fn kind(&self, ty: &Type) -> Step<Kind> {
-        let named = match ty {
-            Type::Tuple(items) => return Ok(Kind::Data(vec![items.to_vec()])),
+        match ty {
+            Type::Tuple(items) => Ok(Kind::Data(vec![items.to_vec()])),
             Type::Fallible { value, errors } => {
                 let errors = errors.iter().map(|error| vec![error.clone()]);
-                return Ok(Kind::Data(
-                    std::iter::once(vec![(**value).clone()]).chain(errors).collect(),
-                ));
+                Ok(Kind::Data(std::iter::once(vec![(**value).clone()]).chain(errors).collect()))
             }
             Type::Union(members) => {
-                return Ok(Kind::Data(members.iter().map(|member| vec![member.clone()]).collect()));
+                Ok(Kind::Data(members.iter().map(|member| vec![member.clone()]).collect()))
             }
-            Type::Named(named) => named,
-            Type::Param(_) => return unknown("the function has type parameters"),
-            Type::Function { .. } => return unknown("it uses a function as a value"),
-            _ => return unknown("it uses a value of a trait type"),
-        };
+            Type::Named(named) => self.named_kind(named),
+            Type::Param(_) => unknown("the function has type parameters"),
+            Type::Function { .. } => unknown("it uses a function as a value"),
+            _ => unknown("it uses a value of a trait type"),
+        }
+    }
+
+    fn named_kind(&self, named: &Named) -> Step<Kind> {
         let signature = self.analysis.signatures.of_type(named.item).expect("it is a type");
         if self.program.module(named.item.module).source.name == PRELUDE {
             match &*signature.name {
@@ -994,8 +995,12 @@ impl<'a> Prover<'a> {
         } else if signature.has_hidden_data() {
             return unknown(format!("`{}` has hidden runtime data", signature.name));
         }
-        let field = |ty: &Type| ty.substitute(&named.args, None);
-        Ok(Kind::Data(match &signature.body {
+        Self::data_kind(&signature.body, &named.args)
+    }
+
+    fn data_kind(body: &TypeBody, args: &[Type]) -> Step<Kind> {
+        let field = |ty: &Type| ty.substitute(args, None);
+        Ok(Kind::Data(match body {
             TypeBody::Struct(fields) => vec![fields.iter().map(|f| field(&f.ty)).collect()],
             TypeBody::Enum(variants) => variants
                 .iter()
