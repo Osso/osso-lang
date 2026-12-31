@@ -156,16 +156,28 @@ pure fn helper() -> int { 1 }
 
 #[test]
 fn changing_generator_hints_invalidates_a_contract_pass() {
-    let source = "const RARE: int = { 123456789 + 0 };\n\
-pure fn probe(n: int) -> int\n    requires n >= 0 || n == RARE\n    ensures result != RARE\n{ n }\nfn main() {}\n";
-    let project = Project::new("generator_hints", &[("main.osl", source)]);
-    assert_eq!(project.test(&[]).1, 0);
-    assert_eq!(project.test(&[]).0, "0 passed, 0 failed, 1 unchanged since their last pass");
-    // The same arithmetic without a block supplies the generator with the rare value.
-    project.write("main.osl", &source.replace("{ 123456789 + 0 }", "123456789 + 0"));
-    let (output, status) = project.test(&[]);
-    assert_eq!(status, 1, "{output}");
-    assert!(output.contains("n = 123456789"), "{output}");
+    // The inequality supplies only a candidate number. The string supplies only a literal hint.
+    for (ty, value, condition, witness) in [
+        ("int", "123456789 + 0", "n >= 0 || n < RARE", "n = 123456789"),
+        ("str", r#""rare-value""#, r#"n != "bad" || n == RARE"#, r#"n = "rare-value""#),
+    ] {
+        let block = format!("{{ {value} }}");
+        let source = format!(
+            "const RARE: {ty} = {block};
+            pure fn probe(n: {ty}) -> {ty}
+                requires {condition}
+                ensures result != RARE
+            {{ n }}
+            fn main() {{}}"
+        );
+        let project = Project::new("generator_hints", &[("main.osl", &source)]);
+        assert_eq!(project.test(&[]).1, 0);
+        assert_eq!(project.test(&[]).0, "0 passed, 0 failed, 1 unchanged since their last pass");
+        project.write("main.osl", &source.replace(&block, value));
+        let (output, status) = project.test(&[]);
+        assert_eq!(status, 1, "{output}");
+        assert!(output.contains(witness), "{output}");
+    }
 }
 
 #[test]
