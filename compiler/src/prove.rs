@@ -3581,9 +3581,6 @@ impl<'a> Prover<'a> {
         }
         let length = self.byte_len(text)?;
         self.tell(&format!("(assert (= (seq.len {data}) {length}))"))?;
-        if let Some(literal) = self.indexed_texts.get(text) {
-            self.literal_lengths.insert(data.clone(), literal.len());
-        }
         self.byte_views.insert(data.clone(), text.to_owned());
         Ok(data)
     }
@@ -3924,13 +3921,20 @@ impl<'a> Prover<'a> {
         Ok(parts)
     }
 
+    fn known_bytes(&self, term: &str) -> Option<&[u8]> {
+        if let Some(text) = self.byte_views.get(term) {
+            return Some(self.indexed_texts.get(text)?.as_bytes());
+        }
+        self.byte_literals.get(term).map(|bytes| bytes.as_ref())
+    }
+
     fn literal_count(&self, source: &str, part: &str, text: bool) -> Option<usize> {
         if text {
             let pattern = self.indexed_texts.get(part)?;
             return Some(self.indexed_texts.get(source)?.matches(pattern.as_ref()).count());
         }
-        let data = self.byte_literals.get(source)?;
-        let pattern = self.byte_literals.get(part)?;
+        let data = self.known_bytes(source)?;
+        let pattern = self.known_bytes(part)?;
         Some(memchr::memmem::find_iter(data, pattern).count())
     }
 

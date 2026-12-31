@@ -330,7 +330,7 @@ impl<'a> Prover<'a> {
         self.literal_lengths
             .get(source)
             .copied()
-            .or_else(|| self.byte_literals.get(source).map(|data| data.len()))
+            .or_else(|| self.known_bytes(source).map(<[u8]>::len))
     }
 
     /// Only a complete equality on this path gives an exact count. A fact inside

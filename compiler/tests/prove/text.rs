@@ -3,6 +3,43 @@ use std::fmt::Write;
 use super::{osso, write_program};
 
 #[test]
+fn literal_utf8_counts_match_bytes_not_scalars() {
+    let file = "utf8_matches.osl";
+    write_program(
+        file,
+        r#"pure fn counts() ensures true {
+    let data = "éé猫é".to_bytes();
+    let part = "é".to_bytes();
+    assert(data.count(part) == 3);
+    assert(data.count(b"\xa9") == 3);
+    assert(data.count(b"\xc3\xa9\xc3\xa9") == 1);
+    assert(data.count("".to_bytes()) == 10);
+    assert(b"\xc3\xa9\xff\xc3\xa9".count(part) == 2);
+    assert(data.split(part).len() == 4);
+}
+pure fn stale() ensures true {
+    let mut data = "éé".to_bytes();
+    let before = data;
+    data[0] = 0;
+    assert(before.count(b"\xc3") == 2);
+    assert(data.count(b"\xc3") == 2);
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        super::verdicts_without_locations(&report),
+        [r#"proved: utf8_matches "counts""#, r#"disproved: utf8_matches "stale""#],
+        "{report}"
+    );
+    assert!(
+        report.contains(r#"the assertion is false: assert(data.count(b"\xc3") == 2)"#),
+        "{report}"
+    );
+}
+
+#[test]
 fn text_counterexample_preserves_error_like_literal() {
     let file = "error_like_literal.osl";
     write_program(file, r#"pure fn f(x: str) -> bool ensures result { x != "(error here)" }"#);
