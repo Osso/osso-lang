@@ -129,6 +129,13 @@ fn project(sort: &str, variant: usize, index: usize, value: &str) -> Term {
 }
 
 #[derive(Clone)]
+struct MapView {
+    map: Term,
+    key_pair: Option<Type>,
+    entries: bool,
+}
+
+#[derive(Clone)]
 struct PairLiteral {
     entries: Vec<Term>,
     order: Option<Vec<usize>>,
@@ -319,7 +326,7 @@ struct Prover<'a> {
     /// Permanent facts after a map write, asserted inside each query scope.
     query_assertions: String,
     /// A view's map snapshot and, for observable keys, the entry type.
-    map_views: HashMap<Term, (Term, Option<Type>)>,
+    map_views: HashMap<Term, MapView>,
     /// Source sequences at the time of `enumerate` or `zip`, and the resulting pair type.
     pair_views: HashMap<Term, (PairSource, Type)>,
     /// Reversed list to its source at the time of the call.
@@ -1526,6 +1533,9 @@ impl<'a> Prover<'a> {
     }
 
     fn map_from_list(&mut self, ty: &Type, pairs: &str, state: &State) -> Step<Term> {
+        if self.map_views.get(pairs).is_some_and(|view| view.entries) {
+            return Ok(pairs.into());
+        }
         let literal = |term: &str| self.pair_literals.get(term);
         if let Some(input) =
             literal(pairs).or_else(|| closures::equated_value(pairs, state, literal))
@@ -2872,7 +2882,7 @@ impl<'a> Prover<'a> {
         if self.pair_views.contains_key(source)
             || self.reversed.contains_key(source)
             || self.char_views.contains(source)
-            || matches!(self.map_views.get(source), Some((_, Some(_))))
+            || self.map_views.get(source).is_some_and(|view| view.key_pair.is_some())
         {
             self.read_sources.insert(list.into(), source.into());
         }

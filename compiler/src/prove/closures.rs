@@ -2,7 +2,7 @@
 //! A fold visits items in order. Other methods use an item that can be any of them.
 
 use super::{
-    Exit, Flows, Frame, Kind, PairSource, Prover, Replacement, State, Step, Term, item_at,
+    Exit, Flows, Frame, Kind, MapView, PairSource, Prover, Replacement, State, Step, Term, item_at,
     one_item, unknown,
 };
 use crate::hir::{Condition, Expr, ExprKind, LocalId, Pattern, Statement};
@@ -289,10 +289,10 @@ impl<'a> Prover<'a> {
         if let Some(count) = self.fold_length(list, state) {
             return Ok(Some(count));
         }
-        let Some((map, _)) = self.map_views.get(self.length_source(list)) else {
+        let Some(view) = self.map_views.get(self.length_source(list)) else {
             return Ok(None);
         };
-        let snapshot = map.clone();
+        let snapshot = view.map.clone();
         self.unique_map_size(&snapshot, state)
     }
 
@@ -938,7 +938,10 @@ impl<'a> Prover<'a> {
         }
         let result = self.symbol(ty)?;
         let facts = match path {
-            "List::map" => self.map_facts(list, &each, &result),
+            "List::map" => {
+                self.record_mapped_entries(list, &each, &result, ty)?;
+                self.map_facts(list, &each, &result)
+            }
             "List::filter" => self.filter_facts(list, &each, &result)?,
             "List::find" | "List::position" => {
                 let is_some = self.is_variant(ty, SOME as usize, &result)?;
@@ -958,6 +961,33 @@ impl<'a> Prover<'a> {
             self.filters.insert(result.clone(), (list.into(), each));
         }
         Ok(result)
+    }
+
+    /// Transforming only the values preserves unique keys and insertion order.
+    fn record_mapped_entries(
+        &mut self,
+        list: &str,
+        each: &ItemValue,
+        result: &str,
+        ty: &Type,
+    ) -> Step<()> {
+        let Some(MapView { key_pair: Some(pair), entries: true, .. }) =
+            self.map_views.get(list).cloned()
+        else {
+            return Ok(());
+        };
+        let key = self.field(&pair, 0, 0, &each.item)?;
+        if let Some(fields) = self.tuple_fields.get(&each.value)
+            && fields.len() == 2
+            && fields[0] == key
+            && let Kind::List(output) = self.kind(ty)?
+        {
+            self.map_views.insert(
+                result.into(),
+                MapView { map: result.into(), key_pair: Some(output), entries: true },
+            );
+        }
+        Ok(())
     }
 
     fn map_facts(&self, list: &str, each: &ItemValue, result: &str) -> Vec<Term> {
@@ -1024,7 +1054,14 @@ impl<'a> Prover<'a> {
         if !self.in_closure {
             let keys =
                 path != "Map::values" && self.check_equality(&fields[0], &mut Vec::new()).is_ok();
-            self.map_views.insert(view.clone(), (map.into(), keys.then_some(pair)));
+            self.map_views.insert(
+                view.clone(),
+                MapView {
+                    map: map.into(),
+                    key_pair: keys.then_some(pair),
+                    entries: path == "Map::entries",
+                },
+            );
         }
         Ok(view)
     }
@@ -1068,7 +1105,7 @@ impl<'a> Prover<'a> {
         if let Some(text) = self.character_source(list) {
             state.path.push(format!("(=> {inside} (= {item} (str.at {text} {index})))"));
         }
-        if let Some((map, Some(pair))) = self.map_views.get(list).cloned() {
+        if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
             let key = self.field(&pair, 0, 0, &self.item(&map, index))?;
             let position = self.position_term(&pair, &map, &key)?;
             state.path.push(format!("(=> {inside} (= {position} {index}))"));
