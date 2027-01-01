@@ -1239,8 +1239,12 @@ impl<'a> Prover<'a> {
             self.callback_set_counts(ty, &count, &all_rows)?;
             return Ok(size);
         }
-        state.path.push(bounds(&size, &self.length(set)));
-        if let Some(n) = exact {
+        let length = self.length(set);
+        state.path.push(bounds(&size, &length));
+        if self.distinct_by(set).is_some() {
+            // A key snapshot has no duplicate rows, even when its length is symbolic.
+            state.path.push(format!("(= {size} {length})"));
+        } else if let Some(n) = exact {
             let exact = Self::first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
         }
