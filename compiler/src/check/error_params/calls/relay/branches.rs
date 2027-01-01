@@ -7,7 +7,7 @@ use crate::check::error_params::is_open;
 use std::collections::BTreeSet;
 
 struct Chain {
-    calls: Vec<(Origin, Vec<Type>)>,
+    calls: MethodCalls,
     steps: Vec<(Origin, Edge)>,
     entries: Vec<(Origin, Origin, Edge)>,
 }
@@ -42,26 +42,9 @@ fn trace(
     graph: &Calls,
     members: &BTreeSet<Origin>,
 ) -> Option<Chain> {
-    let methods = |origin: &Origin| relay.methods.get(origin).into_iter().flatten();
-    let (_, method) = members.iter().flat_map(methods).next()?;
-    let signature = shared.signatures.of_type(method.item)?;
-    if signature.methods[method.method? as usize].outer_generics != 0 {
-        return None;
-    }
-    let mut chain = Chain { calls: Vec::new(), steps: Vec::new(), entries: Vec::new() };
+    let (method, calls) = method_calls(relay, shared, members)?;
+    let mut chain = Chain { calls, steps: Vec::new(), entries: Vec::new() };
     for &target in members {
-        if target.0.method.is_some() || target.1.is_some() || relay.slots[&target].len() != 1 {
-            return None;
-        }
-        if relay.forwards[&target].iter().any(|(next, _)| !members.contains(next)) {
-            return None;
-        }
-        for (slot, call) in methods(&target) {
-            if *slot != 0 || !same_method(call, method) || call.type_args.iter().any(is_open) {
-                return None;
-            }
-            chain.calls.push((target, call.type_args.clone()));
-        }
         for &(source, (ref args, span)) in graph.callers.get(&target)? {
             let [receiver] = args.as_slice() else { return None };
             if !is_open(receiver) {
@@ -76,6 +59,37 @@ fn trace(
         }
     }
     Some(chain)
+}
+
+type MethodCalls = Vec<(Origin, Vec<Type>)>;
+
+fn method_calls<'a>(
+    relay: &'a Relay,
+    shared: &Shared,
+    members: &BTreeSet<Origin>,
+) -> Option<(&'a Callee, MethodCalls)> {
+    let methods = |origin: &Origin| relay.methods.get(origin).into_iter().flatten();
+    let (_, method) = members.iter().flat_map(methods).next()?;
+    let signature = shared.signatures.of_type(method.item)?;
+    if signature.methods[method.method? as usize].outer_generics != 0 {
+        return None;
+    }
+    let mut calls = Vec::new();
+    for &target in members {
+        if target.0.method.is_some() || target.1.is_some() || relay.slots[&target].len() != 1 {
+            return None;
+        }
+        if relay.forwards[&target].iter().any(|(next, _)| !members.contains(next)) {
+            return None;
+        }
+        for (slot, call) in methods(&target) {
+            if *slot != 0 || !same_method(call, method) || call.type_args.iter().any(is_open) {
+                return None;
+            }
+            calls.push((target, call.type_args.clone()));
+        }
+    }
+    Some((method, calls))
 }
 
 fn same_method(left: &Callee, right: &Callee) -> bool {

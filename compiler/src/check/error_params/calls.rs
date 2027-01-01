@@ -23,7 +23,8 @@ pub(super) struct Calls {
 
 impl Calls {
     pub(super) fn record(&mut self, caller: Origin, uses: Uses) -> BTreeSet<super::Group> {
-        if uses.groups.is_empty() && uses.calls.is_empty() && uses.dispatch.is_empty() {
+        let forwards = !uses.generic_methods.is_empty() && uses.calls.is_empty();
+        if forwards && uses.groups.is_empty() && uses.dispatch.is_empty() {
             self.direct.insert(caller);
         }
         self.generic
