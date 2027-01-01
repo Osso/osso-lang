@@ -161,18 +161,29 @@ fn remove_needless_mut(sources: &mut [Source], program: &Program, analysis: &Ana
     let mut places = Vec::new();
     for (id, body) in &analysis.bodies {
         let unchanged = body.locals.iter().filter(|local| local.mutable && !local.changed);
-        places.extend(unchanged.map(|local| (id.item.module, local.span.start as usize)));
+        places.extend(unchanged.map(|local| (id.item.module, local.span)));
     }
     // From the end, so the earlier positions stay valid.
-    places.sort_by_key(|(_, start)| std::cmp::Reverse(*start));
-    for (module, start) in places {
+    places.sort_by_key(|(_, span)| std::cmp::Reverse(span.start));
+    for (module, span) in places {
         let name = &program.module(module).source.name;
         let Some(source) = sources.iter_mut().find(|source| source.name == *name) else { continue };
+        let start = span.start as usize;
         // A `mut` parameter is part of the signature, and a pattern has one `mut` for all names.
-        if source.text[..start].ends_with("let mut ") {
+        if source.text[..start].ends_with("let mut ")
+            && !followed_by_semicolon(&source.text[span.end as usize..])
+        {
             source.text.replace_range(start - MUT.len()..start, "");
         }
     }
+}
+
+/// A semicolon right after the name makes `let mut name;` a rebind, which requires `mut`.
+fn followed_by_semicolon(text: &str) -> bool {
+    text.lines()
+        .map(str::trim_ascii_start)
+        .find(|line| !line.is_empty() && !line.starts_with("//"))
+        .is_some_and(|line| line.starts_with(';'))
 }
 
 /// Adds the first unknown name of each source that has only one meaning.
@@ -462,6 +473,36 @@ fn main() {
         assert_eq!(fixed(&[("app", text)]), expected);
         let wrong = "fn main() { let mut a = 1; a.unknown(); }\n";
         assert_eq!(fixed(&[("app", wrong)]), wrong);
+    }
+
+    #[test]
+    fn source_fix_keeps_mut_on_an_unchanged_rebind() {
+        let text = "fn main() {
+    let x = 1;
+    let mut x;
+    let mut y = 2;
+    print(x + y);
+}
+";
+        let once = fixed(&[("app", text)]);
+        assert_eq!(once, text.replace("let mut y", "let y"));
+        assert_eq!(fixed(&[("app", &once)]), once);
+    }
+
+    #[test]
+    fn source_fix_distinguishes_rebinds_from_declarations_across_comments() {
+        let text = "fn main() {
+    let mut x // not a rebind;
+        : int = 1;
+    let mut x // not an initializer = 2
+        // another comment
+        ;
+    print(x);
+}
+";
+        let once = fixed(&[("app", text)]);
+        assert_eq!(once, text.replacen("let mut x", "let x", 1));
+        assert_eq!(fixed(&[("app", &once)]), once);
     }
 
     #[test]

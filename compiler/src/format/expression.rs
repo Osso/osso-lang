@@ -415,6 +415,7 @@ impl Formatter<'_> {
                 docs.push(text(";"));
                 concat(docs)
             }
+            StatementKind::Rebind(name) => concat([text("let mut "), self.name(name), text(";")]),
             StatementKind::Assign { place, operator, value } => {
                 let operator = operator.map_or("", BinaryOp::text);
                 let place = self.expr(place);
@@ -576,4 +577,23 @@ fn raw_with_braces(string: &str) -> Option<String> {
     let has_braces = string.contains("{{") || string.contains("}}");
     (has_braces && !string.contains('\\'))
         .then(|| format!("r{}", string.replace("{{", "{").replace("}}", "}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::format::tests::formatted;
+
+    #[test]
+    fn rebind_formats_as_shorthand_and_keeps_its_comment() {
+        let source = "fn main() { let x = 1; let  mut x // keep this value
+    ; print(x); }";
+        let expected = "fn main() {
+    let x = 1;
+    // keep this value
+    let mut x;
+    print(x);
+}
+";
+        assert_eq!(formatted(source), expected);
+    }
 }
