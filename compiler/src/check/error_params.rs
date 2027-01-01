@@ -37,7 +37,13 @@ struct Parameters {
     pairs: BTreeSet<(ItemId, PairComparisons)>,
 }
 
-type PairComparisons = BTreeSet<(Vec<Position>, Parameter)>;
+type ComparisonSet = BTreeSet<(Vec<Position>, Parameter)>;
+
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct PairComparisons {
+    direct: ComparisonSet,
+    unions: BTreeSet<ComparisonSet>,
+}
 
 #[derive(Default)]
 struct Comparisons {
@@ -48,7 +54,7 @@ struct Comparisons {
 
 impl Comparisons {
     fn record(&mut self, parameter: Parameter) {
-        self.pair.insert((position_key(&self.path, 1), parameter));
+        self.pair.direct.insert((position_key(&self.path, 1), parameter));
     }
 }
 
@@ -291,10 +297,17 @@ fn record_parameters(ty: &Type, mut record: impl FnMut(u32)) -> bool {
 
 /// A bare parameter can become any error. Named errors must share a declaration.
 fn compare_errors(left: &[Type], right: &[Type], found: &mut Comparisons) {
+    // Two nested unions can have the same compressed path. Keep each set of
+    // comparisons separate so a larger, stable set cannot hide a changing one.
+    let outer = std::mem::take(&mut found.pair.direct);
     for a in left {
         for b in right {
             comparisons(a, b, Position::Member, found);
         }
+    }
+    let group = std::mem::replace(&mut found.pair.direct, outer);
+    if !group.is_empty() {
+        found.pair.unions.insert(group);
     }
 }
 
