@@ -463,6 +463,10 @@ impl Lexer<'_> {
     fn string(&mut self, start: usize, token: Token) {
         match string_end(self.source, self.position, token == Token::Str) {
             Ok(end) => self.position = end,
+            Err(Unclosed::Nested(error)) => {
+                self.skip_line();
+                self.out.errors.push(*error);
+            }
             Err(unclosed) => {
                 self.skip_line();
                 let is_interpolation = !matches!(unclosed, Unclosed::String);
@@ -532,6 +536,7 @@ pub(crate) enum Unclosed {
     String,
     Value,
     EscapedQuote,
+    Nested(Box<Diagnostic>),
 }
 
 /// The offset after the closing quote of the string that opens at `open`.
@@ -579,6 +584,14 @@ pub(crate) fn interpolation_end(source: &str, open: usize) -> Result<usize, Uncl
             Token::CloseBrace => depth -= 1,
             _ => {}
         }
+    }
+    // Keep the inner error when it identifies the cause. A bare unfinished
+    // string can instead be the outer closing quote after a missing `}`.
+    if let Some(error) = lexer.out.errors.pop()
+        && error.code == "E0003"
+        && (error.help.as_deref() == Some(QUOTE_HELP) || error.span.text(source).starts_with('r'))
+    {
+        return Err(Unclosed::Nested(Box::new(error)));
     }
     Err(Unclosed::Value)
 }
@@ -707,12 +720,19 @@ mod tests {
             (r#""{{(literal \"text\")}} {""#, BRACE_HELP),
             (r#""{{literal(\"text\")}} {""#, BRACE_HELP),
             (r#""{(f(r"}", \"a\"))}"); }"#, QUOTE_HELP),
+            (r#""outer {f("inner {g(\"a\")}")}""#, QUOTE_HELP),
         ] {
             let errors = lex(source).errors;
             let [error] = errors.as_slice() else { panic!("{source}: {errors:?}") };
             assert_eq!(error.code, "E0003", "{source}");
             assert_eq!(error.help.as_deref(), Some(help), "{source}");
         }
+
+        let raw = r#""{{literal}} {f(r"{name"#;
+        let errors = lex(raw).errors;
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].span.text(raw), r#"r"{name"#);
+        assert_eq!(errors[0].message, "this string has no end");
 
         let corrected = r#""Date: {(value.replace("a", "b"))}""#;
         assert_eq!(texts(corrected), [(Token::Str, corrected), (Token::End, "")]);
