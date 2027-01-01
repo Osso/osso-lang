@@ -960,6 +960,21 @@ fn main() {}
 }
 
 #[test]
+fn generated_float_inputs_can_refute_reciprocal_sign_preservation() {
+    let main = r#"pure fn reciprocal(x: float) -> float
+    requires x.is_finite()
+    ensures 1f / result == 1f / x
+{ x.to_num().unwrap_or(0).to_float() }
+fn main() {}
+"#;
+    let project = Project::new("generated_negative_zero", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#"failed: app "contract of reciprocal""#), "{report}");
+    assert!(report.lines().any(|line| line.trim() == "x = -0.0"), "{report}");
+}
+
+#[test]
 fn a_long_counterexample_can_simplify_without_changing_the_character_count() {
     let main = "pure fn fail(s: str) -> int
     requires s.char_count() == 1024

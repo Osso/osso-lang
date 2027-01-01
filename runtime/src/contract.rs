@@ -502,6 +502,7 @@ impl Source<'_> {
             0 => f64::NAN,
             1 => f64::INFINITY,
             2 => f64::NEG_INFINITY,
+            3 => -0.0,
             _ => self.int() as f64 / [1.0, 2.0, 10.0][self.below(3)],
         }
     }
