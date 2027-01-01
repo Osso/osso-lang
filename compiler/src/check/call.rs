@@ -403,24 +403,26 @@ impl<'a> Checker<'a> {
             (None, _) => &before[0],
         };
         let span = before[0].span.to(missing.span);
+        let direct_member = (before.len() == 1).then_some(member);
+        self.report(self.unknown_prefix(span, direct_member));
+    }
+
+    fn unknown_prefix(&self, span: Span, member: Option<&Name>) -> Diagnostic {
         let name = self.text(span);
         let message = format!("there is no type or module `{name}` here");
         let error = Diagnostic::new("E0400", span, message);
         // A type of the project can have a name that other languages use for something else.
         if let Some(help) = possible_imports(self.shared.program, self.module, name, true) {
-            self.report(error.help(help));
-            return;
+            return error.help(help);
         }
-        if let [_] = before
+        if let Some(member) = member
             && matches!(name, "f64" | "float64" | "double")
             && let Some(help) = habits::function("float", &member.text)
         {
-            self.report(error.help(help));
-            return;
+            return error.help(help);
         }
         if let Some(replacement) = habits::type_name(name) {
-            self.report(error.fix(span, replacement));
-            return;
+            return error.fix(span, replacement);
         }
         let is_generic = self.generics.positions.contains_key(name);
         let help = if is_generic {
@@ -432,7 +434,7 @@ impl<'a> Checker<'a> {
                 str::to_string,
             )
         };
-        self.report(error.help(help));
+        error.help(help)
     }
 
     /// A function or a constant. An alias has no values of its own.
