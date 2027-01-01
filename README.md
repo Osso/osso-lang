@@ -30,6 +30,8 @@ Run `osso --help` to list commands. Run `osso <command> --help` for usage, optio
 | `fmt` | format, and correct the imports |
 | `prove` | prove contracts; this needs Z3 |
 
+`run`, `build`, `eval` and `prove` skip the contents of `*.test.osl` modules. Use `check` to check them too. `build -o` cannot replace a project input, including a test file.
+
 ## Documentation
 
 - [A short guide](docs/wiki/guide.md): read this first

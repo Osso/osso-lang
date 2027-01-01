@@ -1,6 +1,6 @@
 # Tooling
 
-The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, and for build artifacts. `prove` is in [proofs.md](proofs.md). Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md). USER: the command is `osso`.
+The contract for the commands `build`, `run`, `eval`, `doc`, `check`, `test` and `fmt`, and for build artifacts. `prove` is in [proofs.md](proofs.md). Marks (USER, PROPOSED, CHOSEN) have the meaning in [language.md](language.md). USER: the command is `osso`.
 
 ## What it must do
 
@@ -31,7 +31,7 @@ The contract for the commands `build`, `run`, `eval`, `doc`, `test` and `fmt`, a
 - [x] USER: tests do not recompile huge amounts of code, and do not fill the disk with one large binary per test.
 - [x] PROPOSED: the loader forks per test; there are no test binaries. CHOSEN: a test fails after 60 seconds (`--limit <seconds>` changes this), when it ends the program, or when a signal ends it. The processes that it started end with it.
 - [x] CHOSEN: the temporary files of all tests (`fs::create_temp_dir`, and `TMPDIR` for other programs) are in one directory that `osso test` removes at the end. A test that fails leaves no files there.
-- [x] CHOSEN: `run`, `build`, `eval` and `prove` discover test paths without reading the test modules. `build` still rejects a test path as output. `check`, `test` and `fmt` read test modules.
+- [x] CHOSEN: `run`, `build`, `eval` and `prove` discover test paths without reading the test modules. `build` still rejects a test path as output. `check` and `test` read the test modules. `fmt` reads them for import corrections. If a test file is unreadable, formatting that file reports the error. Other files can still be formatted without project-wide import corrections. Test: `run_and_build_skip_reading_test_files`.
 - [x] PROPOSED: tests live in separate modules with access to private items. CHOSEN: `store.test.osl` tests `store.osl` and sees its private items; no other module can import it.
 - [x] CHOSEN: a test is `test "name" { ... }`. `assert` shows the values of both sides on failure.
 - [x] CHOSEN: `test` refuses to replace a pass cache that resolves to a source, test, manifest, included file or tracked Rust binding input of the test build.
