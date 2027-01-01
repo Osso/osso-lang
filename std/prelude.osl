@@ -172,6 +172,12 @@ pub struct float: Show & Ord {
     pub pure fn cos(self) -> float;
     /// The tangent of an angle in radians.
     pub pure fn tan(self) -> float;
+    /// The inverse sine in radians, from -pi/2 to pi/2. Outside [-1, 1] it gives NaN.
+    pub pure fn asin(self) -> float;
+    /// The inverse cosine in radians, from 0 to pi. Outside [-1, 1] it gives NaN.
+    pub pure fn acos(self) -> float;
+    /// The inverse tangent in radians, from -pi/2 to pi/2.
+    pub pure fn atan(self) -> float;
     /// The angle in radians of the point with `self` as its y and `x`, from -pi to pi.
     pub pure fn atan2(self, x: float) -> float;
     pub pure fn pow(self, exponent: float) -> float;
