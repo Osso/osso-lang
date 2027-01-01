@@ -1892,7 +1892,10 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
         ("u.send(1, 2, 3);", ""),
         ("via(u);", helpers),
         ("u.send(1, 2, 3); via(u);", helpers),
-        ("u.send(1, 2, 3); wrap(0);", ""),
+        (
+            "u.send(1, 2, 3); wrap(true);",
+            "impl Sink for bool { fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {} }",
+        ),
     ] {
         let recursive = format!(
             "fn wrap<U: Sink>(u: U) {{ {calls} wrap({wrapped}); }}
