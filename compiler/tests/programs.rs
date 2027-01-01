@@ -628,21 +628,60 @@ fn the_compiler_works_under_a_memory_limit() {
     assert_eq!((text(&output.stderr).as_str(), output.status.code()), ("", Some(0)));
 }
 
-#[test]
-fn check_rejects_a_growing_tuple_error_under_a_memory_limit() {
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("tuple.osl");
-    let source =
-        "struct Chain<X, Y> {\n    value: int ! X | Y,\n    next: Option<Chain<X, (Y, int)>>,\n}\n";
-    std::fs::write(&file, source).expect("write the recursive tuple error fixture");
-    let output = Command::new("prlimit")
+fn check_under_memory_limit(name: &str, source: &str) -> Output {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&file, source).unwrap_or_else(|err| panic!("write {name}: {err}"));
+    Command::new("prlimit")
         .args(["--as=402653184", "--core=0", env!("CARGO_BIN_EXE_osso"), "check"])
         .arg(&file)
         .output()
-        .expect("run osso check on tuple.osl under prlimit");
+        .unwrap_or_else(|err| panic!("run osso check on {name} under prlimit: {err}"))
+}
+
+#[test]
+fn check_rejects_a_growing_tuple_error_under_a_memory_limit() {
+    let source =
+        "struct Chain<X, Y> {\n    value: int ! X | Y,\n    next: Option<Chain<X, (Y, int)>>,\n}\n";
+    let output = check_under_memory_limit("tuple.osl", source);
     let stderr = text(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("error[E0310]: an error must be a declared type"), "{stderr}");
     assert!(stderr.contains("tuple.osl:3:"), "{stderr}");
+}
+
+#[test]
+fn check_accepts_permuted_recursive_errors_under_a_memory_limit() {
+    let permutations = [
+        "A, B, C, D",
+        "A, B, D, C",
+        "A, C, B, D",
+        "A, C, D, B",
+        "A, D, B, C",
+        "A, D, C, B",
+        "B, A, C, D",
+        "B, A, D, C",
+        "B, C, A, D",
+        "B, C, D, A",
+        "B, D, A, C",
+        "B, D, C, A",
+        "C, A, B, D",
+        "C, A, D, B",
+        "C, B, A, D",
+        "C, B, D, A",
+    ];
+    let mut source = String::from(
+        "struct E<T> { v: T }
+struct Node<A, B, C, D, P> {
+    result: int ! A | B | C | D | E<P>,
+",
+    );
+    for (field, parameters) in permutations.into_iter().enumerate() {
+        writeln!(source, "    f{field}: Option<Node<{parameters}, List<P>>>,").unwrap();
+    }
+    source.push_str("}\n");
+
+    let output = check_under_memory_limit("rot16.osl", &source);
+    assert_eq!((text(&output.stderr).as_str(), output.status.code()), ("", Some(0)));
 }
 
 #[test]
