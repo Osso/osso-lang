@@ -1103,6 +1103,52 @@ fn build_rejects_output_collisions_with_inputs() {
 }
 
 #[test]
+fn run_and_build_skip_reading_test_files() {
+    use std::os::unix::fs::symlink;
+
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("unused-test-files-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("project/src")).unwrap();
+    std::fs::write(root.join("project/osso.toml"), "name = \"project\"\n").unwrap();
+    let osso = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_osso")).args(args).current_dir(&root).output().unwrap()
+    };
+
+    let invalid = b"\xff";
+    for (target, source) in [("project", "project/src/main.osl"), ("single.osl", "single.osl")] {
+        std::fs::write(root.join(source), "fn main() { print(42); }\n").unwrap();
+        let test = Path::new(source).with_extension("test.osl");
+        std::fs::write(root.join(&test), invalid).unwrap();
+        let alias = format!("{target}.test-alias");
+        symlink(&test, root.join(&alias)).unwrap();
+
+        let ran = osso(&["run", target]);
+        assert!(ran.status.success(), "{target}: {ran:?}");
+        assert_eq!(ran.stdout, b"42\n", "{target}");
+        let program = format!("{target}.bin");
+        let built = osso(&["build", target, "-o", &program]);
+        assert!(built.status.success(), "{target}: {built:?}");
+        assert!(root.join(program).is_file(), "{target}");
+
+        let rejected = osso(&["build", target, "-o", &alias]);
+        let message = text(&rejected.stderr);
+        assert_eq!(rejected.status.code(), Some(2), "{target}: {message}");
+        assert!(message.contains("is an input"), "{target}: {message}");
+        assert_eq!(std::fs::read(root.join(&test)).unwrap(), invalid, "{target}");
+        assert_eq!(std::fs::read(root.join(&alias)).unwrap(), invalid, "{target}");
+
+        for command in ["test", "check"] {
+            let result = osso(&[command, target]);
+            let message = text(&result.stderr);
+            assert_eq!(result.status.code(), Some(2), "{command} {target}: {message}");
+            assert!(message.contains(test.to_str().unwrap()), "{command} {target}: {message}");
+            assert!(message.contains("UTF-8"), "{command} {target}: {message}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn test_rejects_pass_cache_collisions_with_inputs() {
     use std::os::unix::fs::symlink;
 
