@@ -1973,19 +1973,39 @@ fn mixed_recursive_trait_receiver_branches_forward_error_demands() {
     assert_eq!(check(split, entry, ""), NONE, "tuple stays in Z");
     split[5] = "z, x, y";
 
-    let helper_chain = "fn enter<T, U: Sink>(t: T, u: U) { pass(u); }
-                        fn pass<U: Sink>(u: U) { wrap(u); }";
-    for (helpers, int_call, bool_call) in
-        [("", entry, "wrap(true);"), (helper_chain, "enter(1, 0);", "enter(1, true);")]
-    {
+    let assert_entries = |helpers: &str, int_call, bool_call| {
         let both_calls = format!("{bool_call} {int_call}");
-        assert_eq!(check(split, int_call, helpers), ["E0310"], "{int_call}: tuple reaches X");
-        assert_eq!(check(split, bool_call, helpers), NONE, "{bool_call}: bool does not demand X");
+        assert_eq!(
+            check(split, int_call, helpers),
+            ["E0310"],
+            "{int_call}: tuple reaches X with {helpers}"
+        );
+        assert_eq!(
+            check(split, bool_call, helpers),
+            NONE,
+            "{bool_call}: bool does not demand X with {helpers}"
+        );
         assert_eq!(
             check(split, &both_calls, helpers),
             ["E0310"],
-            "{both_calls}: only the int entry demands X"
+            "{both_calls}: only the int entry demands X with {helpers}"
         );
+    };
+    assert_entries("", entry, "wrap(true);");
+
+    let pass = "fn pass<U: Sink>(u: U) { wrap(u); }";
+    for receiver in ["u", "Mid { s: u }"] {
+        let helpers = format!("fn enter<T, U: Sink>(t: T, u: U) {{ pass({receiver}); }} {pass}");
+        assert_entries(&helpers, "enter(1, 0);", "enter(1, true);");
+    }
+
+    let pair = "fn pair<A: Sink, B: Sink>(a: A, b: B) { pass(a); pass(b); }";
+    for (call, expected) in [
+        ("pair::<int, Never>(0, n);", ["E0310"].as_slice()),
+        ("pair::<Never, Never>(n, n);", NONE.as_slice()),
+    ] {
+        let helpers = format!("{pass} {pair} fn probe(n: Never) {{ {call} }}");
+        assert_eq!(check(split, "", &helpers), expected, "{call}");
     }
 }
 
