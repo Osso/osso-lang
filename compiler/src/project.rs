@@ -112,7 +112,7 @@ fn load_file(path: &Path) -> Result<Project, String> {
     Ok(Project { name, root: None, sources, tests })
 }
 
-fn load_project(root: &Path) -> Result<Project, String> {
+fn project_name(root: &Path) -> Result<String, String> {
     let manifest = root.join(MANIFEST);
     let fail = |error: String| format!("{}: {error}", manifest.display());
     let text = std::fs::read_to_string(&manifest).map_err(|error| fail(error.to_string()))?;
@@ -126,6 +126,11 @@ fn load_project(root: &Path) -> Result<Project, String> {
     if !is_name(&name) {
         return Err(fail(format!("`{name}` cannot be a project name; {NAME_HELP}")));
     }
+    Ok(name)
+}
+
+fn load_project(root: &Path) -> Result<Project, String> {
+    let name = project_name(root)?;
     let directory = root.join("src");
     if !directory.join("main").with_extension(EXTENSION).is_file() {
         return Err(format!(
