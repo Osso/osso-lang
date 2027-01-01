@@ -148,6 +148,23 @@ fn main() {
     assert((-2f).log1p().is_nan());
     assert((-1f / 0f).expm1() == -1f);
     assert(nan.expm1().is_nan() && nan.log1p().is_nan());
+    for (value, expected) in [(-0.5f, -0.1931471805599453f), (0.5f, -0.09453489189183562f)] {
+        assert((value.log1pmx() - expected).abs() < tolerance);
+    }
+    let tiny_result: float = 1e-20f.log1pmx();
+    assert((tiny_result / -5e-41f - 1f).abs() < tolerance);
+    for zero in [0f, -0f] {
+        assert(zero.log1pmx().show() == "0.0");
+    }
+    for tiny in [1e-200f, -1e-200f] {
+        assert(tiny.log1pmx().show() == "-0.0");
+    }
+    for value in [-1f, inf] {
+        assert(value.log1pmx() == -inf);
+    }
+    for value in [-2f, -inf, nan] {
+        assert(value.log1pmx().is_nan());
+    }
     // `1000f.ln() / 10f.ln()` is less than 3.
     print(
         (
