@@ -1708,6 +1708,22 @@ impl<'a> Checker<'a> {
         self.arguments_match(signature, edit, callee.type_args.clone(), callee.implementer.as_ref())
     }
 
+    fn explicit_bounds_fit(&self, signature: &FunctionSignature, types: &[Type]) -> bool {
+        let known = |ty: &Type| {
+            !ty.any(&|part| {
+                matches!(part, Type::Unknown | Type::Variable(_) | Type::Param(_) | Type::SelfType)
+            })
+        };
+        let explicit = types.iter().skip(signature.outer_generics);
+        explicit.zip(&signature.generics).all(|(ty, generic)| {
+            !known(ty)
+                || generic.bounds.iter().all(|bound| {
+                    let bound = bound.substitute(types, None);
+                    !bound.args.iter().all(known) || self.implements(ty, &bound)
+                })
+        })
+    }
+
     fn arguments_match(
         &self,
         signature: &FunctionSignature,
@@ -1726,6 +1742,9 @@ impl<'a> Checker<'a> {
         }
         // Method arguments follow the enclosing type's parameters.
         types.extend(written.iter().map(|ty| self.resolve_written(ty).0));
+        if !self.explicit_bounds_fit(signature, &types) {
+            return false;
+        }
         let mut given = vec![false; signature.params.len()];
         let mut locate = argument_positions(signature);
         for (index, (arg, found)) in args.iter().enumerate() {

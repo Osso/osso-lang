@@ -1355,6 +1355,24 @@ fn method_edits_check_and_keep_explicit_type_arguments() {
 }
 
 #[test]
+fn method_edits_respect_explicit_trait_bounds() {
+    let check = |call: &str| {
+        errors(&format!(
+            "struct P {{}} struct Sender {{ fn send<X: Ord>(self, x: X) {{}} }} fn main() {{ let a = Sender {{}}; {call}; }}"
+        ))
+    };
+    for call in ["send::<P>(a, P {})", "a.sned::<P>(P {})"] {
+        let found = check(call);
+        assert!(found.len() == 1 && found[0].ends_with("`value.send(x)`]"), "{found:?}");
+    }
+    assert_eq!(
+        check("send::<int>(a, 2)"),
+        ["E0400 `send` is a method, not a function <a.send::<int>(2)>"]
+    );
+    assert!(check("a.send::<int>(2)").is_empty());
+}
+
+#[test]
 fn method_edits_check_nested_types_without_losing_contextual_conversions() {
     for (setup, item) in [
         ("let mut xs = [[1]];", r#"["a"]"#),
