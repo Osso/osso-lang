@@ -14,6 +14,14 @@ use crate::value::{Data, Iterator, TypeId, Value};
 use std::cmp::Ordering;
 use std::io::Write;
 
+// Use the system math library until Rust stabilizes f64::erf and f64::erfc (#136321).
+// SAFETY: C double is binary64 on amd64. Both functions accept every bit pattern.
+#[link(name = "m")]
+unsafe extern "C" {
+    safe fn erf(x: f64) -> f64;
+    safe fn erfc(x: f64) -> f64;
+}
+
 /// Compiled code passes the address of the first argument and their number.
 pub type Code = extern "C-unwind" fn(*mut u64, usize) -> u64;
 
@@ -861,6 +869,8 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("float", "sinh") => native!(|a| Value::float(float(&a.value(0)).sinh())),
         ("float", "cosh") => native!(|a| Value::float(float(&a.value(0)).cosh())),
         ("float", "tanh") => native!(|a| Value::float(float(&a.value(0)).tanh())),
+        ("float", "erf") => native!(|a| Value::float(erf(float(&a.value(0))))),
+        ("float", "erfc") => native!(|a| Value::float(erfc(float(&a.value(0))))),
         ("float", "asin") => native!(|a| Value::float(float(&a.value(0)).asin())),
         ("float", "acos") => native!(|a| Value::float(float(&a.value(0)).acos())),
         ("float", "atan") => native!(|a| Value::float(float(&a.value(0)).atan())),

@@ -243,6 +243,10 @@ pub struct float: Show & Ord {
     pub pure fn cosh(self) -> float;
     /// The hyperbolic tangent, from -1 to 1. Preserves the sign of zero.
     pub pure fn tanh(self) -> float;
+    /// The error function, from -1 to 1. Preserves the sign of zero.
+    pub pure fn erf(self) -> float;
+    /// The complementary error function. Keeps small tails lost by `1f - x.erf()`.
+    pub pure fn erfc(self) -> float;
     /// The inverse sine in radians, from -pi/2 to pi/2. Outside [-1, 1] it gives NaN.
     pub pure fn asin(self) -> float;
     /// The inverse cosine in radians, from 0 to pi. Outside [-1, 1] it gives NaN.
