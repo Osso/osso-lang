@@ -739,7 +739,7 @@ impl<'a> Linker<'a> {
             natives: self.natives.known.len(),
         };
         let texts = llvm::generate(&program, &mut |target| self.word(target));
-        let code = compile_object(&texts)?;
+        let code = compile_object(&texts, &std::env::temp_dir())?;
         let trace = Trace::default();
         Ok((self.image(implementations, code, trace, true), (0..entries.len()).collect()))
     }
@@ -910,12 +910,16 @@ fn implementing_function(callee: &Callee) -> FunctionId {
 }
 
 /// Compiles the units of a program for LLVM, all at the same time, and gives the shared object.
-fn compile_object(units: &[String]) -> Result<Vec<u8>, String> {
-    let directory = std::env::temp_dir().join(format!("osso-{}", std::process::id()));
-    std::fs::create_dir_all(&directory)
-        .map_err(|error| format!("{}: {error}", directory.display()))?;
+fn compile_object(units: &[String], base: &Path) -> Result<Vec<u8>, String> {
+    let directory = osso_runtime::system::create_temp_dir_in(base)
+        .map_err(|error| format!("{}: {error}", base.display()))?;
     let result = compile_units(units, &directory);
-    let _ = std::fs::remove_dir_all(&directory);
+    if let Err(error) = std::fs::remove_dir_all(&directory) {
+        osso_runtime::native::report_error(format_args!(
+            "cannot remove release files in {}: {error}",
+            directory.display()
+        ));
+    }
     result
 }
 
@@ -1020,6 +1024,27 @@ mod tests {
     use crate::bindings::Bindings;
     use crate::standard;
     use osso_runtime::native;
+
+    #[test]
+    fn release_leaves_an_existing_directory_alone() {
+        use std::fs;
+
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target");
+        fs::create_dir_all(&target).unwrap();
+        let base = osso_runtime::system::create_temp_dir_in(&target).unwrap();
+        let path = base.join(format!("osso-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        let sentinel = path.join("sentinel");
+        let bytes = b"existing user data";
+        fs::write(&sentinel, bytes).unwrap();
+
+        let object =
+            compile_object(&["define i32 @answer() { ret i32 42 }".into()], &base).unwrap();
+        assert!(object.starts_with(b"\x7fELF"));
+        assert_eq!(fs::read(&sentinel).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 1);
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn release_test_image_omits_literals_of_cached_tests() {

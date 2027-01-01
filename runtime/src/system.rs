@@ -189,14 +189,19 @@ fn utf8_path(path: PathBuf) -> io::Result<String> {
 }
 
 pub fn create_temp_dir() -> io::Result<String> {
-    let name = std::env::temp_dir().join("osso-XXXXXX").into_os_string().into_encoded_bytes();
+    let base = utf8_path(std::env::temp_dir())?;
+    utf8_path(create_temp_dir_in(Path::new(&base))?)
+}
+
+pub fn create_temp_dir_in(base: &Path) -> io::Result<PathBuf> {
+    let name = base.join("osso-XXXXXX").into_os_string().into_encoded_bytes();
     let mut name = CString::new(name)?.into_bytes_with_nul();
     // SAFETY: the name is writable and ends with a zero byte.
     if unsafe { libc::mkdtemp(name.as_mut_ptr().cast()) }.is_null() {
         return Err(io::Error::last_os_error());
     }
     name.pop();
-    utf8_path(OsString::from_vec(name).into())
+    Ok(OsString::from_vec(name).into())
 }
 
 fn append(path: &str, text: &str) -> io::Result<()> {
