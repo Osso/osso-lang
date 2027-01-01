@@ -313,7 +313,7 @@ The prover links the `Some` selector of `x.to_num()` to its rounded value `(ite 
 
 For `int::to_float` and `num::to_float`, use the runtime conversion on evaluated exact constants. For other inputs, use only a tracked float payload or a conditional link with known rounded values for all arms. If none applies, the proof result must be `unknown` unless a generated counterexample refutes the contract. Do not emit SMT `to_fp` on a raw symbolic `Real`, including an `int` coerced with `to_real`.
 
-The false-proof trigger is the claim `n.to_float().to_num() == Some(n + 0.0)` for symbolic `n: int` under `n.abs() <= 9007199254740993`. In the reported Z3 4.16.0 reproduction, the captured queries in `target/round682/z3.smt2` gave `sat` for the precondition and then `unsat` for its conjunction with the negated claim. But `n = 9007199254740993` meets the bound and rounds to `9007199254740992` in binary64, so the exact conversion back to `num` does not recover `n`.
+The false-proof trigger is the claim `n.to_float().to_num() == Some(n + 0.0)` for symbolic `n: int` under `n.abs() <= 9007199254740993`. With Z3 4.16.0 the solver queries captured from this contract gave `sat` for the precondition and then `unsat` for its conjunction with the negated claim. But `n = 9007199254740993` meets the bound and rounds to `9007199254740992` in binary64, so the exact conversion back to `num` does not recover `n`.
 
 ## Boolean and text order
 
