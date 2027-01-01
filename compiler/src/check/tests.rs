@@ -1805,8 +1805,8 @@ fn generic_trait_receiver_checks_errors_used_only_in_the_impl() {
         pub fn send(self) { let _error: int ! T = Ok(0); }
     }
     fn relay<U: Sink>(sink: U) { sink.send(); }
-    fn forward<X: Sink, Y>(_other: Y, sink: X) { relay(sink); }";
-    for call in ["relay(a);", "forward((3, 4), a);"] {
+    fn reorder<X: Sink, Y>(_other: Y, sink: X) { relay(sink); }";
+    for call in ["relay(a);", "reorder((3, 4), a);"] {
         let body = format!("let mut a = A {{ x: value }}; {call}");
         assert_implicit_body_error_codes(declaration, &body, &["E0310"]);
     }
