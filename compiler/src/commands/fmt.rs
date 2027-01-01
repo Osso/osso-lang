@@ -1,5 +1,5 @@
 use crate::FAILURE;
-use foldhash::HashMap;
+use foldhash::{HashMap, HashSet};
 use osso::format::format;
 use osso::imports::{fix_sources, with_certain_fixes};
 use osso::project::{self, Project, collect_files, shown_path};
@@ -60,9 +60,13 @@ fn collect_sources(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 /// Returns whether the file needs a change. Without `check`, it also writes the change.
 fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool, String> {
     let name = shown_path(path).display().to_string();
-    let source =
-        std::fs::read_to_string(path).map_err(|error| format!("error: {name}: {error}"))?;
-    let fixed = projects.fixed(path).unwrap_or_else(|| with_certain_fixes(&source));
+    let report = |error| format!("error: {name}: {error}");
+    let target = path.canonicalize().map_err(report)?;
+    if !projects.seen.insert(target.clone()) {
+        return Ok(false);
+    }
+    let source = std::fs::read_to_string(&target).map_err(report)?;
+    let fixed = projects.fixed(&target).unwrap_or_else(|| with_certain_fixes(&source));
     let formatted = format(&fixed).map_err(|errors| {
         let lines = Lines::new(&fixed);
         errors.iter().map(|error| error.render_lines(&name, &lines)).collect::<Vec<_>>().join("\n")
@@ -72,19 +76,18 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     }
     report_line!("{name}");
     if !check {
-        write_source(path, &formatted).map_err(|error| format!("error: {name}: {error}"))?;
+        write_source(&target, &formatted).map_err(report)?;
     }
     Ok(true)
 }
 
-fn write_source(path: &Path, formatted: &str) -> io::Result<()> {
-    let target = path.canonicalize()?;
-    let source = std::fs::File::options().write(true).open(&target)?;
+fn write_source(target: &Path, formatted: &str) -> io::Result<()> {
+    let source = std::fs::File::options().write(true).open(target)?;
     let metadata = source.metadata()?;
     if metadata.nlink() > 1 {
         return Err(io::Error::other("cannot format a file with multiple hard links"));
     }
-    osso_runtime::system::write_atomic(&target, false, |file| {
+    osso_runtime::system::write_atomic(target, false, |file| {
         file.set_permissions(metadata.permissions())?;
         file.write_all(formatted.as_bytes())
     })
@@ -93,6 +96,7 @@ fn write_source(path: &Path, formatted: &str) -> io::Result<()> {
 /// The sources of the projects around the files, with the corrections.
 #[derive(Default)]
 struct Projects {
+    seen: HashSet<PathBuf>,
     known: HashMap<PathBuf, String>,
 }
 
@@ -100,12 +104,11 @@ impl Projects {
     /// The text of a file with the corrections. `None` when the file is no part of a program, for
     /// example because its name cannot be a module name.
     fn fixed(&mut self, path: &Path) -> Option<String> {
-        let path = path.canonicalize().ok()?;
-        let shown = shown_path(&path);
+        let shown = shown_path(path);
         if let Some(text) = self.known.get(&shown) {
             return Some(text.clone());
         }
-        let mut project = project::load(&path).and_then(Project::with_tests).ok()?;
+        let mut project = project::load(path).and_then(Project::with_tests).ok()?;
         fix_sources(&mut project.sources);
         if project.root.is_none() {
             return project.sources.into_iter().find(|source| source.file == shown).map(|s| s.text);

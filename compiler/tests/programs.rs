@@ -494,7 +494,15 @@ fn fmt_preserves_a_symbolic_link_and_the_target_mode() {
     std::fs::write(&source, "fn main(){print(42);}\n").unwrap();
     std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o640)).unwrap();
     symlink("main.osl", &link).unwrap();
-    let result = osso(&["fmt", link.to_str().unwrap()]);
+    let check = osso(&["fmt", "--check", link.to_str().unwrap(), root.to_str().unwrap()]);
+    assert_eq!(check.status.code(), Some(1));
+    assert_eq!(
+        text(&check.stdout),
+        format!("{}/link.osl\n", root.file_name().unwrap().to_str().unwrap())
+    );
+    assert_eq!(std::fs::read_to_string(&source).unwrap(), "fn main(){print(42);}\n");
+    let result = osso(&["fmt", link.to_str().unwrap(), root.to_str().unwrap()]);
+    assert_eq!(result.stdout, check.stdout);
     assert!(result.status.success(), "{}", text(&result.stderr));
     assert_eq!(std::fs::read_link(link).unwrap(), Path::new("main.osl"));
     assert_eq!(source.metadata().unwrap().permissions().mode() & 0o777, 0o640);
