@@ -1328,6 +1328,11 @@ impl<'a> Prover<'a> {
     pub(super) fn record_set_counts(&self, ty: &Type, count: &str, state: &mut State) {
         if let Some(writes) = self.set_writes.get(ty) {
             for super::SetWrite { before: old, key, after: new, removed } in writes {
+                // Only a write needs the count of the unreduced doubling chain.
+                let source = self.undoubled(old);
+                if source != old {
+                    state.path.push(format!("(= ({count} {old}) ({count} {source}))"));
+                }
                 if let Some(n) = self.fold_length(old, state).filter(|&n| n <= STEP_LIMIT) {
                     // A recorded write can come from another branch. Its spliced sequence
                     // need not have the source length when the write's index is invalid here.

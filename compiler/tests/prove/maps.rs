@@ -567,6 +567,15 @@ fn reversal_preserves_members_and_distinct_counts_until_an_edit() {
     let fresh = s.insert(x);
     assert(s.len() == n + (if fresh { 1 } else { 0 }));
 }
+pure fn doubled(xs: List<int>, x: int) ensures true {
+    let mut s = Set::from(xs + xs);
+    let n = s.len();
+    let fresh = s.insert(x);
+    assert(s.len() == n + (if fresh { 1 } else { 0 }));
+    let mut t = Set::from(xs + xs);
+    let present = t.remove(x);
+    assert(t.len() == n - (if present { 1 } else { 0 }));
+}
 pure fn keys(m: Map<int, int>) -> int ensures result == m.len() {
     Set::from(m.keys().reversed()).len()
 }
@@ -588,6 +597,7 @@ pure fn edited(xs: List<int>) -> int requires xs == [1, 2] ensures result == 2 {
         verdicts_without_locations(&report),
         [
             r#"proved: reversed_members "add""#,
+            r#"proved: reversed_members "doubled""#,
             r#"proved: reversed_members "keys""#,
             r#"proved: reversed_members "nested""#,
             r#"disproved: reversed_members "edited""#,
