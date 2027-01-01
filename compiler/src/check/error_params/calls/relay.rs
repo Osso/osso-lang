@@ -2,7 +2,8 @@
 //! `relay(u, (x, 2))` keeps the same receiver even though the type of `x` keeps growing.
 
 use super::{
-    BodyId, Callee, Callers, HashMap, Named, Origin, Part, Shared, Span, Type, implementation,
+    BodyId, Callee, Callers, Calls, HashMap, Named, Origin, Part, Shared, Span, Type,
+    implementation,
 };
 use std::collections::BTreeMap;
 
@@ -17,10 +18,7 @@ struct Relay {
     pending: Vec<(Origin, Origin, Receivers, Span)>,
 }
 
-pub(super) fn connect(shared: &Shared, callers: &mut Callers, generic: Vec<(Origin, u32, Callee)>) {
-    if generic.is_empty() {
-        return;
-    }
+fn collect(callers: &Callers, generic: Vec<(Origin, u32, Callee)>) -> (Relay, Vec<(Origin, Edge)>) {
     let mut relay = Relay::default();
     let mut pending = Vec::new();
     for (origin, slot, method) in generic {
@@ -52,42 +50,44 @@ pub(super) fn connect(shared: &Shared, callers: &mut Callers, generic: Vec<(Orig
             }
         }
     }
+    (relay, starts)
+}
+
+pub(super) fn connect(shared: &Shared, graph: &mut Calls, generic: Vec<(Origin, u32, Callee)>) {
+    if generic.is_empty() {
+        return;
+    }
+    let (mut relay, starts) = collect(&graph.callers, generic);
     for (caller, edge) in starts {
-        relay.bind(callers, caller, &Receivers::new(), edge);
+        relay.bind(graph, caller, &Receivers::new(), edge);
     }
     while let Some((origin, node, receivers, span)) = relay.pending.pop() {
         for edge in relay.forwards[&origin].clone() {
-            relay.bind(callers, node, &receivers, edge);
+            relay.bind(graph, node, &receivers, edge);
         }
         for (slot, method) in relay.methods.get(&origin).cloned().unwrap_or_default() {
             let Some(receiver) = receivers.get(&slot) else { continue };
             let Some((target, args)) = select(shared, receiver, &method) else { continue };
             let body = (target, None);
             if relay.forwards.contains_key(&body) {
-                relay.bind(callers, node, &receivers, (body, args.clone(), span));
+                relay.bind(graph, node, &receivers, (body, args.clone(), span));
             }
-            callers.entry(body).or_default().push((node, (args, span)));
+            graph.edge(node, (body, args, span));
         }
     }
 }
 
 impl Relay {
-    /// Append the receiver's argument slots after the function's own parameters. The
-    /// node key contains only declaration IDs and slot numbers. Substitutions stay on edges.
-    fn bind(&mut self, callers: &mut Callers, caller: Origin, known: &Receivers, edge: Edge) {
+    fn bind(&mut self, graph: &mut Calls, caller: Origin, known: &Receivers, edge: Edge) {
         let (callee, mut args, span) = edge;
         let mut receivers = Receivers::new();
         for i in 0..args.len() {
             let receiver = match &args[i] {
-                Type::Named(named) => named,
-                Type::Param(index) if known.contains_key(index) => &known[index],
+                Type::Named(named) => named.clone(),
+                Type::Param(index) if known.contains_key(index) => known[index].clone(),
                 _ => continue,
             };
-            let first = args.len() as u32;
-            let slots = (first..first + receiver.args.len() as u32).map(Type::Param).collect();
-            receivers.insert(i as u32, Named { item: receiver.item, args: slots });
-            let extra = receiver.args.clone();
-            args.extend(extra.iter().cloned());
+            receivers.insert(i as u32, project(&receiver, &mut args));
         }
         if receivers.is_empty() {
             return;
@@ -98,8 +98,26 @@ impl Relay {
             self.pending.push((callee, node, receivers, span));
             node
         });
-        callers.entry(node).or_default().push((caller, (args, span)));
+        graph.edge(caller, (node, args, span));
     }
+}
+
+/// Preserve the declared receiver shape for exact impl targets and nested receivers.
+/// Only open parts get slots. Do not expand parameters inside a constructed receiver:
+/// a recursive wrapper could otherwise build an unlimited chain of nested types.
+fn project(receiver: &Named, args: &mut Vec<Type>) -> Named {
+    let parts = receiver.args.iter().map(|part| {
+        if !super::super::is_open(part) {
+            return part.clone();
+        }
+        if let Type::Named(named) = part {
+            return Type::Named(project(named, args));
+        }
+        let index = args.len() as u32;
+        args.push(part.clone());
+        Type::Param(index)
+    });
+    Named { item: receiver.item, args: parts.collect() }
 }
 
 fn select(shared: &Shared, receiver: &Named, method: &Callee) -> Option<(BodyId, Vec<Type>)> {

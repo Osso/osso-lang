@@ -47,17 +47,34 @@ impl Calls {
                 self.pending.push((*source, method, args[index as usize].clone(), *span));
             }
         }
-        for (callee, args, span) in calls {
-            for &(index, method) in self.dispatch.get(&callee).into_iter().flatten() {
-                self.pending.push((caller, method, args[index as usize].clone(), span));
-            }
-            self.callers.entry(callee).or_default().push((caller, (args, span)));
+        for call in calls {
+            self.edge(caller, call);
         }
+    }
+
+    fn edge(&mut self, caller: Origin, (callee, args, span): (Origin, Vec<Type>, Span)) {
+        for &(index, method) in self.dispatch.get(&callee).into_iter().flatten() {
+            self.pending.push((caller, method, args[index as usize].clone(), span));
+        }
+        self.callers.entry(callee).or_default().push((caller, (args, span)));
     }
 
     pub(super) fn resolve(mut self, shared: &Shared) -> Callers {
         let mut seen = HashSet::default();
         let mut adapters = HashSet::default();
+        let generic = std::mem::take(&mut self.generic);
+        self.drain(shared, &mut seen, &mut adapters);
+        relay::connect(shared, &mut self, generic);
+        self.drain(shared, &mut seen, &mut adapters);
+        self.callers
+    }
+
+    fn drain(
+        &mut self,
+        shared: &Shared,
+        seen: &mut HashSet<(Origin, BodyId, Type, Span)>,
+        adapters: &mut HashSet<Origin>,
+    ) {
         while let Some((caller, method, ty, span)) = self.pending.pop() {
             if !seen.insert((caller, method, ty.clone(), span)) {
                 continue;
@@ -74,8 +91,6 @@ impl Calls {
             }
             self.add(caller, uses.dispatch, uses.calls);
         }
-        relay::connect(shared, &mut self.callers, self.generic);
-        self.callers
     }
 }
 
