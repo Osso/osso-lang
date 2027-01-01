@@ -180,7 +180,7 @@ type Origin = (BodyId, Option<u32>);
 pub(super) struct Uses {
     groups: BTreeSet<Group>,
     calls: Vec<(Origin, Vec<Type>, Span)>,
-    ordered: BTreeSet<u32>,
+    dispatch: BTreeSet<(u32, BodyId)>,
     defaults: Vec<(Span, u32, Uses)>,
 }
 
@@ -229,7 +229,7 @@ impl Uses {
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
             && self.calls.is_empty()
-            && self.ordered.is_empty()
+            && self.dispatch.is_empty()
             && self.defaults.iter().all(|(_, _, uses)| uses.is_empty())
     }
 
@@ -253,7 +253,8 @@ impl Uses {
     fn order(&mut self, shared: &Shared, ty: &Type, span: Span) {
         match ty {
             Type::Param(index) => {
-                self.ordered.insert(*index);
+                let compare = BodyId { item: shared.builtin.ord, method: Some(0) };
+                self.dispatch.insert((*index, compare));
             }
             Type::Tuple(parts) => {
                 for part in parts.iter() {
@@ -272,10 +273,6 @@ impl Uses {
     }
 
     fn iterate(&mut self, checker: &Checker, receiver: &Type, trait_: &Named, span: Span) {
-        let Type::Named(owner) = receiver else { return };
-        if owner.args.is_empty() {
-            return;
-        }
         let callee = Callee {
             item: trait_.item,
             method: Some(0),
@@ -352,12 +349,22 @@ impl Uses {
         if let Some(args) = supplied {
             self.omitted_arguments(callee, signature, args, span);
         }
-        if let Some((body, args)) = implementation(checker.shared, callee, signature) {
+        let id = BodyId { item: callee.item, method: callee.method };
+        if let Some(Type::Param(index)) = callee.implementer
+            && signature.generics.is_empty()
+        {
+            self.dispatch.insert((index, id));
+            return;
+        }
+        if let Some(Type::Named(receiver)) = &callee.implementer
+            && let Some((body, mut args)) =
+                implementation(checker.shared, id.item, receiver, signature)
+        {
+            args.extend_from_slice(&callee.type_args[signature.outer_generics..]);
             if !args.is_empty() {
                 self.calls.push(((body, None), args, span));
             }
         } else if signature.has_body && !callee.type_args.is_empty() {
-            let id = BodyId { item: callee.item, method: callee.method };
             self.calls.push(((id, None), callee.type_args.clone(), span));
         }
     }
@@ -366,11 +373,11 @@ impl Uses {
 /// The selected body uses the receiver's implementation parameters, not the trait's.
 fn implementation(
     shared: &Shared,
-    callee: &Callee,
+    trait_id: ItemId,
+    receiver: &Named,
     signature: &FunctionSignature,
 ) -> Option<(BodyId, Vec<Type>)> {
-    let Type::Named(receiver) = callee.implementer.as_ref()? else { return None };
-    let candidates = shared.candidates(receiver, TraitQuery::Trait(callee.item));
+    let candidates = shared.candidates(receiver, TraitQuery::Trait(trait_id));
     // The candidate list includes child traits. Each parent has its own implementation.
     let direct = candidates.iter().find_map(|&item| {
         let Signature::Impl { generics, implemented, target: Type::Named(target), methods } =
@@ -378,16 +385,15 @@ fn implementation(
         else {
             return None;
         };
-        (implemented.item == callee.item).then_some((item, methods, target, generics.len()))
+        (implemented.item == trait_id).then_some((item, methods, target, generics.len()))
     });
-    let (item, methods, mut args) = if let Some((item, methods, target, count)) = direct {
+    let (item, methods, args) = if let Some((item, methods, target, count)) = direct {
         (item, methods, target.arguments_for(receiver, count)?)
     } else {
         let owner = shared.signatures.of_type(receiver.item)?;
         (receiver.item, &owner.methods, receiver.args.to_vec())
     };
     let index = methods.iter().position(|method| method.name == signature.name)?;
-    args.extend_from_slice(&callee.type_args[signature.outer_generics..]);
     Some((BodyId { item, method: Some(index as u32) }, args))
 }
 
@@ -692,9 +698,9 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
     let mut graph = calls::Calls::default();
     for (caller, uses) in origins {
         pending.extend(uses.groups.into_iter().map(|group| (caller, group, Expansions::new())));
-        graph.add(caller, uses.ordered, uses.calls);
+        graph.add(caller, uses.dispatch, uses.calls);
     }
-    propagate(shared, pending, &graph.resolve_orders(shared))
+    propagate(shared, pending, &graph.resolve(shared))
 }
 
 /// Substitution leaves parameter indices in the caller's scope, owner first.
