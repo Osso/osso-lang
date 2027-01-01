@@ -1331,6 +1331,10 @@ impl<'a> Prover<'a> {
         }
         let values = self.symbol(result)?;
         let count = self.set_length(ty, set, state)?;
+        if self.set_inputs.contains(set) {
+            // Replay uses the parameter's sequence in insertion order.
+            state.path.push(format!("(= {values} {set})"));
+        }
         state.path.push(format!("(= (seq.len {values}) {count})"));
         // The snapshot is distinct only on its creation path, not on a skipped branch.
         if let Some(distinct) = self.set_counts.get(ty) {
@@ -1620,6 +1624,7 @@ impl<'a> Prover<'a> {
         let key = match &kind {
             Kind::Map(Type::Tuple(fields)) => &fields[0],
             Kind::Set(item) => {
+                self.set_inputs.insert(rows.to_owned());
                 if matches!(self.kind(item)?, Kind::Bool) {
                     return Ok(()); // Boolean sets count the two membership flags directly.
                 }

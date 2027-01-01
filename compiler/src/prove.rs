@@ -95,6 +95,7 @@ pub fn prove(
         set_counts: HashMap::default(),
         map_inputs: HashMap::default(),
         query_assertions: String::new(),
+        set_inputs: foldhash::HashSet::default(),
         set_views: HashMap::default(),
         selected_snapshots: HashMap::default(),
         map_views: HashMap::default(),
@@ -383,6 +384,8 @@ struct Prover<'a> {
     position_sorts: Vec<String>,
     /// The only key that may have changed since the previous map.
     map_writes: HashMap<Term, MapWrite>,
+    /// Only direct set parameters start as ordered, duplicate-free input rows.
+    set_inputs: foldhash::HashSet<Term>,
     /// Values list to the set type and receiver term at the time of the call.
     set_views: HashMap<Term, (Type, Term)>,
     /// Fresh snapshots that can supply a conditional list, not its other alternatives.
