@@ -554,6 +554,38 @@ fn fmt_check_names_the_files_and_the_command() {
     assert_eq!(text(&result.stderr), "these files need a new format: run `osso fmt`\n");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn fmt_check_accepts_a_formatted_file_from_a_cwd_longer_than_path_max() {
+    use std::fs::{File, create_dir, remove_dir_all, write};
+    use std::os::fd::AsRawFd;
+
+    let root =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-long-cwd-{}", std::process::id()));
+    create_dir(&root).expect("create long cwd fixture");
+    let run_check = || -> std::io::Result<Output> {
+        // Keep each path passed to the kernel short by opening one directory at a time.
+        let fd_path = |dir: &File| PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+        let component = "d".repeat(250);
+        let mut dir = File::open(&root)?;
+        for _ in 0..=libc::PATH_MAX as usize / (component.len() + 1) {
+            let child = fd_path(&dir).join(&component);
+            create_dir(&child)?;
+            dir = File::open(child)?;
+        }
+        let cwd = fd_path(&dir);
+        write(cwd.join("main.osl"), "fn main() {}\n")?;
+        Command::new(env!("CARGO_BIN_EXE_osso"))
+            .args(["fmt", "--check", "main.osl"])
+            .current_dir(cwd)
+            .output()
+    };
+    let result = run_check();
+    remove_dir_all(&root).expect("remove long cwd fixture");
+    let result = result.expect("run fmt --check from the long cwd fixture");
+    assert_eq!(result.status.code(), Some(0), "{result:?}");
+}
+
 #[test]
 fn compiler_stacks_leave_room_for_lowering_under_one_gib() {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stack_budget.osl");
