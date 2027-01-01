@@ -17,8 +17,10 @@ pure fn order<T: Ord>(left: T, right: T) -> int {
 }
 
 fn main() {
-    let nan = 0f / 0f;
-    let infinity = 1f / 0f;
+    let nan = float::nan();
+    let infinity = float::infinity();
+    assert(nan.is_nan() && nan != nan && !nan.is_finite());
+    assert(infinity == 1f / 0f && -infinity == -1f / 0f);
     let values = [2.5f, nan, -1f, infinity, 0f, 1e300f, -infinity, -0f, -1e-300f, 3f, nan, -2.5f];
     let sorted = values.sorted();
     assert(sorted.partition_point(item => item.compare(nan) < 0) == 10);

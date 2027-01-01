@@ -165,6 +165,16 @@ pub struct float: Show & Ord {
         3.141592653589793f
     }
 
+    /// Positive infinity. Use `-float::infinity()` for negative infinity.
+    pub pure fn infinity() -> float {
+        1f / 0f
+    }
+
+    /// A NaN. Test it with `x.is_nan()`, not `x == float::nan()`.
+    pub pure fn nan() -> float {
+        0f / 0f
+    }
+
     pub pure fn show(self) -> str;
 
     /// Rounded decimal text with exactly `digits` digits after the point, as `fixed` of a `num`.
