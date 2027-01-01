@@ -1620,6 +1620,56 @@ fn a_generic_failure_call_requires_a_named_error_even_when_matched() {
     assert_eq!(call("Failure {}"), NONE);
 }
 
+fn default_error_codes(declarations: &str, body: &str) -> Vec<&'static str> {
+    analysis_codes(&format!(
+        "struct Failure {{}}
+        pure fn use_it<T>() -> int {{
+            let _result: int ! T = Ok(0);
+            0
+        }}
+        {declarations}
+        fn main() {{ {body} }}"
+    ))
+}
+
+#[test]
+fn generic_record_defaults_check_only_omitted_fields() {
+    let declarations = "struct Record<T, U> {
+        marker: T,
+        other_marker: U,
+        value: int = use_it::<T>(),
+        other_value: int = use_it::<U>(),
+    }";
+    let check =
+        |fields| default_error_codes(declarations, &format!("let _ = Record {{ {fields} }};"));
+    assert_eq!(check("marker: (1, 2), other_marker: Failure {}"), ["E0310"]);
+    assert_eq!(check("marker: (1, 2), other_marker: Failure {}, value: 0"), NONE);
+    assert_eq!(check("marker: Failure {}, other_marker: (1, 2)"), ["E0310"]);
+    assert_eq!(check("marker: Failure {}, other_marker: (1, 2), other_value: 0"), NONE);
+    assert_eq!(check("marker: Failure {}, other_marker: Failure {}"), NONE);
+}
+
+#[test]
+fn generic_function_defaults_check_only_omitted_arguments() {
+    let declarations = "fn f<T>(x: T, n: int = use_it::<T>()) {}";
+    let check = |call| default_error_codes(declarations, &format!("{call};"));
+    assert_eq!(check("f((1, 2))"), ["E0310"]);
+    assert_eq!(check("f((1, 2), 0)"), NONE);
+    assert_eq!(check("f(n: 0, x: (1, 2))"), NONE);
+    assert_eq!(check("f(x: Failure {})"), NONE);
+}
+
+#[test]
+fn generic_trait_method_defaults_check_only_omitted_arguments() {
+    let declarations = "trait Sink { fn send<T>(self, x: T, n: int = use_it::<T>()); }
+        impl Sink for int { fn send<T>(self, x: T, n: int) {} }";
+    let check = |call| default_error_codes(declarations, &format!("{call};"));
+    assert_eq!(check("0.send((1, 2))"), ["E0310"]);
+    assert_eq!(check("0.send((1, 2), 0)"), NONE);
+    assert_eq!(check("0.send(n: 0, x: (1, 2))"), NONE);
+    assert_eq!(check("0.send(x: Failure {})"), NONE);
+}
+
 #[test]
 fn invalid_body_errors_name_the_callers_type_parameters() {
     let start = "fn fail<T>(x: T) { let result: int ! T = Err(x); print(result); }";
