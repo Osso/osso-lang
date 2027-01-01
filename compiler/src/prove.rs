@@ -222,11 +222,11 @@ struct ByteChecks {
 }
 
 impl State {
-    fn fork(mut self, condition: &str) -> (Self, Self) {
-        let mut yes = self.clone();
+    fn fork(&self, condition: &str) -> (Self, Self) {
+        let (mut yes, mut no) = (self.clone(), self.clone());
         yes.path.push(condition.to_owned());
-        self.path.push(format!("(not {condition})"));
-        (yes, self)
+        no.path.push(format!("(not {condition})"));
+        (yes, no)
     }
 
     /// Z3 can lose the unchanged suffix after checking the prefix of a replacement.
