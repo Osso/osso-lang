@@ -102,6 +102,24 @@ fn main() {
     assert(nan.atan().is_nan());
     assert((inf.atan() - half_pi).abs() < tolerance);
     assert(((-inf).atan() + half_pi).abs() < tolerance);
+    assert(3f.hypot(4f) == 5f);
+    assert((-3f).hypot(4f) == 5f);
+    assert(3f.hypot(-4f) == 5f);
+    for scale in [1e200f, 1e-200f] {
+        let expected = 5f * scale;
+        let length = (3f * scale).hypot(4f * scale);
+        assert(((length - expected) / expected).abs() < tolerance);
+    }
+    assert((3f * smallest).hypot(4f * smallest) == 5f * smallest);
+    assert(0f.hypot(-0f).show() == "0.0");
+    assert((-0f).hypot(0f).show() == "0.0");
+    assert((-0f).hypot(-0f).show() == "0.0");
+    for infinite in [inf, -inf] {
+        assert(infinite.hypot(payload_nan) == inf);
+        assert(payload_nan.hypot(infinite) == inf);
+    }
+    assert(3f.hypot(payload_nan).is_nan());
+    assert(payload_nan.hypot(3f).is_nan());
     assert_sqrt_float();
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
     print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));
