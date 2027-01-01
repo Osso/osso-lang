@@ -10,10 +10,31 @@ type Slot = (Origin, u32);
 
 type Entries = BTreeMap<(Slot, Origin, Vec<Type>), Vec<(Origin, Span)>>;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Vertex {
+    Parameter(Slot),
+    Layer(usize),
+}
+
 struct Chain {
     calls: MethodCalls,
-    steps: Vec<(Slot, Slot, Vec<Type>, Span)>,
+    steps: Vec<(Vertex, Vertex, Vec<Type>, Span)>,
     entries: Entries,
+}
+
+impl Chain {
+    /// Each layer forwards independently. Composing substitutions here would
+    /// double the type at each layer of a method that passes (x, x).
+    fn add_layers(&mut self, outer: Slot, inner: Slot, mut layers: Vec<Vec<Type>>, span: Span) {
+        let last = layers.pop().expect("at least the identity transfer");
+        let mut from = Vertex::Parameter(outer);
+        for args in layers {
+            let to = Vertex::Layer(self.steps.len());
+            self.steps.push((from, to, args, span));
+            from = to;
+        }
+        self.steps.push((from, Vertex::Parameter(inner), last, span));
+    }
 }
 
 pub(super) fn connect(
@@ -33,13 +54,13 @@ pub(super) fn connect(
     let mut indices = 0..;
     for ((root, body, args), callers) in chain.entries {
         let mut nodes = BTreeMap::new();
-        let mut node = |slot: Slot| {
+        let mut node = |vertex| {
             *nodes
-                .entry(slot)
+                .entry(vertex)
                 .or_insert_with(|| (owner, Some(Part::Forward(indices.next().unwrap()))))
         };
         for (source, supplied) in &chain.calls {
-            let call = node((*source, 0));
+            let call = node(Vertex::Parameter((*source, 0)));
             for &(caller, span) in &callers {
                 graph.edge(caller, (call, supplied.clone(), span));
             }
@@ -47,7 +68,7 @@ pub(super) fn connect(
         for (target, source, args, span) in &chain.steps {
             graph.edge(node(*target), (node(*source), args.clone(), *span));
         }
-        graph.edge(node(root), (body, args, callers[0].1));
+        graph.edge(node(Vertex::Parameter(root)), (body, args, callers[0].1));
     }
 }
 
@@ -71,8 +92,8 @@ fn trace(
                 continue;
             }
             if is_open(receiver) {
-                let (next, args) = transfer(relay, shared, graph, receiver, method, source)?;
-                chain.steps.push((slot, next, args, span));
+                let (next, layers) = transfer(relay, shared, graph, receiver, method, source)?;
+                chain.add_layers(slot, next, layers, span);
                 pending.push(next);
             } else {
                 let (body, args) = terminal(relay, shared, receiver, method)?;
@@ -148,20 +169,24 @@ fn transfer(
     relay: &Relay,
     shared: &Shared,
     graph: &Calls,
-    receiver: &Type,
+    mut receiver: &Type,
     method: &Callee,
     source: Origin,
-) -> Option<(Slot, Vec<Type>)> {
+) -> Option<(Slot, Vec<Vec<Type>>)> {
     if source.0.method.is_some() || source.1.is_some() {
         return None;
     }
-    if let Type::Param(index) = receiver {
-        return Some(((source, *index), identity(method)));
+    let mut layers = Vec::new();
+    while let Type::Named(named) = receiver {
+        let [inner] = named.args.as_ref() else { return None };
+        layers.push(wrapper_arguments(relay, shared, graph, named, method)?);
+        receiver = inner;
     }
-    let Type::Named(named) = receiver else { return None };
-    let [Type::Param(index)] = named.args.as_ref() else { return None };
-    let args = wrapper_arguments(relay, shared, graph, named, method)?;
-    Some(((source, *index), args))
+    let Type::Param(index) = receiver else { return None };
+    if layers.is_empty() {
+        layers.push(identity(method));
+    }
+    Some(((source, *index), layers))
 }
 
 fn wrapper_arguments(
