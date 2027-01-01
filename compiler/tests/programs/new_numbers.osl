@@ -13,6 +13,11 @@ fn main() {
     assert(0.00009999f.significant(2) == "0.0001");
     assert(5e-324f.significant(6) == "4.94066e-324");
     assert(1200f.significant(4) == "1200");
+    assert((-0.0001234f).significant(3) == "-0.000123");
+    assert(0.76f.significant(1) == "0.8");
+    assert(12.5f.significant(1) == "1e+01");
+    assert(9.96f.significant(2) == "10");
+    assert(2500f.significant(6) == "2500");
     assert((-0f).significant(3) == "-0");
     assert(0.5f.significant(2.pow(100)) == "0.5");
     let zero = 0.0f;
