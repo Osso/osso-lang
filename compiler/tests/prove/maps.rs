@@ -325,6 +325,18 @@ pure fn maps(a: Map<int, int>, b: Map<int, int>, flag: bool)
     assert(rows[0].0 != rows[1].0);
     assert(rows[0] == rows[rows.len() - 1]);
 }
+pure fn guarded(a: Map<int, int>, flag: bool) requires a.len() == 2 ensures true {
+    let rows = if flag { a.entries() } else { [(0, 0), (0, 0)] };
+    assert((rows[0].0 != rows[1].0) == flag);
+}
+pure fn appended(a: Map<int, int>, b: Map<int, int>, flag: bool, add: bool)
+    requires a.len() >= 2 && b.len() >= 2 ensures true {
+    let mut left = a.entries();
+    left.push(left[0]);
+    let mut rows = if flag { left } else { b.entries() };
+    if add { rows.push(rows[0]); }
+    assert(rows[0].0 != rows[1].0);
+}
 pure fn nested(a: Set<int>, b: Set<int>, first: bool, second: bool)
     requires a.len() == 2 && b.len() == 2 ensures true {
     let xs = if first { a.values() } else { b.values() };
@@ -360,6 +372,8 @@ pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2
             r#"proved: chosen_values "choose""#,
             r#"proved: chosen_values "two""#,
             r#"proved: chosen_values "maps""#,
+            r#"proved: chosen_values "guarded""#,
+            r#"proved: chosen_values "appended""#,
             r#"proved: chosen_values "nested""#,
             r#"proved: chosen_values "before""#,
             r#"disproved: chosen_values "changed""#,

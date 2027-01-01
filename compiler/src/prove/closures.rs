@@ -1600,21 +1600,47 @@ impl<'a> Prover<'a> {
             let member = self.checked_membership(ty, set, &item, state)?;
             state.path.push(format!("(=> {inside} {member})"));
         }
-        // Observe only possible sources, without assuming their creation paths ran.
-        let selected = self.selected_keys.get(list);
-        let distinct = matches!(selected, Some(DistinctBy::Item)).then_some(list);
-        for snapshot in self.snapshot_sources(list).iter().map(String::as_str).chain(distinct) {
-            let valid = self.has_index(snapshot, index);
-            let unit = one_item(&item_at(snapshot, index));
-            let first = format!("(seq.indexof {snapshot} {unit} 0)");
-            state.path.push(format!("(=> {valid} (= {first} {index}))"));
-        }
-        if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
-            state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);
-        } else if let Some(DistinctBy::EntryKey(pair)) = selected.cloned() {
-            state.path.push(self.key_position_fact(&pair, list, index, &inside)?);
+        if self.distinct_by(list).is_some() || self.read_choices.contains_key(list) {
+            state.path.push(self.view_position(list, index, &mut HashMap::default())?);
         }
         Ok((inside, item))
+    }
+
+    /// Guard each original view by its branch. A skipped map need not have valid rows.
+    fn view_position(
+        &mut self,
+        list: &str,
+        index: &str,
+        known: &mut HashMap<Term, Term>,
+    ) -> Step<Term> {
+        if let Some(fact) = known.get(list) {
+            return Ok(fact.clone());
+        }
+        if let Some((condition, left, right)) = self.read_choices.get(list).cloned() {
+            let yes = self.view_position(&left, index, known)?;
+            let no = self.view_position(&right, index, known)?;
+            let fact = format!("(ite {condition} {yes} {no})");
+            if self.in_closure {
+                return Ok(fact);
+            }
+            // Name shared choices so nested selections do not double the formula at each step.
+            let name = self.unused_name();
+            self.tell(&format!("(define-fun {name} () Bool {fact})"))?;
+            known.insert(list.into(), name.clone());
+            return Ok(name);
+        }
+        let inside = self.has_index(list, index);
+        if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
+            return self.key_position_fact(&pair, &map, index, &inside);
+        }
+        match self.distinct_by(list) {
+            Some(DistinctBy::EntryKey(pair)) => self.key_position_fact(&pair, list, index, &inside),
+            Some(DistinctBy::Item) => {
+                let unit = one_item(&item_at(list, index));
+                Ok(format!("(=> {inside} (= (seq.indexof {list} {unit} 0) {index}))"))
+            }
+            None => Ok("true".into()),
+        }
     }
 
     fn key_position_fact(

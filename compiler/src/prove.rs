@@ -97,7 +97,7 @@ pub fn prove(
         query_assertions: String::new(),
         set_inputs: foldhash::HashSet::default(),
         set_views: HashMap::default(),
-        selected_snapshots: HashMap::default(),
+        read_choices: HashMap::default(),
         selected_keys: HashMap::default(),
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
@@ -395,8 +395,8 @@ struct Prover<'a> {
     set_inputs: foldhash::HashSet<Term>,
     /// Values list to the set type and receiver term at the time of the call.
     set_views: HashMap<Term, (Type, Term)>,
-    /// Fresh snapshots that can supply a conditional list, not its other alternatives.
-    selected_snapshots: HashMap<Term, Vec<Term>>,
+    /// Condition and original list terms for reads through a choice of edited views.
+    read_choices: HashMap<Term, (Term, Term, Term)>,
     /// A uniqueness guarantee shared by both alternatives, not just a possible source.
     selected_keys: HashMap<Term, DistinctBy>,
     /// Writes grouped by set type, including writes through possibly equal indices.
@@ -886,8 +886,8 @@ impl<'a> Prover<'a> {
         {
             self.named_numbers.insert(name.clone(), value);
         }
-        if let Some(sources) = self.selected_snapshots.get(&term).cloned() {
-            self.selected_snapshots.insert(name.clone(), sources);
+        if let Some(choice) = self.read_choices.get(&term).cloned() {
+            self.read_choices.insert(name.clone(), choice);
         }
         if let Some(keys) = self.selected_keys.get(&term).cloned() {
             self.selected_keys.insert(name.clone(), keys);
@@ -1300,14 +1300,6 @@ impl<'a> Prover<'a> {
         Ok(vec![(joined, Exit::Value(self.short(result, ty)?))])
     }
 
-    fn snapshot_sources(&self, list: &str) -> &[Term] {
-        if let Some((snapshot, _)) = self.set_views.get_key_value(list) {
-            std::slice::from_ref(snapshot)
-        } else {
-            self.selected_snapshots.get(list).map_or(&[], Vec::as_slice)
-        }
-    }
-
     fn distinct_by(&self, list: &str) -> Option<DistinctBy> {
         if let Some(MapView { key_pair: Some(pair), entries, .. }) = self.map_views.get(list) {
             return Some(if *entries {
@@ -1324,22 +1316,21 @@ impl<'a> Prover<'a> {
 
     fn select(&mut self, condition: &str, a: &str, b: &str) -> Term {
         let value = format!("(ite {condition} {a} {b})");
-        let mut sources = [a, b]
-            .map(|side| {
-                self.snapshot_sources(self.read_sources.get(side).map_or(side, String::as_str))
-            })
-            .concat();
-        if !sources.is_empty() {
-            sources.sort_unstable();
-            sources.dedup();
-            self.selected_snapshots.insert(value.clone(), sources);
-        }
         if let Some(left) = self.distinct_by(a)
             && let Some(right) = self.distinct_by(b)
         {
             // Distinct entry keys imply distinct pairs, but not the converse.
             let shared = if left == right { left } else { DistinctBy::Item };
             self.selected_keys.insert(value.clone(), shared);
+        } else {
+            let [left, right] =
+                [a, b].map(|side| self.read_sources.get(side).map_or(side, String::as_str));
+            if [left, right].into_iter().any(|side| {
+                self.distinct_by(side).is_some() || self.read_choices.contains_key(side)
+            }) {
+                self.read_choices
+                    .insert(value.clone(), (condition.into(), left.into(), right.into()));
+            }
         }
         if self.char_views.contains(a) && self.char_views.contains(b) {
             self.char_views.insert(value.clone());
@@ -3304,7 +3295,8 @@ impl<'a> Prover<'a> {
             || self.reversed.contains_key(list)
             || self.char_views.contains(list)
             || self.selected_keys.contains_key(list)
-            || !self.snapshot_sources(list).is_empty()
+            || self.set_views.contains_key(list)
+            || self.read_choices.contains_key(list)
             || self.filters.contains_key(list)
             || self.concatenations.contains_key(list)
             || self.map_views.get(list).is_some_and(|view| view.key_pair.is_some())
