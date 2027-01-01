@@ -598,6 +598,8 @@ fn binding_support_writes_do_not_follow_links_into_sources() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+const BINDING_TEST_SOURCE: &[u8] = b"test \"yes\" { assert(true); }\n";
+
 #[test]
 fn binding_support_writes_reject_symlinked_inputs() {
     use std::os::unix::fs::symlink;
@@ -622,8 +624,7 @@ fn binding_support_writes_reject_symlinked_inputs() {
     }
     let test = root.join("src/main.test.osl");
     let output = support.join("Cargo.toml");
-    let before = b"test \"yes\" { assert(true); }\n";
-    std::fs::write(&output, before).unwrap();
+    std::fs::write(&output, BINDING_TEST_SOURCE).unwrap();
     symlink(&output, &test).unwrap();
     let result = std::process::Command::new(env!("CARGO_BIN_EXE_osso"))
         .args(["eval", "42"])
@@ -632,7 +633,75 @@ fn binding_support_writes_reject_symlinked_inputs() {
         .unwrap();
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("is an input"));
-    assert_eq!(std::fs::read(&test).unwrap(), before);
+    assert_eq!(std::fs::read(&test).unwrap(), BINDING_TEST_SOURCE);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn build_preserves_manifest_link_through_binding_support() {
+    use std::os::unix::fs::symlink;
+    let root = copy_binding_example("support-manifest-chain");
+    let manifest = root.join("osso.toml");
+    let support = root.join(".osso/osso-binding/Cargo.toml");
+    let saved = root.join("saved.toml");
+    let before = std::fs::read(&manifest).unwrap();
+    std::fs::create_dir_all(support.parent().unwrap()).unwrap();
+    std::fs::rename(&manifest, &saved).unwrap();
+    symlink(&saved, &support).unwrap();
+    symlink(&support, &manifest).unwrap();
+
+    let (_, errors, code) = osso(&["build", root.to_str().unwrap()]);
+    assert_eq!(code, 2, "{errors}");
+    assert!(errors.contains("is an input"), "{errors}");
+    assert_eq!(manifest.read_link().unwrap(), support);
+    assert_eq!(support.read_link().unwrap(), saved);
+    assert_eq!(std::fs::read(&saved).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn build_preserves_test_link_into_binding_target() {
+    use std::os::unix::fs::symlink;
+    let root = copy_binding_example("binding-target-input");
+    let test = root.join("src/main.test.osl");
+    let keep = root.join(".osso/bindings/target/keep");
+    std::fs::create_dir_all(keep.parent().unwrap()).unwrap();
+    std::fs::write(&keep, BINDING_TEST_SOURCE).unwrap();
+    symlink(&keep, &test).unwrap();
+
+    let (_, errors, code) = osso(&["build", root.to_str().unwrap()]);
+    assert_eq!(code, 2, "{errors}");
+    assert!(errors.contains("is an input"), "{errors}");
+    assert_eq!(test.read_link().unwrap(), keep);
+    assert_eq!(std::fs::read(&keep).unwrap(), BINDING_TEST_SOURCE);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn build_preserves_test_link_to_cached_binding_after_lock_regeneration() {
+    use std::os::unix::fs::symlink;
+    let root = copy_binding_example("binding-cache-input");
+    let build = ["build", root.to_str().unwrap()];
+    let (_, errors, code) = osso(&build);
+    assert_eq!(code, 0, "{errors}");
+
+    let object = std::fs::read_dir(root.join(".osso/bindings"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "so"))
+        .unwrap();
+    let test = root.join("src/main.test.osl");
+    let lock = root.join("bindings/Cargo.lock");
+    std::fs::write(&object, BINDING_TEST_SOURCE).unwrap();
+    symlink(&object, &test).unwrap();
+    std::fs::remove_file(&lock).unwrap();
+
+    let (_, errors, code) = osso(&build);
+    assert_eq!(code, 2, "{errors}");
+    assert!(errors.contains("is an input"), "{errors}");
+    assert!(lock.is_file(), "Cargo did not regenerate {}", lock.display());
+    assert_eq!(test.read_link().unwrap(), object);
+    assert_eq!(std::fs::read(&object).unwrap(), BINDING_TEST_SOURCE);
     std::fs::remove_dir_all(root).unwrap();
 }
 
