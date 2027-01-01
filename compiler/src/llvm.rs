@@ -605,18 +605,16 @@ done:
         writeln!(self.out, "define {linkage} {ty} @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
         let loops = outer_loops(function);
-        // Each lazy lookup and reference count adds several blocks. Keep them inline in
-        // loops unless many constants (such as a mixed list) dominate compilation.
-        let many_constants = function
-            .code
-            .iter()
-            .filter(|op| matches!(op, Op::Constant { .. }))
-            .nth(LARGE)
-            .is_some();
-        let compact = many_constants || (function.code.len() >= UNIT_SIZE && loops.is_empty());
+        // Expanding each lookup and reference count adds several blocks. A long mixed
+        // list needs compact lookups, but should not slow unrelated loops.
+        let many_constants =
+            function.code.iter().filter(|op| loads_constant(op)).nth(LARGE).is_some();
+        let compact = function.code.len() >= UNIT_SIZE && loops.is_empty();
         let mut writer = Writer {
             module: self,
-            helper_attr: if compact { " noinline" } else { "" },
+            compact,
+            many_constants,
+            helper_attr: "",
             next: 0,
             location: String::new(),
             current: String::new(),
@@ -672,9 +670,22 @@ fn float_instruction(operator: BinaryOp) -> &'static str {
     }
 }
 
+fn loads_constant(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::Constant { .. }
+            | Op::PeekConstant { .. }
+            | Op::Computed { .. }
+            | Op::PeekComputed { .. }
+            | Op::Shape { .. }
+    )
+}
+
 /// Writes the instructions of one function.
 struct Writer<'a, 'm> {
     module: &'a mut Module<'m>,
+    compact: bool,
+    many_constants: bool,
     helper_attr: &'static str,
     next: usize,
     /// The end of each instruction, with its source position.
@@ -953,6 +964,11 @@ impl Writer<'_, '_> {
                 self.start(&format!("G{index}"));
             }
             self.position = index;
+            self.helper_attr = if self.compact || (self.many_constants && loads_constant(op)) {
+                " noinline"
+            } else {
+                ""
+            };
             ownership.before(op);
             filled.before(op);
             if let Op::Jump(label) = op
