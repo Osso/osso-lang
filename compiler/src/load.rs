@@ -190,9 +190,37 @@ fn write_names(
     base: usize,
 ) -> Result<(), String> {
     let path = format!("/tmp/perf-{}.map", std::process::id());
-    let line = |(start, end, name)| format!("{:x} {:x} {name}\n", base + start, end - start);
-    let text: String = functions.into_iter().map(line).collect();
-    std::fs::write(&path, text).map_err(|error| format!("{path}: {error}"))
+    write_map(Path::new(&path), functions, base).map_err(|error| format!("{path}: {error}"))
+}
+
+fn write_map(
+    path: &Path,
+    functions: impl IntoIterator<Item = (usize, usize, String)>,
+    base: usize,
+) -> io::Result<()> {
+    system::write_atomic(path, false, |file| {
+        let mut output = io::BufWriter::new(file);
+        for (start, end, name) in functions {
+            writeln!(output, "{:x} {:x} {name}", base + start, end - start)?;
+        }
+        output.flush()
+    })
+}
+
+#[test]
+fn profile_map_replaces_only_its_own_entry() {
+    use std::fs;
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target");
+    let root = system::create_temp_dir_in(&target).unwrap();
+    let source = root.join("main.osl");
+    let map = root.join("profile.map");
+    let original = b"fn main() {}\n";
+    fs::write(&source, original).unwrap();
+    std::os::unix::fs::symlink(&source, &map).unwrap();
+    write_map(&map, [(10, 27, "main".into())], 256).unwrap();
+    assert_eq!(fs::read(&map).unwrap(), b"10a 11 main\n");
+    assert_eq!(fs::read(&source).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
 }
 
 /// Replaces code from a file with a copy in plain memory, because `perf` reads the file of
