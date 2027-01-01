@@ -2,7 +2,6 @@ use crate::FAILURE;
 use foldhash::HashMap;
 use osso::format::format;
 use osso::imports::{fix_sources, with_certain_fixes};
-use osso::program::Source;
 use osso::project::{self, Project, collect_files, shown_path};
 use osso::span::Lines;
 use std::io::{self, Write};
@@ -94,7 +93,7 @@ fn write_source(path: &Path, formatted: &str) -> io::Result<()> {
 /// The sources of the projects around the files, with the corrections.
 #[derive(Default)]
 struct Projects {
-    known: HashMap<PathBuf, Vec<Source>>,
+    known: HashMap<PathBuf, String>,
 }
 
 impl Projects {
@@ -103,30 +102,15 @@ impl Projects {
     fn fixed(&mut self, path: &Path) -> Option<String> {
         let path = path.canonicalize().ok()?;
         let shown = shown_path(&path);
-        let find = |sources: &[Source]| {
-            sources.iter().find(|source| source.file == shown).map(|s| s.text.clone())
-        };
-        if let Some(text) = self.known.values().find_map(|sources| find(sources)) {
-            return Some(text);
+        if let Some(text) = self.known.get(&shown) {
+            return Some(text.clone());
         }
-        let around = project::load_around(path.parent()?).ok().flatten();
-        if let Some(project) = around
-            && let Some(root) = &project.root
-            && !self.known.contains_key(root)
-        {
-            let root = root.clone();
-            let sources = with_fixes(project.with_tests().ok()?);
-            let text = find(&sources);
-            self.known.insert(root, sources);
-            if text.is_some() {
-                return text;
-            }
+        let mut project = project::load(&path).and_then(Project::with_tests).ok()?;
+        fix_sources(&mut project.sources);
+        if project.root.is_none() {
+            return project.sources.into_iter().find(|source| source.file == shown).map(|s| s.text);
         }
-        find(&with_fixes(project::load(&path).and_then(Project::with_tests).ok()?))
+        self.known.extend(project.sources.into_iter().map(|source| (source.file, source.text)));
+        self.known.get(&shown).cloned()
     }
-}
-
-fn with_fixes(mut project: Project) -> Vec<Source> {
-    fix_sources(&mut project.sources);
-    project.sources
 }
