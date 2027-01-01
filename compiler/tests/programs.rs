@@ -417,6 +417,42 @@ fn deep_code_and_long_lines_compile() {
 }
 
 #[test]
+fn large_mixed_float_list_keeps_its_snapshot_in_release() {
+    const FLOAT_COUNT: u32 = 1760;
+    // Floats this large need objects, so the compiler must load them as constants.
+    let scale = 2_f64.powi(130);
+    let literals = (1..=FLOAT_COUNT)
+        .map(|index| format!("{:e}f", f64::from(index) * scale))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let length = FLOAT_COUNT + 1;
+    let source = format!(
+        "fn check_list(local: float) {{
+    let mut values = [local, {literals}];
+    let snapshot = values;
+    values[1] = -2f;
+    assert(values.len() == {length});
+    assert(values[0] == local);
+    assert(values[1] == -2f);
+    assert(snapshot.len() == {length});
+    assert(snapshot[0] == local);
+    for i in 1..{length} {{
+        assert(snapshot[i] == i.to_float() * {scale:e}f);
+    }}
+}}
+fn main() {{ check_list(-1.5f); }}
+"
+    );
+    let name = "large_mixed_float_list";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.osl"));
+    std::fs::write(&file, source).unwrap();
+    let release = run_release(name, file.to_str().unwrap(), &[]);
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(release.status.code(), Some(0), "{}", text(&release.stderr));
+    assert!(release.stderr.is_empty());
+}
+
+#[test]
 fn fmt_removes_unused_imports_from_a_standalone_file_beside_a_project() {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("fmt-standalone-{}", std::process::id()));
