@@ -14,12 +14,15 @@ use crate::value::{Data, Iterator, TypeId, Value};
 use std::cmp::Ordering;
 use std::io::Write;
 
-// Use the system math library until Rust stabilizes f64::erf and f64::erfc (#136321).
-// SAFETY: C double is binary64 on amd64. Both functions accept every bit pattern.
+// Use libm until Rust stabilizes erf, erfc and ln_gamma. lgamma_r writes the
+// sign to a caller-owned int instead of the shared signgam variable.
+// SAFETY: On amd64 Linux, double is binary64 and int is i32. All inputs are
+// valid. The sign reference supplies writable storage for the call.
 #[link(name = "m")]
 unsafe extern "C" {
     safe fn erf(x: f64) -> f64;
     safe fn erfc(x: f64) -> f64;
+    safe fn lgamma_r(x: f64, sign: &mut i32) -> f64;
 }
 
 /// Compiled code passes the address of the first argument and their number.
@@ -871,6 +874,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         ("float", "tanh") => native!(|a| Value::float(float(&a.value(0)).tanh())),
         ("float", "erf") => native!(|a| Value::float(erf(float(&a.value(0))))),
         ("float", "erfc") => native!(|a| Value::float(erfc(float(&a.value(0))))),
+        ("float", "lgamma") => native!(|a| Value::float(lgamma_r(float(&a.value(0)), &mut 0))),
         ("float", "asin") => native!(|a| Value::float(float(&a.value(0)).asin())),
         ("float", "acos") => native!(|a| Value::float(float(&a.value(0)).acos())),
         ("float", "atan") => native!(|a| Value::float(float(&a.value(0)).atan())),
