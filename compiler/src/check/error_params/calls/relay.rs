@@ -109,26 +109,12 @@ impl Relay {
 
     fn bind(&mut self, graph: &mut Calls, caller: Origin, known: &Receivers, edge: Edge) {
         let (callee, mut args, span) = edge;
-        let mut receivers = Receivers::new();
         let mut composed = self.composed.get(&caller).cloned().unwrap_or_default();
         let site = (callee, span.start);
         let depth = composed.get(&site).copied().unwrap_or(0);
         let compose = !known.is_empty()
             && (depth == 0 || (caller.0 == callee.0 && depth < self.wrapper_limit(callee, &args)));
-        let mut grew = false;
-        for &i in &self.slots[&callee] {
-            let receiver = match &args[i as usize] {
-                Type::Named(named) if compose => {
-                    let bound = bind_parts(named, known);
-                    grew |= &bound != named;
-                    bound
-                }
-                Type::Named(named) => named.clone(),
-                Type::Param(index) if known.contains_key(index) => known[index].clone(),
-                _ => continue,
-            };
-            receivers.insert(i, project(&receiver, &mut args));
-        }
+        let (receivers, grew) = bind_receivers(&self.slots[&callee], &mut args, known, compose);
         if receivers.is_empty() {
             return;
         }
@@ -168,6 +154,30 @@ impl Relay {
             .max()
             .unwrap_or(1)
     }
+}
+
+fn bind_receivers(
+    slots: &BTreeSet<u32>,
+    args: &mut Vec<Type>,
+    known: &Receivers,
+    compose: bool,
+) -> (Receivers, bool) {
+    let mut receivers = Receivers::new();
+    let mut grew = false;
+    for &i in slots {
+        let receiver = match &args[i as usize] {
+            Type::Named(named) if compose => {
+                let bound = bind_parts(named, known);
+                grew |= &bound != named;
+                bound
+            }
+            Type::Named(named) => named.clone(),
+            Type::Param(index) if known.contains_key(index) => known[index].clone(),
+            _ => continue,
+        };
+        receivers.insert(i, project(&receiver, args));
+    }
+    (receivers, grew)
 }
 
 /// Substitute known receiver declarations without expanding unrelated arguments.
