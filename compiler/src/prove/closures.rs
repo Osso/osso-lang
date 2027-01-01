@@ -1960,14 +1960,34 @@ impl<'a> Prover<'a> {
         )
     }
 
+    fn view_length(&self, view: &str, state: &State) -> Option<usize> {
+        // A set's backing list may contain duplicates. Only a map supplies a row count.
+        self.fold_length(view, state)
+            .or_else(|| self.fold_length(&self.map_views.get(view)?.map, state))
+    }
+
+    pub(super) fn shared_view_length(
+        &self,
+        selected: &str,
+        sides: [(&str, &State); 2],
+        path: &mut Vec<Term>,
+    ) {
+        if !self.selected_keys.contains_key(selected) {
+            return;
+        }
+        let [left, right] = sides.map(|(view, state)| self.view_length(view, state));
+        if let Some(n) = left
+            && right == Some(n)
+        {
+            path.push(format!("(= (seq.len {selected}) {n})"));
+        }
+    }
+
     /// A whole-list comparison need not read any individual row. If the other
     /// list equals this view, its keys must nevertheless all be different.
     pub(super) fn compared_keys(&mut self, view: &str, other: &str, state: &mut State) -> Step<()> {
         let Some(distinct) = self.distinct_by(view) else { return Ok(()) };
-        // A set's backing list may contain duplicates. Only a map supplies a row count.
-        let map = self.map_views.get(view).map(|source| source.map.as_str());
-        let count =
-            [other, view].into_iter().chain(map).find_map(|list| self.fold_length(list, state));
+        let count = self.fold_length(other, state).or_else(|| self.view_length(view, state));
         let Some(n @ 2..=STEP_LIMIT) = count else { return Ok(()) };
         let mut keys = Vec::with_capacity(n);
         for i in 0..n {

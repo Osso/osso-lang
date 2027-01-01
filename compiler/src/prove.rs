@@ -1381,9 +1381,16 @@ impl<'a> Prover<'a> {
             } else {
                 let ty = self.ty(frame, &frame.body.locals[local.0 as usize].ty);
                 *value = self.merge_local(&ty, condition, a, b)?;
+                self.shared_view_length(value, [(a, &left), (b, &right)], &mut state.path);
             }
         }
-        let value = if a == b { a } else { self.select(condition, &a, &b) };
+        let value = if a == b {
+            a
+        } else {
+            let selected = self.select(condition, &a, &b);
+            self.shared_view_length(&selected, [(&a, &left), (&b, &right)], &mut state.path);
+            selected
+        };
         Ok(vec![(state, Exit::Value(value))])
     }
 

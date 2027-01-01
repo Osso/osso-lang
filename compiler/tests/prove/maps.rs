@@ -317,7 +317,7 @@ pure fn two(a: Set<int>, b: Set<int>, flag: bool) requires a.len() == 2 && b.len
     assert(xs[0] != xs[1]);
 }
 pure fn maps(a: Map<int, int>, b: Map<int, int>, flag: bool)
-    requires a.len() == 2 && b.len() == 2 ensures true {
+    requires a.len() >= 2 && b.len() >= 2 ensures true {
     let keys = if flag { a.keys() } else { b.keys() };
     assert(keys[0] != keys[1]);
     let rows = if flag { a.entries() } else { b.entries() };
@@ -393,12 +393,13 @@ pure fn nested(a: Set<int>, b: Set<int>, c: Set<int>, first: bool, second: bool)
     let selected = if second { inner } else { c.values() };
     selected != [1, 1]
 }
-pure fn reassigned(left: Map<int, int>, right: Map<int, int>, flag: bool) -> bool
+pure fn reassigned(left: Map<int, int>, right: Map<int, int>, flag: bool, xs: List<int>) -> bool
+    requires left.len() == 2 && right.len() == 2 && xs.len() >= 2 && xs[0] == xs[1]
     ensures result
 {
     let mut keys = left.keys();
     if flag { keys = right.keys(); }
-    keys != [1, 1]
+    keys != xs
 }
 pure fn pairs(a: Map<int, int>, b: Set<(int, int)>, flag: bool) -> bool
     requires a.is_empty() && b.values() == [(1, 2), (1, 3)]
