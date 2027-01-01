@@ -1749,15 +1749,36 @@ fn assert_implicit_body_error_codes(declaration: &str, body: &str, tuple_codes: 
 }
 
 #[test]
-fn implicit_ordering_checks_generic_errors_used_only_in_compare() {
+fn ordering_checks_generic_errors_used_only_in_compare() {
     let declaration = "struct A<T>: Ord {
         x: T,
         pub pure fn compare(self, other: A<T>) -> int { let _a: int ! T = Ok(0); 0 }
-    }";
-    for operator in ["<", "<=", ">", ">=", "=="] {
-        let body = format!("let a = A {{ x: value }}; let _ = a {operator} a;");
-        let tuple_codes: &[&str] = if operator == "==" { &NONE } else { &["E0310"] };
+    }
+    fn less<T: Ord>(x: T, y: T) -> bool { x < y }
+    fn ignore<T: Ord>(_x: T) -> int { 0 }";
+    let check = |expression, tuple_codes: &[&str]| {
+        let body = format!("let a = A {{ x: value }}; let _ = {expression};");
         assert_implicit_body_error_codes(declaration, &body, tuple_codes);
+    };
+    for expression in [
+        "a < a",
+        "a <= a",
+        "a > a",
+        "a >= a",
+        "(a, 0) < (a, 0)",
+        "a.compare(a)",
+        "[a, a].sorted_by(x => x)",
+        "[a, a].min_by(x => x)",
+        "[a, a].max_by(x => x)",
+        "[a, a].sorted()",
+        "[a, a].min()",
+        "[a, a].max()",
+        "less(a, a)",
+    ] {
+        check(expression, &["E0310"]);
+    }
+    for expression in ["a == a", "ignore(a)", "[a, a].sorted_by(x => 0)"] {
+        check(expression, &NONE);
     }
 }
 
