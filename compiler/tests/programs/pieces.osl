@@ -1,6 +1,7 @@
 //! Files that are read and written in pieces.
 use std::fs;
 use std::fs::{IoError, Reader, Writer};
+use std::io;
 
 fn count(path: str) -> int ! IoError {
     let mut count = 0;
@@ -37,6 +38,28 @@ fn change_in_place(path: str) -> () ! IoError {
     end.set_len(2)?;
     end.write("f")?;
     print(fs::read_bytes(path)?);
+}
+
+fn check_read_up_to(reader: Reader) -> () ! IoError {
+    let oversized = 18446744073709551616;
+    reader.seek(2)?;
+    assert(reader.read_exact(100).is_err());
+    assert(reader.read_up_to(0)? == b"");
+    assert(reader.read_up_to(-1)? == b"");
+    assert(reader.read_up_to(2)? == b"bc");
+    assert(reader.read_up_to(3)? == b"d\n");
+    assert(reader.read_up_to(1)? == b"");
+    reader.seek(5)?;
+    assert(reader.read_up_to(oversized)? == b"\n");
+
+    let input = io::Input::File(reader);
+    reader.seek(3)?;
+    assert(input.read_exact(100).is_err());
+    assert(input.read_up_to(0)? == b"");
+    assert(input.read_up_to(-1)? == b"");
+    assert(input.read_up_to(1)? == b"c");
+    assert(input.read_up_to(oversized)? == b"d\n");
+    assert(input.read_up_to(1)? == b"");
 }
 
 fn main() -> () ! IoError {
@@ -98,6 +121,7 @@ fn main() -> () ! IoError {
     print(message(reader.read_exact(100)));
     reader.seek(3)?;
     print(reader.read_line()?);
+    check_read_up_to(reader)?;
     change_in_place(path)?;
     print(message(Writer::open(fs::join(directory, "none"))));
     fs::remove_dir_all(directory)?;
