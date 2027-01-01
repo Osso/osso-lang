@@ -458,6 +458,10 @@ pure fn large() -> int
 pure fn scale(x: num) -> num
     ensures result == x
 { x.ldexp(-1200).ldexp(1200) }
+pure fn binary_symbolic(e: int) -> int
+    requires e >= 0 && e <= 64
+    ensures result == 1.shift_left(e)
+{ 2.pow(e) }
 pure fn binary_limit() -> bool
     ensures result
 { 2.pow(4096) == 2.pow(4095) * 2 }
@@ -484,6 +488,7 @@ pure fn bad_scale() -> num
             r#"disproved: powers "invalid""#,
             r#"unknown: powers "large""#,
             r#"proved: powers "scale""#,
+            r#"proved: powers "binary_symbolic""#,
             r#"proved: powers "binary_limit""#,
             r#"unknown: powers "beyond""#,
             r#"proved: powers "zero""#,
@@ -543,6 +548,12 @@ fn signed_shifts_round_down_and_replay_invalid_counts() {
     requires bits == 4
     ensures result == n * 16
 { n.shift_left(bits) }
+pure fn large_round_trip(n: int) -> int
+    ensures result == n
+{ n.shift_left(4096).shift_right(4096) }
+pure fn too_large(n: int) -> int
+    ensures result == n
+{ n.shift_left(4097).shift_right(4097) }
 pure fn truncated() -> int
     ensures result == -1
 { (-3).shift_right(1) }
@@ -568,6 +579,8 @@ pure fn large(bits: int) -> int
         verdicts_without_locations(&report),
         [
             r#"proved: shifts "scale""#,
+            r#"proved: shifts "large_round_trip""#,
+            r#"unknown: shifts "too_large""#,
             r#"disproved: shifts "truncated""#,
             r#"disproved: shifts "negative""#,
             r#"disproved: shifts "invalid""#,

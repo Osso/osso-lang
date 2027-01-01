@@ -3464,7 +3464,7 @@ impl<'a> Prover<'a> {
                 _ => integer_power(base, count, state),
             };
         }
-        let scale = self.shift_factor(count, state)?;
+        let scale = self.binary_power(count, state)?;
         Ok(match path {
             "int::shift_right" => format!("(div {base} {scale})"),
             _ if base == "1" => scale,
@@ -3478,27 +3478,19 @@ impl<'a> Prover<'a> {
             let value = solver::read_number(count, |name| closures::known_integer(name, state))?;
             usize::try_from(value.as_small()?).ok()
         });
-        if let Some(n) = exponent
-            && n > POWER_LIMIT
-            && n <= BINARY_POWER_LIMIT
-        {
+        if let Some(n @ 0..=BINARY_POWER_LIMIT) = exponent {
             let power = number::shift_left(&Value::int(1), &Value::int(n as i64))
                 .expect("the binary exponent fits u32");
             return Ok(show(&power));
-        }
-        self.shift_factor(count, state)
-    }
-
-    fn shift_factor(&mut self, count: &str, state: &mut State) -> Step<Term> {
-        if let Some(n @ 0..=POWER_LIMIT) = known_power(count, state) {
-            return Ok((1u128 << n).to_string());
         }
         // The runtime range check already established a nonnegative count.
         state.path.push(format!("(> {count} {POWER_LIMIT})"));
         let exceeds_limit = self.may_reach(state);
         state.path.pop();
         if exceeds_limit? {
-            return unknown(format!("`prove` needs a shift count in 0..={POWER_LIMIT}"));
+            return unknown(format!(
+                "`prove` needs a known binary exponent in 0..={BINARY_POWER_LIMIT} or a symbolic one in 0..={POWER_LIMIT}"
+            ));
         }
         let cases: String =
             (0..POWER_LIMIT).map(|n| format!("(ite (= bits {n}) {} ", 1u128 << n)).collect();
