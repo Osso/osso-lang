@@ -553,6 +553,40 @@ pure fn nested(xs: List<int>, ys: List<int>, key: int) ensures true {
 }
 
 #[test]
+fn conditional_reversal_tracks_membership_of_the_selected_list() {
+    let file = "chosen_reverse.osl";
+    write_program(
+        file,
+        r#"pure fn choose(xs: List<int>, ys: List<int>, x: int, flag: bool) -> bool
+    ensures result == (if flag { xs.contains(x) } else { ys.contains(x) })
+{ (if flag { xs.reversed() } else { ys.reversed() }).contains(x) }
+pure fn joined(xs: List<int>, x: int, flag: bool) -> bool
+    ensures result == (xs.contains(x) || x == 2)
+{
+    let r = if flag { xs.reversed() } else { xs };
+    (r + [2]).contains(x)
+}
+pure fn wrong(xs: List<int>, x: int, flag: bool) -> bool
+    requires xs.contains(x) && x != 2
+    ensures result
+{ (if flag { xs.reversed() } else { [2] }).contains(x) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: chosen_reverse "choose""#,
+            r#"proved: chosen_reverse "joined""#,
+            r#"disproved: chosen_reverse "wrong""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("flag = false"), "{report}");
+}
+
+#[test]
 fn reversal_preserves_members_and_distinct_counts_until_an_edit() {
     let file = "reversed_members.osl";
     write_program(

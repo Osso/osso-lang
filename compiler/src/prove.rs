@@ -1382,7 +1382,9 @@ impl<'a> Prover<'a> {
             let [left, right] =
                 [a, b].map(|side| self.read_sources.get(side).map_or(side, String::as_str));
             if [left, right].into_iter().any(|side| {
-                self.distinct_by(side).is_some() || self.read_choices.contains_key(side)
+                self.distinct_by(side).is_some()
+                    || self.read_choices.contains_key(side)
+                    || self.reversed.contains_key(side)
             }) {
                 self.read_choices
                     .insert(value.clone(), (condition.into(), left.into(), right.into()));

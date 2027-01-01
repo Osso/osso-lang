@@ -1427,7 +1427,9 @@ impl<'a> Prover<'a> {
             if !seen.insert(source) {
                 continue;
             }
-            if let Some(original) = self.reversed.get(source) {
+            if let Some((_, left, right)) = self.read_choices.get(source) {
+                self.choice_membership([left, right], key, state, &mut pending);
+            } else if let Some(original) = self.reversed.get(source) {
                 let unit = one_item(key);
                 let hit = self.list_contains(original, key);
                 state.path.push(format!("(= (seq.contains {source} {unit}) {hit})"));
@@ -1450,6 +1452,27 @@ impl<'a> Prover<'a> {
                 pending.push(input);
             } else {
                 self.collect_list_sources(source, &mut pending);
+            }
+        }
+    }
+
+    /// A skipped branch need not satisfy its view facts. Only relate fresh
+    /// reversal symbols to their raw inputs; the ite selects the member.
+    fn choice_membership<'b>(
+        &self,
+        sides: [&'b str; 2],
+        key: &str,
+        state: &mut State,
+        pending: &mut Vec<&'b str>,
+    ) {
+        for side in sides {
+            if let Some(rows) = self.reversed.get(side) {
+                let unit = one_item(key);
+                state
+                    .path
+                    .push(format!("(= (seq.contains {side} {unit}) (seq.contains {rows} {unit}))"));
+            } else if self.read_choices.contains_key(side) {
+                pending.push(side);
             }
         }
     }
