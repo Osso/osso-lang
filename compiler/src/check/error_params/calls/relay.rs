@@ -154,42 +154,53 @@ impl Relay {
         graph.edge(caller, (node, args, span));
     }
 
-    /// One forwarding method can shift an error by one argument per layer. Repeat
-    /// only simple cycles: branches or duplicated receivers can grow exponentially.
+    /// One forwarding method can shift an error by one argument per layer.
     fn allow_linear_cycles(&mut self) {
         let groups = crate::check::components(&self.forwards);
-        let mut blocked = super::HashSet::default();
-        let mut candidates = Vec::new();
+        let mut cycles = HashMap::<_, Vec<_>>::default();
         for (&source, edges) in &self.forwards {
-            let group = groups[&source];
-            let mut inside =
-                edges.iter().enumerate().filter(|(_, (target, _))| groups[target] == group);
-            let Some((index, (target, route))) = inside.next() else { continue };
-            if inside.next().is_some() || !self.linear_receiver(source, *target, &route.args) {
-                blocked.insert(group);
+            for (index, (target, _)) in edges.iter().enumerate() {
+                if groups[&source] == groups[target] {
+                    cycles.entry(groups[&source]).or_default().push((source, index));
+                }
+            }
+        }
+        for sites in cycles.into_values() {
+            if !self.linear_growth(&sites) {
                 continue;
             }
-            candidates.push((source, index));
-        }
-        for (source, index) in candidates {
-            if !blocked.contains(&groups[&source]) {
+            for (source, index) in sites {
                 self.forwards.get_mut(&source).unwrap()[index].1.limit =
                     *self.slots[&source].values().next().unwrap();
             }
         }
     }
 
-    fn linear_receiver(&self, source: Origin, target: Origin, args: &[Type]) -> bool {
-        let (from, to) = (&self.slots[&source], &self.slots[&target]);
-        if from.len() != 1 || to.len() != 1 {
-            return false;
+    /// A simple cycle fixes the order of wrappers. With branches, a single wrapper
+    /// still gives only one receiver shape per depth, not exponentially many orders.
+    fn linear_growth(&self, sites: &[(Origin, usize)]) -> bool {
+        let mut sources = super::HashSet::default();
+        let mut wrappers = super::HashSet::default();
+        for &(source, index) in sites {
+            let (target, route) = &self.forwards[&source][index];
+            let (from, to) = (&self.slots[&source], &self.slots[target]);
+            if from.len() != 1 || to.len() != 1 {
+                return false;
+            }
+            sources.insert(source);
+            let slot = *to.keys().next().unwrap() as usize;
+            let part = match &route.args[slot] {
+                Type::Named(named) if named.args.len() == 1 => {
+                    wrappers.insert(named.item);
+                    &named.args[0]
+                }
+                ty => ty,
+            };
+            if !matches!(part, Type::Param(i) if from.contains_key(i)) {
+                return false;
+            }
         }
-        let slot = *to.keys().next().unwrap() as usize;
-        let part = match &args[slot] {
-            Type::Named(named) if named.args.len() == 1 => &named.args[0],
-            ty => ty,
-        };
-        matches!(part, Type::Param(i) if from.contains_key(i))
+        sources.len() == sites.len() || wrappers.len() <= 1
     }
 }
 
