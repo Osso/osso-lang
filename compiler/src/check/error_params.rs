@@ -254,7 +254,7 @@ impl Uses {
                 self.ordered.insert(*index);
             }
             Type::Tuple(parts) => {
-                for part in parts {
+                for part in parts.iter() {
                     self.order(shared, part, span);
                 }
             }
@@ -296,9 +296,24 @@ impl Uses {
         }
     }
 
+    /// The prelude's native sort and extrema operations order their `Ord` argument.
+    fn native_orders(
+        &mut self,
+        shared: &Shared,
+        signature: &FunctionSignature,
+        args: &[Type],
+        span: Span,
+    ) {
+        let args = args.iter().skip(signature.outer_generics);
+        for (generic, arg) in signature.generics.iter().zip(args) {
+            if generic.bounds.iter().any(|bound| bound.item == shared.builtin.ord) {
+                self.order(shared, arg, span);
+            }
+        }
+    }
+
     fn call(&mut self, checker: &Checker, callee: &Callee, supplied: Option<&[Arg]>, span: Span) {
         let signature = checker.callee_signature(callee);
-        let id = BodyId { item: callee.item, method: callee.method };
         let ord = checker.builtin().ord;
         if callee.item == ord
             && let Some(receiver) = &callee.implementer
@@ -306,15 +321,10 @@ impl Uses {
             self.order(checker.shared, receiver, span);
             return;
         }
-        // The prelude's native sort and extrema operations order their `Ord` argument.
         if !signature.has_body && callee.item.module == ord.module {
-            let args = callee.type_args.iter().skip(signature.outer_generics);
-            for (generic, arg) in signature.generics.iter().zip(args) {
-                if generic.bounds.iter().any(|bound| bound.item == ord) {
-                    self.order(checker.shared, arg, span);
-                }
-            }
+            self.native_orders(checker.shared, signature, &callee.type_args, span);
         }
+        let id = BodyId { item: callee.item, method: callee.method };
         // A trait supplies the defaults even when an implementation supplies the body.
         if let Some(args) = supplied
             && !callee.type_args.is_empty()
