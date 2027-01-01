@@ -88,13 +88,13 @@ pub struct Date: Show & Ord {
     pub pure fn from_day_number(number: int) -> Date {
         let days = number + 719468;
         // The calendar repeats after 400 years, which are 146097 days.
-        let rest = days % 146097;
+        let (cycle, rest) = days.div_rem(146097);
         let year = (rest - rest.div(1460) + rest.div(36524) - rest.div(146096)).div(365);
         let day_of_year = rest - (365 * year + year.div(4) - year.div(100));
         let month = (5 * day_of_year + 2).div(153);
         let is_next_year = month >= 10;
         Date {
-            year: days.div(146097) * 400 + year + if is_next_year { 1 } else { 0 },
+            year: cycle * 400 + year + if is_next_year { 1 } else { 0 },
             month: if is_next_year { month - 9 } else { month + 3 },
             day: day_of_year - (153 * month + 2).div(5) + 1,
         }

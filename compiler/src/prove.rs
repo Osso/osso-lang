@@ -4366,11 +4366,16 @@ impl<'a> Prover<'a> {
                 let (less, greater) = self.order_terms(receiver.expect("a method"), a, b, state)?;
                 format!("(ite {less} (- 1) (ite {greater} 1 0))")
             }
-            "int::div" => {
+            "int::div" | "int::div_rem" => {
                 self.require(state, format!("(not (= {b} 0))"), site)?;
-                format!(
+                let quotient = format!(
                     "(ite (and (< {b} 0) (not (= (mod {a} {b}) 0))) (- (div {a} {b}) 1) (div {a} {b}))"
-                )
+                );
+                if path == "int::div" {
+                    quotient
+                } else {
+                    self.data(ty, 0, &[quotient, floor_remainder(a, b)])?
+                }
             }
             "int::bit_and" | "int::bit_or" | "int::bit_xor" => bit_operation(path, a, b, state)?,
             "int::pow" | "int::shift_left" | "int::shift_right" => {

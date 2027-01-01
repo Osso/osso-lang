@@ -621,6 +621,37 @@ pure fn large(bits: int) -> int
 }
 
 #[test]
+fn paired_division_proves_signed_results_and_replays_zero() {
+    let file = "paired_division.osl";
+    write_program(
+        file,
+        r#"pure fn signed(a: int, b: int) -> (int, int)
+    requires b != 0
+    ensures result == (a.div(b), a % b)
+{ a.div_rem(b) }
+pure fn negative() -> (int, int)
+    ensures result == (-3, -2)
+{ 7.div_rem(-3) }
+pure fn unchecked(b: int) -> (int, int)
+    ensures result.0 == result.0
+{ 1.div_rem(b) }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: paired_division "signed""#,
+            r#"proved: paired_division "negative""#,
+            r#"disproved: paired_division "unchecked""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("division by zero"), "{report}");
+}
+
+#[test]
 fn ratio_literals_use_lowest_terms_and_reject_zero_divisors() {
     let file = "ratios.osl";
     write_program(

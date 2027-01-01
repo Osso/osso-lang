@@ -808,6 +808,30 @@ fn panic_message(name: &str, source: &str) -> (String, String) {
 }
 
 #[test]
+fn paired_division_matches_signed_scalars_in_both_modes() {
+    let source = r#"fn main() {
+        let wide = 2.pow(127);
+        let large = 2.pow(300) + 17;
+        for a in [0, 7, -7, -wide, wide - 1, large, -large] {
+            for b in [1, -1, 3, -3, wide, -wide, large, -large] {
+                if a.div_rem(b) != (a.div(b), a % b) { panic("wrong pair"); }
+            }
+        }
+        print(7.div_rem(-3));
+        print(1.div_rem(0));
+    }"#;
+    let name = "paired_division";
+    let (stdout, message) = panic_message(name, source);
+    assert_eq!(stdout, "(-3, -2)\n");
+    assert_eq!(message, "division by zero");
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("paired_division.osl");
+    let release = run_release(name, file.to_str().unwrap(), &[]);
+    assert_eq!(release.status.code(), Some(101));
+    assert_eq!(text(&release.stdout), stdout);
+    assert!(text(&release.stderr).contains(&message));
+}
+
+#[test]
 fn exact_powers_reject_out_of_range_exponents() {
     for (method, exponent, rejected) in [
         ("pow", -1_i64, -1_i64),
