@@ -1,7 +1,7 @@
 use super::{Context, add_opened, lower};
 use crate::analysis::analyze;
 use crate::bindings::Bindings;
-use crate::ir::{Callee, Function, FunctionId, Helper, Op, verify};
+use crate::ir::{Callee, Constant, Function, FunctionId, Helper, Op, verify};
 use crate::parts::split;
 use crate::program::{Program, Source};
 use crate::standard;
@@ -476,6 +476,37 @@ fn an_option_of_the_runtime_that_nothing_needs_whole_has_no_object() {
     };
     let whole = opened("print([found].len());");
     assert_eq!(opened("if let Some(text) = found { print(text); }"), whole + 1);
+}
+
+#[test]
+fn a_literal_list_with_negated_values_is_shared() {
+    let Forms { dev, release, main } = both_forms(
+        "const OFFSET: int = 11;
+        fn main() { print([(-0f, -3), (-1.25f, -OFFSET)]); }",
+    );
+    let main = main.unwrap();
+    let expected = Constant::List(Box::new([
+        Constant::Tuple(Box::new([
+            Constant::Float((-0.0_f64).to_bits()),
+            Constant::Number("-3".into()),
+        ])),
+        Constant::Tuple(Box::new([
+            Constant::Float((-1.25_f64).to_bits()),
+            Constant::Number("-11".into()),
+        ])),
+    ]));
+    for (mode, functions) in [("dev", dev), ("release", release)] {
+        let entry = functions.iter().find(|f| f.id == main).unwrap();
+        let lists: Vec<_> = entry
+            .code
+            .iter()
+            .filter_map(|op| match op {
+                Op::Constant { constant: list @ Constant::List(_), .. } => Some(list),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lists, [&expected], "{mode}");
+    }
 }
 
 #[test]
