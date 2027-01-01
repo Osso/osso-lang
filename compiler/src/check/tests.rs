@@ -1972,6 +1972,7 @@ fn mixed_recursive_trait_receiver_branches_forward_error_demands() {
     let mut split = [keep_z, keep_z, keep_z, keep_z, "x, y, (z, 1)", keep_z];
     assert_eq!(check(split, entry, ""), NONE, "tuple stays in Z");
     split[5] = "z, x, y";
+    assert_eq!(check(split, "wrap(0); wrap(1);", ""), ["E0310", "E0310"]);
 
     let assert_entries = |helpers: &str, int_call, bool_call| {
         let both_calls = format!("{bool_call} {int_call}");

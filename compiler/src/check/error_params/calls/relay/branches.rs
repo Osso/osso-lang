@@ -2,16 +2,18 @@
 //! therefore calls through W *back* to A's receiver. Follow the method arguments
 //! over those reverse edges instead of constructing every possible wrapper stack.
 
-use super::{Callee, Calls, Edge, Origin, Part, Relay, Shared, Span, Type, select};
+use super::{Callee, Calls, Origin, Part, Relay, Shared, Span, Type, select};
 use crate::check::error_params::is_open;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Slot = (Origin, u32);
 
+type Entries = BTreeMap<(Slot, Origin, Vec<Type>), Vec<(Origin, Span)>>;
+
 struct Chain {
     calls: MethodCalls,
     steps: Vec<(Slot, Slot, Vec<Type>, Span)>,
-    entries: Vec<(Origin, Slot, Edge)>,
+    entries: Entries,
 }
 
 pub(super) fn connect(
@@ -29,20 +31,23 @@ pub(super) fn connect(
     // one cycle, restarting the slot map for each concrete implementation.
     let owner = sites[0].0.0;
     let mut indices = 0..;
-    for (caller, root, edge) in chain.entries {
+    for ((root, body, args), callers) in chain.entries {
         let mut nodes = BTreeMap::new();
         let mut node = |slot: Slot| {
             *nodes
                 .entry(slot)
                 .or_insert_with(|| (owner, Some(Part::Forward(indices.next().unwrap()))))
         };
-        for (source, args) in &chain.calls {
-            graph.edge(caller, (node((*source, 0)), args.clone(), edge.2));
+        for (source, supplied) in &chain.calls {
+            let call = node((*source, 0));
+            for &(caller, span) in &callers {
+                graph.edge(caller, (call, supplied.clone(), span));
+            }
         }
         for (target, source, args, span) in &chain.steps {
             graph.edge(node(*target), (node(*source), args.clone(), *span));
         }
-        graph.edge(node(root), edge);
+        graph.edge(node(root), (body, args, callers[0].1));
     }
 }
 
@@ -53,7 +58,7 @@ fn trace(
     members: &BTreeSet<Origin>,
 ) -> Option<Chain> {
     let (method, calls) = method_calls(relay, shared, graph, members)?;
-    let mut chain = Chain { calls, steps: Vec::new(), entries: Vec::new() };
+    let mut chain = Chain { calls, steps: Vec::new(), entries: Entries::new() };
     let mut pending: Vec<Slot> = members.iter().map(|&member| (member, 0)).collect();
     let mut seen = BTreeSet::new();
     while let Some(slot @ (target, index)) = pending.pop() {
@@ -70,8 +75,8 @@ fn trace(
                 chain.steps.push((slot, next, args, span));
                 pending.push(next);
             } else {
-                let edge = terminal(relay, shared, receiver, method, span)?;
-                chain.entries.push((source, slot, edge));
+                let (body, args) = terminal(relay, shared, receiver, method)?;
+                chain.entries.entry((slot, body, args)).or_default().push((source, span));
             }
         }
     }
@@ -126,8 +131,7 @@ fn terminal(
     shared: &Shared,
     receiver: &Type,
     method: &Callee,
-    span: Span,
-) -> Option<Edge> {
+) -> Option<(Origin, Vec<Type>)> {
     let Type::Named(named) = receiver else { return None };
     let (target, mut args) = select(shared, named, method)?;
     let body = (target, None);
@@ -136,7 +140,7 @@ fn terminal(
     }
     args.truncate(args.len().checked_sub(method.type_args.len())?);
     args.extend(identity(method));
-    Some((body, args, span))
+    Some((body, args))
 }
 
 /// A transparent wrapper's only obligation is its call on the inner receiver.
