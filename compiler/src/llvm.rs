@@ -318,6 +318,27 @@ impl Module<'_> {
         out.push_str("declare i64 @llvm.fshl.i64(i64, i64, i64)\ndeclare i64 @llvm.fshr.i64(i64, i64, i64)\n");
         // It runs the blocks that free values, and never stops a panic.
         out.push_str("declare i32 @__gcc_personality_v0(...)\n");
+        // The thread keeps the first result. Computed constants can unwind through this call.
+        let constants = offset_of!(Thread, constants);
+        let init = load_entry("%init", Entry::Constant);
+        writeln!(
+            out,
+            "define internal i64 @peek_constant(ptr %t, i64 %index) alwaysinline uwtable {{
+  %table = getelementptr i8, ptr %t, i64 {constants}
+  %base = load ptr, ptr %table, !invariant.load !{{}}
+  %place = getelementptr i64, ptr %base, i64 %index
+  %word = load i64, ptr %place
+  %missing = icmp eq i64 %word, 0
+  br i1 %missing, label %first, label %known
+first:
+  {init}
+  %value = call i64 %init(i64 %index) nomerge
+  ret i64 %value
+known:
+  ret i64 %word
+}}"
+        )
+        .unwrap();
         // The runtime counts references with plain additions too: a value belongs to one thread.
         write!(
             out,
@@ -586,7 +607,14 @@ done:
         let loops = outer_loops(function);
         // Expanding each reference count into several blocks makes LLVM spend much of its
         // time on control flow in generated code. Keep the fast path inside loops.
-        let compact = function.code.len() >= UNIT_SIZE && loops.is_empty();
+        // A mixed literal list can also need thousands of lazy constant lookups.
+        let many_constants = function
+            .code
+            .iter()
+            .filter(|op| matches!(op, Op::Constant { .. }))
+            .nth(LARGE)
+            .is_some();
+        let compact = many_constants || (function.code.len() >= UNIT_SIZE && loops.is_empty());
         let mut writer = Writer {
             module: self,
             count_attr: if compact { " noinline" } else { "" },
@@ -1464,19 +1492,7 @@ impl Writer<'_, '_> {
     /// A constant without a new reference: the thread keeps it.
     fn peek_constant(&mut self, target: Target) -> String {
         let index = self.number(target);
-        let (first, known) = (self.block(), self.block());
-        let table = offset_of!(Thread, constants);
-        let table = self.value(&format!("getelementptr i8, ptr %t, i64 {table}"));
-        let table = self.value(&format!("load ptr, ptr {table}, !invariant.load !{{}}"));
-        let place = self.value(&format!("getelementptr i64, ptr {table}, i64 {index}"));
-        let word = self.value(&format!("load i64, ptr {place}"));
-        let is_missing = self.value(&format!("icmp eq i64 {word}, 0"));
-        self.branch(&is_missing, &first, &known);
-        self.start(&first);
-        self.entry(Entry::Constant, "i64", &format!("i64 {index}"));
-        self.line(&format!("br label %{known}"));
-        self.start(&known);
-        self.value(&format!("load i64, ptr {place}"))
+        self.call_or_free(&format!("i64 @peek_constant(ptr %t, i64 {index}){}", self.count_attr))
     }
 
     fn native(&mut self, native: Native, words: &[String]) -> String {
