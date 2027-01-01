@@ -72,8 +72,9 @@ fn main() {
         assert(fraction.ldexp(exponent) == value);
     }
     let payload_nan = binary::float_from_bits(0xfff8000000000042, FloatFormat::F64).unwrap_or(0f);
-    assert(payload_nan.is_nan());
-    for value in [0f, -0f, inf, -inf, payload_nan] {
+    let signaling = binary::float_from_bits(0x7ff0000000000001, FloatFormat::F64).unwrap_or(0f);
+    assert(payload_nan.is_nan() && signaling.is_nan());
+    for value in [0f, -0f, inf, -inf, payload_nan, signaling] {
         let bits = binary::float_bits(value, FloatFormat::F64);
         let (fraction, exponent) = value.frexp();
         assert(exponent == 0 && binary::float_bits(fraction, FloatFormat::F64) == bits);

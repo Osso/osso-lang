@@ -433,6 +433,10 @@ pub(crate) fn frexp(value: f64) -> (f64, i64) {
 }
 
 pub(crate) fn ldexp(value: f64, exponent: &Value) -> f64 {
+    // Multiplication would quiet a signaling NaN and change its bits.
+    if !value.is_finite() {
+        return value;
+    }
     // Even the smallest subnormal overflows after 2098 upward shifts. In the
     // other direction the largest finite value rounds to zero after 2099.
     let shift = match exponent.as_wide() {
