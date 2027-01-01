@@ -330,15 +330,29 @@ fn build_number(term: &Term, resolve: &impl Fn(&str) -> Option<Value>) -> Option
         Term::Text(_) => None,
         Term::List(terms) => match &terms[..] {
             [Term::Word(word), value] if word == "to_real" => number(value),
-            [Term::Word(word), a, b] if word == "+" => Some(number::add(&number(a)?, &number(b)?)),
-            [Term::Word(word), a, b] if word == "-" => {
-                Some(number::subtract(&number(a)?, &number(b)?))
-            }
             [Term::Word(word), value] if word == "-" => Some(number::negate(&number(value)?)),
-            [Term::Word(word), a, b] if word == "/" => number::divide(&number(a)?, &number(b)?),
+            [Term::Word(op), a, b] if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
+                exact_binary(op, &number(a)?, &number(b)?)
+            }
             _ => None,
         },
     }
+}
+
+fn exact_binary(op: &str, a: &Value, b: &Value) -> Option<Value> {
+    match op {
+        "+" => Some(number::add(a, b)),
+        "-" => Some(number::subtract(a, b)),
+        "/" => number::divide(a, b),
+        "*" if small_factor(a) && small_factor(b) => Some(number::multiply(a, b)),
+        _ => None,
+    }
+}
+
+// Repeated squaring of named values can double their size at each definition.
+fn small_factor(value: &Value) -> bool {
+    let fits = |part: Value| number::to_big(&part).bits() <= 4096;
+    fits(number::numerator(value)) && fits(number::denominator(value))
 }
 
 /// `(fp sign exponent digits)` or a special value such as `(_ NaN 11 53)`.
@@ -382,6 +396,18 @@ mod tests {
             panic!("the solver accepted a non-boolean assertion");
         };
         assert!(message.starts_with("z3: (error "), "{message}");
+    }
+
+    #[test]
+    fn repeated_squaring_stops_for_large_numerators_and_denominators() {
+        for start in ["2", "(/ 1 2)"] {
+            let mut x = read_number(start, |_| None).unwrap();
+            let square = |x: &Value| read_number("(* x x)", |_| Some(x.clone()));
+            for _ in 0..12 {
+                x = square(&x).unwrap();
+            }
+            assert!(square(&x).is_none());
+        }
     }
 
     #[test]
