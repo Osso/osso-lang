@@ -16,7 +16,7 @@ type Group = Arc<[Type]>;
 enum Parameter {
     Error(u32),
     Supplied(Type),
-    Argument(u32),
+    Argument(ItemId, u32),
     Compared(u32, u32),
     AgainstClosed(u32),
     AgainstNested(u32, Vec<(Vec<Position>, u32)>),
@@ -292,19 +292,6 @@ fn substitute(group: &[Type], args: &[Type]) -> Vec<Type> {
     union_members(group.iter().map(|ty| ty.substitute(args, None)).collect())
 }
 
-/// Record each parameter and report whether the type is open.
-fn record_parameters(ty: &Type, mut record: impl FnMut(u32)) -> bool {
-    let mut open = false;
-    ty.visit_until(&mut |part| {
-        if let Type::Param(i) = part {
-            open = true;
-            record(*i);
-        }
-        false
-    });
-    open
-}
-
 /// A bare parameter can become any error. Named errors must share a declaration.
 fn compare_errors(left: &[Type], right: &[Type], found: &mut Comparisons) {
     // Two nested unions can have the same compressed path. Keep each set of
@@ -470,9 +457,14 @@ fn parameters(group: &[Type], args: &[Type]) -> Arc<Parameters> {
             found.members.insert(Parameter::Supplied(args[*i as usize].clone()));
             continue;
         }
-        record_parameters(member, |i| {
-            found.members.insert(Parameter::Argument(i));
-        });
+        if let Type::Named(error) = member {
+            member.visit_until(&mut |part| {
+                if let Type::Param(i) = part {
+                    found.members.insert(Parameter::Argument(error.item, *i));
+                }
+                false
+            });
+        }
     }
     // An unchanged pair can contain every comparison of a second pair that is still changing.
     let mut current = Comparisons { argument_depths: argument_depths(args), ..Default::default() };
