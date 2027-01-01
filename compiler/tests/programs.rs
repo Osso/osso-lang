@@ -411,6 +411,30 @@ fn deep_code_and_long_lines_compile() {
 }
 
 #[test]
+fn fmt_removes_unused_imports_from_a_standalone_file_beside_a_project() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("fmt-standalone-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("osso.toml"), "name = \"project\"\n").unwrap();
+    std::fs::write(root.join("src/main.osl"), "fn main() {}\n").unwrap();
+    let project_test = root.join("src/main.test.osl");
+    let invalid_utf8 = b"\xff";
+    std::fs::write(&project_test, invalid_utf8).unwrap();
+    let scratch = root.join("scratch.osl");
+    std::fs::write(&scratch, "use std::time;\nfn main() {}\n").unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_osso"))
+        .args(["fmt", "scratch.osl"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    assert_eq!(std::fs::read_to_string(scratch).unwrap(), "fn main() {}\n");
+    assert_eq!(std::fs::read(project_test).unwrap(), invalid_utf8);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn fmt_keeps_the_source_when_writing_fails() {
     let root =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-limit-{}", std::process::id()));
