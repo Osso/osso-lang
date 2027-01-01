@@ -3744,6 +3744,15 @@ fn a_record_constructor_does_not_suggest_a_primitive_prefix() {
         errors(source),
         ["E0400 there is no type or module `f64` here [declare it, or import it with `use`]"]
     );
+    check_record_import(source);
+}
+
+#[test]
+fn a_record_pattern_prefers_an_import_over_a_primitive_prefix() {
+    check_record_import("fn main() { let f64::MAX {} = app::f64::MAX {}; }");
+}
+
+fn check_record_import(source: &str) {
     let records = "pub struct MAX {}";
     assert_eq!(
         check_all(&[("app", source), ("app::f64", records)]),

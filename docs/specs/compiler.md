@@ -21,7 +21,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
 - [x] CHOSEN: For an unresolved single-segment prefix `f64`, `float64` or `double` in a value or call, E0400 gives import help first if a matching import is available. Otherwise, for a recognized `float` member, E0400 gives direct help for that member instead of a prefix edit. For example, `f64::MAX` and `float64::MIN` get finite-limit literals, and `double::inf()` gets `float::infinity()`. This rule does not change the diagnostic for unrecognized members, multi-segment prefixes or 32-bit float prefixes in values or calls.
-- [ ] CHOSEN: For unresolved prefixes in record constructors and record or variant patterns, E0400 still gives import help when a matching import is available. It does not give direct `float` member help or suggest a prefix edit to a primitive type.
+- [x] CHOSEN: For unresolved prefixes in record constructors and record or variant patterns, E0400 still gives import help when a matching import is available. It does not give direct `float` member help or suggest a prefix edit to a primitive type.
 - [x] CHOSEN: For missing methods on `List`, E0404 suggests `partition_point` before equal items for `bisect_left` and `lower_bound`, and after equal items for `bisect`, `bisect_right` and `upper_bound`. Both examples specify the order of `sorted()` and tell callers of `sorted_by` to use the same keys. The `binary_search` and `binary_search_by` hints use a comparator against the target and check the optional item at the insertion index for a match.
 - [x] CHOSEN: E0404 help for `str.isdigit`, `str.is_digit` and `str.is_numeric` states that its example checks ASCII digits. The expression rejects empty text.
 - [x] CHOSEN: E0426 qualifies nested type names in missing error patterns. When the type is out of scope, E0426 and E0420 explain the missing import instead of giving an invalid arm or edit.
@@ -105,7 +105,8 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
 
   Each of the three annotation tests also checks that the suggested annotation produces no diagnostics.
 
-  E0400 for unresolved binary64 prefixes:
+  E0400 for unresolved prefixes:
+  - `a_record_pattern_prefers_an_import_over_a_primitive_prefix` checks that a project import resolves the pattern.
   - `missing_binary64_prefixes_give_final_member_help` checks direct help for `f64::MAX`, `float64::MIN` and `double::inf()`.
   - `binary64_member_help_preserves_imports_and_other_prefix_diagnostics` checks that import help takes precedence, that the import resolves the path, and that unrecognized members, multi-segment prefixes and 32-bit float prefixes retain the prefix edit in the tested cases.
   - `a_record_constructor_does_not_suggest_a_primitive_prefix` checks that `f64::MAX {}` gets no float member help or primitive prefix edit, and that a project import can resolve the constructor.
