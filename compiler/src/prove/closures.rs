@@ -1326,35 +1326,36 @@ impl<'a> Prover<'a> {
     }
 
     pub(super) fn record_set_counts(&self, ty: &Type, count: &str, state: &mut State) {
-        if let Some(writes) = self.set_writes.get(ty) {
-            for super::SetWrite { before: old, key, after: new, removed } in writes {
-                // Only a write needs the count of the unreduced doubling chain.
-                let source = self.undoubled(old);
-                if source != old {
-                    state.path.push(format!("(= ({count} {old}) ({count} {source}))"));
-                }
-                if let Some(n) = self.fold_length(old, state).filter(|&n| n <= STEP_LIMIT) {
-                    // A recorded write can come from another branch. Its spliced sequence
-                    // need not have the source length when the write's index is invalid here.
-                    let exact = Self::first_occurrences(old, n);
-                    state
-                        .path
-                        .push(format!("(=> (= (seq.len {old}) {n}) (= ({count} {old}) {exact}))"));
-                }
-                let present = format!("(seq.contains {old} {})", one_item(key));
-                let delta = if *removed {
-                    for rows in [old, new] {
-                        state.path.push(set_count_bounds(
-                            &format!("({count} {rows})"),
-                            &format!("(seq.len {rows})"),
-                        ));
-                    }
-                    format!("(ite {present} (- 1) 0)")
-                } else {
-                    format!("(ite {present} 0 1)")
-                };
-                state.path.push(format!("(= ({count} {new}) (+ ({count} {old}) {delta}))"));
+        let Some(writes) = self.set_writes.get(ty) else { return };
+        for super::SetWrite { before: old, key, after: new, removed } in writes {
+            // A skipped write cannot assume that its two operands were equal.
+            if let Some((left, right)) = self.concatenations.get(old) {
+                let source = self.undoubled(left);
+                state.path.push(format!(
+                    "(=> (= {left} {right}) (= ({count} {old}) ({count} {source})))"
+                ));
             }
+            if let Some(n) = self.fold_length(old, state).filter(|&n| n <= STEP_LIMIT) {
+                // A recorded write can come from another branch. Its spliced sequence
+                // need not have the source length when the write's index is invalid here.
+                let exact = Self::first_occurrences(old, n);
+                state
+                    .path
+                    .push(format!("(=> (= (seq.len {old}) {n}) (= ({count} {old}) {exact}))"));
+            }
+            let present = format!("(seq.contains {old} {})", one_item(key));
+            let delta = if *removed {
+                for rows in [old, new] {
+                    state.path.push(set_count_bounds(
+                        &format!("({count} {rows})"),
+                        &format!("(seq.len {rows})"),
+                    ));
+                }
+                format!("(ite {present} (- 1) 0)")
+            } else {
+                format!("(ite {present} 0 1)")
+            };
+            state.path.push(format!("(= ({count} {new}) (+ ({count} {old}) {delta}))"));
         }
     }
 

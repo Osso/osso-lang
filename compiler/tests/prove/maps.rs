@@ -567,12 +567,12 @@ fn reversal_preserves_members_and_distinct_counts_until_an_edit() {
     let fresh = s.insert(x);
     assert(s.len() == n + (if fresh { 1 } else { 0 }));
 }
-pure fn doubled(xs: List<int>, x: int) ensures true {
+pure fn doubled(xs: List<int>, ys: List<int>, x: int) requires xs == ys ensures true {
     let mut s = Set::from(xs + xs);
     let n = s.len();
     let fresh = s.insert(x);
     assert(s.len() == n + (if fresh { 1 } else { 0 }));
-    let mut t = Set::from(xs + xs);
+    let mut t = Set::from(xs + ys);
     let present = t.remove(x);
     assert(t.len() == n - (if present { 1 } else { 0 }));
 }
