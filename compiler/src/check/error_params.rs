@@ -719,6 +719,7 @@ fn propagate(
 ) -> Vec<(ModuleId, Diagnostic)> {
     let mut errors = Vec::new();
     let mut reported = HashSet::default();
+    let mut invalid = HashSet::default();
     let mut seen = HashSet::default();
     while let Some((callee, group, expanded)) = pending.pop() {
         if !seen.insert((callee, group.clone(), expanded.clone())) {
@@ -728,8 +729,11 @@ fn propagate(
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
             if matches!(caller.1, Some(Part::Adapter(_) | Part::Relay(_))) {
-                // Finish substitution at the actual call before diagnosing its span.
-                pending.push((*caller, members.into(), expanded));
+                // A tuple stays invalid on every route to a real call. Forward it once
+                // per node, not once per nesting depth around a recursive relay.
+                if invalid_error_type(&members).is_none() || invalid.insert(*caller) {
+                    pending.push((*caller, members.into(), expanded));
+                }
                 continue;
             }
             let module = caller.0.item.module;
