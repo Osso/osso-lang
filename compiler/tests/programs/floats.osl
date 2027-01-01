@@ -114,12 +114,14 @@ fn main() {
     assert(0f.hypot(-0f).show() == "0.0");
     assert((-0f).hypot(0f).show() == "0.0");
     assert((-0f).hypot(-0f).show() == "0.0");
-    for infinite in [inf, -inf] {
-        assert(infinite.hypot(payload_nan) == inf);
-        assert(payload_nan.hypot(infinite) == inf);
+    for missing in [payload_nan, signaling] {
+        for infinite in [inf, -inf] {
+            assert(infinite.hypot(missing) == inf);
+            assert(missing.hypot(infinite) == inf);
+        }
+        assert(3f.hypot(missing).is_nan());
+        assert(missing.hypot(3f).is_nan());
     }
-    assert(3f.hypot(payload_nan).is_nan());
-    assert(payload_nan.hypot(3f).is_nan());
     assert_sqrt_float();
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
     print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));

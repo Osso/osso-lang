@@ -440,6 +440,14 @@ fn rounded_float(quotient: BigInt, shift: i64, truncated: bool) -> f64 {
     }
 }
 
+pub(crate) fn hypot(x: f64, y: f64) -> f64 {
+    // The host hypot can return NaN for infinity paired with a signaling NaN.
+    if x.is_infinite() || y.is_infinite() {
+        return f64::INFINITY;
+    }
+    x.hypot(y)
+}
+
 /// The signed fraction in [0.5, 1) in magnitude, and its binary exponent.
 pub(crate) fn frexp(value: f64) -> (f64, i64) {
     if value == 0.0 || !value.is_finite() {
