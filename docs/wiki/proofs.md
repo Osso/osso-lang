@@ -311,7 +311,7 @@ The prover links the `Some` selector of `x.to_num()` to its rounded value `(ite 
 
 ## Symbolic conversion to `float`
 
-For `int::to_float` and `num::to_float`, use the runtime conversion on evaluated exact constants. For other inputs, use only a tracked float payload or a conditional link with known rounded values for all arms. If none applies, the proof result must be `unknown` unless a generated counterexample refutes the contract. Do not emit SMT `to_fp` on a raw symbolic `Real`, including an `int` coerced with `to_real`.
+For `int::to_float` and `num::to_float`, use the runtime conversion on evaluated exact values, including [qualifying fixed products](#exact-binary-products). For other inputs, use only a tracked float payload or a conditional link with known rounded values for all arms. If none applies, the proof result must be `unknown` unless a generated counterexample refutes the contract. Do not emit SMT `to_fp` on a raw symbolic `Real`, including an `int` coerced with `to_real`.
 
 The false-proof trigger is the claim `n.to_float().to_num() == Some(n + 0.0)` for symbolic `n: int` under `n.abs() <= 9007199254740993`. With Z3 4.16.0 the solver queries captured from this contract gave `sat` for the precondition and then `unsat` for its conjunction with the negated claim. But `n = 9007199254740993` meets the bound and rounds to `9007199254740992` in binary64, so the exact conversion back to `num` does not recover `n`.
 
@@ -377,9 +377,15 @@ In [`compiler/src/prove.rs`](../../compiler/src/prove.rs), `bit_operation` uses 
 
 `masked_bits` splits the nonnegative mask, or the complement of a negative mask, into runs of set bits. For a run from bit `lo` through bit `hi - 1`, it computes `(x mod 2^hi) - (x mod 2^lo)`, where `x` is the other operand. The positive moduli select the low two’s-complement bits even when `x` is negative. A run that includes bit 63 uses `2^64` as its upper modulus. The sum `t` of the run values is zero when there are no set bits. The shared bits `s` are `t` for a nonnegative mask and `x - t` for a negative mask. AND returns `s`, OR returns `x + mask - s`, and XOR returns `x + mask - 2*s`, using the original signed mask. The model uses exact SMT integers and lists the modeled methods as trusted.
 
+## Exact binary products
+
+In `compiler/src/prove/solver.rs`, `build_number` reads an SMT `(* a b)` term only if it can read both factors as exact numbers. Before multiplication, `exact_binary` checks that the numerator and denominator magnitudes of each factor each fit in 4096 bits. Reduction of the product cannot make an oversized factor qualify. The limit applies to the factors, not to the result. This bounds growth when a sequence of named exact terms repeatedly squares a value.
+
+The reader supplies the resulting exact value to `to_float()` and to the `num.numerator()` and `num.denominator()` models. It does not expand SMT `let` terms or n-ary multiplication in power terms, and it does not make a symbolic real eligible for conversion to `float`.
+
 ## Ratio parts and nearest-integer rounding
 
-`compiler/src/prove/solver.rs` declares `numerator` and `denominator` as SMT functions from `Real` to `Int`. A call to either method fixes both parts to their reduced values if the value reader can decode the SMT term as an exact number. The reader handles numeric constants and terms built from them with unary negation, `to_real`, and nonzero division. When the prover names an exact integer or real term, it saves the value for use in later terms. A nested quotient can therefore use a long named quotient as an operand. The reader does not evaluate arbitrary arithmetic or infer constants from path conditions.
+`compiler/src/prove/solver.rs` declares `numerator` and `denominator` as SMT functions from `Real` to `Int`. A call to either method fixes both parts to their reduced values if the value reader can decode the SMT term as an exact number. The reader handles numeric constants and terms built from them with unary negation, `to_real`, binary addition and subtraction, division by a nonzero value, and [bounded binary multiplication](#exact-binary-products). When the prover names an exact integer or real term, it saves the value for use in later terms. A nested quotient can therefore use a long named quotient as an operand. The reader does not evaluate arbitrary arithmetic or infer constants from path conditions.
 
 If a call's input term is not readable, the call adds these facts: `d > 0`, `value = n / d` with real division, `d = 1` exactly when the input is an integer, and `d = 2` exactly when `value - floor(value) = 0.5`. Equal inputs give equal parts, so these facts do not replace exact parts already fixed for an equal value. The runtime always returns lowest terms, but the solver does not require coprimality for other fractions. For example, a constraint `value == 1 / 3` does not by itself fix the parts. Without an applicable exact-parts fact, the solver can use `2 / 6` for that value.
 
