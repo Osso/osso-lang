@@ -4,6 +4,7 @@ use osso::format::format;
 use osso::imports::{fix_sources, with_certain_fixes};
 use osso::project::{self, Project, collect_files, shown_path};
 use osso::span::Lines;
+use std::collections::hash_map::Entry;
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -97,7 +98,7 @@ fn write_source(target: &Path, formatted: &str) -> io::Result<()> {
 #[derive(Default)]
 struct Projects {
     seen: HashSet<PathBuf>,
-    known: HashMap<PathBuf, String>,
+    known: HashMap<PathBuf, HashMap<PathBuf, String>>,
 }
 
 impl Projects {
@@ -105,15 +106,22 @@ impl Projects {
     /// example because its name cannot be a module name.
     fn fixed(&mut self, path: &Path) -> Option<String> {
         let shown = shown_path(path);
-        if let Some(text) = self.known.get(&shown) {
-            return Some(text.clone());
-        }
-        let mut project = project::load(path).and_then(Project::with_tests).ok()?;
-        fix_sources(&mut project.sources);
-        if project.root.is_none() {
-            return project.sources.into_iter().find(|source| source.file == shown).map(|s| s.text);
-        }
-        self.known.extend(project.sources.into_iter().map(|source| (source.file, source.text)));
-        self.known.get(&shown).cloned()
+        let Some(root) = project::root_of(path).ok()? else {
+            return corrected(path)?.remove(&shown);
+        };
+        let sources = match self.known.entry(root) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let sources = corrected(entry.key())?;
+                entry.insert(sources)
+            }
+        };
+        sources.remove(&shown)
     }
+}
+
+fn corrected(path: &Path) -> Option<HashMap<PathBuf, String>> {
+    let mut project = project::load(path).and_then(Project::with_tests).ok()?;
+    fix_sources(&mut project.sources);
+    Some(project.sources.into_iter().map(|source| (source.file, source.text)).collect())
 }

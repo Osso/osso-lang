@@ -89,7 +89,7 @@ pub fn load_program(path: &Path) -> Result<Project, String> {
 }
 
 /// The directory of the project that has this file in its `src`.
-fn root_of(file: &Path) -> Result<Option<PathBuf>, String> {
+pub fn root_of(file: &Path) -> Result<Option<PathBuf>, String> {
     let file = file.canonicalize().map_err(|error| format!("{}: {error}", file.display()))?;
     let root = file.ancestors().find(|directory| directory.join(MANIFEST).is_file());
     Ok(root.filter(|root| file.starts_with(root.join("src"))).map(Path::to_path_buf))
