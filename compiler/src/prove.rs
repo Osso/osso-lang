@@ -98,6 +98,7 @@ pub fn prove(
         set_inputs: foldhash::HashSet::default(),
         set_views: HashMap::default(),
         selected_snapshots: HashMap::default(),
+        selected_keys: HashMap::default(),
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
@@ -148,6 +149,12 @@ struct MapView {
     map: Term,
     key_pair: Option<Type>,
     entries: bool,
+}
+
+#[derive(Clone, PartialEq)]
+enum DistinctBy {
+    Item,
+    EntryKey(Type),
 }
 
 type PairLiteral = Vec<(Option<Value>, Term)>;
@@ -390,6 +397,8 @@ struct Prover<'a> {
     set_views: HashMap<Term, (Type, Term)>,
     /// Fresh snapshots that can supply a conditional list, not its other alternatives.
     selected_snapshots: HashMap<Term, Vec<Term>>,
+    /// A uniqueness guarantee shared by both alternatives, not just a possible source.
+    selected_keys: HashMap<Term, DistinctBy>,
     /// Writes grouped by set type, including writes through possibly equal indices.
     set_writes: HashMap<Type, Vec<SetWrite>>,
     /// A function from each set representation to its number of distinct members.
@@ -880,6 +889,9 @@ impl<'a> Prover<'a> {
         if let Some(sources) = self.selected_snapshots.get(&term).cloned() {
             self.selected_snapshots.insert(name.clone(), sources);
         }
+        if let Some(keys) = self.selected_keys.get(&term).cloned() {
+            self.selected_keys.insert(name.clone(), keys);
+        }
         if let Some(parts) = self.concatenations.get(&term).cloned() {
             self.concatenations.insert(name.clone(), parts);
         }
@@ -1296,6 +1308,20 @@ impl<'a> Prover<'a> {
         }
     }
 
+    fn distinct_by(&self, list: &str) -> Option<DistinctBy> {
+        if let Some(MapView { key_pair: Some(pair), entries, .. }) = self.map_views.get(list) {
+            return Some(if *entries {
+                DistinctBy::EntryKey(pair.clone())
+            } else {
+                DistinctBy::Item
+            });
+        }
+        if self.set_views.contains_key(list) {
+            return Some(DistinctBy::Item);
+        }
+        self.selected_keys.get(list).cloned()
+    }
+
     fn select(&mut self, condition: &str, a: &str, b: &str) -> Term {
         let value = format!("(ite {condition} {a} {b})");
         let mut sources = [a, b]
@@ -1307,6 +1333,13 @@ impl<'a> Prover<'a> {
             sources.sort_unstable();
             sources.dedup();
             self.selected_snapshots.insert(value.clone(), sources);
+        }
+        if let Some(left) = self.distinct_by(a)
+            && let Some(right) = self.distinct_by(b)
+        {
+            // Distinct entry keys imply distinct pairs, but not the converse.
+            let shared = if left == right { left } else { DistinctBy::Item };
+            self.selected_keys.insert(value.clone(), shared);
         }
         if self.char_views.contains(a) && self.char_views.contains(b) {
             self.char_views.insert(value.clone());
