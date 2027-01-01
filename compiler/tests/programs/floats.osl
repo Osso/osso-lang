@@ -102,6 +102,7 @@ fn main() {
     assert(nan.atan().is_nan());
     assert((inf.atan() - half_pi).abs() < tolerance);
     assert(((-inf).atan() + half_pi).abs() < tolerance);
+    assert_sqrt_float();
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
     print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));
     for tiny in [1e-20f, -1e-20f, 5e-324f, -5e-324f] {
@@ -140,6 +141,40 @@ fn main() {
     print(point.x * list[1] - -(point.y * same(a)) / (if a < point.x { list[0] } else { nan }));
     print((point.x * nan < 1.0f, nan == nan, nan != nan, -(a - b), point.x - 1.0f >= 2.0f));
     print((point, list, a, 7.5f % 2.0f));
+}
+
+fn assert_sqrt_float() {
+    assert(81.sqrt_float() == 9f);
+    assert((9 / 16).sqrt_float() == 0.75f);
+    assert(10.pow(400).sqrt_float() == 1e200f);
+    assert(2.sqrt_float() == 1.4142135623730951f);
+    assert((1 / 2).sqrt_float() == 0.7071067811865476f);
+    assert((-1 / 3).sqrt_float().is_nan());
+    assert(0.sqrt_float().show() == "0.0");
+    assert((0 / 3).sqrt_float().show() == "0.0");
+
+    // The exact root of each square is halfway between two binary64 values.
+    let tiny = 1 / 2.pow(200);
+    for (offset, lower, tie, upper) in [
+        (1, 9007199254740992f, 9007199254740992f, 9007199254740994f),
+        (3, 9007199254740994f, 9007199254740996f, 9007199254740996f),
+    ] {
+        let square = (2.pow(53) + offset).pow(2);
+        assert(square.sqrt_float() == tie);
+        assert((square / 1).sqrt_float() == tie);
+        assert((square - tiny).sqrt_float() == lower);
+        assert((square + tiny).sqrt_float() == upper);
+    }
+
+    let smallest = 5e-324f;
+    assert((1 / 2.pow(2148)).sqrt_float() == smallest);
+    let underflow_tie = 1 / 2.pow(2150);
+    assert(underflow_tie.sqrt_float().show() == "0.0");
+    assert((underflow_tie + 1 / 2.pow(2300)).sqrt_float() == smallest);
+
+    let overflow_tie = (2.pow(1024) - 2.pow(970)).pow(2);
+    assert((overflow_tie - 1).sqrt_float() == 1.7976931348623157e308f);
+    assert(overflow_tie.sqrt_float() == 1f / 0f);
 }
 
 fn same(value: float) -> float {
