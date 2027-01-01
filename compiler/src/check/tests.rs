@@ -3749,7 +3749,7 @@ fn a_record_constructor_does_not_suggest_a_primitive_prefix() {
 
 #[test]
 fn a_record_pattern_prefers_an_import_over_a_primitive_prefix() {
-    check_record_import("fn main() { let f64::MAX {} = app::f64::MAX {}; }");
+    check_record_import("use app::f64::MAX; fn main() { let f64::MAX {} = MAX {}; }");
 }
 
 fn check_record_import(source: &str) {
