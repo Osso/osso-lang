@@ -1861,6 +1861,31 @@ fn nested_trait_receivers_forward_generic_method_errors() {
 }
 
 #[test]
+fn recursive_trait_receivers_check_errors_after_two_method_argument_rotations() {
+    let check = |third_arg, entry| {
+        analysis_codes(&format!(
+            "trait Sink {{ fn send<X, Y, Z>(self, x: X, y: Y, z: Z); }}
+            impl Sink for int {{
+                fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ let _result: int ! X = Ok(0); }}
+            }}
+            struct Mid<U: Sink>: Sink {{
+                s: U,
+                pub fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ self.s.send(y, z, {third_arg}); }}
+            }}
+            {entry}"
+        ))
+    };
+    let recursive = "fn wrap<U: Sink>(u: U) { u.send(1, 2, 3); wrap(Mid { s: u }); }
+        fn main() { wrap(0); }";
+    let explicit = "fn main() { let sink = Mid { s: Mid { s: 0 } }; sink.send(1, 2, 3); }";
+
+    // Two wrappers move the inserted tuple to the int sink's first argument.
+    assert_eq!(check("(x, 1)", explicit), ["E0310"]);
+    assert_eq!(check("x", recursive), NONE);
+    assert_eq!(check("(x, 1)", recursive), ["E0310"]);
+}
+
+#[test]
 fn forwarded_ordering_checks_errors_used_only_in_compare() {
     let start = "struct Failure {}
         struct A<T>: Ord {
