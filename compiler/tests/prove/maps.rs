@@ -573,6 +573,9 @@ pure fn twice(xs: List<int>) -> int ensures result == Set::from(xs).len() {
 pure fn equal(xs: List<int>, ys: List<int>) -> int requires xs == ys ensures result == Set::from(xs).len() {
     Set::from(xs + ys).len()
 }
+pure fn disjoint(xs: List<int>, ys: List<int>) -> int
+    requires xs == [1] && [2] == ys ensures result == 2
+{ Set::from(xs + ys).len() }
 pure fn doubled(xs: List<int>, ys: List<int>) -> int
     requires xs + xs == ys ensures result == Set::from(xs).len() && result == Set::from(ys).len()
 { Set::from((xs + xs) + ys).len() }
@@ -596,6 +599,7 @@ pure fn overlap(a: Set<int>, b: Set<int>) -> int ensures result == a.len() + b.l
             r#"proved: union_counts "rows""#,
             r#"proved: union_counts "twice""#,
             r#"proved: union_counts "equal""#,
+            r#"proved: union_counts "disjoint""#,
             r#"proved: union_counts "doubled""#,
             r#"proved: union_counts "triple""#,
             r#"disproved: union_counts "overlap""#,
