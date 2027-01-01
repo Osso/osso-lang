@@ -1957,7 +1957,7 @@ impl<'a> Prover<'a> {
         let Some(MapView { key_pair: Some(pair), entries, map }) = self.map_views.get(view) else {
             return Ok(());
         };
-        let count = self.fold_length(other, state).or_else(|| self.fold_length(map, state));
+        let count = [other, view, map].into_iter().find_map(|list| self.fold_length(list, state));
         let Some(n @ 2..=STEP_LIMIT) = count else { return Ok(()) };
         let entry = entries.then(|| pair.clone());
         let mut keys = Vec::with_capacity(n);

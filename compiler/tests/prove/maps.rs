@@ -970,6 +970,14 @@ pure fn count_from_map(m: Map<int, int>, keys: List<int>) -> bool
     ensures result
 { m.keys() != keys }
 
+pure fn count_from_snapshot(m: Map<int, int>, keys: List<int>) -> bool
+    requires keys.len() >= 2 && keys[0] == keys[1]
+    ensures result
+{
+    let snapshot = m.keys();
+    if snapshot.len() == 2 { keys != snapshot } else { true }
+}
+
 pure fn changed_keys(m: Map<int, int>) -> bool
     requires m.entries() == [(1, 2), (2, 3)]
     ensures result
@@ -1006,6 +1014,7 @@ pure fn repeated_pairs(pairs: List<(int, int)>) -> bool
         r#"proved: map_key_uniqueness "whole_entries" at "#,
         r#"proved: map_key_uniqueness "whole_keys" at "#,
         r#"proved: map_key_uniqueness "count_from_map" at "#,
+        r#"proved: map_key_uniqueness "count_from_snapshot" at "#,
         r#"disproved: map_key_uniqueness "changed_keys" at "#,
         r#"unknown: map_key_uniqueness "impossible" at "#,
         r#"disproved: map_key_uniqueness "repeated_values" at "#,
