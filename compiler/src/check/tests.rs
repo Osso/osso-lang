@@ -2169,49 +2169,82 @@ fn recursive_expansions_distinguish_comparisons_within_one_error_pair() {
 }
 
 const RECURSIVE_COMPARISON_EITHER: &str = "type Either<T> = Other | T;";
+const RECURSIVE_COMPARISON_PAIR: &str = "type Pair<P, Q, R> = ((int, (P, Q)), R);";
 
 #[test]
 fn recursive_fields_distinguish_union_comparisons_within_one_error_pair() {
-    assert_masked_recursive_union_conflict(
-        [
-            "E<(Other | int, Other | int | str, List<List<List<int>>>)>",
-            "E<(Other | str, Other | int | str, List<List<List<int>>>)>",
-        ],
-        |first| {
+    for (alias, value, next, expected) in [
+        (
+            "",
+            "(Either<A>, U<A, B, C>, D)",
+            "(Either<int>, V<B, C, A>, List<D>)",
+            [
+                "E<(Other | int, Other | int | str, List<List<List<int>>>)>",
+                "E<(Other | str, Other | int | str, List<List<List<int>>>)>",
+            ],
+        ),
+        (
+            RECURSIVE_COMPARISON_PAIR,
+            "Pair<Either<A>, U<A, B, C>, D>",
+            "Pair<Either<int>, V<B, C, A>, List<D>>",
+            [
+                "E<((int, (Other | int, Other | int | str)), List<List<List<int>>>)>",
+                "E<((int, (Other | str, Other | int | str)), List<List<List<int>>>)>",
+            ],
+        ),
+    ] {
+        assert_masked_recursive_union_conflict(expected, |first| {
             format!(
                 "{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {RECURSIVE_COMPARISON_EITHER}
+                {alias}
                 struct Chain<X, A, B, C, D> {{
-                    value: int ! X | E<(Either<A>, U<A, B, C>, D)>,
-                    next: Option<Chain<E<(Either<int>, V<B, C, A>, List<D>)>, B, C, A, List<D>>>,
+                    value: int ! X | E<{value}>,
+                    next: Option<Chain<E<{next}>, B, C, A, List<D>>>,
                 }}
                 fn take(x: Chain<Other, {first}, int, int, int>) {{}}"
             )
-        },
-    );
+        });
+    }
 }
 
 #[test]
 fn recursive_calls_distinguish_union_comparisons_within_one_error_pair() {
-    assert_masked_recursive_union_conflict(
-        [
-            "E<(F<Other | int>, F<Other | int | str>, List<List<List<int>>>)>",
-            "E<(F<Other | str>, F<Other | int | str>, List<List<List<int>>>)>",
-        ],
-        |first| {
+    for (alias, error, value, expected) in [
+        (
+            "",
+            "(F<Either<A>>, F<U<A, B, C>>, D)",
+            "(first, second, [d])",
+            [
+                "E<(F<Other | int>, F<Other | int | str>, List<List<List<int>>>)>",
+                "E<(F<Other | str>, F<Other | int | str>, List<List<List<int>>>)>",
+            ],
+        ),
+        (
+            RECURSIVE_COMPARISON_PAIR,
+            "Pair<F<Either<A>>, F<U<A, B, C>>, D>",
+            "((1, (first, second)), [d])",
+            [
+                "E<((int, (F<Other | int>, F<Other | int | str>)), List<List<List<int>>>)>",
+                "E<((int, (F<Other | str>, F<Other | int | str>)), List<List<List<int>>>)>",
+            ],
+        ),
+    ] {
+        assert_masked_recursive_union_conflict(expected, |first| {
             format!(
                 "{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_UNIONS} {RECURSIVE_COMPARISON_EITHER}
+                {alias}
                 struct F<T> {{}}
                 fn chain<X, A, B, C, D>(x: X, a: A, b: B, c: C, d: D) {{
-                    let result: int ! X | E<(F<Either<A>>, F<U<A, B, C>>, D)> = Err(x);
-                    print(result);
+                    let r: int ! X | E<{error}> = Err(x);
+                    print(r);
                     let first: F<Either<int>> = F {{}};
                     let second: F<V<B, C, A>> = F {{}};
-                    chain(E {{ v: (first, second, [d]) }}, b, c, a, [d]);
+                    chain(E {{ v: {value} }}, b, c, a, [d]);
                 }}
                 fn take(a: {first}) {{ chain(Other {{}}, a, 2, 3, 4); }}"
             )
-        },
-    );
+        });
+    }
 }
 
 #[test]
