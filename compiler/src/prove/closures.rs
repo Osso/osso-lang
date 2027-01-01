@@ -1595,7 +1595,9 @@ impl<'a> Prover<'a> {
             state.path.push(format!("(=> {inside} {member})"));
         }
         // Observe only possible sources, without assuming their creation paths ran.
-        for snapshot in self.snapshot_sources(list) {
+        let selected = self.selected_keys.get(list);
+        let distinct = matches!(selected, Some(DistinctBy::Item)).then_some(list);
+        for snapshot in self.snapshot_sources(list).iter().map(String::as_str).chain(distinct) {
             let valid = self.has_index(snapshot, index);
             let unit = one_item(&item_at(snapshot, index));
             let first = format!("(seq.indexof {snapshot} {unit} 0)");
@@ -1603,6 +1605,8 @@ impl<'a> Prover<'a> {
         }
         if let Some(MapView { map, key_pair: Some(pair), .. }) = self.map_views.get(list).cloned() {
             state.path.push(self.key_position_fact(&pair, &map, index, &inside)?);
+        } else if let Some(DistinctBy::EntryKey(pair)) = selected.cloned() {
+            state.path.push(self.key_position_fact(&pair, list, index, &inside)?);
         }
         Ok((inside, item))
     }

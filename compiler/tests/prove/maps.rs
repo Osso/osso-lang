@@ -316,6 +316,13 @@ pure fn two(a: Set<int>, b: Set<int>, flag: bool) requires a.len() == 2 && b.len
     let xs = if flag { a.values() } else { b.values() };
     assert(xs[0] != xs[1]);
 }
+pure fn maps(a: Map<int, int>, b: Map<int, int>, flag: bool)
+    requires a.len() == 2 && b.len() == 2 ensures true {
+    let keys = if flag { a.keys() } else { b.keys() };
+    assert(keys[0] != keys[1]);
+    let rows = if flag { a.entries() } else { b.entries() };
+    assert(rows[0].0 != rows[1].0);
+}
 pure fn nested(a: Set<int>, b: Set<int>, first: bool, second: bool)
     requires a.len() == 2 && b.len() == 2 ensures true {
     let xs = if first { a.values() } else { b.values() };
@@ -350,6 +357,7 @@ pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2
         [
             r#"proved: chosen_values "choose""#,
             r#"proved: chosen_values "two""#,
+            r#"proved: chosen_values "maps""#,
             r#"proved: chosen_values "nested""#,
             r#"proved: chosen_values "before""#,
             r#"disproved: chosen_values "changed""#,
@@ -392,6 +400,13 @@ pure fn reassigned(left: Map<int, int>, right: Map<int, int>, flag: bool) -> boo
     if flag { keys = right.keys(); }
     keys != [1, 1]
 }
+pure fn pairs(a: Map<int, int>, b: Set<(int, int)>, flag: bool) -> bool
+    requires a.is_empty() && b.values() == [(1, 2), (1, 3)]
+    ensures result
+{
+    let selected = if flag { a.entries() } else { b.values() };
+    selected != [(1, 2), (1, 3)]
+}
 pure fn ordinary(input: Set<int>, flag: bool) -> bool
     ensures result
 {
@@ -419,6 +434,7 @@ pure fn mutated(input: Set<int>, flag: bool) -> bool
             r#"proved: conditional_whole_lists "entries""#,
             r#"proved: conditional_whole_lists "nested""#,
             r#"proved: conditional_whole_lists "reassigned""#,
+            r#"disproved: conditional_whole_lists "pairs""#,
             r#"disproved: conditional_whole_lists "ordinary""#,
             r#"disproved: conditional_whole_lists "mutated""#,
         ],
