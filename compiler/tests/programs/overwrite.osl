@@ -1,9 +1,26 @@
 /// The same as `overwrite`, one byte at a time.
 fn by_hand(data: bytes, at: int, part: bytes) -> bytes {
-    let mut data = data;
+    let mut data;
     for i in 0..part.len() {
         data[at + i] = part[i];
     }
+    data
+}
+
+fn local_copy(mut data: bytes) -> bytes {
+    let mut data;
+    data.overwrite(0, b"x");
+    {
+        let mut data;
+        data.overwrite(1, b"y");
+        assert(data == b"xy");
+    }
+    let change = () => {
+        let mut data;
+        data.overwrite(1, b"z");
+        data
+    };
+    assert(change() == b"xz");
     data
 }
 
@@ -12,6 +29,10 @@ struct Page {
 }
 
 fn main() {
+    let mut original = b"ab";
+    assert(local_copy(mut original) == b"xb");
+    assert(original == b"ab");
+
     let start = b"0123456789";
     for at in 0..11 {
         for length in 0..11 - at {
