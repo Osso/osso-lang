@@ -19,7 +19,7 @@ use crate::program::{ModuleId, Program, map_parallel};
 use crate::resolve::{ItemId, Meaning, Resolved, closest, declared_name};
 use crate::signature::{
     FieldSignature, FunctionSignature, GenericScope, GenericSignature, Signature, Signatures,
-    TypeBody, TypeSignature, invalid_error_type, resolve_written_type,
+    TypeBody, TypeSignature, error_type_diagnostic, invalid_error_type, resolve_written_type,
 };
 use crate::span::Span;
 use crate::standard::{PRELUDE, is_standard};
@@ -511,7 +511,9 @@ fn declared_fields(item: &ItemKind) -> Vec<&ast::Field> {
 }
 
 fn union_error(errors: &[Type], span: Span, show: impl Fn(&Type) -> String) -> Option<Diagnostic> {
-    if let Some(error) = invalid_error_type(errors, span) {
+    if let Some(ty) = invalid_error_type(errors) {
+        let mut error = error_type_diagnostic(ty, span);
+        error.message.push_str(&format!("; found `{}`", show(ty)));
         return Some(error);
     }
     let (_, pair) = conflicting_pairs(errors).next()?;

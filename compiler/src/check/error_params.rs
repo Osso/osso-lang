@@ -5,7 +5,7 @@ use super::{
     Signatures, Span, Type, conflicting_pairs, union_error,
 };
 use crate::hir::Callee;
-use crate::signature::valid_error_types;
+use crate::signature::invalid_error_type;
 use crate::types::union_members;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -162,7 +162,7 @@ impl FieldUses {
                 });
                 // The field that made an invalid error reports it. Further substitutions
                 // cannot repair its outer type and may grow it without bound.
-                if needs_forwarding(&members) && valid_error_types(&members) {
+                if needs_forwarding(&members) && invalid_error_type(&members).is_none() {
                     self.pending.push_back((*parent, members.into(), expanded));
                 }
             }

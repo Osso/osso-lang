@@ -340,23 +340,20 @@ struct Context<'a> {
 /// An alias inside an alias, and so on. A deeper chain is a cycle.
 const MAX_ALIAS_DEPTH: usize = 32;
 
-pub(crate) fn valid_error_types(errors: &[Type]) -> bool {
+pub(crate) fn invalid_error_type(errors: &[Type]) -> Option<&Type> {
     errors
         .iter()
-        .all(|ty| matches!(ty, Type::Named(_) | Type::Union(_) | Type::Param(_) | Type::Unknown))
+        .find(|ty| !matches!(ty, Type::Named(_) | Type::Union(_) | Type::Param(_) | Type::Unknown))
 }
 
-pub(crate) fn invalid_error_type(errors: &[Type], span: Span) -> Option<Diagnostic> {
-    if valid_error_types(errors) {
-        return None;
-    }
+pub(crate) fn error_type_diagnostic(ty: &Type, span: Span) -> Diagnostic {
     let message = "an error must be a declared type, such as a struct or an enum";
-    let help = if errors.contains(&Type::unit()) {
+    let help = if *ty == Type::unit() {
         "a failure without a value is `None`: write `Option<T>` in the place of `T ! ()`"
     } else {
         "wrap the value: `struct MyError { message: str }`"
     };
-    Some(Diagnostic::new("E0310", span, message).help(help))
+    Diagnostic::new("E0310", span, message).help(help)
 }
 
 impl<'a> Collector<'a> {
@@ -785,8 +782,8 @@ impl<'a> Collector<'a> {
 
     /// `match` finds the member of a union from the type of the value, so it needs declared types.
     fn check_error_types(&mut self, errors: &[Type], span: Span) {
-        if let Some(error) = invalid_error_type(errors, span) {
-            self.report(error);
+        if let Some(ty) = invalid_error_type(errors) {
+            self.report(error_type_diagnostic(ty, span));
         }
     }
 
