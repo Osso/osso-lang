@@ -3737,6 +3737,34 @@ fn binary64_member_help_preserves_imports_and_other_prefix_diagnostics() {
     }
 }
 
+#[test]
+fn a_record_constructor_does_not_suggest_a_primitive_prefix() {
+    let source = "fn main() { let _ = f64::MAX {}; }";
+    assert_eq!(
+        errors(source),
+        ["E0400 there is no type or module `f64` here [declare it, or import it with `use`]"]
+    );
+    let records = "pub struct MAX {}";
+    assert_eq!(
+        check_all(&[("app", source), ("app::f64", records)]),
+        ["E0400 there is no type or module `f64` here [add `use app::f64;`, or run `osso fmt`]"]
+    );
+    let imported = format!("use app::f64; {source}");
+    assert_eq!(check_all(&[("app", &imported), ("app::f64", records)]), NONE);
+}
+
+#[test]
+fn a_record_or_variant_pattern_does_not_suggest_a_primitive_prefix() {
+    for (prefix, member) in [("f64", "MAX {}"), ("f64", "MAX"), ("i64", "MAX(_)")] {
+        assert_eq!(
+            body_errors(&format!("let {prefix}::{member} = 1;")),
+            [format!(
+                "E0400 there is no type or module `{prefix}` here [declare it, or import it with `use`]"
+            )]
+        );
+    }
+}
+
 /// Each wrong program has one error, and its help or fix has the text.
 #[test]
 fn a_habit_of_another_language_names_the_osso_form() {

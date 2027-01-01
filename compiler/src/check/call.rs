@@ -68,6 +68,12 @@ enum Target<'a> {
     Variant(ItemId, usize),
 }
 
+#[derive(Clone, Copy)]
+enum PathUse<'t> {
+    Expression(Option<(Span, Want<'t>)>),
+    VariantOrStruct,
+}
+
 /// A method and how to reach it.
 pub(super) struct Method<'a> {
     callee: Callee,
@@ -322,12 +328,16 @@ impl<'a> Checker<'a> {
     }
 
     /// Resolves a path and reports a name that does not exist.
-    fn target(&mut self, path: &ast::Path, empty_call: Option<(Span, Want)>) -> Option<Target<'a>> {
+    fn target(&mut self, path: &ast::Path, usage: PathUse<'_>) -> Option<Target<'a>> {
         let (last, before) = path.segments.split_last().expect("a path has a segment");
         if before.is_empty() {
             return self.single_target(last);
         }
         if let Some(item) = self.type_at(before) {
+            let empty_call = match usage {
+                PathUse::Expression(call) => call,
+                PathUse::VariantOrStruct => None,
+            };
             return self.type_member(item, last, empty_call);
         }
         if let Some(item) = self.item_at(before) {
@@ -338,7 +348,7 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let Some(Meaning::Module(module)) = module else {
-            self.missing_prefix(before, last);
+            self.missing_prefix(before, last, usage);
             return None;
         };
         if let Some(Meaning::Item(item)) = self.visible_item(module, &last.text) {
@@ -379,7 +389,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn missing_prefix(&mut self, before: &[Name], member: &Name) {
+    fn missing_prefix(&mut self, before: &[Name], member: &Name, usage: PathUse<'_>) {
         if let [name] = before
             && name.text.as_ref() == "Self"
             && self.self_trait.is_some()
@@ -403,11 +413,14 @@ impl<'a> Checker<'a> {
             (None, _) => &before[0],
         };
         let span = before[0].span.to(missing.span);
-        let direct_member = (before.len() == 1).then_some(member);
-        self.report(self.unknown_prefix(span, direct_member));
+        let direct_member = match (usage, before) {
+            (PathUse::Expression(_), [_]) => Some(member),
+            _ => None,
+        };
+        self.report(self.unknown_prefix(span, direct_member, usage));
     }
 
-    fn unknown_prefix(&self, span: Span, member: Option<&Name>) -> Diagnostic {
+    fn unknown_prefix(&self, span: Span, member: Option<&Name>, usage: PathUse<'_>) -> Diagnostic {
         let name = self.text(span);
         let message = format!("there is no type or module `{name}` here");
         let error = Diagnostic::new("E0400", span, message);
@@ -422,7 +435,10 @@ impl<'a> Checker<'a> {
             return error.help(help);
         }
         if let Some(replacement) = habits::type_name(name) {
-            return error.fix(span, replacement);
+            let primitive = matches!(replacement, "int" | "float" | "str" | "bool");
+            if !primitive || matches!(usage, PathUse::Expression(_)) {
+                return error.fix(span, replacement);
+            }
         }
         let is_generic = self.generics.positions.contains_key(name);
         let help = if is_generic {
@@ -558,7 +574,7 @@ impl<'a> Checker<'a> {
         &mut self,
         path: &ast::Path,
     ) -> Option<(ItemId, Option<usize>)> {
-        match self.target(path, None)? {
+        match self.target(path, PathUse::VariantOrStruct)? {
             Target::Variant(item, index) => Some((item, Some(index))),
             Target::Type(item)
                 if matches!(self.type_signature(item)?.body, TypeBody::Struct(_)) =>
@@ -687,7 +703,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn name_value(&mut self, name: &'a Name) -> hir::Expr {
         let path = ast::Path { segments: vec![name.clone()], span: name.span };
-        match self.target(&path, None) {
+        match self.target(&path, PathUse::Expression(None)) {
             Some(target) => self.target_value(target, &path, &[], Want::Any),
             None => self.invalid(name.span),
         }
@@ -707,7 +723,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::new("E0422", name.span, message));
             return self.invalid(path.span);
         }
-        match self.target(path, None) {
+        match self.target(path, PathUse::Expression(None)) {
             Some(target) => self.target_value(target, path, type_args, want),
             None => self.invalid(path.span),
         }
@@ -953,7 +969,7 @@ impl<'a> Checker<'a> {
             return self.result_value(name, args, span, want);
         }
         let empty_call = (args.is_empty() && type_args.is_empty()).then_some((span, want));
-        let Some(target) = self.target(path, empty_call) else {
+        let Some(target) = self.target(path, PathUse::Expression(empty_call)) else {
             let checked = if let ([name], [receiver, others @ ..]) = (&path.segments[..], args)
                 && !matches!(receiver.value.kind, ast::ExprKind::Closure { .. })
             {
