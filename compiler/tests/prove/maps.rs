@@ -578,6 +578,12 @@ pure fn equal(xs: List<int>, ys: List<int>) -> int requires xs == ys ensures res
 pure fn disjoint(xs: List<int>, ys: List<int>) -> int
     requires xs == [1] && [2] == ys ensures result == 2
 { Set::from(xs + ys).len() }
+pure fn zipped(xs: List<int>, ys: List<int>) -> int
+    requires xs == [1] && ys == [2] ensures result == 2
+{ Set::from(xs.zip(xs) + ys.zip(ys)).len() }
+pure fn repeated_pairs(xs: List<int>) -> int
+    requires xs == [7, 7, 8] ensures result == 2
+{ Set::from(xs.zip(xs)).len() }
 pure fn doubled(xs: List<int>, ys: List<int>) -> int
     requires xs + xs == ys ensures result == Set::from(xs).len() && result == Set::from(ys).len()
 { Set::from((xs + xs) + ys).len() }
@@ -602,6 +608,8 @@ pure fn overlap(a: Set<int>, b: Set<int>) -> int ensures result == a.len() + b.l
             r#"proved: union_counts "twice""#,
             r#"proved: union_counts "equal""#,
             r#"proved: union_counts "disjoint""#,
+            r#"proved: union_counts "zipped""#,
+            r#"proved: union_counts "repeated_pairs""#,
             r#"proved: union_counts "doubled""#,
             r#"proved: union_counts "triple""#,
             r#"disproved: union_counts "overlap""#,

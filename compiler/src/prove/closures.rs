@@ -908,7 +908,7 @@ impl<'a> Prover<'a> {
         if checks.is_empty() {
             return each;
         }
-        let earlier = self.search_prefix(list, state)?;
+        let earlier = self.view_read_facts(list, state)?;
         for (mut facts, site) in checks {
             facts.extend_from_slice(&earlier);
             // With no predicate result, only the first item is certain to be visited.
@@ -921,8 +921,8 @@ impl<'a> Prover<'a> {
         each
     }
 
-    /// An earlier pair can stop a search before a later predicate panics.
-    fn search_prefix(&mut self, list: &str, state: &State) -> Step<Vec<Term>> {
+    /// Observe a bounded sequence or its first row when only a prefix is needed.
+    fn view_read_facts(&mut self, list: &str, state: &State) -> Step<Vec<Term>> {
         if !self.needs_view_read(list) {
             return Ok(Vec::new());
         }
@@ -1230,19 +1230,30 @@ impl<'a> Prover<'a> {
             let exact = Self::first_occurrences(set, n);
             state.path.push(format!("(= {size} {exact})"));
         }
-        self.union_counts(set, &count, state);
+        let pairs = self.union_counts(set, &count, state);
+        if exact.is_some() {
+            for view in pairs {
+                let reads = self.view_read_facts(&view, state)?;
+                state.path.extend(reads);
+            }
+        }
         self.record_set_counts(ty, &count, state);
         Ok(size)
     }
 
-    fn union_counts(&self, set: &str, count: &str, state: &mut State) {
+    /// Collect pair views whose rows contribute to the first-occurrence count.
+    fn union_counts(&self, set: &str, count: &str, state: &mut State) -> Vec<Term> {
+        let mut pairs = Vec::new();
         let mut pending = vec![set];
         let mut seen = foldhash::HashSet::default();
         while let Some(rows) = pending.pop() {
-            let Some((xs, ys)) = self.concatenations.get(rows) else { continue };
             if !seen.insert(rows) {
                 continue;
             }
+            if self.pair_views.contains_key(rows) {
+                pairs.push(rows.to_owned());
+            }
+            let Some((xs, ys)) = self.concatenations.get(rows) else { continue };
             let (a, b) = (self.distinct_source(xs), self.distinct_source(ys));
             let size = format!("({count} {rows})");
             let left = format!("({count} {a})");
@@ -1263,6 +1274,7 @@ impl<'a> Prover<'a> {
             }
             pending.extend([a, b]);
         }
+        pairs
     }
 
     /// A callback substitutes arbitrary items for its sample. Only unconditional facts apply.
