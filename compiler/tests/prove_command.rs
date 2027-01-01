@@ -1,5 +1,3 @@
-/home/osso/osso-lang/src/compiler/tests/prove_command.rs:
-
 //! `osso prove` with the solver `z3`, which must be installed.
 
 use std::path::{Path, PathBuf};
