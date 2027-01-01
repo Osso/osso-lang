@@ -1438,9 +1438,7 @@ impl<'a> Prover<'a> {
             if let Some((_, left, right)) = self.read_choices.get(source) {
                 choices.extend([left.as_str(), right.as_str()]);
             } else if let Some(original) = self.reversed.get(source) {
-                let unit = one_item(key);
-                let hit = self.list_contains(original, key);
-                state.path.push(format!("(= (seq.contains {source} {unit}) {hit})"));
+                self.link_membership(source, original, key, state);
                 pending.push(original);
             } else if let Some((ty, set)) = self.set_views.get(source) {
                 self.set_write_facts(ty, key, state);
@@ -1453,9 +1451,7 @@ impl<'a> Prover<'a> {
                 // A parent concatenation observes the actual filtered sequence, not
                 // the direct membership expression for this filter.
                 if !self.in_closure && source != list {
-                    let raw = one_item(key);
-                    let hit = self.list_contains(source, key);
-                    state.path.push(format!("(= (seq.contains {source} {raw}) {hit})"));
+                    self.link_membership(source, source, key, state);
                 }
                 pending.push(input);
             } else {
@@ -1463,6 +1459,12 @@ impl<'a> Prover<'a> {
             }
         }
         self.choice_membership(choices, key, state);
+    }
+
+    fn link_membership(&self, rows: &str, source: &str, key: &str, state: &mut State) {
+        let unit = one_item(key);
+        let hit = self.list_contains(source, key);
+        state.path.push(format!("(= (seq.contains {rows} {unit}) {hit})"));
     }
 
     /// A skipped branch need not satisfy its view facts. Only relate fresh
