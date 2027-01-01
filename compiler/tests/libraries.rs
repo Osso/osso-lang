@@ -620,6 +620,19 @@ fn binding_support_writes_reject_symlinked_inputs() {
         std::fs::remove_file(&input).unwrap();
         std::fs::rename(&output, &input).unwrap();
     }
+    let test = root.join("src/main.test.osl");
+    let output = support.join("Cargo.toml");
+    let before = b"test \"yes\" { assert(true); }\n";
+    std::fs::write(&output, before).unwrap();
+    symlink(&output, &test).unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_osso"))
+        .args(["eval", "42"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("is an input"));
+    assert_eq!(std::fs::read(&test).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();
 }
 

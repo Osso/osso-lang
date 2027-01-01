@@ -14,9 +14,9 @@ pub fn run(args: &[&str]) -> ExitCode {
         super::report_error(format_args!("usage: osso {USAGE}"));
         return ExitCode::from(FAILURE);
     };
-    let (root, mut sources) = match load_around(Path::new(".")) {
-        Ok(Some(project)) => (project.root, project.sources),
-        Ok(None) => (None, Vec::new()),
+    let (root, mut sources, tests) = match load_around(Path::new(".")) {
+        Ok(Some(project)) => (project.root, project.sources, project.tests),
+        Ok(None) => (None, Vec::new(), Vec::new()),
         Err(message) => return fail(message),
     };
     if sources.iter().any(|source| source.name == MODULE) {
@@ -26,7 +26,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let imports = imports(&sources, expression);
     let text = format!("{imports}fn main() {{ print(\n{expression}\n); }}\n");
     sources.push(Source { name: MODULE.into(), file: format!("<{MODULE}>").into(), text });
-    execute(Project { name: MODULE.into(), root, sources, tests: Vec::new() }, Vec::new())
+    execute(Project { name: MODULE.into(), root, sources, tests }, Vec::new())
 }
 
 /// Imports each module that the expression can mean, under its last name. A name that two modules
