@@ -102,17 +102,13 @@ impl Relay {
         let starts = routes(&mut relay, &graph.callers);
         relay.prepare_cycles(shared, graph);
         for (caller, edge) in starts {
-            if relay.slots.contains_key(&edge.0) {
-                relay.bind(graph, caller, &Receivers::new(), edge, None);
-            }
+            relay.bind(graph, caller, &Receivers::new(), edge, None);
         }
         relay
     }
 
     pub(super) fn enter(&mut self, graph: &mut Calls, caller: Origin, edge: &Edge) {
-        if self.slots.contains_key(&edge.0) {
-            self.bind(graph, caller, &Receivers::new(), edge.clone(), None);
-        }
+        self.bind(graph, caller, &Receivers::new(), edge.clone(), None);
     }
 
     pub(super) fn advance(&mut self, shared: &Shared, graph: &mut Calls) -> bool {
@@ -141,6 +137,7 @@ impl Relay {
         cycle: Option<(Origin, usize)>,
     ) {
         let (callee, mut args, span) = edge;
+        let Some(slots) = self.slots.get(&callee) else { return };
         let mut composed = self.composed.get(&caller).cloned().unwrap_or_default();
         // Equivalent calls keep their own spans and substitutions, not separate depth budgets.
         let (growth, limit) = match cycle {
@@ -150,7 +147,7 @@ impl Relay {
         let site = (callee, growth);
         let depth = composed.get(&site).copied().unwrap_or(0);
         let compose = !known.is_empty() && depth < limit;
-        let (receivers, grew) = bind_receivers(&self.slots[&callee], &mut args, known, compose);
+        let (receivers, grew) = bind_receivers(slots, &mut args, known, compose);
         if receivers.is_empty() {
             return;
         }

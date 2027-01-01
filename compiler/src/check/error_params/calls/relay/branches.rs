@@ -44,21 +44,51 @@ fn trace(
 ) -> Option<Chain> {
     let (method, calls) = method_calls(relay, shared, members)?;
     let mut chain = Chain { calls, steps: Vec::new(), entries: Vec::new() };
-    for &target in members {
-        for &(source, (ref args, span)) in graph.callers.get(&target)? {
-            let [receiver] = args.as_slice() else { return None };
-            if !is_open(receiver) {
-                let edge = terminal(relay, shared, receiver, method, span)?;
-                chain.entries.push((source, target, edge));
-            } else if members.contains(&source) {
+    for &root in members {
+        for (source, receiver, span) in inputs(graph, root, members)? {
+            if is_open(receiver) {
                 let args = transfer(relay, shared, graph, receiver, method)?;
-                chain.steps.push((target, (source, args, span)));
+                chain.steps.push((root, (source, args, span)));
             } else {
-                return None;
+                let edge = terminal(relay, shared, receiver, method, span)?;
+                chain.entries.push((source, root, edge));
             }
         }
     }
     Some(chain)
+}
+
+/// A bare parameter outside the cycle contributes no wrapper. Follow its slot
+/// back to concrete calls, keeping the span where the receiver was supplied.
+fn inputs<'a>(
+    graph: &'a Calls,
+    root: Origin,
+    members: &BTreeSet<Origin>,
+) -> Option<Vec<(Origin, &'a Type, Span)>> {
+    let mut inputs = Vec::new();
+    let mut pending = vec![(root, 0)];
+    let mut seen = BTreeSet::new();
+    while let Some((target, slot)) = pending.pop() {
+        if !seen.insert((target, slot)) {
+            continue;
+        }
+        for &(source, (ref args, span)) in graph.callers.get(&target).into_iter().flatten() {
+            if target == root && args.len() != 1 {
+                return None;
+            }
+            let receiver = &args[slot];
+            if members.contains(&source) || !is_open(receiver) {
+                inputs.push((source, receiver, span));
+                continue;
+            }
+            let Type::Param(index) = receiver else { return None };
+            if source.0.method.is_some() || source.1.is_some() {
+                return None;
+            }
+            pending.push((source, *index as usize));
+        }
+    }
+    Some(inputs)
 }
 
 type MethodCalls = Vec<(Origin, Vec<Type>)>;
