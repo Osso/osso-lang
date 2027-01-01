@@ -1081,6 +1081,14 @@ pure fn reverse_fold(xs: List<int>) -> int
     requires xs.len() == 3
     ensures result == 100 * xs[2] + 10 * xs[1] + xs[0]
 { xs.reversed().fold(0, (acc, item) => acc * 10 + item) }
+pure fn literal_fold(xs: List<int>) -> int
+    requires xs == [1, 2, 3]
+    ensures result == 324
+{
+    let mut xs;
+    xs[0] = 4;
+    xs.reversed().fold(0, (acc, item) => acc * 10 + item)
+}
 pure fn fold_without_exact_length(xs: List<int>) -> int
     requires xs.len() >= 3
     ensures true
@@ -1107,6 +1115,7 @@ fn main() {}
             r#"unknown: list_reversal "same_map_source""#,
             r#"proved: list_reversal "snapshot""#,
             r#"proved: list_reversal "reverse_fold""#,
+            r#"proved: list_reversal "literal_fold""#,
             r#"unknown: list_reversal "fold_without_exact_length""#,
             r#"disproved: list_reversal "wrong_orientation""#,
         ],
@@ -1308,6 +1317,8 @@ pure fn high() -> int
 pure fn empty() -> int
     ensures result == 1
 { for _ in b"" { return 0; } 1 }
+pure fn empty_input(data: bytes) -> int requires data == b"" ensures result == 1
+{ for _ in data { return 0; } 1 }
 pure fn wrong() -> int
     ensures result == 1
 { let mut s = 0; for b in b"\x01\x02" { s = b; } s }
@@ -1325,6 +1336,7 @@ fn main() {}
             r#"proved: octets "pair""#,
             r#"proved: octets "high""#,
             r#"proved: octets "empty""#,
+            r#"proved: octets "empty_input""#,
             r#"disproved: octets "wrong""#,
             r#"unknown: octets "dynamic""#,
         ],

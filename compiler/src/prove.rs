@@ -2091,10 +2091,13 @@ impl<'a> Prover<'a> {
         if self.in_closure || !matches!(kind, Kind::List(_) | Kind::Bytes) {
             return Ok(format!("(= {a} {b})"));
         }
-        // Name long literals before the comparison so a path keeps the equality itself.
+        // Keep the equality visible even when only the combined term would be shortened.
         let same_items = matches!(kind, Kind::List(_)).then(|| self.lists_equal(a, b));
         let (left, right) = (a.to_owned(), b.to_owned());
-        let equal = format!("(= {} {})", self.short(left, ty)?, self.short(right, ty)?);
+        let mut operand = |term: Term| {
+            if term.starts_with('(') { self.define(term, ty) } else { Ok(term) }
+        };
+        let equal = format!("(= {} {})", operand(left)?, operand(right)?);
         if let Some(same_items) = same_items {
             state.path.push(format!("(=> {same_items} {equal})"));
         }

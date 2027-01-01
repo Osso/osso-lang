@@ -353,9 +353,14 @@ impl<'a> Prover<'a> {
     /// Only a complete equality on this path gives an exact count. A fact inside
     /// an implication, or one about a previous list before a push, does not.
     pub(super) fn fold_length(&self, list: &str, state: &State) -> Option<usize> {
+        let equal_length = |term| equated_value(term, state, |other| self.literal_length(other));
         self.literal_length(list)
             .or_else(|| Self::exact_count(&self.length(list), state))
-            .or_else(|| equated_value(list, state, |other| self.literal_length(other)))
+            .or_else(|| equal_length(list))
+            .or_else(|| {
+                let source = self.length_source(list);
+                if source == list { None } else { equal_length(source) }
+            })
     }
 
     /// A missing count is only an error on a path that can reach the loop.
