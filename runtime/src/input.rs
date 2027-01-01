@@ -184,6 +184,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_block_read_keeps_the_prefix_on_error() {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+
+        let (reader, mut writer) = UnixStream::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        let mut input = Input::new(reader);
+        writer.write_all(b"abc").unwrap();
+        assert_eq!(input.up_to(5).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(input.up_to(1).unwrap(), b"a");
+        writer.write_all(b"def").unwrap();
+        assert_eq!(input.up_to(5).unwrap(), b"bcdef");
+    }
+
+    #[test]
     fn a_record_retries_an_interrupted_refill() {
         struct InterruptedOnce(bool);
         impl Read for InterruptedOnce {
