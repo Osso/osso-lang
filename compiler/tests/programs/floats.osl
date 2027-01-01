@@ -39,6 +39,14 @@ fn main() {
     assert((2.5 + 1 / big).round_even() == 3);
     assert((2.5 + 1 / big).to_float().round_even() == 2);
     assert(2.5.round() == 3);
+    for (value, expected) in [(-1.75, -1), (1.75, 1)] {
+        let exact: int = value.trunc();
+        let approx: int = value.to_float().trunc();
+        assert(exact == expected && approx == expected);
+    }
+    let below_two = 2 - 1 / big;
+    assert(below_two.trunc() == 1);
+    assert(below_two.to_float().trunc() == 2);
     print(1e30f.floor());
     print((0.0f.sin(), 0.0f.cos(), 1.0f.atan2(1.0f) * 4.0f));
     let tolerance = 1e-12f;
@@ -60,6 +68,8 @@ fn main() {
     }
     let inf = 1f / 0f;
     let smallest = 5e-324f;
+    assert((1 / 2.pow(1074)).trunc() == 0);
+    assert(smallest.trunc() == 0);
     for (value, expected_fraction, expected_exponent) in [
         (1f, 0.5f, 1),
         (0.125f, 0.5f, -2),
