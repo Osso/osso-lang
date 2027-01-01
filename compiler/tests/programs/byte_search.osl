@@ -85,6 +85,10 @@ fn main() {
     assert(b"key=".split_once(b"=") == Some((b"key", b"")));
     assert(binary.split_once(b"") == Some((b"", binary)));
     assert(b"".split_once(b"=") == None);
+    assert(binary.rsplit_once(b"\xff\0") == Some((b"a\xff\0b", b"c")));
+    assert(b"ababa".rsplit_once(b"aba") == Some((b"ab", b"")));
+    assert(binary.rsplit_once(b"") == Some((binary, b"")));
+    assert(binary.rsplit_once(b"=") == None);
     let inclusive: List<bytes> = binary.split_inclusive(b"\xff\0");
     assert(inclusive == [b"a\xff\0", b"b\xff\0", b"c"]);
     assert(bytes::join(inclusive) == binary);
