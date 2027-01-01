@@ -4441,6 +4441,8 @@ impl<'a> Prover<'a> {
                 self.scale_integer(path, a, b, state)?
             }
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
+            "int::to_float" => format!("((_ to_fp 11 53) RNE (to_real {a}))"),
+            "num::to_float" => format!("((_ to_fp 11 53) RNE {a})"),
             "float::abs" => format!("(fp.abs {a})"),
             "float::sqrt" => format!("(fp.sqrt RNE {a})"),
             "float::round_f32" => format!("((_ to_fp 11 53) RNE ((_ to_fp 8 24) RNE {a}))"),

@@ -868,6 +868,58 @@ pure fn finite_after_rounding() -> float
 }
 
 #[test]
+fn exact_numbers_to_float_prove_fixed_rounding_boundaries() {
+    let file = "exact_numbers_to_float.osl";
+    write_program(
+        file,
+        r#"pure fn from_int() -> bool
+    ensures result
+{
+    let infinity = 1f / 0f;
+    let overflow_tie = 2.pow(1024) - 2.pow(970);
+    9007199254740993.to_float() == 9007199254740992f
+        && 9007199254740995.to_float() == 9007199254740996f
+        && 1f / 0.to_float() == infinity
+        && (overflow_tie - 1).to_float() == 1.7976931348623157e308f
+        && overflow_tie.to_float() == infinity
+        && (-overflow_tie).to_float() == -infinity
+}
+pure fn from_num() -> bool
+    ensures result
+{
+    let infinity = 1f / 0f;
+    let halfway_scale = 2.pow(53);
+    let underflow_scale = 2.pow(1075);
+    let underflow_tie = 1 / underflow_scale;
+    let overflow_tie = 2.pow(1024) - 2.pow(970);
+    (1 + 1 / halfway_scale).to_float() == 1f
+        && (1 + 3 / halfway_scale).to_float() == 1.0000000000000004f
+        && 1f / 0.0.to_float() == infinity
+        && 1f / underflow_tie.to_float() == infinity
+        && 1f / (-underflow_tie).to_float() == -infinity
+        && (3 / 2.pow(1076)).to_float() == 5e-324f
+        && (3 / underflow_scale).to_float() == 1e-323f
+        && (overflow_tie - 0.5).to_float() == 1.7976931348623157e308f
+        && (overflow_tie + 0.5).to_float() == infinity
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: exact_numbers_to_float "from_int""#,
+            r#"proved: exact_numbers_to_float "from_num""#
+        ],
+        "{report}"
+    );
+    let trusts: Vec<_> =
+        report.lines().filter_map(|line| line.strip_prefix("  trusts the models of: ")).collect();
+    assert_eq!(trusts, ["int::pow, int::to_float", "int::pow, num::to_float"], "{report}");
+}
+
+#[test]
 fn float_to_num_proves_presence_exact_values_and_truncation_agreement() {
     let file = "float_to_num.osl";
     write_program(
