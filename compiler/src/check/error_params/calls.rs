@@ -63,9 +63,13 @@ impl Calls {
         let mut seen = HashSet::default();
         let mut adapters = HashSet::default();
         let generic = std::mem::take(&mut self.generic);
-        self.drain(shared, &mut seen, &mut adapters);
-        relay::connect(shared, &mut self, generic);
-        self.drain(shared, &mut seen, &mut adapters);
+        self.drain(shared, &mut seen, &mut adapters, &mut relay::Relay::default());
+        if !generic.is_empty() {
+            let mut relay = relay::Relay::start(shared, &mut self, generic);
+            while relay.advance(shared, &mut self) {
+                self.drain(shared, &mut seen, &mut adapters, &mut relay);
+            }
+        }
         self.callers
     }
 
@@ -74,6 +78,7 @@ impl Calls {
         shared: &Shared,
         seen: &mut HashSet<(Origin, BodyId, Type, Span)>,
         adapters: &mut HashSet<Origin>,
+        relay: &mut relay::Relay,
     ) {
         while let Some((caller, method, ty, span)) = self.pending.pop() {
             if !seen.insert((caller, method, ty.clone(), span)) {
@@ -81,8 +86,9 @@ impl Calls {
             }
             let mut uses = Uses::default();
             uses.select(shared, method, &ty, span);
-            for &(target, _, _) in &uses.calls {
-                if let (method, Some(Part::Adapter(owner))) = target
+            for edge @ (target, _, _) in &uses.calls {
+                relay.enter(self, caller, edge);
+                if let (method, Some(Part::Adapter(owner))) = *target
                     && adapters.insert(target)
                 {
                     let args = default_arguments(shared, owner, method.item);

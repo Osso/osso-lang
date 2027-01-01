@@ -11,12 +11,13 @@ type Receivers = BTreeMap<u32, Named>;
 type Edge = (Origin, Vec<Type>, Span);
 
 #[derive(Default)]
-struct Relay {
+pub(super) struct Relay {
     methods: HashMap<Origin, Vec<(u32, Callee)>>,
     slots: BTreeMap<Origin, BTreeSet<u32>>,
     forwards: HashMap<Origin, Vec<Edge>>,
     nodes: HashMap<(Origin, Receivers), Origin>,
     pending: Vec<(Origin, Origin, Receivers, Span)>,
+    composed: HashMap<Origin, BTreeSet<(Origin, u32)>>,
 }
 
 /// Track only arguments that can select a method. Permutations of unrelated
@@ -43,9 +44,12 @@ fn collect(shared: &Shared, callers: &Callers, generic: Vec<(Origin, u32, Callee
             continue;
         }
         for (source, (args, _)) in callers.get(&callee).into_iter().flatten() {
-            if let Type::Param(i) = args[slot as usize] {
-                pending.push((*source, i));
-            }
+            args[slot as usize].visit_until(&mut |ty| {
+                if let Type::Param(i) = ty {
+                    pending.push((*source, *i));
+                }
+                false
+            });
         }
     }
     relay
@@ -67,36 +71,55 @@ fn routes(relay: &mut Relay, callers: &Callers) -> Vec<(Origin, Edge)> {
     starts
 }
 
-pub(super) fn connect(shared: &Shared, graph: &mut Calls, generic: Vec<(Origin, u32, Callee)>) {
-    if generic.is_empty() {
-        return;
-    }
-    let mut relay = collect(shared, &graph.callers, generic);
-    for (caller, edge) in routes(&mut relay, &graph.callers) {
-        relay.bind(graph, caller, &Receivers::new(), edge);
-    }
-    while let Some((origin, node, receivers, span)) = relay.pending.pop() {
-        for edge in relay.forwards.get(&origin).cloned().unwrap_or_default() {
-            relay.bind(graph, node, &receivers, edge);
+impl Relay {
+    pub(super) fn start(
+        shared: &Shared,
+        graph: &mut Calls,
+        generic: Vec<(Origin, u32, Callee)>,
+    ) -> Self {
+        let mut relay = collect(shared, &graph.callers, generic);
+        for (caller, edge) in routes(&mut relay, &graph.callers) {
+            relay.bind(graph, caller, &Receivers::new(), edge);
         }
-        for (slot, method) in relay.methods.get(&origin).cloned().unwrap_or_default() {
+        relay
+    }
+
+    pub(super) fn enter(&mut self, graph: &mut Calls, caller: Origin, edge: &Edge) {
+        if self.slots.contains_key(&edge.0) {
+            self.bind(graph, caller, &Receivers::new(), edge.clone());
+        }
+    }
+
+    pub(super) fn advance(&mut self, shared: &Shared, graph: &mut Calls) -> bool {
+        let Some((origin, node, receivers, span)) = self.pending.pop() else { return false };
+        for edge in self.forwards.get(&origin).cloned().unwrap_or_default() {
+            self.bind(graph, node, &receivers, edge);
+        }
+        for (slot, method) in self.methods.get(&origin).cloned().unwrap_or_default() {
             let Some(receiver) = receivers.get(&slot) else { continue };
             let Some((target, args)) = select(shared, receiver, &method) else { continue };
             let body = (target, None);
-            if relay.slots.contains_key(&body) {
-                relay.bind(graph, node, &receivers, (body, args.clone(), span));
+            if self.slots.contains_key(&body) {
+                self.bind(graph, node, &receivers, (body, args.clone(), span));
             }
             graph.edge(node, (body, args, span));
         }
+        true
     }
-}
 
-impl Relay {
     fn bind(&mut self, graph: &mut Calls, caller: Origin, known: &Receivers, edge: Edge) {
         let (callee, mut args, span) = edge;
         let mut receivers = Receivers::new();
+        let mut composed = self.composed.get(&caller).cloned().unwrap_or_default();
+        let site = (callee, span.start);
+        let mut grew = false;
         for &i in &self.slots[&callee] {
             let receiver = match &args[i as usize] {
+                Type::Named(named) if !known.is_empty() && !composed.contains(&site) => {
+                    let bound = bind_parts(named, known);
+                    grew |= &bound != named;
+                    bound
+                }
                 Type::Named(named) => named.clone(),
                 Type::Param(index) if known.contains_key(index) => known[index].clone(),
                 _ => continue,
@@ -109,6 +132,12 @@ impl Relay {
         let index = self.nodes.len();
         let node = *self.nodes.entry((callee, receivers.clone())).or_insert_with(|| {
             let node = (callee.0, Some(Part::Relay(index)));
+            if grew {
+                composed.insert(site);
+            }
+            if !composed.is_empty() {
+                self.composed.insert(node, composed);
+            }
             self.pending.push((callee, node, receivers, span));
             node
         });
@@ -116,9 +145,18 @@ impl Relay {
     }
 }
 
-/// Preserve the declared receiver shape for exact impl targets and nested receivers.
-/// Only open parts get slots. Do not expand parameters inside a constructed receiver:
-/// a recursive wrapper could otherwise build an unlimited chain of nested types.
+/// Compose each constructor site once on a route. A recursive `wrap(Mid { s: u })`
+/// otherwise makes a different receiver at every step.
+fn bind_parts(receiver: &Named, known: &Receivers) -> Named {
+    let parts = receiver.args.iter().map(|ty| match ty {
+        Type::Param(i) if known.contains_key(i) => Type::Named(known[i].clone()),
+        Type::Named(named) => Type::Named(bind_parts(named, known)),
+        _ => ty.clone(),
+    });
+    Named { item: receiver.item, args: parts.collect() }
+}
+
+/// Preserve exact impl targets and nested receivers. Only open parts get slots.
 fn project(receiver: &Named, args: &mut Vec<Type>) -> Named {
     let parts = receiver.args.iter().map(|part| {
         if !super::super::is_open(part) {
