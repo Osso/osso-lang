@@ -3615,10 +3615,15 @@ impl<'a> Prover<'a> {
         if base == "2" {
             return self.binary_power(count, state);
         }
-        let n = match known_power(count, state) {
+        if base == "0" {
+            return Ok(match known_power(count, state) {
+                Some(0) => "1".into(),
+                Some(_) => "0".into(),
+                None => format!("(ite (= {count} 0) 1 0)"),
+            });
+        }
+        let n = match self.fixed_exponent(count, state)? {
             Some(0) => return Ok("1".into()),
-            Some(_) if base == "0" => return Ok("0".into()),
-            None if base == "0" => return Ok(format!("(ite (= {count} 0) 1 0)")),
             Some(1) => return Ok(base.into()),
             Some(n @ 2..=POWER_LIMIT) => n,
             _ => {
@@ -3636,12 +3641,15 @@ impl<'a> Prover<'a> {
         Ok(format!("(let ((x {base})) (*{}))", " x".repeat(n)))
     }
 
+    fn fixed_exponent(&mut self, count: &str, state: &State) -> Step<Option<usize>> {
+        match known_power(count, state) {
+            Some(n) => Ok(Some(n)),
+            None => self.unique_count(count, state),
+        }
+    }
+
     fn binary_power(&mut self, count: &str, state: &mut State) -> Step<Term> {
-        let exponent = match known_power(count, state) {
-            Some(n) => Some(n),
-            None => self.unique_count(count, state)?,
-        };
-        if let Some(n @ 0..=BINARY_POWER_LIMIT) = exponent {
+        if let Some(n @ 0..=BINARY_POWER_LIMIT) = self.fixed_exponent(count, state)? {
             let power = number::shift_left(&Value::int(1), &Value::int(n as i64))
                 .expect("the binary exponent fits u32");
             return Ok(show(&power));
