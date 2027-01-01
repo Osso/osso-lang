@@ -123,6 +123,8 @@ fn main() {
         assert(missing.hypot(3f).is_nan());
     }
     assert_sqrt_float();
+    assert_float_hyperbolic();
+    assert_float_fma();
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
     print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));
     for tiny in [1e-20f, -1e-20f, 5e-324f, -5e-324f] {
@@ -195,6 +197,69 @@ fn assert_sqrt_float() {
     let overflow_tie = (2.pow(1024) - 2.pow(970)).pow(2);
     assert((overflow_tie - 1).sqrt_float() == 1.7976931348623157e308f);
     assert(overflow_tie.sqrt_float() == 1f / 0f);
+}
+
+fn assert_float_hyperbolic() {
+    let tolerance = 1e-12f;
+    assert((1f.sinh() - 1.1752011936438014f).abs() < tolerance);
+    assert((1f.cosh() - 1.5430806348152437f).abs() < tolerance);
+    assert((1f.tanh() - 0.7615941559557649f).abs() < tolerance);
+
+    // exp(710) overflows, but sinh(710) and cosh(710) are finite.
+    let large = 1.1169973830808555e308f;
+    for sign in [1f, -1f] {
+        let value = sign * 710f;
+        let sinh = value.sinh();
+        let cosh = value.cosh();
+        assert(sinh.is_finite() && cosh.is_finite());
+        assert((sinh / large - sign).abs() < tolerance);
+        assert((cosh / large - 1f).abs() < tolerance);
+        assert(value.tanh() == sign);
+    }
+    for tiny in [1e-20f, -1e-20f] {
+        assert(tiny.sinh() == tiny);
+        assert(tiny.cosh() == 1f);
+        assert(tiny.tanh() == tiny);
+    }
+    for (zero, expected) in [(0f, "0.0"), (-0f, "-0.0")] {
+        assert(zero.sinh().show() == expected);
+        assert(zero.cosh() == 1f);
+        assert(zero.tanh().show() == expected);
+    }
+    let nan = 0f / 0f;
+    assert(nan.sinh().is_nan());
+    assert(nan.cosh().is_nan());
+    assert(nan.tanh().is_nan());
+    let inf = 1f / 0f;
+    for sign in [1f, -1f] {
+        let value = sign * inf;
+        assert(value.sinh() == value);
+        assert(value.cosh() == inf);
+        assert(value.tanh() == sign);
+    }
+}
+
+fn assert_float_fma() {
+    assert(2f.fma(3f, 4f) == 10f);
+    // Rounding the product before subtracting 1 would give zero.
+    let step = 1f / 2.pow(27).to_float();
+    assert((1f + step).fma(1f - step, -1f) == -1f / 2.pow(54).to_float());
+    // Rounding the product before adding -max would give infinity.
+    let max = 1.7976931348623157e308f;
+    assert(max.fma(2f, -max) == max);
+
+    assert((-0f).fma(2f, -0f).show() == "-0.0");
+    assert((-0f).fma(2f, 0f).show() == "0.0");
+    assert(2f.fma(3f, -6f).show() == "0.0");
+    let nan = 0f / 0f;
+    assert(nan.fma(2f, 3f).is_nan());
+    assert(2f.fma(nan, 3f).is_nan());
+    assert(2f.fma(3f, nan).is_nan());
+    let inf = 1f / 0f;
+    assert(inf.fma(-2f, 3f) == -inf);
+    assert(2f.fma(3f, inf) == inf);
+    assert(0f.fma(inf, 3f).is_nan());
+    assert(inf.fma(2f, -inf).is_nan());
 }
 
 fn same(value: float) -> float {
