@@ -830,6 +830,44 @@ pure fn unfused() -> float
 }
 
 #[test]
+fn float_round_f32_is_proved_and_false_finite_claim_replays() {
+    let file = "float_round_f32.osl";
+    write_program(
+        file,
+        r#"pure fn laws() -> bool
+    ensures result
+{
+    let positive_infinity = 1f / 0f;
+    let negative_infinity = -positive_infinity;
+    16777217f.round_f32() == 16777216f
+        && 16777219f.round_f32() == 16777220f
+        && 1f / 0f.round_f32() == positive_infinity
+        && 1f / (-0f).round_f32() == negative_infinity
+        && 1f / (-1e-300f).round_f32() == negative_infinity
+        && positive_infinity.round_f32() == positive_infinity
+        && negative_infinity.round_f32() == negative_infinity
+        && (0f / 0f).round_f32().is_nan()
+}
+pure fn finite_after_rounding() -> float
+    ensures result.is_finite()
+{ 1e300f.round_f32() }
+"#,
+    );
+    let (report, code) = osso(&["prove", "float_round_f32::laws", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: float_round_f32 "laws""#]);
+    assert!(report.contains("  trusts the models of: float::is_nan, float::round_f32"), "{report}");
+
+    let (report, code) = osso(&["prove", "float_round_f32::finite_after_rounding", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"disproved: float_round_f32 "finite_after_rounding""#]
+    );
+    assert!(report.contains("the contract does not hold: ensures result.is_finite()"), "{report}");
+}
+
+#[test]
 fn scalar_float_zero_comparisons_accept_both_signs_and_reject_nan() {
     let file = "float_zero.osl";
     write_program(

@@ -4416,6 +4416,7 @@ impl<'a> Prover<'a> {
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
             "float::abs" => format!("(fp.abs {a})"),
             "float::sqrt" => format!("(fp.sqrt RNE {a})"),
+            "float::round_f32" => format!("((_ to_fp 11 53) RNE ((_ to_fp 8 24) RNE {a}))"),
             "float::fma" => {
                 let addend = &values[2];
                 format!("(fp.fma RNE {a} {b} {addend})")
