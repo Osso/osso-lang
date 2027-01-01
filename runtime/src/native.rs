@@ -904,6 +904,7 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
         (_, "abs") => native!(|a| abs(a.value(0))),
         (_, "min") => native!(|a| pick(a, Ordering::Less)),
         (_, "max") => native!(|a| pick(a, Ordering::Greater)),
+        (_, "sqrt_float") => native!(|a| Value::float(number::sqrt_float(&a.value(0)))),
         (_, "to_float") => {
             native!(|a| Value::float(number::to_float(&a.value(0))))
         }

@@ -401,22 +401,43 @@ pub fn to_float(value: &Value) -> f64 {
     let (numerator, denominator) = to_ratio(value);
     // The quotient gets 56 or 57 bits, or fewer when the result is below the normal floats.
     let shift = (56 + denominator.bits() as i64 - numerator.bits() as i64).min(MAX_SHIFT);
-    let (top, bottom) = if shift >= 0 {
-        (numerator.abs() << shift, denominator)
-    } else {
-        (numerator.abs(), denominator << -shift)
-    };
+    let (top, bottom) = shift_ratio(numerator.abs(), denominator, shift);
     let (quotient, rest) = top.div_rem(&bottom);
-    let quotient = quotient.to_u64().expect("it has at most 57 bits");
+    let magnitude = rounded_float(quotient, shift, !rest.is_zero());
+    if numerator.is_negative() { -magnitude } else { magnitude }
+}
+
+/// Round the square root, not the radicand. Scaling the ratio by an even
+/// number of bits leaves at least two rounding bits in the integer root.
+pub(crate) fn sqrt_float(value: &Value) -> f64 {
+    let (numerator, denominator) = to_ratio(value);
+    match numerator.sign() {
+        Sign::Minus => return f64::NAN,
+        Sign::NoSign => return 0.0,
+        Sign::Plus => {}
+    }
+    let bits = numerator.bits() as i64 - denominator.bits() as i64;
+    let shift = (55 - bits.div_euclid(2)).min(MAX_SHIFT);
+    let (top, bottom) = shift_ratio(numerator, denominator, 2 * shift);
+    let (whole, rest) = top.div_rem(&bottom);
+    let root = whole.sqrt();
+    let truncated = !rest.is_zero() || &root * &root != whole;
+    rounded_float(root, shift, truncated)
+}
+
+fn shift_ratio(top: BigInt, bottom: BigInt, shift: i64) -> Terms {
+    if shift >= 0 { (top << shift, bottom) } else { (top, bottom << -shift) }
+}
+
+fn rounded_float(quotient: BigInt, shift: i64, truncated: bool) -> f64 {
     // The last bit records that something was cut off, so a tie is a real tie.
-    let quotient = quotient | u64::from(!rest.is_zero());
-    let magnitude = if shift == MAX_SHIFT && quotient < 1 << 55 {
+    let quotient = quotient.to_u64().expect("it has at most 57 bits") | u64::from(truncated);
+    if shift == MAX_SHIFT && quotient < 1 << 55 {
         let rounds_up = quotient & 3 == 3 || quotient & 7 == 6;
         f64::from_bits((quotient >> 2) + u64::from(rounds_up))
     } else {
         scale(quotient as f64, -shift)
-    };
-    if numerator.is_negative() { -magnitude } else { magnitude }
+    }
 }
 
 /// The signed fraction in [0.5, 1) in magnitude, and its binary exponent.
