@@ -134,6 +134,7 @@ fn main() {
     }
     assert_sqrt_float();
     assert_float_hyperbolic();
+    assert_float_error_functions();
     assert_float_fma();
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
     print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));
@@ -247,6 +248,30 @@ fn assert_float_hyperbolic() {
         assert(value.cosh() == inf);
         assert(value.tanh() == sign);
     }
+}
+
+fn assert_float_error_functions() {
+    for (zero, expected) in [(0f, "0.0"), (-0f, "-0.0")] {
+        assert(zero.erf().show() == expected);
+        assert(zero.erfc() == 1f);
+    }
+    let inf = 1f / 0f;
+    assert(inf.erf() == 1f && (-inf).erf() == -1f);
+    assert(inf.erfc() == 0f && (-inf).erfc() == 2f);
+    let nan = 0f / 0f;
+    assert(nan.erf().is_nan() && nan.erfc().is_nan());
+
+    let tolerance = 1e-12f;
+    assert((1f.erf() - 0.8427007929497149f).abs() < tolerance);
+    assert((1f.erfc() - 0.15729920705028513f).abs() < tolerance);
+    let small = 1e-10f;
+    assert((small.erf() / 1.1283791670955126e-10f - 1f).abs() < tolerance);
+    assert((small.erfc() - 0.9999999998871621f).abs() < tolerance);
+
+    assert(1f - 10f.erf() == 0f);
+    let tail = 10f.erfc();
+    assert(tail > 0f);
+    assert((tail / 2.088487583762545e-45f - 1f).abs() < tolerance);
 }
 
 fn assert_float_fma() {
