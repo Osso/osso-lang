@@ -435,6 +435,35 @@ fn fmt_removes_unused_imports_from_a_standalone_file_beside_a_project() {
 }
 
 #[test]
+fn fmt_does_not_reuse_outer_imports_for_a_nested_standalone_file() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("fmt-nested-standalone-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("src/nested/src")).unwrap();
+    for (path, contents) in [
+        ("osso.toml", "name = \"outer\"\n"),
+        ("src/main.osl", "fn main() {}\n"),
+        ("src/a.osl", "pub fn load() {}\n"),
+        ("src/nested/osso.toml", "name = \"inner\"\n"),
+        ("src/nested/src/main.osl", "fn main() {}\n"),
+        ("src/nested/scratch.osl", "fn main() { load(); }\n"),
+    ] {
+        std::fs::write(root.join(path), contents).unwrap();
+    }
+
+    let result = Command::new(env!("CARGO_BIN_EXE_osso"))
+        .args(["fmt", "src/main.osl", "src/nested/scratch.osl"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/nested/scratch.osl")).unwrap(),
+        "fn main() {\n    load();\n}\n"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn fmt_keeps_the_source_when_writing_fails() {
     let root =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-limit-{}", std::process::id()));
