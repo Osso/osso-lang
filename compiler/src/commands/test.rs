@@ -67,7 +67,10 @@ fn test(
     let mut project = load_project(Path::new(path)).map_err(fail)?;
     let root = project.root.clone();
     project.include_tests();
-    let (program, analysis, bindings) = analyze_project(project)?;
+    let mut inputs = super::project_inputs(&project);
+    let (program, mut analysis, bindings) = analyze_project(project)?;
+    inputs.extend(std::mem::take(&mut analysis.included));
+    inputs.extend(bindings.inputs);
     let passes =
         Passes::load(root.as_deref(), bindings.object.as_deref(), mode, limit).map_err(fail)?;
     let mut unselected = HashSet::default();
@@ -90,7 +93,7 @@ fn test(
         (0, test_run::Report::default())
     };
     show_results(&tests, &report, counts);
-    passes.save(&tests, &report.failures, &unselected).map_err(fail)?;
+    passes.save(&tests, &report.failures, &unselected, &inputs).map_err(fail)?;
     Ok(show_summary(&report.failures, ran, tests.len() - ran, started.elapsed()))
 }
 
@@ -201,6 +204,7 @@ impl Passes {
         tests: &[Test],
         failures: &[Failure],
         unselected: &HashSet<u64>,
+        inputs: &[PathBuf],
     ) -> io::Result<()> {
         let Some(file) = &self.file else { return Ok(()) };
         let mut keys: HashSet<_> =
@@ -214,6 +218,7 @@ impl Passes {
             return Ok(());
         }
         std::fs::create_dir_all(file.parent().expect("the file is in a directory"))?;
+        super::check_output(file, inputs, "keep test cache files separate from inputs")?;
         let bytes: Vec<u8> = keys.iter().flatten().flat_map(|word| word.to_le_bytes()).collect();
         osso_runtime::system::write_atomic(file, false, |output| output.write_all(&bytes))
     }

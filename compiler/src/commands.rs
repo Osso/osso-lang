@@ -14,11 +14,12 @@ use osso::image::Image;
 use osso::link::{self, LibraryError, Mode};
 use osso::load::{self, Outcome};
 use osso::program::{ModuleId, Program, Source};
-use osso::project::Project;
+use osso::project::{MANIFEST, Project};
 use osso::span::Lines;
 use osso::standard;
 use osso_runtime::native::report_error;
 use std::mem::ManuallyDrop;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::FAILURE;
@@ -115,6 +116,31 @@ fn take_mode(args: &mut Vec<&str>) -> Mode {
 fn parse(mut sources: Vec<Source>) -> Program {
     standard::add_needed(&mut sources);
     Program::parse(sources)
+}
+
+fn project_inputs(project: &Project) -> Vec<PathBuf> {
+    let mut inputs: Vec<_> =
+        project.sources.iter().chain(&project.tests).map(|source| source.file.clone()).collect();
+    inputs.extend(project.root.as_ref().map(|root| root.join(MANIFEST)));
+    inputs
+}
+
+/// Resolve after creating the parent: even `new/../main.osl` can name an input.
+fn check_output(output: &Path, inputs: &[PathBuf], help: &str) -> std::io::Result<()> {
+    let destination = match output.canonicalize() {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for input in inputs {
+        if input.canonicalize()? == destination {
+            return Err(std::io::Error::other(format!(
+                "{} is an input of this build; {help}",
+                input.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// A program that is ready to run.

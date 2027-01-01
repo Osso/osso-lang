@@ -1,7 +1,7 @@
 use super::{compile, compile_library, fail, one_path, take_mode, wrong_use};
 use osso::image::{THIS_PROGRAM, write};
 use osso::link::Mode;
-use osso::project::{ARTIFACTS, MANIFEST, Project, load_program};
+use osso::project::{ARTIFACTS, Project, load_program};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -37,9 +37,7 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         },
         false => PathBuf::from(THIS_PROGRAM),
     };
-    let mut inputs: Vec<_> =
-        project.sources.iter().chain(&project.tests).map(|source| source.file.clone()).collect();
-    inputs.extend(project.root.as_ref().map(|root| root.join(MANIFEST)));
+    let mut inputs = super::project_inputs(&project);
     let compiled = match if is_library { compile_library } else { compile }(project, mode) {
         Ok(compiled) => compiled,
         Err(code) => return code,
@@ -49,7 +47,7 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
     let directory = output.parent().filter(|directory| !directory.as_os_str().is_empty());
     let written = directory
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| check_output(&output, &inputs))
+        .and_then(|()| super::check_output(&output, &inputs, "choose another output with `-o`"))
         .and_then(|()| write(&base, &compiled.image, compiled.bindings.object.as_deref(), &output));
     match written {
         Ok(()) => {
@@ -61,24 +59,6 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         }
         Err(error) => fail(format!("{}: {error}", output.display())),
     }
-}
-
-/// Resolve after creating the parent: even `new/../main.osl` can name an input.
-fn check_output(output: &Path, inputs: &[PathBuf]) -> std::io::Result<()> {
-    let destination = match output.canonicalize() {
-        Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    for input in inputs {
-        if input.canonicalize()? == destination {
-            return Err(std::io::Error::other(format!(
-                "{} is an input of this build; choose another output with `-o`",
-                input.display()
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// The shared object of the crate `osso-library`, which is beside the command.
