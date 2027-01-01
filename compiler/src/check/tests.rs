@@ -2322,6 +2322,48 @@ fn recursive_fields_and_calls_detect_a_distinct_union_member_after_rotation() {
 }
 
 #[test]
+fn recursive_fields_and_calls_detect_a_union_opposite_a_single_member_after_two_rotations() {
+    let fields = "struct Slot<X, Y> { value: int ! X | Y }
+        struct Node<A, B, C, P> {
+            slot: Slot<E<(Other, A, B, C, P)>, E<(Either<A>, A, B, C, P)>>,
+            next: Option<Node<C, A, B, List<P>>>,
+        }
+        fn probe(root: Node<Other, SECOND, Other, int>) {}";
+    let calls = "struct F<T> {}
+        fn slot<X, Y>(x: X, y: Y) {
+            let result: int ! X | Y = Err(x);
+            print(result);
+        }
+        fn node<A, B, C, P>(a: A, b: B, c: C, p: P) {
+            let left: F<Other> = F {};
+            let right: F<Either<A>> = F {};
+            slot(E { v: (left, a, b, c, p) }, E { v: (right, a, b, c, p) });
+            node(c, a, b, [p]);
+        }
+        fn probe(t: SECOND) { node(Other {}, t, Other {}, 3); }";
+    // `Either<A>` collapses to `Other` until `str` rotates from B through C into A.
+    for (example, left, right) in [
+        (
+            fields,
+            "E<(Other, str, Other, Other, List<List<int>>)>",
+            "E<(Other | str, str, Other, Other, List<List<int>>)>",
+        ),
+        (
+            calls,
+            "E<(F<Other>, str, Other, Other, List<List<int>>)>",
+            "E<(F<Other | str>, str, Other, Other, List<List<int>>)>",
+        ),
+    ] {
+        let source = |second| {
+            let probe = example.replace("SECOND", second);
+            format!("{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_EITHER} {probe}")
+        };
+        assert_recursive_union_conflict(&source("str"), left, right);
+        assert_eq!(errors(&source("Other")), NONE, "{example}");
+    }
+}
+
+#[test]
 fn recursive_fields_and_calls_detect_swaps_at_equal_compressed_paths() {
     let fields = "struct Slot<X, Y> { value: int ! X | Y }
         struct Node<A, B, C, P> {
