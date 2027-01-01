@@ -1813,6 +1813,14 @@ fn generic_trait_receiver_checks_errors_used_only_in_the_impl() {
 }
 
 #[test]
+fn never_satisfies_a_bound_without_selecting_a_trait_body() {
+    let source = "trait Sink<T> { fn send(self) { let _error: int ! T = Ok(0); } }
+        fn relay<T, U: Sink<T>>(sink: U) { sink.send(); }
+        fn bottom(x: Never) { relay::<(int, int), Never>(x); }";
+    assert_eq!(analysis_codes(source), NONE);
+}
+
+#[test]
 fn generic_trait_receiver_checks_default_errors_only_without_an_override() {
     let check = |method| {
         analysis_codes(&format!(

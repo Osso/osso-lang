@@ -1,8 +1,8 @@
 //! A call through a type parameter selects a method when a caller supplies the receiver.
 
 use super::{
-    BTreeSet, BodyId, HashMap, HashSet, ItemId, Named, Origin, Parents, Part, Shared, Signature,
-    Span, Type, Uses, implementation,
+    BTreeSet, BodyId, FunctionSignature, HashMap, HashSet, ItemId, Named, Origin, Parents, Part,
+    Shared, Signature, Span, TraitQuery, Type, Uses,
 };
 
 type Callers = Parents<Origin, (Vec<Type>, Span)>;
@@ -73,6 +73,10 @@ impl Uses {
             return;
         }
         let Type::Named(receiver) = ty else { return };
+        // `Never` satisfies every bound without declaring or invoking any method.
+        if receiver.item == shared.builtin.never {
+            return;
+        }
         let trait_ = shared.signatures.of_type(method.item).expect("a trait method");
         let signature = &trait_.methods[method.method.unwrap() as usize];
         let Some((body, args)) = implementation(shared, method.item, receiver, signature) else {
@@ -86,6 +90,34 @@ impl Uses {
             self.calls.push(((method, Some(Part::Adapter(body.item))), args, span));
         }
     }
+}
+
+/// Return the implementing declaration and its arguments. A missing method means
+/// that the declaration uses the trait's default body.
+pub(super) fn implementation(
+    shared: &Shared,
+    trait_id: ItemId,
+    receiver: &Named,
+    signature: &FunctionSignature,
+) -> Option<(BodyId, Vec<Type>)> {
+    let candidates = shared.candidates(receiver, TraitQuery::Trait(trait_id));
+    // The candidate list includes child traits. Each parent has its own implementation.
+    let direct = candidates.iter().find_map(|&item| {
+        let Signature::Impl { generics, implemented, target: Type::Named(target), methods } =
+            shared.signatures.get(item)
+        else {
+            return None;
+        };
+        (implemented.item == trait_id).then_some((item, methods, target, generics.len()))
+    });
+    let (item, methods, args) = if let Some((item, methods, target, count)) = direct {
+        (item, methods, target.arguments_for(receiver, count)?)
+    } else {
+        let owner = shared.signatures.of_type(receiver.item)?;
+        (receiver.item, &owner.methods, receiver.args.to_vec())
+    };
+    let method = methods.iter().position(|method| method.name == signature.name).map(|i| i as u32);
+    Some((BodyId { item, method }, args))
 }
 
 /// Use declaration parameters, never a growing receiver such as `Wrap<Wrap<T>>`.

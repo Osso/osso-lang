@@ -372,7 +372,7 @@ impl Uses {
         }
         if let Some(Type::Named(receiver)) = &callee.implementer
             && let Some((body, mut args)) =
-                implementation(checker.shared, id.item, receiver, signature)
+                calls::implementation(checker.shared, id.item, receiver, signature)
             && body.method.is_some()
         {
             args.extend_from_slice(&callee.type_args[signature.outer_generics..]);
@@ -383,33 +383,6 @@ impl Uses {
             self.calls.push(((id, None), callee.type_args.clone(), span));
         }
     }
-}
-
-/// The selected body uses the receiver's implementation parameters, not the trait's.
-fn implementation(
-    shared: &Shared,
-    trait_id: ItemId,
-    receiver: &Named,
-    signature: &FunctionSignature,
-) -> Option<(BodyId, Vec<Type>)> {
-    let candidates = shared.candidates(receiver, TraitQuery::Trait(trait_id));
-    // The candidate list includes child traits. Each parent has its own implementation.
-    let direct = candidates.iter().find_map(|&item| {
-        let Signature::Impl { generics, implemented, target: Type::Named(target), methods } =
-            shared.signatures.get(item)
-        else {
-            return None;
-        };
-        (implemented.item == trait_id).then_some((item, methods, target, generics.len()))
-    });
-    let (item, methods, args) = if let Some((item, methods, target, count)) = direct {
-        (item, methods, target.arguments_for(receiver, count)?)
-    } else {
-        let owner = shared.signatures.of_type(receiver.item)?;
-        (receiver.item, &owner.methods, receiver.args.to_vec())
-    };
-    let method = methods.iter().position(|method| method.name == signature.name).map(|i| i as u32);
-    Some((BodyId { item, method }, args))
 }
 
 fn has_parameter(group: &[Type]) -> bool {
@@ -746,16 +719,15 @@ fn propagate(
             continue;
         }
         for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
-            let module = caller.0.item.module;
-            let adapter = matches!(caller.1, Some(Part::Adapter(_)));
-            if !adapter && reported.contains(&(module, *span)) {
-                continue;
-            }
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
-            if adapter {
+            if matches!(caller.1, Some(Part::Adapter(_))) {
                 // Finish substitution at the actual call before diagnosing its span.
                 pending.push((*caller, members.into(), expanded));
+                continue;
+            }
+            let module = caller.0.item.module;
+            if reported.contains(&(module, *span)) {
                 continue;
             }
             let show = |ty: &Type| show_in_caller(shared, caller.0, ty);
