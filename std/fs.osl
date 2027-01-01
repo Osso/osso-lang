@@ -80,8 +80,9 @@ pub struct Reader: Iterate<str ! IoError> {
     /// Exactly `count` bytes. An earlier end is an error.
     pub fn read_exact(self, count: int) -> bytes ! IoError;
 
-    /// The next read starts at this byte of the file, and it sees what a `Writer` has changed. A
-    /// position after the end is allowed: there is nothing to read there. A negative position panics.
+    /// On success, the next read starts at this byte and sees what a `Writer` has changed.
+    /// On error, the reader keeps its buffered bytes. A position after the end is allowed:
+    /// there is nothing to read there. A negative position panics.
     pub fn seek(self, position: int) -> () ! IoError;
 }
 

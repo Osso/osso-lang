@@ -173,9 +173,10 @@ impl<R: Seek> Input<R> {
     /// The next read starts at this byte. It asks the system again, because the file can have changed
     /// after the buffer got its bytes.
     pub fn seek(&mut self, position: u64) -> io::Result<()> {
+        self.source.seek(SeekFrom::Start(position))?;
         self.started.clear();
         self.first = 0;
-        self.source.seek(SeekFrom::Start(position)).map(|_| ())
+        Ok(())
     }
 }
 

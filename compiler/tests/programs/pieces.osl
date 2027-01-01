@@ -58,6 +58,7 @@ fn check_read_up_to(reader: Reader) -> () ! IoError {
     assert(input.read_up_to(0)? == b"");
     assert(input.read_up_to(-1)? == b"");
     assert(input.read_up_to(1)? == b"c");
+    assert(reader.seek(9223372036854775808).is_err());
     assert(input.read_up_to(oversized)? == b"d\n");
     assert(input.read_up_to(1)? == b"");
 }
