@@ -945,6 +945,17 @@ pure fn zero_to_zero() -> float
 pure fn zero_to_five() -> float
     ensures result == 0f
 { 0.pow(5).to_float() }
+pure fn plus_one(n: int) -> float
+    requires n == 1
+    ensures result == 9f
+{ 3.pow(n + 1).to_float() }
+pure fn direct() -> float
+    ensures result == 1e6f
+{ 10.pow(2 * 3).to_float() }
+pure fn choices(n: int) -> float
+    requires n == 1 || n == 2
+    ensures result > 0f
+{ 3.pow(n + 1).to_float() }
 pure fn over_budget() -> bool
     ensures result
 { (2.pow(1024) + 1).pow(4).to_float() == float::infinity() }
@@ -961,6 +972,9 @@ pure fn over_budget() -> bool
             r#"proved: fixed_powers_to_float "third""#,
             r#"proved: fixed_powers_to_float "zero_to_zero""#,
             r#"proved: fixed_powers_to_float "zero_to_five""#,
+            r#"proved: fixed_powers_to_float "plus_one""#,
+            r#"proved: fixed_powers_to_float "direct""#,
+            r#"unknown: fixed_powers_to_float "choices""#,
             r#"unknown: fixed_powers_to_float "over_budget""#,
         ],
         "{report}"
