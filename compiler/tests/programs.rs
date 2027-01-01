@@ -1052,6 +1052,44 @@ fn build_rejects_output_collisions_with_inputs() {
 }
 
 #[test]
+fn test_rejects_pass_cache_collisions_with_inputs() {
+    use std::os::unix::fs::symlink;
+
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("test-pass-cache-collisions-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::create_dir(root.join("fixtures")).unwrap();
+    std::fs::write(root.join("osso.toml"), "name = \"collision\"\n").unwrap();
+    std::fs::write(root.join("src/main.test.osl"), r#"test "yes" { assert(true); }"#).unwrap();
+    symlink("fixtures", root.join(".osso")).unwrap();
+
+    let cases: [(&[&str], &str); 3] = [
+        (&[], "passes"),
+        (&["--release"], "passes-release"),
+        (&["--release", "--contracts"], "passes-release-contracts"),
+    ];
+    let contents = b"kept\n";
+    for (flags, name) in cases {
+        let input = root.join("fixtures").join(name);
+        std::fs::write(&input, contents).unwrap();
+        let source = format!(r#"fn main() {{ print(include_text("../fixtures/{name}")); }}"#);
+        std::fs::write(root.join("src/main.osl"), source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_osso"))
+            .arg("test")
+            .args(flags)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let message = text(&result.stderr);
+        assert_eq!(result.status.code(), Some(2), "{name}: {message}");
+        assert!(message.contains("is an input"), "{name}: {message}");
+        assert_eq!(std::fs::read(input).unwrap(), contents, "{name} changed");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn shared_text_and_byte_constants_survive_a_standalone_build() {
     let source = r#"const LABEL: str = "café\n";
 const DATA: bytes = b"\x00\xff";
