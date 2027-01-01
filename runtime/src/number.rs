@@ -460,6 +460,35 @@ fn rounded_float(quotient: BigInt, shift: i64, truncated: bool) -> f64 {
     }
 }
 
+/// ln(1 + x) - x without subtracting two nearly equal numbers near zero.
+pub(crate) fn log1pmx(x: f64) -> f64 {
+    if x == 0.0 {
+        return 0.0;
+    }
+    if x == f64::INFINITY {
+        return f64::NEG_INFINITY;
+    }
+    if !(-0.5..=1.0).contains(&x) {
+        return x.ln_1p() - x;
+    }
+    // ln(1 + x) = 2 atanh(r), and 2r - x = -xr. Here |r| <= 1/3,
+    // so successive terms in the remaining series shrink by at least 9.
+    let r = x / (2.0 + x);
+    let square = r * r;
+    let mut power = square;
+    let mut divisor = 3.0;
+    let mut tail = 0.0;
+    loop {
+        let next = tail + power / divisor;
+        if next == tail {
+            return r * (2.0 * tail - x);
+        }
+        tail = next;
+        power *= square;
+        divisor += 2.0;
+    }
+}
+
 pub(crate) fn hypot(x: f64, y: f64) -> f64 {
     // The host hypot can return NaN for infinity paired with a signaling NaN.
     if x.is_infinite() || y.is_infinite() {

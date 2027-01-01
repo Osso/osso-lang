@@ -265,6 +265,9 @@ pub struct float: Show & Ord {
     /// The natural logarithm of `1 + x`. Keeps small results that `(1f + x).ln()` loses.
     /// At -1 it gives negative infinity. Below -1 it gives NaN.
     pub pure fn log1p(self) -> float;
+    /// The natural logarithm of `1 + x` minus `x`. Keeps small results lost by `x.log1p() - x`.
+    /// At -1 and positive infinity it gives negative infinity. Below -1 it gives NaN.
+    pub pure fn log1pmx(self) -> float;
     /// The logarithm to the base 2. It is exact for a power of 2, which `x.ln() / 2f.ln()` is not.
     pub pure fn log2(self) -> float;
     /// The logarithm to the base 10. It is exact for a power of 10, which `x.ln() / 10f.ln()` is not.
