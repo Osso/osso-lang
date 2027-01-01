@@ -7,6 +7,8 @@ use super::{
 };
 use std::collections::BTreeMap;
 
+mod branches;
+
 type Receivers = BTreeMap<u32, Named>;
 type Edge = (Origin, Vec<Type>, Span);
 
@@ -98,9 +100,11 @@ impl Relay {
     ) -> Self {
         let mut relay = collect(shared, &graph.callers, generic);
         let starts = routes(&mut relay, &graph.callers);
-        relay.allow_linear_cycles();
+        relay.prepare_cycles(shared, graph);
         for (caller, edge) in starts {
-            relay.bind(graph, caller, &Receivers::new(), edge, None);
+            if relay.slots.contains_key(&edge.0) {
+                relay.bind(graph, caller, &Receivers::new(), edge, None);
+            }
         }
         relay
     }
@@ -166,7 +170,7 @@ impl Relay {
     }
 
     /// One forwarding method can shift an error by one argument per layer.
-    fn allow_linear_cycles(&mut self) {
+    fn prepare_cycles(&mut self, shared: &Shared, graph: &mut Calls) {
         let groups = crate::check::components(&self.forwards);
         let mut cycles = HashMap::<_, Vec<_>>::default();
         for (&source, edges) in &self.forwards {
@@ -178,6 +182,7 @@ impl Relay {
         }
         for sites in cycles.into_values() {
             if !self.linear_growth(&sites) {
+                branches::connect(self, shared, graph, &sites);
                 continue;
             }
             for (source, index) in sites {

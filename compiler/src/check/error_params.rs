@@ -180,6 +180,8 @@ enum Part {
     Adapter(ItemId),
     /// A generic method call with one selected receiver declaration.
     Relay(usize),
+    /// Method arguments at a recursive function, for one concrete receiver entry.
+    Forward(usize),
 }
 
 type Origin = (BodyId, Option<Part>);
@@ -670,8 +672,8 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
     let mut pending = Vec::new();
     let mut graph = calls::Calls::default();
     for (caller, uses) in origins {
-        pending.extend(uses.groups.into_iter().map(|group| (caller, group, Expansions::new())));
-        graph.record(caller, uses.dispatch, uses.calls, uses.generic_methods);
+        let groups = graph.record(caller, uses);
+        pending.extend(groups.into_iter().map(|group| (caller, group, Expansions::new())));
     }
     propagate(shared, pending, &graph.resolve(shared))
 }
@@ -711,7 +713,7 @@ fn propagate(
         for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
-            if matches!(caller.1, Some(Part::Adapter(_) | Part::Relay(_))) {
+            if matches!(caller.1, Some(Part::Adapter(_) | Part::Relay(_) | Part::Forward(_))) {
                 pending.push((*caller, members.into(), expanded));
                 continue;
             }

@@ -18,18 +18,18 @@ pub(super) struct Calls {
     dispatch: HashMap<Origin, Dispatch>,
     pending: Vec<(Origin, BodyId, Type, Span)>,
     generic: Vec<(Origin, u32, Callee)>,
+    direct: HashSet<Origin>,
 }
 
 impl Calls {
-    pub(super) fn record(
-        &mut self,
-        caller: Origin,
-        dispatch: Dispatch,
-        calls: Vec<(Origin, Vec<Type>, Span)>,
-        generic: Vec<(u32, Callee)>,
-    ) {
-        self.generic.extend(generic.into_iter().map(|(slot, callee)| (caller, slot, callee)));
-        self.add(caller, dispatch, calls);
+    pub(super) fn record(&mut self, caller: Origin, uses: Uses) -> BTreeSet<super::Group> {
+        if uses.groups.is_empty() && uses.calls.is_empty() && uses.dispatch.is_empty() {
+            self.direct.insert(caller);
+        }
+        self.generic
+            .extend(uses.generic_methods.into_iter().map(|(slot, callee)| (caller, slot, callee)));
+        self.add(caller, uses.dispatch, uses.calls);
+        uses.groups
     }
 
     /// Each new edge must see earlier demands, and each new demand must see earlier edges.
