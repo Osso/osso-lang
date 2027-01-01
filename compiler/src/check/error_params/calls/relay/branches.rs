@@ -17,7 +17,7 @@ struct Entry {
 }
 
 enum Destination {
-    Parameter(u32),
+    Parameter(Slot),
     Body(Origin, Vec<Type>),
     Never,
 }
@@ -61,9 +61,12 @@ pub(super) fn connect(
     for member in members {
         relay.slots.remove(&member);
     }
-    // A helper can feed several cycles and several slots. Number the nodes within
-    // one cycle, restarting the slot map for each concrete implementation.
-    let owner = sites[0].0.0;
+    install(graph, chain, sites[0].0);
+}
+
+/// A helper can feed several cycles and several slots. Number the nodes within
+/// one cycle, restarting the slot map for each concrete implementation.
+fn install(graph: &mut Calls, chain: Chain, (owner, _): Origin) {
     let mut indices = 0..;
     for (entry, callers) in chain.entries {
         let mut nodes = BTreeMap::new();
@@ -108,14 +111,10 @@ fn trace(
         }
         for &(source, (ref args, span)) in graph.callers.get(&target).into_iter().flatten() {
             let receiver = &args[index as usize];
-            let (layers, destination) = transfer(relay, shared, graph, receiver, method)?;
+            let (layers, destination) = transfer(relay, shared, graph, receiver, method, source)?;
             match destination {
                 Destination::Never => continue,
-                Destination::Parameter(index) => {
-                    if source.0.method.is_some() || source.1.is_some() {
-                        return None;
-                    }
-                    let next = (source, index);
+                Destination::Parameter(next) => {
                     chain.add_layers(slot, next, layers, span);
                     pending.push(next);
                 }
@@ -179,6 +178,7 @@ fn transfer(
     graph: &Calls,
     mut receiver: &Type,
     method: &Callee,
+    source: Origin,
 ) -> Option<(Vec<Vec<Type>>, Destination)> {
     let mut layers = Vec::new();
     while let Type::Named(named) = receiver {
@@ -199,11 +199,13 @@ fn transfer(
         layers.push(wrapper_arguments(relay, body, named, method)?);
         receiver = inner;
     }
-    let Type::Param(index) = receiver else { return None };
+    let (Type::Param(index), None, None) = (receiver, source.0.method, source.1) else {
+        return None;
+    };
     if layers.is_empty() {
         layers.push(identity(method));
     }
-    Some((layers, Destination::Parameter(*index)))
+    Some((layers, Destination::Parameter((source, *index))))
 }
 
 fn wrapper_arguments(
