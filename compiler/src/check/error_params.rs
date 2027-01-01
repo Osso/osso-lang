@@ -398,7 +398,9 @@ fn comparisons(left: &Type, right: &Type, at: Position, found: &mut Comparisons)
     found.path.push(at);
     match (left, right) {
         (Type::Param(a), Type::Param(b)) => {
-            if a != b {
+            // A | B vs A | B | C and C | A vs A | B | C have the same distinct
+            // pairs. Self-pairs identify which members occur on both sides.
+            if a != b || at == Position::Member {
                 found.record(Parameter::Compared(*a.min(b), *a.max(b)));
             }
         }
