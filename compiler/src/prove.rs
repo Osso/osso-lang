@@ -984,6 +984,13 @@ impl<'a> Prover<'a> {
         format!("(ite {inside} {value} {})", self.read_update(old, index, remaining))
     }
 
+    fn record_literal_reversal(&mut self, list: &str, sort: &str, values: &[Term]) {
+        let reverse = sequence(sort, values.iter().rev().map(|value| one_item(value)));
+        self.literal_lengths.insert(reverse.clone(), values.len());
+        self.reversed_literals.insert(reverse.clone(), list.into());
+        self.reversed_literals.insert(list.into(), reverse);
+    }
+
     fn known_reverse(&self, list: &str, state: &State) -> Option<Term> {
         let lookup = |term: &str| {
             self.reversed.get(term).or_else(|| self.reversed_literals.get(term)).cloned()
@@ -1535,10 +1542,7 @@ impl<'a> Prover<'a> {
                     matches!(self.kind(&ty)?, Kind::List(Type::Tuple(fields)) if fields.len() == 2);
                 self.then(flows, |this, state, values| {
                     let list = this.list_literal(&sort, &values);
-                    let reverse = sequence(&sort, values.iter().rev().map(|value| one_item(value)));
-                    this.literal_lengths.insert(reverse.clone(), values.len());
-                    this.reversed_literals.insert(reverse.clone(), list.clone());
-                    this.reversed_literals.insert(list.clone(), reverse);
+                    this.record_literal_reversal(&list, &sort, &values);
                     if !pairs {
                         let keys = items.iter().map(|item| literal_key(item, frame.source));
                         if let Some(order) = literal_entry_indices(keys) {
