@@ -898,7 +898,11 @@ pure fn values() -> bool
     );
     let trusts: Vec<_> =
         report.lines().filter_map(|line| line.strip_prefix("  trusts the models of: ")).collect();
-    assert_eq!(trusts, ["float::is_finite, float::to_num", "float::to_num, int::pow"], "{report}");
+    assert_eq!(
+        trusts,
+        ["Option::is_some, float::is_finite, float::to_num", "float::to_num, int::pow"],
+        "{report}"
+    );
 }
 
 #[test]
