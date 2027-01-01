@@ -311,7 +311,11 @@ fn main() -> () ! IoError {
 }
 ```
 
-This copies the first file or standard input without decoding the bytes. `read_until` keeps the delimiter. At the limit (default 1 MiB), the next read continues from the next byte. Copies share a position. `Input::Stdin` also shares it with `io::read`. Use `input.read(limit)?` for chunks or `input.read_exact(count)?` for fixed sizes. An early end is an error for `read_exact`.
+This copies the first file or standard input without decoding the bytes. `read_until` keeps the delimiter. At the limit (default 1 MiB), the next read continues from the next byte. Copies share a position. `Input::Stdin` also shares it with `io::read`.
+
+Use `input.read(limit)?` when you want to process bytes as they become available. It can return fewer bytes than the limit before EOF. Use `input.read_up_to(count)?` when you want full blocks and can accept a short final block. It waits for `count` bytes across short reads and, for a positive count, returns fewer bytes only at EOF. Use `input.read_exact(count)?` when early EOF must be an error.
+
+Use `std::io::read_up_to(count)` to read directly from standard input or `fs::Reader.read_up_to(count)` to read directly from a file. With all three forms, a count of zero or less returns empty bytes without consuming input. The buffer grows as bytes arrive. If a read returns `IoError`, file input keeps the partial bytes for the next read, but standard input discards them.
 
 ### Batch small writes to standard output
 
