@@ -868,6 +868,66 @@ pure fn finite_after_rounding() -> float
 }
 
 #[test]
+fn float_integer_rounding_proves_exact_results_and_replays_nonfinite_panics() {
+    let file = "float_integer_rounding.osl";
+    write_program(
+        file,
+        r#"pure fn laws() -> bool
+    ensures result
+{
+    let tiny = 5e-324f;
+    let big = 340282366920938463463374607431768211456f;
+    let integer = 340282366920938463463374607431768211456;
+    tiny.floor() == 0 && (-tiny).floor() == -1
+        && tiny.ceil() == 1 && (-tiny).ceil() == 0
+        && big.floor() == integer && big.ceil() == integer && big.round() == integer
+        && 2.5f.round() == 3 && (-2.5f).round() == -3
+        && 0.49999999999999994f.round() == 0
+}
+pure fn trunc() -> bool
+    ensures result
+{
+    let tiny = 5e-324f;
+    tiny.trunc() == 0 && (-tiny).trunc() == 0
+        && 1.75f.trunc() == 1 && (-1.75f).trunc() == -1
+}
+pure fn nan_floor() -> int ensures true { (0f / 0f).floor() }
+pure fn infinite_ceil() -> int ensures true { (1f / 0f).ceil() }
+pure fn infinite_round() -> int ensures true { (-1f / 0f).round() }
+pure fn infinite_trunc() -> int ensures true { (-1f / 0f).trunc() }
+"#,
+    );
+    for (name, verdict, models) in [
+        (
+            "laws",
+            r#"proved: float_integer_rounding "laws""#,
+            "float::ceil, float::floor, float::round",
+        ),
+        ("trunc", r#"proved: float_integer_rounding "trunc""#, "float::ceil, float::floor"),
+    ] {
+        let (report, code) = osso(&["prove", &format!("float_integer_rounding::{name}"), file]);
+        assert_eq!(code, 0, "{report}");
+        assert_eq!(verdicts_without_locations(&report), [verdict]);
+        let trust = report.lines().find_map(|line| line.strip_prefix("  trusts the models of: "));
+        assert_eq!(trust, Some(models), "{report}");
+    }
+    for (name, value) in [
+        ("nan_floor", "NaN"),
+        ("infinite_ceil", "inf"),
+        ("infinite_round", "-inf"),
+        ("infinite_trunc", "-inf"),
+    ] {
+        let (report, code) = osso(&["prove", &format!("float_integer_rounding::{name}"), file]);
+        assert_eq!(code, 1, "{report}");
+        assert_eq!(
+            verdicts_without_locations(&report),
+            [format!(r#"disproved: float_integer_rounding "{name}""#)]
+        );
+        assert!(report.contains(&format!("{value} has no nearest integer")), "{report}");
+    }
+}
+
+#[test]
 fn scalar_float_zero_comparisons_accept_both_signs_and_reject_nan() {
     let file = "float_zero.osl";
     write_program(

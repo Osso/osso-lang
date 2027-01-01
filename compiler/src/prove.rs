@@ -633,6 +633,10 @@ fn text_term(text: &str) -> Step<Term> {
 const POSITIVE_FLOAT_ZERO: &str = "(_ +zero 11 53)";
 const NEGATIVE_FLOAT_ZERO: &str = "(_ -zero 11 53)";
 
+fn float_is_finite(value: &str) -> Term {
+    format!("(not (or (fp.isNaN {value}) (fp.isInfinite {value})))")
+}
+
 fn float_term(bits: u64) -> Term {
     let sign = bits >> 63;
     let (exponent, digits) = (bits >> 52 & 0x7ff, bits & ((1 << 52) - 1));
@@ -4379,6 +4383,28 @@ impl<'a> Prover<'a> {
         self.option_value(ty, &found, index)
     }
 
+    fn round_to_integer(
+        &mut self,
+        path: &str,
+        value: &str,
+        state: &mut State,
+        site: Site<'a>,
+    ) -> Step<Term> {
+        let (kind, method) = path.split_once("::").expect("a rounding method");
+        let value = if kind == "float" {
+            self.require(state, float_is_finite(value), site)?;
+            format!("(fp.to_real {value})")
+        } else {
+            value.to_owned()
+        };
+        Ok(match method {
+            "floor" => format!("(to_int {value})"),
+            "ceil" => format!("(- (to_int (- {value})))"),
+            "round" => nearest_integer(&value),
+            _ => unreachable!("a rounding method"),
+        })
+    }
+
     /// What a runtime function gives.
     fn native(
         &mut self,
@@ -4421,7 +4447,7 @@ impl<'a> Prover<'a> {
                 let addend = &values[2];
                 format!("(fp.fma RNE {a} {b} {addend})")
             }
-            "float::is_finite" => format!("(not (or (fp.isNaN {a}) (fp.isInfinite {a})))"),
+            "float::is_finite" => float_is_finite(a),
             "float::is_nan" => format!("(fp.isNaN {a})"),
             "int::min" | "num::min" => format!("(ite (< {b} {a}) {b} {a})"),
             "int::max" | "num::max" => format!("(ite (> {b} {a}) {b} {a})"),
@@ -4429,9 +4455,8 @@ impl<'a> Prover<'a> {
                 self.require(state, format!("(<= 0 {b} {})", u32::MAX), site)?;
                 self.fixed_text(a, b, ty, state)?
             }
-            "num::floor" => format!("(to_int {a})"),
-            "num::ceil" => format!("(- (to_int (- {a})))"),
-            "num::round" => nearest_integer(a),
+            "num::floor" | "num::ceil" | "num::round" | "float::floor" | "float::ceil"
+            | "float::round" => self.round_to_integer(path, a, state, site)?,
             "num::numerator" | "num::denominator" => {
                 self.ratio_part(a, path == "num::numerator", state)
             }
