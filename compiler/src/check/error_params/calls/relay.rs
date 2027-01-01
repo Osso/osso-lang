@@ -113,15 +113,12 @@ impl Relay {
         let mut composed = self.composed.get(&caller).cloned().unwrap_or_default();
         let site = (callee, span.start);
         let depth = composed.get(&site).copied().unwrap_or(0);
+        let compose = !known.is_empty()
+            && (depth == 0 || (caller.0 == callee.0 && depth < self.wrapper_limit(callee, &args)));
         let mut grew = false;
         for &i in &self.slots[&callee] {
             let receiver = match &args[i as usize] {
-                Type::Named(named)
-                    if !known.is_empty()
-                        && (depth == 0
-                            || (caller.0 == callee.0
-                                && depth < self.wrapper_limit(callee, i, named))) =>
-                {
+                Type::Named(named) if compose => {
                     let bound = bind_parts(named, known);
                     grew |= &bound != named;
                     bound
@@ -153,11 +150,14 @@ impl Relay {
     /// A forwarding method can shift an error through one type argument per layer.
     /// Repeat only a linear self-wrap: multiple recursive routes or copies of the
     /// receiver could generate exponentially many types.
-    fn wrapper_limit(&self, callee: Origin, slot: u32, named: &Named) -> usize {
-        if !matches!(&named.args[..], [Type::Param(i)] if *i == slot)
-            || self.slots[&callee].len() != 1
-            || !matches!(self.forwards.get(&callee).map(Vec::as_slice), Some([_]))
-        {
+    fn wrapper_limit(&self, callee: Origin, args: &[Type]) -> usize {
+        let slots = &self.slots[&callee];
+        if slots.len() != 1 || !matches!(self.forwards.get(&callee).map(Vec::as_slice), Some([_])) {
+            return 1;
+        }
+        let slot = *slots.first().unwrap();
+        let Type::Named(named) = &args[slot as usize] else { return 1 };
+        if !matches!(&named.args[..], [Type::Param(i)] if *i == slot) {
             return 1;
         }
         self.methods
