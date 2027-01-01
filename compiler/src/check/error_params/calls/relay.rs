@@ -17,7 +17,7 @@ pub(super) struct Relay {
     forwards: HashMap<Origin, Vec<Edge>>,
     nodes: HashMap<(Origin, Receivers), Origin>,
     pending: Vec<(Origin, Origin, Receivers, Span)>,
-    composed: HashMap<Origin, BTreeSet<(Origin, u32)>>,
+    composed: HashMap<Origin, BTreeMap<(Origin, u32), usize>>,
 }
 
 /// Track only arguments that can select a method. Permutations of unrelated
@@ -112,10 +112,16 @@ impl Relay {
         let mut receivers = Receivers::new();
         let mut composed = self.composed.get(&caller).cloned().unwrap_or_default();
         let site = (callee, span.start);
+        let depth = composed.get(&site).copied().unwrap_or(0);
         let mut grew = false;
         for &i in &self.slots[&callee] {
             let receiver = match &args[i as usize] {
-                Type::Named(named) if !known.is_empty() && !composed.contains(&site) => {
+                Type::Named(named)
+                    if !known.is_empty()
+                        && (depth == 0
+                            || (caller.0 == callee.0
+                                && depth < self.wrapper_limit(callee, i, named))) =>
+                {
                     let bound = bind_parts(named, known);
                     grew |= &bound != named;
                     bound
@@ -133,7 +139,7 @@ impl Relay {
         let node = *self.nodes.entry((callee, receivers.clone())).or_insert_with(|| {
             let node = (callee.0, Some(Part::Relay(index)));
             if grew {
-                composed.insert(site);
+                composed.insert(site, depth + 1);
             }
             if !composed.is_empty() {
                 self.composed.insert(node, composed);
@@ -143,10 +149,28 @@ impl Relay {
         });
         graph.edge(caller, (node, args, span));
     }
+
+    /// A forwarding method can shift an error through one type argument per layer.
+    /// Repeat only a linear self-wrap: multiple recursive routes or copies of the
+    /// receiver could generate exponentially many types.
+    fn wrapper_limit(&self, callee: Origin, slot: u32, named: &Named) -> usize {
+        if !matches!(&named.args[..], [Type::Param(i)] if *i == slot)
+            || self.slots[&callee].len() != 1
+            || !matches!(self.forwards.get(&callee).map(Vec::as_slice), Some([_]))
+        {
+            return 1;
+        }
+        self.methods
+            .get(&callee)
+            .into_iter()
+            .flatten()
+            .map(|(_, method)| method.type_args.len())
+            .max()
+            .unwrap_or(1)
+    }
 }
 
-/// Compose each constructor site once on a route. A recursive `wrap(Mid { s: u })`
-/// otherwise makes a different receiver at every step.
+/// Substitute known receiver declarations without expanding unrelated arguments.
 fn bind_parts(receiver: &Named, known: &Receivers) -> Named {
     let parts = receiver.args.iter().map(|ty| match ty {
         Type::Param(i) if known.contains_key(i) => Type::Named(known[i].clone()),
