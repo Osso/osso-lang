@@ -1071,6 +1071,10 @@ pure fn mirrored_index(xs: List<int>, i: int) -> List<int>
 pure fn double_reversal(xs: List<int>) -> List<int>
     ensures result == xs
 { xs.reversed().reversed() }
+pure fn literal_twice() -> bool ensures result {
+    let xs = [1, 2];
+    xs.reversed().reversed() == xs
+}
 pure fn same_source(xs: List<int>) -> bool
     ensures xs.reversed() == xs.reversed()
 { true }
@@ -1143,6 +1147,7 @@ fn main() {}
             r#"proved: list_reversal "length""#,
             r#"proved: list_reversal "mirrored_index""#,
             r#"proved: list_reversal "double_reversal""#,
+            r#"proved: list_reversal "literal_twice""#,
             r#"proved: list_reversal "same_source""#,
             r#"proved: list_reversal "preserves_inequality""#,
             r#"disproved: list_reversal "unequal_sources_reverse_to_equal""#,

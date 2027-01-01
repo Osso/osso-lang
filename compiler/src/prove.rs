@@ -1537,6 +1537,7 @@ impl<'a> Prover<'a> {
                     let list = this.list_literal(&sort, &values);
                     let reverse = sequence(&sort, values.iter().rev().map(|value| one_item(value)));
                     this.literal_lengths.insert(reverse.clone(), values.len());
+                    this.reversed_literals.insert(reverse.clone(), list.clone());
                     this.reversed_literals.insert(list.clone(), reverse);
                     if !pairs {
                         let keys = items.iter().map(|item| literal_key(item, frame.source));
