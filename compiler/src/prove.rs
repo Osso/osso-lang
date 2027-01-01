@@ -222,13 +222,6 @@ struct ByteChecks {
 }
 
 impl State {
-    fn fork(&self, condition: &str) -> (Self, Self) {
-        let (mut yes, mut no) = (self.clone(), self.clone());
-        yes.path.push(condition.to_owned());
-        no.path.push(format!("(not {condition})"));
-        (yes, no)
-    }
-
     /// Z3 can lose the unchanged suffix after checking the prefix of a replacement.
     fn preserve_tail(&mut self, data: &str, changed: &str, end: &str) {
         self.path.push(format!("(= {} {})", sequence_tail(changed, end), sequence_tail(data, end)));
@@ -439,7 +432,7 @@ struct Prover<'a> {
     indexed_texts: foldhash::HashMap<Term, std::rc::Rc<str>>,
     byte_literals: foldhash::HashMap<Term, std::rc::Rc<[u8]>>,
     named_numbers: HashMap<Term, Value>,
-    /// Exact `Some` selectors from `float::to_num` (and names for those terms) to their inputs.
+    /// Binary64 results for exact payloads of `float::to_num` and their conditional selections.
     float_num_payloads: HashMap<Term, Term>,
     /// Byte bounds, ASCII equivalence and UTF-16 endpoints are unconditional.
     measured_texts: foldhash::HashSet<Term>,
@@ -1401,6 +1394,11 @@ impl<'a> Prover<'a> {
                     .insert(value.clone(), (condition.into(), left.into(), right.into()));
             }
         }
+        if let Some(rounded) = self.float_num_payloads.get(a) {
+            let other = self.num_to_float(b);
+            let selected = format!("(ite {condition} {rounded} {other})");
+            self.float_num_payloads.insert(value.clone(), selected);
+        }
         if self.char_views.contains(a) && self.char_views.contains(b) {
             self.char_views.insert(value.clone());
         }
@@ -2090,7 +2088,9 @@ impl<'a> Prover<'a> {
         if condition == "true" || condition == "false" {
             return side(self, state, condition == "true");
         }
-        let (yes, no) = state.fork(condition);
+        let (mut yes, mut no) = (state.clone(), state.clone());
+        yes.path.push(condition.to_string());
+        no.path.push(format!("(not {condition})"));
         let yes = side(self, yes, true)?;
         let no = side(self, no, false)?;
         self.merge(&state, condition, yes, no, frame)
@@ -2885,7 +2885,9 @@ impl<'a> Prover<'a> {
         let value = self.short(value, ty)?;
         if path == "float::to_num" {
             let payload = self.field(ty, SOME as usize, 0, &value)?;
-            self.float_num_payloads.insert(payload, values[0].clone());
+            let source = &values[0];
+            let rounded = format!("(ite (fp.isZero {source}) {POSITIVE_FLOAT_ZERO} {source})");
+            self.float_num_payloads.insert(payload, rounded);
         }
         Ok(vec![(state, Exit::Value(value))])
     }
@@ -2929,27 +2931,14 @@ impl<'a> Prover<'a> {
             } else {
                 this.is_variant(&of, good, &value)?
             };
-            let inner = (!is_whole && is_good != "false")
-                .then(|| this.field(&of, good, 0, &value))
-                .transpose()?;
-            if let Some(inner) = &inner
-                && result.is_none()
-                && this.float_num_payloads.contains_key(inner)
-            {
-                // Keep the selector and the default separate so only `Some` can round trip.
-                let (present, missing) = state.fork(&is_good);
-                let mut flows = vec![(present, Exit::Value(inner.clone()))];
-                flows.extend(this.eval(frame, other, missing)?);
-                return Ok(flows);
-            }
             this.split(frame, &is_good, state, |this, state, is_good| {
+                if is_good && is_whole {
+                    return Ok(vec![(state, Exit::Value(value.clone()))]);
+                }
                 if is_good {
-                    let kept = match (&inner, result) {
-                        (None, _) => value.clone(),
-                        (Some(inner), None) => inner.clone(),
-                        (Some(inner), Some(ty)) => this.data(ty, 0, std::slice::from_ref(inner))?,
-                    };
-                    return Ok(vec![(state, Exit::Value(kept))]);
+                    let inner = this.field(&of, good, 0, &value)?;
+                    let kept = result.map(|ty| this.data(ty, 0, std::slice::from_ref(&inner)));
+                    return Ok(vec![(state, Exit::Value(kept.unwrap_or(Ok(inner))?))]);
                 }
                 let flows = this.eval(frame, other, state)?;
                 let Some(result) = result else { return Ok(flows) };
@@ -4436,10 +4425,10 @@ impl<'a> Prover<'a> {
     }
 
     fn num_to_float(&self, value: &str) -> Term {
-        let Some(source) = self.float_num_payloads.get(value) else {
-            return format!("((_ to_fp 11 53) RNE {value})");
-        };
-        format!("(ite (fp.isZero {source}) {POSITIVE_FLOAT_ZERO} {source})")
+        self.float_num_payloads
+            .get(value)
+            .cloned()
+            .unwrap_or_else(|| format!("((_ to_fp 11 53) RNE {value})"))
     }
 
     /// What a runtime function gives.

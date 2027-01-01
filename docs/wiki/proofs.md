@@ -307,7 +307,7 @@ The prover writes binary64 zero literals as `(_ +zero 11 53)` and `(_ -zero 11 5
 
 The exact conversion preserves strict negativity for finite nonzero inputs. Both signs of zero convert to real zero, and neither is strictly less than positive float zero. For NaN and either infinity the guard is false, so the fact does not constrain `fp.to_real`, which is unspecified on those inputs. The option is `None` in those cases.
 
-After the option term has a name, the prover records its `Some` selector and the source float. An ordinary name for that same selector keeps the link. A pure `unwrap_or` on this option keeps the `Some` and default paths separate. Only the `Some` path uses the selector. If `num::to_float` receives that exact payload, it uses `(ite (fp.isZero x) (_ +zero 11 53) x)` instead of asking the solver to round the rational value. Thus scalar equality holds for finite inputs, but the reciprocal changes from negative to positive infinity for negative zero. The rule adds no solver axiom and does not follow arithmetic or equality proofs about other terms.
+The prover links the `Some` selector of `x.to_num()` to its rounded value `(ite (fp.isZero x) (_ +zero 11 53) x)`. An ordinary name for that same selector keeps the link. When `unwrap_or` merges the alternatives, the rounded value uses the same condition to select between this result and the rounded default. The prover does not need to keep two paths open. Thus scalar equality holds for finite inputs, but the reciprocal changes from negative to positive infinity for negative zero. The rule adds no solver axiom and does not follow arithmetic or equality proofs about other terms.
 
 ## Boolean and text order
 

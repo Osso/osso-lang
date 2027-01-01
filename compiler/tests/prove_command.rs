@@ -982,6 +982,16 @@ pure fn fallback(x: float) -> float
     requires !x.is_finite()
     ensures result == 7f
 { x.to_num().unwrap_or(7).to_float() }
+pure fn repeated(x: float) -> num
+    requires x == 0f
+    ensures result == 0
+{
+    let mut total = 0.0;
+    for i in 0..9 {
+        total += x.to_num().unwrap_or(i);
+    }
+    total
+}
 pure fn reciprocal(x: float) -> float
     requires x.is_finite()
     ensures 1f / result == 1f / x
@@ -999,6 +1009,7 @@ pure fn reciprocal(x: float) -> float
         [
             r#"proved: float_round_trip "exact""#,
             r#"proved: float_round_trip "fallback""#,
+            r#"proved: float_round_trip "repeated""#,
             r#"disproved: float_round_trip "reciprocal""#,
         ],
         "{report}"
