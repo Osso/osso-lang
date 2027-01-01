@@ -1933,7 +1933,7 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
 
 #[test]
 fn mixed_recursive_trait_receiver_branches_forward_error_demands() {
-    let check = |arguments: [&str; 6], receiver: &str| {
+    let check = |arguments: [&str; 6], calls: &str| {
         let names = ["Mid", "Other", "More0", "More1", "More2", "More3"];
         let wrappers = names
             .into_iter()
@@ -1958,20 +1958,22 @@ fn mixed_recursive_trait_receiver_branches_forward_error_demands() {
             {wrappers}
             fn wrap<U: Sink>(u: U) {{ u.send(1, 2, 3); {branches} }}
             fn step<U: Sink>(u: U) {{ wrap(Other {{ s: u }}); }}
-            fn main() {{ wrap({receiver}); }}"
+            fn main() {{ {calls} }}"
         ))
     };
 
-    assert_eq!(check(["y, z, x"; 6], "0"), NONE, "permutations only");
-    assert_eq!(check(["y, z, (x, 1)"; 6], "0"), ["E0310"], "tuple on every branch");
+    let entry = "wrap(0);";
+    assert_eq!(check(["y, z, x"; 6], entry), NONE, "permutations only");
+    assert_eq!(check(["y, z, (x, 1)"; 6], entry), ["E0310"], "tuple on every branch");
 
     // More2 introduces a tuple in Z. Only More3 can move it to X, which int demands.
     let keep_z = "y, x, z";
     let mut split = [keep_z, keep_z, keep_z, keep_z, "x, y, (z, 1)", keep_z];
-    assert_eq!(check(split, "0"), NONE, "tuple stays in Z");
+    assert_eq!(check(split, entry), NONE, "tuple stays in Z");
     split[5] = "z, x, y";
-    assert_eq!(check(split, "0"), ["E0310"], "tuple reaches X across branches");
-    assert_eq!(check(split, "true"), NONE, "bool does not demand X");
+    assert_eq!(check(split, entry), ["E0310"], "tuple reaches X across branches");
+    assert_eq!(check(split, "wrap(true);"), NONE, "bool does not demand X");
+    assert_eq!(check(split, "wrap(true); wrap(0);"), ["E0310"], "only the int entry demands X");
 }
 
 #[test]
@@ -1988,6 +1990,27 @@ fn forwarded_ordering_checks_errors_used_only_in_compare() {
         |value| analysis_codes(&format!("{start} fn main() {{ relay(0, A {{ x: {value} }}); }}"));
     assert_eq!(check("(1, 2)"), ["E0310"]);
     assert_eq!(check("Failure {}"), NONE);
+
+    // There is no ordinary relay work to trigger dispatch after the cycle is built.
+    let branches = |value| {
+        analysis_codes(&format!(
+            "{start}
+            struct Left<U: Sink>: Sink {{
+                s: U, pub fn send<X: Ord>(self, x: X) {{ self.s.send(x); }}
+            }}
+            struct Right<U: Sink>: Sink {{
+                s: U, pub fn send<X: Ord>(self, x: X) {{ self.s.send(x); }}
+            }}
+            fn wrap<U: Sink>(u: U) {{
+                u.send(A {{ x: {value} }});
+                wrap(Left {{ s: u }});
+                wrap(Right {{ s: u }});
+            }}
+            fn main() {{ wrap(0); }}"
+        ))
+    };
+    assert_eq!(branches("(1, 2)"), ["E0310"]);
+    assert_eq!(branches("Failure {}"), NONE);
 }
 
 #[test]

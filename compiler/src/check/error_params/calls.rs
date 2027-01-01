@@ -67,8 +67,12 @@ impl Calls {
         self.drain(shared, &mut seen, &mut adapters, &mut relay::Relay::default());
         if !generic.is_empty() {
             let mut relay = relay::Relay::start(shared, &mut self, generic);
-            while relay.advance(shared, &mut self) {
+            // Both cycle construction and ordinary relay steps can queue dispatches.
+            loop {
                 self.drain(shared, &mut seen, &mut adapters, &mut relay);
+                if !relay.advance(shared, &mut self) {
+                    break;
+                }
             }
         }
         self.callers
