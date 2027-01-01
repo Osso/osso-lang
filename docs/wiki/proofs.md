@@ -253,7 +253,7 @@ For `bytes.count(part)`, `literal_count` uses the same `known_bytes` lookup as `
 
 On a hit, both `find` and `rfind` use `byte_match_facts` in [`compiler/src/prove.rs`](../../compiler/src/prove.rs). With `end = at + part.len()`, it records `end <= data.len()`, equality of the extracted bytes at `at` with `part`, and `data.slice(..at) + part + data.slice(end..) == data`. Neither search adds these facts on a miss.
 
-Proof reports list these models as `bytes::find`, `bytes::rfind`, and `bytes::contains`. The prover follows the `bytes.split_once` body in [`std/prelude.osl`](../../std/prelude.osl), not a separate model. It calls `find` with the default start, returns `None` on a miss, and returns the two slices on a hit.
+Proof reports list these models as `bytes::find`, `bytes::rfind`, and `bytes::contains`. The prover follows the bodies in [`std/prelude.osl`](../../std/prelude.osl) for `bytes.split_once` and `bytes.rsplit_once`. The first calls `find` with the default start. The second calls `rfind`. Both return `None` on a miss and the two slices on a hit.
 
 #### Byte search offset bounds
 
