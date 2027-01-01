@@ -108,7 +108,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - `==` works on your own structs and enums, on lists and on maps, without a declaration.
 - The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`, `a.gcd(b)`. `a % b` rounds down, so `-1 % 3` is `2`; only for floats it has the sign of `a`: `-1f % 3f` is `-1.0`. `float::pi()` is π.
 - Use `num.pow` with an `int` exponent for exact powers of fractions: `(2 / 3).pow(3)` gives `8 / 27`. As with `int.pow`, an exponent of zero gives 1, even for zero. An exponent outside `0..=4294967295` causes a panic.
-- To scale a fraction by a signed power of two, use `num.ldexp`: `(1 / 3).ldexp(-2)` gives `1 / 12`. Even `1.0.ldexp(-1200)` is exact, whereas `1f.ldexp(-1200)` rounds to zero.
+- To scale a fraction by a signed power of two, use `num.ldexp`: `(1 / 3).ldexp(-2)` gives `1 / 12`. Even `1.0.ldexp(-1200)` is exact, whereas `1f.ldexp(-1200)` rounds to zero. For `num.ldexp`, the exponent must be in `-4294967295..=4294967295`.
 - For an exact `int` or `num`, `x.sqrt_float()` rounds only the square root. For example, `2.pow(1200).sqrt_float()` gives the float for 2⁶⁰⁰. Converting 2¹²⁰⁰ to a float first would give infinity.
 - `x.fma(y, z)` multiplies `x` by `y` and adds `z` before rounding. For a finite product `p = x * y`, `x.fma(y, -p)` gives the rounded error of the multiplication.
 - Use `x.sinh()`, `x.cosh()` and `x.tanh()` for the hyperbolic functions. For example, `1e-20f.sinh()` gives `1e-20`, where subtracting two rounded exponentials would give zero.
