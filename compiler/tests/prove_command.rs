@@ -884,6 +884,16 @@ fn float_integer_rounding_proves_exact_results_and_replays_nonfinite_panics() {
         && 2.5f.round() == 3 && (-2.5f).round() == -3
         && 0.49999999999999994f.round() == 0
 }
+pure fn round_even_laws() -> bool
+    ensures result
+{
+    let below = 2.4999999999999996f;
+    let above = 2.5000000000000004f;
+    2.5f.round_even() == 2 && 3.5f.round_even() == 4
+        && (-2.5f).round_even() == -2 && (-3.5f).round_even() == -4
+        && below.round_even() == 2 && above.round_even() == 3
+        && (-below).round_even() == -2 && (-above).round_even() == -3
+}
 pure fn trunc() -> bool
     ensures result
 {
@@ -894,6 +904,9 @@ pure fn trunc() -> bool
 pure fn nan_floor() -> int ensures true { (0f / 0f).floor() }
 pure fn infinite_ceil() -> int ensures true { (1f / 0f).ceil() }
 pure fn infinite_round() -> int ensures true { (-1f / 0f).round() }
+pure fn nan_round_even() -> int ensures true { (0f / 0f).round_even() }
+pure fn positive_infinite_round_even() -> int ensures true { (1f / 0f).round_even() }
+pure fn negative_infinite_round_even() -> int ensures true { (-1f / 0f).round_even() }
 pure fn infinite_trunc() -> int ensures true { (-1f / 0f).trunc() }
 "#,
     );
@@ -902,6 +915,11 @@ pure fn infinite_trunc() -> int ensures true { (-1f / 0f).trunc() }
             "laws",
             r#"proved: float_integer_rounding "laws""#,
             "float::ceil, float::floor, float::round",
+        ),
+        (
+            "round_even_laws",
+            r#"proved: float_integer_rounding "round_even_laws""#,
+            "float::round_even",
         ),
         ("trunc", r#"proved: float_integer_rounding "trunc""#, "float::ceil, float::floor"),
     ] {
@@ -915,6 +933,9 @@ pure fn infinite_trunc() -> int ensures true { (-1f / 0f).trunc() }
         ("nan_floor", "NaN"),
         ("infinite_ceil", "inf"),
         ("infinite_round", "-inf"),
+        ("nan_round_even", "NaN"),
+        ("positive_infinite_round_even", "inf"),
+        ("negative_infinite_round_even", "-inf"),
         ("infinite_trunc", "-inf"),
     ] {
         let (report, code) = osso(&["prove", &format!("float_integer_rounding::{name}"), file]);

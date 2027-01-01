@@ -607,12 +607,12 @@ fn integer_power(base: &str, exponent: &str, state: &State) -> Step<Term> {
     }
 }
 
-/// Choose between the floor and its successor. A negative half rounds down for `round`.
-fn nearest_integer(value: &str) -> Term {
+/// Choose between the floor and its successor. The tie condition can use `x` and `low`.
+fn nearest_integer(value: &str, round_up_at_half: &str) -> Term {
     format!(
         "(let ((x {value})) (let ((low (to_int x))) \
          (let ((part (- x (to_real low)))) \
-         (ite (or (> part 0.5) (and (= part 0.5) (>= x 0.0))) (+ low 1) low))))"
+         (ite (or (> part 0.5) (and (= part 0.5) {round_up_at_half})) (+ low 1) low))))"
     )
 }
 
@@ -4400,7 +4400,8 @@ impl<'a> Prover<'a> {
         Ok(match method {
             "floor" => format!("(to_int {value})"),
             "ceil" => format!("(- (to_int (- {value})))"),
-            "round" => nearest_integer(&value),
+            "round" => nearest_integer(&value, "(>= x 0.0)"),
+            "round_even" => nearest_integer(&value, "(= (mod low 2) 1)"),
             _ => unreachable!("a rounding method"),
         })
     }
@@ -4456,7 +4457,9 @@ impl<'a> Prover<'a> {
                 self.fixed_text(a, b, ty, state)?
             }
             "num::floor" | "num::ceil" | "num::round" | "float::floor" | "float::ceil"
-            | "float::round" => self.round_to_integer(path, a, state, site)?,
+            | "float::round" | "float::round_even" => {
+                self.round_to_integer(path, a, state, site)?
+            }
             "num::numerator" | "num::denominator" => {
                 self.ratio_part(a, path == "num::numerator", state)
             }
