@@ -30,7 +30,7 @@ impl Bindings {
         if let Some(root) = &project.root
             && root.join(CRATE).join(MANIFEST).is_file()
         {
-            let (object, inputs) = build(root)?;
+            let (object, inputs) = build(root, project)?;
             bindings.inputs = inputs;
             bindings.libraries.extend(load(&object)?);
             bindings.object = Some(object);
@@ -53,7 +53,7 @@ const SUPPORT: [(&str, &str); 2] = [
     ("src/lib.rs", include_str!("../../binding/src/lib.rs")),
 ];
 
-fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
+fn build(root: &Path, project: &Project) -> Result<(PathBuf, Vec<PathBuf>), String> {
     let source = root.join(CRATE);
     let fail = |error: io::Error| format!("{}: {error}", source.display());
     let artifacts = artifact_directory(root, ARTIFACTS).map_err(fail)?;
@@ -64,7 +64,8 @@ fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
     if current.is_file() {
         return Ok((current, before.files));
     }
-    write_support(&artifacts).map_err(fail)?;
+    let inputs = project.inputs();
+    write_support(&artifacts, &inputs, &before.files).map_err(fail)?;
     let target = artifact_directory(&directory, "target").map_err(fail)?;
     build_crate(&source, &target)?;
     let after = hash_files(&source).map_err(fail)?;
@@ -81,7 +82,7 @@ fn build(root: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
         return Err(format!("{}: {help}", source.join(MANIFEST).display()));
     }
     let object = object(after.all);
-    remove_old_objects(&directory, &after.files).map_err(fail)?;
+    remove_old_objects(&directory, &inputs, &after.files).map_err(fail)?;
     std::fs::rename(built, &object).map_err(fail)?;
     std::fs::remove_dir_all(target).map_err(fail)?;
     Ok((object, after.files))
@@ -119,9 +120,19 @@ fn artifact_directory(parent: &Path, name: &str) -> io::Result<PathBuf> {
     }
 }
 
-fn write_support(artifacts: &Path) -> io::Result<()> {
+fn write_support(artifacts: &Path, sources: &[PathBuf], bindings: &[PathBuf]) -> io::Result<()> {
     let directory = artifact_directory(artifacts, "osso-binding")?;
     artifact_directory(&directory, "src")?;
+    // Check the entries we replace, not the targets of links at those entries.
+    for input in sources.iter().chain(bindings) {
+        let path = input.canonicalize()?;
+        if SUPPORT.iter().any(|(name, _)| directory.join(name) == path) {
+            return Err(io::Error::other(format!(
+                "{} is an input of the project; cannot replace it with Rust support code",
+                input.display()
+            )));
+        }
+    }
     SUPPORT.iter().try_for_each(|(name, text)| {
         osso_runtime::system::write_atomic(&directory.join(name), false, |file| {
             file.write_all(text.as_bytes())
@@ -184,10 +195,15 @@ fn hash_files(root: &Path) -> io::Result<CrateHash> {
     Ok(CrateHash { files, inputs, all: hasher.finish() })
 }
 
-fn remove_old_objects(directory: &Path, inputs: &[PathBuf]) -> io::Result<()> {
-    // A binding input can link to a previous object. Removing it would break the next scan.
-    let protected = inputs
+fn remove_old_objects(
+    directory: &Path,
+    sources: &[PathBuf],
+    bindings: &[PathBuf],
+) -> io::Result<()> {
+    // An input can link to a previous object. Removing it would break the next scan.
+    let protected = sources
         .iter()
+        .chain(bindings)
         .map(|p| p.canonicalize())
         .collect::<io::Result<std::collections::HashSet<_>>>()?;
     for entry in directory.canonicalize()?.read_dir()? {

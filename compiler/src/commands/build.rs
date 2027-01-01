@@ -37,7 +37,7 @@ fn build(path: &Path, output: Option<&str>, mode: Mode, is_library: bool) -> Exi
         },
         false => PathBuf::from(THIS_PROGRAM),
     };
-    let mut inputs = super::project_inputs(&project);
+    let mut inputs = project.inputs();
     let compiled = match if is_library { compile_library } else { compile }(project, mode) {
         Ok(compiled) => compiled,
         Err(code) => return code,

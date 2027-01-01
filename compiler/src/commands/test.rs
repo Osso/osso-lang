@@ -67,7 +67,7 @@ fn test(
     let mut project = load_project(Path::new(path)).map_err(fail)?;
     let root = project.root.clone();
     project.include_tests();
-    let mut inputs = super::project_inputs(&project);
+    let mut inputs = project.inputs();
     let (program, mut analysis, bindings) = analyze_project(project)?;
     inputs.extend(std::mem::take(&mut analysis.included));
     inputs.extend(bindings.inputs);

@@ -24,6 +24,19 @@ pub struct Project {
 }
 
 impl Project {
+    /// Files loaded from disk, excluding the synthetic expression of `eval`.
+    pub fn inputs(&self) -> Vec<PathBuf> {
+        let mut inputs: Vec<_> = self
+            .sources
+            .iter()
+            .chain(&self.tests)
+            .filter(|source| source.file.extension().is_some_and(|ext| ext == EXTENSION))
+            .map(|source| source.file.clone())
+            .collect();
+        inputs.extend(self.root.as_ref().map(|root| root.join(MANIFEST)));
+        inputs
+    }
+
     /// Move the test files into the sources for `check`, `test` and `fmt`.
     pub fn include_tests(&mut self) {
         self.sources.append(&mut self.tests);
