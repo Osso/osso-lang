@@ -5,6 +5,10 @@ use super::{
     Shared, Signature, Span, TraitQuery, Type, Uses,
 };
 
+mod relay;
+
+use super::Callee;
+
 type Callers = Parents<Origin, (Vec<Type>, Span)>;
 type Dispatch = BTreeSet<(u32, BodyId)>;
 
@@ -13,9 +17,21 @@ pub(super) struct Calls {
     callers: Callers,
     dispatch: HashMap<Origin, Dispatch>,
     pending: Vec<(Origin, BodyId, Type, Span)>,
+    generic: Vec<(Origin, u32, Callee)>,
 }
 
 impl Calls {
+    pub(super) fn record(
+        &mut self,
+        caller: Origin,
+        dispatch: Dispatch,
+        calls: Vec<(Origin, Vec<Type>, Span)>,
+        generic: Vec<(u32, Callee)>,
+    ) {
+        self.generic.extend(generic.into_iter().map(|(slot, callee)| (caller, slot, callee)));
+        self.add(caller, dispatch, calls);
+    }
+
     /// Each new edge must see earlier demands, and each new demand must see earlier edges.
     pub(super) fn add(
         &mut self,
@@ -58,6 +74,7 @@ impl Calls {
             }
             self.add(caller, uses.dispatch, uses.calls);
         }
+        relay::connect(shared, &mut self.callers, self.generic);
         self.callers
     }
 }

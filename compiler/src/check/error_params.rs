@@ -178,6 +178,8 @@ enum Part {
     Default(u32),
     /// The receiver declaration maps its own arguments to those of the trait body.
     Adapter(ItemId),
+    /// A generic method call with one selected receiver declaration.
+    Relay(usize),
 }
 
 type Origin = (BodyId, Option<Part>);
@@ -187,6 +189,7 @@ pub(super) struct Uses {
     groups: BTreeSet<Group>,
     calls: Vec<(Origin, Vec<Type>, Span)>,
     dispatch: BTreeSet<(u32, BodyId)>,
+    generic_methods: Vec<(u32, Callee)>,
     defaults: Vec<(Span, u32, Uses)>,
 }
 
@@ -236,6 +239,7 @@ impl Uses {
         self.groups.is_empty()
             && self.calls.is_empty()
             && self.dispatch.is_empty()
+            && self.generic_methods.is_empty()
             && self.defaults.iter().all(|(_, _, uses)| uses.is_empty())
     }
 
@@ -364,10 +368,12 @@ impl Uses {
             self.omitted_arguments(callee, signature, args, span);
         }
         let id = BodyId { item: callee.item, method: callee.method };
-        if let Some(Type::Param(index)) = callee.implementer
-            && signature.generics.is_empty()
-        {
-            self.dispatch.insert((index, id));
+        if let Some(Type::Param(index)) = callee.implementer {
+            if signature.generics.is_empty() {
+                self.dispatch.insert((index, id));
+            } else {
+                self.generic_methods.push((index, callee.clone()));
+            }
             return;
         }
         if let Some(Type::Named(receiver)) = &callee.implementer
@@ -687,7 +693,7 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
     let mut graph = calls::Calls::default();
     for (caller, uses) in origins {
         pending.extend(uses.groups.into_iter().map(|group| (caller, group, Expansions::new())));
-        graph.add(caller, uses.dispatch, uses.calls);
+        graph.record(caller, uses.dispatch, uses.calls, uses.generic_methods);
     }
     propagate(shared, pending, &graph.resolve(shared))
 }
@@ -721,7 +727,7 @@ fn propagate(
         for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
-            if matches!(caller.1, Some(Part::Adapter(_))) {
+            if matches!(caller.1, Some(Part::Adapter(_) | Part::Relay(_))) {
                 // Finish substitution at the actual call before diagnosing its span.
                 pending.push((*caller, members.into(), expanded));
                 continue;
