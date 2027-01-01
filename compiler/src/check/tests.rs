@@ -1813,6 +1813,63 @@ fn generic_trait_receiver_checks_errors_used_only_in_the_impl() {
 }
 
 #[test]
+fn generic_trait_receiver_forwards_generic_method_errors() {
+    let start = "trait Sink { fn send<T>(self, value: T); }
+        impl Sink for int {
+            fn send<T>(self, value: T) {
+                let result: int ! T = Err(value);
+                print(result);
+            }
+        }
+        impl Sink for bool { fn send<T>(self, _value: T) {} }";
+    let check = |relay, call| analysis_codes(&format!("{start} {relay} fn main() {{ {call}; }}"));
+    let forwarded = "fn relay<U: Sink, T>(u: U, x: T) { u.send(x); }";
+    for (relay, call) in [
+        ("fn relay<U: Sink>(u: U) { u.send((1, 2)); }", "relay(0)"),
+        (forwarded, "relay(0, (1, 2))"),
+        ("fn relay<U: Sink, T>(u: U, x: T) { u.send(x); relay(u, (x, 2)); }", "relay(0, 1)"),
+        ("fn relay<U: Sink, T>(u: U, x: T) { u.send(x); relay(u, [x]); }", "relay(0, (1, 2))"),
+    ] {
+        assert_eq!(check(relay, call), ["E0310"], "{relay} {call}");
+    }
+    assert_eq!(check(forwarded, "relay(true, (1, 2))"), NONE);
+}
+
+#[test]
+fn generic_trait_receiver_checks_generic_default_body_only_without_override() {
+    let start = "trait Sink {
+        fn send<T>(self, _value: T) { let _error: int ! T = Ok(0); }
+    }
+    impl Sink for int {}
+    impl Sink for bool { fn send<T>(self, _value: T) {} }
+    fn relay<U: Sink, T>(sink: U, value: T) { sink.send(value); }";
+    let check = |sink| analysis_codes(&format!("{start} fn main() {{ relay({sink}, (1, 2)); }}"));
+    assert_eq!(check("0"), ["E0310"]);
+    assert_eq!(check("true"), NONE);
+}
+
+#[test]
+fn shared_relay_checks_owner_and_method_error_params_in_only_the_selected_impl() {
+    let start = "struct E<T> { v: T }
+        trait Sink { fn send<Y>(self, value: Y); }
+        impl<X> Sink for List<X> {
+            fn send<Y>(self, value: Y) {
+                let result: int ! X | Y = Err(value);
+                print(result);
+            }
+        }
+        impl<X> Sink for Option<X> { fn send<Y>(self, _value: Y) {} }
+        fn relay<U: Sink, Y>(sink: U, value: Y) { sink.send(value); }";
+    let check = |body| analysis_codes(&format!("{start} fn main() {{ {body} }}"));
+    let valid = r#"relay(Some(E { v: 1 }), E { v: "s" });"#;
+    let invalid = r#"relay([E { v: 1 }], E { v: "s" });"#;
+    assert_eq!(check("relay([E { v: 1 }], E { v: 2 });"), NONE);
+    assert_eq!(check(valid), NONE);
+    assert_eq!(check(invalid), ["E0310"]);
+    assert_eq!(check(&format!("{valid} {invalid}")), ["E0310"]);
+}
+
+#[test]
 fn never_satisfies_a_bound_without_selecting_a_trait_body() {
     let source = "trait Sink<T> { fn send(self) { let _error: int ! T = Ok(0); } }
         fn relay<T, U: Sink<T>>(sink: U) { sink.send(); }
