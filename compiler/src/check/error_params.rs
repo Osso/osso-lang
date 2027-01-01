@@ -422,6 +422,10 @@ fn comparisons(left: &Type, right: &Type, at: Position, found: &mut Comparisons)
             compare_errors(a, b, found);
         }
         (Type::Union(a), Type::Union(b)) => compare_errors(a, b, found),
+        // Substitution can collapse a union to a single member.
+        (Type::Union(members), single) | (single, Type::Union(members)) => {
+            compare_errors(members, std::slice::from_ref(single), found);
+        }
         (Type::Traits(a), Type::Traits(b)) => compare_traits(a, b, found),
         _ => {}
     }
