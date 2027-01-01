@@ -15,7 +15,7 @@ pub(super) struct Relay {
     methods: HashMap<Origin, Vec<(u32, Callee)>>,
     /// The widest method argument list reached through each receiver slot.
     slots: BTreeMap<Origin, BTreeMap<u32, usize>>,
-    forwards: HashMap<Origin, Vec<Edge>>,
+    forwards: HashMap<Origin, Vec<(Edge, usize)>>,
     nodes: HashMap<(Origin, Receivers), Origin>,
     pending: Vec<(Origin, Origin, Receivers, Span)>,
     composed: HashMap<Origin, BTreeMap<(Origin, u32), usize>>,
@@ -68,7 +68,7 @@ fn routes(relay: &mut Relay, callers: &Callers) -> Vec<(Origin, Edge)> {
                 starts.push((*source, edge.clone()));
             }
             if relay.slots.contains_key(source) {
-                relay.forwards.entry(*source).or_default().push(edge);
+                relay.forwards.entry(*source).or_default().push((edge, 1));
             }
         }
     }
@@ -83,43 +83,49 @@ impl Relay {
     ) -> Self {
         let mut relay = collect(shared, &graph.callers, generic);
         let starts = routes(&mut relay, &graph.callers);
-        relay.limit_branching(&graph.callers);
+        relay.allow_linear_cycles(&graph.callers);
         for (caller, edge) in starts {
-            relay.bind(graph, caller, &Receivers::new(), edge);
+            relay.bind(graph, caller, &Receivers::new(), edge, 1);
         }
         relay
     }
 
     pub(super) fn enter(&mut self, graph: &mut Calls, caller: Origin, edge: &Edge) {
         if self.slots.contains_key(&edge.0) {
-            self.bind(graph, caller, &Receivers::new(), edge.clone());
+            self.bind(graph, caller, &Receivers::new(), edge.clone(), 1);
         }
     }
 
     pub(super) fn advance(&mut self, shared: &Shared, graph: &mut Calls) -> bool {
         let Some((origin, node, receivers, span)) = self.pending.pop() else { return false };
-        for edge in self.forwards.get(&origin).cloned().unwrap_or_default() {
-            self.bind(graph, node, &receivers, edge);
+        for (edge, limit) in self.forwards.get(&origin).cloned().unwrap_or_default() {
+            self.bind(graph, node, &receivers, edge, limit);
         }
         for (slot, method) in self.methods.get(&origin).cloned().unwrap_or_default() {
             let Some(receiver) = receivers.get(&slot) else { continue };
             let Some((target, args)) = select(shared, receiver, &method) else { continue };
             let body = (target, None);
             if self.slots.contains_key(&body) {
-                self.bind(graph, node, &receivers, (body, args.clone(), span));
+                self.bind(graph, node, &receivers, (body, args.clone(), span), 1);
             }
             graph.edge(node, (body, args, span));
         }
         true
     }
 
-    fn bind(&mut self, graph: &mut Calls, caller: Origin, known: &Receivers, edge: Edge) {
+    fn bind(
+        &mut self,
+        graph: &mut Calls,
+        caller: Origin,
+        known: &Receivers,
+        edge: Edge,
+        limit: usize,
+    ) {
         let (callee, mut args, span) = edge;
         let mut composed = self.composed.get(&caller).cloned().unwrap_or_default();
         let site = (callee, span.start);
         let depth = composed.get(&site).copied().unwrap_or(0);
-        let compose = !known.is_empty()
-            && (depth == 0 || (caller.0 == callee.0 && depth < self.wrapper_limit(callee, &args)));
+        let compose = !known.is_empty() && depth < limit;
         let (receivers, grew) = bind_receivers(&self.slots[&callee], &mut args, known, compose);
         if receivers.is_empty() {
             return;
@@ -139,30 +145,42 @@ impl Relay {
         graph.edge(caller, (node, args, span));
     }
 
-    /// Check the declared graph once, before adding specialized receiver nodes.
-    /// Repeating multiple recursive routes could generate exponentially many types.
-    fn limit_branching(&mut self, callers: &Callers) {
+    /// One forwarding method can shift an error by one argument per layer. Repeat
+    /// only simple cycles: branches or duplicated receivers can grow exponentially.
+    fn allow_linear_cycles(&mut self, callers: &Callers) {
+        let groups = crate::check::components(callers);
+        let mut blocked = super::HashSet::default();
+        let mut candidates = Vec::new();
         for (&source, edges) in &self.forwards {
-            if edges.len() < 2 || !edges.iter().any(|edge| edge.0 == source) {
+            let group = groups[&source];
+            let mut inside =
+                edges.iter().enumerate().filter(|(_, (edge, _))| groups[&edge.0] == group);
+            let Some((index, (edge, _))) = inside.next() else { continue };
+            if inside.next().is_some() || !self.linear_receiver(source, edge) {
+                blocked.insert(group);
                 continue;
             }
-            let mut cycles =
-                edges.iter().filter(|edge| super::super::recursive(callers, source, edge.0));
-            if cycles.nth(1).is_some() {
-                self.slots.get_mut(&source).unwrap().values_mut().for_each(|width| *width = 1);
+            candidates.push((source, index));
+        }
+        for (source, index) in candidates {
+            if !blocked.contains(&groups[&source]) {
+                self.forwards.get_mut(&source).unwrap()[index].1 =
+                    *self.slots[&source].values().next().unwrap();
             }
         }
     }
 
-    /// A forwarding method can shift an error through one type argument per layer.
-    fn wrapper_limit(&self, callee: Origin, args: &[Type]) -> usize {
-        let slots = &self.slots[&callee];
-        if slots.len() != 1 {
-            return 1;
+    fn linear_receiver(&self, source: Origin, (target, args, _): &Edge) -> bool {
+        let (from, to) = (&self.slots[&source], &self.slots[target]);
+        if from.len() != 1 || to.len() != 1 {
+            return false;
         }
-        let (&slot, &width) = slots.first_key_value().unwrap();
-        let Type::Named(named) = &args[slot as usize] else { return 1 };
-        if matches!(&named.args[..], [Type::Param(i)] if *i == slot) { width } else { 1 }
+        let slot = *to.keys().next().unwrap() as usize;
+        let part = match &args[slot] {
+            Type::Named(named) if named.args.len() == 1 => &named.args[0],
+            ty => ty,
+        };
+        matches!(part, Type::Param(i) if from.contains_key(i))
     }
 }
 

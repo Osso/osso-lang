@@ -305,10 +305,12 @@ fn cycles(program: &Program, constants: &[&Needs]) -> Vec<(ModuleId, Diagnostic)
 
 /// Kosaraju's algorithm. A cycle cannot leave a strongly connected component,
 /// even when a long chain of dependencies connects two cycles.
-fn components(uses: &HashMap<ItemId, &[Use]>) -> HashMap<ItemId, ItemId> {
-    let mut users = HashMap::<ItemId, Vec<ItemId>>::default();
+fn components<K: Copy + Eq + std::hash::Hash, A>(
+    uses: &HashMap<K, impl AsRef<[(K, A)]>>,
+) -> HashMap<K, K> {
+    let mut users = HashMap::<K, Vec<K>>::default();
     for (&item, dependencies) in uses {
-        for &(dependency, _) in *dependencies {
+        for &(dependency, _) in dependencies.as_ref() {
             users.entry(dependency).or_default().push(item);
         }
     }
@@ -327,7 +329,9 @@ fn components(uses: &HashMap<ItemId, &[Use]>) -> HashMap<ItemId, ItemId> {
     groups
 }
 
-fn finish_order(uses: &HashMap<ItemId, &[Use]>) -> Vec<ItemId> {
+fn finish_order<K: Copy + Eq + std::hash::Hash, A>(
+    uses: &HashMap<K, impl AsRef<[(K, A)]>>,
+) -> Vec<K> {
     let mut seen = HashSet::default();
     let mut order = Vec::new();
     let mut open = Vec::new();
@@ -338,7 +342,7 @@ fn finish_order(uses: &HashMap<ItemId, &[Use]>) -> Vec<ItemId> {
                 order.push(item);
             } else if seen.insert(item) {
                 open.push((item, true));
-                let edges = uses.get(&item).copied().unwrap_or_default();
+                let edges = uses.get(&item).map(AsRef::as_ref).unwrap_or_default();
                 open.extend(edges.iter().map(|&(next, _)| (next, false)));
             }
         }
