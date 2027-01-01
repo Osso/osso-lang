@@ -463,9 +463,9 @@ impl Lexer<'_> {
     fn string(&mut self, start: usize, token: Token) {
         match string_end(self.source, self.position, token == Token::Str) {
             Ok(end) => self.position = end,
-            Err(interpolation) => {
+            Err(unclosed) => {
                 self.skip_line();
-                let is_interpolation = interpolation.is_some();
+                let is_interpolation = !matches!(unclosed, Unclosed::String);
                 let (message, help) = if is_interpolation {
                     ("`{` starts a value in this string, and the value has no end", BRACE_HELP)
                 } else {
@@ -478,12 +478,9 @@ impl Lexer<'_> {
                 let error = self.out.errors.last_mut().expect("the error is new");
                 let line = &self.source[start..self.position];
                 let contents = line.split('"').nth(1);
-                let has_escape =
-                    interpolation.is_some_and(|open| escapes_quote_in_value(line, open - start));
-                let is_raw_bytes = self.source[..start].ends_with("br");
-                error.help = Some(match (has_escape, is_raw_bytes) {
-                    (true, _) => QUOTE_HELP.into(),
-                    (_, true) => RAW_BYTES_HELP.into(),
+                error.help = Some(match unclosed {
+                    Unclosed::EscapedQuote => QUOTE_HELP.into(),
+                    _ if self.source[..start].ends_with("br") => RAW_BYTES_HELP.into(),
                     _ if is_interpolation && breaks_in_value(line) => LINE_HELP.into(),
                     _ => help.into(),
                 });
@@ -531,23 +528,14 @@ fn is_never_after_string(byte: u8) -> bool {
     is_word(byte) || b"$'\"\\@`~".contains(&byte)
 }
 
-/// Whether a call, index or failed parenthesized interpolation has `\"`.
-fn escapes_quote_in_value(line: &str, failed_open: usize) -> bool {
-    line.match_indices('{').any(|(open, _)| {
-        let value = line[open + 1..].split('{').next().unwrap_or_default();
-        let Some((start, _)) = value.split_once("\\\"") else { return false };
-        let starts_call_or_index = start
-            .starts_with(|first: char| first.is_alphabetic() || first == '_')
-            && start.contains(['(', '[']);
-        let starts_failed_group = open == failed_open && start.starts_with('(');
-        !start.contains('}') && (starts_call_or_index || starts_failed_group)
-    })
+pub(crate) enum Unclosed {
+    String,
+    Value,
+    EscapedQuote,
 }
 
 /// The offset after the closing quote of the string that opens at `open`.
-/// If the string has no end on its line, the error gives the opening brace of the failed
-/// interpolation, if any.
-fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, Option<usize>> {
+fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, Unclosed> {
     let bytes = source.as_bytes();
     let mut at = open + 1;
     let mut line_end = None;
@@ -561,29 +549,38 @@ fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, Op
                 let end = line_end.get_or_insert_with(|| {
                     source[at..].find('\n').map_or(source.len(), |n| at + n)
                 });
-                at = interpolation_end(&source[..*end], at).ok_or(Some(at))?;
+                at = interpolation_end(&source[..*end], at)?;
             }
             _ => {}
         }
         at += 1;
     }
-    Err(None)
+    Err(Unclosed::String)
 }
 
 /// Count brace tokens, not the braces inside byte literals, raw strings or nested strings.
-pub(crate) fn interpolation_end(source: &str, open: usize) -> Option<usize> {
+pub(crate) fn interpolation_end(source: &str, open: usize) -> Result<usize, Unclosed> {
     let mut lexer = Lexer { source, position: open + 1, out: Lexed::default() };
     let mut depth = 0;
+    let mut group = false;
     while lexer.next() {
-        let Some(lexeme) = lexer.out.lexemes.pop() else { continue };
+        let Some(lexeme) = lexer.out.lexemes.pop() else {
+            // A stray backslash would make the nested string consume the outer quote
+            // and could make a later block brace look like the end of this value.
+            if group && source[..lexer.position].ends_with('\\') && lexer.rest().starts_with('"') {
+                return Err(Unclosed::EscapedQuote);
+            }
+            continue;
+        };
         match lexeme.token {
+            Token::OpenParen | Token::OpenBracket => group = true,
             Token::OpenBrace => depth += 1,
-            Token::CloseBrace if depth == 0 => return Some(lexeme.span.start as usize),
+            Token::CloseBrace if depth == 0 => return Ok(lexeme.span.start as usize),
             Token::CloseBrace => depth -= 1,
             _ => {}
         }
     }
-    None
+    Err(Unclosed::Value)
 }
 
 #[cfg(test)]
@@ -708,6 +705,8 @@ mod tests {
         for (source, help) in [
             (r#""Date: {(value.replace(\"a\", \"b\"))}""#, QUOTE_HELP),
             (r#""{{(literal \"text\")}} {""#, BRACE_HELP),
+            (r#""{{literal(\"text\")}} {""#, BRACE_HELP),
+            (r#""{(f(r"}", \"a\"))}"); }"#, QUOTE_HELP),
         ] {
             let errors = lex(source).errors;
             let [error] = errors.as_slice() else { panic!("{source}: {errors:?}") };

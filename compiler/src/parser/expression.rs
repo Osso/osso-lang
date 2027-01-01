@@ -624,8 +624,7 @@ impl Parser<'_> {
                 }
                 b'{' => {
                     parts.push(StringPart::Text(Span::new(text_start, at)));
-                    let Some(close) = crate::lexer::interpolation_end(&self.source[..end], at)
-                    else {
+                    let Ok(close) = crate::lexer::interpolation_end(&self.source[..end], at) else {
                         // The lexer reported E0003: the string has no end.
                         return Ok(Vec::new());
                     };
