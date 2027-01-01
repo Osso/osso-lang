@@ -1177,6 +1177,49 @@ pure fn repeated_pairs(pairs: List<(int, int)>) -> bool
 }
 
 #[test]
+fn set_counts_preserve_map_key_and_entry_snapshot_lengths() {
+    let file = "map_snapshot_counts.osl";
+    write_program(
+        file,
+        r#"pure fn keys_count(m: Map<int, int>) -> int
+    ensures result == m.len()
+{ Set::from(m.keys()).len() }
+
+pure fn entries_count(m: Map<int, int>) -> int
+    ensures result == m.len()
+{ Set::from(m.entries()).len() }
+
+pure fn chosen_keys_count(m: Map<int, int>, n: Map<int, int>, flag: bool) -> int
+    ensures result == (if flag { m.len() } else { n.len() })
+{ Set::from(if flag { m.keys() } else { n.keys() }).len() }
+
+pure fn duplicate_values() -> int ensures result == 2 {
+    Set::from([1: 7, 2: 7].values()).len()
+}
+
+pure fn duplicate_key_write() -> int ensures result == 2 {
+    let mut keys = [1: 10, 2: 20].keys();
+    keys[1] = 1;
+    Set::from(keys).len()
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: map_snapshot_counts "keys_count""#,
+            r#"proved: map_snapshot_counts "entries_count""#,
+            r#"proved: map_snapshot_counts "chosen_keys_count""#,
+            r#"disproved: map_snapshot_counts "duplicate_values""#,
+            r#"disproved: map_snapshot_counts "duplicate_key_write""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn whole_entry_comparisons_check_up_to_64_keys() {
     let file = "whole_entries.osl";
     let mut source = String::new();
