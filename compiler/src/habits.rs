@@ -280,17 +280,17 @@ pub fn module_name(module: &str, word: &str) -> Option<&'static str> {
 pub fn function(ty: &str, word: &str) -> Option<&'static str> {
     Some(match (ty, word) {
         ("float", "from") => "convert an `int` or `num` with `x.to_float()`",
-        ("float", "infinity" | "INFINITY" | "inf" | "INF") => "write `float::infinity()`",
+        ("float", "INFINITY" | "inf" | "INF") => "write `float::infinity()`",
         ("float", "MAX" | "max_value") => {
-            "write `float::infinity()`, which is larger than all numbers"
+            "write `1.7976931348623157e308f` for the largest finite `float`"
         }
         ("float", "MIN" | "min_value") => {
-            "write `-float::infinity()`, which is smaller than all numbers"
+            "write `-1.7976931348623157e308f` for the smallest finite `float`"
         }
         ("int", "MAX" | "MIN" | "max_value" | "min_value") => {
             "an `int` has no limit; start with `None` in an `Option<int>`, or write a number that is large enough"
         }
-        ("float", "nan" | "NAN" | "NaN") => "write `float::nan()`",
+        ("float", "NAN" | "NaN") => "write `float::nan()`",
         ("float", "PI") => "write `float::pi()`",
         ("float", "e" | "E") => "write `1f.exp()`",
         ("int", "from") => {
