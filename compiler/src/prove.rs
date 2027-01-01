@@ -1397,9 +1397,10 @@ impl<'a> Prover<'a> {
                     .insert(value.clone(), (condition.into(), left.into(), right.into()));
             }
         }
-        if self.float_num_payloads.contains_key(a) || self.float_num_payloads.contains_key(b) {
-            let left = self.num_to_float(a);
-            let right = self.num_to_float(b);
+        if (self.float_num_payloads.contains_key(a) || self.float_num_payloads.contains_key(b))
+            && let Some(left) = self.rounded_float(a)
+            && let Some(right) = self.rounded_float(b)
+        {
             let selected = format!("(ite {condition} {left} {right})");
             self.float_num_payloads.insert(value.clone(), selected);
         }
@@ -4428,11 +4429,14 @@ impl<'a> Prover<'a> {
         })
     }
 
-    fn num_to_float(&self, value: &str) -> Term {
-        self.float_num_payloads
-            .get(value)
-            .cloned()
-            .unwrap_or_else(|| format!("((_ to_fp 11 53) RNE {value})"))
+    // Z3 4.16.0 can prove that converting every integer through 2^53 + 1 is exact.
+    // Never pass a symbolic real-to-float conversion to the solver.
+    fn rounded_float(&self, value: &str) -> Option<Term> {
+        if let Some(rounded) = self.float_num_payloads.get(value) {
+            return Some(rounded.clone());
+        }
+        let exact = self.exact_number(value)?;
+        Some(float_term(number::to_float(&exact).to_bits()))
     }
 
     /// What a runtime function gives.
@@ -4470,8 +4474,12 @@ impl<'a> Prover<'a> {
                 self.scale_integer(path, a, b, state)?
             }
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
-            "int::to_float" => format!("((_ to_fp 11 53) RNE (to_real {a}))"),
-            "num::to_float" => self.num_to_float(a),
+            "int::to_float" | "num::to_float" => {
+                let Some(rounded) = self.rounded_float(a) else {
+                    return unknown(format!("`prove` needs a known rounded value for `{path}`"));
+                };
+                rounded
+            }
             "float::abs" => format!("(fp.abs {a})"),
             "float::sqrt" => format!("(fp.sqrt RNE {a})"),
             "float::round_f32" => format!("((_ to_fp 11 53) RNE ((_ to_fp 8 24) RNE {a}))"),

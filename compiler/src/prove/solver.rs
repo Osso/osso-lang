@@ -330,6 +330,10 @@ fn build_number(term: &Term, resolve: &impl Fn(&str) -> Option<Value>) -> Option
         Term::Text(_) => None,
         Term::List(terms) => match &terms[..] {
             [Term::Word(word), value] if word == "to_real" => number(value),
+            [Term::Word(word), a, b] if word == "+" => Some(number::add(&number(a)?, &number(b)?)),
+            [Term::Word(word), a, b] if word == "-" => {
+                Some(number::subtract(&number(a)?, &number(b)?))
+            }
             [Term::Word(word), value] if word == "-" => Some(number::negate(&number(value)?)),
             [Term::Word(word), a, b] if word == "/" => number::divide(&number(a)?, &number(b)?),
             _ => None,
