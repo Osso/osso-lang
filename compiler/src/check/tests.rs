@@ -1845,14 +1845,19 @@ fn nested_trait_receivers_forward_generic_method_errors() {
             s: U,
             pub fn send<X>(self, x: X) { self.s.send(x); }
         }
-        fn relay<U: Sink, T>(u: U, t: T) { u.send(t); }";
-    let check =
-        |sink, value| analysis_codes(&format!("{start} fn main() {{ relay({sink}, {value}); }}"));
-    for sink in ["Mid { s: 0 }", "Mid { s: Mid { s: Mid { s: 0 } } }"] {
-        assert_eq!(check(sink, "(1, 2)"), ["E0310"], "{sink}");
-        assert_eq!(check(sink, "Failure {}"), NONE, "{sink}");
+        fn relay<U: Sink, T>(u: U, t: T) { u.send(t); }
+        fn wrap<U: Sink, T>(u: U, t: T) { relay(Mid { s: u }, t); }";
+    let check = |call, sink, value| {
+        analysis_codes(&format!("{start} fn main() {{ {call}({sink}, {value}); }}"))
+    };
+    for (call, sink) in
+        [("relay", "Mid { s: 0 }"), ("relay", "Mid { s: Mid { s: Mid { s: 0 } } }"), ("wrap", "0")]
+    {
+        assert_eq!(check(call, sink, "(1, 2)"), ["E0310"], "{call}({sink}, (1, 2))");
+        assert_eq!(check(call, sink, "Failure {}"), NONE, "{call}({sink}, Failure {{}})");
     }
-    assert_eq!(check("Mid { s: Mid { s: Mid { s: true } } }", "(1, 2)"), NONE);
+    assert_eq!(check("relay", "Mid { s: Mid { s: Mid { s: true } } }", "(1, 2)"), NONE);
+    assert_eq!(check("wrap", "true", "(1, 2)"), NONE);
 }
 
 #[test]
@@ -1869,6 +1874,25 @@ fn forwarded_ordering_checks_errors_used_only_in_compare() {
         |value| analysis_codes(&format!("{start} fn main() {{ relay(0, A {{ x: {value} }}); }}"));
     assert_eq!(check("(1, 2)"), ["E0310"]);
     assert_eq!(check("Failure {}"), NONE);
+}
+
+#[test]
+fn forwarded_ordering_checks_generic_method_errors_from_compare() {
+    let start = "trait Sink { pure fn send<X>(self, x: X); }
+        impl Sink for int { pure fn send<X>(self, x: X) { let _result: int ! X = Ok(0); } }
+        impl Sink for bool { pure fn send<X>(self, x: X) {} }
+        pure fn inner<U: Sink, V>(u: U, x: V) { u.send(x); }
+        struct A<T: Sink>: Ord {
+            x: T,
+            pub pure fn compare(self, other: A<T>) -> int { inner(self.x, (1, 2)); 0 }
+        }
+        trait Order { fn sort<X: Ord>(self, x: X); }
+        impl Order for int { fn sort<X: Ord>(self, x: X) { let _ = x < x; } }
+        fn relay<R: Order, T: Ord>(r: R, x: T) { r.sort(x); }";
+    let check =
+        |sink| analysis_codes(&format!("{start} fn main() {{ relay(0, A {{ x: {sink} }}); }}"));
+    assert_eq!(check("0"), ["E0310"]);
+    assert_eq!(check("true"), NONE);
 }
 
 #[test]
