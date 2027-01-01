@@ -965,6 +965,20 @@ pure fn whole_entries(m: Map<int, int>) -> bool
     ensures result
 { m.entries() != [(1, 2), (1, 3)] }
 
+pure fn count_from_map(m: Map<int, int>, keys: List<int>) -> bool
+    requires m.len() == 2 && keys.len() >= 2 && keys[0] == keys[1]
+    ensures result
+{ m.keys() != keys }
+
+pure fn changed_keys(m: Map<int, int>) -> bool
+    requires m.entries() == [(1, 2), (2, 3)]
+    ensures result
+{
+    let mut keys = m.keys();
+    keys[1] = keys[0];
+    keys != [1, 1]
+}
+
 pure fn whole_keys(m: Map<int, int>, key: int) -> bool
     ensures result
 { [key, key] != m.keys() }
@@ -991,12 +1005,35 @@ pure fn repeated_pairs(pairs: List<(int, int)>) -> bool
         r#"proved: map_key_uniqueness "distinct" at "#,
         r#"proved: map_key_uniqueness "whole_entries" at "#,
         r#"proved: map_key_uniqueness "whole_keys" at "#,
+        r#"proved: map_key_uniqueness "count_from_map" at "#,
+        r#"disproved: map_key_uniqueness "changed_keys" at "#,
         r#"unknown: map_key_uniqueness "impossible" at "#,
         r#"disproved: map_key_uniqueness "repeated_values" at "#,
         r#"disproved: map_key_uniqueness "repeated_pairs" at "#,
     ] {
         assert!(report.lines().any(|line| line.starts_with(verdict)), "{report}");
     }
+}
+
+#[test]
+fn whole_entry_comparisons_check_up_to_64_keys() {
+    let file = "whole_entries.osl";
+    let mut source = String::new();
+    for n in [64, 65] {
+        let rows = (0..n).map(|i| format!("({}, {i})", i % (n - 1))).collect::<Vec<_>>();
+        source.push_str(&format!(
+            "pure fn at{n}(m: Map<int, int>) -> bool ensures result {{ m.entries() != [{}] }}\n",
+            rows.join(", ")
+        ));
+    }
+    write_program(file, &source);
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: whole_entries "at64""#, r#"unknown: whole_entries "at65""#],
+        "{report}"
+    );
 }
 
 #[test]
