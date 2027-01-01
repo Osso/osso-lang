@@ -297,6 +297,10 @@ In other cases, `strip_text` in `compiler/src/prove.rs` uses `text_edge` to test
 
 On a match, the model asserts that `part + rest` for a prefix, or `rest + part` for a suffix, equals the original text. It uses `concat_text`, which also provides the UTF-8 byte length of the concatenation. The match condition selects `Some(rest)` or `None`. The proof report names the model as `str::strip_prefix` or `str::strip_suffix`.
 
+## Scalar float equality
+
+The prover writes binary64 zero literals as `(_ +zero 11 53)` and `(_ -zero 11 53)`. For scalar `==` with either zero literal on either side, it uses `fp.isZero` on the other operand. It negates that predicate for `!=` and uses it for zero literal patterns. Both signs match; NaN does not. The rewrite adds no path facts. Other scalar float equality uses `fp.eq`.
+
 ## Boolean and text order
 
 `compiler/src/prove/solver.rs` defines `bool_before(a, b)` as `!a && b`. It defines `text_before(a, b)` by comparing `text_key(a)` and `text_key(b)` with Z3's `str.<`. If the keys are equal, it compares the original string terms with `str.<`. Direct `<` uses these predicates, `>` swaps the operands, and `<=` and `>=` negate the opposite strict comparison.

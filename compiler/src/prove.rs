@@ -630,9 +630,32 @@ fn text_term(text: &str) -> Step<Term> {
     Ok(term + "\"")
 }
 
+const POSITIVE_FLOAT_ZERO: &str = "(_ +zero 11 53)";
+const NEGATIVE_FLOAT_ZERO: &str = "(_ -zero 11 53)";
+
 fn float_term(bits: u64) -> Term {
+    let sign = bits >> 63;
     let (exponent, digits) = (bits >> 52 & 0x7ff, bits & ((1 << 52) - 1));
-    format!("(fp #b{} #b{exponent:011b} #b{digits:052b})", bits >> 63)
+    if exponent == 0 && digits == 0 {
+        return if sign == 0 { POSITIVE_FLOAT_ZERO } else { NEGATIVE_FLOAT_ZERO }.into();
+    }
+    format!("(fp #b{sign} #b{exponent:011b} #b{digits:052b})")
+}
+
+fn negate_float(value: &str) -> Term {
+    match value {
+        POSITIVE_FLOAT_ZERO => NEGATIVE_FLOAT_ZERO.into(),
+        NEGATIVE_FLOAT_ZERO => POSITIVE_FLOAT_ZERO.into(),
+        _ => format!("(fp.neg {value})"),
+    }
+}
+
+fn float_equality(a: &str, b: &str) -> Term {
+    match (a, b) {
+        (POSITIVE_FLOAT_ZERO | NEGATIVE_FLOAT_ZERO, value)
+        | (value, POSITIVE_FLOAT_ZERO | NEGATIVE_FLOAT_ZERO) => format!("(fp.isZero {value})"),
+        _ => format!("(fp.eq {a} {b})"),
+    }
 }
 
 impl<'a> Prover<'a> {
@@ -1567,9 +1590,13 @@ impl<'a> Prover<'a> {
                 self.then(flows, |_, state, value| one(state, format!("(not {value})")))
             }
             ExprKind::Negate(value) => {
-                let operator = if let Kind::Float = self.kind(&ty)? { "fp.neg" } else { "-" };
+                let is_float = matches!(self.kind(&ty)?, Kind::Float);
                 let flows = self.eval(frame, value, state)?;
-                self.then(flows, |_, state, value| one(state, format!("({operator} {value})")))
+                self.then(flows, |_, state, value| {
+                    let negated =
+                        if is_float { negate_float(&value) } else { format!("(- {value})") };
+                    one(state, negated)
+                })
             }
             ExprKind::Binary { operator: BinaryOp::And, left, right } => {
                 self.decide(frame, left, state, |this, state, holds| {
@@ -2092,7 +2119,7 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         if let Kind::Float = kind {
-            return Ok(format!("(fp.eq {a} {b})"));
+            return Ok(float_equality(a, b));
         }
         if let Kind::Map(pair) = kind {
             self.check_equality(pair, &mut Vec::new())?;
@@ -2264,8 +2291,12 @@ impl<'a> Prover<'a> {
             PatternKind::Wildcard | PatternKind::Binding(_) => Vec::new(),
             PatternKind::Literal(wanted) => {
                 let wanted = self.constant(wanted, &ty)?;
-                let equal = if let Kind::Float = self.kind(&ty)? { "fp.eq" } else { "=" };
-                vec![format!("({equal} {value} {wanted})")]
+                let equal = if let Kind::Float = self.kind(&ty)? {
+                    float_equality(value, &wanted)
+                } else {
+                    format!("(= {value} {wanted})")
+                };
+                vec![equal]
             }
             PatternKind::Range { start, end } => {
                 let start = self.constant(start, &ty)?;

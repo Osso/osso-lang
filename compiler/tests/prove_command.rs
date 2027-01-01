@@ -830,6 +830,49 @@ pure fn unfused() -> float
 }
 
 #[test]
+fn scalar_float_zero_comparisons_accept_both_signs_and_reject_nan() {
+    let file = "float_zero.osl";
+    write_program(
+        file,
+        r#"pure fn both_signs(x: float) -> bool
+    requires x == 0f
+    ensures result
+{
+    0f == -0f && -0f == x && (match x {
+        -0f => true,
+        _ => false,
+    })
+}
+pure fn not_nan(x: float) -> bool
+    requires x.is_nan()
+    ensures result
+{
+    x != -0f && 0f != x && (match x {
+        0f => false,
+        _ => true,
+    })
+}
+pure fn positive_only(x: float) -> bool
+    requires 0f == x
+    ensures result
+{ 1f / x == 1f / 0f }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: float_zero "both_signs""#,
+            r#"proved: float_zero "not_nan""#,
+            r#"disproved: float_zero "positive_only""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("x = -0.0"), "{report}");
+}
+
+#[test]
 fn compare_and_tuple_relations_follow_sorting_order() {
     let file = "compare_order.osl";
     write_program(
