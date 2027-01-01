@@ -1249,12 +1249,12 @@ impl<'a> Prover<'a> {
             // A key snapshot has no duplicate rows, even when its length is symbolic.
             state.path.push(format!("(= {size} {length})"));
         }
-        let pairs = self.union_counts(&rows, &count, state);
+        let views = self.union_counts(&rows, &count, state);
         if let Some(n) = exact {
             // Even for distinct views the count constrains the actual rows.
             let occurrences = Self::first_occurrences(set, n);
             state.path.push(format!("(= {size} {occurrences})"));
-            self.record_pair_reads(pairs, state)?;
+            self.record_counted_reads(views, state)?;
         }
         self.record_set_counts(ty, &count, state);
         Ok(size)
@@ -1269,30 +1269,32 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn record_pair_reads(&mut self, pairs: Vec<Term>, state: &mut State) -> Step<()> {
-        for view in pairs {
+    fn record_counted_reads(&mut self, views: Vec<Term>, state: &mut State) -> Step<()> {
+        for view in views {
             let reads = self.view_read_facts(&view, state)?;
             state.path.extend(reads);
         }
         Ok(())
     }
 
-    /// Collect pair views whose rows contribute to the first-occurrence count.
+    /// Collect pair and reversal views whose rows contribute to the first-occurrence count.
     fn union_counts(&self, set: &str, count: &str, state: &mut State) -> Vec<Term> {
-        let mut pairs = Vec::new();
+        let mut views = Vec::new();
         let mut pending = vec![set];
         let mut seen = foldhash::HashSet::default();
         while let Some(rows) = pending.pop() {
             if !seen.insert(rows) {
                 continue;
             }
-            if self.pair_views.contains_key(self.length_source(rows)) {
-                pairs.push(rows.to_owned());
-            }
-            // Nested comparisons can observe the reversed pairs as well as their source.
+            // A nested comparison can observe the reversed order even when
+            // the pairs came from more than one zip.
             if let Some(source) = self.reversed.get(rows) {
+                views.push(rows.to_owned());
                 pending.push(self.undoubled(source));
                 continue;
+            }
+            if self.pair_views.contains_key(self.length_source(rows)) {
+                views.push(rows.to_owned());
             }
             let Some((xs, ys)) = self.concatenations.get(rows) else { continue };
             let (a, b) = (self.distinct_source(xs), self.distinct_source(ys));
@@ -1315,7 +1317,7 @@ impl<'a> Prover<'a> {
             }
             pending.extend([a, b]);
         }
-        pairs
+        views
     }
 
     /// A callback substitutes arbitrary items for its sample. Only unconditional facts apply.

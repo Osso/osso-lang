@@ -672,7 +672,13 @@ pure fn disjoint(xs: List<int>, ys: List<int>) -> int
 { Set::from(xs + ys).len() }
 pure fn zipped(xs: List<int>, ys: List<int>) -> int
     requires xs == [1] && ys == [2] ensures result == 2
-{ Set::from(xs.zip(xs) + ys.zip(ys)).len() }
+{
+    let pairs = xs.zip(xs) + ys.zip(ys);
+    let rows = pairs.reversed();
+    assert(Set::from(rows).len() == 2);
+    assert([rows].contains([(2, 2), (1, 1)]));
+    Set::from(pairs).len()
+}
 pure fn repeated_pairs(xs: List<int>) -> int
     requires xs == [7, 7, 8] ensures result == 2
 { Set::from(xs.zip(xs)).len() }
