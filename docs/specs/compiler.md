@@ -20,6 +20,7 @@ The contract for the compiler, the runtime and the Rust library bindings. Source
 - [x] CHOSEN: each thread of the compiler has the stack of an Osso program, 256 MiB, because the compiler calls itself for each level of the code. With the default of 2 MiB, a sum of 800 terms ended it with a signal. A sum of 25,600 terms works now. There is no fixed limit for the depth. On Linux, the compiler counts how many 256 MiB stacks fit in half the soft address space limit (`RLIMIT_AS`). It leaves one of those slots unused and sets the parallelism limit to at least one. This limit includes the calling thread, which also does the work when no new workers start. For example, at 1152 MiB, two stacks fit in half the limit. The compiler leaves one slot unused, so only the calling thread does the work. The budget caps new stack reservations. It does not guarantee that a worker can start or that half the address space remains free.
 - [x] PROPOSED: errors state the exact fix, including for Rust habits such as `&`, lifetimes and misplaced `impl`.
 - [x] CHOSEN: each diagnostic has a stable code, a location, the cause and the replacement text where one exists. `--json` gives the same data to agents.
+- [ ] CHOSEN: For an unresolved single-segment prefix `f64`, `float64` or `double`, E0400 gives import help first if a matching import is available. Otherwise, for a recognized `float` member, E0400 gives direct help for that member instead of a prefix edit. For example, `f64::MAX` and `float64::MIN` get finite-limit literals, and `double::inf()` gets `float::infinity()`. This rule does not change the diagnostic for unrecognized members, multi-segment prefixes or 32-bit float prefixes.
 - [x] CHOSEN: For missing methods on `List`, E0404 suggests `partition_point` before equal items for `bisect_left` and `lower_bound`, and after equal items for `bisect`, `bisect_right` and `upper_bound`. Both examples specify the order of `sorted()` and tell callers of `sorted_by` to use the same keys. The `binary_search` and `binary_search_by` hints use a comparator against the target and check the optional item at the insertion index for a match.
 - [x] CHOSEN: E0404 help for `str.isdigit`, `str.is_digit` and `str.is_numeric` states that its example checks ASCII digits. The expression rejects empty text.
 - [x] CHOSEN: E0426 qualifies nested type names in missing error patterns. When the type is out of scope, E0426 and E0420 explain the missing import instead of giving an invalid arm or edit.
@@ -102,6 +103,10 @@ The compiler is written in Rust 1.100.1 (CHOSEN: installed, tested here, and it 
   - `mixed_list_help_suggests_an_enum_for_an_inaccessible_trait_argument`: suggests an enum when the type argument is not accessible.
 
   Each of the three annotation tests also checks that the suggested annotation produces no diagnostics.
+
+  E0400 for unresolved binary64 prefixes:
+  - `missing_binary64_prefixes_give_final_member_help` checks direct help for `f64::MAX`, `float64::MIN` and `double::inf()`.
+  - `binary64_member_help_preserves_imports_and_other_prefix_diagnostics` checks that import help takes precedence, that the import resolves the path, and that unrecognized members, multi-segment prefixes and 32-bit float prefixes retain the prefix edit in the tested cases.
 
   Missing function result advice:
   - `missing_result_help_requires_a_writable_type` checks that E0401 suggests `-> events::Failure<events::Detail>` and reports no diagnostics when that annotation is applied. For an empty list with an unresolved element type, it checks that E0401 asks for the full type after `->` without suggesting `-> List<_>`, and accepts `-> List<int>`. This test does not cover an out-of-scope name in missing function result advice.
