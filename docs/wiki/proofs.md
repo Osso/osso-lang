@@ -438,4 +438,4 @@ The prover follows recorded results recursively in both the source and the repla
 
 For example, `text.replace("é", "a").replace("a", "é!")` can put `é` back when `text` is `"é"`. In contrast, a call such as `"ab".replace("ab", "cd")` has a known match but no constraint that makes the result equal to `"cd"`. A solver example that depends on this incomplete model gives `unknown` if replay does not confirm a violation.
 
-A wrong model of a function could make a false proof. A `proved` report names the models it trusts. `compiler/tests/contracts/laws.osl` uses every model, and its contracts are also checked on generated inputs.
+A wrong model of a function could make a false proof. A `proved` report names the models it trusts. The contracts in `compiler/tests/contracts/laws.osl` are also checked on generated inputs. They do not cover every model. For example, `compiler/tests/prove_command.rs` checks `float::sqrt` and `float::fma` with fixed operands, including a product that loses a bit if it rounds before the addition.
