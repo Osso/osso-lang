@@ -1836,6 +1836,24 @@ fn generic_trait_receiver_forwards_generic_method_errors() {
 }
 
 #[test]
+fn a_selected_generic_method_can_forward_the_next_receiver_back_to_the_relay() {
+    let start = "trait Sink { fn send<R: Sink, T>(self, next: R, value: T); }
+        impl Sink for int {
+            fn send<R: Sink, T>(self, next: R, value: T) {
+                let _result: int ! T = Ok(0);
+                relay(next, next, (value, 2));
+            }
+        }
+        impl Sink for bool { fn send<R: Sink, T>(self, next: R, value: T) {} }
+        fn relay<U: Sink, R: Sink, T>(sink: U, next: R, value: T) {
+            sink.send(next, value);
+        }";
+    let check = |next| analysis_codes(&format!("{start} fn main() {{ relay(0, {next}, 1); }}"));
+    assert_eq!(check("0"), ["E0310"]);
+    assert_eq!(check("true"), NONE);
+}
+
+#[test]
 fn generic_trait_receiver_checks_generic_default_body_only_without_override() {
     let start = "trait Sink {
         fn send<T>(self, _value: T) { let _error: int ! T = Ok(0); }
