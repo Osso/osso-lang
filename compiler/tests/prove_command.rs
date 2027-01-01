@@ -458,6 +458,17 @@ pure fn large() -> int
 pure fn scale(x: num) -> num
     ensures result == x
 { x.ldexp(-1200).ldexp(1200) }
+pure fn product_scale(x: num) -> num
+    ensures result == x
+{ x.ldexp(30 * 40).ldexp(-1200) }
+pure fn constrained_scale(e: int) -> int
+    requires e >= 1200 && e < 1201
+    ensures result == 2.pow(1200)
+{ 2.pow(e) }
+pure fn ambiguous_scale(e: int) -> int
+    requires e == 1200 || e == 1201
+    ensures result == 2.pow(1200)
+{ 2.pow(e) }
 pure fn binary_symbolic(e: int) -> int
     requires e >= 0 && e <= 64
     ensures result == 1.shift_left(e)
@@ -488,6 +499,9 @@ pure fn bad_scale() -> num
             r#"disproved: powers "invalid""#,
             r#"unknown: powers "large""#,
             r#"proved: powers "scale""#,
+            r#"proved: powers "product_scale""#,
+            r#"proved: powers "constrained_scale""#,
+            r#"unknown: powers "ambiguous_scale""#,
             r#"proved: powers "binary_symbolic""#,
             r#"proved: powers "binary_limit""#,
             r#"unknown: powers "beyond""#,

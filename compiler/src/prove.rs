@@ -753,9 +753,9 @@ impl<'a> Prover<'a> {
     }
 
     /// A model supplies a candidate, not a bound. Rule out every other size before unrolling.
-    fn unique_map_size(&mut self, map: &str, state: &State) -> Step<Option<usize>> {
+    fn unique_count(&mut self, term: &str, state: &State) -> Step<Option<usize>> {
         let size = self.unused_name();
-        self.tell(&format!("(define-fun {size} () Int (seq.len {map}))"))?;
+        self.tell(&format!("(define-fun {size} () Int {term})"))?;
         if !matches!(self.ask(&state.path, Query::Fresh)?, Answer::Possible) {
             return Ok(None);
         }
@@ -3473,11 +3473,10 @@ impl<'a> Prover<'a> {
     }
 
     fn binary_power(&mut self, count: &str, state: &mut State) -> Step<Term> {
-        let exponent = known_power(count, state).or_else(|| {
-            // A negative ldexp exponent produces a second negation in the prelude.
-            let value = solver::read_number(count, |name| closures::known_integer(name, state))?;
-            usize::try_from(value.as_small()?).ok()
-        });
+        let exponent = match known_power(count, state) {
+            Some(n) => Some(n),
+            None => self.unique_count(count, state)?,
+        };
         if let Some(n @ 0..=BINARY_POWER_LIMIT) = exponent {
             let power = number::shift_left(&Value::int(1), &Value::int(n as i64))
                 .expect("the binary exponent fits u32");

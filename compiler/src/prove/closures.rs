@@ -385,8 +385,7 @@ impl<'a> Prover<'a> {
         let Some(view) = self.map_views.get(source) else {
             return Ok(None);
         };
-        let snapshot = view.map.clone();
-        self.unique_map_size(&snapshot, state)
+        self.unique_count(&format!("(seq.len {})", view.map), state)
     }
 
     pub(super) fn exact_count(length: &str, state: &State) -> Option<usize> {
