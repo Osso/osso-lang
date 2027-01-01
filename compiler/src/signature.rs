@@ -783,7 +783,9 @@ impl<'a> Collector<'a> {
     /// `match` finds the member of a union from the type of the value, so it needs declared types.
     fn check_error_types(&mut self, errors: &[Type], span: Span) {
         if let Some(ty) = invalid_error_type(errors) {
-            self.report(error_type_diagnostic(ty, span));
+            let unit = Type::unit();
+            let example = if errors.contains(&unit) { &unit } else { ty };
+            self.report(error_type_diagnostic(example, span));
         }
     }
 

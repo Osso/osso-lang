@@ -5,7 +5,7 @@ use super::{
     Signatures, Span, Type, conflicting_pairs, union_error,
 };
 use crate::hir::Callee;
-use crate::signature::invalid_error_type;
+use crate::signature::{Signature, invalid_error_type};
 use crate::types::union_members;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -518,6 +518,20 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
     propagate(shared, pending, &callers)
 }
 
+/// Substitution leaves parameter indices in the caller's scope, owner first.
+fn show_in_caller(shared: &Shared, caller: BodyId, ty: &Type) -> String {
+    let mut checker = Checker::new(shared, caller.item.module, None);
+    let (outer, methods) = match shared.signatures.get(caller.item) {
+        Signature::Function(function) => (&function.generics[..], &[][..]),
+        Signature::Type(owner) => (&owner.generics[..], &owner.methods[..]),
+        Signature::Impl { generics, methods, .. } => (&generics[..], &methods[..]),
+        _ => return checker.show(ty),
+    };
+    let inner = caller.method.map_or(&[][..], |i| &methods[i as usize].generics[..]);
+    checker.generics.to_mut().names.extend(outer.iter().chain(inner).map(|g| g.name.as_ref()));
+    checker.show(ty)
+}
+
 fn propagate(
     shared: &Shared,
     mut pending: Vec<Requirement<BodyId>>,
@@ -537,7 +551,7 @@ fn propagate(
             }
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
-            let show = |ty: &Type| Checker::new(shared, module, None).show(ty);
+            let show = |ty: &Type| show_in_caller(shared, *caller, ty);
             if let Some(error) = substituted_error(&members, *span, show) {
                 reported.insert((module, *span));
                 errors.push((module, error));

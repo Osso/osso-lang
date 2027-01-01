@@ -1621,6 +1621,19 @@ fn a_generic_failure_call_requires_a_named_error_even_when_matched() {
 }
 
 #[test]
+fn invalid_body_errors_name_the_callers_type_parameters() {
+    let start = "fn fail<T>(x: T) { let result: int ! T = Err(x); print(result); }";
+    for (caller, expected) in [
+        ("fn send<U>(x: U) { fail((x, 1)); }", "(U, int)"),
+        ("struct S<A> { a: A, fn send<B>(self, b: B) { fail((self.a, b)); } }", "(A, B)"),
+    ] {
+        let found = errors(&format!("{start} {caller}"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].ends_with(&format!("; found `{expected}`")), "{found:?}");
+    }
+}
+
+#[test]
 fn calls_check_generic_errors_used_only_in_the_body() {
     let start = "struct Failure {}
         fn use_it<T>(x: T) { let result: int ! T = Err(x); print(result); }";
