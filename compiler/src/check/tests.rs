@@ -2756,6 +2756,21 @@ fn the_type_of_an_unknown_value_is_no_second_error() {
 }
 
 #[test]
+fn bare_result_names_can_read_parameters_but_calls_still_construct_results() {
+    for name in ["Ok", "Err"] {
+        assert_eq!(
+            body_errors(&format!("print({name});")),
+            [format!("E0422 `{name}` needs a value: `{name}(value)`")]
+        );
+    }
+    assert_eq!(errors("fn add(Ok: int, Err: int) -> int { let mut Ok; Ok += Err; Ok }"), NONE);
+    assert_eq!(
+        errors("struct Failure {} fn fail(Err: Failure) -> int ! Failure { Err(Err) }"),
+        NONE
+    );
+}
+
+#[test]
 fn a_mutable_copy_requires_a_visible_local() {
     for source in [
         "fn f() { let mut x; }",

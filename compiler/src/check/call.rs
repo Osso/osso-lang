@@ -691,6 +691,7 @@ impl<'a> Checker<'a> {
     ) -> hir::Expr {
         if let [name] = &path.segments[..]
             && let "Ok" | "Err" = &*name.text
+            && self.local(&name.text).is_none()
         {
             let message = format!("`{}` needs a value: `{}(value)`", name.text, name.text);
             self.report(Diagnostic::new("E0422", name.span, message));
