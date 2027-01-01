@@ -2088,7 +2088,14 @@ impl<'a> Prover<'a> {
             (Some(left), Some(right)) => (left.as_str(), right.as_str()),
             _ => (a, b),
         };
-        let equal = format!("(= {a} {b})");
+        // Name long literals before the comparison so a path keeps the equality itself.
+        let equal = if matches!(kind, Kind::List(_) | Kind::Bytes) && !self.in_closure {
+            let left = self.short(a.into(), ty)?;
+            let right = self.short(b.into(), ty)?;
+            format!("(= {left} {right})")
+        } else {
+            format!("(= {a} {b})")
+        };
         if matches!(kind, Kind::List(_)) && !self.in_closure {
             let same_items = self.lists_equal(a, b);
             state.path.push(format!("(=> {same_items} {equal})"));
