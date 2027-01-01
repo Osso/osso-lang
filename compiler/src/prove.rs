@@ -919,8 +919,11 @@ impl<'a> Prover<'a> {
         {
             self.named_numbers.insert(name.clone(), value);
         }
-        if let Some(source) = self.float_num_payloads.get(&term).cloned() {
-            self.float_num_payloads.insert(name.clone(), source);
+        if let Some(rounded) = self.float_num_payloads.get(&term).cloned() {
+            // A shared rational selection must also share its rounded expression.
+            let float = self.unused_name();
+            self.tell(&format!("(define-fun {float} () Float64 {rounded})"))?;
+            self.float_num_payloads.insert(name.clone(), float);
         }
         if let Some(choice) = self.read_choices.get(&term).cloned() {
             self.read_choices.insert(name.clone(), choice);
@@ -1394,9 +1397,10 @@ impl<'a> Prover<'a> {
                     .insert(value.clone(), (condition.into(), left.into(), right.into()));
             }
         }
-        if let Some(rounded) = self.float_num_payloads.get(a) {
-            let other = self.num_to_float(b);
-            let selected = format!("(ite {condition} {rounded} {other})");
+        if self.float_num_payloads.contains_key(a) || self.float_num_payloads.contains_key(b) {
+            let left = self.num_to_float(a);
+            let right = self.num_to_float(b);
+            let selected = format!("(ite {condition} {left} {right})");
             self.float_num_payloads.insert(value.clone(), selected);
         }
         if self.char_views.contains(a) && self.char_views.contains(b) {

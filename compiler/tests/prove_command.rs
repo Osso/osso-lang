@@ -1018,6 +1018,31 @@ pure fn reciprocal(x: float) -> float
 }
 
 #[test]
+fn shared_float_choices_keep_their_rounded_values() {
+    let file = "shared_float.osl";
+    let swap = "let left = if b { a } else { c }; let c = if b { c } else { a }; let a = left;\n";
+    write_program(
+        file,
+        &format!(
+            r#"pure fn choose(x: float, b: bool) -> float
+    requires x.is_finite()
+    ensures result == if b {{ x }} else {{ 3f }}
+{{
+    let a = x.to_num().unwrap_or(0);
+    let c = 3.0;
+    {}
+    a.to_float()
+}}
+"#,
+            swap.repeat(21)
+        ),
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: shared_float "choose""#]);
+}
+
+#[test]
 fn float_integer_rounding_proves_exact_results_and_replays_nonfinite_panics() {
     let file = "float_integer_rounding.osl";
     write_program(
