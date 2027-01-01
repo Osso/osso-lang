@@ -5,7 +5,7 @@ use super::{
     BodyId, Callee, Callers, Calls, HashMap, Named, Origin, Part, Shared, Span, Type,
     implementation,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 type Receivers = BTreeMap<u32, Named>;
 type Edge = (Origin, Vec<Type>, Span);
@@ -13,7 +13,8 @@ type Edge = (Origin, Vec<Type>, Span);
 #[derive(Default)]
 pub(super) struct Relay {
     methods: HashMap<Origin, Vec<(u32, Callee)>>,
-    slots: BTreeMap<Origin, BTreeSet<u32>>,
+    /// The widest method argument list reached through each receiver slot.
+    slots: BTreeMap<Origin, BTreeMap<u32, usize>>,
     forwards: HashMap<Origin, Vec<Edge>>,
     nodes: HashMap<(Origin, Receivers), Origin>,
     pending: Vec<(Origin, Origin, Receivers, Span)>,
@@ -26,7 +27,7 @@ fn collect(shared: &Shared, callers: &Callers, generic: Vec<(Origin, u32, Callee
     let mut relay = Relay::default();
     let mut pending = Vec::new();
     for (origin, slot, method) in generic {
-        pending.push((origin, slot));
+        pending.push((origin, slot, method.type_args.len()));
         let trait_ = shared.signatures.of_type(method.item).expect("a trait method");
         let signature = &trait_.methods[method.method.unwrap() as usize];
         let args = method.type_args.iter().skip(signature.outer_generics);
@@ -34,19 +35,21 @@ fn collect(shared: &Shared, callers: &Callers, generic: Vec<(Origin, u32, Callee
             if let Type::Param(i) = arg
                 && !param.bounds.is_empty()
             {
-                pending.push((origin, *i));
+                pending.push((origin, *i, 1));
             }
         }
         relay.methods.entry(origin).or_default().push((slot, method));
     }
-    while let Some((callee, slot)) = pending.pop() {
-        if !relay.slots.entry(callee).or_default().insert(slot) {
+    while let Some((callee, slot, width)) = pending.pop() {
+        let reached = relay.slots.entry(callee).or_default().entry(slot).or_default();
+        if *reached >= width {
             continue;
         }
+        *reached = width;
         for (source, (args, _)) in callers.get(&callee).into_iter().flatten() {
             args[slot as usize].visit_until(&mut |ty| {
                 if let Type::Param(i) = ty {
-                    pending.push((*source, *i));
+                    pending.push((*source, *i, width));
                 }
                 false
             });
@@ -60,7 +63,7 @@ fn routes(relay: &mut Relay, callers: &Callers) -> Vec<(Origin, Edge)> {
     for (&callee, slots) in &relay.slots {
         for (source, (args, span)) in callers.get(&callee).into_iter().flatten() {
             let edge = (callee, args.clone(), *span);
-            if slots.iter().any(|&i| matches!(args[i as usize], Type::Named(_))) {
+            if slots.keys().any(|&i| matches!(args[i as usize], Type::Named(_))) {
                 starts.push((*source, edge.clone()));
             }
             if relay.slots.contains_key(source) {
@@ -113,7 +116,9 @@ impl Relay {
         let site = (callee, span.start);
         let depth = composed.get(&site).copied().unwrap_or(0);
         let compose = !known.is_empty()
-            && (depth == 0 || (caller.0 == callee.0 && depth < self.wrapper_limit(callee, &args)));
+            && (depth == 0
+                || (caller.0 == callee.0
+                    && depth < self.wrapper_limit(callee, &args, &graph.callers)));
         let (receivers, grew) = bind_receivers(&self.slots[&callee], &mut args, known, compose);
         if receivers.is_empty() {
             return;
@@ -136,35 +141,35 @@ impl Relay {
     /// A forwarding method can shift an error through one type argument per layer.
     /// Repeat only a linear self-wrap: multiple recursive routes or copies of the
     /// receiver could generate exponentially many types.
-    fn wrapper_limit(&self, callee: Origin, args: &[Type]) -> usize {
+    fn wrapper_limit(&self, callee: Origin, args: &[Type], callers: &Callers) -> usize {
         let slots = &self.slots[&callee];
-        if slots.len() != 1 || !matches!(self.forwards.get(&callee).map(Vec::as_slice), Some([_])) {
+        if slots.len() != 1 {
             return 1;
         }
-        let slot = *slots.first().unwrap();
+        let (&slot, &width) = slots.first_key_value().unwrap();
         let Type::Named(named) = &args[slot as usize] else { return 1 };
         if !matches!(&named.args[..], [Type::Param(i)] if *i == slot) {
             return 1;
         }
-        self.methods
+        let mut cycles = self
+            .forwards
             .get(&callee)
             .into_iter()
             .flatten()
-            .map(|(_, method)| method.type_args.len())
-            .max()
-            .unwrap_or(1)
+            .filter(|(target, _, _)| super::super::recursive(callers, callee, *target));
+        if cycles.next().is_some() && cycles.next().is_none() { width } else { 1 }
     }
 }
 
 fn bind_receivers(
-    slots: &BTreeSet<u32>,
+    slots: &BTreeMap<u32, usize>,
     args: &mut Vec<Type>,
     known: &Receivers,
     compose: bool,
 ) -> (Receivers, bool) {
     let mut receivers = Receivers::new();
     let mut grew = false;
-    for &i in slots {
+    for &i in slots.keys() {
         let receiver = match &args[i as usize] {
             Type::Named(named) if compose => {
                 let bound = bind_parts(named, known);
