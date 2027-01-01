@@ -1217,7 +1217,8 @@ impl<'a> Prover<'a> {
             return Ok(format!("(+ (ite {yes} 1 0) (ite {no} 1 0))"));
         }
         self.check_equality(&item, &mut Vec::new())?;
-        let set = &self.distinct_source(set).to_owned();
+        let rows = set;
+        let set = &self.distinct_source(rows).to_owned();
         let exact = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT);
         // A callback retains its result expression, not the path of the sample item.
         if self.in_closure
@@ -1238,6 +1239,10 @@ impl<'a> Prover<'a> {
             let all_rows = bounds(&format!("({count} rows)"), "(seq.len rows)");
             self.callback_set_counts(ty, &count, &all_rows)?;
             return Ok(size);
+        }
+        if rows != set {
+            // Set writes refer to the original row order.
+            state.path.push(format!("(= ({count} {rows}) {size})"));
         }
         let length = self.length(set);
         state.path.push(bounds(&size, &length));
@@ -1388,7 +1393,7 @@ impl<'a> Prover<'a> {
     }
 
     pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
-        self.snapshot_membership(list, key, state);
+        self.snapshot_membership(self.distinct_source(list), key, state);
         self.membership_facts(list, key, state)
     }
 
@@ -1440,19 +1445,29 @@ impl<'a> Prover<'a> {
         }
     }
 
-    /// A doubled list has the same members and distinct count as its source.
+    /// Reversal and doubling preserve members and their distinct count, not order.
     fn distinct_source<'b>(&'b self, mut list: &'b str) -> &'b str {
-        while let Some((left, right)) = self.concatenations.get(list)
-            && left == right
-        {
-            list = left;
+        loop {
+            if let Some(source) = self.reversed.get(list) {
+                list = source;
+            } else if let Some((left, right)) = self.concatenations.get(list)
+                && left == right
+            {
+                list = left;
+            } else {
+                return list;
+            }
         }
-        list
     }
 
     fn membership_facts(&self, list: &str, key: &str, state: &mut State) -> Term {
-        let list = self.distinct_source(list);
+        let rows = list;
+        let list = self.distinct_source(rows);
         let hit = self.list_contains(list, key);
+        if rows != list {
+            let unit = one_item(key);
+            state.path.push(format!("(= (seq.contains {rows} {unit}) {hit})"));
+        }
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
             state.path.push(format!("(= {hit} {matches})"));

@@ -553,6 +553,43 @@ pure fn nested(xs: List<int>, ys: List<int>, key: int) ensures true {
 }
 
 #[test]
+fn reversal_preserves_members_and_distinct_counts_until_an_edit() {
+    let file = "reversed_members.osl";
+    write_program(
+        file,
+        r#"pure fn add(xs: List<int>, x: int) ensures true {
+    let rows = (xs + xs).reversed();
+    assert(rows.contains(x) == xs.contains(x));
+    let mut s = Set::from(rows);
+    let n = s.len();
+    assert(n == Set::from(xs).len());
+    let fresh = s.insert(x);
+    assert(s.len() == n + (if fresh { 1 } else { 0 }));
+}
+pure fn keys(m: Map<int, int>) -> int ensures result == m.len() {
+    Set::from(m.keys().reversed()).len()
+}
+pure fn edited(xs: List<int>) -> int requires xs == [1, 2] ensures result == 2 {
+    let mut r = xs.reversed();
+    r[1] = 2;
+    Set::from(r).len()
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: reversed_members "add""#,
+            r#"proved: reversed_members "keys""#,
+            r#"disproved: reversed_members "edited""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn union_counts_allow_overlap_and_repeated_rows() {
     let file = "union_counts.osl";
     write_program(
