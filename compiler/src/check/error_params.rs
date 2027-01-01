@@ -42,7 +42,7 @@ type ComparisonSet = BTreeSet<(Vec<Position>, Parameter)>;
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct PairComparisons {
     direct: ComparisonSet,
-    unions: BTreeSet<ComparisonSet>,
+    unions: Vec<ComparisonSet>,
 }
 
 #[derive(Default)]
@@ -58,11 +58,17 @@ impl Comparisons {
     }
 }
 
+/// Preserve swaps and rotations without counting unbounded repetitions.
+fn retain_first<T: Eq + std::hash::Hash + Clone>(entries: &mut Vec<T>) {
+    let mut seen = HashSet::default();
+    entries.retain(|entry| seen.insert(entry.clone()));
+}
+
 /// Keep one substitution intact. Only the earlier wrappers can grow without bound.
 fn position_key(path: &[Position], depth: usize) -> Vec<Position> {
     let (outer, inner) = path.split_at(path.len().saturating_sub(depth));
-    let mut seen = HashSet::default();
-    let mut key: Vec<_> = outer.iter().copied().filter(|p| seen.insert(*p)).collect();
+    let mut key = outer.to_vec();
+    retain_first(&mut key);
     key.extend_from_slice(inner);
     key
 }
@@ -307,7 +313,7 @@ fn compare_errors(left: &[Type], right: &[Type], found: &mut Comparisons) {
     }
     let group = std::mem::replace(&mut found.pair.direct, outer);
     if !group.is_empty() {
-        found.pair.unions.insert(group);
+        found.pair.unions.push(group);
     }
 }
 
@@ -328,15 +334,12 @@ fn compare_parameter(i: u32, other: &Type, found: &mut Comparisons) {
     let mut path = Vec::new();
     // A swap can leave the same set of compressed paths. Keep the first
     // occurrence of each (path, parameter) in traversal order.
-    let mut seen = HashSet::default();
     let mut nested = Vec::new();
     nested_positions(other, &mut path, &mut |positions, j| {
         let depth = found.argument_depths.get(&j).copied().unwrap_or(1);
-        let entry = (position_key(positions, depth), j);
-        if seen.insert(entry.clone()) {
-            nested.push(entry);
-        }
+        nested.push((position_key(positions, depth), j));
     });
+    retain_first(&mut nested);
     found.record(if nested.is_empty() {
         Parameter::AgainstClosed(i)
     } else {
@@ -463,6 +466,7 @@ fn parameters(group: &[Type], args: &[Type]) -> Arc<Parameters> {
     let mut current = Comparisons { argument_depths: argument_depths(args), ..Default::default() };
     for (item, [left, right]) in conflicting_pairs(group) {
         comparisons(left, right, Position::Member, &mut current);
+        retain_first(&mut current.pair.unions);
         found.pairs.insert((item, std::mem::take(&mut current.pair)));
     }
     Arc::new(found)

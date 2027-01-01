@@ -2248,6 +2248,43 @@ fn recursive_calls_distinguish_union_comparisons_within_one_error_pair() {
 }
 
 #[test]
+fn recursive_fields_and_calls_detect_rotating_unions_at_equal_compressed_paths() {
+    let aliases = "type Extra<T> = Other | int | str | T;
+        type All = Other | int | str;
+        type Layout<A, B, C, D> = ((int, (A, (B, C))), D);";
+    let fields = "struct Chain<X, A, B, C, D> {
+            value: int ! X | E<Layout<Either<A>, Extra<B>, Extra<C>, D>>,
+            next: Option<Chain<E<Layout<Either<int>, All, All, List<D>>>, B, C, A, List<D>>>,
+        }
+        fn take(x: Chain<Other, FIRST, int, int, int>) {}";
+    let calls = "struct F<T> {}
+        fn chain<X, A, B, C, D>(x: X, a: A, b: B, c: C, d: D) {
+            let r: int ! X | E<Layout<F<Either<A>>, F<Extra<B>>, F<Extra<C>>, D>> = Err(x);
+            print(r);
+            let first: F<Either<int>> = F {};
+            let second: F<All> = F {};
+            chain(E { v: ((1, (first, (second, second))), [d]) }, b, c, a, [d]);
+        }
+        fn take(a: FIRST) { chain(Other {}, a, 2, 3, 4); }";
+    for (example, wrap) in [(fields, false), (calls, true)] {
+        let union = |ty: &str| if wrap { format!("F<{ty}>") } else { ty.to_string() };
+        let all = union("Other | int | str");
+        let error = |ty: &str| {
+            format!("E<((int, ({}, ({all}, {all}))), List<List<List<int>>>)>", union(ty))
+        };
+        assert_masked_recursive_union_conflict(
+            [&error("Other | int"), &error("Other | str")],
+            |first| {
+                let source = example.replace("FIRST", first);
+                format!(
+                    "{RECURSIVE_EXPANSION_ERRORS} {RECURSIVE_COMPARISON_EITHER} {aliases} {source}"
+                )
+            },
+        );
+    }
+}
+
+#[test]
 fn recursive_fields_and_calls_detect_swaps_at_equal_compressed_paths() {
     let fields = "struct Slot<X, Y> { value: int ! X | Y }
         struct Node<A, B, C, P> {
