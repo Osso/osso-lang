@@ -2761,7 +2761,6 @@ fn a_mutable_copy_requires_a_visible_local() {
         "fn f() { let mut x; }",
         "const x: int = 1; fn f() { let mut x; }",
         "fn x() {} fn f() { let mut x; }",
-        "fn f() { if true { let x = 1; } let mut x; }",
     ] {
         assert_eq!(
             errors(source),
@@ -2770,7 +2769,11 @@ fn a_mutable_copy_requires_a_visible_local() {
             ]
         );
     }
+    let ended = body_errors("if true { let x = 1; } let mut x;");
+    assert_eq!(ended.len(), 1);
+    assert!(ended[0].contains("the `x` of line 1 ended with its block"));
     assert_eq!(body_errors("let x = 1; let mut x; x += 1;"), NONE);
+    assert_eq!(codes("let mut a = Some([1]); if let Some(x) = mut a { let mut a; }"), ["E0435"]);
 }
 
 #[test]

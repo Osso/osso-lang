@@ -1691,7 +1691,9 @@ impl<'a> Checker<'a> {
             hir::Expr { kind: ExprKind::Local(local), ty: self.local_type(local), span }
         } else {
             let message = format!("there is no local `{}` to copy", name.text);
-            let help = format!("give the new variable a value: `let mut {} = ...;`", name.text);
+            let help = self.ended_variable(&name.text).unwrap_or_else(|| {
+                format!("give the new variable a value: `let mut {} = ...;`", name.text)
+            });
             self.report(Diagnostic::new("E0152", span, message).help(help));
             self.invalid(span)
         };
