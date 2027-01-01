@@ -1931,7 +1931,7 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
     }
 }
 
-fn nested_transparent_receiver_codes(branch: &str, entry: &str) -> Vec<&'static str> {
+fn nested_transparent_receiver_source(branch: &str, entry: &str) -> String {
     let wrappers = [
         ("Left", "x, y, z"),
         ("Right", "x, y, z"),
@@ -1947,7 +1947,7 @@ fn nested_transparent_receiver_codes(branch: &str, entry: &str) -> Vec<&'static 
         )
     })
     .join("\n");
-    analysis_codes(&format!(
+    format!(
         "trait Sink {{ fn send<X, Y, Z>(self, x: X, y: Y, z: Z); }}
         impl Sink for int {{
             fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ let _result: int ! X = Ok(0); }}
@@ -1961,34 +1961,47 @@ fn nested_transparent_receiver_codes(branch: &str, entry: &str) -> Vec<&'static 
             {branch}
         }}
         {entry}"
-    ))
+    )
 }
 
 #[test]
 fn nested_transparent_receivers_on_an_outer_helper_preserve_wrapper_order() {
     let check = |receiver| {
-        nested_transparent_receiver_codes(
+        analysis_codes(&nested_transparent_receiver_source(
             "",
             &format!("fn enter<U: Sink>(u: U) {{ wrap({receiver}); }} fn main() {{ enter(0); }}"),
-        )
+        ))
     };
     assert_eq!(check("Insert { s: Rotate { s: u } }"), ["E0310"], "tuple reaches X");
     assert_eq!(check("Rotate { s: Insert { s: u } }"), NONE, "tuple stays in Y");
-    let concrete = "fn main() {
-        wrap(Insert { s: Rotate { s: 0 } });
-        wrap(Rotate { s: Insert { s: 0 } });
+}
+
+#[test]
+fn shared_receiver_graph_reports_only_the_failing_entry_spans() {
+    let first = "wrap(Insert { s: Rotate { s: 0 } })";
+    let second = "wrap(Insert { s: Rotate { s: 1 } })";
+    let concrete = format!(
+        "fn main() {{
+        {first};
+        wrap(Rotate {{ s: Insert {{ s: 0 }} }});
         wrap(0);
-    }";
-    assert_eq!(nested_transparent_receiver_codes("", concrete), ["E0310"]);
+        {second};
+    }}"
+    );
+    let source = nested_transparent_receiver_source("", &concrete);
+    let program = parse_modules(&[("app", &source)]);
+    let errors = crate::analysis::analyze_without_libraries(&program).err().unwrap();
+    let spans: Vec<_> = errors.iter().map(|(_, e)| (e.code, e.span.text(&source))).collect();
+    assert_eq!(spans, [("E0310", first), ("E0310", second)]);
 }
 
 #[test]
 fn nested_transparent_receivers_on_a_mixed_recursive_branch_forward_error_demands() {
     let check = |receiver, sink| {
-        nested_transparent_receiver_codes(
+        analysis_codes(&nested_transparent_receiver_source(
             &format!("wrap({receiver});"),
             &format!("fn main() {{ wrap({sink}); }}"),
-        )
+        ))
     };
     let insert_then_rotate = "Insert { s: Rotate { s: u } }";
     assert_eq!(check(insert_then_rotate, "0"), ["E0310"], "tuple reaches X");
