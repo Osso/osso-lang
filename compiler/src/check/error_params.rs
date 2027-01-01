@@ -17,7 +17,7 @@ enum Parameter {
     Argument(u32),
     Compared(u32, u32),
     AgainstClosed(u32),
-    AgainstNested(u32, Vec<Position>, u32),
+    AgainstNested(u32, Vec<(Vec<Position>, u32)>),
 }
 
 /// A position in the opposite type, never an entire path that could grow forever.
@@ -326,15 +326,22 @@ fn compare_traits(left: &[Named], right: &[Named], found: &mut Comparisons) {
 /// A step can move `B` from one position to another even under a common wrapper.
 fn compare_parameter(i: u32, other: &Type, found: &mut Comparisons) {
     let mut path = Vec::new();
-    let mut open = false;
+    // A swap can leave the same set of compressed paths. Keep the first
+    // occurrence of each (path, parameter) in traversal order.
+    let mut seen = HashSet::default();
+    let mut nested = Vec::new();
     nested_positions(other, &mut path, &mut |positions, j| {
-        open = true;
         let depth = found.argument_depths.get(&j).copied().unwrap_or(1);
-        found.record(Parameter::AgainstNested(i, position_key(positions, depth), j));
+        let entry = (position_key(positions, depth), j);
+        if seen.insert(entry.clone()) {
+            nested.push(entry);
+        }
     });
-    if !open {
-        found.record(Parameter::AgainstClosed(i));
-    }
+    found.record(if nested.is_empty() {
+        Parameter::AgainstClosed(i)
+    } else {
+        Parameter::AgainstNested(i, nested)
+    });
 }
 
 fn named_positions(named: &Named, mut record: impl FnMut(Position, &Type)) {

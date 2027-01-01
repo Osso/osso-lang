@@ -2248,6 +2248,36 @@ fn recursive_calls_distinguish_union_comparisons_within_one_error_pair() {
 }
 
 #[test]
+fn recursive_fields_and_calls_detect_swaps_at_equal_compressed_paths() {
+    let fields = "struct Slot<X, Y> { value: int ! X | Y }
+        struct Node<A, B, C, P> {
+            slot: Slot<E<(A, P)>, E<((((int, C), B), int), P)>>,
+            swap: List<Node<A, C, B, List<P>>>,
+            reset: List<Node<(((int, T), int), int), int, T, List<P>>>,
+        }
+        fn probe(root: Node<(((int, int), int), int), int, int, int>) {}";
+    let calls = "fn slot<X, Y>(x: X, y: Y) {
+            let result: int ! X | Y = Err(x);
+            print(result);
+        }
+        fn node<A, B, C, P>(a: A, b: B, c: C, p: P, t: T) {
+            slot(E { v: (a, p) }, E { v: ((((0, c), b), 0), p) });
+            node(a, c, b, [p], t);
+            node((((0, t), 0), 0), 0, t, [p], t);
+        }
+        fn probe(t: T) { node((((0, 0), 0), 0), 0, 0, 0, t); }";
+    for example in [fields, calls] {
+        assert_masked_recursive_union_conflict(
+            [
+                "E<((((int, int), str), int), List<List<int>>)>",
+                "E<((((int, str), int), int), List<List<int>>)>",
+            ],
+            |ty| format!("{RECURSIVE_EXPANSION_ERRORS} {}", example.replace('T', ty)),
+        );
+    }
+}
+
+#[test]
 fn recursive_fields_and_calls_preserve_the_order_of_outer_positions() {
     for (left, right) in [
         ("((int, (T, int)), ((int, int), int))", "((int, (int, int)), ((T, int), int))"),
