@@ -651,10 +651,13 @@ pure fn reverse_byte_search(data: bytes, part: bytes) -> bool
     ensures result
 {
     assert(data.rfind(b"") == Some(data.len()));
+    assert(data.rsplit_once(b"") == Some((data, b"")));
+    let parts = data.rsplit_once(part);
     let Some(at) = data.rfind(part) else {
-        return !data.contains(part);
+        return parts == None && !data.contains(part);
     };
-    data.starts_with(part, at)
+    parts == Some((data.slice(..at), data.slice(at + part.len()..)))
+        && data.starts_with(part, at)
         && data.slice(..at) + part + data.slice(at + part.len()..) == data
         && (at == data.len() || data.find(part, at + 1) == None)
 }
