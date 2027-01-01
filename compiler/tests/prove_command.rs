@@ -83,7 +83,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 118, "{report}");
+    assert_eq!(proved, 119, "{report}");
     for law in [
         "gcd_parity",
         "integer_powers",
@@ -92,6 +92,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         "masked_integer",
         "optional_success",
         "nearest_integer",
+        "toward_zero",
         "ratio_parts",
         "text_prefix_at",
         "text_slice",
@@ -172,6 +173,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
         .flat_map(|names| names.split(", "))
         .collect();
     assert!(!trusts.contains(&"num::round_even"), "{report}");
+    assert!(!trusts.contains(&"num::trunc"), "{report}");
     for model in [
         "Fallible::ok",
         "Option::and_then",

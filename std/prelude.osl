@@ -99,6 +99,12 @@ pub struct num: Show & Ord & Hash {
     /// The integer `n` such that `n <= self < n + 1`. For example, `(-0.5).floor()` is -1.
     pub pure fn floor(self) -> int;
     pub pure fn ceil(self) -> int;
+
+    /// The integer part toward zero. `(-1.75).trunc()` gives -1.
+    pub pure fn trunc(self) -> int {
+        if self < 0 { self.ceil() } else { self.floor() }
+    }
+
     /// The nearest integer; a half rounds away from zero.
     pub pure fn round(self) -> int;
 
@@ -181,6 +187,12 @@ pub struct float: Show & Ord {
     /// It panics for NaN and the infinities, as `ceil` and `round` do.
     pub pure fn floor(self) -> int;
     pub pure fn ceil(self) -> int;
+
+    /// The integer part toward zero. Panics for NaN and the infinities.
+    pub pure fn trunc(self) -> int {
+        if self < 0f { self.ceil() } else { self.floor() }
+    }
+
     /// The nearest integer; a half rounds away from zero.
     pub pure fn round(self) -> int;
     /// The nearest integer; a half rounds to the even neighbor. Panics for NaN and the infinities.

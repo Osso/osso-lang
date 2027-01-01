@@ -107,6 +107,13 @@ pure fn ratio_parts(value: num) -> bool
     d > 0 && n / d == value && value.floor() == n.div(d)
 }
 
+pure fn toward_zero(value: num) -> int
+    ensures (value - result).abs() < 1 && result.abs() <= value.abs()
+    ensures (value < 0 && result <= 0) || (value >= 0 && result >= 0)
+{
+    value.trunc()
+}
+
 pure fn nearest_integer(value: num) -> (int, int)
     ensures (value - result.0).abs() <= 0.5 && (value - result.1).abs() <= 0.5
     ensures (value - result.0).abs() != 0.5 || result.0.abs() > value.abs()
