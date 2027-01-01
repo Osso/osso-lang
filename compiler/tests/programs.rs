@@ -816,7 +816,8 @@ fn exact_powers_reject_out_of_range_exponents() {
         ("ldexp", 4294967296, 4294967296),
     ] {
         let source = format!("fn main() {{ print((2 / 3).{method}({exponent})); }}");
-        let (_, message) = panic_message(&format!("num_{method}_{exponent}"), &source);
+        let name = format!("num_{method}_negative_{}", exponent < 0);
+        let (_, message) = panic_message(&name, &source);
         assert_eq!(message, format!("{rejected} is not a valid exponent"));
     }
 }
