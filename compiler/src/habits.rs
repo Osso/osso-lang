@@ -199,9 +199,6 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             "the value has this type already: remove the call"
         }
         ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
-        ("float", "asin") => "write `x.atan2((1f - x * x).sqrt())`",
-        ("float", "acos") => "write `(1f - x * x).sqrt().atan2(x)`",
-        ("float", "atan") => "write `x.atan2(1f)`",
         ("float", "sinh") => "write `(x.exp() - (-x).exp()) / 2f`",
         ("float", "cosh") => "write `(x.exp() + (-x).exp()) / 2f`",
         ("float", "log") => {

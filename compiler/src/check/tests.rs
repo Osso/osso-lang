@@ -3253,13 +3253,9 @@ fn a_function_of_another_language_names_the_osso_form() {
             "E0404 `List` has no `filled` [write `[value].repeat(count)`]"
         ]
     );
-    // `sin` is like `asin`, but it is not a correction.
     assert_eq!(
         body_errors("let a = 0.5f.asin() + float::INFINITY;"),
-        [
-            "E0404 `float` has no method `asin` [write `x.atan2((1f - x * x).sqrt())`]",
-            "E0404 `float` has no `INFINITY` [write `1f / 0f`]"
-        ]
+        ["E0404 `float` has no `INFINITY` [write `1f / 0f`]"]
     );
     assert_eq!(
         body_errors("let a = b\"a\".includes(b\"b\");"),
