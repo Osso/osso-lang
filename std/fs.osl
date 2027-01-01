@@ -73,6 +73,10 @@ pub struct Reader: Iterate<str ! IoError> {
     /// Empty only at the end. Panics if `byte` is outside 0..=255 or `limit` is less than 1.
     pub fn read_until(self, byte: int, limit: int = 1048576) -> bytes ! IoError;
 
+    /// Reads `count` bytes or the rest of the file. A nonpositive count gives empty bytes.
+    /// After an I/O error, the next read starts with the bytes already received.
+    pub fn read_up_to(self, count: int) -> bytes ! IoError;
+
     /// Exactly `count` bytes. An earlier end is an error.
     pub fn read_exact(self, count: int) -> bytes ! IoError;
 

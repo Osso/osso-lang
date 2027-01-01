@@ -191,6 +191,10 @@ pub fn find(name: &str) -> Option<Native> {
             let limit = read_limit("read_until", &a.value(2));
             read(&reader, |input| input.until(byte, limit), from_bytes)
         }),
+        "Reader::read_up_to" => native!(|a| {
+            let (reader, count) = (a.value(0), count_of(&a.value(1)));
+            read(&reader, |input| input.up_to(count), from_bytes)
+        }),
         "Reader::read_exact" => native!(|a| {
             let (reader, count) = (a.value(0), count_of(&a.value(1)));
             read(&reader, |input| input.exact(count), from_bytes)

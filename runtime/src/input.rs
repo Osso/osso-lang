@@ -131,16 +131,25 @@ impl<R: Read> Input<R> {
         text.map(Some).map_err(|_| io::Error::other("a line is not UTF-8 text"))
     }
 
-    /// Exactly `count` bytes. After an error, all that came is still there for the next read.
-    pub fn exact(&mut self, count: usize) -> io::Result<Vec<u8>> {
+    /// Keep the prefix until the caller accepts the count, including after a failed read.
+    fn fill(&mut self, count: usize) -> io::Result<usize> {
         if count <= self.pending().len() {
-            return Ok(self.consume(count));
+            return Ok(count);
         }
         self.make_room();
         let missing = count - self.pending().len();
         (&mut self.source).take(missing as u64).read_to_end(&mut self.started)?;
-        require_count(self.pending().len(), count)?;
-        Ok(self.finish())
+        Ok(self.pending().len())
+    }
+
+    pub fn exact(&mut self, count: usize) -> io::Result<Vec<u8>> {
+        require_count(self.fill(count)?, count)?;
+        Ok(self.consume(count))
+    }
+
+    pub fn up_to(&mut self, count: usize) -> io::Result<Vec<u8>> {
+        let found = self.fill(count)?;
+        Ok(self.consume(found))
     }
 
     pub fn bytes(&mut self, limit: usize) -> io::Result<Vec<u8>> {

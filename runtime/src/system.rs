@@ -540,6 +540,12 @@ fn read_input(limit: usize) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
+fn read_up_to(count: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    io::stdin().lock().take(count as u64).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 fn read_until(byte: u8, limit: usize) -> io::Result<Vec<u8>> {
     crate::input::read_record(&mut io::stdin().lock(), byte, limit, &mut Vec::new())
 }
@@ -574,12 +580,16 @@ pub fn find_io(name: &str) -> Option<Native> {
             let limit = read_limit("read_until", &a.value(1));
             result(INPUT, read_until(byte, limit), from_bytes)
         }),
+        "read_up_to" => native!(Effect::Input, |a| {
+            result(INPUT, read_up_to(count_of(&a.value(0))), from_bytes)
+        }),
         "read_exact" => native!(Effect::Input, |a| {
             let count = count_of(&a.value(0));
-            let mut bytes = Vec::new();
-            let read = io::stdin().lock().take(count as u64).read_to_end(&mut bytes);
-            let complete = read.and_then(|found| require_count(found, count));
-            result(INPUT, complete.map(|()| bytes), from_bytes)
+            let complete = read_up_to(count).and_then(|bytes| {
+                require_count(bytes.len(), count)?;
+                Ok(bytes)
+            });
+            result(INPUT, complete, from_bytes)
         }),
         "read_all" => native!(Effect::Input, |_| {
             let mut text = String::new();

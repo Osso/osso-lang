@@ -44,6 +44,15 @@ pub enum Input {
         self.read_until(byte, 9223372036854775807)
     }
 
+    /// Waits for `count` bytes or the end of input. A nonpositive count gives empty bytes.
+    /// On an I/O error, the file retains partial bytes; standard input discards them.
+    pub fn read_up_to(self, count: int) -> bytes ! IoError {
+        match self {
+            Input::Stdin => read_up_to(count),
+            Input::File(file) => file.read_up_to(count),
+        }
+    }
+
     /// Exactly `count` bytes. An earlier end is an error.
     pub fn read_exact(self, count: int) -> bytes ! IoError {
         match self {
@@ -99,6 +108,10 @@ pub fn read(limit: int = 65536) -> bytes ! IoError;
 /// On an I/O error, any bytes consumed by this call are lost.
 /// Empty only at the end. Panics if `byte` is outside 0..=255 or `limit` is less than 1.
 pub fn read_until(byte: int, limit: int = 1048576) -> bytes ! IoError;
+
+/// Waits for `count` bytes or the end of standard input. A nonpositive count gives empty bytes.
+/// On an I/O error, any bytes consumed by this call are lost.
+pub fn read_up_to(count: int) -> bytes ! IoError;
 
 /// Waits for exactly `count` bytes of standard input, for messages that give their length. An earlier
 /// end is an error.
