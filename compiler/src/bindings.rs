@@ -126,11 +126,20 @@ fn artifact_directory(parent: &Path, name: &str) -> io::Result<PathBuf> {
     }
 }
 
-fn input_collision(path: &Path) -> io::Error {
-    io::Error::other(format!(
-        "{} is an input of the project; cannot replace it with Rust build files",
-        path.display()
-    ))
+fn check_destination(path: &Path, protected: &HashSet<PathBuf>) -> io::Result<()> {
+    if protected.contains(path) {
+        return Err(io::Error::other(format!(
+            "{} is an input of the project; cannot replace it with Rust build files",
+            path.display()
+        )));
+    }
+    if path.is_dir() {
+        return Err(io::Error::other(format!(
+            "{} is a directory; expected a Rust build file",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 /// Replacing an intermediate link also changes the file an input reads.
@@ -154,10 +163,7 @@ fn write_support(artifacts: &Path, protected: &HashSet<PathBuf>) -> io::Result<(
     let directory = artifact_directory(artifacts, "osso-binding")?;
     artifact_directory(&directory, "src")?;
     for (name, _) in SUPPORT {
-        let path = directory.join(name);
-        if protected.contains(&path) {
-            return Err(input_collision(&path));
-        }
+        check_destination(&directory.join(name), protected)?;
     }
     SUPPORT.iter().try_for_each(|(name, text)| {
         osso_runtime::system::write_atomic(&directory.join(name), false, |file| {
@@ -222,9 +228,7 @@ fn hash_files(root: &Path) -> io::Result<CrateHash> {
 }
 
 fn publish_object(built: &Path, object: &Path, protected: &HashSet<PathBuf>) -> io::Result<()> {
-    if protected.contains(object) {
-        return Err(input_collision(object));
-    }
+    check_destination(object, protected)?;
     let directory = object.parent().expect("objects are in the binding cache");
     for entry in directory.read_dir()? {
         let entry = entry?;

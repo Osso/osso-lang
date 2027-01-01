@@ -656,6 +656,15 @@ fn build_preserves_manifest_link_through_binding_support() {
     assert_eq!(manifest.read_link().unwrap(), support);
     assert_eq!(support.read_link().unwrap(), saved);
     assert_eq!(std::fs::read(&saved).unwrap(), before);
+
+    std::fs::remove_file(&support).unwrap();
+    std::fs::remove_file(&manifest).unwrap();
+    symlink(&root, &support).unwrap();
+    symlink(support.join("saved.toml"), &manifest).unwrap();
+    let (_, errors, code) = osso(&["build", root.to_str().unwrap()]);
+    assert_eq!(code, 2, "{errors}");
+    assert!(errors.contains("is a directory"), "{errors}");
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();
 }
 
