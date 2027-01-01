@@ -879,6 +879,7 @@ fn exact_numbers_to_float_prove_fixed_rounding_boundaries() {
     let overflow_tie = 2.pow(1024) - 2.pow(970);
     9007199254740993.to_float() == 9007199254740992f
         && 9007199254740995.to_float() == 9007199254740996f
+        && (3 * 3002399751580331).to_float() == 9007199254740992f
         && 1f / 0.to_float() == infinity
         && (overflow_tie - 1).to_float() == 1.7976931348623157e308f
         && overflow_tie.to_float() == infinity
@@ -894,6 +895,8 @@ pure fn from_num() -> bool
     let overflow_tie = 2.pow(1024) - 2.pow(970);
     (1 + 1 / halfway_scale).to_float() == 1f
         && (1 + 3 / halfway_scale).to_float() == 1.0000000000000004f
+        && (125 * 0.01).to_float() == 1.25f
+        && ((-3 / 4) * (5 / 8)).to_float() == -0.46875f
         && 1f / 0.0.to_float() == infinity
         && 1f / underflow_tie.to_float() == infinity
         && 1f / (-underflow_tie).to_float() == -infinity
