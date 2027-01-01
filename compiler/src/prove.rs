@@ -4384,6 +4384,11 @@ impl<'a> Prover<'a> {
             }
             "int::abs" | "num::abs" => format!("(ite (< {a} 0) (- {a}) {a})"),
             "float::abs" => format!("(fp.abs {a})"),
+            "float::sqrt" => format!("(fp.sqrt RNE {a})"),
+            "float::fma" => {
+                let addend = &values[2];
+                format!("(fp.fma RNE {a} {b} {addend})")
+            }
             "float::is_finite" => format!("(not (or (fp.isNaN {a}) (fp.isInfinite {a})))"),
             "float::is_nan" => format!("(fp.isNaN {a})"),
             "int::min" | "num::min" => format!("(ite (< {b} {a}) {b} {a})"),

@@ -795,6 +795,41 @@ fn a_large_negative_float_keeps_the_contract_failure_during_reduction() {
 }
 
 #[test]
+fn float_sqrt_and_fma_are_proved_and_false_claims_replay() {
+    let file = "float_models.osl";
+    write_program(
+        file,
+        r#"pure fn cancellation() -> float {
+    134217729f.fma(134217727f, -18014398509481984f)
+}
+pure fn laws() -> bool
+    ensures result
+{
+    cancellation() == -1f
+        && 1f / (-0f).sqrt() == -1f / 0f
+        && (-1f).sqrt().is_nan()
+        && 0f.fma(1f / 0f, 1f).is_nan()
+}
+pure fn unfused() -> float
+    ensures result == 0f
+{ cancellation() }
+"#,
+    );
+    let (report, code) = osso(&["prove", "float_models::laws", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: float_models "laws""#]);
+    assert!(
+        report.contains("  trusts the models of: float::fma, float::is_nan, float::sqrt"),
+        "{report}"
+    );
+
+    let (report, code) = osso(&["prove", "float_models::unfused", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"disproved: float_models "unfused""#]);
+    assert!(report.contains("the contract does not hold: ensures result == 0f"), "{report}");
+}
+
+#[test]
 fn compare_and_tuple_relations_follow_sorting_order() {
     let file = "compare_order.osl";
     write_program(
