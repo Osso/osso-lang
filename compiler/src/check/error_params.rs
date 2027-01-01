@@ -10,6 +10,8 @@ use crate::types::union_members;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
+mod calls;
+
 type Group = Arc<[Type]>;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -312,6 +314,28 @@ impl Uses {
         }
     }
 
+    fn omitted_arguments(
+        &mut self,
+        callee: &Callee,
+        signature: &FunctionSignature,
+        args: &[Arg],
+        span: Span,
+    ) {
+        if callee.type_args.is_empty() || args.len() == signature.params.len() {
+            return;
+        }
+        let id = BodyId { item: callee.item, method: callee.method };
+        let mut supplied = vec![false; signature.params.len()];
+        for arg in args {
+            supplied[arg.param as usize] = true;
+        }
+        for (i, param) in signature.params.iter().enumerate() {
+            if param.has_default && !supplied[i] {
+                self.calls.push(((id, Some(i as u32)), callee.type_args.clone(), span));
+            }
+        }
+    }
+
     fn call(&mut self, checker: &Checker, callee: &Callee, supplied: Option<&[Arg]>, span: Span) {
         let signature = checker.callee_signature(callee);
         let ord = checker.builtin().ord;
@@ -324,27 +348,16 @@ impl Uses {
         if !signature.has_body && callee.item.module == ord.module {
             self.native_orders(checker.shared, signature, &callee.type_args, span);
         }
-        let id = BodyId { item: callee.item, method: callee.method };
         // A trait supplies the defaults even when an implementation supplies the body.
-        if let Some(args) = supplied
-            && !callee.type_args.is_empty()
-            && args.len() < signature.params.len()
-        {
-            let mut supplied = vec![false; signature.params.len()];
-            for arg in args {
-                supplied[arg.param as usize] = true;
-            }
-            for (i, param) in signature.params.iter().enumerate() {
-                if param.has_default && !supplied[i] {
-                    self.calls.push(((id, Some(i as u32)), callee.type_args.clone(), span));
-                }
-            }
+        if let Some(args) = supplied {
+            self.omitted_arguments(callee, signature, args, span);
         }
         if let Some((body, args)) = implementation(checker.shared, callee, signature) {
             if !args.is_empty() {
                 self.calls.push(((body, None), args, span));
             }
         } else if signature.has_body && !callee.type_args.is_empty() {
+            let id = BodyId { item: callee.item, method: callee.method };
             self.calls.push(((id, None), callee.type_args.clone(), span));
         }
     }
@@ -676,59 +689,12 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
             .chain(defaults.into_iter().map(move |(_, i, uses)| ((body, Some(i)), uses)))
     });
     let mut pending = Vec::new();
-    let mut graph = Calls::default();
+    let mut graph = calls::Calls::default();
     for (caller, uses) in origins {
         pending.extend(uses.groups.into_iter().map(|group| (caller, group, Expansions::new())));
         graph.add(caller, uses.ordered, uses.calls);
     }
-    graph.resolve_orders(shared);
-    propagate(shared, pending, &graph.callers)
-}
-
-/// A comparison through `T: Ord` selects a method only after a caller supplies `T`.
-/// Each new edge must see earlier demands, and each new demand must see earlier edges.
-#[derive(Default)]
-struct Calls {
-    callers: Parents<Origin, (Vec<Type>, Span)>,
-    ordered: Vec<(Origin, u32)>,
-    resolved: HashMap<Origin, BTreeSet<u32>>,
-    comparisons: Vec<(Origin, Type, Span)>,
-}
-
-impl Calls {
-    fn add(
-        &mut self,
-        caller: Origin,
-        ordered: BTreeSet<u32>,
-        calls: Vec<(Origin, Vec<Type>, Span)>,
-    ) {
-        self.ordered.extend(ordered.into_iter().map(|index| (caller, index)));
-        for (callee, args, span) in calls {
-            for &index in self.resolved.get(&callee).into_iter().flatten() {
-                self.comparisons.push((caller, args[index as usize].clone(), span));
-            }
-            self.callers.entry(callee).or_default().push((caller, (args, span)));
-        }
-    }
-
-    fn resolve_orders(&mut self, shared: &Shared) {
-        let mut seen = HashSet::default();
-        while let Some((callee, index)) = self.ordered.pop() {
-            if !self.resolved.entry(callee).or_default().insert(index) {
-                continue;
-            }
-            for (caller, (args, span)) in self.callers.get(&callee).into_iter().flatten() {
-                self.comparisons.push((*caller, args[index as usize].clone(), *span));
-            }
-            while let Some((caller, ty, span)) = self.comparisons.pop() {
-                let mut uses = Uses::default();
-                uses.order(shared, &ty, span);
-                if seen.insert((caller, ty, span)) {
-                    self.add(caller, uses.ordered, uses.calls);
-                }
-            }
-        }
-    }
+    propagate(shared, pending, &graph.resolve_orders(shared))
 }
 
 /// Substitution leaves parameter indices in the caller's scope, owner first.
