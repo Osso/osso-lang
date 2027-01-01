@@ -1603,7 +1603,12 @@ impl<'a> Prover<'a> {
             state.path.push(format!("(=> {inside} {member})"));
         }
         if self.distinct_by(list).is_some() || self.read_choices.contains_key(list) {
-            state.path.push(self.view_position(list, index, &mut HashMap::default())?);
+            let mut bindings = String::new();
+            let mut known = HashMap::default();
+            let fact = self.view_position(list, index, &mut known, &mut bindings)?;
+            bindings.push_str(&fact);
+            bindings.extend(std::iter::repeat_n(')', known.len()));
+            state.path.push(bindings);
         }
         Ok((inside, item))
     }
@@ -1614,18 +1619,17 @@ impl<'a> Prover<'a> {
         list: &str,
         index: &str,
         known: &mut HashMap<Term, Term>,
+        bindings: &mut String,
     ) -> Step<Term> {
         if let Some(fact) = known.get(list) {
             return Ok(fact.clone());
         }
         if let Some((condition, left, right)) = self.read_choices.get(list).cloned() {
-            let yes = self.view_position(&left, index, known)?;
-            let no = self.view_position(&right, index, known)?;
-            let fact = format!("(ite {condition} {yes} {no})");
-            // Only the callback result is substituted. This path fact uses the declared sample.
-            // Name shared choices so nested selections do not double the formula at each step.
+            let yes = self.view_position(&left, index, known, bindings)?;
+            let no = self.view_position(&right, index, known, bindings)?;
+            // A path can guard an early return. Keep shared names inside callback substitution.
             let name = self.unused_name();
-            self.tell(&format!("(define-fun {name} () Bool {fact})"))?;
+            bindings.push_str(&format!("(let (({name} (ite {condition} {yes} {no}))) "));
             known.insert(list.into(), name.clone());
             return Ok(name);
         }

@@ -397,7 +397,9 @@ fn callback_reads_share_position_facts_across_edited_choices() {
             i + 1
         ));
     }
-    program.push_str("    xs.all(i => x18[0] + i == i + x18[0])\n}\n");
+    program.push_str(
+        "    xs.all(i => {\n        if i == 0 { return x18[i] == x18[0]; }\n        true\n    })\n}\n",
+    );
     write_program(file, &program);
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 0, "{report}");
