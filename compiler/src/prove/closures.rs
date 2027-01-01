@@ -1249,7 +1249,7 @@ impl<'a> Prover<'a> {
             // A key snapshot has no duplicate rows, even when its length is symbolic.
             state.path.push(format!("(= {size} {length})"));
         }
-        let pairs = self.union_counts(set, &count, state);
+        let pairs = self.union_counts(&rows, &count, state);
         if let Some(n) = exact {
             // Even for distinct views the count constrains the actual rows.
             let occurrences = Self::first_occurrences(set, n);
@@ -1288,6 +1288,11 @@ impl<'a> Prover<'a> {
             }
             if self.pair_views.contains_key(self.length_source(rows)) {
                 pairs.push(rows.to_owned());
+            }
+            // Nested comparisons can observe the reversed pairs as well as their source.
+            if let Some(source) = self.reversed.get(rows) {
+                pending.push(self.undoubled(source));
+                continue;
             }
             let Some((xs, ys)) = self.concatenations.get(rows) else { continue };
             let (a, b) = (self.distinct_source(xs), self.distinct_source(ys));

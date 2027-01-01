@@ -675,6 +675,7 @@ pure fn repeated_pairs(xs: List<int>) -> int
 pure fn edited_pairs(xs: List<int>) requires xs == [7, 7, 8] ensures true {
     let mut rows = xs.zip(xs).reversed();
     assert(Set::from(rows).len() == 2);
+    assert(![rows].contains([(7, 7), (7, 7), (8, 8)]));
     rows[0] = (7, 7);
     assert(Set::from(rows).len() == 1);
     assert(Set::from(xs.enumerate()).len() == 3);
