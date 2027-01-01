@@ -176,31 +176,36 @@ impl Relay {
         }
     }
 
-    /// A simple cycle fixes the order of wrappers. With branches, a single wrapper
-    /// still gives only one receiver shape per depth, not exponentially many orders.
+    /// A single receiver transition per source fixes the order of wrappers. With
+    /// branches, one wrapper still gives only one receiver shape per depth.
     fn linear_growth(&self, sites: &[(Origin, usize)]) -> bool {
-        let mut sources = super::HashSet::default();
+        let mut transitions = HashMap::default();
         let mut wrappers = super::HashSet::default();
+        let mut branches = false;
         for &(source, index) in sites {
             let (target, route) = &self.forwards[&source][index];
             let (from, to) = (&self.slots[&source], &self.slots[target]);
             if from.len() != 1 || to.len() != 1 {
                 return false;
             }
-            sources.insert(source);
             let slot = *to.keys().next().unwrap() as usize;
-            let part = match &route.args[slot] {
+            let (part, wrapper) = match &route.args[slot] {
                 Type::Named(named) if named.args.len() == 1 => {
                     wrappers.insert(named.item);
-                    &named.args[0]
+                    (&named.args[0], Some(named.item))
                 }
-                ty => ty,
+                ty => (ty, None),
             };
             if !matches!(part, Type::Param(i) if from.contains_key(i)) {
                 return false;
             }
+            if wrapper.is_none() && source == *target {
+                continue;
+            }
+            let step = (*target, wrapper);
+            branches |= *transitions.entry(source).or_insert(step) != step;
         }
-        sources.len() == sites.len() || wrappers.len() <= 1
+        !branches || wrappers.len() <= 1
     }
 }
 
