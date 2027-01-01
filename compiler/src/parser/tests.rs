@@ -43,6 +43,14 @@ fn body_codes(body: &str) -> Vec<&'static str> {
 }
 
 #[test]
+fn only_a_single_mutable_name_can_copy_without_an_initializer() {
+    assert!(body_codes("let mut x;").is_empty());
+    for statement in ["let x;", "let mut x: int;", "let mut (x, y);", "let mut _;"] {
+        assert_eq!(body_codes(statement), ["E0152"], "{statement}");
+    }
+}
+
+#[test]
 fn generic_close_before_equals_ends_the_type_span() {
     for ty in ["Option<int>", "Option<Option<int>>", "Option<int,>"] {
         let source = format!("const X: {ty}=None;");
