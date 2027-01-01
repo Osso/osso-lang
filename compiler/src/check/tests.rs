@@ -1882,17 +1882,32 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
     assert_eq!(check("(x, 1)", two), NONE);
     assert_eq!(check("(x, 1)", three), ["E0310"]);
 
+    let assert_recursive = |case, entry: &str| {
+        assert_eq!(check("x", entry), NONE, "{case}: permutation only");
+        assert_eq!(check("(x, 1)", entry), ["E0310"], "{case}: tuple conflict");
+    };
+    let wrapped = "Mid { s: u }";
     let helpers = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }";
     for (calls, helpers) in
         [("u.send(1, 2, 3);", ""), ("via(u);", helpers), ("u.send(1, 2, 3); via(u);", helpers)]
     {
         let recursive = format!(
-            "fn wrap<U: Sink>(u: U) {{ {calls} wrap(Mid {{ s: u }}); }}
+            "fn wrap<U: Sink>(u: U) {{ {calls} wrap({wrapped}); }}
             fn main() {{ wrap(0); }}
             {helpers}"
         );
-        assert_eq!(check("x", &recursive), NONE, "{calls}");
-        assert_eq!(check("(x, 1)", &recursive), ["E0310"], "{calls}");
+        assert_recursive(calls, &recursive);
+    }
+
+    for (case, step_arg, wrap_arg) in
+        [("grow_before", wrapped, "u"), ("grow_after", "u", wrapped), ("twice", wrapped, wrapped)]
+    {
+        let recursive = format!(
+            "fn wrap<U: Sink>(u: U) {{ u.send(1, 2, 3); step({step_arg}); }}
+            fn main() {{ wrap(0); }}
+            fn step<U: Sink>(u: U) {{ wrap({wrap_arg}); }}"
+        );
+        assert_recursive(case, &recursive);
     }
 }
 
