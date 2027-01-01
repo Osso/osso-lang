@@ -320,8 +320,10 @@ pure fn maps(a: Map<int, int>, b: Map<int, int>, flag: bool)
     requires a.len() >= 2 && b.len() >= 2 ensures true {
     let keys = if flag { a.keys() } else { b.keys() };
     assert(keys[0] != keys[1]);
-    let rows = if flag { a.entries() } else { b.entries() };
+    let mut rows = if flag { a.entries() } else { b.entries() };
+    rows.push(rows[0]);
     assert(rows[0].0 != rows[1].0);
+    assert(rows[0] == rows[rows.len() - 1]);
 }
 pure fn nested(a: Set<int>, b: Set<int>, first: bool, second: bool)
     requires a.len() == 2 && b.len() == 2 ensures true {

@@ -3303,6 +3303,7 @@ impl<'a> Prover<'a> {
             || self.pair_views.contains_key(list)
             || self.reversed.contains_key(list)
             || self.char_views.contains(list)
+            || self.selected_keys.contains_key(list)
             || !self.snapshot_sources(list).is_empty()
             || self.filters.contains_key(list)
             || self.concatenations.contains_key(list)
