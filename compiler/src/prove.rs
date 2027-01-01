@@ -1356,7 +1356,7 @@ impl<'a> Prover<'a> {
             }
             result = Some(match result {
                 None => value,
-                Some(rest) => format!("(ite {way} {value} {rest})"),
+                Some(rest) => self.select(&way, &value, &rest),
             });
             ways.push(way);
         }

@@ -1043,6 +1043,33 @@ fn shared_float_choices_keep_their_rounded_values() {
 }
 
 #[test]
+fn early_return_keeps_its_rounded_value_at_the_call_boundary() {
+    let file = "early_float.osl";
+    write_program(
+        file,
+        r#"pure fn converted(x: float, flag: bool) -> num {
+    if flag {
+        return x.to_num().unwrap_or(0);
+    }
+    3.0
+}
+pure fn early(x: float, flag: bool) -> float
+    requires x.is_finite()
+    ensures result == if flag { x } else { 3f }
+{ converted(x, flag).to_float() }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(verdicts_without_locations(&report), [r#"proved: early_float "early""#], "{report}");
+    assert!(
+        report.lines().any(|line| line
+            == "  trusts the models of: Option::unwrap_or, float::is_finite, float::to_num, num::to_float"),
+        "{report}"
+    );
+}
+
+#[test]
 fn float_integer_rounding_proves_exact_results_and_replays_nonfinite_panics() {
     let file = "float_integer_rounding.osl";
     write_program(
