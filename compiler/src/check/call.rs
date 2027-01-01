@@ -338,7 +338,7 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let Some(Meaning::Module(module)) = module else {
-            self.missing_prefix(before);
+            self.missing_prefix(before, last);
             return None;
         };
         if let Some(Meaning::Item(item)) = self.visible_item(module, &last.text) {
@@ -379,7 +379,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn missing_prefix(&mut self, before: &[Name]) {
+    fn missing_prefix(&mut self, before: &[Name], member: &Name) {
         if let [name] = before
             && name.text.as_ref() == "Self"
             && self.self_trait.is_some()
@@ -405,13 +405,21 @@ impl<'a> Checker<'a> {
         let span = before[0].span.to(missing.span);
         let name = self.text(span);
         let message = format!("there is no type or module `{name}` here");
+        let error = Diagnostic::new("E0400", span, message);
         // A type of the project can have a name that other languages use for something else.
         if let Some(help) = possible_imports(self.shared.program, self.module, name, true) {
-            self.report(Diagnostic::new("E0400", span, message).help(help));
+            self.report(error.help(help));
+            return;
+        }
+        if let [_] = before
+            && matches!(name, "f64" | "float64" | "double")
+            && let Some(help) = habits::function("float", &member.text)
+        {
+            self.report(error.help(help));
             return;
         }
         if let Some(replacement) = habits::type_name(name) {
-            self.report(Diagnostic::new("E0400", span, message).fix(span, replacement));
+            self.report(error.fix(span, replacement));
             return;
         }
         let is_generic = self.generics.positions.contains_key(name);
@@ -424,7 +432,7 @@ impl<'a> Checker<'a> {
                 str::to_string,
             )
         };
-        self.report(Diagnostic::new("E0400", span, message).help(help));
+        self.report(error.help(help));
     }
 
     /// A function or a constant. An alias has no values of its own.

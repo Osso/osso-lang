@@ -3699,6 +3699,44 @@ fn a_returned_error_needs_err() {
     );
 }
 
+#[test]
+fn missing_binary64_prefixes_give_final_member_help() {
+    for (prefix, member, help) in [
+        ("f64", "MAX", "write `1.7976931348623157e308f` for the largest finite `float`"),
+        ("float64", "MIN", "write `-1.7976931348623157e308f` for the smallest finite `float`"),
+        ("double", "inf()", "write `float::infinity()`"),
+    ] {
+        assert_eq!(
+            body_errors(&format!("let _ = {prefix}::{member};")),
+            [format!("E0400 there is no type or module `{prefix}` here [{help}]")]
+        );
+    }
+}
+
+#[test]
+fn binary64_member_help_preserves_imports_and_other_prefix_diagnostics() {
+    let source = "fn main() { let _ = f64::MAX; }";
+    let limits = "pub const MAX: int = 1;";
+    assert_eq!(
+        check_all(&[("app", source), ("app::f64", limits)]),
+        ["E0400 there is no type or module `f64` here [add `use app::f64;`, or run `osso fmt`]"]
+    );
+    let imported = format!("use app::f64; {source}");
+    assert_eq!(check_all(&[("app", &imported), ("app::f64", limits)]), NONE);
+
+    for (path, prefix) in [
+        ("f64::infinity()", "f64"),
+        ("f64::limits::MAX", "f64"),
+        ("f32::MAX", "f32"),
+        ("float32::MIN", "float32"),
+    ] {
+        assert_eq!(
+            body_errors(&format!("let _ = {path};")),
+            [format!("E0400 there is no type or module `{prefix}` here <float>")]
+        );
+    }
+}
+
 /// Each wrong program has one error, and its help or fix has the text.
 #[test]
 fn a_habit_of_another_language_names_the_osso_form() {
