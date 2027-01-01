@@ -1244,6 +1244,12 @@ impl<'a> Prover<'a> {
                 "(and (>= {size} {left}) (>= {size} {right}) (<= {size} (+ {left} {right})) \
                  (=> (= {a} {b}) (= {size} {left})))"
             ));
+            // A smaller union needs a real overlap for the counterexample to replay.
+            let inside = self.has_index(a, "i");
+            let shared = one_item(&item_at(a, "i"));
+            state.path.push(format!(
+                "(=> (< {size} (+ {left} {right})) (exists ((i Int)) (and {inside} (seq.contains {b} {shared}))))"
+            ));
             // `requires` can equate the original sequences, not their reduced sources.
             if a != xs || b != ys {
                 state.path.push(format!("(=> (= {xs} {ys}) (= {size} {left} {right}))"));
