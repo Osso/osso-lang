@@ -695,6 +695,45 @@ struct Node<A, B, C, D, P> {
 }
 
 #[test]
+fn check_accepts_a_generic_receiver_in_permuted_recursion() {
+    let source = "trait Sink {
+    fn send<T>(self, value: T);
+}
+impl Sink for int {
+    fn send<T>(self, value: T) {
+        let result: int ! T = Err(value);
+        print(result);
+    }
+}
+impl Sink for bool {
+    fn send<T>(self, value: T) {}
+}
+
+struct E0 {}
+struct E1 {}
+struct E2 {}
+struct E3 {}
+struct E4 {}
+struct E5 {}
+struct E6 {}
+struct E7 {}
+
+fn many<U: Sink, Y0, Y1, Y2, Y3, Y4, Y5, Y6, Y7>(
+    sink: U, v0: Y0, v1: Y1, v2: Y2, v3: Y3, v4: Y4, v5: Y5, v6: Y6, v7: Y7,
+) {
+    sink.send(1);
+    many(sink, v1, v2, v3, v4, v5, v6, v7, v0);
+    many(sink, v1, v0, v2, v3, v4, v5, v6, v7);
+}
+fn main() {
+    many(0, E0 {}, E1 {}, E2 {}, E3 {}, E4 {}, E5 {}, E6 {}, E7 {});
+}
+";
+    let output = check_under_memory_limit("wide8.osl", source);
+    assert_eq!((text(&output.stderr).as_str(), output.status.code()), ("", Some(0)));
+}
+
+#[test]
 fn check_rejects_a_tuple_error_in_an_inherited_trait_default() {
     let source = "trait Mark {}
 impl Mark for int {}
