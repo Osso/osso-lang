@@ -601,15 +601,6 @@ fn known_power(count: &str, state: &State) -> Option<usize> {
     usize::try_from(closures::known_integer(count, state)?.as_small()?).ok()
 }
 
-fn integer_power(base: &str, exponent: &str, state: &State) -> Step<Term> {
-    match known_power(exponent, state) {
-        Some(0) => Ok("1".into()),
-        Some(1) => Ok(base.into()),
-        Some(n @ 2..=POWER_LIMIT) => Ok(format!("(let ((x {base})) (*{}))", " x".repeat(n))),
-        _ => unknown(format!("`prove` needs a known exponent in 0..={POWER_LIMIT} for `int::pow`")),
-    }
-}
-
 /// Choose between the floor and its successor. The tie condition can use `x` and `low`.
 fn nearest_integer(value: &str, round_up_at_half: &str) -> Term {
     format!(
@@ -3610,11 +3601,7 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         if path == "int::pow" {
-            return match base {
-                "0" => Ok(format!("(ite (= {count} 0) 1 0)")),
-                "2" => self.binary_power(count, state),
-                _ => integer_power(base, count, state),
-            };
+            return self.integer_power(base, count, state);
         }
         let scale = self.binary_power(count, state)?;
         Ok(match path {
@@ -3622,6 +3609,31 @@ impl<'a> Prover<'a> {
             _ if base == "1" => scale,
             _ => format!("(* {base} {scale})"),
         })
+    }
+
+    fn integer_power(&mut self, base: &str, count: &str, state: &mut State) -> Step<Term> {
+        if base == "2" {
+            return self.binary_power(count, state);
+        }
+        let n = match known_power(count, state) {
+            Some(0) => return Ok("1".into()),
+            Some(_) if base == "0" => return Ok("0".into()),
+            None if base == "0" => return Ok(format!("(ite (= {count} 0) 1 0)")),
+            Some(1) => return Ok(base.into()),
+            Some(n @ 2..=POWER_LIMIT) => n,
+            _ => {
+                return unknown(format!(
+                    "`prove` needs a known exponent in 0..={POWER_LIMIT} for `int::pow`"
+                ));
+            }
+        };
+        if let Some(value) = self.exact_number(base)
+            && number::to_big(&value).bits() <= (BINARY_POWER_LIMIT / n) as u64
+        {
+            let power = number::power(&value, &Value::int(n as i64)).expect("bounded exponent");
+            return Ok(numeric_term(&power, false));
+        }
+        Ok(format!("(let ((x {base})) (*{}))", " x".repeat(n)))
     }
 
     fn binary_power(&mut self, count: &str, state: &mut State) -> Step<Term> {
@@ -3659,17 +3671,17 @@ impl<'a> Prover<'a> {
     fn ratio_part(&self, value: &str, numerator: bool, state: &mut State) -> Term {
         let top = format!("(numerator {value})");
         let bottom = format!("(denominator {value})");
-        state.path.push(if let Some(literal) = self.exact_number(value) {
+        if let Some(literal) = self.exact_number(value) {
             let n = numeric_term(&number::numerator(&literal), false);
             let d = numeric_term(&number::denominator(&literal), false);
-            format!("(and (= {top} {n}) (= {bottom} {d}))")
-        } else {
-            format!(
-                "(and (> {bottom} 0) (= {value} (/ (to_real {top}) (to_real {bottom})))
+            state.path.push(format!("(and (= {top} {n}) (= {bottom} {d}))"));
+            return if numerator { n } else { d };
+        }
+        state.path.push(format!(
+            "(and (> {bottom} 0) (= {value} (/ (to_real {top}) (to_real {bottom})))
                 (= (= {bottom} 1) (is_int {value}))
                 (= (= {bottom} 2) (= (- {value} (to_real (to_int {value}))) 0.5)))"
-            )
-        });
+        ));
         if numerator { top } else { bottom }
     }
 
