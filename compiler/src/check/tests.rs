@@ -1255,6 +1255,17 @@ fn a_mutating_method_fix_needs_a_mutable_receiver() {
 }
 
 #[test]
+fn exact_number_sqrt_suggests_sqrt_float() {
+    for ty in ["int", "num"] {
+        assert_eq!(
+            errors(&format!("fn f(x: {ty}) {{ let _ = x.sqrt(); }}")),
+            [format!("E0404 `{ty}` has no method `sqrt` [write `x.sqrt_float()`]")]
+        );
+    }
+    assert_eq!(errors("fn f(x: float) -> float { x.sqrt() }"), NONE);
+}
+
+#[test]
 fn similar_float_names_are_not_interchangeable() {
     for (alias, name) in [("ln_1p", "log1p"), ("exp_m1", "expm1")] {
         assert_eq!(

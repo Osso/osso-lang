@@ -213,7 +213,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("num", "div") => {
             "`/` gives an exact `num`; for whole numbers, write `a.div(b)` in the place of `a / b`"
         }
-        ("int" | "num", "sqrt") => "write `x.to_float().sqrt()`",
+        ("int" | "num", "sqrt") => "write `x.sqrt_float()`",
         ("int", "rem" | "mod" | "modulo") => "write `a % b`",
         ("List" | "Map" | "Set" | "bytes", "length" | "size") | ("Map" | "Set", "count") => {
             return Some(Habit::Name("len"));
