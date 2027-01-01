@@ -2,10 +2,10 @@
 
 use super::{
     BodyId, Checker, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Shared,
-    Signatures, Span, Type, conflicting_pairs, union_error,
+    Signatures, Span, TraitQuery, Type, conflicting_pairs, union_error,
 };
 use crate::hir::Callee;
-use crate::signature::{Signature, invalid_error_type};
+use crate::signature::{FunctionSignature, Signature, invalid_error_type};
 use crate::types::union_members;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -205,17 +205,47 @@ impl Uses {
     }
 
     pub fn call(&mut self, checker: &Checker, callee: &Callee, span: Span) {
+        let signature = checker.callee_signature(callee);
+        if let Some((body, args)) = implementation(checker.shared, callee, signature) {
+            if !args.is_empty() {
+                self.calls.push((body, args, span));
+            }
+            return;
+        }
         if callee.type_args.is_empty() {
             return;
         }
         // A declaration with no body or default expressions cannot add local requirements.
-        let signature = checker.callee_signature(callee);
         if !signature.has_body && !signature.params.iter().any(|param| param.has_default) {
             return;
         }
         let id = BodyId { item: callee.item, method: callee.method };
         self.calls.push((id, callee.type_args.clone(), span));
     }
+}
+
+/// The selected body uses the receiver's implementation parameters, not the trait's.
+fn implementation(
+    shared: &Shared,
+    callee: &Callee,
+    signature: &FunctionSignature,
+) -> Option<(BodyId, Vec<Type>)> {
+    let Type::Named(receiver) = callee.implementer.as_ref()? else { return None };
+    let candidates = shared.candidates(receiver, TraitQuery::Trait(callee.item));
+    let (item, methods, mut args) = if let Some(&item) = candidates.last() {
+        let Signature::Impl { generics, target: Type::Named(target), methods, .. } =
+            shared.signatures.get(item)
+        else {
+            return None;
+        };
+        (item, methods, target.arguments_for(receiver, generics.len())?)
+    } else {
+        let owner = shared.signatures.of_type(receiver.item)?;
+        (receiver.item, &owner.methods, receiver.args.to_vec())
+    };
+    let index = methods.iter().position(|method| method.name == signature.name)?;
+    args.extend_from_slice(&callee.type_args[signature.outer_generics..]);
+    Some((BodyId { item, method: Some(index as u32) }, args))
 }
 
 fn has_parameter(group: &[Type]) -> bool {
