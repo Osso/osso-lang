@@ -38,6 +38,31 @@ fn main() {
     assert(2.5.round() == 3);
     print(1e30f.floor());
     print((0.0f.sin(), 0.0f.cos(), 1.0f.atan2(1.0f) * 4.0f));
+    let tolerance = 1e-12f;
+    let half_pi = 1.5707963267948966f;
+    for (value, asin, acos, atan) in [
+        (-1f, -half_pi, 2f * half_pi, -0.7853981633974483f),
+        (-0.5f, -0.5235987755982989f, 2.0943951023931955f, -0.4636476090008061f),
+        (0.5f, 0.5235987755982989f, 1.0471975511965977f, 0.4636476090008061f),
+        (1f, half_pi, 0f, 0.7853981633974483f),
+    ] {
+        assert((value.asin() - asin).abs() < tolerance);
+        assert((value.acos() - acos).abs() < tolerance);
+        assert((value.atan() - atan).abs() < tolerance);
+    }
+    for (zero, expected) in [(0f, "0.0"), (-0f, "-0.0")] {
+        assert(zero.asin().show() == expected);
+        assert((zero.acos() - half_pi).abs() < tolerance);
+        assert(zero.atan().show() == expected);
+    }
+    let inf = 1f / 0f;
+    for value in [nan, inf, -inf, 1.5f, -1.5f] {
+        assert(value.asin().is_nan());
+        assert(value.acos().is_nan());
+    }
+    assert(nan.atan().is_nan());
+    assert((inf.atan() - half_pi).abs() < tolerance);
+    assert(((-inf).atan() + half_pi).abs() < tolerance);
     print((2.0f.pow(0.5f), 1.0f.exp(), 1.0f.exp().ln()));
     print((1.0f.tan(), 10.0f.log2(), 2.0f.log10(), 0.0f.log2(), (-1.0f).log10().is_nan()));
     for tiny in [1e-20f, -1e-20f, 5e-324f, -5e-324f] {
