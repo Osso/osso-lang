@@ -605,9 +605,8 @@ done:
         writeln!(self.out, "define {linkage} {ty} @f{index}(ptr %t{params}){inline} uwtable personality ptr @__gcc_personality_v0{debug} {{")
             .unwrap();
         let loops = outer_loops(function);
-        // Expanding each reference count into several blocks makes LLVM spend much of its
-        // time on control flow in generated code. Keep the fast path inside loops.
-        // A mixed literal list can also need thousands of lazy constant lookups.
+        // Each lazy lookup and reference count adds several blocks. Keep them inline in
+        // loops unless many constants (such as a mixed list) dominate compilation.
         let many_constants = function
             .code
             .iter()
@@ -617,7 +616,7 @@ done:
         let compact = many_constants || (function.code.len() >= UNIT_SIZE && loops.is_empty());
         let mut writer = Writer {
             module: self,
-            count_attr: if compact { " noinline" } else { "" },
+            helper_attr: if compact { " noinline" } else { "" },
             next: 0,
             location: String::new(),
             current: String::new(),
@@ -676,7 +675,7 @@ fn float_instruction(operator: BinaryOp) -> &'static str {
 /// Writes the instructions of one function.
 struct Writer<'a, 'm> {
     module: &'a mut Module<'m>,
-    count_attr: &'static str,
+    helper_attr: &'static str,
     next: usize,
     /// The end of each instruction, with its source position.
     location: String,
@@ -1054,11 +1053,11 @@ impl Writer<'_, '_> {
     }
 
     fn retain_word(&mut self, name: &str, word: &str) {
-        self.line(&format!("call void @{name}(i64 {word}){}", self.count_attr));
+        self.line(&format!("call void @{name}(i64 {word}){}", self.helper_attr));
     }
 
     fn release(&mut self, word: &str) {
-        self.line(&format!("call void @release(ptr %t, i64 {word}){}", self.count_attr));
+        self.line(&format!("call void @release(ptr %t, i64 {word}){}", self.helper_attr));
     }
 
     fn label(&self, label: u32) -> String {
@@ -1492,7 +1491,7 @@ impl Writer<'_, '_> {
     /// A constant without a new reference: the thread keeps it.
     fn peek_constant(&mut self, target: Target) -> String {
         let index = self.number(target);
-        self.call_or_free(&format!("i64 @peek_constant(ptr %t, i64 {index}){}", self.count_attr))
+        self.call_or_free(&format!("i64 @peek_constant(ptr %t, i64 {index}){}", self.helper_attr))
     }
 
     fn native(&mut self, native: Native, words: &[String]) -> String {
