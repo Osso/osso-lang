@@ -629,6 +629,23 @@ fn the_compiler_works_under_a_memory_limit() {
 }
 
 #[test]
+fn check_rejects_a_growing_tuple_error_under_a_memory_limit() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("tuple.osl");
+    let source =
+        "struct Chain<X, Y> {\n    value: int ! X | Y,\n    next: Option<Chain<X, (Y, int)>>,\n}\n";
+    std::fs::write(&file, source).expect("write the recursive tuple error fixture");
+    let output = Command::new("prlimit")
+        .args(["--as=402653184", "--core=0", env!("CARGO_BIN_EXE_osso"), "check"])
+        .arg(&file)
+        .output()
+        .expect("run osso check on tuple.osl under prlimit");
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("error[E0310]: an error must be a declared type"), "{stderr}");
+    assert!(stderr.contains("tuple.osl:3:"), "{stderr}");
+}
+
+#[test]
 fn an_address_limit_just_above_one_gib_leaves_room_for_main() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let file = dir.join("arena.osl");
