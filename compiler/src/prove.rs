@@ -576,6 +576,8 @@ fn bit_operation(path: &str, a: &str, b: &str, state: &State) -> Step<Term> {
 }
 
 const POWER_LIMIT: usize = 64;
+// A fixed binary scale needs one numeral, not a product or a case per exponent.
+const BINARY_POWER_LIMIT: usize = 4096;
 
 fn known_power(count: &str, state: &State) -> Option<usize> {
     usize::try_from(closures::known_integer(count, state)?.as_small()?).ok()
@@ -3456,7 +3458,11 @@ impl<'a> Prover<'a> {
         state: &mut State,
     ) -> Step<Term> {
         if path == "int::pow" {
-            return integer_power(base, count, state);
+            return match base {
+                "0" => Ok(format!("(ite (= {count} 0) 1 0)")),
+                "2" => self.binary_power(count, state),
+                _ => integer_power(base, count, state),
+            };
         }
         let scale = self.shift_factor(count, state)?;
         Ok(match path {
@@ -3464,6 +3470,23 @@ impl<'a> Prover<'a> {
             _ if base == "1" => scale,
             _ => format!("(* {base} {scale})"),
         })
+    }
+
+    fn binary_power(&mut self, count: &str, state: &mut State) -> Step<Term> {
+        let exponent = known_power(count, state).or_else(|| {
+            // A negative ldexp exponent produces a second negation in the prelude.
+            let value = solver::read_number(count, |name| closures::known_integer(name, state))?;
+            usize::try_from(value.as_small()?).ok()
+        });
+        if let Some(n) = exponent
+            && n > POWER_LIMIT
+            && n <= BINARY_POWER_LIMIT
+        {
+            let power = number::shift_left(&Value::int(1), &Value::int(n as i64))
+                .expect("the binary exponent fits u32");
+            return Ok(show(&power));
+        }
+        self.shift_factor(count, state)
     }
 
     fn shift_factor(&mut self, count: &str, state: &mut State) -> Step<Term> {

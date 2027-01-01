@@ -454,7 +454,23 @@ pure fn invalid() -> int
 { 1.pow(4294967296) }
 pure fn large() -> int
     ensures result > 0
-{ 2.pow(65) }
+{ 3.pow(65) }
+pure fn scale(x: num) -> num
+    ensures result == x
+{ x.ldexp(-1200).ldexp(1200) }
+pure fn binary_limit() -> bool
+    ensures result
+{ 2.pow(4096) == 2.pow(4095) * 2 }
+pure fn beyond() -> int
+    ensures result > 0
+{ 2.pow(4097) }
+pure fn zero(e: int) -> int
+    requires e >= 0 && e <= 4294967295
+    ensures result == if e == 0 { 1 } else { 0 }
+{ 0.pow(e) }
+pure fn bad_scale() -> num
+    ensures true
+{ 0.0.ldexp(-4294967296) }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
@@ -467,6 +483,11 @@ pure fn large() -> int
             r#"disproved: powers "negative""#,
             r#"disproved: powers "invalid""#,
             r#"unknown: powers "large""#,
+            r#"proved: powers "scale""#,
+            r#"proved: powers "binary_limit""#,
+            r#"unknown: powers "beyond""#,
+            r#"proved: powers "zero""#,
+            r#"disproved: powers "bad_scale""#,
         ],
         "{report}"
     );
