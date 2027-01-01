@@ -250,14 +250,27 @@ pub(crate) fn significant(value: f64, digits: usize) -> String {
     // No binary64 needs more significant digits than (2^53 - 1) * 5^1074.
     let digits = digits.min(767);
     let places = digits - 1;
-    let rounded = format!("{value:.places$e}");
+    let mut rounded = format!("{value:.places$e}");
     let (mantissa, power) = rounded.split_once('e').expect("finite scientific notation");
     let exponent: i32 = power.parse().expect("binary64 exponent");
     if exponent < -4 || exponent >= digits as i32 {
         return format!("{}e{exponent:+03}", trim_decimal(mantissa));
     }
-    let decimals = (places as i32 - exponent) as usize;
-    trim_decimal(&format!("{value:.decimals$}")).to_owned()
+    // Move the point in the rounded digits instead of converting the float a second time.
+    rounded.truncate(mantissa.len());
+    let first = usize::from(value.is_sign_negative());
+    if places != 0 {
+        rounded.remove(first + 1);
+    }
+    if exponent < 0 {
+        rounded.insert_str(first, &"0.000"[..(1 - exponent) as usize]);
+    } else if exponent < places as i32 {
+        rounded.insert(first + 1 + exponent as usize, '.');
+    } else {
+        return rounded;
+    }
+    rounded.truncate(trim_decimal(&rounded).len());
+    rounded
 }
 
 fn trim_decimal(text: &str) -> &str {
