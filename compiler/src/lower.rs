@@ -15,7 +15,7 @@ mod tests;
 
 use crate::analysis::Analysis;
 use crate::ast::{self, BinaryOp};
-use crate::check::{BodyId, literal_value};
+use crate::check::{BodyId, literal_value, negate_literal};
 use crate::effect::Facts;
 use crate::foreign::{is_foreign, path_in_module};
 use crate::hir::{self, Body, Condition, ExprKind, Local, LocalId, Part, Statement};
@@ -1134,16 +1134,11 @@ impl<'s, 'a> Builder<'s, 'a> {
             items.iter().map(|item| self.constant_of(item)).collect()
         };
         match &expr.kind {
-            ExprKind::Literal(constant) => Some(constant.clone()),
             ExprKind::Const(item) => self.shared.context.literals.get(item).cloned(),
-            ExprKind::String(parts) => match &parts[..] {
-                [] => Some(Constant::Str("".into())),
-                [Part::Text(span)] => Some(literal::string(span.text(self.shared.source))),
-                _ => None,
-            },
+            ExprKind::Negate(value) => negate_literal(self.constant_of(value)?),
             ExprKind::List(items) => all(items).map(Constant::List),
             ExprKind::Tuple(items) if !items.is_empty() => all(items).map(Constant::Tuple),
-            _ => None,
+            _ => literal_value(expr, self.shared.source),
         }
     }
 
@@ -1257,13 +1252,8 @@ impl<'s, 'a> Builder<'s, 'a> {
     }
 
     fn large_bound(&self, expr: &hir::Expr) -> Option<Box<str>> {
-        let (value, negate) = match &expr.kind {
-            ExprKind::Negate(value) => (&**value, true),
-            _ => (expr, false),
-        };
-        let Constant::Number(text) = self.constant_of(value)? else { return None };
-        let signed = if negate { literal::negate_number(&text) } else { text };
-        Self::small_word(&signed).is_none().then_some(signed)
+        let Constant::Number(text) = self.constant_of(expr)? else { return None };
+        Self::small_word(&text).is_none().then_some(text)
     }
 
     /// Put the constant on the right. Only a boxed integer can reach or cross it.
