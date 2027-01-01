@@ -260,28 +260,6 @@ impl Uses {
         }
     }
 
-    fn order(&mut self, shared: &Shared, ty: &Type, span: Span) {
-        match ty {
-            Type::Param(index) => {
-                let compare = BodyId { item: shared.builtin.ord, method: Some(0) };
-                self.dispatch.insert((*index, compare));
-            }
-            Type::Tuple(parts) => {
-                for part in parts.iter() {
-                    self.order(shared, part, span);
-                }
-            }
-            Type::Named(owner) if !owner.args.is_empty() => {
-                // A user type declares `Ord` and its method on the type itself.
-                if let Some(&index) = shared.methods.get(&(owner.item, "compare")) {
-                    let id = BodyId { item: owner.item, method: Some(index as u32) };
-                    self.calls.push(((id, None), owner.args.to_vec(), span));
-                }
-            }
-            _ => {}
-        }
-    }
-
     fn iterate(&mut self, checker: &Checker, receiver: &Type, trait_: &Named, span: Span) {
         let callee = Callee {
             item: trait_.item,

@@ -86,9 +86,10 @@ impl Calls {
             }
             let mut uses = Uses::default();
             uses.select(shared, method, &ty, span);
-            for edge @ (target, _, _) in &uses.calls {
+            for edge in &uses.calls {
                 relay.enter(self, caller, edge);
-                if let (method, Some(Part::Adapter(owner))) = *target
+                let target = edge.0;
+                if let (method, Some(Part::Adapter(owner))) = target
                     && adapters.insert(target)
                 {
                     let args = default_arguments(shared, owner, method.item);
@@ -101,6 +102,28 @@ impl Calls {
 }
 
 impl Uses {
+    pub(super) fn order(&mut self, shared: &Shared, ty: &Type, span: Span) {
+        match ty {
+            Type::Param(index) => {
+                let compare = BodyId { item: shared.builtin.ord, method: Some(0) };
+                self.dispatch.insert((*index, compare));
+            }
+            Type::Tuple(parts) => {
+                for part in parts.iter() {
+                    self.order(shared, part, span);
+                }
+            }
+            Type::Named(owner) if !owner.args.is_empty() => {
+                // A user type declares `Ord` and its method on the type itself.
+                if let Some(&index) = shared.methods.get(&(owner.item, "compare")) {
+                    let id = BodyId { item: owner.item, method: Some(index as u32) };
+                    self.calls.push(((id, None), owner.args.to_vec(), span));
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn select(&mut self, shared: &Shared, method: BodyId, ty: &Type, span: Span) {
         if method.item == shared.builtin.ord {
             self.order(shared, ty, span);
