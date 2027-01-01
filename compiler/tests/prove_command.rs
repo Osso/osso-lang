@@ -1089,6 +1089,14 @@ pure fn literal_fold(xs: List<int>) -> int
     xs[0] = 4;
     xs.reversed().fold(0, (acc, item) => acc * 10 + item)
 }
+pure fn intermediate(xs: List<int>) -> int ensures result == 0 || result == 9 {
+    let mut work = xs.reversed();
+    let alias = work;
+    if alias == [1, 2, 3] {
+        work[0] = 4;
+        work.fold(0, (acc, item) => acc + item)
+    } else { 0 }
+}
 pure fn fold_without_exact_length(xs: List<int>) -> int
     requires xs.len() >= 3
     ensures true
@@ -1116,6 +1124,7 @@ fn main() {}
             r#"proved: list_reversal "snapshot""#,
             r#"proved: list_reversal "reverse_fold""#,
             r#"proved: list_reversal "literal_fold""#,
+            r#"proved: list_reversal "intermediate""#,
             r#"unknown: list_reversal "fold_without_exact_length""#,
             r#"disproved: list_reversal "wrong_orientation""#,
         ],

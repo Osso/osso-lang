@@ -988,14 +988,18 @@ impl<'a> Prover<'a> {
         Ok(view)
     }
 
+    fn length_sources<'b>(&'b self, list: &'b str) -> impl Iterator<Item = &'b str> {
+        std::iter::successors(Some(list), |&term| {
+            self.updates
+                .get(term)
+                .map(|(old, ..)| old)
+                .or_else(|| self.reversed.get(term))
+                .map(String::as_str)
+        })
+    }
+
     fn length_source<'b>(&'b self, list: &'b str) -> &'b str {
-        if let Some((old, ..)) = self.updates.get(list) {
-            return self.length_source(old);
-        }
-        match self.reversed.get(list) {
-            Some(source) => self.length_source(source),
-            None => list,
-        }
+        self.length_sources(list).last().expect("starts with the list itself")
     }
 
     fn length(&self, list: &str) -> Term {

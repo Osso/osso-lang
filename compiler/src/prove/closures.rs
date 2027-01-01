@@ -356,11 +356,7 @@ impl<'a> Prover<'a> {
         let equal_length = |term| equated_value(term, state, |other| self.literal_length(other));
         self.literal_length(list)
             .or_else(|| Self::exact_count(&self.length(list), state))
-            .or_else(|| equal_length(list))
-            .or_else(|| {
-                let source = self.length_source(list);
-                if source == list { None } else { equal_length(source) }
-            })
+            .or_else(|| self.length_sources(list).find_map(equal_length))
     }
 
     /// A missing count is only an error on a path that can reach the loop.
