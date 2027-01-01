@@ -808,6 +808,15 @@ fn panic_message(name: &str, source: &str) -> (String, String) {
 }
 
 #[test]
+fn num_pow_rejects_exponents_outside_int_pow_range() {
+    for (name, exponent) in [("num_pow_negative", -1_i64), ("num_pow_too_large", 4294967296)] {
+        let source = format!("fn main() {{ print((2 / 3).pow({exponent})); }}");
+        let (_, message) = panic_message(name, &source);
+        assert_eq!(message, format!("{exponent} is not a valid exponent"));
+    }
+}
+
+#[test]
 fn truncation_rejects_nonfinite_floats() {
     for (name, value, shown) in [
         ("trunc_nan", "0f / 0f", "NaN"),

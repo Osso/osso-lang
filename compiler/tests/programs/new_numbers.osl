@@ -1,8 +1,15 @@
-//! `gcd`, `float::pi` and `fixed` of a `float`.
+//! `gcd`, `num.pow`, `float::pi` and `fixed` of a `float`.
 
 fn main() {
     print([12.gcd(18), (-12).gcd(18), 18.gcd(-12), 0.gcd(5), 5.gcd(0), 0.gcd(0), 7.gcd(9)]);
     print((2.pow(100) * 9).gcd(2.pow(90) * 15) == 2.pow(90) * 3);
+    assert((2 / 3).pow(3) == 8 / 27);
+    assert((-2 / 3).pow(3) == -8 / 27);
+    assert((-2 / 3).pow(2) == 4 / 9);
+    assert((1 / 2).pow(64) == 1 / 18446744073709551616);
+    assert((2 / 3).pow(0) == 1);
+    assert(0.0.pow(0) == 1);
+    assert((-1.0).pow(4294967295) == -1);
     let half_turn = float::pi();
     print(
         "{half_turn} {half_turn.cos()} {half_turn.fixed(4)} {(half_turn * 1000.0f).fixed(1, thousands: ",")}",

@@ -96,6 +96,13 @@ pub struct num: Show & Ord & Hash {
     pub pure fn abs(self) -> num;
     pub pure fn min(self, other: num) -> num;
     pub pure fn max(self, other: num) -> num;
+
+    /// The exact power. An exponent of zero gives 1, even for zero.
+    /// Exponents outside `0..=4294967295`, the range for `int.pow`, panic.
+    pub pure fn pow(self, exponent: int) -> num {
+        self.numerator().pow(exponent) / self.denominator().pow(exponent)
+    }
+
     /// The integer `n` such that `n <= self < n + 1`. For example, `(-0.5).floor()` is -1.
     pub pure fn floor(self) -> int;
     pub pure fn ceil(self) -> int;
