@@ -386,6 +386,25 @@ pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2
 }
 
 #[test]
+fn callback_reads_share_position_facts_across_edited_choices() {
+    let file = "shared_positions.osl";
+    let mut program = String::from(
+        "pure fn read(s: Set<int>, xs: List<int>, n: int) -> bool requires s.len() == 2 ensures result {\n    let x0 = if n < 0 { s.values() } else { [3, 4] };\n",
+    );
+    for i in 0..18 {
+        program.push_str(&format!(
+            "    let mut a{i} = x{i};\n    a{i}.push(0);\n    let mut b{i} = x{i};\n    b{i}.push(1);\n    let x{} = if n == {i} {{ a{i} }} else {{ b{i} }};\n",
+            i + 1
+        ));
+    }
+    program.push_str("    xs.all(i => x18[0] + i == i + x18[0])\n}\n");
+    write_program(file, &program);
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains(r#"proved: shared_positions "read""#), "{report}");
+}
+
+#[test]
 fn conditional_whole_list_comparisons_require_distinct_keys_on_both_branches() {
     let file = "conditional_whole_lists.osl";
     write_program(

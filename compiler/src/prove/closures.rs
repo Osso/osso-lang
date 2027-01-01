@@ -1620,9 +1620,7 @@ impl<'a> Prover<'a> {
             let yes = self.view_position(&left, index, known)?;
             let no = self.view_position(&right, index, known)?;
             let fact = format!("(ite {condition} {yes} {no})");
-            if self.in_closure {
-                return Ok(fact);
-            }
+            // Only the callback result is substituted. This path fact uses the declared sample.
             // Name shared choices so nested selections do not double the formula at each step.
             let name = self.unused_name();
             self.tell(&format!("(define-fun {name} () Bool {fact})"))?;
