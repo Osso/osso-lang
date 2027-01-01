@@ -970,6 +970,43 @@ pure fn truncation_agrees(x: float) -> bool
 }
 
 #[test]
+fn finite_float_round_trip_proves_equality_and_replays_negative_zero() {
+    let file = "float_round_trip.osl";
+    write_program(
+        file,
+        r#"pure fn exact(x: float) -> float
+    requires x.is_finite()
+    ensures result == x
+{ x.to_num().unwrap_or(0).to_float() }
+pure fn fallback(x: float) -> float
+    requires !x.is_finite()
+    ensures result == 7f
+{ x.to_num().unwrap_or(7).to_float() }
+pure fn reciprocal(x: float) -> float
+    requires x.is_finite()
+    ensures 1f / result == 1f / x
+{
+    let converted = x.to_num();
+    let payload = converted.unwrap_or(0);
+    payload.to_float()
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: float_round_trip "exact""#,
+            r#"proved: float_round_trip "fallback""#,
+            r#"disproved: float_round_trip "reciprocal""#,
+        ],
+        "{report}"
+    );
+    assert!(report.contains("x = -0.0"), "{report}");
+}
+
+#[test]
 fn float_integer_rounding_proves_exact_results_and_replays_nonfinite_panics() {
     let file = "float_integer_rounding.osl";
     write_program(
