@@ -630,6 +630,17 @@ fn set_values_snapshots_are_independent() {
     assert(before.len() == input.len());
     assert(before.contains(key) == input.has(key));
 }
+pure fn whole(input: Set<int>, key: int) -> bool
+    ensures result
+{ input.values() != [key, key] }
+pure fn copied(input: Set<int>) -> bool
+    requires input.values() == [1, 2]
+    ensures result
+{
+    let mut values = input.values();
+    values[1] = values[0];
+    values != [1, 1]
+}
 pure fn edit(input: Set<int>, i: int, j: int, key: int)
     requires 0 <= i && i < input.len() && 0 <= j && j < input.len() && i != j
     ensures true
@@ -659,6 +670,8 @@ pure fn wrong_after_write(x: int) requires x == 700000 ensures true {
         verdicts_without_locations(&report),
         [
             r#"proved: set_values "snapshot""#,
+            r#"proved: set_values "whole""#,
+            r#"disproved: set_values "copied""#,
             r#"proved: set_values "edit""#,
             r#"proved: set_values "append""#,
             r#"disproved: set_values "wrong_after_write""#

@@ -1954,12 +1954,17 @@ impl<'a> Prover<'a> {
     /// A whole-list comparison need not read any individual row. If the other
     /// list equals this view, its keys must nevertheless all be different.
     pub(super) fn compared_keys(&mut self, view: &str, other: &str, state: &mut State) -> Step<()> {
-        let Some(MapView { key_pair: Some(pair), entries, map }) = self.map_views.get(view) else {
-            return Ok(());
+        let (entry, map) = match self.map_views.get(view) {
+            Some(MapView { key_pair: Some(pair), entries, map }) => {
+                (entries.then(|| pair.clone()), Some(map.as_str()))
+            }
+            // A set's backing list may contain duplicates. Only the snapshot is distinct.
+            _ if self.set_views.contains_key(view) => (None, None),
+            _ => return Ok(()),
         };
-        let count = [other, view, map].into_iter().find_map(|list| self.fold_length(list, state));
+        let count =
+            [other, view].into_iter().chain(map).find_map(|list| self.fold_length(list, state));
         let Some(n @ 2..=STEP_LIMIT) = count else { return Ok(()) };
-        let entry = entries.then(|| pair.clone());
         let mut keys = Vec::with_capacity(n);
         for i in 0..n {
             let item = self.item(other, &i.to_string());
