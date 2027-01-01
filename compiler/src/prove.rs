@@ -2045,6 +2045,10 @@ impl<'a> Prover<'a> {
             return Ok(equal);
         }
         self.check_equality(ty, &mut Vec::new())?;
+        if matches!(kind, Kind::List(_)) && !self.in_closure {
+            self.compared_keys(a, b, state)?;
+            self.compared_keys(b, a, state)?;
+        }
         // Reversing both lists preserves equality and inequality.
         let (a, b) = match (self.reversed.get(a), self.reversed.get(b)) {
             (Some(left), Some(right)) => (left.as_str(), right.as_str()),

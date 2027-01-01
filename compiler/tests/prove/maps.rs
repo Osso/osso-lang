@@ -960,6 +960,20 @@ fn key_uniqueness_applies_only_to_map_key_views() {
     ensures m.entries()[0] != m.entries()[1]
 { m.len() }
 
+pure fn whole_entries(m: Map<int, int>) -> bool
+    requires m.len() == 2
+    ensures result
+{ m.entries() != [(1, 2), (1, 3)] }
+
+pure fn whole_keys(m: Map<int, int>, key: int) -> bool
+    ensures result
+{ [key, key] != m.keys() }
+
+pure fn impossible(m: Map<int, int>) -> bool
+    requires m.entries() == [(1, 2), (1, 3)]
+    ensures result
+{ true }
+
 pure fn repeated_values(m: Map<int, int>) -> bool
     requires m.entries() == [(700000, 8), (700001, 8)]
     ensures result
@@ -975,6 +989,9 @@ pure fn repeated_pairs(pairs: List<(int, int)>) -> bool
     assert_eq!(code, 1, "{report}");
     for verdict in [
         r#"proved: map_key_uniqueness "distinct" at "#,
+        r#"proved: map_key_uniqueness "whole_entries" at "#,
+        r#"proved: map_key_uniqueness "whole_keys" at "#,
+        r#"unknown: map_key_uniqueness "impossible" at "#,
         r#"disproved: map_key_uniqueness "repeated_values" at "#,
         r#"disproved: map_key_uniqueness "repeated_pairs" at "#,
     ] {

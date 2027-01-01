@@ -1951,6 +1951,28 @@ impl<'a> Prover<'a> {
         )
     }
 
+    /// A whole-list comparison need not read any individual row. If the other
+    /// list equals this view, its keys must nevertheless all be different.
+    pub(super) fn compared_keys(&mut self, view: &str, other: &str, state: &mut State) -> Step<()> {
+        let Some(MapView { key_pair: Some(pair), entries, map }) = self.map_views.get(view) else {
+            return Ok(());
+        };
+        let count = self.fold_length(other, state).or_else(|| self.fold_length(map, state));
+        let Some(n @ 2..=STEP_LIMIT) = count else { return Ok(()) };
+        let entry = entries.then(|| pair.clone());
+        let mut keys = Vec::with_capacity(n);
+        for i in 0..n {
+            let item = self.item(other, &i.to_string());
+            keys.push(match &entry {
+                Some(pair) => self.field(pair, 0, 0, &item)?,
+                None => item,
+            });
+        }
+        let keys = keys.join(" ");
+        state.path.push(format!("(=> (= {view} {other}) (distinct {keys}))"));
+        Ok(())
+    }
+
     /// Z3 needs an index to use the facts about a mapped list.
     pub(super) fn lists_equal(&self, left: &str, right: &str) -> Term {
         let same =
