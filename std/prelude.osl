@@ -397,6 +397,13 @@ pub struct bytes: Show & Ord & Hash {
         Some((self.slice(..at), self.slice(at + separator.len()..)))
     }
 
+    /// The parts before and after the last match, or `None` if there is no match.
+    /// An empty separator matches at the end.
+    pub pure fn rsplit_once(self, separator: bytes) -> Option<(bytes, bytes)> {
+        let at = self.rfind(separator)?;
+        Some((self.slice(..at), self.slice(at + separator.len()..)))
+    }
+
     /// Like `split`, but keeps each separator at the end of its part and omits an empty tail.
     /// Empty input gives no parts. An empty separator panics.
     pub pure fn split_inclusive(self, separator: bytes) -> List<bytes>;
