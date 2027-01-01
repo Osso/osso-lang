@@ -12,6 +12,12 @@ fn osso(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_osso")).args(args).current_dir(directory).output().unwrap()
 }
 
+fn command_with_timeout(program: &str) -> Command {
+    let mut command = Command::new("timeout");
+    command.args(["--kill-after=1s", "15s", program]);
+    command
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
@@ -631,11 +637,11 @@ fn the_compiler_works_under_a_memory_limit() {
 fn check_under_memory_limit(name: &str, source: &str) -> Output {
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::write(&file, source).unwrap_or_else(|err| panic!("write {name}: {err}"));
-    Command::new("prlimit")
+    command_with_timeout("prlimit")
         .args(["--as=402653184", "--core=0", env!("CARGO_BIN_EXE_osso"), "check"])
         .arg(&file)
         .output()
-        .unwrap_or_else(|err| panic!("run osso check on {name} under prlimit: {err}"))
+        .unwrap_or_else(|err| panic!("run osso check on {name} with time and memory limits: {err}"))
 }
 
 #[test]
@@ -685,6 +691,39 @@ struct Node<A, B, C, D, P> {
     source.push_str("}\n");
 
     let output = check_under_memory_limit("rot16.osl", &source);
+    assert_eq!((text(&output.stderr).as_str(), output.status.code()), ("", Some(0)));
+}
+
+#[test]
+fn check_rejects_a_tuple_error_in_an_inherited_trait_default() {
+    let source = "trait Mark {}
+impl Mark for int {}
+trait Parent<X> { fn send(self) { let _error: int ! X = Ok(0); } }
+trait Child<X>: Parent<X> {}
+impl<T: Mark> Parent<(T, T)> for List<T> {}
+impl<T: Mark> Child<(T, T)> for List<T> {}
+fn relay<X, U: Child<X>>(u: U) { u.send(); }
+fn forward<T: Mark>(xs: List<T>) { relay::<(T, T), List<T>>(xs); }
+fn main() { forward([1]); }
+";
+    let output = check_under_memory_limit("inherited_trait_default.osl", source);
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("error[E0310]:"), "{stderr}");
+}
+
+#[test]
+fn check_terminates_for_growing_recursive_trait_arguments() {
+    let source = "trait Step<T: Step<Wrap<T>>> {
+    fn step(self, next: T) {
+        let _error: int ! T = Ok(0);
+        next.step(Wrap { value: next });
+    }
+}
+struct Wrap<T>: Step<Wrap<Wrap<T>>> { value: T }
+fn seed(x: Wrap<int>, y: Wrap<Wrap<int>>) { x.step(y); }
+";
+    let output = check_under_memory_limit("recursive_trait_growth.osl", source);
     assert_eq!((text(&output.stderr).as_str(), output.status.code()), ("", Some(0)));
 }
 
@@ -1880,8 +1919,8 @@ fn stdin_read_up_to_fills_the_count_or_stops_at_eof() {
         }}"#
     );
     std::fs::write(&file, source).unwrap();
-    let mut child = Command::new("timeout")
-        .args(["--kill-after=1s", "15s", env!("CARGO_BIN_EXE_osso"), "run"])
+    let mut child = command_with_timeout(env!("CARGO_BIN_EXE_osso"))
+        .arg("run")
         .arg(file)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
