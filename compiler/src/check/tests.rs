@@ -1974,6 +1974,12 @@ fn nested_transparent_receivers_on_an_outer_helper_preserve_wrapper_order() {
     };
     assert_eq!(check("Insert { s: Rotate { s: u } }"), ["E0310"], "tuple reaches X");
     assert_eq!(check("Rotate { s: Insert { s: u } }"), NONE, "tuple stays in Y");
+    let concrete = "fn main() {
+        wrap(Insert { s: Rotate { s: 0 } });
+        wrap(Rotate { s: Insert { s: 0 } });
+        wrap(0);
+    }";
+    assert_eq!(nested_transparent_receiver_codes("", concrete), ["E0310"]);
 }
 
 #[test]

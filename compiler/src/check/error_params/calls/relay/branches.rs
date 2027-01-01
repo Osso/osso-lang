@@ -8,18 +8,31 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Slot = (Origin, u32);
 
-type Entries = BTreeMap<(Slot, Origin, Vec<Type>), Vec<(Origin, Span)>>;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Entry {
+    root: Slot,
+    layers: Vec<Vec<Type>>,
+    body: Origin,
+    args: Vec<Type>,
+}
+
+enum Destination {
+    Parameter(u32),
+    Body(Origin, Vec<Type>),
+    Never,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Vertex {
     Parameter(Slot),
     Layer(usize),
+    Concrete(usize),
 }
 
 struct Chain {
     calls: MethodCalls,
     steps: Vec<(Vertex, Vertex, Vec<Type>, Span)>,
-    entries: Entries,
+    entries: BTreeMap<Entry, Vec<(Origin, Span)>>,
 }
 
 impl Chain {
@@ -52,7 +65,7 @@ pub(super) fn connect(
     // one cycle, restarting the slot map for each concrete implementation.
     let owner = sites[0].0.0;
     let mut indices = 0..;
-    for ((root, body, args), callers) in chain.entries {
+    for (entry, callers) in chain.entries {
         let mut nodes = BTreeMap::new();
         let mut node = |vertex| {
             *nodes
@@ -68,7 +81,14 @@ pub(super) fn connect(
         for (target, source, args, span) in &chain.steps {
             graph.edge(node(*target), (node(*source), args.clone(), *span));
         }
-        graph.edge(node(Vertex::Parameter(root)), (body, args, callers[0].1));
+        let mut from = node(Vertex::Parameter(entry.root));
+        let span = callers[0].1;
+        for (index, args) in entry.layers.into_iter().enumerate() {
+            let to = node(Vertex::Concrete(index));
+            graph.edge(from, (to, args, span));
+            from = to;
+        }
+        graph.edge(from, (entry.body, entry.args, span));
     }
 }
 
@@ -79,7 +99,7 @@ fn trace(
     members: &BTreeSet<Origin>,
 ) -> Option<Chain> {
     let (method, calls) = method_calls(relay, shared, graph, members)?;
-    let mut chain = Chain { calls, steps: Vec::new(), entries: Entries::new() };
+    let mut chain = Chain { calls, steps: Vec::new(), entries: BTreeMap::new() };
     let mut pending: Vec<Slot> = members.iter().map(|&member| (member, 0)).collect();
     let mut seen = BTreeSet::new();
     while let Some(slot @ (target, index)) = pending.pop() {
@@ -88,16 +108,21 @@ fn trace(
         }
         for &(source, (ref args, span)) in graph.callers.get(&target).into_iter().flatten() {
             let receiver = &args[index as usize];
-            if matches!(receiver, Type::Named(t) if t.item == shared.builtin.never) {
-                continue;
-            }
-            if is_open(receiver) {
-                let (next, layers) = transfer(relay, shared, graph, receiver, method, source)?;
-                chain.add_layers(slot, next, layers, span);
-                pending.push(next);
-            } else {
-                let (body, args) = terminal(relay, shared, receiver, method)?;
-                chain.entries.entry((slot, body, args)).or_default().push((source, span));
+            let (layers, destination) = transfer(relay, shared, graph, receiver, method)?;
+            match destination {
+                Destination::Never => continue,
+                Destination::Parameter(index) => {
+                    if source.0.method.is_some() || source.1.is_some() {
+                        return None;
+                    }
+                    let next = (source, index);
+                    chain.add_layers(slot, next, layers, span);
+                    pending.push(next);
+                }
+                Destination::Body(body, args) => {
+                    let entry = Entry { root: slot, layers, body, args };
+                    chain.entries.entry(entry).or_default().push((source, span));
+                }
             }
         }
     }
@@ -147,23 +172,6 @@ fn identity(method: &Callee) -> Vec<Type> {
     (0..method.type_args.len() as u32).map(Type::Param).collect()
 }
 
-fn terminal(
-    relay: &Relay,
-    shared: &Shared,
-    receiver: &Type,
-    method: &Callee,
-) -> Option<(Origin, Vec<Type>)> {
-    let Type::Named(named) = receiver else { return None };
-    let (target, mut args) = select(shared, named, method)?;
-    let body = (target, None);
-    if relay.slots.contains_key(&body) {
-        return None;
-    }
-    args.truncate(args.len().checked_sub(method.type_args.len())?);
-    args.extend(identity(method));
-    Some((body, args))
-}
-
 /// A transparent wrapper's only obligation is its call on the inner receiver.
 fn transfer(
     relay: &Relay,
@@ -171,36 +179,39 @@ fn transfer(
     graph: &Calls,
     mut receiver: &Type,
     method: &Callee,
-    source: Origin,
-) -> Option<(Slot, Vec<Vec<Type>>)> {
-    if source.0.method.is_some() || source.1.is_some() {
-        return None;
-    }
+) -> Option<(Vec<Vec<Type>>, Destination)> {
     let mut layers = Vec::new();
     while let Type::Named(named) = receiver {
+        if named.item == shared.builtin.never {
+            return Some((layers, Destination::Never));
+        }
+        let (target, mut args) = select(shared, named, method)?;
+        let body = (target, None);
+        if !relay.slots.contains_key(&body) && !is_open(receiver) {
+            args.truncate(args.len().checked_sub(method.type_args.len())?);
+            args.extend(identity(method));
+            return Some((layers, Destination::Body(body, args)));
+        }
         let [inner] = named.args.as_ref() else { return None };
-        layers.push(wrapper_arguments(relay, shared, graph, named, method)?);
+        if target.item != named.item || !graph.direct.contains(&body) {
+            return None;
+        }
+        layers.push(wrapper_arguments(relay, body, named, method)?);
         receiver = inner;
     }
     let Type::Param(index) = receiver else { return None };
     if layers.is_empty() {
         layers.push(identity(method));
     }
-    Some(((source, *index), layers))
+    Some((layers, Destination::Parameter(*index)))
 }
 
 fn wrapper_arguments(
     relay: &Relay,
-    shared: &Shared,
-    graph: &Calls,
+    body: Origin,
     named: &super::Named,
     method: &Callee,
 ) -> Option<Vec<Type>> {
-    let (target, _) = select(shared, named, method)?;
-    let body = (target, None);
-    if target.item != named.item || !graph.direct.contains(&body) {
-        return None;
-    }
     let [(0, call)] = relay.methods.get(&body)?.as_slice() else { return None };
     if !same_method(call, method)
         || call.type_args.iter().any(|ty| ty.any(&|t| *t == Type::Param(0)))
