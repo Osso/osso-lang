@@ -1755,6 +1755,7 @@ fn ordering_checks_generic_errors_used_only_in_compare() {
         pub pure fn compare(self, other: A<T>) -> int { let _a: int ! T = Ok(0); 0 }
     }
     fn less<T: Ord>(x: T, y: T) -> bool { x < y }
+    pure fn first<T, L: OrderedList<T>>(xs: L) -> Option<T> { xs.min() }
     fn ignore<T: Ord>(_x: T) -> int { 0 }";
     let check = |expression, tuple_codes: &[&str]| {
         let body = format!("let a = A {{ x: value }}; let _ = {expression};");
@@ -1773,6 +1774,7 @@ fn ordering_checks_generic_errors_used_only_in_compare() {
         "[a, a].sorted()",
         "[a, a].min()",
         "[a, a].max()",
+        "first([a, a])",
         "less(a, a)",
     ] {
         check(expression, &["E0310"]);
@@ -1787,12 +1789,41 @@ fn custom_for_checks_generic_errors_used_only_in_next() {
     let declaration = "struct A<T>: Iterate<int> {
         x: T,
         pub fn next(mut self) -> Option<int> { let _a: int ! T = Ok(0); None }
-    }";
-    assert_implicit_body_error_codes(
-        declaration,
-        "let mut a = A { x: value }; for _ in a {}",
-        &["E0310"],
-    );
+    }
+    fn relay<U: Iterate<int>>(u: U) { for _ in u {} }";
+    for action in ["for _ in a {}", "relay(a);"] {
+        let body = format!("let mut a = A {{ x: value }}; {action}");
+        assert_implicit_body_error_codes(declaration, &body, &["E0310"]);
+    }
+}
+
+#[test]
+fn generic_trait_receiver_checks_errors_used_only_in_the_impl() {
+    let declaration = "trait Sink { fn send(self); }
+    struct A<T>: Sink {
+        x: T,
+        pub fn send(self) { let _error: int ! T = Ok(0); }
+    }
+    fn relay<U: Sink>(sink: U) { sink.send(); }
+    fn forward<X: Sink, Y>(_other: Y, sink: X) { relay(sink); }";
+    for call in ["relay(a);", "forward((3, 4), a);"] {
+        let body = format!("let mut a = A {{ x: value }}; {call}");
+        assert_implicit_body_error_codes(declaration, &body, &["E0310"]);
+    }
+}
+
+#[test]
+fn generic_trait_receiver_checks_default_errors_only_without_an_override() {
+    let check = |method| {
+        analysis_codes(&format!(
+            "trait Sink<T> {{ fn send(self) {{ let _error: int ! T = Ok(0); }} }}
+            struct A<T>: Sink<T> {{ x: T, {method} }}
+            fn relay<T, U: Sink<T>>(sink: U, _value: T) {{ sink.send(); }}
+            fn main() {{ let mut a = A {{ x: (1, 2) }}; relay(a, (1, 2)); }}"
+        ))
+    };
+    assert_eq!(check("pub fn send(self) {}"), NONE);
+    assert_eq!(check(""), ["E0310"]);
 }
 
 #[test]
