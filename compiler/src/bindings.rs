@@ -85,11 +85,7 @@ fn build(root: &Path, project: &Project) -> Result<(PathBuf, Vec<PathBuf>), Stri
         return Err(format!("{}: {help}", source.join(MANIFEST).display()));
     }
     let object = object(after.all);
-    if protected.contains(&object) {
-        return Err(input_collision(&object).to_string());
-    }
-    remove_old_objects(&directory, &protected).map_err(fail)?;
-    std::fs::rename(built, &object).map_err(fail)?;
+    publish_object(&built, &object, &protected).map_err(fail)?;
     std::fs::remove_dir_all(target).map_err(fail)?;
     Ok((object, after.files))
 }
@@ -141,7 +137,7 @@ fn input_paths(
 ) -> io::Result<HashSet<PathBuf>> {
     let mut paths = HashSet::new();
     for input in sources.iter().chain(bindings) {
-        let mut path = input.clone();
+        let mut path = std::path::absolute(input)?;
         loop {
             let parent = path.parent().expect("a file has a parent").canonicalize()?;
             let entry = parent.join(path.file_name().expect("an input has a file name"));
@@ -228,8 +224,12 @@ fn hash_files(root: &Path) -> io::Result<CrateHash> {
     Ok(CrateHash { files, inputs, all: hasher.finish() })
 }
 
-fn remove_old_objects(directory: &Path, protected: &HashSet<PathBuf>) -> io::Result<()> {
-    for entry in directory.canonicalize()?.read_dir()? {
+fn publish_object(built: &Path, object: &Path, protected: &HashSet<PathBuf>) -> io::Result<()> {
+    if protected.contains(object) {
+        return Err(input_collision(object));
+    }
+    let directory = object.parent().expect("objects are in the binding cache");
+    for entry in directory.read_dir()? {
         let entry = entry?;
         let path = entry.path();
         if path.extension().is_some_and(|extension| extension == "so")
@@ -239,5 +239,5 @@ fn remove_old_objects(directory: &Path, protected: &HashSet<PathBuf>) -> io::Res
             std::fs::remove_file(path)?;
         }
     }
-    Ok(())
+    std::fs::rename(built, object)
 }
