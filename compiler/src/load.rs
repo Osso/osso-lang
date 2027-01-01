@@ -217,8 +217,10 @@ fn profile_map_replaces_only_its_own_entry() {
     let original = b"fn main() {}\n";
     fs::write(&source, original).unwrap();
     std::os::unix::fs::symlink(&source, &map).unwrap();
-    write_map(&map, [(10, 27, "main".into())], 256).unwrap();
-    assert_eq!(fs::read(&map).unwrap(), b"10a 11 main\n");
+    let names = [(10, 27, "main".into()), (27, 28, "next".into())];
+    let entries = names.into_iter().inspect(|_| assert_eq!(fs::read(&map).unwrap(), original));
+    write_map(&map, entries, 256).unwrap();
+    assert_eq!(fs::read(&map).unwrap(), b"10a 11 main\n11b 1 next\n");
     assert_eq!(fs::read(&source).unwrap(), original);
     fs::remove_dir_all(root).unwrap();
 }
