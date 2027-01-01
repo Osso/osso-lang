@@ -991,6 +991,16 @@ impl<'a> Prover<'a> {
         lookup(list).or_else(|| closures::equated_value(list, state, lookup))
     }
 
+    /// Avoid a quantified mirror relation for every unread index.
+    fn compared_reverse(&self, view: &str, other: &str, state: &mut State) {
+        if !self.reversed.is_empty()
+            && let Some(items) = self.reversed_literals.get(other)
+            && let Some(source) = self.known_reverse(view, state)
+        {
+            state.path.push(format!("(=> (= {view} {other}) (= {source} {items}))"));
+        }
+    }
+
     fn reverse_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
         if let Some(source) = self.known_reverse(list, state) {
             return Ok(source);
@@ -2094,19 +2104,24 @@ impl<'a> Prover<'a> {
             return Ok(equal);
         }
         self.check_equality(ty, &mut Vec::new())?;
-        if matches!(kind, Kind::List(_)) && !self.in_closure {
-            self.compared_keys(a, b, state)?;
-            self.compared_keys(b, a, state)?;
+        match kind {
+            Kind::List(_) | Kind::Bytes => self.sequence_equality(a, b, ty, kind, state),
+            _ => Ok(format!("(= {a} {b})")),
         }
-        // A direct equality to a literal determines the opposite sequence without
-        // asking the solver to instantiate an index quantifier for every row.
-        if matches!(kind, Kind::List(_)) && !self.reversed.is_empty() && !self.in_closure {
-            for (literal, view) in [(a, b), (b, a)] {
-                if let Some(items) = self.reversed_literals.get(literal)
-                    && let Some(source) = self.known_reverse(view, state)
-                {
-                    state.path.push(format!("(=> (= {literal} {view}) (= {source} {items}))"));
-                }
+    }
+
+    fn sequence_equality(
+        &mut self,
+        a: &str,
+        b: &str,
+        ty: &Type,
+        kind: &Kind,
+        state: &mut State,
+    ) -> Step<Term> {
+        if matches!(kind, Kind::List(_)) && !self.in_closure {
+            for (view, other) in [(a, b), (b, a)] {
+                self.compared_keys(view, other, state)?;
+                self.compared_reverse(view, other, state);
             }
         }
         // Reversing both lists preserves equality and inequality.
@@ -2114,7 +2129,7 @@ impl<'a> Prover<'a> {
             (Some(left), Some(right)) => (left.as_str(), right.as_str()),
             _ => (a, b),
         };
-        if self.in_closure || !matches!(kind, Kind::List(_) | Kind::Bytes) {
+        if self.in_closure {
             return Ok(format!("(= {a} {b})"));
         }
         // Keep the equality visible even when only the combined term would be shortened.

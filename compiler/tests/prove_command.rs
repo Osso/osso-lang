@@ -1041,6 +1041,22 @@ fn main() {}
 }
 
 #[test]
+fn reversed_literal_equality_constrains_all_64_source_items() {
+    let file = "reverse_literal.osl";
+    let items = (0..64).collect::<Vec<_>>();
+    let reversed = items.iter().rev().collect::<Vec<_>>();
+    write_program(
+        file,
+        &format!(
+            "pure fn back(xs: List<int>) -> bool requires xs.reversed() == {reversed:?} ensures result {{ xs == {items:?} }}\n"
+        ),
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains(r#"proved: reverse_literal "back""#), "{report}");
+}
+
+#[test]
 fn list_reversal_preserves_length_and_mirrors_order() {
     let file = "list_reversal.osl";
     write_program(
