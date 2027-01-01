@@ -133,13 +133,16 @@ fn check_destination(path: &Path, protected: &HashSet<PathBuf>) -> io::Result<()
             path.display()
         )));
     }
-    if path.is_dir() {
-        return Err(io::Error::other(format!(
+    match path.metadata() {
+        Ok(meta) if meta.is_dir() => Err(io::Error::other(format!(
             "{} is a directory; expected a Rust build file",
             path.display()
-        )));
+        ))),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(io::Error::new(error.kind(), format!("{}: {error}", path.display())))
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Replacing an intermediate link also changes the file an input reads.

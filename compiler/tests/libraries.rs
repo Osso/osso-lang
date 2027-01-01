@@ -589,6 +589,13 @@ fn binding_support_writes_do_not_follow_links_into_sources() {
     assert_eq!(std::fs::read(&rust).unwrap(), rust_before);
     std::fs::remove_file(&support).unwrap();
     std::fs::create_dir_all(support.join("src")).unwrap();
+    let manifest = support.join("Cargo.toml");
+    symlink("Cargo.toml", &manifest).unwrap();
+    let (_, errors, code) = build();
+    assert_eq!(code, 2, "{errors}");
+    assert!(errors.contains("osso-binding/Cargo.toml"), "{errors}");
+    assert_eq!(manifest.read_link().unwrap(), Path::new("Cargo.toml"));
+    std::fs::remove_file(manifest).unwrap();
     symlink(&source, support.join("src/lib.rs")).unwrap();
     std::fs::hard_link(&rust, support.join("Cargo.toml")).unwrap();
     let (_, errors, code) = build();
