@@ -1932,6 +1932,49 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
 }
 
 #[test]
+fn mixed_recursive_trait_receiver_branches_forward_error_demands() {
+    let check = |arguments: [&str; 6], receiver: &str| {
+        let names = ["Mid", "Other", "More0", "More1", "More2", "More3"];
+        let wrappers = names
+            .into_iter()
+            .zip(arguments)
+            .map(|(name, args)| {
+                format!(
+                    "struct {name}<U: Sink>: Sink {{
+                        s: U,
+                        pub fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ self.s.send({args}); }}
+                    }}"
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let branches = names.map(|name| format!("step({name} {{ s: u }});")).join("\n");
+        analysis_codes(&format!(
+            "trait Sink {{ fn send<X, Y, Z>(self, x: X, y: Y, z: Z); }}
+            impl Sink for int {{
+                fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ let _result: int ! X = Ok(0); }}
+            }}
+            impl Sink for bool {{ fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{}} }}
+            {wrappers}
+            fn wrap<U: Sink>(u: U) {{ u.send(1, 2, 3); {branches} }}
+            fn step<U: Sink>(u: U) {{ wrap(Other {{ s: u }}); }}
+            fn main() {{ wrap({receiver}); }}"
+        ))
+    };
+
+    assert_eq!(check(["y, z, x"; 6], "0"), NONE, "permutations only");
+    assert_eq!(check(["y, z, (x, 1)"; 6], "0"), ["E0310"], "tuple on every branch");
+
+    // More2 introduces a tuple in Z. Only More3 can move it to X, which int demands.
+    let keep_z = "y, x, z";
+    let mut split = [keep_z, keep_z, keep_z, keep_z, "x, y, (z, 1)", keep_z];
+    assert_eq!(check(split, "0"), NONE, "tuple stays in Z");
+    split[5] = "z, x, y";
+    assert_eq!(check(split, "0"), ["E0310"], "tuple reaches X across branches");
+    assert_eq!(check(split, "true"), NONE, "bool does not demand X");
+}
+
+#[test]
 fn forwarded_ordering_checks_errors_used_only_in_compare() {
     let start = "struct Failure {}
         struct A<T>: Ord {
