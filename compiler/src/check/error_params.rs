@@ -14,7 +14,8 @@ type Group = Arc<[Type]>;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Parameter {
-    Error(u32, Type),
+    Error(u32),
+    Supplied(Type),
     Argument(u32),
     Compared(u32, u32),
     AgainstClosed(u32),
@@ -464,9 +465,9 @@ fn parameters(group: &[Type], args: &[Type]) -> Arc<Parameters> {
     let mut found = Parameters::default();
     for member in group {
         if let Type::Param(i) = member {
-            // Two recursive edges can grow the same argument but supply different errors.
-            // Only the declared argument is finite, not the accumulated substitution.
-            found.members.insert(Parameter::Error(*i, args[*i as usize].clone()));
+            // Permuting the arguments of bare members leaves their union unchanged.
+            found.members.insert(Parameter::Error(*i));
+            found.members.insert(Parameter::Supplied(args[*i as usize].clone()));
             continue;
         }
         record_parameters(member, |i| {
