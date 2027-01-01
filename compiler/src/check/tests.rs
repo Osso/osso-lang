@@ -1332,6 +1332,29 @@ fn a_method_rename_must_fit_the_arguments() {
 }
 
 #[test]
+fn method_edits_check_and_keep_explicit_type_arguments() {
+    for call in [
+        "[1].leng::<int>()",
+        "len::<int>([1])",
+        "[1].mapp::<int, str>(x => 1)",
+        "[1].mapp::<str>(x => 1)",
+        "map::<str>([1], x => 1)",
+    ] {
+        let found = body_errors(&format!("let _ = {call};"));
+        assert!(found.len() == 1 && found[0].contains("[call it as `value."), "{found:?}");
+    }
+    assert_eq!(
+        body_errors("let _ = [1].mapp::<num>(x => 1);"),
+        ["E0404 `List<int>` has no method `mapp` <map>"]
+    );
+    assert_eq!(
+        body_errors("let _ = map::<num>([1], x => 1);"),
+        ["E0400 `map` is a method, not a function <[1].map::<num>(x => 1)>"]
+    );
+    assert!(body_errors("let xs: List<num> = [1].map::<num>(x => 1);").is_empty());
+}
+
+#[test]
 fn method_edits_check_nested_types_without_losing_contextual_conversions() {
     for (setup, item) in [
         ("let mut xs = [[1]];", r#"["a"]"#),

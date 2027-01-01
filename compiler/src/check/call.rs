@@ -23,7 +23,7 @@ use std::ops::Range;
 
 type CheckedArgument<'a> = (&'a ast::Argument, hir::Expr);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct CallEdit<'a> {
     written: &'a [ast::Type],
     args: &'a [CheckedArgument<'a>],
@@ -263,19 +263,8 @@ impl<'a> Checker<'a> {
     }
 
     fn callable_function(&self, signature: &FunctionSignature, edit: CallEdit<'_>) -> bool {
-        let CallEdit { written, args, grouped } = edit;
-        if grouped
-            && (args.len() != signature.params.len() || args.iter().any(|(arg, _)| !arg.is_plain()))
-        {
-            return false;
-        }
-        if written.len() > signature.generics.len() {
-            return false;
-        }
-        // The explicit arguments follow the enclosing type's unwritten parameters.
-        let mut types = vec![Type::Unknown; signature.outer_generics];
-        types.extend(written.iter().map(|ty| self.resolve_written(ty).0));
-        self.arguments_match(signature, args, &types, None)
+        let outer = vec![Type::Unknown; signature.outer_generics];
+        self.arguments_match(signature, edit, outer, None)
     }
 
     fn callable_member(&self, signature: &TypeSignature, name: &str, edit: CallEdit<'_>) -> bool {
@@ -975,7 +964,14 @@ impl<'a> Checker<'a> {
             {
                 let value = self.infer(&receiver.value, Want::Any);
                 let mut checked = self.check_stray(others);
-                self.suggest_method_call(error, name, (&receiver.value, &value), &checked, span);
+                let edit = CallEdit { written: type_args, args: &checked, grouped: false };
+                self.suggest_method_call(
+                    error,
+                    (name, callee.span),
+                    (&receiver.value, &value),
+                    edit,
+                    span,
+                );
                 checked.insert(0, (receiver, value));
                 checked
             } else {
@@ -1414,9 +1410,9 @@ impl<'a> Checker<'a> {
     fn suggest_method_call(
         &mut self,
         error: usize,
-        name: &Name,
+        (name, callee): (&Name, Span),
         (receiver, value): (&ast::Expr, &hir::Expr),
-        others: &[CheckedArgument<'_>],
+        edit: CallEdit<'_>,
         span: Span,
     ) {
         let ty = self.inference.resolve(&value.ty);
@@ -1426,8 +1422,8 @@ impl<'a> Checker<'a> {
         let Some(method) = self.find_method(&ty, &name.text) else { return };
         let message = format!("`{}` is a method, not a function", name.text);
         let diagnostic = Diagnostic::new("E0400", name.span, message);
-        let diagnostic = if self.can_suggest_call(value, &method, others) {
-            diagnostic.fix(span, self.method_rewrite(receiver, name, others, span))
+        let diagnostic = if self.can_suggest_call(value, &method, edit) {
+            diagnostic.fix(span, self.method_rewrite(receiver, callee, edit.args, span))
         } else {
             diagnostic.help(method_help(method.signature))
         };
@@ -1439,7 +1435,7 @@ impl<'a> Checker<'a> {
     fn method_rewrite(
         &self,
         receiver: &ast::Expr,
-        name: &Name,
+        callee: Span,
         others: &[CheckedArgument<'_>],
         span: Span,
     ) -> String {
@@ -1462,7 +1458,7 @@ impl<'a> Checker<'a> {
                 | ast::ExprKind::Match { .. }
         );
         let receiver = if needs_parentheses { format!("({text})") } else { text.to_string() };
-        format!("{receiver}.{}({prefix}{others})", name.text)
+        format!("{receiver}.{}({prefix}{others})", self.text(callee))
     }
 
     // Methods
@@ -1502,7 +1498,8 @@ impl<'a> Checker<'a> {
         let Some(Method { mut callee, signature }) = found else {
             let checked = self.check_stray(args);
             if ty != Type::Unknown {
-                self.unknown_method(&receiver, &ty, name, &checked, span);
+                let edit = CallEdit { written: type_args, args: &checked, grouped: false };
+                self.unknown_method(&receiver, &ty, name, edit, span);
             }
             return self.invalid(span);
         };
@@ -1645,7 +1642,7 @@ impl<'a> Checker<'a> {
         receiver: &hir::Expr,
         ty: &Type,
         name: &Name,
-        args: &[CheckedArgument<'_>],
+        edit: CallEdit<'_>,
         span: Span,
     ) {
         let ty_text = self.show(ty);
@@ -1669,7 +1666,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let redundant = |diagnostic: Diagnostic| {
-            if args.is_empty() {
+            if edit.args.is_empty() {
                 diagnostic.fix(Span { start: receiver.span.end, end: span.end }, "")
             } else {
                 diagnostic
@@ -1692,7 +1689,7 @@ impl<'a> Checker<'a> {
             }
             _ => self.similar_method(error, ty, name),
         };
-        let error = self.check_method_fix(error, receiver, ty, args);
+        let error = self.check_method_fix(error, receiver, ty, edit);
         self.report(error);
     }
 
@@ -1702,33 +1699,39 @@ impl<'a> Checker<'a> {
         self.locals[index].mutable && self.depths[index] == self.depth && !self.is_byte_index(value)
     }
 
-    fn can_suggest_call(
-        &self,
-        receiver: &hir::Expr,
-        method: &Method,
-        args: &[CheckedArgument<'_>],
-    ) -> bool {
+    fn can_suggest_call(&self, receiver: &hir::Expr, method: &Method, edit: CallEdit<'_>) -> bool {
         let signature = method.signature;
         if signature.receiver == Some(true) && !self.mutable_argument(receiver) {
             return false;
         }
         let callee = &method.callee;
-        self.arguments_match(signature, args, &callee.type_args, callee.implementer.as_ref())
+        self.arguments_match(signature, edit, callee.type_args.clone(), callee.implementer.as_ref())
     }
 
     fn arguments_match(
         &self,
         signature: &FunctionSignature,
-        args: &[CheckedArgument<'_>],
-        types: &[Type],
+        edit: CallEdit<'_>,
+        mut types: Vec<Type>,
         implementer: Option<&Type>,
     ) -> bool {
+        let CallEdit { written, args, grouped } = edit;
+        if grouped
+            && (args.len() != signature.params.len() || args.iter().any(|(arg, _)| !arg.is_plain()))
+        {
+            return false;
+        }
+        if written.len() > signature.generics.len() {
+            return false;
+        }
+        // Method arguments follow the enclosing type's parameters.
+        types.extend(written.iter().map(|ty| self.resolve_written(ty).0));
         let mut given = vec![false; signature.params.len()];
         let mut locate = argument_positions(signature);
         for (index, (arg, found)) in args.iter().enumerate() {
             let Some(position) = locate(index, arg) else { return false };
             let param = &signature.params[position];
-            let target = param.ty.substitute(types, implementer);
+            let target = param.ty.substitute(&types, implementer);
             if given[position]
                 || param.mutable != arg.mutable
                 || (arg.mutable && !self.mutable_argument(found))
@@ -1828,7 +1831,7 @@ impl<'a> Checker<'a> {
         mut error: Diagnostic,
         receiver: &hir::Expr,
         ty: &Type,
-        args: &[CheckedArgument<'_>],
+        edit: CallEdit<'_>,
     ) -> Diagnostic {
         let Some(fix) = &error.fix else { return error };
         if fix.span != error.span {
@@ -1836,7 +1839,7 @@ impl<'a> Checker<'a> {
         }
         let method = self.find_method(ty, &fix.replacement);
         error.help = match method {
-            Some(method) if self.can_suggest_call(receiver, &method, args) => {
+            Some(method) if self.can_suggest_call(receiver, &method, edit) => {
                 return error;
             }
             Some(method) => Some(method_help(method.signature)),
@@ -1869,7 +1872,7 @@ impl<'a> Checker<'a> {
             }
             return error.help(format!("call it as `{}::{}`", owner.name, example_call(signature)));
         }
-        if !self.can_suggest_call(receiver, &method, &[]) {
+        if !self.can_suggest_call(receiver, &method, CallEdit::default()) {
             return error.help(method_help(signature));
         }
         if signature.name == name.text {
