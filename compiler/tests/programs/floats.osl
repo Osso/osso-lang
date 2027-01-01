@@ -1,3 +1,6 @@
+use std::binary;
+use std::binary::FloatFormat;
+
 struct Point {
     x: float,
     y: float,
@@ -56,6 +59,41 @@ fn main() {
         assert(zero.atan().show() == expected);
     }
     let inf = 1f / 0f;
+    let smallest = 5e-324f;
+    for (value, expected_fraction, expected_exponent) in [
+        (1f, 0.5f, 1),
+        (0.125f, 0.5f, -2),
+        (-6.5f, -0.8125f, 3),
+        (-smallest, -0.5f, -1073),
+        (1.7976931348623157e308f, 0.9999999999999999f, 1024),
+    ] {
+        let (fraction, exponent) = value.frexp();
+        assert(fraction == expected_fraction && exponent == expected_exponent);
+        assert(fraction.ldexp(exponent) == value);
+    }
+    let payload_nan = binary::float_from_bits(0xfff8000000000042, FloatFormat::F64).unwrap_or(0f);
+    assert(payload_nan.is_nan());
+    for value in [0f, -0f, inf, -inf, payload_nan] {
+        let bits = binary::float_bits(value, FloatFormat::F64);
+        let (fraction, exponent) = value.frexp();
+        assert(exponent == 0 && binary::float_bits(fraction, FloatFormat::F64) == bits);
+        for scale in [big, -big] {
+            assert(binary::float_bits(value.ldexp(scale), FloatFormat::F64) == bits);
+        }
+    }
+    assert(1.5f.ldexp(4) == 24f);
+    assert((-6f).ldexp(-2) == -1.5f);
+    assert(1.5f.ldexp(-1074) == 2f * smallest);
+    assert(2.5f.ldexp(-1074) == 2f * smallest);
+    // Rounding this value to a subnormal before the final halving would give zero.
+    assert(1.0000000000000002f.ldexp(-1075) == smallest);
+    for exponent in [1024, big] {
+        assert(1f.ldexp(exponent) == inf && (-1f).ldexp(exponent) == -inf);
+    }
+    for exponent in [-1075, -big] {
+        assert(1f.ldexp(exponent).show() == "0.0");
+        assert((-1f).ldexp(exponent).show() == "-0.0");
+    }
     for value in [nan, inf, -inf, 1.5f, -1.5f] {
         assert(value.asin().is_nan());
         assert(value.acos().is_nan());
