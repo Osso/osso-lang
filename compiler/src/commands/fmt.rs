@@ -60,15 +60,15 @@ fn collect_sources(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 
 /// Returns whether the file needs a change. Without `check`, it also writes the change.
 fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool, String> {
-    let name = shown_path(path).display().to_string();
-    let report = |error| format!("error: {name}: {error}");
+    let shown = shown_path(path);
     // A short relative name can be readable even when the absolute path exceeds PATH_MAX.
     let target = path.canonicalize();
-    if let Ok(file) = &target
-        && !projects.seen.insert(file.clone())
-    {
+    let key = target.as_ref().unwrap_or(&shown);
+    if !projects.seen.insert(key.clone()) {
         return Ok(false);
     }
+    let name = shown.display().to_string();
+    let report = |error| format!("error: {name}: {error}");
     let source = std::fs::read_to_string(path).map_err(report)?;
     let fixed = target
         .as_deref()

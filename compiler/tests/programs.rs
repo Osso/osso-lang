@@ -556,14 +556,14 @@ fn fmt_check_names_the_files_and_the_command() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn fmt_check_accepts_a_formatted_file_from_a_cwd_longer_than_path_max() {
+fn fmt_checks_relative_paths_once_from_a_cwd_longer_than_path_max() {
     use std::fs::{File, create_dir, remove_dir_all, write};
     use std::os::fd::AsRawFd;
 
     let root =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-long-cwd-{}", std::process::id()));
     create_dir(&root).expect("create long cwd fixture");
-    let run_check = || -> std::io::Result<Output> {
+    let run_check = || -> std::io::Result<(Output, Output)> {
         // Keep each path passed to the kernel short by opening one directory at a time.
         let fd_path = |dir: &File| PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
         let component = "d".repeat(250);
@@ -574,16 +574,23 @@ fn fmt_check_accepts_a_formatted_file_from_a_cwd_longer_than_path_max() {
             dir = File::open(child)?;
         }
         let cwd = fd_path(&dir);
+        let check = || {
+            Command::new(env!("CARGO_BIN_EXE_osso"))
+                .args(["fmt", "--check", "main.osl", "./main.osl"])
+                .current_dir(&cwd)
+                .output()
+        };
         write(cwd.join("main.osl"), "fn main() {}\n")?;
-        Command::new(env!("CARGO_BIN_EXE_osso"))
-            .args(["fmt", "--check", "main.osl"])
-            .current_dir(cwd)
-            .output()
+        let clean = check()?;
+        write(cwd.join("main.osl"), "fn main(){}\n")?;
+        Ok((clean, check()?))
     };
     let result = run_check();
     remove_dir_all(&root).expect("remove long cwd fixture");
-    let result = result.expect("run fmt --check from the long cwd fixture");
-    assert_eq!(result.status.code(), Some(0), "{result:?}");
+    let (clean, dirty) = result.expect("run fmt --check from the long cwd fixture");
+    assert_eq!(clean.status.code(), Some(0), "{clean:?}");
+    assert_eq!(dirty.status.code(), Some(1), "{dirty:?}");
+    assert_eq!(dirty.stdout, b"main.osl\n");
 }
 
 #[test]
