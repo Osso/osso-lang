@@ -2069,6 +2069,13 @@ impl<'a> Prover<'a> {
         Ok(())
     }
 
+    pub(super) fn mirrored_items(&self, source: &str, view: &str) -> Term {
+        self.for_items(source, |index, item| {
+            let mirror = format!("(- {} 1 {index})", self.length(source));
+            format!("(= {item} {})", item_at(view, &mirror))
+        })
+    }
+
     /// Z3 needs an index to use the facts about a mapped list.
     pub(super) fn lists_equal(&self, left: &str, right: &str) -> Term {
         let same =

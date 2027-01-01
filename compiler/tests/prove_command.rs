@@ -1077,6 +1077,14 @@ pure fn snapshot(xs: List<int>) -> List<int>
     original[0] = xs[0] + 1;
     reversed
 }
+pure fn reverse_input(xs: List<int>) -> bool
+    requires xs.reversed() == [3, 2, 1]
+    ensures result
+{ xs == [1, 2, 3] }
+pure fn reverse_alias(xs: List<int>, ys: List<int>) -> int
+    requires xs.reversed() == ys && ys == [3, 2, 1]
+    ensures result == 123
+{ xs.fold(0, (acc, item) => acc * 10 + item) }
 pure fn reverse_fold(xs: List<int>) -> int
     requires xs.len() == 3
     ensures result == 100 * xs[2] + 10 * xs[1] + xs[0]
@@ -1124,6 +1132,8 @@ fn main() {}
             r#"disproved: list_reversal "unequal_sources_reverse_to_equal""#,
             r#"unknown: list_reversal "same_map_source""#,
             r#"proved: list_reversal "snapshot""#,
+            r#"proved: list_reversal "reverse_input""#,
+            r#"proved: list_reversal "reverse_alias""#,
             r#"proved: list_reversal "reverse_fold""#,
             r#"proved: list_reversal "literal_fold""#,
             r#"proved: list_reversal "intermediate""#,

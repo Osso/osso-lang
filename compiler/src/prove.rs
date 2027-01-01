@@ -984,6 +984,7 @@ impl<'a> Prover<'a> {
         }
         let view = self.symbol(ty)?;
         state.path.push(format!("(= (seq.len {view}) {})", self.length(list)));
+        state.path.push(self.mirrored_items(list, &view));
         self.reversed.insert(view.clone(), list.into());
         Ok(view)
     }
