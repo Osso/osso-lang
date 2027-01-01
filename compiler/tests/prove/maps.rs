@@ -558,6 +558,7 @@ fn reversal_preserves_members_and_distinct_counts_until_an_edit() {
     write_program(
         file,
         r#"pure fn add(xs: List<int>, x: int) ensures true {
+    assert((xs.reversed() + [2]).contains(x) == (xs.contains(x) || x == 2));
     let rows = (xs + xs).reversed();
     assert(rows.contains(x) == xs.contains(x));
     let mut s = Set::from(rows);
@@ -568,6 +569,11 @@ fn reversal_preserves_members_and_distinct_counts_until_an_edit() {
 }
 pure fn keys(m: Map<int, int>) -> int ensures result == m.len() {
     Set::from(m.keys().reversed()).len()
+}
+pure fn nested(m: Map<int, int>) -> bool requires m.len() == 2 ensures result {
+    let rows = m.entries().reversed();
+    let n = Set::from(rows).len();
+    n != 2 || ![rows].contains([(7, 8), (7, 8)])
 }
 pure fn edited(xs: List<int>) -> int requires xs == [1, 2] ensures result == 2 {
     let mut r = xs.reversed();
@@ -583,6 +589,7 @@ pure fn edited(xs: List<int>) -> int requires xs == [1, 2] ensures result == 2 {
         [
             r#"proved: reversed_members "add""#,
             r#"proved: reversed_members "keys""#,
+            r#"proved: reversed_members "nested""#,
             r#"disproved: reversed_members "edited""#,
         ],
         "{report}"

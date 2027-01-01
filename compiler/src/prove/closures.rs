@@ -1217,8 +1217,8 @@ impl<'a> Prover<'a> {
             return Ok(format!("(+ (ite {yes} 1 0) (ite {no} 1 0))"));
         }
         self.check_equality(&item, &mut Vec::new())?;
-        let rows = set;
-        let set = &self.distinct_source(rows).to_owned();
+        let rows = self.undoubled(set).to_owned();
+        let set = &self.distinct_source(&rows).to_owned();
         let exact = self.fold_length(set, state).filter(|&n| n <= STEP_LIMIT);
         // A callback retains its result expression, not the path of the sample item.
         if self.in_closure
@@ -1240,9 +1240,8 @@ impl<'a> Prover<'a> {
             self.callback_set_counts(ty, &count, &all_rows)?;
             return Ok(size);
         }
-        if rows != set {
-            // Set writes refer to the original row order.
-            state.path.push(format!("(= ({count} {rows}) {size})"));
+        if &rows != set {
+            self.record_reversed_count(&rows, &count, &size, state);
         }
         let length = self.length(set);
         state.path.push(bounds(&size, &length));
@@ -1259,6 +1258,15 @@ impl<'a> Prover<'a> {
         }
         self.record_set_counts(ty, &count, state);
         Ok(size)
+    }
+
+    /// Writes and nested equality can observe the reversed rows themselves.
+    fn record_reversed_count(&self, rows: &str, count: &str, size: &str, state: &mut State) {
+        state.path.push(format!("(= ({count} {rows}) {size})"));
+        if let Some(n) = self.fold_length(rows, state).filter(|&n| n <= STEP_LIMIT) {
+            let occurrences = Self::first_occurrences(rows, n);
+            state.path.push(format!("(= {size} {occurrences})"));
+        }
     }
 
     fn record_pair_reads(&mut self, pairs: Vec<Term>, state: &mut State) -> Step<()> {
@@ -1398,13 +1406,13 @@ impl<'a> Prover<'a> {
     }
 
     pub(super) fn membership(&self, list: &str, key: &str, state: &mut State) -> Term {
-        self.snapshot_membership(self.distinct_source(list), key, state);
+        self.snapshot_membership(list, key, state);
         self.membership_facts(list, key, state)
     }
 
     /// A filter or concatenation may share snapshots. Visit each source once per key.
     fn snapshot_membership(&self, list: &str, key: &str, state: &mut State) {
-        if self.set_views.is_empty() && self.filters.is_empty() {
+        if self.set_views.is_empty() && self.filters.is_empty() && self.reversed.is_empty() {
             return;
         }
         let mut pending = vec![list];
@@ -1413,7 +1421,12 @@ impl<'a> Prover<'a> {
             if !seen.insert(source) {
                 continue;
             }
-            if let Some((ty, set)) = self.set_views.get(source) {
+            if let Some(original) = self.reversed.get(source) {
+                let unit = one_item(key);
+                let hit = self.list_contains(original, key);
+                state.path.push(format!("(= (seq.contains {source} {unit}) {hit})"));
+                pending.push(original);
+            } else if let Some((ty, set)) = self.set_views.get(source) {
                 self.set_write_facts(ty, key, state);
                 let member = self.membership_facts(set, key, state);
                 let original = self.list_contains(source, key);
@@ -1450,29 +1463,28 @@ impl<'a> Prover<'a> {
         }
     }
 
-    /// Reversal and doubling preserve members and their distinct count, not order.
-    fn distinct_source<'b>(&'b self, mut list: &'b str) -> &'b str {
-        loop {
-            if let Some(source) = self.reversed.get(list) {
-                list = source;
-            } else if let Some((left, right)) = self.concatenations.get(list)
-                && left == right
-            {
-                list = left;
-            } else {
-                return list;
-            }
+    /// Never expand a shared doubling chain just to count its members.
+    fn undoubled<'b>(&'b self, mut list: &'b str) -> &'b str {
+        while let Some((left, right)) = self.concatenations.get(list)
+            && left == right
+        {
+            list = left;
         }
+        list
+    }
+
+    /// Reversal and doubling preserve members and their distinct count, not order.
+    fn distinct_source<'b>(&'b self, list: &'b str) -> &'b str {
+        let mut rows = self.undoubled(list);
+        while let Some(source) = self.reversed.get(rows) {
+            rows = self.undoubled(source);
+        }
+        rows
     }
 
     fn membership_facts(&self, list: &str, key: &str, state: &mut State) -> Term {
-        let rows = list;
-        let list = self.distinct_source(rows);
+        let list = self.distinct_source(list);
         let hit = self.list_contains(list, key);
-        if rows != list {
-            let unit = one_item(key);
-            state.path.push(format!("(= (seq.contains {rows} {unit}) {hit})"));
-        }
         if let Some(current) = self.projections.get(key) {
             let matches = self.projected_membership(list, current);
             state.path.push(format!("(= {hit} {matches})"));
