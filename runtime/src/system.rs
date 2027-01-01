@@ -369,6 +369,9 @@ pub fn find_fs(name: &str) -> Option<Native> {
         "metadata_bytes" => native!(Effect::Files, |a| {
             with_byte_path(&a.value(0), |path| fs::symlink_metadata(path).map(metadata))
         }),
+        "target_metadata_bytes" => native!(Effect::Files, |a| {
+            with_byte_path(&a.value(0), |path| fs::metadata(path).map(metadata))
+        }),
         "canonical" => native!(Effect::Files, |a| {
             let path = a.value(0);
             result(path.as_str(), fs::canonicalize(path.as_str()).and_then(utf8_path), Value::str)

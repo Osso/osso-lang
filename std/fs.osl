@@ -192,6 +192,15 @@ pub fn metadata(path: str) -> Metadata ! IoError;
 /// Like `metadata`, but takes the exact path bytes. Does not follow the final symbolic link.
 pub fn metadata_bytes(path: bytes) -> Metadata ! IoError;
 
+/// Follows symbolic links and describes the target. A dangling link gives an error.
+/// Use `reader.metadata()` to describe a file you already have open.
+pub fn target_metadata(path: str) -> Metadata ! IoError {
+    target_metadata_bytes(path.to_bytes())
+}
+
+/// Like `target_metadata`, but takes the exact path bytes.
+pub fn target_metadata_bytes(path: bytes) -> Metadata ! IoError;
+
 /// The absolute path without symbolic links, `.` and `..`. The path must exist.
 pub fn canonical(path: str) -> str ! IoError;
 
