@@ -317,6 +317,8 @@ Use `input.read(limit)?` when you want to process bytes as they become available
 
 Use `std::io::read_up_to(count)` to read directly from standard input or `fs::Reader.read_up_to(count)` to read directly from a file. With all three forms, a count of zero or less returns empty bytes without consuming input. The buffer grows as bytes arrive. If a read returns `IoError`, file input keeps the partial bytes for the next read, but standard input discards them.
 
+A successful `fs::Reader.seek` clears pending bytes; a failed seek keeps them for the next read.
+
 ### Batch small writes to standard output
 
 Use `io::BufferedStdout {}` to group small byte writes. It writes the whole buffer when it reaches 65,536 bytes. Dropping the buffer does not flush it. Save the result of the work, flush, then propagate the error with `?`. This sends pending bytes on success and when a read returns an early error.
