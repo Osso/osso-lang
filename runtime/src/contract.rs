@@ -573,7 +573,7 @@ impl Source<'_> {
 fn smaller<'a>(shape: &Shape, value: &'a Value) -> Box<dyn Iterator<Item = Value> + 'a> {
     match (shape, value.data()) {
         (Shape::Bool, _) if value.is_true() => Box::new(std::iter::once(Value::FALSE)),
-        (Shape::Num, Some(Data::Ratio(_))) => Box::new(std::iter::once(number::floor(value))),
+        (Shape::Num, Some(Data::Ratio(_))) => Box::new(smaller_ratios(value)),
         (Shape::Int | Shape::Num, _) => Box::new(smaller_ints(value).into_iter()),
         (Shape::Float, _) => {
             let number = value.as_float().expect("the shape is the one of the value");
@@ -643,6 +643,15 @@ fn smaller_ints(value: &Value) -> Vec<Value> {
         found.push(Value::big(-&*number));
     }
     found
+}
+
+fn smaller_ratios(value: &Value) -> impl Iterator<Item = Value> {
+    let denominator = number::denominator(value);
+    let numerators = smaller_ints(&number::numerator(value));
+    let ratios = numerators.into_iter().map(move |n| {
+        number::divide(&n, &denominator).expect("a reduced fraction has a positive denominator")
+    });
+    std::iter::once(number::floor(value)).chain(ratios)
 }
 
 fn smaller_floats(number: f64) -> Vec<f64> {
