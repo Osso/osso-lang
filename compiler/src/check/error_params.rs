@@ -738,15 +738,13 @@ fn propagate(
                 continue;
             }
             let module = caller.0.item.module;
-            if reported.contains(&(module, *span)) {
-                continue;
-            }
             let show = |ty: &Type| show_in_caller(shared, caller.0, ty);
-            if let Some(error) = substituted_error(&members, *span, show) {
-                reported.insert((module, *span));
-                errors.push((module, error));
-            } else if needs_forwarding(&members) {
-                pending.push((*caller, members.into(), expanded));
+            match substituted_error(&members, *span, show) {
+                Some(error) if reported.insert((module, *span)) => errors.push((module, error)),
+                None if needs_forwarding(&members) => {
+                    pending.push((*caller, members.into(), expanded))
+                }
+                _ => {}
             }
         }
     }
