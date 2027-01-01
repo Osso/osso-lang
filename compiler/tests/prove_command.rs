@@ -922,6 +922,51 @@ pure fn from_num() -> bool
     assert_eq!(trusts, ["int::pow, int::to_float", "int::pow, num::to_float"], "{report}");
 }
 
+#[test]
+fn fixed_powers_to_float_prove_within_the_bit_budget() {
+    let file = "fixed_powers_to_float.osl";
+    write_program(
+        file,
+        r#"pure fn cents() -> float
+    ensures result == 1.25f
+{ (125 / 10.pow(2)).to_float() }
+pure fn large() -> float
+    ensures result == 1e23f
+{ 10.pow(23).to_float() }
+pure fn negative() -> float
+    ensures result == -243f
+{ (-3).pow(5).to_float() }
+pure fn third() -> float
+    ensures result == 0.1111111111111111f
+{ (1 / 3).pow(2).to_float() }
+pure fn zero_to_zero() -> float
+    ensures result == 1f
+{ 0.pow(0).to_float() }
+pure fn zero_to_five() -> float
+    ensures result == 0f
+{ 0.pow(5).to_float() }
+pure fn over_budget() -> bool
+    ensures result
+{ (2.pow(1024) + 1).pow(4).to_float() == float::infinity() }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: fixed_powers_to_float "cents""#,
+            r#"proved: fixed_powers_to_float "large""#,
+            r#"proved: fixed_powers_to_float "negative""#,
+            r#"proved: fixed_powers_to_float "third""#,
+            r#"proved: fixed_powers_to_float "zero_to_zero""#,
+            r#"proved: fixed_powers_to_float "zero_to_five""#,
+            r#"unknown: fixed_powers_to_float "over_budget""#,
+        ],
+        "{report}"
+    );
+}
+
 // Z3 4.16.0 reported no counterexample for the integer round trip.
 #[test]
 fn symbolic_to_float_disproves_inexact_round_trips_and_leaves_unbounded_inputs_unknown() {
