@@ -301,6 +301,12 @@ On a match, the model asserts that `part + rest` for a prefix, or `rest + part` 
 
 The prover writes binary64 zero literals as `(_ +zero 11 53)` and `(_ -zero 11 53)`. For scalar `==` and literal patterns, if either operand evaluates to one of these terms, the prover uses `fp.isZero` on the other operand. This includes `x == z` after `let z = 0f;`. It negates the predicate for `!=`. Both signs match; NaN does not. The rewrite adds no path facts. Other scalar float equality uses `fp.eq`.
 
+## Exact float conversion to `num`
+
+`float::to_num` uses the finite check to select `Some(fp.to_real(x))` or `None`. On the current proof path it also adds a fact guarded by that same check: the exact real value is strictly below `0.0` if and only if `fp.lt` puts `x` below positive float zero. This lets the two `trunc()` bodies use the same sign test for a finite input.
+
+The exact conversion preserves strict negativity for finite nonzero inputs. Both signs of zero convert to real zero, and neither is strictly less than positive float zero. For NaN and either infinity the guard is false, so the fact does not constrain `fp.to_real`, which is unspecified on those inputs. The option is `None` in those cases.
+
 ## Boolean and text order
 
 `compiler/src/prove/solver.rs` defines `bool_before(a, b)` as `!a && b`. It defines `text_before(a, b)` by comparing `text_key(a)` and `text_key(b)` with Z3's `str.<`. If the keys are equal, it compares the original string terms with `str.<`. Direct `<` uses these predicates, `>` swaps the operands, and `<=` and `>=` negate the opposite strict comparison.

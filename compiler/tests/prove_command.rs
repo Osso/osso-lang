@@ -868,7 +868,7 @@ pure fn finite_after_rounding() -> float
 }
 
 #[test]
-fn float_to_num_proves_finite_presence_and_exact_values() {
+fn float_to_num_proves_presence_exact_values_and_truncation_agreement() {
     let file = "float_to_num.osl";
     write_program(
         file,
@@ -887,20 +887,32 @@ pure fn values() -> bool
         && (1f / 0f).to_num() == None
         && (-1f / 0f).to_num() == None
 }
+pure fn truncation_agrees(x: float) -> bool
+    requires x.is_finite()
+    ensures result
+{ x.to_num().unwrap_or(0).trunc() == x.trunc() }
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"proved: float_to_num "presence""#, r#"proved: float_to_num "values""#],
+        [
+            r#"proved: float_to_num "presence""#,
+            r#"proved: float_to_num "values""#,
+            r#"proved: float_to_num "truncation_agrees""#,
+        ],
         "{report}"
     );
     let trusts: Vec<_> =
         report.lines().filter_map(|line| line.strip_prefix("  trusts the models of: ")).collect();
     assert_eq!(
         trusts,
-        ["Option::is_some, float::is_finite, float::to_num", "float::to_num, int::pow"],
+        [
+            "Option::is_some, float::is_finite, float::to_num",
+            "float::to_num, int::pow",
+            "Option::unwrap_or, float::ceil, float::floor, float::is_finite, float::to_num, num::ceil, num::floor",
+        ],
         "{report}"
     );
 }
