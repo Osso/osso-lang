@@ -563,7 +563,7 @@ fn fmt_checks_relative_paths_once_from_a_cwd_longer_than_path_max() {
     let root =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fmt-long-cwd-{}", std::process::id()));
     create_dir(&root).expect("create long cwd fixture");
-    let run_check = || -> std::io::Result<(Output, Output)> {
+    let run_check = || -> std::io::Result<(Output, Output, Output, String)> {
         // Keep each path passed to the kernel short by opening one directory at a time.
         let fd_path = |dir: &File| PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
         let component = "d".repeat(250);
@@ -574,20 +574,27 @@ fn fmt_checks_relative_paths_once_from_a_cwd_longer_than_path_max() {
             dir = File::open(child)?;
         }
         let cwd = fd_path(&dir);
-        let check = || {
+        let format = |options: &[&str]| {
             Command::new(env!("CARGO_BIN_EXE_osso"))
-                .args(["fmt", "--check", "main.osl", "./main.osl"])
+                .arg("fmt")
+                .args(options)
+                .args(["main.osl", "./main.osl"])
                 .current_dir(&cwd)
                 .output()
         };
         write(cwd.join("main.osl"), "fn main() {}\n")?;
-        let clean = check()?;
+        let clean = format(&["--check"])?;
         write(cwd.join("main.osl"), "fn main(){}\n")?;
-        Ok((clean, check()?))
+        let dirty = format(&["--check"])?;
+        let edit = format(&[])?;
+        Ok((clean, dirty, edit, std::fs::read_to_string(cwd.join("main.osl"))?))
     };
     let result = run_check();
     remove_dir_all(&root).expect("remove long cwd fixture");
-    let (clean, dirty) = result.expect("run fmt --check from the long cwd fixture");
+    let (clean, dirty, edit, contents) = result.expect("run fmt from the long cwd fixture");
+    assert!(edit.status.success(), "{edit:?}");
+    assert_eq!(edit.stdout, b"main.osl\n");
+    assert_eq!(contents, "fn main() {}\n");
     assert_eq!(clean.status.code(), Some(0), "{clean:?}");
     assert_eq!(dirty.status.code(), Some(1), "{dirty:?}");
     assert_eq!(dirty.stdout, b"main.osl\n");

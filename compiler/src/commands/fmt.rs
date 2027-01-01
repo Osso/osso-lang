@@ -84,7 +84,12 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     }
     report_line!("{name}");
     if !check {
-        write_source(&target.map_err(report)?, &formatted).map_err(report)?;
+        let destination = if path.symlink_metadata().map_err(report)?.is_file() {
+            path
+        } else {
+            &target.map_err(report)?
+        };
+        write_source(destination, &formatted).map_err(report)?;
     }
     Ok(true)
 }
