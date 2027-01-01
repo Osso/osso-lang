@@ -2285,6 +2285,43 @@ fn recursive_fields_and_calls_detect_rotating_unions_at_equal_compressed_paths()
 }
 
 #[test]
+fn recursive_fields_and_calls_detect_a_distinct_union_member_after_rotation() {
+    const ALIASES: &str = "type Two<A, B> = Other | A | B;
+        type Three<A, B, C> = Other | A | B | C;";
+    let fields = "struct Slot<X, Y> { value: int ! X | Y }
+        struct Node<A, B, C, P> {
+            slot: Slot<E<(Two<A, B>, P)>, E<(Three<A, B, C>, P)>>,
+            next: Option<Node<C, A, B, List<P>>>,
+        }
+        fn probe(root: Node<FIRST, int, int, int>) {}";
+    let calls = "struct F<T> {}
+        fn slot<X, Y>(x: X, y: Y) {
+            let result: int ! X | Y = Err(x);
+            print(result);
+        }
+        fn node<A, B, C, P>(a: A, b: B, c: C, p: P) {
+            let left: F<Two<A, B>> = F {};
+            let right: F<Three<A, B, C>> = F {};
+            slot(E { v: (left, p) }, E { v: (right, p) });
+            node(c, a, b, [p]);
+        }
+        fn probe(t: FIRST) { node(t, 1, 2, 3); }";
+    // The unions stay equal until `str` rotates into C.
+    for (example, expected) in [
+        (fields, ["E<(Other | int, List<List<int>>)>", "E<(Other | int | str, List<List<int>>)>"]),
+        (
+            calls,
+            ["E<(F<Other | int>, List<List<int>>)>", "E<(F<Other | int | str>, List<List<int>>)>"],
+        ),
+    ] {
+        assert_masked_recursive_union_conflict(expected, |first| {
+            let source = example.replace("FIRST", first);
+            format!("{RECURSIVE_EXPANSION_ERRORS} {ALIASES} {source}")
+        });
+    }
+}
+
+#[test]
 fn recursive_fields_and_calls_detect_swaps_at_equal_compressed_paths() {
     let fields = "struct Slot<X, Y> { value: int ! X | Y }
         struct Node<A, B, C, P> {
