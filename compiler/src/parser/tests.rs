@@ -435,7 +435,7 @@ fn a_keyword_is_not_a_name() {
     assert!(division.contains("`//` starts a comment"), "{division}");
     assert_eq!(
         help("fn f() { let (mut a, b) = c; }"),
-        "bind `a` without `mut`, then write `let mut a = a;`"
+        "bind `a` without `mut`, then write `let mut a;`"
     );
     assert_eq!(
         codes("fn f() { let (mut a, mut b) = c; for mut d in e {} let y = ; }"),

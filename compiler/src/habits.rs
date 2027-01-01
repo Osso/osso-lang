@@ -412,7 +412,7 @@ mod tests {
             ("let x = True;", "`true`"),
             ("let x = P { ...a, ...b };", "`Type { ...old, field: other.field }`"),
             ("for i in range(3) {}", "`0..n`"),
-            ("for i in 0..3 { i += 1; }", "`let mut i = i;`"),
+            ("for i in 0..3 { i += 1; }", "`let mut i;`"),
             ("const x = 1;", "`let name = value;`"),
             ("if 1 === 1 {}", "`==`"),
             ("let x = f\"a\";", "remove `f`"),

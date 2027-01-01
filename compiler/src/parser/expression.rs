@@ -1339,6 +1339,11 @@ impl Parser<'_> {
     fn let_statement(&mut self) -> Parse<StatementKind> {
         self.advance();
         let mutable = self.eat(Token::Mut);
+        if mutable && self.peek() == Token::Ident && self.ahead(1) == Token::Semicolon {
+            let name = self.name()?;
+            self.advance();
+            return Ok(StatementKind::Rebind(name));
+        }
         let pattern = self.let_pattern()?;
         let ty = if self.eat(Token::Colon) { Some(self.ty()?) } else { None };
         if self.peek() == Token::Semicolon {

@@ -1365,7 +1365,7 @@ impl<'a> Checker<'a> {
             };
             let help = format!(
                 "{caller}; for a local copy, remove `mut` from parameter `{name}` and start the \
-                 function with `let mut {name} = {name};`",
+                 function with `let mut {name};`",
                 name = param.name
             );
             self.report(Diagnostic::new("E0407", arg.value.span, message).help(help));

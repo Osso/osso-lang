@@ -85,6 +85,7 @@ The parser reads type arguments on `Self`, but `check` rejects them with E0301. 
 ```ebnf
 block    = '{' { stmt } [ expr ] '}' ;
 stmt     = 'let' [ 'mut' ] pattern [ ':' type ] '=' expr [ 'else' block ] ';'
+         | 'let' 'mut' IDENT ';'
          | place assign_op expr ';'
          | expr ';' | block_expr ;
 assign_op = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;

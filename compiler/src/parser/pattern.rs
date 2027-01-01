@@ -24,7 +24,7 @@ impl Parser<'_> {
             return;
         }
         let name = if self.peek() == Token::Ident { self.text() } else { "part" };
-        let help = format!("bind `{name}` without `mut`, then write `let mut {name} = {name};`");
+        let help = format!("bind `{name}` without `mut`, then write `let mut {name};`");
         self.report(Diagnostic::new("E0100", span, "a pattern has no `mut`").help(help));
     }
 

@@ -246,6 +246,8 @@ pub struct Statement {
 
 #[derive(Debug)]
 pub enum StatementKind {
+    /// `let mut x;` shadows an existing local with a mutable copy.
+    Rebind(Name),
     Let {
         mutable: bool,
         pattern: Pattern,

@@ -1684,9 +1684,27 @@ impl<'a> Checker<'a> {
 
     // Statements
 
+    fn rebind(&mut self, name: &'a ast::Name) -> Statement {
+        let span = name.span;
+        let value = if let Some(local) = self.local(&name.text) {
+            self.check_not_in_place(local, span);
+            hir::Expr { kind: ExprKind::Local(local), ty: self.local_type(local), span }
+        } else {
+            let message = format!("there is no local `{}` to copy", name.text);
+            let help = format!("give the new variable a value: `let mut {} = ...;`", name.text);
+            self.report(Diagnostic::new("E0152", span, message).help(help));
+            self.invalid(span)
+        };
+        let ty = value.ty.clone();
+        let copy = self.declare(&name.text, ty.clone(), true, span);
+        let pattern = hir::Pattern { kind: hir::PatternKind::Binding(copy), ty, span };
+        Statement::Let { pattern, value, otherwise: None }
+    }
+
     /// Also returns whether the code after the statement cannot be reached.
     fn statement(&mut self, statement: &'a ast::Statement) -> (Statement, bool) {
         match &statement.kind {
+            ast::StatementKind::Rebind(name) => (self.rebind(name), false),
             ast::StatementKind::Let { mutable, pattern, ty, value, otherwise } => {
                 let value = match ty {
                     Some(ty) => {
@@ -1849,7 +1867,7 @@ impl<'a> Checker<'a> {
             self.report(if &*name == "self" || before.ends_with("let") {
                 error.fix(Span::new(start, start), "mut ")
             } else {
-                let copy = format!("change a copy: `let mut {name} = {name};`");
+                let copy = format!("change a copy: `let mut {name};`");
                 error.help(if self.matched.contains(&local) {
                     format!("{copy}; or change the matched value itself: `match mut value` or `= mut value`")
                 } else {

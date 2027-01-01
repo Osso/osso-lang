@@ -2425,7 +2425,7 @@ fn a_pattern_changes_parts_in_place() {
     assert_eq!(
         body("match a { Some(x) => x.push(2), None => {} }"),
         [
-            "E0408 `x` is not mutable [change a copy: `let mut x = x;`; or change the matched value itself: `match mut value` or `= mut value`]"
+            "E0408 `x` is not mutable [change a copy: `let mut x;`; or change the matched value itself: `match mut value` or `= mut value`]"
         ]
     );
     assert_eq!(
@@ -2756,17 +2756,35 @@ fn the_type_of_an_unknown_value_is_no_second_error() {
 }
 
 #[test]
+fn a_mutable_copy_requires_a_visible_local() {
+    for source in [
+        "fn f() { let mut x; }",
+        "const x: int = 1; fn f() { let mut x; }",
+        "fn x() {} fn f() { let mut x; }",
+        "fn f() { if true { let x = 1; } let mut x; }",
+    ] {
+        assert_eq!(
+            errors(source),
+            [
+                "E0152 there is no local `x` to copy [give the new variable a value: `let mut x = ...;`]"
+            ]
+        );
+    }
+    assert_eq!(body_errors("let x = 1; let mut x; x += 1;"), NONE);
+}
+
+#[test]
 fn a_local_copy_uses_the_parameter_not_the_argument_name() {
     let source = "fn fill(tag: int, mut entries: List<int>) { entries.push(tag); }
                   fn f() { let mut data = [1]; fill(entries: data, tag: 2); }";
     let messages = errors(source);
     assert_eq!(messages.len(), 1);
     assert!(messages[0].contains("write `mut data`"));
-    assert!(messages[0].contains("`let mut entries = entries;`"));
+    assert!(messages[0].contains("`let mut entries;`"));
     assert_eq!(errors(&source.replace("entries: data", "entries: mut data")), NONE);
     let copy = source
         .replace("mut entries:", "entries:")
-        .replace("entries.push", "let mut entries = entries; entries.push");
+        .replace("entries.push", "let mut entries; entries.push");
     assert_eq!(errors(&copy), NONE);
 }
 
@@ -2789,7 +2807,7 @@ fn only_mutable_variables_change() {
     assert_eq!(
         errors(&format!("{start} fn f() {{ let mut a = [0]; add(a); }}")),
         [
-            "E0407 the function changes this argument, so the call must say `mut` [write `mut a` when `a` must change here too; for a local copy, remove `mut` from parameter `xs` and start the function with `let mut xs = xs;`]"
+            "E0407 the function changes this argument, so the call must say `mut` [write `mut a` when `a` must change here too; for a local copy, remove `mut` from parameter `xs` and start the function with `let mut xs;`]"
         ]
     );
     assert_eq!(
@@ -2802,7 +2820,7 @@ fn only_mutable_variables_change() {
         assert_eq!(
             errors(&format!("{start} fn f() {{ {call}; }}")),
             [
-                "E0407 the function changes the variable of the caller, and this is not a `let mut` variable [store it in a `let mut` variable and write `mut` before it; for a local copy, remove `mut` from parameter `xs` and start the function with `let mut xs = xs;`]"
+                "E0407 the function changes the variable of the caller, and this is not a `let mut` variable [store it in a `let mut` variable and write `mut` before it; for a local copy, remove `mut` from parameter `xs` and start the function with `let mut xs;`]"
             ]
         );
     }
