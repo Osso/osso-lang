@@ -645,7 +645,11 @@ fn check_rejects_a_growing_tuple_error_under_a_memory_limit() {
     let output = check_under_memory_limit("tuple.osl", source);
     let stderr = text(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("error[E0310]: an error must be a declared type"), "{stderr}");
+    let errors: Vec<_> = stderr.lines().filter(|line| line.starts_with("error[")).collect();
+    assert_eq!(errors.len(), 1, "{stderr}");
+    let message = errors[0];
+    assert!(message.starts_with("error[E0310]: an error must be a declared type"), "{stderr}");
+    assert!(message.ends_with("; found `(Y, int)`"), "{stderr}");
     assert!(stderr.contains("tuple.osl:3:"), "{stderr}");
 }
 
