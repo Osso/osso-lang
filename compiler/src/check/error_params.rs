@@ -232,13 +232,17 @@ fn implementation(
 ) -> Option<(BodyId, Vec<Type>)> {
     let Type::Named(receiver) = callee.implementer.as_ref()? else { return None };
     let candidates = shared.candidates(receiver, TraitQuery::Trait(callee.item));
-    let (item, methods, mut args) = if let Some(&item) = candidates.last() {
-        let Signature::Impl { generics, target: Type::Named(target), methods, .. } =
+    // The candidate list includes child traits. Each parent has its own implementation.
+    let direct = candidates.iter().find_map(|&item| {
+        let Signature::Impl { generics, implemented, target: Type::Named(target), methods } =
             shared.signatures.get(item)
         else {
             return None;
         };
-        (item, methods, target.arguments_for(receiver, generics.len())?)
+        (implemented.item == callee.item).then_some((item, methods, target, generics.len()))
+    });
+    let (item, methods, mut args) = if let Some((item, methods, target, count)) = direct {
+        (item, methods, target.arguments_for(receiver, count)?)
     } else {
         let owner = shared.signatures.of_type(receiver.item)?;
         (receiver.item, &owner.methods, receiver.args.to_vec())

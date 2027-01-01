@@ -1658,7 +1658,9 @@ fn concrete_trait_dispatch_checks_a_method_type_argument_used_as_a_body_error() 
                 print(result);
             }
         }
-        impl Sink for bool { fn send<T>(self, _value: T) {} }";
+        impl Sink for bool { fn send<T>(self, _value: T) {} }
+        trait Child: Sink {}
+        impl Child for int {}";
     let check = |call| analysis_codes(&format!("{start} fn main() {{ {call}; }}"));
     assert_eq!(check("0.send((1, 2))"), ["E0310"]);
     assert_eq!(check("0.send(Failure {})"), NONE);
