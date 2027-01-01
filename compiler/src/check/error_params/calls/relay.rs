@@ -40,12 +40,13 @@ fn collect(shared: &Shared, callers: &Callers, generic: Vec<(Origin, u32, Callee
         }
         relay.methods.entry(origin).or_default().push((slot, method));
     }
+    // Each predecessor inherits the same width. Finish the widest routes first
+    // so the first visit to a slot also gives its maximum.
+    pending.sort_unstable_by_key(|&(_, _, width)| width);
     while let Some((callee, slot, width)) = pending.pop() {
-        let reached = relay.slots.entry(callee).or_default().entry(slot).or_default();
-        if *reached >= width {
-            continue;
-        }
-        *reached = width;
+        let slots = relay.slots.entry(callee).or_default();
+        let std::collections::btree_map::Entry::Vacant(entry) = slots.entry(slot) else { continue };
+        entry.insert(width);
         for (source, (args, _)) in callers.get(&callee).into_iter().flatten() {
             args[slot as usize].visit_until(&mut |ty| {
                 if let Type::Param(i) = ty {
@@ -81,7 +82,9 @@ impl Relay {
         generic: Vec<(Origin, u32, Callee)>,
     ) -> Self {
         let mut relay = collect(shared, &graph.callers, generic);
-        for (caller, edge) in routes(&mut relay, &graph.callers) {
+        let starts = routes(&mut relay, &graph.callers);
+        relay.limit_branching(&graph.callers);
+        for (caller, edge) in starts {
             relay.bind(graph, caller, &Receivers::new(), edge);
         }
         relay
@@ -116,9 +119,7 @@ impl Relay {
         let site = (callee, span.start);
         let depth = composed.get(&site).copied().unwrap_or(0);
         let compose = !known.is_empty()
-            && (depth == 0
-                || (caller.0 == callee.0
-                    && depth < self.wrapper_limit(callee, &args, &graph.callers)));
+            && (depth == 0 || (caller.0 == callee.0 && depth < self.wrapper_limit(callee, &args)));
         let (receivers, grew) = bind_receivers(&self.slots[&callee], &mut args, known, compose);
         if receivers.is_empty() {
             return;
@@ -138,26 +139,30 @@ impl Relay {
         graph.edge(caller, (node, args, span));
     }
 
+    /// Check the declared graph once, before adding specialized receiver nodes.
+    /// Repeating multiple recursive routes could generate exponentially many types.
+    fn limit_branching(&mut self, callers: &Callers) {
+        for (&source, edges) in &self.forwards {
+            if edges.len() < 2 || !edges.iter().any(|edge| edge.0 == source) {
+                continue;
+            }
+            let mut cycles =
+                edges.iter().filter(|edge| super::super::recursive(callers, source, edge.0));
+            if cycles.nth(1).is_some() {
+                self.slots.get_mut(&source).unwrap().values_mut().for_each(|width| *width = 1);
+            }
+        }
+    }
+
     /// A forwarding method can shift an error through one type argument per layer.
-    /// Repeat only a linear self-wrap: multiple recursive routes or copies of the
-    /// receiver could generate exponentially many types.
-    fn wrapper_limit(&self, callee: Origin, args: &[Type], callers: &Callers) -> usize {
+    fn wrapper_limit(&self, callee: Origin, args: &[Type]) -> usize {
         let slots = &self.slots[&callee];
         if slots.len() != 1 {
             return 1;
         }
         let (&slot, &width) = slots.first_key_value().unwrap();
         let Type::Named(named) = &args[slot as usize] else { return 1 };
-        if !matches!(&named.args[..], [Type::Param(i)] if *i == slot) {
-            return 1;
-        }
-        let mut cycles = self
-            .forwards
-            .get(&callee)
-            .into_iter()
-            .flatten()
-            .filter(|(target, _, _)| super::super::recursive(callers, callee, *target));
-        if cycles.next().is_some() && cycles.next().is_none() { width } else { 1 }
+        if matches!(&named.args[..], [Type::Param(i)] if *i == slot) { width } else { 1 }
     }
 }
 

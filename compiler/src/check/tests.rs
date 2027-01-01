@@ -1882,8 +1882,7 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
     assert_eq!(check("(x, 1)", two), NONE);
     assert_eq!(check("(x, 1)", three), ["E0310"]);
 
-    let helpers = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }
-        fn other<U: Sink>(u: U) { u.send(1, 2, 3); }";
+    let helpers = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }";
     for (calls, helpers) in
         [("u.send(1, 2, 3);", ""), ("via(u);", helpers), ("u.send(1, 2, 3); via(u);", helpers)]
     {
