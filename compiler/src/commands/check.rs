@@ -20,7 +20,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let mut project = match load(Path::new(path)) {
+    let project = match load(Path::new(path)).and_then(|project| project.with_tests()) {
         Ok(project) => project,
         Err(message) => return fail(message),
     };
@@ -28,7 +28,6 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(bindings) => bindings,
         Err(message) => return fail(message),
     };
-    project.include_tests();
     let program = parse(project.sources);
     let errors = match analyze(&program, &bindings.interfaces()) {
         Ok(analysis) => match wrong_main(&program, &analysis, &project.name) {

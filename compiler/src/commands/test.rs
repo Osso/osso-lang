@@ -64,9 +64,9 @@ fn test(
     counts: bool,
 ) -> Result<bool, ExitCode> {
     let started = Instant::now();
-    let mut project = load_project(Path::new(path)).map_err(fail)?;
+    let project =
+        load_project(Path::new(path)).and_then(|project| project.with_tests()).map_err(fail)?;
     let root = project.root.clone();
-    project.include_tests();
     let mut inputs = project.inputs();
     let (program, mut analysis, bindings) = analyze_project(project)?;
     inputs.extend(std::mem::take(&mut analysis.included));

@@ -115,19 +115,18 @@ impl Projects {
             && !self.known.contains_key(root)
         {
             let root = root.clone();
-            let sources = with_fixes(project);
+            let sources = with_fixes(project.with_tests().ok()?);
             let text = find(&sources);
             self.known.insert(root, sources);
             if text.is_some() {
                 return text;
             }
         }
-        find(&with_fixes(project::load(&path).ok()?))
+        find(&with_fixes(project::load(&path).and_then(Project::with_tests).ok()?))
     }
 }
 
 fn with_fixes(mut project: Project) -> Vec<Source> {
-    project.include_tests();
     fix_sources(&mut project.sources);
     project.sources
 }

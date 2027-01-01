@@ -19,27 +19,30 @@ pub struct Project {
     pub root: Option<PathBuf>,
     /// The files of the project, without the standard library.
     pub sources: Vec<Source>,
-    /// The files `*.test.osl`.
-    pub tests: Vec<Source>,
+    /// Test paths and module names. Even commands that skip their contents protect these paths.
+    pub tests: Vec<(PathBuf, String)>,
 }
 
 impl Project {
-    /// Files loaded from disk, excluding the synthetic expression of `eval`.
+    /// Input paths, excluding the synthetic expression of `eval`.
     pub fn inputs(&self) -> Vec<PathBuf> {
         let mut inputs: Vec<_> = self
             .sources
             .iter()
-            .chain(&self.tests)
             .filter(|source| source.file.extension().is_some_and(|ext| ext == EXTENSION))
             .map(|source| source.file.clone())
+            .chain(self.tests.iter().map(|(file, _)| shown_path(file)))
             .collect();
         inputs.extend(self.root.as_ref().map(|root| root.join(MANIFEST)));
         inputs
     }
 
-    /// Move the test files into the sources for `check`, `test` and `fmt`.
-    pub fn include_tests(&mut self) {
-        self.sources.append(&mut self.tests);
+    /// Read the test files for `check`, `test` and `fmt`.
+    pub fn with_tests(mut self) -> Result<Self, String> {
+        for (file, name) in self.tests.drain(..) {
+            self.sources.push(read(&file, name)?);
+        }
+        Ok(self)
     }
 }
 
@@ -104,7 +107,7 @@ fn load_file(path: &Path) -> Result<Project, String> {
     let sources = vec![read(&source, name.clone())?];
     let mut tests = Vec::new();
     if test.is_file() {
-        tests.push(read(&test, format!("{name}{TEST_SUFFIX}"))?);
+        tests.push((test, format!("{name}{TEST_SUFFIX}")));
     }
     Ok(Project { name, root: None, sources, tests })
 }
@@ -134,12 +137,17 @@ fn load_project(root: &Path) -> Result<Project, String> {
     let mut files = Vec::new();
     collect_files(&directory, &mut files)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
-    let mut sources: Vec<Source> = Vec::new();
-    for file in &files {
+    let mut sources = Vec::new();
+    let mut tests = Vec::new();
+    for file in files {
         let relative = file.strip_prefix(&directory).expect("the file is in the directory");
-        sources.push(read(file, module_name(&name, relative)?)?);
+        let module = module_name(&name, relative)?;
+        if module.ends_with(TEST_SUFFIX) {
+            tests.push((file, module));
+        } else {
+            sources.push(read(&file, module)?);
+        }
     }
-    let (tests, sources) = sources.into_iter().partition(|s| s.name.ends_with(TEST_SUFFIX));
     Ok(Project { name, root: Some(root.to_path_buf()), sources, tests })
 }
 
