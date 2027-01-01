@@ -4450,6 +4450,9 @@ impl<'a> Prover<'a> {
             }
             "float::is_finite" => float_is_finite(a),
             "float::is_nan" => format!("(fp.isNaN {a})"),
+            "float::to_num" => {
+                self.option_value(ty, &float_is_finite(a), format!("(fp.to_real {a})"))?
+            }
             "int::min" | "num::min" => format!("(ite (< {b} {a}) {b} {a})"),
             "int::max" | "num::max" => format!("(ite (> {b} {a}) {b} {a})"),
             "num::fixed" => {

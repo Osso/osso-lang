@@ -868,6 +868,40 @@ pure fn finite_after_rounding() -> float
 }
 
 #[test]
+fn float_to_num_proves_finite_presence_and_exact_values() {
+    let file = "float_to_num.osl";
+    write_program(
+        file,
+        r#"pure fn presence(x: float) -> Option<num>
+    ensures result.is_some() == x.is_finite()
+{ x.to_num() }
+pure fn values() -> bool
+    ensures result
+{
+    let smallest = 1 / 2.pow(1074);
+    0.1f.to_num() == Some(3602879701896397 / 36028797018963968)
+        && 0f.to_num() == Some(0.0)
+        && (-0f).to_num() == Some(0.0)
+        && 5e-324f.to_num() == Some(smallest)
+        && (0f / 0f).to_num() == None
+        && (1f / 0f).to_num() == None
+        && (-1f / 0f).to_num() == None
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [r#"proved: float_to_num "presence""#, r#"proved: float_to_num "values""#],
+        "{report}"
+    );
+    let trusts: Vec<_> =
+        report.lines().filter_map(|line| line.strip_prefix("  trusts the models of: ")).collect();
+    assert_eq!(trusts, ["float::is_finite, float::to_num", "float::to_num, int::pow"], "{report}");
+}
+
+#[test]
 fn float_integer_rounding_proves_exact_results_and_replays_nonfinite_panics() {
     let file = "float_integer_rounding.osl";
     write_program(
