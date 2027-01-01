@@ -207,7 +207,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("float", "exp_m1") => return Some(Habit::Name("expm1")),
         ("float", "exp2") => "write `2f.pow(x)`",
         ("float", "sqr") => "write `x * x`",
-        ("float", "is_inf" | "is_infinite") => "write `x.abs() == 1f / 0f`",
+        ("float", "is_inf" | "is_infinite") => "write `x.abs() == float::infinity()`",
         ("num", "div") => {
             "`/` gives an exact `num`; for whole numbers, write `a.div(b)` in the place of `a / b`"
         }
@@ -280,13 +280,17 @@ pub fn module_name(module: &str, word: &str) -> Option<&'static str> {
 pub fn function(ty: &str, word: &str) -> Option<&'static str> {
     Some(match (ty, word) {
         ("float", "from") => "convert an `int` or `num` with `x.to_float()`",
-        ("float", "infinity" | "INFINITY" | "inf" | "INF") => "write `1f / 0f`",
-        ("float", "MAX" | "max_value") => "write `1f / 0f`, which is larger than all numbers",
-        ("float", "MIN" | "min_value") => "write `-1f / 0f`, which is smaller than all numbers",
+        ("float", "infinity" | "INFINITY" | "inf" | "INF") => "write `float::infinity()`",
+        ("float", "MAX" | "max_value") => {
+            "write `float::infinity()`, which is larger than all numbers"
+        }
+        ("float", "MIN" | "min_value") => {
+            "write `-float::infinity()`, which is smaller than all numbers"
+        }
         ("int", "MAX" | "MIN" | "max_value" | "min_value") => {
             "an `int` has no limit; start with `None` in an `Option<int>`, or write a number that is large enough"
         }
-        ("float", "nan" | "NAN" | "NaN") => "write `0f / 0f`",
+        ("float", "nan" | "NAN" | "NaN") => "write `float::nan()`",
         ("float", "PI") => "write `float::pi()`",
         ("float", "e" | "E") => "write `1f.exp()`",
         ("int", "from") => {

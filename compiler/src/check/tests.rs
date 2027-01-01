@@ -3406,7 +3406,7 @@ fn a_function_of_another_language_names_the_osso_form() {
     );
     assert_eq!(
         body_errors("let a = 0.5f.asin() + float::INFINITY;"),
-        ["E0404 `float` has no `INFINITY` [write `1f / 0f`]"]
+        ["E0404 `float` has no `INFINITY` [write `float::infinity()`]"]
     );
     assert_eq!(
         body_errors("let a = b\"a\".includes(b\"b\");"),
@@ -3718,7 +3718,10 @@ fn a_habit_of_another_language_names_the_osso_form() {
         ("print([1].to_bytes());", "`pack(list, Format::U8, Order::Big)?`"),
         ("print(str::from_utf8(b\"a\"));", "`data.to_str()`"),
         ("print(int::MAX);", "an `int` has no limit"),
-        ("print(float::MIN);", "`-1f / 0f`"),
+        ("print(float::MAX);", "`float::infinity()`"),
+        ("print(float::MIN);", "`-float::infinity()`"),
+        ("print(float::NAN);", "`float::nan()`"),
+        ("print(1f.is_infinite());", "`x.abs() == float::infinity()`"),
         ("print(bytes::from_list([1]));", "`pack(list, Format::U8, Order::Big)?`"),
         ("let b: bytes = [1];", "`pack(list, Format::U8, Order::Big)?`"),
         ("print(bytes([1]));", "`pack` of `std::binary`"),
