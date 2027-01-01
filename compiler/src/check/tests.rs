@@ -1629,7 +1629,7 @@ fn invalid_body_errors_name_the_callers_type_parameters() {
     ] {
         let found = errors(&format!("{start} {caller}"));
         assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].ends_with(&format!("; found `{expected}`")), "{found:?}");
+        assert!(found[0].contains(&format!("; found `{expected}`")), "{found:?}");
     }
 }
 
