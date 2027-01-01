@@ -569,6 +569,11 @@ pure fn joined(xs: List<int>, x: int, flag: bool) -> bool
 pure fn inside(xs: List<int>, flag: bool) -> bool
     ensures result == (flag && xs.contains(7))
 { (if flag { xs.reversed() + [2] } else { [3] }).contains(7) }
+pure fn sliced(xs: List<int>, flag: bool) -> bool
+    ensures result == (flag && xs.contains(7))
+{ (if flag { xs.reversed().slice(0..) + [2] } else { [3] }).contains(7) }
+pure fn partial(xs: List<int>) -> bool requires xs == [7, 2] ensures result
+{ xs.reversed().slice(0..1).contains(7) }
 pure fn wrong(xs: List<int>, x: int, flag: bool) -> bool
     requires xs.contains(x) && x != 2
     ensures result
@@ -583,6 +588,8 @@ pure fn wrong(xs: List<int>, x: int, flag: bool) -> bool
             r#"proved: chosen_reverse "choose""#,
             r#"proved: chosen_reverse "joined""#,
             r#"proved: chosen_reverse "inside""#,
+            r#"proved: chosen_reverse "sliced""#,
+            r#"disproved: chosen_reverse "partial""#,
             r#"disproved: chosen_reverse "wrong""#,
         ],
         "{report}"
@@ -677,6 +684,9 @@ pure fn zipped(xs: List<int>, ys: List<int>) -> int
     let rows = pairs.reversed();
     assert(Set::from(rows).len() == 2);
     assert([rows].contains([(2, 2), (1, 1)]));
+    let nested = (pairs.reversed() + ys.zip(ys)).reversed();
+    assert(Set::from(nested).len() == 2);
+    assert([nested].contains([(2, 2), (1, 1), (2, 2)]));
     Set::from(pairs).len()
 }
 pure fn repeated_pairs(xs: List<int>) -> int

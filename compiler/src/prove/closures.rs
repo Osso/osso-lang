@@ -1315,7 +1315,8 @@ impl<'a> Prover<'a> {
             if a != xs || b != ys {
                 state.path.push(format!("(=> (= {xs} {ys}) (= {size} {left} {right}))"));
             }
-            pending.extend([a, b]);
+            // The count can ignore order, but reads must still visit inner reversals.
+            pending.extend([self.undoubled(xs), self.undoubled(ys)]);
         }
         views
     }

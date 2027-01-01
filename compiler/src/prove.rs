@@ -3202,6 +3202,9 @@ impl<'a> Prover<'a> {
             };
             let part = if text {
                 this.text_slice(items, start, &end, &mut state, site)?
+            } else if start == "0" && end == length {
+                // A full slice preserves all snapshot facts, including reversal order.
+                items.clone()
             } else {
                 this.require(&mut state, format!("(<= 0 {start} {end} {length})"), site)?;
                 let length = format!("(- {end} {start})");
