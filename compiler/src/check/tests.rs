@@ -1862,7 +1862,7 @@ fn nested_trait_receivers_forward_generic_method_errors() {
 
 #[test]
 fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
-    let check = |third_arg, entry| {
+    let check = |third_arg, entry: &str| {
         analysis_codes(&format!(
             "trait Sink {{ fn send<X, Y, Z>(self, x: X, y: Y, z: Z); }}
             impl Sink for int {{
@@ -1875,16 +1875,26 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
             {entry}"
         ))
     };
-    let recursive = "fn wrap<U: Sink>(u: U) { u.send(1, 2, 3); wrap(Mid { s: u }); }
-        fn main() { wrap(0); }";
     let two = "fn main() { let sink = Mid { s: Mid { s: 0 } }; sink.send(1, 2, 3); }";
     let three = "fn main() { let sink = Mid { s: Mid { s: Mid { s: 0 } } }; sink.send(1, 2, 3); }";
 
     // One layer inserts a tuple. Two more move it to the first position.
     assert_eq!(check("(x, 1)", two), NONE);
     assert_eq!(check("(x, 1)", three), ["E0310"]);
-    assert_eq!(check("x", recursive), NONE);
-    assert_eq!(check("(x, 1)", recursive), ["E0310"]);
+
+    let helpers = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }
+        fn other<U: Sink>(u: U) { u.send(1, 2, 3); }";
+    for (calls, helpers) in
+        [("u.send(1, 2, 3);", ""), ("via(u);", helpers), ("u.send(1, 2, 3); via(u);", helpers)]
+    {
+        let recursive = format!(
+            "fn wrap<U: Sink>(u: U) {{ {calls} wrap(Mid {{ s: u }}); }}
+            fn main() {{ wrap(0); }}
+            {helpers}"
+        );
+        assert_eq!(check("x", &recursive), NONE, "{calls}");
+        assert_eq!(check("(x, 1)", &recursive), ["E0310"], "{calls}");
+    }
 }
 
 #[test]
