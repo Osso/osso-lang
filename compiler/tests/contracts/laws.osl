@@ -17,6 +17,12 @@ pure fn remainder(a: int, b: int) -> int
     a % b
 }
 
+pure fn rational_powers(x: num) -> bool
+    ensures result
+{
+    x.pow(0) == 1 && x.pow(2) == x * x
+}
+
 pure fn integer_powers(n: int) -> bool
     ensures result
 {
