@@ -975,6 +975,35 @@ fn main() {}
 }
 
 #[test]
+fn generated_fractional_counterexample_shrinks_to_one_third() {
+    let main = r#"pure fn fraction(n: num) -> float
+    ensures result.to_num() == Some(n)
+{ n.to_float() }
+fn main() {}
+"#;
+    let project = Project::new("generated_fraction", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#"failed: app "contract of fraction""#), "{report}");
+    assert!(report.lines().any(|line| line.trim() == "n = 1/3"), "{report}");
+}
+
+#[test]
+fn generated_negative_fractional_counterexample_shrinks_to_negative_one_third() {
+    let main = r#"pure fn negative_fraction(x: num) -> float
+    requires x < 0 && x.denominator() == 3
+    ensures result.to_num() == Some(x)
+{ x.to_float() }
+fn main() {}
+"#;
+    let project = Project::new("generated_negative_fraction", &[("main.osl", main)]);
+    let (report, code) = project.test(&[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(report.contains(r#"failed: app "contract of negative_fraction""#), "{report}");
+    assert!(report.lines().any(|line| line.trim() == "x = -1/3"), "{report}");
+}
+
+#[test]
 fn a_long_counterexample_can_simplify_without_changing_the_character_count() {
     let main = "pure fn fail(s: str) -> int
     requires s.char_count() == 1024
