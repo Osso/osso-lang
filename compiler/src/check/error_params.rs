@@ -5,6 +5,7 @@ use super::{
     Signatures, Span, Type, conflicting_pairs, union_error,
 };
 use crate::hir::Callee;
+use crate::signature::valid_error_types;
 use crate::types::union_members;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -158,7 +159,9 @@ impl FieldUses {
                 let (members, expanded) = forward(&group, args, item, &expanded, || {
                     recursive(&self.parents, *parent, item)
                 });
-                if needs_forwarding(&members) {
+                // The field that made an invalid error reports it. Further substitutions
+                // cannot repair its outer type and may grow it without bound.
+                if needs_forwarding(&members) && valid_error_types(&members) {
                     self.pending.push_back((*parent, members.into(), expanded));
                 }
             }

@@ -340,11 +340,14 @@ struct Context<'a> {
 /// An alias inside an alias, and so on. A deeper chain is a cycle.
 const MAX_ALIAS_DEPTH: usize = 32;
 
-pub(crate) fn invalid_error_type(errors: &[Type], span: Span) -> Option<Diagnostic> {
-    if errors
+pub(crate) fn valid_error_types(errors: &[Type]) -> bool {
+    errors
         .iter()
         .all(|ty| matches!(ty, Type::Named(_) | Type::Union(_) | Type::Param(_) | Type::Unknown))
-    {
+}
+
+pub(crate) fn invalid_error_type(errors: &[Type], span: Span) -> Option<Diagnostic> {
+    if valid_error_types(errors) {
         return None;
     }
     let message = "an error must be a declared type, such as a struct or an enum";
