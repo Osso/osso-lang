@@ -257,7 +257,7 @@ pub enum PatternKind {
 
 pub struct TypeChanges<'a> {
     pub resolve: &'a mut dyn FnMut(&mut Type, Span),
-    /// Calls, function references and record literals after type argument resolution.
+    /// Explicit and implicit calls, function references and record literals after inference.
     pub use_site: &'a mut dyn FnMut(&Expr),
 }
 
@@ -354,8 +354,17 @@ impl Expr {
                     value.change_types(change);
                 }
             }
+            ExprKind::Binary { operator, left, right } => {
+                left.change_types(change);
+                right.change_types(change);
+                if matches!(
+                    operator,
+                    BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq
+                ) {
+                    (change.use_site)(self);
+                }
+            }
             ExprKind::Range { start: left, end: right, .. }
-            | ExprKind::Binary { left, right, .. }
             | ExprKind::Index { value: left, index: right } => {
                 left.change_types(change);
                 right.change_types(change);
@@ -405,12 +414,13 @@ impl Expr {
             ExprKind::For { pattern, values, iterate, body } => {
                 pattern.change_types(change);
                 values.change_types(change);
+                body.change_types(change);
                 if let Some(named) = iterate {
                     let mut args = named.args.to_vec();
                     args.iter_mut().for_each(|arg| (change.resolve)(arg, span));
                     named.args = args.into();
+                    (change.use_site)(self);
                 }
-                body.change_types(change);
             }
             ExprKind::Return(value) | ExprKind::Break(value) => {
                 value.iter_mut().for_each(|value| value.change_types(change));

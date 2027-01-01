@@ -238,8 +238,36 @@ impl Uses {
             ExprKind::Struct { fields, .. } | ExprKind::Variant { fields, .. } => {
                 self.field_defaults(expr, fields);
             }
-            _ => unreachable!("only calls, function references and record literals"),
+            ExprKind::Binary { left, .. } => {
+                self.implicit(checker, &left.ty, checker.builtin().ord, &[], expr.span);
+            }
+            ExprKind::For { values, iterate: Some(trait_), .. } => {
+                self.implicit(checker, &values.ty, trait_.item, &trait_.args, values.span);
+            }
+            _ => unreachable!("not a use site"),
         }
+    }
+
+    /// `Ord` and `Iterate` each declare one method, with no method parameters of its own.
+    fn implicit(
+        &mut self,
+        checker: &Checker,
+        receiver: &Type,
+        item: ItemId,
+        args: &[Type],
+        span: Span,
+    ) {
+        let Type::Named(owner) = receiver else { return };
+        if owner.args.is_empty() {
+            return;
+        }
+        let callee = Callee {
+            item,
+            method: Some(0),
+            type_args: args.to_vec(),
+            implementer: Some(receiver.clone()),
+        };
+        self.call(checker, &callee, None, span);
     }
 
     fn field_defaults(&mut self, expr: &Expr, fields: &[(u32, Expr)]) {
