@@ -1755,6 +1755,42 @@ fn a_program_reads_the_input_that_is_there() {
 }
 
 #[test]
+fn stdin_read_up_to_fills_the_count_or_stops_at_eof() {
+    let count = 131_072;
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stdin_read_up_to.osl");
+    let source = format!(
+        r#"use std::fs::IoError; use std::io; use std::io::Input;
+        fn main() -> () ! IoError {{
+            print(Input::Stdin.read_up_to(0)?.len());
+            print(io::read_up_to(-1)?.len());
+            print(Input::Stdin.read_up_to({count})? == b"x".repeat({count}));
+            print(io::read_up_to(1)?.to_hex());
+            print(io::read_up_to(18446744073709551616)?.to_hex());
+            print(Input::Stdin.read_up_to(1)?.to_hex());
+        }}"#
+    );
+    std::fs::write(&file, source).unwrap();
+    let mut child = Command::new("timeout")
+        .args(["--kill-after=1s", "15s", env!("CARGO_BIN_EXE_osso"), "run"])
+        .arg(file)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut data = vec![b'x'; count];
+    data.extend_from_slice(b"z\0\xff");
+    input.write_all(&data).unwrap();
+    for expected in ["0", "0", "true", "7a"] {
+        assert_eq!(output.next().expect("output with stdin still open").unwrap(), expected);
+    }
+    drop(input);
+    assert_eq!(output.collect::<Result<Vec<_>, _>>().unwrap(), ["00ff", ""]);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
 fn a_program_reads_binary_records_without_consuming_the_next_one() {
     let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("input_records.osl");
     let source = r#"use std::fs::IoError; use std::io;
