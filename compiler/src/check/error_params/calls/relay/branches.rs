@@ -65,6 +65,9 @@ fn inputs<'a>(
     root: Origin,
     members: &BTreeSet<Origin>,
 ) -> Option<Vec<(Origin, &'a Type, Span)>> {
+    if graph.callers.get(&root)?.iter().any(|(_, (args, _))| args.len() != 1) {
+        return None;
+    }
     let mut inputs = Vec::new();
     let mut pending = vec![(root, 0)];
     let mut seen = BTreeSet::new();
@@ -73,18 +76,14 @@ fn inputs<'a>(
             continue;
         }
         for &(source, (ref args, span)) in graph.callers.get(&target).into_iter().flatten() {
-            if target == root && args.len() != 1 {
-                return None;
-            }
             let receiver = &args[slot];
             if members.contains(&source) || !is_open(receiver) {
                 inputs.push((source, receiver, span));
                 continue;
             }
-            let Type::Param(index) = receiver else { return None };
-            if source.0.method.is_some() || source.1.is_some() {
+            let (Type::Param(index), None, None) = (receiver, source.0.method, source.1) else {
                 return None;
-            }
+            };
             pending.push((source, *index as usize));
         }
     }
