@@ -236,18 +236,22 @@ impl Uses {
                 self.call(checker, callee, Some(args), expr.span)
             }
             ExprKind::Struct { fields, .. } | ExprKind::Variant { fields, .. } => {
-                let Type::Named(record) = &expr.ty else { return };
-                if record.args.is_empty() {
-                    return;
-                }
-                for (_, field) in fields {
-                    if let ExprKind::Default { item, index } = field.kind {
-                        let id = BodyId { item, method: None };
-                        self.calls.push(((id, Some(index)), record.args.to_vec(), expr.span));
-                    }
-                }
+                self.field_defaults(expr, fields);
             }
             _ => unreachable!("only calls, function references and record literals"),
+        }
+    }
+
+    fn field_defaults(&mut self, expr: &Expr, fields: &[(u32, Expr)]) {
+        let Type::Named(record) = &expr.ty else { return };
+        if record.args.is_empty() {
+            return;
+        }
+        for (_, field) in fields {
+            if let ExprKind::Default { item, index } = field.kind {
+                let id = BodyId { item, method: None };
+                self.calls.push(((id, Some(index)), record.args.to_vec(), expr.span));
+            }
         }
     }
 
@@ -259,10 +263,13 @@ impl Uses {
             && !callee.type_args.is_empty()
             && args.len() < signature.params.len()
         {
+            let mut supplied = vec![false; signature.params.len()];
+            for arg in args {
+                supplied[arg.param as usize] = true;
+            }
             for (i, param) in signature.params.iter().enumerate() {
-                let index = i as u32;
-                if param.has_default && !args.iter().any(|arg| arg.param == index) {
-                    self.calls.push(((id, Some(index)), callee.type_args.clone(), span));
+                if param.has_default && !supplied[i] {
+                    self.calls.push(((id, Some(i as u32)), callee.type_args.clone(), span));
                 }
             }
         }
@@ -590,6 +597,12 @@ fn forward<K: Copy + Ord>(
 
 /// Keep parameters of one union together. Errors in separate results need not be distinguishable.
 pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId, Diagnostic)> {
+    if uses.iter().all(|(_, uses)| {
+        uses.groups.is_empty()
+            && uses.defaults.iter().all(|(_, _, default)| default.groups.is_empty())
+    }) {
+        return Vec::new();
+    }
     let origins = uses.into_iter().flat_map(|(body, mut uses)| {
         let defaults = std::mem::take(&mut uses.defaults);
         std::iter::once(((body, None), uses))

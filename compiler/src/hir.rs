@@ -325,7 +325,10 @@ impl Expr {
             | ExprKind::Continue
             | ExprKind::Length
             | ExprKind::Invalid => {}
-            ExprKind::Function(function) => callee(function, change),
+            ExprKind::Function(function) => {
+                callee(function, change);
+                (change.use_site)(self);
+            }
             ExprKind::String(parts) => {
                 for part in parts {
                     if let Part::Value(value) = part {
@@ -336,9 +339,11 @@ impl Expr {
             ExprKind::Struct { spread, fields, .. } => {
                 spread.iter_mut().for_each(|value| value.change_types(change));
                 fields.iter_mut().for_each(|(_, value)| value.change_types(change));
+                (change.use_site)(self);
             }
             ExprKind::Variant { fields, .. } => {
                 fields.iter_mut().for_each(|(_, value)| value.change_types(change));
+                (change.use_site)(self);
             }
             ExprKind::Tuple(items) | ExprKind::List(items) => {
                 items.iter_mut().for_each(|item| item.change_types(change));
@@ -368,6 +373,7 @@ impl Expr {
                 callee(function, change);
                 receiver.iter_mut().for_each(|value| value.change_types(change));
                 args.iter_mut().for_each(|arg| arg.value.change_types(change));
+                (change.use_site)(self);
             }
             ExprKind::CallValue { callee, args } => {
                 callee.change_types(change);
@@ -409,15 +415,6 @@ impl Expr {
             ExprKind::Return(value) | ExprKind::Break(value) => {
                 value.iter_mut().for_each(|value| value.change_types(change));
             }
-        }
-        if matches!(
-            self.kind,
-            ExprKind::Call { .. }
-                | ExprKind::Function(_)
-                | ExprKind::Struct { .. }
-                | ExprKind::Variant { .. }
-        ) {
-            (change.use_site)(self);
         }
     }
 }
