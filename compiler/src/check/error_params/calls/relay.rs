@@ -14,7 +14,13 @@ type Edge = (Origin, Vec<Type>, Span);
 struct Route {
     args: Vec<Type>,
     span: Span,
-    limit: usize,
+    cycle: Option<(Origin, usize)>,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Growth {
+    Site(u32),
+    Step(Origin),
 }
 
 #[derive(Default)]
@@ -25,7 +31,7 @@ pub(super) struct Relay {
     forwards: HashMap<Origin, Vec<(Origin, Route)>>,
     nodes: HashMap<(Origin, Receivers), Origin>,
     pending: Vec<(Origin, Origin, Receivers, Span)>,
-    composed: HashMap<Origin, BTreeMap<(Origin, u32), usize>>,
+    composed: HashMap<Origin, BTreeMap<(Origin, Growth), usize>>,
 }
 
 /// Track only arguments that can select a method. Permutations of unrelated
@@ -76,7 +82,7 @@ fn routes(relay: &mut Relay, callers: &Callers) -> Vec<(Origin, Edge)> {
             // A fixed receiver starts its own route. Only a parameter can carry
             // a receiver from the caller around a recursive cycle.
             if slots.keys().any(|&i| super::super::is_open(&args[i as usize])) {
-                let route = Route { args: args.clone(), span: *span, limit: 1 };
+                let route = Route { args: args.clone(), span: *span, cycle: None };
                 relay.forwards.entry(*source).or_default().push((callee, route));
             }
         }
@@ -94,28 +100,28 @@ impl Relay {
         let starts = routes(&mut relay, &graph.callers);
         relay.allow_linear_cycles();
         for (caller, edge) in starts {
-            relay.bind(graph, caller, &Receivers::new(), edge, 1);
+            relay.bind(graph, caller, &Receivers::new(), edge, None);
         }
         relay
     }
 
     pub(super) fn enter(&mut self, graph: &mut Calls, caller: Origin, edge: &Edge) {
         if self.slots.contains_key(&edge.0) {
-            self.bind(graph, caller, &Receivers::new(), edge.clone(), 1);
+            self.bind(graph, caller, &Receivers::new(), edge.clone(), None);
         }
     }
 
     pub(super) fn advance(&mut self, shared: &Shared, graph: &mut Calls) -> bool {
         let Some((origin, node, receivers, span)) = self.pending.pop() else { return false };
         for (callee, route) in self.forwards.get(&origin).cloned().unwrap_or_default() {
-            self.bind(graph, node, &receivers, (callee, route.args, route.span), route.limit);
+            self.bind(graph, node, &receivers, (callee, route.args, route.span), route.cycle);
         }
         for (slot, method) in self.methods.get(&origin).cloned().unwrap_or_default() {
             let Some(receiver) = receivers.get(&slot) else { continue };
             let Some((target, args)) = select(shared, receiver, &method) else { continue };
             let body = (target, None);
             if self.slots.contains_key(&body) {
-                self.bind(graph, node, &receivers, (body, args.clone(), span), 1);
+                self.bind(graph, node, &receivers, (body, args.clone(), span), None);
             }
             graph.edge(node, (body, args, span));
         }
@@ -128,11 +134,16 @@ impl Relay {
         caller: Origin,
         known: &Receivers,
         edge: Edge,
-        limit: usize,
+        cycle: Option<(Origin, usize)>,
     ) {
         let (callee, mut args, span) = edge;
         let mut composed = self.composed.get(&caller).cloned().unwrap_or_default();
-        let site = (callee, span.start);
+        // Equivalent calls keep their own spans and substitutions, not separate depth budgets.
+        let (growth, limit) = match cycle {
+            Some((source, width)) => (Growth::Step(source), width),
+            None => (Growth::Site(span.start), 1),
+        };
+        let site = (callee, growth);
         let depth = composed.get(&site).copied().unwrap_or(0);
         let compose = !known.is_empty() && depth < limit;
         let (receivers, grew) = bind_receivers(&self.slots[&callee], &mut args, known, compose);
@@ -170,8 +181,8 @@ impl Relay {
                 continue;
             }
             for (source, index) in sites {
-                self.forwards.get_mut(&source).unwrap()[index].1.limit =
-                    *self.slots[&source].values().next().unwrap();
+                let width = *self.slots[&source].values().next().unwrap();
+                self.forwards.get_mut(&source).unwrap()[index].1.cycle = Some((source, width));
             }
         }
     }
