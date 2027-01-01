@@ -62,12 +62,19 @@ fn collect_sources(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool, String> {
     let name = shown_path(path).display().to_string();
     let report = |error| format!("error: {name}: {error}");
-    let target = path.canonicalize().map_err(report)?;
-    if !projects.seen.insert(target.clone()) {
+    // A short relative name can be readable even when the absolute path exceeds PATH_MAX.
+    let target = path.canonicalize();
+    if let Ok(file) = &target
+        && !projects.seen.insert(file.clone())
+    {
         return Ok(false);
     }
-    let source = std::fs::read_to_string(&target).map_err(report)?;
-    let fixed = projects.fixed(&target).unwrap_or_else(|| with_certain_fixes(&source));
+    let source = std::fs::read_to_string(path).map_err(report)?;
+    let fixed = target
+        .as_deref()
+        .ok()
+        .and_then(|file| projects.fixed(file))
+        .unwrap_or_else(|| with_certain_fixes(&source));
     let formatted = format(&fixed).map_err(|errors| {
         let lines = Lines::new(&fixed);
         errors.iter().map(|error| error.render_lines(&name, &lines)).collect::<Vec<_>>().join("\n")
@@ -77,7 +84,7 @@ fn format_file(path: &Path, check: bool, projects: &mut Projects) -> Result<bool
     }
     report_line!("{name}");
     if !check {
-        write_source(&target, &formatted).map_err(report)?;
+        write_source(&target.map_err(report)?, &formatted).map_err(report)?;
     }
     Ok(true)
 }
