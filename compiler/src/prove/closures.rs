@@ -1249,19 +1249,24 @@ impl<'a> Prover<'a> {
         if self.distinct_by(set).is_some() {
             // A key snapshot has no duplicate rows, even when its length is symbolic.
             state.path.push(format!("(= {size} {length})"));
-        } else if let Some(n) = exact {
-            let exact = Self::first_occurrences(set, n);
-            state.path.push(format!("(= {size} {exact})"));
         }
         let pairs = self.union_counts(set, &count, state);
-        if exact.is_some() {
-            for view in pairs {
-                let reads = self.view_read_facts(&view, state)?;
-                state.path.extend(reads);
-            }
+        if let Some(n) = exact {
+            // Even for distinct views the count constrains the actual rows.
+            let occurrences = Self::first_occurrences(set, n);
+            state.path.push(format!("(= {size} {occurrences})"));
+            self.record_pair_reads(pairs, state)?;
         }
         self.record_set_counts(ty, &count, state);
         Ok(size)
+    }
+
+    fn record_pair_reads(&mut self, pairs: Vec<Term>, state: &mut State) -> Step<()> {
+        for view in pairs {
+            let reads = self.view_read_facts(&view, state)?;
+            state.path.extend(reads);
+        }
+        Ok(())
     }
 
     /// Collect pair views whose rows contribute to the first-occurrence count.

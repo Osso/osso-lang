@@ -1226,6 +1226,12 @@ pure fn entries_count(m: Map<int, int>) -> int
     ensures result == m.len()
 { Set::from(m.entries()).len() }
 
+pure fn nested(m: Map<int, int>) -> bool requires m.len() == 2 ensures result {
+    let rows = m.entries();
+    let n = Set::from(rows).len();
+    n != 2 || ![rows].contains([(7, 8), (7, 8)])
+}
+
 pure fn chosen_keys_count(m: Map<int, int>, n: Map<int, int>, flag: bool) -> int
     ensures result == (if flag { m.len() } else { n.len() })
 { Set::from(if flag { m.keys() } else { n.keys() }).len() }
@@ -1248,6 +1254,7 @@ pure fn duplicate_key_write() -> int ensures result == 2 {
         [
             r#"proved: map_snapshot_counts "keys_count""#,
             r#"proved: map_snapshot_counts "entries_count""#,
+            r#"proved: map_snapshot_counts "nested""#,
             r#"proved: map_snapshot_counts "chosen_keys_count""#,
             r#"disproved: map_snapshot_counts "duplicate_values""#,
             r#"disproved: map_snapshot_counts "duplicate_key_write""#,
