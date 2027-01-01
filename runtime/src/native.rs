@@ -922,6 +922,11 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             let quotient = number::floor_divide(&a.value(0), &a.value(1));
             quotient.unwrap_or_else(|| panic("division by zero"))
         }),
+        ("int", "div_rem") => native!(|a| {
+            let (quotient, remainder) = number::div_rem(&a.value(0), &a.value(1))
+                .unwrap_or_else(|| panic("division by zero"));
+            pair(quotient, remainder)
+        }),
         ("int", "pow") => native!(|a| {
             let (base, exponent) = (a.value(0), a.value(1));
             number::power(&base, &exponent)
@@ -2119,9 +2124,11 @@ mod tests {
 
     #[test]
     fn division_by_zero_panics() {
-        assert_eq!(
-            message(|| drop(call("int::div", vec![Value::int(1), Value::int(0)]))),
-            "division by zero"
-        );
+        for name in ["int::div", "int::div_rem"] {
+            assert_eq!(
+                message(|| drop(call(name, vec![Value::int(1), Value::int(0)]))),
+                "division by zero"
+            );
+        }
     }
 }

@@ -213,6 +213,26 @@ pub fn floor_divide(left: &Value, right: &Value) -> Option<Value> {
     (!b.is_zero()).then(|| Value::big(a.div_floor(&b)))
 }
 
+/// The floor quotient and its remainder. `None` is a division by zero.
+pub fn div_rem(left: &Value, right: &Value) -> Option<(Value, Value)> {
+    if let Some((a, b)) = wides(left, right)
+        && let Some(quotient) = a.checked_div(b)
+    {
+        let remainder = a - quotient * b;
+        let (quotient, remainder) = if remainder != 0 && (remainder < 0) != (b < 0) {
+            (quotient - 1, remainder + b)
+        } else {
+            (quotient, remainder)
+        };
+        return Some((Value::wide(quotient), Value::wide(remainder)));
+    }
+    let divisor = to_big(right);
+    (!divisor.is_zero()).then(|| {
+        let (quotient, remainder) = to_big(left).div_mod_floor(&divisor);
+        (Value::big(quotient), Value::big(remainder))
+    })
+}
+
 /// `%`: the remainder of `floor_divide`, so it has the sign of the divisor. For a float it has the
 /// sign of the dividend, as in IEEE 754 `fmod`.
 pub fn remainder(left: &Value, right: &Value) -> Option<Value> {
