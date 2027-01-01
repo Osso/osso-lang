@@ -808,11 +808,16 @@ fn panic_message(name: &str, source: &str) -> (String, String) {
 }
 
 #[test]
-fn num_pow_rejects_exponents_outside_int_pow_range() {
-    for (name, exponent) in [("num_pow_negative", -1_i64), ("num_pow_too_large", 4294967296)] {
-        let source = format!("fn main() {{ print((2 / 3).pow({exponent})); }}");
-        let (_, message) = panic_message(name, &source);
-        assert_eq!(message, format!("{exponent} is not a valid exponent"));
+fn exact_powers_reject_out_of_range_exponents() {
+    for (method, exponent, rejected) in [
+        ("pow", -1_i64, -1_i64),
+        ("pow", 4294967296, 4294967296),
+        ("ldexp", -4294967296, 4294967296),
+        ("ldexp", 4294967296, 4294967296),
+    ] {
+        let source = format!("fn main() {{ print((2 / 3).{method}({exponent})); }}");
+        let (_, message) = panic_message(&format!("num_{method}_{exponent}"), &source);
+        assert_eq!(message, format!("{rejected} is not a valid exponent"));
     }
 }
 

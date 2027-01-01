@@ -103,6 +103,16 @@ pub struct num: Show & Ord & Hash {
         self.numerator().pow(exponent) / self.denominator().pow(exponent)
     }
 
+    /// Multiply by two to a signed integer power without rounding. For example,
+    /// `(1 / 3).ldexp(-2)` gives `1 / 12`. An exponent magnitude above 4294967295 panics.
+    pub pure fn ldexp(self, exponent: int) -> num {
+        if exponent < 0 {
+            self / 2.pow(-exponent)
+        } else {
+            self * 2.pow(exponent)
+        }
+    }
+
     /// The integer `n` such that `n <= self < n + 1`. For example, `(-0.5).floor()` is -1.
     pub pure fn floor(self) -> int;
     pub pure fn ceil(self) -> int;
