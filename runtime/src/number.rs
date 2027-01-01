@@ -419,14 +419,45 @@ pub fn to_float(value: &Value) -> f64 {
     if numerator.is_negative() { -magnitude } else { magnitude }
 }
 
-/// `value * 2^exponent`, in steps that are floats themselves.
-fn scale(mut value: f64, mut exponent: i64) -> f64 {
-    while exponent != 0 && value.is_finite() {
-        let step = exponent.clamp(-1000, 1000);
-        value *= 2f64.powi(step as i32);
-        exponent -= step;
+/// The signed fraction in [0.5, 1) in magnitude, and its binary exponent.
+pub(crate) fn frexp(value: f64) -> (f64, i64) {
+    if value == 0.0 || !value.is_finite() {
+        return (value, 0);
     }
-    value
+    // A shift by the number of fraction bits makes every subnormal normal.
+    let shift = if value.is_subnormal() { 52 } else { 0 };
+    let bits = scale(value, shift).to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i64;
+    let fraction = (bits & !(0x7ff << 52)) | (1022 << 52);
+    (f64::from_bits(fraction), exponent - 1022 - shift)
+}
+
+pub(crate) fn ldexp(value: f64, exponent: &Value) -> f64 {
+    // Even the smallest subnormal overflows after 2098 upward shifts. In the
+    // other direction the largest finite value rounds to zero after 2099.
+    let shift = match exponent.as_wide() {
+        Some(n) => n.clamp(-2099, 2098) as i64,
+        None if to_big(exponent).is_negative() => -2099,
+        None => 2098,
+    };
+    scale(value, shift)
+}
+
+/// Leave at least 54 downward shifts for the final multiplication if we split
+/// a negative exponent. Then any earlier subnormal can only round to zero.
+fn scale(mut value: f64, mut exponent: i64) -> f64 {
+    while exponent < -1022 {
+        value *= 2f64.powi(-969);
+        exponent += 969;
+    }
+    while exponent > 1023 {
+        value *= 2f64.powi(1023);
+        if !value.is_finite() {
+            return value;
+        }
+        exponent -= 1023;
+    }
+    value * f64::from_bits(((exponent + 1023) as u64) << 52)
 }
 
 /// The exact value, or `None` for NaN and the infinities.

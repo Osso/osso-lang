@@ -830,6 +830,13 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             native!(|a| Value::float(float(&a.value(0)).copysign(float(&a.value(1)))))
         }
         ("float", "round_f32") => native!(|a| Value::float(f64::from(float(&a.value(0)) as f32))),
+        ("float", "frexp") => native!(|a| {
+            let (fraction, exponent) = number::frexp(float(&a.value(0)));
+            pair(Value::float(fraction), Value::int(exponent))
+        }),
+        ("float", "ldexp") => {
+            native!(|a| Value::float(number::ldexp(float(&a.value(0)), &a.value(1))))
+        }
         ("float", "sqrt") => native!(|a| Value::float(float(&a.value(0)).sqrt())),
         ("float", "min") => {
             native!(|a| first_of(float(&a.value(0)), float(&a.value(1)), Ordering::Less))
