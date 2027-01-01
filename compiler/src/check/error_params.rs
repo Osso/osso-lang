@@ -173,8 +173,14 @@ impl FieldUses {
     }
 }
 
-/// A default is evaluated separately from its owner's body.
-type Origin = (BodyId, Option<u32>);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Part {
+    Default(u32),
+    /// The receiver declaration maps its own arguments to those of the trait body.
+    Adapter(ItemId),
+}
+
+type Origin = (BodyId, Option<Part>);
 
 #[derive(Default)]
 pub(super) struct Uses {
@@ -290,7 +296,11 @@ impl Uses {
         for (_, field) in fields {
             if let ExprKind::Default { item, index } = field.kind {
                 let id = BodyId { item, method: None };
-                self.calls.push(((id, Some(index)), record.args.to_vec(), expr.span));
+                self.calls.push((
+                    (id, Some(Part::Default(index))),
+                    record.args.to_vec(),
+                    expr.span,
+                ));
             }
         }
     }
@@ -328,7 +338,11 @@ impl Uses {
         }
         for (i, param) in signature.params.iter().enumerate() {
             if param.has_default && !supplied[i] {
-                self.calls.push(((id, Some(i as u32)), callee.type_args.clone(), span));
+                self.calls.push((
+                    (id, Some(Part::Default(i as u32))),
+                    callee.type_args.clone(),
+                    span,
+                ));
             }
         }
     }
@@ -359,6 +373,7 @@ impl Uses {
         if let Some(Type::Named(receiver)) = &callee.implementer
             && let Some((body, mut args)) =
                 implementation(checker.shared, id.item, receiver, signature)
+            && body.method.is_some()
         {
             args.extend_from_slice(&callee.type_args[signature.outer_generics..]);
             if !args.is_empty() {
@@ -393,8 +408,8 @@ fn implementation(
         let owner = shared.signatures.of_type(receiver.item)?;
         (receiver.item, &owner.methods, receiver.args.to_vec())
     };
-    let index = methods.iter().position(|method| method.name == signature.name)?;
-    Some((BodyId { item, method: Some(index as u32) }, args))
+    let method = methods.iter().position(|method| method.name == signature.name).map(|i| i as u32);
+    Some((BodyId { item, method }, args))
 }
 
 fn has_parameter(group: &[Type]) -> bool {
@@ -691,8 +706,9 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
     }
     let origins = uses.into_iter().flat_map(|(body, mut uses)| {
         let defaults = std::mem::take(&mut uses.defaults);
-        std::iter::once(((body, None), uses))
-            .chain(defaults.into_iter().map(move |(_, i, uses)| ((body, Some(i)), uses)))
+        std::iter::once(((body, None), uses)).chain(
+            defaults.into_iter().map(move |(_, i, uses)| ((body, Some(Part::Default(i))), uses)),
+        )
     });
     let mut pending = Vec::new();
     let mut graph = calls::Calls::default();
@@ -731,11 +747,17 @@ fn propagate(
         }
         for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
             let module = caller.0.item.module;
-            if reported.contains(&(module, *span)) {
+            let adapter = matches!(caller.1, Some(Part::Adapter(_)));
+            if !adapter && reported.contains(&(module, *span)) {
                 continue;
             }
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
+            if adapter {
+                // Finish substitution at the actual call before diagnosing its span.
+                pending.push((*caller, members.into(), expanded));
+                continue;
+            }
             let show = |ty: &Type| show_in_caller(shared, caller.0, ty);
             if let Some(error) = substituted_error(&members, *span, show) {
                 reported.insert((module, *span));

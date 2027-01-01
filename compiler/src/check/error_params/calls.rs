@@ -1,8 +1,8 @@
 //! A call through a type parameter selects a method when a caller supplies the receiver.
 
 use super::{
-    BTreeSet, BodyId, Checker, HashMap, HashSet, Origin, Parents, Shared, Span, TraitQuery, Type,
-    Uses, implementation,
+    BTreeSet, BodyId, HashMap, HashSet, ItemId, Named, Origin, Parents, Part, Shared, Signature,
+    Span, Type, Uses, implementation,
 };
 
 type Callers = Parents<Origin, (Vec<Type>, Span)>;
@@ -41,12 +41,21 @@ impl Calls {
 
     pub(super) fn resolve(mut self, shared: &Shared) -> Callers {
         let mut seen = HashSet::default();
+        let mut adapters = HashSet::default();
         while let Some((caller, method, ty, span)) = self.pending.pop() {
             if !seen.insert((caller, method, ty.clone(), span)) {
                 continue;
             }
             let mut uses = Uses::default();
             uses.select(shared, method, &ty, span);
+            for &(target, _, _) in &uses.calls {
+                if let (method, Some(Part::Adapter(owner))) = target
+                    && adapters.insert(target)
+                {
+                    let args = default_arguments(shared, owner, method.item);
+                    self.add(target, Dispatch::new(), vec![((method, None), args, span)]);
+                }
+            }
             self.add(caller, uses.dispatch, uses.calls);
         }
         self.callers
@@ -66,16 +75,41 @@ impl Uses {
         let Type::Named(receiver) = ty else { return };
         let trait_ = shared.signatures.of_type(method.item).expect("a trait method");
         let signature = &trait_.methods[method.method.unwrap() as usize];
-        if let Some((body, args)) = implementation(shared, method.item, receiver, signature) {
+        let Some((body, args)) = implementation(shared, method.item, receiver, signature) else {
+            return;
+        };
+        if body.method.is_some() {
             if !args.is_empty() {
                 self.calls.push(((body, None), args, span));
             }
         } else if signature.has_body && signature.outer_generics != 0 {
-            let checker = Checker::new(shared, receiver.item.module, None);
-            let candidates = checker.trait_candidates(ty, TraitQuery::Trait(method.item));
-            if let Some(bound) = candidates.iter().find(|bound| bound.item == method.item) {
-                self.calls.push(((method, None), bound.args.to_vec(), span));
-            }
+            self.calls.push(((method, Some(Part::Adapter(body.item))), args, span));
         }
     }
+}
+
+/// Use declaration parameters, never a growing receiver such as `Wrap<Wrap<T>>`.
+/// The checker already verified conditional impl bounds in the caller's scope.
+fn default_arguments(shared: &Shared, owner: ItemId, trait_id: ItemId) -> Vec<Type> {
+    let ty = match shared.signatures.get(owner) {
+        Signature::Impl { implemented, .. } => return implemented.args.to_vec(),
+        Signature::Type(ty) => ty,
+        _ => unreachable!("a receiver type or its implementation"),
+    };
+    let args = (0..ty.generics.len() as u32).map(Type::Param).collect();
+    let named = Named { item: owner, args };
+    let receiver = Type::Named(named.clone());
+    let traits = ty.traits.iter().map(|t| t.substitute(&named.args, Some(&receiver))).collect();
+    let parents = shared.signatures.expand_parents(
+        traits,
+        Some(trait_id),
+        |t: &Named| t.item,
+        |t, parent| parent.substitute(&t.args, None),
+    );
+    parents
+        .into_iter()
+        .find(|t| t.item == trait_id)
+        .expect("the receiver declares the trait")
+        .args
+        .to_vec()
 }
