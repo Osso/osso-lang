@@ -1863,16 +1863,20 @@ fn nested_trait_receivers_forward_generic_method_errors() {
 #[test]
 fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
     let check = |third_arg, entry: &str| {
+        let [mid, other] = ["Mid", "Other"].map(|name| {
+            format!(
+                "struct {name}<U: Sink>: Sink {{
+                    s: U,
+                    pub fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ self.s.send(y, z, {third_arg}); }}
+                }}"
+            )
+        });
         analysis_codes(&format!(
             "trait Sink {{ fn send<X, Y, Z>(self, x: X, y: Y, z: Z); }}
             impl Sink for int {{
                 fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ let _result: int ! X = Ok(0); }}
             }}
-            struct Mid<U: Sink>: Sink {{
-                s: U,
-                pub fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {{ self.s.send(y, z, {third_arg}); }}
-            }}
-            {entry}"
+            {mid} {other} {entry}"
         ))
     };
     let two = "fn main() { let sink = Mid { s: Mid { s: 0 } }; sink.send(1, 2, 3); }";
@@ -1888,6 +1892,7 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
     };
     let wrapped = "Mid { s: u }";
     let grow = format!("wrap({wrapped});");
+    let bare = "wrap(u);";
     let via = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }";
     let bool_sink = "impl Sink for bool { fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {} }";
     for (calls, extra_call, helpers) in [
@@ -1896,7 +1901,7 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
         ("u.send(1, 2, 3); via(u);", "", via),
         ("u.send(1, 2, 3); wrap(true);", "", bool_sink),
         ("u.send(1, 2, 3);", grow.as_str(), bool_sink),
-        ("u.send(1, 2, 3);", "wrap(u);", bool_sink),
+        ("u.send(1, 2, 3);", bare, bool_sink),
     ] {
         let recursive = format!(
             "fn wrap<U: Sink>(u: U) {{ {calls} {grow} {extra_call} }}
@@ -1906,15 +1911,23 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
         assert_recursive(&format!("{calls} {extra_call}"), &recursive);
     }
 
-    for (case, step_arg, wrap_arg) in
-        [("grow_before", wrapped, "u"), ("grow_after", "u", wrapped), ("twice", wrapped, wrapped)]
-    {
+    let step_mid = format!("step({wrapped});");
+    let other = "Other { s: u }";
+    for (wrap_calls, wrap_arg) in [
+        (step_mid.as_str(), "u"),
+        ("step(u);", wrapped),
+        (&step_mid, wrapped),
+        (&step_mid, other),
+        (&format!("{step_mid} {step_mid}"), other),
+        (&format!("{step_mid} {bare}"), other),
+        (&format!("{bare} {step_mid}"), other),
+    ] {
         let recursive = format!(
-            "fn wrap<U: Sink>(u: U) {{ u.send(1, 2, 3); step({step_arg}); }}
+            "fn wrap<U: Sink>(u: U) {{ u.send(1, 2, 3); {wrap_calls} }}
             fn main() {{ wrap(0); }}
             fn step<U: Sink>(u: U) {{ wrap({wrap_arg}); }}"
         );
-        assert_recursive(case, &recursive);
+        assert_recursive(&format!("{wrap_calls} -> wrap({wrap_arg})"), &recursive);
     }
 }
 
