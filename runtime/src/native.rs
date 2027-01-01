@@ -838,6 +838,9 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             native!(|a| Value::float(number::ldexp(float(&a.value(0)), &a.value(1))))
         }
         ("float", "sqrt") => native!(|a| Value::float(float(&a.value(0)).sqrt())),
+        ("float", "hypot") => {
+            native!(|a| Value::float(float(&a.value(0)).hypot(float(&a.value(1)))))
+        }
         ("float", "min") => {
             native!(|a| first_of(float(&a.value(0)), float(&a.value(1)), Ordering::Less))
         }

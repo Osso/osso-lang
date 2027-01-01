@@ -169,6 +169,9 @@ pub struct float: Show & Ord {
     /// Replaces only the sign bit with that of `sign`. `0f.copysign(-1f)` gives `-0.0`.
     pub pure fn copysign(self, sign: float) -> float;
     pub pure fn sqrt(self) -> float;
+    /// The length of the vector `(self, other)` without overflow or underflow of intermediate squares.
+    /// Infinity takes precedence over NaN. Two zeros give positive zero.
+    pub pure fn hypot(self, other: float) -> float;
     /// NaN when one of the numbers is NaN.
     pub pure fn min(self, other: float) -> float;
     /// NaN when one of the numbers is NaN.

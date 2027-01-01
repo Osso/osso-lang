@@ -207,7 +207,6 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("float", "ln_1p") => return Some(Habit::Name("log1p")),
         ("float", "exp_m1") => return Some(Habit::Name("expm1")),
         ("float", "exp2") => "write `2f.pow(x)`",
-        ("float", "hypot") => "write `(x * x + y * y).sqrt()`",
         ("float", "sqr") => "write `x * x`",
         ("float", "is_inf" | "is_infinite") => "write `x.abs() == 1f / 0f`",
         ("num", "div") => {

@@ -108,6 +108,7 @@ It prints `1 x tea, 3 x coffee, true`, then `body { margin: 0 }`, then `{tea}`.
 - `==` works on your own structs and enums, on lists and on maps, without a declaration.
 - The other operators of numbers are methods: `a.pow(b)`, `a.shift_left(b)`, `a.bit_and(b)`, `a.gcd(b)`. `a % b` rounds down, so `-1 % 3` is `2`; only for floats it has the sign of `a`: `-1f % 3f` is `-1.0`. `float::pi()` is π.
 - For an exact `int` or `num`, `x.sqrt_float()` rounds only the square root. For example, `2.pow(1200).sqrt_float()` gives the float for 2⁶⁰⁰. Converting 2¹²⁰⁰ to a float first would give infinity.
+- For the length of a two-dimensional vector, write `x.hypot(y)`. `3f.hypot(4f)` gives `5.0`. Unlike `(x * x + y * y).sqrt()`, it also works when the squares overflow or round to zero but the length fits.
 - `12f.frexp()` gives `(0.75, 4)`. Use `0.75f.ldexp(4)` to get `12.0` back. Unlike `x * 2f.pow(n)`, `ldexp` does not need the power of two to fit in a `float`: `5e-324f.ldexp(1074)` gives `1.0`.
 - Angles use radians. For example, `0.5f.asin()` gives π/6 and `0f.acos()` gives π/2. Use `slope.atan()` for a slope or `y.atan2(x)` for a point. The point keeps the quadrant: `1f.atan2(-1f)` gives 3π/4.
 - Near zero, `(1f + x).ln()` and `x.exp() - 1f` can lose accuracy. For `x = 1e-20f`, both give `0.0` because `1f + x` and `x.exp()` round to `1.0`. Use `x.log1p()` and `x.expm1()` instead. Both give `1e-20` for this input.
