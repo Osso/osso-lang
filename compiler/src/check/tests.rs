@@ -1882,27 +1882,28 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
     assert_eq!(check("(x, 1)", two), NONE);
     assert_eq!(check("(x, 1)", three), ["E0310"]);
 
-    let assert_recursive = |case, entry: &str| {
+    let assert_recursive = |case: &str, entry: &str| {
         assert_eq!(check("x", entry), NONE, "{case}: permutation only");
         assert_eq!(check("(x, 1)", entry), ["E0310"], "{case}: tuple conflict");
     };
     let wrapped = "Mid { s: u }";
-    let helpers = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }";
-    for (calls, helpers) in [
-        ("u.send(1, 2, 3);", ""),
-        ("via(u);", helpers),
-        ("u.send(1, 2, 3); via(u);", helpers),
-        (
-            "u.send(1, 2, 3); wrap(true);",
-            "impl Sink for bool { fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {} }",
-        ),
+    let grow = format!("wrap({wrapped});");
+    let via = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }";
+    let bool_sink = "impl Sink for bool { fn send<X, Y, Z>(self, x: X, y: Y, z: Z) {} }";
+    for (calls, extra_call, helpers) in [
+        ("u.send(1, 2, 3);", "", ""),
+        ("via(u);", "", via),
+        ("u.send(1, 2, 3); via(u);", "", via),
+        ("u.send(1, 2, 3); wrap(true);", "", bool_sink),
+        ("u.send(1, 2, 3);", grow.as_str(), bool_sink),
+        ("u.send(1, 2, 3);", "wrap(u);", bool_sink),
     ] {
         let recursive = format!(
-            "fn wrap<U: Sink>(u: U) {{ {calls} wrap({wrapped}); }}
+            "fn wrap<U: Sink>(u: U) {{ {calls} {grow} {extra_call} }}
             fn main() {{ wrap(0); }}
             {helpers}"
         );
-        assert_recursive(calls, &recursive);
+        assert_recursive(&format!("{calls} {extra_call}"), &recursive);
     }
 
     for (case, step_arg, wrap_arg) in
