@@ -149,11 +149,12 @@ pub struct float: Show & Ord {
     /// NaN returns NaN.
     pub pure fn round_f32(self) -> float;
     /// Returns `(fraction, exponent)` with `fraction.ldexp(exponent) == self` for finite values.
-    /// The fraction has magnitude from 0.5 inclusive to 1 exclusive. For zero, infinity or NaN,
-    /// the fraction is the original value and the exponent is zero.
+    /// For finite nonzero values the fraction has magnitude from 0.5 inclusive to 1 exclusive.
+    /// For zero, infinity or NaN, the fraction is the original value and the exponent is zero.
     pub pure fn frexp(self) -> (float, int);
-    /// Multiplies by 2 to the given power, rounding once, even for subnormal results.
-    /// Overflow gives signed infinity. Zero keeps its sign.
+    /// Multiplies by 2 to any integer power, rounding once to nearest with ties to even.
+    /// Overflow gives signed infinity. Underflow to zero keeps the sign.
+    /// Signed zeros, infinities and NaNs retain their bits.
     pub pure fn ldexp(self, exponent: int) -> float;
     /// Sorting puts NaNs last and treats them as tied. The two signed zeros also tie.
     pub pure fn compare(self, other: float) -> int;
