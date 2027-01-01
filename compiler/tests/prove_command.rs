@@ -1089,11 +1089,13 @@ pure fn literal_fold(xs: List<int>) -> int
     xs[0] = 4;
     xs.reversed().fold(0, (acc, item) => acc * 10 + item)
 }
-pure fn intermediate(xs: List<int>) -> int ensures result == 0 || result == 9 {
+pure fn intermediate(xs: List<int>) -> int
+    requires xs.len() >= 1 ensures result == 0 || result == 10 {
     let mut work = xs.reversed();
+    work[0] = 4;
     let alias = work;
-    if alias == [1, 2, 3] {
-        work[0] = 4;
+    if alias == [4, 2, 3] {
+        work[0] = 5;
         work.fold(0, (acc, item) => acc + item)
     } else { 0 }
 }

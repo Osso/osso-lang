@@ -77,6 +77,16 @@ pub(super) fn equated_value<T>(
     state: &State,
     read: impl Fn(&str) -> Option<T>,
 ) -> Option<T> {
+    equated_by(term, state, std::convert::identity, read)
+}
+
+fn equated_by<'b, T>(
+    term: &'b str,
+    state: &'b State,
+    source: impl Fn(&'b str) -> &'b str,
+    read: impl Fn(&str) -> Option<T>,
+) -> Option<T> {
+    let term = source(term);
     let first = format!("{term} ");
     let last = format!(" {term}");
     let mut edges: HashMap<&str, Vec<&str>> = HashMap::default();
@@ -89,6 +99,7 @@ pub(super) fn equated_value<T>(
             return Some(value);
         }
         let Some((a, b)) = named_equality(sides) else { continue };
+        let (a, b) = (source(a), source(b));
         edges.entry(a).or_default().push(b);
         edges.entry(b).or_default().push(a);
     }
@@ -353,10 +364,17 @@ impl<'a> Prover<'a> {
     /// Only a complete equality on this path gives an exact count. A fact inside
     /// an implication, or one about a previous list before a push, does not.
     pub(super) fn fold_length(&self, list: &str, state: &State) -> Option<usize> {
-        let equal_length = |term| equated_value(term, state, |other| self.literal_length(other));
-        self.literal_length(list)
-            .or_else(|| Self::exact_count(&self.length(list), state))
-            .or_else(|| self.length_sources(list).find_map(equal_length))
+        self.literal_length(list).or_else(|| Self::exact_count(&self.length(list), state)).or_else(
+            || {
+                // Writes can hide earlier writes, but all aliases still share one length.
+                equated_by(
+                    list,
+                    state,
+                    |term| self.length_source(term),
+                    |other| self.literal_length(other),
+                )
+            },
+        )
     }
 
     /// A missing count is only an error on a path that can reach the loop.
