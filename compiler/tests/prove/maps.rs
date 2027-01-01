@@ -362,6 +362,71 @@ pure fn opposite(donor: Set<Option<bool>>, flag: bool) requires donor.len() == 2
 }
 
 #[test]
+fn conditional_whole_list_comparisons_require_distinct_keys_on_both_branches() {
+    let file = "conditional_whole_lists.osl";
+    write_program(
+        file,
+        r#"pure fn values_or_keys(input: Set<int>, map: Map<int, int>, flag: bool) -> bool
+    ensures result
+{
+    let selected = if flag { input.values() } else { map.keys() };
+    selected != [1, 1]
+}
+pure fn entries(left: Map<int, int>, right: Map<int, int>, flag: bool) -> bool
+    ensures result
+{
+    let selected = if flag { left.entries() } else { right.entries() };
+    selected != [(1, 2), (1, 3)]
+}
+pure fn nested(a: Set<int>, b: Set<int>, c: Set<int>, first: bool, second: bool) -> bool
+    ensures result
+{
+    let inner = if first { a.values() } else { b.values() };
+    let selected = if second { inner } else { c.values() };
+    selected != [1, 1]
+}
+pure fn reassigned(left: Map<int, int>, right: Map<int, int>, flag: bool) -> bool
+    ensures result
+{
+    let mut keys = left.keys();
+    if flag { keys = right.keys(); }
+    keys != [1, 1]
+}
+pure fn ordinary(input: Set<int>, flag: bool) -> bool
+    ensures result
+{
+    let selected = if flag { input.values() } else { [1, 1] };
+    selected != [1, 1]
+}
+pure fn mutated(input: Set<int>, flag: bool) -> bool
+    requires input.values() == [1, 2]
+    ensures result
+{
+    let values = input.values();
+    let mut copy = values;
+    copy[1] = copy[0];
+    let selected = if flag { values } else { copy };
+    selected != [1, 1]
+}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"proved: conditional_whole_lists "values_or_keys""#,
+            r#"proved: conditional_whole_lists "entries""#,
+            r#"proved: conditional_whole_lists "nested""#,
+            r#"proved: conditional_whole_lists "reassigned""#,
+            r#"disproved: conditional_whole_lists "ordinary""#,
+            r#"disproved: conditional_whole_lists "mutated""#,
+        ],
+        "{report}"
+    );
+}
+
+#[test]
 fn conditional_overwrite_uses_snapshot_membership_only_when_selected() {
     let file = "conditional_values.osl";
     write_program(
