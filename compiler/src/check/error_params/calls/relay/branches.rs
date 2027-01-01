@@ -36,6 +36,27 @@ struct Chain {
 }
 
 impl Chain {
+    /// A concrete entry ends this path. A parameter points to the next caller slot.
+    fn record(
+        &mut self,
+        root: Slot,
+        caller: (Origin, Span),
+        (layers, destination): (Vec<Vec<Type>>, Destination),
+    ) -> Option<Slot> {
+        match destination {
+            Destination::Never => None,
+            Destination::Parameter(next) => {
+                self.add_layers(root, next, layers, caller.1);
+                Some(next)
+            }
+            Destination::Body(body, args) => {
+                let entry = Entry { root, layers, body, args };
+                self.entries.entry(entry).or_default().push(caller);
+                None
+            }
+        }
+    }
+
     /// Each layer forwards independently. Composing substitutions here would
     /// double the type at each layer of a method that passes (x, x).
     fn add_layers(&mut self, outer: Slot, inner: Slot, mut layers: Vec<Vec<Type>>, span: Span) {
@@ -111,18 +132,8 @@ fn trace(
         }
         for &(source, (ref args, span)) in graph.callers.get(&target).into_iter().flatten() {
             let receiver = &args[index as usize];
-            let (layers, destination) = transfer(relay, shared, graph, receiver, method, source)?;
-            match destination {
-                Destination::Never => continue,
-                Destination::Parameter(next) => {
-                    chain.add_layers(slot, next, layers, span);
-                    pending.push(next);
-                }
-                Destination::Body(body, args) => {
-                    let entry = Entry { root: slot, layers, body, args };
-                    chain.entries.entry(entry).or_default().push((source, span));
-                }
-            }
+            let route = transfer(relay, shared, graph, receiver, method, source)?;
+            pending.extend(chain.record(slot, (source, span), route));
         }
     }
     Some(chain)
