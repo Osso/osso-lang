@@ -4,7 +4,7 @@ use super::{
     BodyId, Checker, Diagnostic, HashMap, HashSet, ItemId, ModuleId, Named, Program, Shared,
     Signatures, Span, TraitQuery, Type, conflicting_pairs, union_error,
 };
-use crate::hir::Callee;
+use crate::hir::{Arg, Callee, Expr, ExprKind};
 use crate::signature::{FunctionSignature, Signature, invalid_error_type};
 use crate::types::union_members;
 use std::collections::{BTreeSet, VecDeque};
@@ -171,10 +171,14 @@ impl FieldUses {
     }
 }
 
+/// A default is evaluated separately from its owner's body.
+type Origin = (BodyId, Option<u32>);
+
 #[derive(Default)]
 pub(super) struct Uses {
     groups: BTreeSet<Group>,
-    calls: Vec<(BodyId, Vec<Type>, Span)>,
+    calls: Vec<(Origin, Vec<Type>, Span)>,
+    defaults: Vec<(Span, u32, Uses)>,
 }
 
 fn collapsed_groups(indices: &[u32]) -> impl Iterator<Item = Group> {
@@ -182,6 +186,25 @@ fn collapsed_groups(indices: &[u32]) -> impl Iterator<Item = Group> {
 }
 
 impl Uses {
+    pub fn default_expression(&mut self, index: u32, span: Span) {
+        self.defaults.push((span, index, Self::default()));
+    }
+
+    /// Defaults have disjoint source ranges in declaration order. Local types and calls
+    /// are resolved later, after checking all expressions in the same inference scope.
+    pub fn at(&mut self, span: Span) -> &mut Self {
+        let i = self.defaults.partition_point(|(range, _, _)| range.end <= span.start);
+        if self
+            .defaults
+            .get(i)
+            .is_some_and(|(range, _, _)| range.start <= span.start && span.end <= range.end)
+        {
+            &mut self.defaults[i].2
+        } else {
+            self
+        }
+    }
+
     pub fn collapsed(&mut self, indices: &[u32]) {
         self.groups.extend(collapsed_groups(indices));
     }
@@ -201,26 +224,55 @@ impl Uses {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.groups.is_empty() && self.calls.is_empty()
+        self.groups.is_empty()
+            && self.calls.is_empty()
+            && self.defaults.iter().all(|(_, _, uses)| uses.is_empty())
     }
 
-    pub fn call(&mut self, checker: &Checker, callee: &Callee, span: Span) {
+    pub fn expression(&mut self, checker: &Checker, expr: &Expr) {
+        match &expr.kind {
+            ExprKind::Function(callee) => self.call(checker, callee, None, expr.span),
+            ExprKind::Call { callee, args, .. } => {
+                self.call(checker, callee, Some(args), expr.span)
+            }
+            ExprKind::Struct { fields, .. } | ExprKind::Variant { fields, .. } => {
+                let Type::Named(record) = &expr.ty else { return };
+                if record.args.is_empty() {
+                    return;
+                }
+                for (_, field) in fields {
+                    if let ExprKind::Default { item, index } = field.kind {
+                        let id = BodyId { item, method: None };
+                        self.calls.push(((id, Some(index)), record.args.to_vec(), expr.span));
+                    }
+                }
+            }
+            _ => unreachable!("only calls, function references and record literals"),
+        }
+    }
+
+    fn call(&mut self, checker: &Checker, callee: &Callee, supplied: Option<&[Arg]>, span: Span) {
         let signature = checker.callee_signature(callee);
+        let id = BodyId { item: callee.item, method: callee.method };
+        // A trait supplies the defaults even when an implementation supplies the body.
+        if let Some(args) = supplied
+            && !callee.type_args.is_empty()
+            && args.len() < signature.params.len()
+        {
+            for (i, param) in signature.params.iter().enumerate() {
+                let index = i as u32;
+                if param.has_default && !args.iter().any(|arg| arg.param == index) {
+                    self.calls.push(((id, Some(index)), callee.type_args.clone(), span));
+                }
+            }
+        }
         if let Some((body, args)) = implementation(checker.shared, callee, signature) {
             if !args.is_empty() {
-                self.calls.push((body, args, span));
+                self.calls.push(((body, None), args, span));
             }
-            return;
+        } else if signature.has_body && !callee.type_args.is_empty() {
+            self.calls.push(((id, None), callee.type_args.clone(), span));
         }
-        if callee.type_args.is_empty() {
-            return;
-        }
-        // A declaration with no body or default expressions cannot add local requirements.
-        if !signature.has_body && !signature.params.iter().any(|param| param.has_default) {
-            return;
-        }
-        let id = BodyId { item: callee.item, method: callee.method };
-        self.calls.push((id, callee.type_args.clone(), span));
     }
 }
 
@@ -538,12 +590,14 @@ fn forward<K: Copy + Ord>(
 
 /// Keep parameters of one union together. Errors in separate results need not be distinguishable.
 pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId, Diagnostic)> {
-    if uses.iter().all(|(_, uses)| uses.groups.is_empty()) {
-        return Vec::new();
-    }
+    let origins = uses.into_iter().flat_map(|(body, mut uses)| {
+        let defaults = std::mem::take(&mut uses.defaults);
+        std::iter::once(((body, None), uses))
+            .chain(defaults.into_iter().map(move |(_, i, uses)| ((body, Some(i)), uses)))
+    });
     let mut pending = Vec::new();
     let mut callers = HashMap::default();
-    for (caller, uses) in uses {
+    for (caller, uses) in origins {
         pending.extend(uses.groups.into_iter().map(|group| (caller, group, Expansions::new())));
         for (callee, args, span) in uses.calls {
             callers.entry(callee).or_insert_with(Vec::new).push((caller, (args, span)));
@@ -568,8 +622,8 @@ fn show_in_caller(shared: &Shared, caller: BodyId, ty: &Type) -> String {
 
 fn propagate(
     shared: &Shared,
-    mut pending: Vec<Requirement<BodyId>>,
-    callers: &Parents<BodyId, (Vec<Type>, Span)>,
+    mut pending: Vec<Requirement<Origin>>,
+    callers: &Parents<Origin, (Vec<Type>, Span)>,
 ) -> Vec<(ModuleId, Diagnostic)> {
     let mut errors = Vec::new();
     let mut reported = HashSet::default();
@@ -579,13 +633,13 @@ fn propagate(
             continue;
         }
         for (caller, (args, span)) in callers.get(&callee).into_iter().flatten() {
-            let module = caller.item.module;
+            let module = caller.0.item.module;
             if reported.contains(&(module, *span)) {
                 continue;
             }
             let (members, expanded) =
                 forward(&group, args, callee, &expanded, || recursive(callers, *caller, callee));
-            let show = |ty: &Type| show_in_caller(shared, *caller, ty);
+            let show = |ty: &Type| show_in_caller(shared, caller.0, ty);
             if let Some(error) = substituted_error(&members, *span, show) {
                 reported.insert((module, *span));
                 errors.push((module, error));

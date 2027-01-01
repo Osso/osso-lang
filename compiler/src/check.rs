@@ -968,6 +968,7 @@ impl<'a> Checker<'a> {
         self.no_body = Some("a default value");
         for (index, (value, ty)) in values.enumerate() {
             let Some(value) = value else { continue };
+            self.error_uses.default_expression(index as u32, value.span);
             // The caller evaluates defaults without the receiver or other parameters.
             let scopes = std::mem::replace(&mut self.scopes, vec![LocalScope::default()]);
             let value = self.expect(value, ty);
@@ -1045,7 +1046,7 @@ impl<'a> Checker<'a> {
         let mut limited = Vec::new();
         let mut uses = std::mem::take(&mut self.error_uses);
         body.change_types(&mut hir::TypeChanges {
-            callee: &mut |callee, span| uses.call(&self, callee, span),
+            use_site: &mut |expr| uses.at(expr.span).expression(&self, expr),
             resolve: &mut |ty, span| {
                 // Most types are complete, and a copy of them costs more than this test.
                 let has_variable = any_variable(ty, &|_| true);
@@ -1072,7 +1073,7 @@ impl<'a> Checker<'a> {
                 break;
             }
             self.check_part(&ty, span);
-            uses.require(&ty, &self.shared.field_errors);
+            uses.at(span).require(&ty, &self.shared.field_errors);
         }
         (body, self.errors, uses)
     }
@@ -1313,10 +1314,10 @@ impl<'a> Checker<'a> {
     }
 
     fn written(&mut self, ty: &ast::Type) -> Type {
-        let (ty, collapsed, errors) = self.resolve_written(ty);
-        self.error_uses.collapsed(&collapsed);
+        let (resolved, collapsed, errors) = self.resolve_written(ty);
+        self.error_uses.at(ty.span).collapsed(&collapsed);
         self.errors.extend(errors);
-        ty
+        resolved
     }
 
     fn type_signature(&self, item: ItemId) -> Option<&'a TypeSignature> {

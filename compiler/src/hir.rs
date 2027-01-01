@@ -257,8 +257,8 @@ pub enum PatternKind {
 
 pub struct TypeChanges<'a> {
     pub resolve: &'a mut dyn FnMut(&mut Type, Span),
-    /// Called after resolving all type arguments, including those of a function value.
-    pub callee: &'a mut dyn FnMut(&Callee, Span),
+    /// Calls, function references and record literals after type argument resolution.
+    pub use_site: &'a mut dyn FnMut(&Expr),
 }
 
 impl Body {
@@ -316,7 +316,6 @@ impl Expr {
             for ty in callee.type_args.iter_mut().chain(&mut callee.implementer) {
                 (change.resolve)(ty, span);
             }
-            (change.callee)(callee, span);
         };
         match &mut self.kind {
             ExprKind::Literal(_)
@@ -410,6 +409,15 @@ impl Expr {
             ExprKind::Return(value) | ExprKind::Break(value) => {
                 value.iter_mut().for_each(|value| value.change_types(change));
             }
+        }
+        if matches!(
+            self.kind,
+            ExprKind::Call { .. }
+                | ExprKind::Function(_)
+                | ExprKind::Struct { .. }
+                | ExprKind::Variant { .. }
+        ) {
+            (change.use_site)(self);
         }
     }
 }
