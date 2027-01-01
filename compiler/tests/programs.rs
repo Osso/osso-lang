@@ -1659,6 +1659,56 @@ fn reader_metadata_follows_the_open_file_without_moving_the_cursor() {
 }
 
 #[test]
+fn target_metadata_follows_symlinks_for_text_and_byte_paths() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("target-metadata");
+    std::fs::create_dir(&directory).unwrap();
+    let target = OsStr::from_bytes(b"file-\xff");
+    std::fs::write(directory.join(target), b"abc").unwrap();
+    symlink(target, directory.join("link-é")).unwrap();
+    symlink(target, directory.join(OsStr::from_bytes(b"link-\xfe"))).unwrap();
+    symlink("missing-target", directory.join("dangling-é")).unwrap();
+    symlink("missing-target", directory.join(OsStr::from_bytes(b"dangling-\xfe"))).unwrap();
+
+    let source = r#"use std::fs;
+        use std::fs::{IoError, Metadata};
+        fn main() -> () ! IoError {
+            let text = "target-metadata/link-é";
+            let raw = b"target-metadata/link-\xfe";
+            let targets: List<Metadata> = [fs::target_metadata(text)?, fs::target_metadata_bytes(raw)?];
+            for info in targets {
+                print("{info.kind} {info.size}");
+            }
+            print(fs::metadata(text)?.kind);
+            print(fs::metadata_bytes(raw)?.kind);
+            for result in [
+                fs::target_metadata("target-metadata/dangling-é"),
+                fs::target_metadata_bytes(b"target-metadata/dangling-\xfe"),
+            ] {
+                match result {
+                    Err(e) => print("{e.kind} {e.path}"),
+                    Ok(_) => print("unexpected target"),
+                }
+            }
+        }"#;
+    let (out, err, code) = run("target_metadata", source);
+    std::fs::remove_dir_all(directory).unwrap();
+    assert_eq!((err.as_str(), code), ("", 0));
+    assert_eq!(
+        out,
+        concat!(
+            "FileKind::File 3\nFileKind::File 3\n",
+            "FileKind::Link\nFileKind::Link\n",
+            "IoErrorKind::NotFound target-metadata/dangling-é\n",
+            "IoErrorKind::NotFound target-metadata/dangling-\\xfe\n",
+        )
+    );
+}
+
+#[test]
 fn metadata_allocated_bytes_matches_linux_stat() {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, symlink};
