@@ -178,6 +178,7 @@ type Origin = (BodyId, Option<u32>);
 pub(super) struct Uses {
     groups: BTreeSet<Group>,
     calls: Vec<(Origin, Vec<Type>, Span)>,
+    ordered: BTreeSet<u32>,
     defaults: Vec<(Span, u32, Uses)>,
 }
 
@@ -226,6 +227,7 @@ impl Uses {
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
             && self.calls.is_empty()
+            && self.ordered.is_empty()
             && self.defaults.iter().all(|(_, _, uses)| uses.is_empty())
     }
 
@@ -238,33 +240,44 @@ impl Uses {
             ExprKind::Struct { fields, .. } | ExprKind::Variant { fields, .. } => {
                 self.field_defaults(expr, fields);
             }
-            ExprKind::Binary { left, .. } => {
-                self.implicit(checker, &left.ty, checker.builtin().ord, &[], expr.span);
-            }
+            ExprKind::Binary { left, .. } => self.order(checker.shared, &left.ty, expr.span),
             ExprKind::For { values, iterate: Some(trait_), .. } => {
-                self.implicit(checker, &values.ty, trait_.item, &trait_.args, values.span);
+                self.iterate(checker, &values.ty, trait_, values.span);
             }
             _ => unreachable!("not a use site"),
         }
     }
 
-    /// `Ord` and `Iterate` each declare one method, with no method parameters of its own.
-    fn implicit(
-        &mut self,
-        checker: &Checker,
-        receiver: &Type,
-        item: ItemId,
-        args: &[Type],
-        span: Span,
-    ) {
+    fn order(&mut self, shared: &Shared, ty: &Type, span: Span) {
+        match ty {
+            Type::Param(index) => {
+                self.ordered.insert(*index);
+            }
+            Type::Tuple(parts) => {
+                for part in parts {
+                    self.order(shared, part, span);
+                }
+            }
+            Type::Named(owner) if !owner.args.is_empty() => {
+                // A user type declares `Ord` and its method on the type itself.
+                if let Some(&index) = shared.methods.get(&(owner.item, "compare")) {
+                    let id = BodyId { item: owner.item, method: Some(index as u32) };
+                    self.calls.push(((id, None), owner.args.to_vec(), span));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn iterate(&mut self, checker: &Checker, receiver: &Type, trait_: &Named, span: Span) {
         let Type::Named(owner) = receiver else { return };
         if owner.args.is_empty() {
             return;
         }
         let callee = Callee {
-            item,
+            item: trait_.item,
             method: Some(0),
-            type_args: args.to_vec(),
+            type_args: trait_.args.to_vec(),
             implementer: Some(receiver.clone()),
         };
         self.call(checker, &callee, None, span);
@@ -286,6 +299,22 @@ impl Uses {
     fn call(&mut self, checker: &Checker, callee: &Callee, supplied: Option<&[Arg]>, span: Span) {
         let signature = checker.callee_signature(callee);
         let id = BodyId { item: callee.item, method: callee.method };
+        let ord = checker.builtin().ord;
+        if callee.item == ord
+            && let Some(receiver) = &callee.implementer
+        {
+            self.order(checker.shared, receiver, span);
+            return;
+        }
+        // The prelude's native sort and extrema operations order their `Ord` argument.
+        if !signature.has_body && callee.item.module == ord.module {
+            let args = callee.type_args.iter().skip(signature.outer_generics);
+            for (generic, arg) in signature.generics.iter().zip(args) {
+                if generic.bounds.iter().any(|bound| bound.item == ord) {
+                    self.order(checker.shared, arg, span);
+                }
+            }
+        }
         // A trait supplies the defaults even when an implementation supplies the body.
         if let Some(args) = supplied
             && !callee.type_args.is_empty()
@@ -637,14 +666,59 @@ pub(super) fn check(shared: &Shared, uses: Vec<(BodyId, Uses)>) -> Vec<(ModuleId
             .chain(defaults.into_iter().map(move |(_, i, uses)| ((body, Some(i)), uses)))
     });
     let mut pending = Vec::new();
-    let mut callers = HashMap::default();
+    let mut graph = Calls::default();
     for (caller, uses) in origins {
         pending.extend(uses.groups.into_iter().map(|group| (caller, group, Expansions::new())));
-        for (callee, args, span) in uses.calls {
-            callers.entry(callee).or_insert_with(Vec::new).push((caller, (args, span)));
+        graph.add(caller, uses.ordered, uses.calls);
+    }
+    graph.resolve_orders(shared);
+    propagate(shared, pending, &graph.callers)
+}
+
+/// A comparison through `T: Ord` selects a method only after a caller supplies `T`.
+/// Each new edge must see earlier demands, and each new demand must see earlier edges.
+#[derive(Default)]
+struct Calls {
+    callers: Parents<Origin, (Vec<Type>, Span)>,
+    ordered: Vec<(Origin, u32)>,
+    resolved: HashMap<Origin, BTreeSet<u32>>,
+    comparisons: Vec<(Origin, Type, Span)>,
+}
+
+impl Calls {
+    fn add(
+        &mut self,
+        caller: Origin,
+        ordered: BTreeSet<u32>,
+        calls: Vec<(Origin, Vec<Type>, Span)>,
+    ) {
+        self.ordered.extend(ordered.into_iter().map(|index| (caller, index)));
+        for (callee, args, span) in calls {
+            for &index in self.resolved.get(&callee).into_iter().flatten() {
+                self.comparisons.push((caller, args[index as usize].clone(), span));
+            }
+            self.callers.entry(callee).or_default().push((caller, (args, span)));
         }
     }
-    propagate(shared, pending, &callers)
+
+    fn resolve_orders(&mut self, shared: &Shared) {
+        let mut seen = HashSet::default();
+        while let Some((callee, index)) = self.ordered.pop() {
+            if !self.resolved.entry(callee).or_default().insert(index) {
+                continue;
+            }
+            for (caller, (args, span)) in self.callers.get(&callee).into_iter().flatten() {
+                self.comparisons.push((*caller, args[index as usize].clone(), *span));
+            }
+            while let Some((caller, ty, span)) = self.comparisons.pop() {
+                let mut uses = Uses::default();
+                uses.order(shared, &ty, span);
+                if seen.insert((caller, ty, span)) {
+                    self.add(caller, uses.ordered, uses.calls);
+                }
+            }
+        }
+    }
 }
 
 /// Substitution leaves parameter indices in the caller's scope, owner first.
