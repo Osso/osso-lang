@@ -286,6 +286,10 @@ The first `--` belongs to `osso run`. A built executable takes the program argum
 
 Use `fs::list_bytes(dir)?` when you only need the exact entry names. By default, it sorts names by unsigned byte order. Use `fs::list_bytes(dir, sort: false)?` to keep the file system order, which can change between calls. Use `fs::entries_bytes(dir)?` when you need each entry's exact `name` and its `kind`. When the file system supplies the kind in the directory listing, this needs no additional metadata lookup for each entry. A symbolic link has kind `FileKind::Link` even if its target does not exist. Use `fs::join_bytes(dir, name)` to make each entry path. Keep the directory, name, and path as bytes. To check the kind of a single path, use `fs::metadata_bytes(path)?.kind`. This lookup does not follow a symbolic link at the end of the path. For `FileKind::Link`, use `fs::read_link_bytes(path)?` to get the exact target bytes without resolving the target, even if it does not exist. Use `Reader::open_bytes(path)?` to open a file by its byte path. Inspection and opening are separate operations: the path can change between them, and the open can follow a symbolic link.
 
+Use `fs::target_metadata(path: str)` for a text path or `fs::target_metadata_bytes(path: bytes)` for a byte path when you want metadata for the target. Both return `Metadata ! IoError` and use the `Files` effect. They follow symbolic links without decoding target names as UTF-8, even when the input is a text path. If the lookup fails, `IoError.path` shows the original input path, not the target path. For a path that is not UTF-8, the error shows byte escapes. Use `fs::metadata` or `fs::metadata_bytes` instead to inspect the final link itself.
+
+If the file is already open, use `reader.metadata()`. It describes that open file even if the original path now points to a different file. It does not move the read position or discard buffered bytes.
+
 ### Read from a file or standard input
 
 Use `Input::open(path)?` for a text path or `Input::open_bytes(path)?` for raw path bytes. Only `-` selects standard input. To open a file named `-`, use `./-` or `Reader::open("-")?`.
