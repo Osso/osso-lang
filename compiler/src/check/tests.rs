@@ -1649,6 +1649,42 @@ fn calls_check_generic_errors_used_only_in_the_body() {
 }
 
 #[test]
+fn concrete_trait_dispatch_checks_a_method_type_argument_used_as_a_body_error() {
+    let start = "struct Failure {}
+        trait Sink { fn send<T>(self, value: T); }
+        impl Sink for int {
+            fn send<T>(self, value: T) {
+                let result: int ! T = Err(value);
+                print(result);
+            }
+        }
+        impl Sink for bool { fn send<T>(self, _value: T) {} }";
+    let check = |call| analysis_codes(&format!("{start} fn main() {{ {call}; }}"));
+    assert_eq!(check("0.send((1, 2))"), ["E0310"]);
+    assert_eq!(check("0.send(Failure {})"), NONE);
+    assert_eq!(check("true.send((1, 2))"), NONE);
+}
+
+#[test]
+fn concrete_trait_dispatch_checks_an_impl_target_type_argument_used_as_a_body_error() {
+    let start = "struct Failure {}
+        trait Sink { fn send(self); }
+        impl<T> Sink for List<T> {
+            fn send(self) {
+                let result: int ! T = Ok(0);
+                print(result);
+            }
+        }
+        impl<T> Sink for Option<T> { fn send(self) {} }";
+    let check = |receiver| {
+        analysis_codes(&format!("{start} fn main() {{ let sink = {receiver}; sink.send(); }}"))
+    };
+    assert_eq!(check("[(1, 2)]"), ["E0310"]);
+    assert_eq!(check("[Failure {}]"), NONE);
+    assert_eq!(check("Some((1, 2))"), NONE);
+}
+
+#[test]
 fn calls_require_distinct_error_declarations_in_a_generic_body_union() {
     let start = "struct E<T> { v: T }
         fn use_it<X, Y>(x: X, _y: Y) { let result: int ! X | Y = Err(x); print(result); }";
