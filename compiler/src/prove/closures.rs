@@ -1427,13 +1427,14 @@ impl<'a> Prover<'a> {
             return;
         }
         let mut pending = vec![list];
+        let mut choices = Vec::new();
         let mut seen = foldhash::HashSet::default();
         while let Some(source) = pending.pop() {
             if !seen.insert(source) {
                 continue;
             }
             if let Some((_, left, right)) = self.read_choices.get(source) {
-                self.choice_membership([left, right], key, state, &mut pending);
+                choices.extend([left.as_str(), right.as_str()]);
             } else if let Some(original) = self.reversed.get(source) {
                 let unit = one_item(key);
                 let hit = self.list_contains(original, key);
@@ -1459,25 +1460,27 @@ impl<'a> Prover<'a> {
                 self.collect_list_sources(source, &mut pending);
             }
         }
+        self.choice_membership(choices, key, state);
     }
 
     /// A skipped branch need not satisfy its view facts. Only relate fresh
     /// reversal symbols to their raw inputs; the ite selects the member.
-    fn choice_membership<'b>(
-        &self,
-        sides: [&'b str; 2],
-        key: &str,
-        state: &mut State,
-        pending: &mut Vec<&'b str>,
-    ) {
-        for side in sides {
+    fn choice_membership<'b>(&'b self, mut pending: Vec<&'b str>, key: &str, state: &mut State) {
+        let mut seen = foldhash::HashSet::default();
+        while let Some(side) = pending.pop() {
+            if !seen.insert(side) {
+                continue;
+            }
             if let Some(rows) = self.reversed.get(side) {
                 let unit = one_item(key);
                 state
                     .path
                     .push(format!("(= (seq.contains {side} {unit}) (seq.contains {rows} {unit}))"));
-            } else if self.read_choices.contains_key(side) {
-                pending.push(side);
+                pending.push(rows);
+            } else if let Some((_, left, right)) = self.read_choices.get(side) {
+                pending.extend([left.as_str(), right.as_str()]);
+            } else {
+                self.collect_list_sources(side, &mut pending);
             }
         }
     }

@@ -1385,6 +1385,7 @@ impl<'a> Prover<'a> {
                 self.distinct_by(side).is_some()
                     || self.read_choices.contains_key(side)
                     || self.reversed.contains_key(side)
+                    || (!self.reversed.is_empty() && self.concatenations.contains_key(side))
             }) {
                 self.read_choices
                     .insert(value.clone(), (condition.into(), left.into(), right.into()));

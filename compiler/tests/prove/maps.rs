@@ -566,6 +566,9 @@ pure fn joined(xs: List<int>, x: int, flag: bool) -> bool
     let r = if flag { xs.reversed() } else { xs };
     (r + [2]).contains(x)
 }
+pure fn inside(xs: List<int>, flag: bool) -> bool
+    ensures result == (flag && xs.contains(7))
+{ (if flag { xs.reversed() + [2] } else { [3] }).contains(7) }
 pure fn wrong(xs: List<int>, x: int, flag: bool) -> bool
     requires xs.contains(x) && x != 2
     ensures result
@@ -579,6 +582,7 @@ pure fn wrong(xs: List<int>, x: int, flag: bool) -> bool
         [
             r#"proved: chosen_reverse "choose""#,
             r#"proved: chosen_reverse "joined""#,
+            r#"proved: chosen_reverse "inside""#,
             r#"disproved: chosen_reverse "wrong""#,
         ],
         "{report}"
