@@ -6,6 +6,7 @@
 use crate::project::{ARTIFACTS, Project};
 use osso_binding::{Interface, Library};
 use osso_runtime::foreign::{interface, load};
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -64,11 +65,13 @@ fn build(root: &Path, project: &Project) -> Result<(PathBuf, Vec<PathBuf>), Stri
     if current.is_file() {
         return Ok((current, before.files));
     }
-    let inputs = project.inputs();
-    write_support(&artifacts, &inputs, &before.files).map_err(fail)?;
+    let sources = project.inputs();
     let target = artifact_directory(&directory, "target").map_err(fail)?;
+    let protected = input_paths(&sources, &before.files, &target).map_err(fail)?;
+    write_support(&artifacts, &protected).map_err(fail)?;
     build_crate(&source, &target)?;
     let after = hash_files(&source).map_err(fail)?;
+    let protected = input_paths(&sources, &after.files, &target).map_err(fail)?;
     if before.inputs != after.inputs {
         std::fs::remove_dir_all(target).map_err(fail)?;
         return Err(format!(
@@ -82,7 +85,10 @@ fn build(root: &Path, project: &Project) -> Result<(PathBuf, Vec<PathBuf>), Stri
         return Err(format!("{}: {help}", source.join(MANIFEST).display()));
     }
     let object = object(after.all);
-    remove_old_objects(&directory, &inputs, &after.files).map_err(fail)?;
+    if protected.contains(&object) {
+        return Err(input_collision(&object).to_string());
+    }
+    remove_old_objects(&directory, &protected).map_err(fail)?;
     std::fs::rename(built, &object).map_err(fail)?;
     std::fs::remove_dir_all(target).map_err(fail)?;
     Ok((object, after.files))
@@ -120,17 +126,44 @@ fn artifact_directory(parent: &Path, name: &str) -> io::Result<PathBuf> {
     }
 }
 
-fn write_support(artifacts: &Path, sources: &[PathBuf], bindings: &[PathBuf]) -> io::Result<()> {
+fn input_collision(path: &Path) -> io::Error {
+    io::Error::other(format!(
+        "{} is an input of the project; cannot replace it with Rust build files",
+        path.display()
+    ))
+}
+
+/// Replacing an intermediate link also changes the file an input reads.
+fn input_paths(
+    sources: &[PathBuf],
+    bindings: &[PathBuf],
+    target: &Path,
+) -> io::Result<HashSet<PathBuf>> {
+    let mut paths = HashSet::new();
+    for input in sources.iter().chain(bindings) {
+        let mut path = input.clone();
+        loop {
+            let parent = path.parent().expect("a file has a parent").canonicalize()?;
+            let entry = parent.join(path.file_name().expect("an input has a file name"));
+            if entry.starts_with(target) {
+                return Err(input_collision(&entry));
+            }
+            if !paths.insert(entry.clone()) || !entry.symlink_metadata()?.is_symlink() {
+                break;
+            }
+            path = parent.join(entry.read_link()?);
+        }
+    }
+    Ok(paths)
+}
+
+fn write_support(artifacts: &Path, protected: &HashSet<PathBuf>) -> io::Result<()> {
     let directory = artifact_directory(artifacts, "osso-binding")?;
     artifact_directory(&directory, "src")?;
-    // Check the entries we replace, not the targets of links at those entries.
-    for input in sources.iter().chain(bindings) {
-        let path = input.canonicalize()?;
-        if SUPPORT.iter().any(|(name, _)| directory.join(name) == path) {
-            return Err(io::Error::other(format!(
-                "{} is an input of the project; cannot replace it with Rust support code",
-                input.display()
-            )));
+    for (name, _) in SUPPORT {
+        let path = directory.join(name);
+        if protected.contains(&path) {
+            return Err(input_collision(&path));
         }
     }
     SUPPORT.iter().try_for_each(|(name, text)| {
@@ -195,17 +228,7 @@ fn hash_files(root: &Path) -> io::Result<CrateHash> {
     Ok(CrateHash { files, inputs, all: hasher.finish() })
 }
 
-fn remove_old_objects(
-    directory: &Path,
-    sources: &[PathBuf],
-    bindings: &[PathBuf],
-) -> io::Result<()> {
-    // An input can link to a previous object. Removing it would break the next scan.
-    let protected = sources
-        .iter()
-        .chain(bindings)
-        .map(|p| p.canonicalize())
-        .collect::<io::Result<std::collections::HashSet<_>>>()?;
+fn remove_old_objects(directory: &Path, protected: &HashSet<PathBuf>) -> io::Result<()> {
     for entry in directory.canonicalize()?.read_dir()? {
         let entry = entry?;
         let path = entry.path();
