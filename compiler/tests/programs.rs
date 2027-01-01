@@ -808,6 +808,18 @@ fn panic_message(name: &str, source: &str) -> (String, String) {
 }
 
 #[test]
+fn truncation_rejects_nonfinite_floats() {
+    for (name, value, shown) in [
+        ("trunc_nan", "0f / 0f", "NaN"),
+        ("trunc_inf", "1f / 0f", "inf"),
+        ("trunc_negative_inf", "-1f / 0f", "-inf"),
+    ] {
+        let (_, error) = panic_message(name, &format!("fn main() {{ print(({value}).trunc()); }}"));
+        assert_eq!(error, format!("{shown} has no nearest integer"));
+    }
+}
+
+#[test]
 fn calendar_overflow_is_not_the_second_before_1970() {
     let source = "use std::time; fn main() { print(time::utc(-1).to_unix());";
     for (name, call) in [
