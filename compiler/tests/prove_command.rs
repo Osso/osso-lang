@@ -467,6 +467,10 @@ pure fn constrained_scale(e: int) -> int
 { 2.pow(e) }
 pure fn ambiguous_scale(e: int) -> int
     requires e == 1200 || e == 1201
+    ensures result > 0
+{ 2.pow(e) }
+pure fn wrong_scale(e: int) -> int
+    requires e == 1200 || e == 1201
     ensures result == 2.pow(1200)
 { 2.pow(e) }
 pure fn binary_symbolic(e: int) -> int
@@ -502,6 +506,7 @@ pure fn bad_scale() -> num
             r#"proved: powers "product_scale""#,
             r#"proved: powers "constrained_scale""#,
             r#"unknown: powers "ambiguous_scale""#,
+            r#"disproved: powers "wrong_scale""#,
             r#"proved: powers "binary_symbolic""#,
             r#"proved: powers "binary_limit""#,
             r#"unknown: powers "beyond""#,
@@ -510,6 +515,7 @@ pure fn bad_scale() -> num
         ],
         "{report}"
     );
+    assert!(report.contains("e = 1201"), "{report}");
     for exponent in ["-1", "4294967296"] {
         assert!(report.contains(&format!("{exponent} is not a valid exponent")), "{report}");
     }
@@ -562,6 +568,10 @@ fn signed_shifts_round_down_and_replay_invalid_counts() {
     requires bits == 4
     ensures result == n * 16
 { n.shift_left(bits) }
+pure fn fixed_shift(bits: int) -> int
+    requires bits > 4095 && bits < 4097
+    ensures result == 384
+{ 1.shift_left(bits) % 1009 }
 pure fn large_round_trip(n: int) -> int
     ensures result == n
 { n.shift_left(4096).shift_right(4096) }
@@ -593,6 +603,7 @@ pure fn large(bits: int) -> int
         verdicts_without_locations(&report),
         [
             r#"proved: shifts "scale""#,
+            r#"proved: shifts "fixed_shift""#,
             r#"proved: shifts "large_round_trip""#,
             r#"unknown: shifts "too_large""#,
             r#"disproved: shifts "truncated""#,
