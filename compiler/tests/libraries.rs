@@ -599,6 +599,31 @@ fn binding_support_writes_do_not_follow_links_into_sources() {
 }
 
 #[test]
+fn binding_support_writes_reject_symlinked_inputs() {
+    use std::os::unix::fs::symlink;
+    let root = copy_binding_example("support-input-links");
+    let support = root.join(".osso/osso-binding");
+    std::fs::create_dir_all(support.join("src")).unwrap();
+    for (input, output) in [("osso.toml", "Cargo.toml"), ("bindings/src/lib.rs", "src/lib.rs")] {
+        let input = root.join(input);
+        let output = support.join(output);
+        let before = std::fs::read(&input).unwrap();
+        std::fs::rename(&input, &output).unwrap();
+        symlink(&output, &input).unwrap();
+
+        let (_, errors, code) = osso(&["build", root.to_str().unwrap()]);
+        assert_eq!(code, 2, "{}: {errors}", input.display());
+        assert!(errors.contains("is an input"), "{}: {errors}", input.display());
+        assert_eq!(std::fs::read(&output).unwrap(), before, "{}", output.display());
+        assert_eq!(std::fs::read(&input).unwrap(), before, "{}", input.display());
+
+        std::fs::remove_file(&input).unwrap();
+        std::fs::rename(&output, &input).unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn build_preserves_binding_inputs_on_cold_and_cached_builds() {
     let root = copy_binding_example("binding-output");
     for name in ["src/lib.rs", "Cargo.toml", "Cargo.lock"] {
