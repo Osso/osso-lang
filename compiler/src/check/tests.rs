@@ -1736,6 +1736,44 @@ fn concrete_trait_dispatch_checks_an_impl_target_type_argument_used_as_a_body_er
     assert_eq!(check("Some((1, 2))"), NONE);
 }
 
+fn assert_implicit_body_error_codes(declaration: &str, body: &str, tuple_codes: &[&str]) {
+    for (value, expected) in [("(1, 2)", tuple_codes), ("Failure {}", &NONE)] {
+        let direct = format!("fn main() {{ let value = {value}; {body} }}");
+        let forwarded =
+            format!("fn forward<U>(value: U) {{ {body} }} fn main() {{ forward({value}); }}");
+        for entry in [direct, forwarded] {
+            let source = format!("struct Failure {{}} {declaration} {entry}");
+            assert_eq!(analysis_codes(&source), expected, "{entry}");
+        }
+    }
+}
+
+#[test]
+fn implicit_ordering_checks_generic_errors_used_only_in_compare() {
+    let declaration = "struct A<T>: Ord {
+        x: T,
+        pub pure fn compare(self, other: A<T>) -> int { let _a: int ! T = Ok(0); 0 }
+    }";
+    for operator in ["<", "<=", ">", ">=", "=="] {
+        let body = format!("let a = A {{ x: value }}; let _ = a {operator} a;");
+        let tuple_codes: &[&str] = if operator == "==" { &NONE } else { &["E0310"] };
+        assert_implicit_body_error_codes(declaration, &body, tuple_codes);
+    }
+}
+
+#[test]
+fn custom_for_checks_generic_errors_used_only_in_next() {
+    let declaration = "struct A<T>: Iterate<int> {
+        x: T,
+        pub fn next(mut self) -> Option<int> { let _a: int ! T = Ok(0); None }
+    }";
+    assert_implicit_body_error_codes(
+        declaration,
+        "let mut a = A { x: value }; for _ in a {}",
+        &["E0310"],
+    );
+}
+
 #[test]
 fn calls_require_distinct_error_declarations_in_a_generic_body_union() {
     let start = "struct E<T> { v: T }
