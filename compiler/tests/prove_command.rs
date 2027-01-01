@@ -1,3 +1,5 @@
+/home/osso/osso-lang/src/compiler/tests/prove_command.rs:
+
 //! `osso prove` with the solver `z3`, which must be installed.
 
 use std::path::{Path, PathBuf};
@@ -917,6 +919,49 @@ pure fn from_num() -> bool
     let trusts: Vec<_> =
         report.lines().filter_map(|line| line.strip_prefix("  trusts the models of: ")).collect();
     assert_eq!(trusts, ["int::pow, int::to_float", "int::pow, num::to_float"], "{report}");
+}
+
+// Z3 4.16.0 reported no counterexample for the integer round trip.
+#[test]
+fn symbolic_to_float_disproves_inexact_round_trips_and_leaves_unbounded_inputs_unknown() {
+    let file = "symbolic_to_float.osl";
+    write_program(
+        file,
+        r#"pure fn int_endpoint(n: int) -> float
+    requires n.abs() <= 9007199254740993
+    ensures result.to_num() == Some(n + 0.0)
+{ n.to_float() }
+pure fn fixed_num(n: num) -> float
+    requires n == 9007199254740993.0
+    ensures result.to_num() == Some(n)
+{ n.to_float() }
+pure fn unbounded_int(n: int) -> float
+    ensures result == result
+{ n.to_float() }
+pure fn unbounded_num(n: num) -> float
+    ensures result == result
+{ n.to_float() }
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [
+            r#"disproved: symbolic_to_float "int_endpoint""#,
+            r#"disproved: symbolic_to_float "fixed_num""#,
+            r#"unknown: symbolic_to_float "unbounded_int""#,
+            r#"unknown: symbolic_to_float "unbounded_num""#,
+        ],
+        "{report}"
+    );
+    let int_failure = report.lines().skip(1).take_while(|line| line.starts_with(' '));
+    assert!(
+        int_failure
+            .map(str::trim)
+            .any(|line| matches!(line, "n = 9007199254740993" | "n = -9007199254740993")),
+        "{report}"
+    );
 }
 
 #[test]
