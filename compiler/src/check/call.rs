@@ -1901,7 +1901,7 @@ impl<'a> Checker<'a> {
             ));
         }
         let methods = self.method_names(ty);
-        // A spelling neighbor can be a different operation, e.g. tanh and tan.
+        // A spelling neighbor can be a different operation, e.g. atanh and tanh.
         if self.is(ty, self.builtin().float) {
             return error.help(format!("the methods are `{}`", methods.join("`, `")));
         }

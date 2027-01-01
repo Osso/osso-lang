@@ -199,8 +199,6 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
             "the value has this type already: remove the call"
         }
         ("float" | "num", "to_int" | "trunc") => "write `x.floor()`, `x.ceil()` or `x.round()`",
-        ("float", "sinh") => "write `(x.exp() - (-x).exp()) / 2f`",
-        ("float", "cosh") => "write `(x.exp() + (-x).exp()) / 2f`",
         ("float", "log") => {
             "`x.ln()` is the logarithm to the base e; there are also `x.log2()` and `x.log10()`"
         }

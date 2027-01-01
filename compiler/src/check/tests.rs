@@ -1273,7 +1273,7 @@ fn similar_float_names_are_not_interchangeable() {
             [format!("E0404 `float` has no method `{alias}` <{name}>")]
         );
     }
-    for name in ["tanh", "logb", "log10p1", "logf"] {
+    for name in ["atanh", "logb", "log10p1", "logf"] {
         let found = body_errors(&format!("print(0.5f.{name}());"));
         assert_eq!(found.len(), 1);
         assert!(found[0].contains("[the methods are "), "{found:?}");
