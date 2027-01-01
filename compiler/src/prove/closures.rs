@@ -1246,7 +1246,7 @@ impl<'a> Prover<'a> {
             if !seen.insert(rows) {
                 continue;
             }
-            if self.pair_views.contains_key(rows) {
+            if self.pair_views.contains_key(self.length_source(rows)) {
                 pairs.push(rows.to_owned());
             }
             let Some((xs, ys)) = self.concatenations.get(rows) else { continue };
