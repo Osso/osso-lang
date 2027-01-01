@@ -838,6 +838,10 @@ fn numbers(ty: &str, method: &str) -> Option<Native> {
             native!(|a| Value::float(number::ldexp(float(&a.value(0)), &a.value(1))))
         }
         ("float", "sqrt") => native!(|a| Value::float(float(&a.value(0)).sqrt())),
+        ("float", "fma") => native!(|a| {
+            let x = float(&a.value(0));
+            Value::float(x.mul_add(float(&a.value(1)), float(&a.value(2))))
+        }),
         ("float", "hypot") => {
             native!(|a| Value::float(number::hypot(float(&a.value(0)), float(&a.value(1)))))
         }

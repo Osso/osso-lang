@@ -1273,6 +1273,10 @@ fn similar_float_names_are_not_interchangeable() {
             [format!("E0404 `float` has no method `{alias}` <{name}>")]
         );
     }
+    assert_eq!(
+        body_errors("print(0.5f.mul_add(2f, 1f));"),
+        ["E0404 `float` has no method `mul_add` <fma>"]
+    );
     for name in ["atanh", "logb", "log10p1", "logf"] {
         let found = body_errors(&format!("print(0.5f.{name}());"));
         assert_eq!(found.len(), 1);

@@ -202,6 +202,7 @@ pub fn method(ty: &str, word: &str) -> Option<Habit> {
         ("float", "log") => {
             "`x.ln()` is the logarithm to the base e; there are also `x.log2()` and `x.log10()`"
         }
+        ("float", "mul_add") => return Some(Habit::Name("fma")),
         ("float", "ln_1p") => return Some(Habit::Name("log1p")),
         ("float", "exp_m1") => return Some(Habit::Name("expm1")),
         ("float", "exp2") => "write `2f.pow(x)`",
