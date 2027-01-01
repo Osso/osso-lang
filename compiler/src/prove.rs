@@ -102,6 +102,7 @@ pub fn prove(
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
+        reversed_literals: HashMap::default(),
         char_views: foldhash::HashSet::default(),
         callbacks: HashMap::default(),
         filters: HashMap::default(),
@@ -413,6 +414,8 @@ struct Prover<'a> {
     pair_views: HashMap<Term, (PairSource, Type)>,
     /// Reversed list to its source at the time of the call.
     reversed: HashMap<Term, Term>,
+    /// Exact reverse of a literal, separate from the source links used by length lookup.
+    reversed_literals: HashMap<Term, Term>,
     /// Lists of Unicode scalars whose empty join is their source text.
     char_views: foldhash::HashSet<Term>,
     /// Immutable bindings have one initializer per body, independent of the path.
@@ -907,6 +910,9 @@ impl<'a> Prover<'a> {
         if let Some(&length) = self.literal_lengths.get(&term) {
             self.literal_lengths.insert(name.clone(), length);
         }
+        if let Some(reverse) = self.reversed_literals.get(&term).cloned() {
+            self.reversed_literals.insert(name.clone(), reverse);
+        }
         if let Some(values) = self.literal_set_values.get(&term).cloned() {
             self.literal_set_values.insert(name.clone(), values);
         }
@@ -978,13 +984,19 @@ impl<'a> Prover<'a> {
         format!("(ite {inside} {value} {})", self.read_update(old, index, remaining))
     }
 
+    fn known_reverse(&self, list: &str, state: &State) -> Option<Term> {
+        let lookup = |term: &str| {
+            self.reversed.get(term).or_else(|| self.reversed_literals.get(term)).cloned()
+        };
+        lookup(list).or_else(|| closures::equated_value(list, state, lookup))
+    }
+
     fn reverse_list(&mut self, list: &str, ty: &Type, state: &mut State) -> Step<Term> {
-        if let Some(source) = self.reversed.get(list) {
-            return Ok(source.clone());
+        if let Some(source) = self.known_reverse(list, state) {
+            return Ok(source);
         }
         let view = self.symbol(ty)?;
         state.path.push(format!("(= (seq.len {view}) {})", self.length(list)));
-        state.path.push(self.mirrored_items(list, &view));
         self.reversed.insert(view.clone(), list.into());
         Ok(view)
     }
@@ -1513,6 +1525,9 @@ impl<'a> Prover<'a> {
                     matches!(self.kind(&ty)?, Kind::List(Type::Tuple(fields)) if fields.len() == 2);
                 self.then(flows, |this, state, values| {
                     let list = this.list_literal(&sort, &values);
+                    let reverse = sequence(&sort, values.iter().rev().map(|value| one_item(value)));
+                    this.literal_lengths.insert(reverse.clone(), values.len());
+                    this.reversed_literals.insert(list.clone(), reverse);
                     if !pairs {
                         let keys = items.iter().map(|item| literal_key(item, frame.source));
                         if let Some(order) = literal_entry_indices(keys) {
@@ -2082,6 +2097,17 @@ impl<'a> Prover<'a> {
         if matches!(kind, Kind::List(_)) && !self.in_closure {
             self.compared_keys(a, b, state)?;
             self.compared_keys(b, a, state)?;
+        }
+        // A direct equality to a literal determines the opposite sequence without
+        // asking the solver to instantiate an index quantifier for every row.
+        if matches!(kind, Kind::List(_)) && !self.reversed.is_empty() && !self.in_closure {
+            for (literal, view) in [(a, b), (b, a)] {
+                if let Some(items) = self.reversed_literals.get(literal)
+                    && let Some(source) = self.known_reverse(view, state)
+                {
+                    state.path.push(format!("(=> (= {literal} {view}) (= {source} {items}))"));
+                }
+            }
         }
         // Reversing both lists preserves equality and inequality.
         let (a, b) = match (self.reversed.get(a), self.reversed.get(b)) {
