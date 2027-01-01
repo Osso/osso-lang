@@ -10,12 +10,19 @@ use std::collections::BTreeMap;
 type Receivers = BTreeMap<u32, Named>;
 type Edge = (Origin, Vec<Type>, Span);
 
+#[derive(Clone)]
+struct Route {
+    args: Vec<Type>,
+    span: Span,
+    limit: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Relay {
     methods: HashMap<Origin, Vec<(u32, Callee)>>,
     /// The widest method argument list reached through each receiver slot.
     slots: BTreeMap<Origin, BTreeMap<u32, usize>>,
-    forwards: HashMap<Origin, Vec<(Edge, usize)>>,
+    forwards: HashMap<Origin, Vec<(Origin, Route)>>,
     nodes: HashMap<(Origin, Receivers), Origin>,
     pending: Vec<(Origin, Origin, Receivers, Span)>,
     composed: HashMap<Origin, BTreeMap<(Origin, u32), usize>>,
@@ -63,12 +70,14 @@ fn routes(relay: &mut Relay, callers: &Callers) -> Vec<(Origin, Edge)> {
     let mut starts = Vec::new();
     for (&callee, slots) in &relay.slots {
         for (source, (args, span)) in callers.get(&callee).into_iter().flatten() {
-            let edge = (callee, args.clone(), *span);
             if slots.keys().any(|&i| matches!(args[i as usize], Type::Named(_))) {
-                starts.push((*source, edge.clone()));
+                starts.push((*source, (callee, args.clone(), *span)));
             }
-            if relay.slots.contains_key(source) {
-                relay.forwards.entry(*source).or_default().push((edge, 1));
+            // A fixed receiver starts its own route. Only a parameter can carry
+            // a receiver from the caller around a recursive cycle.
+            if slots.keys().any(|&i| super::super::is_open(&args[i as usize])) {
+                let route = Route { args: args.clone(), span: *span, limit: 1 };
+                relay.forwards.entry(*source).or_default().push((callee, route));
             }
         }
     }
@@ -83,7 +92,7 @@ impl Relay {
     ) -> Self {
         let mut relay = collect(shared, &graph.callers, generic);
         let starts = routes(&mut relay, &graph.callers);
-        relay.allow_linear_cycles(&graph.callers);
+        relay.allow_linear_cycles();
         for (caller, edge) in starts {
             relay.bind(graph, caller, &Receivers::new(), edge, 1);
         }
@@ -98,8 +107,8 @@ impl Relay {
 
     pub(super) fn advance(&mut self, shared: &Shared, graph: &mut Calls) -> bool {
         let Some((origin, node, receivers, span)) = self.pending.pop() else { return false };
-        for (edge, limit) in self.forwards.get(&origin).cloned().unwrap_or_default() {
-            self.bind(graph, node, &receivers, edge, limit);
+        for (callee, route) in self.forwards.get(&origin).cloned().unwrap_or_default() {
+            self.bind(graph, node, &receivers, (callee, route.args, route.span), route.limit);
         }
         for (slot, method) in self.methods.get(&origin).cloned().unwrap_or_default() {
             let Some(receiver) = receivers.get(&slot) else { continue };
@@ -147,16 +156,16 @@ impl Relay {
 
     /// One forwarding method can shift an error by one argument per layer. Repeat
     /// only simple cycles: branches or duplicated receivers can grow exponentially.
-    fn allow_linear_cycles(&mut self, callers: &Callers) {
-        let groups = crate::check::components(callers);
+    fn allow_linear_cycles(&mut self) {
+        let groups = crate::check::components(&self.forwards);
         let mut blocked = super::HashSet::default();
         let mut candidates = Vec::new();
         for (&source, edges) in &self.forwards {
             let group = groups[&source];
             let mut inside =
-                edges.iter().enumerate().filter(|(_, (edge, _))| groups[&edge.0] == group);
-            let Some((index, (edge, _))) = inside.next() else { continue };
-            if inside.next().is_some() || !self.linear_receiver(source, edge) {
+                edges.iter().enumerate().filter(|(_, (target, _))| groups[target] == group);
+            let Some((index, (target, route))) = inside.next() else { continue };
+            if inside.next().is_some() || !self.linear_receiver(source, *target, &route.args) {
                 blocked.insert(group);
                 continue;
             }
@@ -164,14 +173,14 @@ impl Relay {
         }
         for (source, index) in candidates {
             if !blocked.contains(&groups[&source]) {
-                self.forwards.get_mut(&source).unwrap()[index].1 =
+                self.forwards.get_mut(&source).unwrap()[index].1.limit =
                     *self.slots[&source].values().next().unwrap();
             }
         }
     }
 
-    fn linear_receiver(&self, source: Origin, (target, args, _): &Edge) -> bool {
-        let (from, to) = (&self.slots[&source], &self.slots[target]);
+    fn linear_receiver(&self, source: Origin, target: Origin, args: &[Type]) -> bool {
+        let (from, to) = (&self.slots[&source], &self.slots[&target]);
         if from.len() != 1 || to.len() != 1 {
             return false;
         }

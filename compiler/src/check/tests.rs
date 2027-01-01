@@ -1888,9 +1888,12 @@ fn recursive_trait_receivers_check_errors_after_three_wrapper_layers() {
     };
     let wrapped = "Mid { s: u }";
     let helpers = "fn via<U: Sink>(u: U) { u.send(1, 2, 3); }";
-    for (calls, helpers) in
-        [("u.send(1, 2, 3);", ""), ("via(u);", helpers), ("u.send(1, 2, 3); via(u);", helpers)]
-    {
+    for (calls, helpers) in [
+        ("u.send(1, 2, 3);", ""),
+        ("via(u);", helpers),
+        ("u.send(1, 2, 3); via(u);", helpers),
+        ("u.send(1, 2, 3); wrap(0);", ""),
+    ] {
         let recursive = format!(
             "fn wrap<U: Sink>(u: U) {{ {calls} wrap({wrapped}); }}
             fn main() {{ wrap(0); }}
