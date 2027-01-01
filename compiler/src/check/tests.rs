@@ -1973,7 +1973,7 @@ fn mixed_recursive_trait_receiver_branches_forward_error_demands() {
     assert_eq!(check(split, entry, ""), NONE, "tuple stays in Z");
     split[5] = "z, x, y";
 
-    let helper_chain = "fn enter<U: Sink, T>(t: T, u: U) { pass(u); }
+    let helper_chain = "fn enter<T, U: Sink>(t: T, u: U) { pass(u); }
                         fn pass<U: Sink>(u: U) { wrap(u); }";
     for (helpers, int_call, bool_call) in
         [("", entry, "wrap(true);"), (helper_chain, "enter(1, 0);", "enter(1, true);")]
