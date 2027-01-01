@@ -911,16 +911,7 @@ fn implementing_function(callee: &Callee) -> FunctionId {
 
 /// Compiles the units of a program for LLVM, all at the same time, and gives the shared object.
 fn compile_object(units: &[String], base: &Path) -> Result<Vec<u8>, String> {
-    let directory = osso_runtime::system::create_temp_dir_in(base)
-        .map_err(|error| format!("{}: {error}", base.display()))?;
-    let result = compile_units(units, &directory);
-    if let Err(error) = std::fs::remove_dir_all(&directory) {
-        osso_runtime::native::report_error(format_args!(
-            "cannot remove release files in {}: {error}",
-            directory.display()
-        ));
-    }
-    result
+    crate::with_build_directory(base, |directory| compile_units(units, directory))
 }
 
 fn compile_units(units: &[String], directory: &Path) -> Result<Vec<u8>, String> {

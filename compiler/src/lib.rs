@@ -38,3 +38,19 @@ pub mod standard;
 pub mod test_run;
 pub mod trace;
 pub mod types;
+
+fn with_build_directory<T>(
+    base: &std::path::Path,
+    build: impl FnOnce(&std::path::Path) -> Result<T, String>,
+) -> Result<T, String> {
+    let directory = osso_runtime::system::create_temp_dir_in(base)
+        .map_err(|error| format!("{}: {error}", base.display()))?;
+    let result = build(&directory);
+    if let Err(error) = std::fs::remove_dir_all(&directory) {
+        osso_runtime::native::report_error(format_args!(
+            "cannot remove build files in {}: {error}",
+            directory.display()
+        ));
+    }
+    result
+}

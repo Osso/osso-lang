@@ -668,10 +668,19 @@ fn build_preserves_test_link_into_binding_target() {
     std::fs::create_dir_all(keep.parent().unwrap()).unwrap();
     std::fs::write(&keep, BINDING_TEST_SOURCE).unwrap();
     symlink(&keep, &test).unwrap();
+    let alias = keep.with_file_name("alias");
+    symlink(root.join("src"), &alias).unwrap();
+    let other = root.join("src/other.test.osl");
+    std::fs::write(root.join("src/fixture"), b"test \"other\" { assert(true); }\n").unwrap();
+    symlink(alias.join("fixture"), &other).unwrap();
 
-    let (_, errors, code) = osso(&["build", root.to_str().unwrap()]);
-    assert_eq!(code, 2, "{errors}");
-    assert!(errors.contains("is an input"), "{errors}");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_osso"))
+        .args(["build", "."])
+        .current_dir(root.join("src"))
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(std::fs::read(&other).unwrap(), b"test \"other\" { assert(true); }\n");
     assert_eq!(test.read_link().unwrap(), keep);
     assert_eq!(std::fs::read(&keep).unwrap(), BINDING_TEST_SOURCE);
     std::fs::remove_dir_all(root).unwrap();

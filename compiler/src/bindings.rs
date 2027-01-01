@@ -66,28 +66,32 @@ fn build(root: &Path, project: &Project) -> Result<(PathBuf, Vec<PathBuf>), Stri
         return Ok((current, before.files));
     }
     let sources = project.inputs();
-    let target = artifact_directory(&directory, "target").map_err(fail)?;
-    let protected = input_paths(&sources, &before.files, &target).map_err(fail)?;
+    let protected = input_paths(&sources, &before.files).map_err(fail)?;
     write_support(&artifacts, &protected).map_err(fail)?;
-    build_crate(&source, &target)?;
-    let after = hash_files(&source).map_err(fail)?;
-    let protected = input_paths(&sources, &after.files, &target).map_err(fail)?;
-    if before.inputs != after.inputs {
-        std::fs::remove_dir_all(target).map_err(fail)?;
+    crate::with_build_directory(&directory, |target| {
+        build_crate(&source, target)?;
+        let after = hash_files(&source).map_err(fail)?;
+        let built = built_library(&source, target, before.inputs, after.inputs)?;
+        let protected = input_paths(&sources, &after.files).map_err(fail)?;
+        let object = object(after.all);
+        publish_object(&built, &object, &protected).map_err(fail)?;
+        Ok((object, after.files))
+    })
+}
+
+fn built_library(source: &Path, target: &Path, before: u64, after: u64) -> Result<PathBuf, String> {
+    if before != after {
         return Err(format!(
             "{}: Rust library files changed during the build; build again",
             source.display()
         ));
     }
-    let built = target.join("release").join(object_name(&source)?);
+    let built = target.join("release").join(object_name(source)?);
     if !built.is_file() {
         let help = "write `crate-type = [\"cdylib\"]` below `[lib]`";
         return Err(format!("{}: {help}", source.join(MANIFEST).display()));
     }
-    let object = object(after.all);
-    publish_object(&built, &object, &protected).map_err(fail)?;
-    std::fs::remove_dir_all(target).map_err(fail)?;
-    Ok((object, after.files))
+    Ok(built)
 }
 
 fn build_crate(source: &Path, target: &Path) -> Result<(), String> {
@@ -130,20 +134,13 @@ fn input_collision(path: &Path) -> io::Error {
 }
 
 /// Replacing an intermediate link also changes the file an input reads.
-fn input_paths(
-    sources: &[PathBuf],
-    bindings: &[PathBuf],
-    target: &Path,
-) -> io::Result<HashSet<PathBuf>> {
+fn input_paths(sources: &[PathBuf], bindings: &[PathBuf]) -> io::Result<HashSet<PathBuf>> {
     let mut paths = HashSet::new();
     for input in sources.iter().chain(bindings) {
         let mut path = std::path::absolute(input)?;
         loop {
             let parent = path.parent().expect("a file has a parent").canonicalize()?;
             let entry = parent.join(path.file_name().expect("an input has a file name"));
-            if entry.starts_with(target) {
-                return Err(input_collision(&entry));
-            }
             if !paths.insert(entry.clone()) || !entry.symlink_metadata()?.is_symlink() {
                 break;
             }
