@@ -1836,6 +1836,57 @@ fn generic_trait_receiver_forwards_generic_method_errors() {
 }
 
 #[test]
+fn nested_trait_receivers_forward_generic_method_errors() {
+    let start = "struct Failure {}
+        trait Sink { fn send<X>(self, x: X); }
+        impl Sink for int { fn send<X>(self, x: X) { let _result: int ! X = Ok(0); } }
+        impl Sink for bool { fn send<X>(self, x: X) {} }
+        struct Mid<U: Sink>: Sink {
+            s: U,
+            pub fn send<X>(self, x: X) { self.s.send(x); }
+        }
+        fn relay<U: Sink, T>(u: U, t: T) { u.send(t); }";
+    let check =
+        |sink, value| analysis_codes(&format!("{start} fn main() {{ relay({sink}, {value}); }}"));
+    for sink in ["Mid { s: 0 }", "Mid { s: Mid { s: Mid { s: 0 } } }"] {
+        assert_eq!(check(sink, "(1, 2)"), ["E0310"], "{sink}");
+        assert_eq!(check(sink, "Failure {}"), NONE, "{sink}");
+    }
+    assert_eq!(check("Mid { s: Mid { s: Mid { s: true } } }", "(1, 2)"), NONE);
+}
+
+#[test]
+fn forwarded_ordering_checks_errors_used_only_in_compare() {
+    let start = "struct Failure {}
+        struct A<T>: Ord {
+            x: T,
+            pub pure fn compare(self, other: A<T>) -> int { let _result: int ! T = Ok(0); 0 }
+        }
+        trait Sink { fn send<X: Ord>(self, x: X); }
+        impl Sink for int { fn send<X: Ord>(self, x: X) { let _ = x < x; } }
+        fn relay<U: Sink, T: Ord>(u: U, t: T) { u.send(t); }";
+    let check =
+        |value| analysis_codes(&format!("{start} fn main() {{ relay(0, A {{ x: {value} }}); }}"));
+    assert_eq!(check("(1, 2)"), ["E0310"]);
+    assert_eq!(check("Failure {}"), NONE);
+}
+
+#[test]
+fn forwarded_named_arguments_check_errors_on_a_concrete_list_receiver() {
+    let start = "struct Failure {}
+        trait Sink { fn send<T>(self, value: T); }
+        impl Sink for List<int> {
+            fn send<T>(self, value: T) { let _result: int ! T = Ok(0); }
+        }
+        fn relay<U: Sink, T>(sink: U, value: T) { sink.send(value: value); }";
+    let check = |value| {
+        analysis_codes(&format!("{start} fn main() {{ relay(value: {value}, sink: [1]); }}"))
+    };
+    assert_eq!(check("(1, 2)"), ["E0310"]);
+    assert_eq!(check("Failure {}"), NONE);
+}
+
+#[test]
 fn a_selected_generic_method_can_forward_the_next_receiver_back_to_the_relay() {
     let start = "trait Sink { fn send<R: Sink, T>(self, next: R, value: T); }
         impl Sink for int {
