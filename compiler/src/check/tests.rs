@@ -1928,6 +1928,35 @@ fn recursive_growth_checks_the_error_parameter_after_a_swap() {
 }
 
 #[test]
+fn recursive_error_unions_check_growth_after_swapping_named_error_parameters() {
+    for example in [
+        "struct Node<X, P, Q> {
+            value: int ! X | E<P> | F<Q>,
+            next: Option<Node<X, List<Q>, List<P>>>,
+        }
+        fn probe(root: Node<INITIAL_ERROR, List<int>, int>) {}",
+        "fn node<X, P, Q>(x: X, p: P, q: Q) {
+            let value: int ! X | E<P> | F<Q> = Err(x);
+            print(value);
+            node(x, [q], [p]);
+        }
+        fn probe(x: INITIAL_ERROR) { node(x, [1], 1); }",
+    ] {
+        let source = |error| {
+            let example = example.replace("INITIAL_ERROR", error);
+            format!("{RECURSIVE_EXPANSION_ERRORS} struct F<T> {{ v: T }} {example}")
+        };
+        let initial_error = "E<List<int>>";
+        assert_recursive_union_conflict(
+            &source(initial_error),
+            initial_error,
+            "E<List<List<List<int>>>>",
+        );
+        assert_eq!(errors(&source("Other")), NONE, "{example}");
+    }
+}
+
+#[test]
 fn recursive_error_unions_check_growth_after_reset() {
     let cases = [
         (
