@@ -299,7 +299,7 @@ On a match, the model asserts that `part + rest` for a prefix, or `rest + part` 
 
 ## Scalar float equality
 
-The prover writes binary64 zero literals as `(_ +zero 11 53)` and `(_ -zero 11 53)`. For scalar `==` with either zero literal on either side, it uses `fp.isZero` on the other operand. It negates that predicate for `!=` and uses it for zero literal patterns. Both signs match; NaN does not. The rewrite adds no path facts. Other scalar float equality uses `fp.eq`.
+The prover writes binary64 zero literals as `(_ +zero 11 53)` and `(_ -zero 11 53)`. For scalar `==` and literal patterns, if either operand evaluates to one of these terms, the prover uses `fp.isZero` on the other operand. This includes `x == z` after `let z = 0f;`. It negates the predicate for `!=`. Both signs match; NaN does not. The rewrite adds no path facts. Other scalar float equality uses `fp.eq`.
 
 ## Boolean and text order
 
