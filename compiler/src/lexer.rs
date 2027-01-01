@@ -463,8 +463,9 @@ impl Lexer<'_> {
     fn string(&mut self, start: usize, token: Token) {
         match string_end(self.source, self.position, token == Token::Str) {
             Ok(end) => self.position = end,
-            Err(is_interpolation) => {
+            Err(interpolation) => {
                 self.skip_line();
+                let is_interpolation = interpolation.is_some();
                 let (message, help) = if is_interpolation {
                     ("`{` starts a value in this string, and the value has no end", BRACE_HELP)
                 } else {
@@ -477,7 +478,8 @@ impl Lexer<'_> {
                 let error = self.out.errors.last_mut().expect("the error is new");
                 let line = &self.source[start..self.position];
                 let contents = line.split('"').nth(1);
-                let has_escape = is_interpolation && escapes_quote_in_value(line);
+                let has_escape =
+                    interpolation.is_some_and(|open| escapes_quote_in_value(line, open - start));
                 let is_raw_bytes = self.source[..start].ends_with("br");
                 error.help = Some(match (has_escape, is_raw_bytes) {
                     (true, _) => QUOTE_HELP.into(),
@@ -529,22 +531,23 @@ fn is_never_after_string(byte: u8) -> bool {
     is_word(byte) || b"$'\"\\@`~".contains(&byte)
 }
 
-/// Whether a call or an index in an interpolation has `\"`, as in `"{map[\"a\"]}"`.
-fn escapes_quote_in_value(line: &str) -> bool {
-    line.split('{').skip(1).any(|value| {
-        let start = value.split("\\\"").next().filter(|start| start.len() < value.len());
-        start.is_some_and(|start| {
-            start.starts_with(|first: char| first.is_alphabetic() || first == '_')
-                && start.contains(['(', '['])
-                && !start.contains('}')
-        })
+/// Whether a call, index or failed parenthesized interpolation has `\"`.
+fn escapes_quote_in_value(line: &str, failed_open: usize) -> bool {
+    line.match_indices('{').any(|(open, _)| {
+        let value = line[open + 1..].split('{').next().unwrap_or_default();
+        let Some((start, _)) = value.split_once("\\\"") else { return false };
+        let starts_call_or_index = start
+            .starts_with(|first: char| first.is_alphabetic() || first == '_')
+            && start.contains(['(', '[']);
+        let starts_failed_group = open == failed_open && start.starts_with('(');
+        !start.contains('}') && (starts_call_or_index || starts_failed_group)
     })
 }
 
 /// The offset after the closing quote of the string that opens at `open`.
-/// Interpolations can hold nested strings. A string cannot contain a line break; the error then says
-/// whether the line ends inside an interpolation.
-fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, bool> {
+/// If the string has no end on its line, the error gives the opening brace of the failed
+/// interpolation, if any.
+fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, Option<usize>> {
     let bytes = source.as_bytes();
     let mut at = open + 1;
     let mut line_end = None;
@@ -558,13 +561,13 @@ fn string_end(source: &str, open: usize, interpolates: bool) -> Result<usize, bo
                 let end = line_end.get_or_insert_with(|| {
                     source[at..].find('\n').map_or(source.len(), |n| at + n)
                 });
-                at = interpolation_end(&source[..*end], at).ok_or(true)?;
+                at = interpolation_end(&source[..*end], at).ok_or(Some(at))?;
             }
             _ => {}
         }
         at += 1;
     }
-    Err(false)
+    Err(None)
 }
 
 /// Count brace tokens, not the braces inside byte literals, raw strings or nested strings.
@@ -698,6 +701,22 @@ mod tests {
             );
         }
         assert!(lex(r##"r#"a"# r"b""##).errors.is_empty());
+    }
+
+    #[test]
+    fn escaped_quotes_in_parenthesized_interpolation_get_quote_help() {
+        for (source, help) in [
+            (r#""Date: {(value.replace(\"a\", \"b\"))}""#, QUOTE_HELP),
+            (r#""{{(literal \"text\")}} {""#, BRACE_HELP),
+        ] {
+            let errors = lex(source).errors;
+            let [error] = errors.as_slice() else { panic!("{source}: {errors:?}") };
+            assert_eq!(error.code, "E0003", "{source}");
+            assert_eq!(error.help.as_deref(), Some(help), "{source}");
+        }
+
+        let corrected = r#""Date: {(value.replace("a", "b"))}""#;
+        assert_eq!(texts(corrected), [(Token::Str, corrected), (Token::End, "")]);
     }
 
     #[test]
