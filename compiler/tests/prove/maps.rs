@@ -1870,18 +1870,17 @@ pure fn visit_after_conditional_insert(add_row: bool) -> int
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 3, "{report}");
+    assert_eq!(code, 0, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
         [
             r#"proved: map_updated_views "fold_after_insert""#,
             r#"proved: map_updated_views "iterate_after_remove""#,
             r#"proved: map_updated_views "visit_after_either_insert""#,
-            r#"unknown: map_updated_views "visit_after_conditional_insert""#,
+            r#"proved: map_updated_views "visit_after_conditional_insert""#,
         ],
         "{report}"
     );
-    assert!(report.contains("needs an exact length for `for`"), "{report}");
 }
 
 #[test]

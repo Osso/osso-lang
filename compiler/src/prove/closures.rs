@@ -1,10 +1,11 @@
 //! Direct calls of stored functions and methods that call a function for each item.
 //! A fold visits items in order. Other methods use an item that can be any of them.
 
+use super::loops::{Header, Rounds};
 use super::solver::{Answer, Query};
 use super::{
     DistinctBy, Exit, Flows, Frame, Kind, MapView, PairSource, Prover, Replacement, State, Step,
-    Term, item_at, one_item, unknown,
+    Term, Verdict, item_at, one_item, unknown,
 };
 use crate::hir::{Condition, Expr, ExprKind, LocalId, Pattern, Statement};
 use crate::ir::{Callee, FunctionId};
@@ -22,7 +23,7 @@ fn set_count_bounds(size: &str, length: &str) -> Term {
     format!("(and (<= 0 {size} {length}) (= (= {size} 0) (= {length} 0)))")
 }
 
-fn loop_exits(paths: Flows<Term>, pending: &mut Vec<State>) -> Flows<Term> {
+pub(super) fn loop_exits(paths: Flows<Term>, pending: &mut Vec<State>) -> Flows<Term> {
     let mut exits = Vec::new();
     for (state, exit) in paths {
         match exit {
@@ -41,9 +42,20 @@ pub(super) struct Closure<'a> {
     arg: &'a Expr,
 }
 
-enum Visits {
-    Exact(Sequence, usize),
-    Symbolic { start: Term, end: Term, inclusive: bool },
+struct Visits {
+    exact: Option<(Sequence, usize)>,
+    /// Missing for a range that goes down or takes larger steps.
+    rounds: Option<Rounds>,
+}
+
+const TOO_MANY_STEPS: &str =
+    "the proof needs more than 64 steps across loops, folds, extrema and sorts";
+const UNDECIDED_END: &str = "the solver cannot decide when a loop ends";
+
+/// Whether one arbitrary round can still say something about the loop.
+fn has_many_rounds(verdict: &Verdict) -> bool {
+    let reasons = [TOO_MANY_STEPS, UNDECIDED_END, super::TOO_MANY_PATHS];
+    matches!(verdict, Verdict::Unknown(reason) if reasons.contains(&reason.as_str()))
 }
 
 /// `checked_byte` wraps the integer in a bit-vector conversion. Only constants
@@ -67,7 +79,8 @@ fn indexed_assignment(body: &Expr) -> Option<(LocalId, &Type)> {
     Some((id, &value.ty))
 }
 
-enum Sequence {
+#[derive(Clone)]
+pub(super) enum Sequence {
     List(Term),
     Bytes(Term),
     Range { first: Value, step: i64 },
@@ -140,17 +153,20 @@ pub(super) fn known_integer(term: &str, state: &State) -> Option<Value> {
 
 fn range_visits(bounds: &[Term], inclusive: bool, order: &Order, state: &State) -> Step<Visits> {
     let (start, end) = (&bounds[0], &bounds[1]);
-    match (known_integer(start, state), known_integer(end, state)) {
-        (Some(first), Some(last)) => Ok(range_sequence(first, last, inclusive, order)),
-        _ if matches!(order, Order::Up) => {
-            Ok(Visits::Symbolic { start: start.clone(), end: end.clone(), inclusive })
-        }
-        _ => unknown("`prove` needs known integer endpoints for a range loop"),
+    let exact = known_integer(start, state)
+        .zip(known_integer(end, state))
+        .map(|(first, last)| range_sequence(first, last, inclusive, order));
+    let end = if inclusive { format!("(+ {end} 1)") } else { end.clone() };
+    let rounds =
+        matches!(order, Order::Up).then(|| Rounds { start: start.clone(), end, source: None });
+    if exact.is_none() && rounds.is_none() {
+        return unknown("`prove` needs known integer endpoints for a range loop");
     }
+    Ok(Visits { exact, rounds })
 }
 
 /// No path can read beyond the first over-budget item, but it can stop earlier.
-fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> Visits {
+fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> (Sequence, usize) {
     let last = if inclusive { end } else { number::subtract(&end, &Value::int(1)) };
     let distance = number::subtract(&last, &start);
     let (first, step) = match order {
@@ -164,7 +180,7 @@ fn range_sequence(start: Value, end: Value, inclusive: bool, order: &Order) -> V
         None if number::compare(&distance, &Value::int(0)) == Some(std::cmp::Ordering::Less) => 0,
         None => STEP_LIMIT + 1,
     };
-    Visits::Exact(Sequence::Range { first, step }, count)
+    (Sequence::Range { first, step }, count)
 }
 
 /// The value of a closure, as a term that contains the name of its item.
@@ -416,11 +432,9 @@ impl<'a> Prover<'a> {
         equated_value(length, state, |term| term.parse().ok())
     }
 
-    fn list_step(&mut self) -> Step<()> {
+    pub(super) fn list_step(&mut self) -> Step<()> {
         if self.list_steps == STEP_LIMIT {
-            return unknown(
-                "the proof needs more than 64 steps across loops, folds, extrema and sorts",
-            );
+            return unknown(TOO_MANY_STEPS);
         }
         self.list_steps += 1;
         Ok(())
@@ -691,11 +705,12 @@ impl<'a> Prover<'a> {
         let flows = self.eval(frame, values, state)?;
         self.then(flows, |this, state, sequence| {
             let sequence = this.short(sequence, &ty)?;
-            let reason = "`prove` needs an exact length for `for`";
-            let Some(length) = this.reachable_count(&sequence, &state, reason)? else {
-                return Ok(Vec::new());
-            };
-            Ok(vec![(state, Exit::Value(Visits::Exact(source(sequence), length)))])
+            let count = this.visit_count(&sequence, &state)?;
+            let end = count.map_or_else(|| this.length(&sequence), |count| count.to_string());
+            let source = source(sequence);
+            let rounds = Rounds { start: "0".into(), end, source: Some(source.clone()) };
+            let exact = count.map(|count| (source, count));
+            Ok(vec![(state, Exit::Value(Visits { exact, rounds: Some(rounds) }))])
         })
     }
 
@@ -709,6 +724,40 @@ impl<'a> Prover<'a> {
         if self.in_closure {
             return unknown("it loops inside an arbitrary-item callback");
         }
+        self.unroll_or_generalize(frame, Header::While(condition), body, state, |this, state| {
+            this.unroll(frame, condition, body, state)
+        })
+    }
+
+    /// Follows each round when there are few. Otherwise one arbitrary round stands for all.
+    fn unroll_or_generalize(
+        &mut self,
+        frame: Frame<'a>,
+        header: Header<'a, '_>,
+        body: &'a Expr,
+        state: State,
+        unroll: impl FnOnce(&mut Self, State) -> Step<Flows<Term>>,
+    ) -> Step<Flows<Term>> {
+        let place = (frame.id, body.span);
+        if !self.long_loops.contains(&place) {
+            let steps = self.list_steps;
+            match unroll(self, state.clone()) {
+                Err(verdict) if has_many_rounds(&verdict) => {}
+                result => return result,
+            }
+            self.list_steps = steps;
+            self.long_loops.push(place);
+        }
+        self.any_rounds(frame, header, body, state)
+    }
+
+    fn unroll(
+        &mut self,
+        frame: Frame<'a>,
+        condition: Option<&'a Condition>,
+        body: &'a Expr,
+        state: State,
+    ) -> Step<Flows<Term>> {
         let unit = self.data(&Type::unit(), 0, &[])?;
         let mut pending = vec![state];
         let mut done = Vec::new();
@@ -723,7 +772,7 @@ impl<'a> Prover<'a> {
                     Answer::Unknown => {}
                 }
                 if unanswered > MAX_UNANSWERED {
-                    return unknown("the solver cannot decide when a loop ends");
+                    return unknown(UNDECIDED_END);
                 }
                 if !holds {
                     return Ok(vec![(state, Exit::Value(unit.clone()))]);
@@ -739,7 +788,7 @@ impl<'a> Prover<'a> {
             };
             done.extend(exits);
             if done.len() + pending.len() > super::MAX_FLOWS {
-                return unknown("the function has too many paths");
+                return unknown(super::TOO_MANY_PATHS);
             }
         }
         Ok(done)
@@ -758,45 +807,85 @@ impl<'a> Prover<'a> {
         }
         let flows = self.sequence(frame, values, state)?;
         self.then(flows, |this, state, visits| {
-            let unit = this.data(&Type::unit(), 0, &[])?;
-            let (sequence, length) = match visits {
-                Visits::Exact(sequence, length) => (sequence, length),
-                Visits::Symbolic { start, end, inclusive } => {
-                    let end = if inclusive { format!("(+ {end} 1)") } else { end };
-                    let state = this.byte_loop(frame, pattern, body, state, start, end)?;
-                    return Ok(vec![(state, Exit::Value(unit))]);
-                }
+            let Some(rounds) = visits.rounds else {
+                let (sequence, length) = visits.exact.expect("other ranges have known endpoints");
+                return this.visit_each(frame, pattern, body, &sequence, length, state);
             };
-            let start = vec![(state, Exit::Value(unit.clone()))];
-            let mut flows = this.visit_indices(length, start, |this, mut state, _, index| {
-                this.list_step()?;
-                let item = this.sequence_item(&sequence, index, &mut state)?;
-                this.bind(frame, pattern, &item, &mut state)?;
-                let paths = this.eval(frame, body, state)?;
-                this.loop_paths(paths, &unit)
-            })?;
-            for (_, exit) in &mut flows {
-                if matches!(exit, Exit::Value(_) | Exit::Break(_)) {
-                    *exit = Exit::Value(unit.clone());
-                }
-            }
-            Ok(flows)
+            let header = Header::For { pattern, rounds: &rounds };
+            let Some((sequence, length)) = visits.exact else {
+                return this.unknown_rounds(frame, pattern, body, state, &rounds);
+            };
+            this.unroll_or_generalize(frame, header, body, state, |this, state| {
+                this.visit_each(frame, pattern, body, &sequence, length, state)
+            })
         })
     }
 
-    fn sequence_item(
+    fn unknown_rounds(
+        &mut self,
+        frame: Frame<'a>,
+        pattern: &'a Pattern,
+        body: &'a Expr,
+        state: State,
+        rounds: &Rounds,
+    ) -> Step<Flows<Term>> {
+        if rounds.source.is_none() {
+            let (start, end) = (rounds.start.clone(), rounds.end.clone());
+            let steps = self.list_steps;
+            match self.byte_loop(frame, pattern, body, state.clone(), start, end) {
+                Ok(state) => {
+                    let unit = self.data(&Type::unit(), 0, &[])?;
+                    return Ok(vec![(state, Exit::Value(unit))]);
+                }
+                Err(Verdict::Unknown(_)) => self.list_steps = steps,
+                Err(verdict) => return Err(verdict),
+            }
+        }
+        self.any_rounds(frame, Header::For { pattern, rounds }, body, state)
+    }
+
+    fn visit_each(
+        &mut self,
+        frame: Frame<'a>,
+        pattern: &'a Pattern,
+        body: &'a Expr,
+        sequence: &Sequence,
+        length: usize,
+        state: State,
+    ) -> Step<Flows<Term>> {
+        let unit = self.data(&Type::unit(), 0, &[])?;
+        let start = vec![(state, Exit::Value(unit.clone()))];
+        let mut flows = self.visit_indices(length, start, |this, mut state, _, index| {
+            this.list_step()?;
+            let item = match sequence {
+                Sequence::Range { first, step } => {
+                    let value = number::add(first, &Value::int(index as i64 * step));
+                    super::numeric_term(&value, false)
+                }
+                _ => this.sequence_item(sequence, &index.to_string(), &mut state)?,
+            };
+            this.bind(frame, pattern, &item, &mut state)?;
+            let paths = this.eval(frame, body, state)?;
+            this.loop_paths(paths, &unit)
+        })?;
+        for (_, exit) in &mut flows {
+            if matches!(exit, Exit::Value(_) | Exit::Break(_)) {
+                *exit = Exit::Value(unit.clone());
+            }
+        }
+        Ok(flows)
+    }
+
+    pub(super) fn sequence_item(
         &mut self,
         sequence: &Sequence,
-        index: usize,
+        index: &str,
         state: &mut State,
     ) -> Step<Term> {
         Ok(match sequence {
-            Sequence::List(list) => self.list_read(list, &index.to_string(), state)?.1,
-            Sequence::Bytes(data) => self.read_byte(data, &index.to_string())?.1,
-            Sequence::Range { first, step } => {
-                let value = number::add(first, &Value::int(index as i64 * step));
-                super::numeric_term(&value, false)
-            }
+            Sequence::List(list) => self.list_read(list, index, state)?.1,
+            Sequence::Bytes(data) => self.read_byte(data, index)?.1,
+            Sequence::Range { .. } => unreachable!("a range has no items to read"),
         })
     }
 
@@ -877,7 +966,7 @@ impl<'a> Prover<'a> {
 
     /// A branch with a loop exit cannot merge its locals with the other branch.
     /// Discard impossible paths before they multiply at the next iteration.
-    fn loop_paths(&mut self, paths: Flows<Term>, unit: &str) -> Step<Flows<Term>> {
+    pub(super) fn loop_paths(&mut self, paths: Flows<Term>, unit: &str) -> Step<Flows<Term>> {
         let split = paths.len() > 1;
         let mut reachable = Vec::new();
         for (state, mut exit) in paths {

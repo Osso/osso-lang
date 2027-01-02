@@ -1018,7 +1018,7 @@ pure fn nested_replacement_contains_z(source: str) -> bool
 }
 
 #[test]
-fn a_loop_without_a_decidable_end_is_unknown_soon() {
+fn a_loop_without_a_decidable_end_is_proved_soon() {
     let file = "open_loop.osl";
     write_program(
         file,
@@ -1035,8 +1035,8 @@ fn main() {}
     );
     let started = std::time::Instant::now();
     let (report, code) = osso(&["prove", "indent", file]);
-    assert_eq!(code, 3, "{report}");
-    assert!(report.contains("the solver cannot decide when a loop ends"), "{report}");
+    assert_eq!(code, 0, "{report}");
+    assert!(report.contains("assumes: every loop ends"), "{report}");
     // Without the short limit, each of up to 64 rounds can take 30 seconds.
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }

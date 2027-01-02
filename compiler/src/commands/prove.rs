@@ -286,6 +286,9 @@ impl Report<'_> {
             report_line!("  with the contracts of: {}", names.join(", "));
             report_line!("  assumes: every call ends, and the stack is large enough");
         }
+        if std::iter::once(root).chain(used).any(|body| self.proofs[body].assumes_end) {
+            report_line!("  assumes: every loop ends");
+        }
         let mut trusts: Vec<_> = std::iter::once(root)
             .chain(used)
             .flat_map(|body| &self.proofs[body].trusts)
@@ -314,10 +317,15 @@ impl Report<'_> {
                 } else {
                     format!("the input `{}`", self.example(body, values))
                 };
+                let loops = if self.proofs[instance].generalizes {
+                    "`prove` knows too little about a loop, "
+                } else {
+                    ""
+                };
                 Some(format!(
-                    "the solver found {example}, but replay did not confirm a failure; a contract that \
-                     it uses says too little, or `prove` knows a runtime function that it uses only \
-                     in part"
+                    "the solver found {example}, but replay did not confirm a failure; {loops}a \
+                     contract that it uses says too little, or `prove` knows a runtime function that \
+                     it uses only in part"
                 ))
             }
         }

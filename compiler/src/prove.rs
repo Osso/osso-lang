@@ -7,6 +7,7 @@
 //! functions become a part of their caller. What this file does not know gives `Unknown`.
 
 mod closures;
+mod loops;
 mod solver;
 
 use crate::analysis::Analysis;
@@ -63,6 +64,10 @@ pub struct Proof {
     pub uses: Vec<Instance>,
     /// Runtime functions whose documented behavior the proof uses.
     pub trusts: Vec<String>,
+    /// The proof knows a loop only by facts that each round keeps.
+    pub generalizes: bool,
+    /// The proof says nothing about a `while` or `loop` that does not end.
+    pub assumes_end: bool,
 }
 
 pub fn prove(
@@ -85,6 +90,9 @@ pub fn prove(
         literal_set_values: HashMap::default(),
         pair_literals: HashMap::default(),
         list_steps: 0,
+        long_loops: Vec::new(),
+        generalizes: false,
+        assumes_end: false,
         updates: HashMap::default(),
         slices: HashMap::default(),
         read_sources: HashMap::default(),
@@ -138,7 +146,13 @@ pub fn prove(
         Ok(()) => Verdict::Holds,
         Err(verdict) => verdict,
     };
-    Ok(Proof { verdict, uses: prover.uses, trusts: prover.trusts })
+    Ok(Proof {
+        verdict,
+        uses: prover.uses,
+        trusts: prover.trusts,
+        generalizes: prover.generalizes,
+        assumes_end: prover.assumes_end,
+    })
 }
 
 type Term = String;
@@ -325,6 +339,7 @@ type Side<'s, S> = &'s mut dyn FnMut(&mut S, State, bool) -> Step<Flows<Term>>;
 
 const IN_PLACE: &str = "it changes a part of a value with `match mut` or `= mut`";
 const MAX_FLOWS: usize = 200;
+const TOO_MANY_PATHS: &str = "the function has too many paths";
 
 #[derive(Clone, Copy)]
 struct Frame<'a> {
@@ -382,6 +397,10 @@ struct Prover<'a> {
     /// The evaluated pairs of a list literal, before any later writes to its local.
     pair_literals: HashMap<Term, PairLiteral>,
     list_steps: usize,
+    /// Loops with too many rounds to follow each one.
+    long_loops: Vec<(BodyId, Span)>,
+    generalizes: bool,
+    assumes_end: bool,
     /// Length-preserving writes: the old sequence, the start and the replacement.
     updates: HashMap<Term, (Term, Term, Replacement)>,
     /// A checked slice and its starting position in the source sequence.
@@ -1389,7 +1408,7 @@ impl<'a> Prover<'a> {
             }
         }
         if result.len() > MAX_FLOWS {
-            return unknown("the function has too many paths");
+            return unknown(TOO_MANY_PATHS);
         }
         Ok(result)
     }

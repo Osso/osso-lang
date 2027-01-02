@@ -7,6 +7,8 @@ use std::process::Command;
 mod callbacks;
 #[path = "prove/generics.rs"]
 mod generics;
+#[path = "prove/loops.rs"]
+mod loops;
 #[path = "prove/maps.rs"]
 mod maps;
 #[path = "prove/text.rs"]
@@ -1728,13 +1730,13 @@ pure fn reachable(xs: List<int>, guard: bool) ensures true {
 "#,
     );
     let (report, code) = osso(&["prove", "--all", file]);
-    assert_eq!(code, 3, "{report}");
+    assert_eq!(code, 0, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
         [
             r#"proved: dead_traversal "skip""#,
             r#"proved: dead_traversal "skip_fold""#,
-            r#"unknown: dead_traversal "reachable""#,
+            r#"proved: dead_traversal "reachable""#,
         ],
         "{report}"
     );
@@ -1780,14 +1782,12 @@ fn main() {}
             r#"proved: list_loops "snapshot""#,
             r#"proved: list_loops "first""#,
             r#"disproved: list_loops "wrong""#,
-            r#"unknown: list_loops "unbounded""#,
-            r#"unknown: list_loops "budget""#,
+            r#"proved: list_loops "unbounded""#,
+            r#"proved: list_loops "budget""#,
         ],
         "{report}"
     );
     assert!(report.contains("the contract does not hold: ensures result == n"), "{report}");
-    assert!(report.contains("needs an exact length for `for`"), "{report}");
-    assert!(report.contains("more than 64 steps"), "{report}");
 }
 
 #[test]
@@ -1828,7 +1828,7 @@ fn main() {}
             r#"proved: views "indices""#,
             r#"proved: views "octets""#,
             r#"proved: views "text""#,
-            r#"unknown: views "partial""#,
+            r#"proved: views "partial""#,
         ],
         "{report}"
     );
@@ -1868,7 +1868,7 @@ pure fn unsized(text: str) requires text.char_count() == 1 ensures true {
             r#"proved: utf8_count "mixed""#,
             r#"proved: utf8_count "sized""#,
             r#"disproved: utf8_count "wrong""#,
-            r#"unknown: utf8_count "unsized""#
+            r#"proved: utf8_count "unsized""#
         ],
         "{report}"
     );
@@ -1915,7 +1915,7 @@ fn main() {}
             r#"proved: octets "empty""#,
             r#"proved: octets "empty_input""#,
             r#"disproved: octets "wrong""#,
-            r#"unknown: octets "dynamic""#,
+            r#"proved: octets "dynamic""#,
         ],
         "{report}"
     );
@@ -2330,7 +2330,7 @@ fn main() {}
             r#"proved: symbolic_byte_updates "outside""#,
             r#"disproved: symbolic_byte_updates "negative""#,
             r#"disproved: symbolic_byte_updates "extra_write""#,
-            r#"unknown: symbolic_byte_updates "temporary""#,
+            r#"proved: symbolic_byte_updates "temporary""#,
             r#"disproved: symbolic_byte_updates "inclusive""#,
             r#"disproved: symbolic_byte_updates "wrong_length""#,
             r#"disproved: symbolic_byte_updates "invalid_byte""#,
@@ -2342,7 +2342,7 @@ fn main() {}
         "is outside bytes of length",
         "the contract does not hold: ensures result.len() == input.len() + 1",
         "256 is not a byte",
-        "a symbolic byte loop must preserve its length and other outer variables",
+        "knows too little about a loop",
     ] {
         assert!(report.contains(reason), "missing {reason:?}: {report}");
     }
@@ -2528,11 +2528,10 @@ fn main() {}
             r#"proved: repeat "choose""#,
             r#"proved: repeat "nested""#,
             r#"disproved: repeat "wrong""#,
-            r#"unknown: repeat "over""#,
+            r#"proved: repeat "over""#,
         ],
         "{report}"
     );
-    assert!(report.contains("more than 64 steps"), "{report}");
     assert!(report.contains("x = true"), "{report}");
 }
 
@@ -2584,13 +2583,13 @@ fn main() {}
             r#"proved: guards "count""#,
             r#"proved: guards "take""#,
             r#"disproved: guards "wrong""#,
-            r#"unknown: guards "unfinished""#,
+            r#"proved: guards "unfinished""#,
             r#"proved: guards "limit""#,
             r#"unknown: guards "over""#,
         ],
         "{report}"
     );
-    assert_eq!(report.matches("more than 64 steps").count(), 2, "{report}");
+    assert!(report.contains("knows too little about a loop"), "{report}");
     assert!(report.contains("stop = true"), "{report}");
 }
 
@@ -2790,7 +2789,7 @@ fn what_prove_does_not_know_is_unknown() {
 { n }
 pure fn looped(n: int) -> int
     ensures result >= 0
-{ let mut s = 0; for i in 0..n { s += i; } s }
+{ let mut s = 0; for i in (0..n).reverse() { s += i; } s }
 pure fn count(n: int) -> int { if n <= 0 { 0 } else { count(n - 1) } }
 pure fn counted(n: int) -> int
     ensures result == 0
