@@ -1523,21 +1523,20 @@ impl<'a> Checker<'a> {
 
     fn implements(&self, ty: &Type, wanted: &Named) -> bool {
         let builtin = self.builtin();
-        if *ty == Type::Unknown
-            || self.is_never(ty)
-            || self.trait_candidates(ty, TraitQuery::Trait(wanted.item)).contains(wanted)
+        if *ty == Type::Unknown || self.is_never(ty) || wanted.item == builtin.show {
+            return true;
+        }
+        // A child impl must already satisfy its structural parents. Consulting it
+        // here would restart the same field walk when its bound names this trait.
+        if [builtin.hash, builtin.reflect].contains(&wanted.item) {
+            return self.has_parts_with(ty, wanted, &mut Vec::new(), false);
+        }
+        if wanted.item == builtin.ord
+            && let Type::Tuple(items) = ty
         {
-            return true;
+            return items.iter().all(|ty| self.implements(ty, wanted));
         }
-        let all = |types: &[Type]| types.iter().all(|ty| self.implements(ty, wanted));
-        if wanted.item == builtin.show {
-            return true;
-        }
-        if wanted.item == builtin.ord {
-            return matches!(ty, Type::Tuple(items) if all(items));
-        }
-        let is_structural = [builtin.hash, builtin.reflect].contains(&wanted.item);
-        is_structural && self.has_parts_with(ty, wanted, &mut Vec::new(), false)
+        self.trait_candidates(ty, TraitQuery::Trait(wanted.item)).contains(wanted)
     }
 
     /// Every part has the trait `Hash` or `Reflect`: the type arguments, and the fields as the
@@ -1582,9 +1581,6 @@ impl<'a> Checker<'a> {
             && named.item != builtin.option;
         if is_reflect && has_hidden_data {
             return false;
-        }
-        if self.trait_candidates(ty, TraitQuery::Trait(wanted.item)).contains(wanted) {
-            return true;
         }
         checked.push(named.item);
         let parts = signature.body.types();

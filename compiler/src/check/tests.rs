@@ -1574,6 +1574,25 @@ fn a_header_names_hash_and_reflect_only_when_the_fields_have_them() {
 }
 
 #[test]
+fn recursive_structural_bounds_do_not_depend_on_conditional_child_impls() {
+    let check = |extra: &str, call: &str| {
+        errors(&format!(
+            "trait Marker: Hash {{}} impl<T: Hash> Marker for Option<T> {{}}
+         struct Node {{ next: Option<Node>, {extra} }}
+         fn check_key<T: Hash>() {{}} fn main() {{ {call}::<Node>(); }}"
+        ))
+    };
+    assert_eq!(check("", "check_key"), NONE);
+    assert_eq!(check("", "chek_key"), ["E0400 there is no `chek_key` here <check_key>"]);
+    assert_eq!(
+        check("x: float", "check_key"),
+        [
+            "E0402 `Node` does not implement `Hash` [a map key cannot contain a `float` or a function]"
+        ]
+    );
+}
+
+#[test]
 fn errors_of_one_union_have_different_declarations() {
     let start = "struct E<T> { v: T } fn f<T>(v: T) -> int ! E<T> { Err(E { v }) }";
     let error = "E0310 `match` cannot tell the errors `E<int>` and `E<str>` apart: a value does not know its type arguments [use another struct or enum for one of them, such as with `map_err`]";
