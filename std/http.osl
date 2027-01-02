@@ -221,8 +221,8 @@ pure fn seconds_of(clock: str) -> Option<int> {
     Some(hour * 3600 + minute * 60 + second)
 }
 
-/// A server for local tools, such as a preview or the end of a login in the browser. It has no TLS and
-/// no limit for slow clients, so on a public network it needs a proxy in front of it.
+/// A server for local tools, without TLS. A request head has 30 seconds, and so has each pause in a body.
+/// A slow body can still hold one of the 500 connections: on a public network, put a proxy in front.
 pub struct Server {
     /// Starts to listen, for example on `127.0.0.1:8080`. With port 0, the system chooses a free port.
     pub fn listen(address: str) -> Server ! HttpError {
