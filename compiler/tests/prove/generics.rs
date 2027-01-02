@@ -495,7 +495,7 @@ fn a_contract_speaks_about_the_last_value_of_a_mut_parameter() {
     let (report, code) = osso(&["prove", "--all", file]);
     assert_eq!(code, 1, "{report}");
     let verdicts = verdicts_without_locations(&report);
-    assert_eq!(verdicts.len(), 9, "{report}");
+    assert_eq!(verdicts.len(), 10, "{report}");
     for verdict in &verdicts {
         let expected = if verdict.contains("wrong") { "disproved" } else { "proved" };
         assert!(verdict.starts_with(expected), "{verdict}\n{report}");
@@ -512,5 +512,5 @@ fn generated_inputs_check_contracts_with_mut_parameters() {
     for name in ["Counter::wrong_growth", "wrong_old_value", "wrong_call"] {
         assert!(report.contains(&format!("\"contract of {name}\"")), "{report}");
     }
-    assert!(report.contains("6 passed, 3 failed"), "{report}");
+    assert!(report.contains("7 passed, 3 failed"), "{report}");
 }
