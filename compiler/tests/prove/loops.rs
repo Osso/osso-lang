@@ -98,3 +98,36 @@ fn main() {}
     assert_eq!(code, 0, "{report}");
     assert_eq!(report.matches("assumes: every loop ends").count(), 2, "{report}");
 }
+
+#[test]
+fn numbers_in_a_loop_limit_what_it_changes() {
+    let file = "number_rounds.osl";
+    write_program(
+        file,
+        r#"pure fn limit() -> int ensures result == 65
+{ let mut i = 0; while i < 65 { i += 1; } i }
+pure fn toggle(size: int) -> int ensures result == 0 || result == 1
+{ let mut value = 0; for _ in 0..size { value = 1 - value; } value }
+pure fn clamp(items: List<int>) -> int ensures result <= 100
+{ let mut best = 0; for item in items { if item > best && item <= 100 { best = item; } } best }
+pure fn chunk(data: bytes) -> int ensures result <= 255 && result >= 0
+{ let mut last = 0; for b in data { last = b; } last }
+pure fn stop(size: int) -> int ensures result <= 100
+{ let mut n = 0; while n < size { n += 1; if n == 100 { break; } } n }
+pure fn down(start: int) -> int requires start >= 10 ensures result == 10
+{ let mut n = start; while n > 10 { n -= 1; } n }
+pure fn wrong(start: int) -> int requires start >= 10 ensures result == 10
+{ let mut n = start; while n > 10 { n -= 3; } n }
+pure fn wrong_toggle(size: int) -> int ensures result == 0
+{ let mut value = 0; for _ in 0..size { value = 1 - value; } value }
+fn main() {}
+"#,
+    );
+    let (report, _) = osso(&["prove", "--all", file]);
+    let verdicts = verdicts_without_locations(&report);
+    let (wrong, right): (Vec<_>, Vec<_>) =
+        verdicts.iter().partition(|verdict| verdict.contains("wrong"));
+    assert_eq!((right.len(), wrong.len()), (6, 2), "{report}");
+    assert!(right.iter().all(|verdict| verdict.starts_with("proved")), "{report}");
+    assert!(!wrong.iter().any(|verdict| verdict.starts_with("proved")), "{report}");
+}

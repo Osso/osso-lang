@@ -2334,7 +2334,7 @@ fn main() {}
             r#"disproved: symbolic_byte_updates "inclusive""#,
             r#"disproved: symbolic_byte_updates "wrong_length""#,
             r#"disproved: symbolic_byte_updates "invalid_byte""#,
-            r#"unknown: symbolic_byte_updates "changes_scalar""#,
+            r#"proved: symbolic_byte_updates "changes_scalar""#,
         ],
         "{report}"
     );
@@ -2342,7 +2342,6 @@ fn main() {}
         "is outside bytes of length",
         "the contract does not hold: ensures result.len() == input.len() + 1",
         "256 is not a byte",
-        "knows too little about a loop",
     ] {
         assert!(report.contains(reason), "missing {reason:?}: {report}");
     }
@@ -2585,11 +2584,10 @@ fn main() {}
             r#"disproved: guards "wrong""#,
             r#"proved: guards "unfinished""#,
             r#"proved: guards "limit""#,
-            r#"unknown: guards "over""#,
+            r#"proved: guards "over""#,
         ],
         "{report}"
     );
-    assert!(report.contains("knows too little about a loop"), "{report}");
     assert!(report.contains("stop = true"), "{report}");
 }
 

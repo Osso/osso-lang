@@ -202,7 +202,7 @@ This rule applies only to sets compared directly. The prover gives `unknown` for
 `compiler/src/prove/loops.rs` handles loops whose rounds cannot be followed one by one. `unroll_or_generalize` first tries the exact rounds. If that ends with too many steps, too many paths or an undecided end, it restores the step count, records the loop in `long_loops` so that it is not unrolled again, and calls `any_rounds`. A `for` with an unknown length or endpoint goes there at once, except for the byte update form below.
 
 1. `lasting_facts` starts with no changed locals and no facts. `arbitrary_state` gives each changed local a fresh constant and adds the facts. `one_round` evaluates the guard and the body from there.
-2. A local whose term differs at the end of the round joins the changed locals. `facts_before` then lists all candidate comparisons between measures (`Measure`) and keeps those that hold before the loop.
+2. A local whose term differs at the end of the round joins the changed locals. `facts_before` then lists all candidate comparisons between measures (`Measure`), which include the number literals that the rounds evaluated (`seen_numbers`), and keeps those that hold before the loop.
 3. Otherwise `kept_facts` drops each fact that the round does not keep. An example from Z3 drops all facts that are false in it at once. A question without an answer splits the facts into halves. The turn repeats until no fact is dropped.
 4. `any_rounds` evaluates one more round with the final facts. Only this round checks for panics: a state with incomplete facts can panic where the program cannot, and a dropped round would report it.
 

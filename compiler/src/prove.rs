@@ -35,6 +35,7 @@ use osso_runtime::operations::show;
 use osso_runtime::value::{NONE, SOME, Value};
 pub use solver::read_value;
 use solver::{Answer, Query, Solver};
+use std::collections::BTreeSet;
 
 pub enum Verdict {
     /// Holds if the contracts of the functions in `Proof::uses` hold.
@@ -91,6 +92,7 @@ pub fn prove(
         pair_literals: HashMap::default(),
         list_steps: 0,
         long_loops: Vec::new(),
+        seen_numbers: BTreeSet::new(),
         undecided_facts: 0,
         undecided: 0,
         generalizes: false,
@@ -403,6 +405,8 @@ struct Prover<'a> {
     list_steps: usize,
     /// Loops with too many rounds to follow each one.
     long_loops: Vec<(BodyId, Span)>,
+    /// Whole numbers written in the code that the current loop runs.
+    seen_numbers: BTreeSet<i64>,
     /// Questions about loop facts without an answer.
     undecided_facts: usize,
     /// All brief questions without an answer.
@@ -2107,7 +2111,10 @@ impl<'a> Prover<'a> {
     fn constant(&mut self, constant: &Constant, ty: &Type) -> Step<Term> {
         match constant {
             Constant::Bool(value) => Ok(value.to_string()),
-            Constant::Number(text) => Ok(number_term(text, matches!(self.kind(ty)?, Kind::Num))),
+            Constant::Number(text) => {
+                self.seen_numbers.extend(text.parse::<i64>());
+                Ok(number_term(text, matches!(self.kind(ty)?, Kind::Num)))
+            }
             Constant::Float(bits) => Ok(float_term(*bits)),
             Constant::Str(text) => self.literal(text),
             Constant::Bytes(data) => {

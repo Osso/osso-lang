@@ -24,7 +24,8 @@ pub(super) struct Rounds {
 /// A whole number that a fact can be about.
 #[derive(Clone, Copy, PartialEq)]
 enum Measure {
-    Zero,
+    /// Zero, or a number that the loop itself uses.
+    Number(i64),
     Index,
     Value(LocalId),
     Length(LocalId),
@@ -65,7 +66,10 @@ impl<'a> Prover<'a> {
         // A state with too few facts can panic where the program cannot. Look for panics only
         // when the facts are complete.
         let outer = std::mem::replace(&mut self.assumes, true);
+        let most = if header.reads_bytes() { [0, 255] } else { [0, 0] };
+        let numbers = std::mem::replace(&mut self.seen_numbers, BTreeSet::from(most));
         let found = self.lasting_facts(frame, header, body, &state);
+        self.seen_numbers.extend(numbers);
         self.assumes = outer;
         let (changed, facts) = found?;
         let (entry, index) = self.arbitrary_state(frame, header, &state, &changed, &facts)?;
@@ -191,6 +195,7 @@ impl<'a> Prover<'a> {
         state: &State,
         changed: &[LocalId],
     ) -> Step<Vec<Fact>> {
+        let numbers: Vec<_> = self.seen_numbers.iter().copied().take(MAX_NUMBERS).collect();
         let mut measures = Vec::new();
         for &id in state.locals.keys() {
             match self.kind(&self.local_type(frame, id)) {
@@ -210,7 +215,8 @@ impl<'a> Prover<'a> {
             if !changed.contains(&id) {
                 continue;
             }
-            let mut others = vec![Measure::Zero, before];
+            let mut others = vec![before];
+            others.extend(numbers.iter().copied().map(Measure::Number));
             if header.start().is_some() {
                 others.extend([grown, Measure::Index]);
             }
@@ -290,7 +296,8 @@ impl<'a> Prover<'a> {
             format!("(+ {before} (- {index} {start}))")
         };
         Ok(match measure {
-            Measure::Zero => "0".into(),
+            Measure::Number(number) if number < 0 => format!("(- {})", number.unsigned_abs()),
+            Measure::Number(number) => number.to_string(),
             Measure::Index => point.index.expect("only a `for` loop has an index").1.into(),
             Measure::Value(id) => point.locals[&id].clone(),
             Measure::Length(id) => self.size(point.frame, id, &point.locals[&id])?,
@@ -309,6 +316,10 @@ impl<'a> Prover<'a> {
 }
 
 impl<'r> Header<'_, 'r> {
+    fn reads_bytes(self) -> bool {
+        matches!(self, Header::For { rounds: Rounds { source: Some(Sequence::Bytes(_)), .. }, .. })
+    }
+
     fn start(self) -> Option<&'r str> {
         match self {
             Header::While(_) => None,
@@ -329,6 +340,7 @@ impl Measure {
 }
 
 const MAX_FACTS: usize = 240;
+const MAX_NUMBERS: usize = 8;
 /// Enough to find one hard fact among all of them by halves.
 const MAX_HARD_FACTS_AT_ONCE: usize = 10;
 /// Each takes half a second.
