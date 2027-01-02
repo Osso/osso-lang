@@ -1423,6 +1423,12 @@ impl<'a> Prover<'a> {
         if let Some(distinct) = self.set_counts.get(ty) {
             state.path.push(format!("(= ({distinct} {values}) {count})"));
         }
+        // Equal rows, such as after removing an absent item, give equal snapshots.
+        for (other, (of, source)) in &self.set_views {
+            if of == ty && source != set {
+                state.path.push(format!("(=> (= {set} {source}) (= {values} {other}))"));
+            }
+        }
         self.set_views.insert(values.clone(), (ty.clone(), set.into()));
         Ok(values)
     }

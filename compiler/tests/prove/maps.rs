@@ -2217,3 +2217,98 @@ fn main() {}
         "{report}"
     );
 }
+
+#[test]
+fn removing_a_set_item_keeps_the_order_of_the_others() {
+    let file = "set_remove_order.osl";
+    write_program(
+        file,
+        r#"
+pure fn first(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ let mut s = Set::from([a, b]); s.remove(a); s.values() == [b] }
+pure fn middle(a: int, b: int, c: int) -> bool
+    requires a != b && b != c && a != c
+    ensures result
+{ let mut s = Set::from([a, b, c]); s.remove(b); s.values() == [a, c] }
+pure fn absent(xs: List<int>, k: int) -> bool
+    requires !xs.contains(k)
+    ensures result
+{ let mut s = Set::from(xs); let old = s.values(); s.remove(k); s.values() == old }
+pure fn parameter(s: Set<int>, k: int) -> bool
+    requires s.len() >= 2 && s.values()[0] == k
+    ensures result
+{ let mut t = s; let second = s.values()[1]; t.remove(k); t.values()[0] == second }
+pure fn inserted_again(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ let mut s = Set::from([a, b]); s.remove(a); s.insert(a); s.values() == [b, a] }
+pure fn two_removed(a: int, b: int, c: int) -> bool
+    requires a != b && b != c && a != c
+    ensures result
+{ let mut s = Set::from([a, b, c]); s.remove(a); s.remove(c); s.values() == [b] }
+pure fn text(a: str, b: str) -> bool
+    requires a != b
+    ensures result
+{ let mut s = Set::from([a, b]); s.remove(a); s.values() == [b] }
+pure fn wrong_order(a: int, b: int, c: int) -> bool
+    requires a != b && b != c && a != c
+    ensures result
+{ let mut s = Set::from([a, b, c]); s.remove(b); s.values() == [c, a] }
+pure fn wrong_equal(a: int, b: int) -> bool
+    ensures result
+{ let mut s = Set::from([a, b]); s.remove(a); s.values() == [b] }
+pure fn wrong_duplicate(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ let mut s = Set::from([a, a, b]); s.remove(a); s.values() == [a, b] }
+pure fn wrong_again(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ let mut s = Set::from([a, b]); s.remove(a); s.insert(a); s.values() == [a, b] }
+pure fn wrong_branch(a: int, b: int, c: bool) -> bool
+    requires a != b
+    ensures result
+{ let mut s = Set::from([a, b]); if c { s.remove(a); } s.values() == [b] }
+pure fn wrong_absent(xs: List<int>, k: int) -> bool
+    ensures result
+{ let mut s = Set::from(xs); let old = s.values(); s.remove(k); s.values() == old }
+pure fn wrong_parameter(s: Set<int>, k: int) -> bool
+    requires s.len() >= 2 && s.values()[0] == k
+    ensures result
+{ let mut t = s; let first = s.values()[0]; t.remove(k); t.values()[0] == first }
+pure fn wrong_collision(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ let mut s = Set::from([a, a, b]); s.remove(a); s.values() == Set::from([a, b]).values() }
+pure fn wrong_skip(xs: List<int>, k: int, c: bool) -> bool
+    requires xs.contains(k)
+    ensures result
+{ let mut s = Set::from(xs); let mut v = s.values(); if c { s.remove(k); v = s.values(); } v == s.values() && v.contains(k) }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    let proved =
+        ["first", "middle", "absent", "parameter", "inserted_again", "two_removed", "text"]
+            .map(|name| format!("proved: set_remove_order \"{name}\""));
+    let disproved = [
+        "wrong_order",
+        "wrong_equal",
+        "wrong_duplicate",
+        "wrong_again",
+        "wrong_branch",
+        "wrong_absent",
+        "wrong_parameter",
+        "wrong_collision",
+        "wrong_skip",
+    ]
+    .map(|name| format!("disproved: set_remove_order \"{name}\""));
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [&proved[..], &disproved[..]].concat(),
+        "{report}"
+    );
+}

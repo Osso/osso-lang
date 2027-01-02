@@ -3502,7 +3502,10 @@ impl<'a> Prover<'a> {
         let (new, result) = if removed {
             // A key can occur many times in the sequence. Specify the surviving members
             // on demand rather than removing only the first occurrence.
-            (self.symbol(of)?, present)
+            let rest = self.symbol(of)?;
+            let count = self.set_count_function(of)?;
+            state.path.push(survivors_in_order(old, key, &rest, &count));
+            (rest, present)
         } else {
             let set = self.define(format!("(seq.++ {old} {})", one_item(key)), of)?;
             self.record_resize(old, &set, false, state);
@@ -4796,6 +4799,17 @@ fn splice(list: &str, start: &str, end: &str, middle: &str) -> Term {
         "(seq.++ (seq.extract {list} 0 {start}) {middle} \
          (seq.extract {list} {end} (seq.len {list})))"
     )
+}
+
+/// A removal keeps the order. Repeated rows of the removed key leave the result open.
+fn survivors_in_order(old: &str, key: &str, rest: &str, count: &str) -> Term {
+    let unit = one_item(key);
+    let at = format!("(seq.indexof {old} {unit} 0)");
+    let later = format!("(seq.extract {old} (+ {at} 1) (seq.len {old}))");
+    let shorter = splice_item(old, &at, None);
+    let once =
+        format!("(or (= ({count} {old}) (seq.len {old})) (not (seq.contains {later} {unit})))");
+    format!("(ite (seq.contains {old} {unit}) (=> {once} (= {rest} {shorter})) (= {rest} {old}))")
 }
 
 /// Select the last pair for each key in order of first insertion, after evaluating every pair.
