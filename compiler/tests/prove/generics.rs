@@ -439,21 +439,20 @@ fn direct_mut_arguments_with_the_same_root_stay_unknown() {
     right += 1;
     right
 }
-pure fn maybe_aliased(overlap: bool) -> int
-    ensures result == if overlap { 8 } else { 5 }
+pure fn two_fields() -> int
+    ensures result == 5
 {
-    let mut numbers = [2, 4];
-    let index = if overlap { 0 } else { 1 };
-    read_after_write(mut numbers[0], mut numbers[index])
+    let mut numbers = (2, 4);
+    read_after_write(mut numbers.0, mut numbers.1)
 }
 fn main() {}
 "#,
     );
-    let (report, code) = osso(&["prove", "maybe_aliased", file]);
+    let (report, code) = osso(&["prove", "two_fields", file]);
     assert_eq!(code, 3, "{report}");
     assert_eq!(
         verdicts_without_locations(&report),
-        [r#"unknown: mut_args_same_root "maybe_aliased""#],
+        [r#"unknown: mut_args_same_root "two_fields""#],
         "{report}"
     );
     assert!(report.contains("two mutable arguments have the same base variable"), "{report}");

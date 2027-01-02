@@ -140,6 +140,31 @@ fn stale_argument<'b>(
     stale.min_by_key(|&(end, _, _)| end).map(|(_, local, place)| (local, place))
 }
 
+/// Whether a change of one place can change or remove the other. Two places are separate only where
+/// they part at different fields: two indices can be equal.
+fn can_overlap(one: &hir::Expr, other: &hir::Expr) -> bool {
+    let (Some((root, fields)), Some((other_root, other_fields))) =
+        (place_path(one), place_path(other))
+    else {
+        return false;
+    };
+    let is_separate = |(one, other): (&Option<u32>, &Option<u32>)| one != other;
+    root == other_root && !fields.iter().zip(&other_fields).any(is_separate)
+}
+
+/// The variable of a place, and the steps from it: the number of a field, or `None` for an index.
+fn place_path(place: &hir::Expr) -> Option<(hir::LocalId, Vec<Option<u32>>)> {
+    let (value, step) = match &place.kind {
+        ExprKind::Local(local) => return Some((*local, Vec::new())),
+        ExprKind::Field { value, index } => (value, Some(*index)),
+        ExprKind::Index { value, .. } => (value, None),
+        _ => return None,
+    };
+    let (local, mut steps) = place_path(value)?;
+    steps.push(step);
+    Some((local, steps))
+}
+
 /// A call with parameter names in place of the arguments. Omit trailing defaults.
 fn example_call(method: &FunctionSignature) -> String {
     let count = method.params.iter().rposition(|param| !param.has_default).map_or(0, |i| i + 1);
@@ -1204,8 +1229,28 @@ impl<'a> Checker<'a> {
         let unchanged = receiver.as_ref().filter(|_| signature.receiver == Some(false));
         let values = args.iter().map(|arg| (&arg.value, arg.mutable));
         self.check_old_value(unchanged, values, before..self.changes.len(), &signature.name);
+        let changed = receiver.iter().filter(|_| signature.receiver == Some(true));
+        let changed = changed.chain(args.iter().filter(|arg| arg.mutable).map(|arg| &arg.value));
+        self.check_separate(&changed.collect::<Vec<_>>(), &signature.name);
         let receiver = receiver.map(Box::new);
         hir::Expr { kind: ExprKind::Call { callee, receiver, args }, ty: result, span }
+    }
+
+    /// Reports two places of one call that can overlap. The function could replace one while it still
+    /// has the address of the other.
+    fn check_separate(&mut self, places: &[&hir::Expr], name: &str) {
+        for (at, place) in places.iter().enumerate() {
+            let Some(other) = places[..at].iter().find(|other| can_overlap(other, place)) else {
+                continue;
+            };
+            let (other, text) = (self.text(other.span), self.text(place.span));
+            let message = format!(
+                "`{name}` cannot change `{other}` and `{text}` in one call: they can overlap"
+            );
+            let help = "pass different fields or variables; or copy one to a `let mut` variable, and \
+                        assign it after the call";
+            self.report(Diagnostic::new("E0458", place.span, message).help(help));
+        }
     }
 
     /// Reports a whole variable that an argument after it changes: the function would get the value

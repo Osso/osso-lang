@@ -4893,6 +4893,44 @@ fn an_argument_that_changes_a_variable_before_it() {
 }
 
 #[test]
+fn one_call_cannot_change_overlapping_places() {
+    let codes = |call: &str| {
+        analysis_codes(&format!(
+            "struct V {{ a: List<int>, b: List<int>, all: List<V>, \
+               fn with(mut self, mut xs: List<int>) {{ self.b = xs; xs = []; }} \
+               fn read(self, mut v: V) {{ v.a = self.a; }} }} \
+             fn two<A, B>(mut a: A, mut b: B) {{ let old = a; a = old; let old = b; b = old; }} \
+             fn main() {{ let mut v = V {{ a: [1], b: [], all: [] }}; let mut w = v; let mut i = 0; \
+               {call}; w.a = []; v.a = []; i += 1; print(\"{{i}}\"); }}"
+        ))
+    };
+    for call in [
+        "two(mut v, mut v)",
+        "two(mut v, mut v.a)",
+        "two(mut v.a, mut v)",
+        "two(b: mut v.a, a: mut v)",
+        "two(mut v.all[0], mut v.all[i])",
+        "two(mut v.all, mut v.all[0].a)",
+        "two(mut v.all[i], mut v.all[0].a)",
+        "v.with(mut v.a)",
+        "v.all[0].with(mut v.all[i].a)",
+    ] {
+        assert_eq!(codes(call), ["E0458"], "{call}");
+    }
+    for call in [
+        "two(mut v, mut w.a)",
+        "two(mut v.a, mut v.b)",
+        "two(mut v.all[0].a, mut v.all[i].b)",
+        "two(mut v.a, mut v.all[i].a)",
+        "v.all[0].with(mut v.a)",
+        "v.read(mut v)",
+        "v.all[0].read(mut v)",
+    ] {
+        assert_eq!(codes(call), NONE, "{call}");
+    }
+}
+
+#[test]
 fn implicit_conversions_keep_whole_local_argument_reads() {
     for ty in ["num", "Show"] {
         let check = |value| {
