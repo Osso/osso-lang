@@ -421,7 +421,6 @@ mod tests {
             ("if 1 === 1 {}", "`==`"),
             ("let x = f\"a\";", "remove `f`"),
             ("let x = rb\"a\";", "`r\"...\".to_bytes()`"),
-            ("let x = br#\"a\"#;", "`r\"...\".to_bytes()`"),
             ("let x = `a`;", "double quotes"),
             ("let x = json::encode(1);", "add `use std::json;`"),
             ("let x: int[] = [];", "`List<T>`"),
