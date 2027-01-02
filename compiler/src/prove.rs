@@ -3806,11 +3806,12 @@ impl<'a> Prover<'a> {
         for (index, (size, signed)) in osso_runtime::binary::FORMATS.into_iter().enumerate() {
             let selected = self.data(format, index, &[])?;
             let fits = format!("(<= 0 {at} (- (seq.len {data}) {size}))");
+            if kind == &selected {
+                let word = self.word_at(data, at, (size, signed), &big)?;
+                return self.option_value(ty, &fits, word);
+            }
             let word = binary_word(data, at, size, signed, &big);
             let read = self.option_value(ty, &fits, word)?;
-            if kind == &selected {
-                return Ok(read);
-            }
             result = format!("(ite (= {kind} {selected}) {read} {result})");
         }
         Ok(result)

@@ -8,6 +8,10 @@ use osso_runtime::binary::FORMATS;
 /// The limits that programs ask about, as in `n.bit_length() <= 64`.
 const BIT_LENGTHS: [u32; 9] = [1, 7, 8, 16, 32, 63, 64, 128, 256];
 
+/// The names of words in the order of `FORMATS`.
+const WORDS: [&str; FORMATS.len()] =
+    ["word_u8", "word_i8", "word_u16", "word_i16", "word_u32", "word_i32", "word_u64", "word_i64"];
+
 impl Prover<'_> {
     pub(super) fn hash(&mut self, name: &'static str, data: &str, ty: &Type) -> Step<Term> {
         let hash = self.opaque(name, &[(data, BYTE_SEQUENCE)], ty)?;
@@ -34,6 +38,34 @@ impl Prover<'_> {
         Ok(length)
     }
 
+    /// The int of a known format at a byte offset.
+    pub(super) fn word_at(
+        &mut self,
+        data: &str,
+        at: &str,
+        (size, signed): (usize, bool),
+        big: &str,
+    ) -> Step<Term> {
+        let meaning = binary_word(data, at, size, signed, big);
+        if self.in_closure {
+            return Ok(meaning);
+        }
+        let word = format!("({} {data} {at} {big})", self.word_function(size, signed)?);
+        self.tell(&format!("(assert (= {word} {meaning}))"))?;
+        Ok(word)
+    }
+
+    /// With a name for a word, Z3 sees that two reads of one place are equal. To compare the words
+    /// bit by bit takes it more than 10 seconds.
+    fn word_function(&mut self, size: usize, signed: bool) -> Step<&'static str> {
+        let index = FORMATS.iter().position(|format| *format == (size, signed));
+        let name = WORDS[index.expect("a known format")];
+        if self.opaque_functions.insert(name) {
+            self.tell(&format!("(declare-fun {name} ({BYTE_SEQUENCE} Int Bool) Int)"))?;
+        }
+        Ok(name)
+    }
+
     /// Without a known format, only the number of items is known.
     pub(super) fn unpack(
         &mut self,
@@ -48,9 +80,13 @@ impl Prover<'_> {
         self.tell(&format!("(assert (= {count} (div (seq.len {data}) {size})))"))?;
         if let Some((size, signed)) = self.known_format(format, format_type)? {
             let big = self.is_variant(order_type, 1, order)?;
+            let name = self.word_function(size, signed)?;
             let words = self.for_items(&list, |index, item| {
-                let word = binary_word(data, &format!("(* {size} {index})"), size, signed, &big);
-                format!("(and (= {item} {word}) {})", in_format(item, size, signed))
+                let at = format!("(* {size} {index})");
+                let word = format!("({name} {data} {at} {big})");
+                let meaning = binary_word(data, &at, size, signed, &big);
+                let range = in_format(item, size, signed);
+                format!("(and (= {item} {word}) (= {word} {meaning}) {range})")
             });
             self.tell(&format!("(assert {words})"))?;
         }

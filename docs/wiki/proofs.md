@@ -359,6 +359,8 @@ A proof that uses the model lists `std::binary::read` as a trusted function. See
 
 `pack` uses a second function, `known_wrong_index`: -1 when each int fits, else the index of an int that does not fit. The facts name values outside a closure, so a call in an arbitrary-item callback gives `unknown`.
 
+`std::binary::read` and `unpack` with a known format use one named function for each format (`word_u16`), with its meaning as a fact. Then Z3 sees at once that two reads of one place are equal. To compare the words bit by bit took it more than 10 seconds.
+
 To add a function, write facts that hold for every input, and add a law to `compiler/tests/contracts/laws.osl`. See [what `prove` knows](../specs/proofs.md#what-prove-knows).
 
 ## Integer zero identities
