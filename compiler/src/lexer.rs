@@ -488,7 +488,7 @@ impl Lexer<'_> {
                     _ if is_interpolation && breaks_in_value(line) => LINE_HELP.into(),
                     _ => help.into(),
                 });
-                if is_interpolation && contents.is_some_and(is_code) {
+                if matches!(unclosed, Unclosed::Value) && contents.is_some_and(is_code) {
                     error.fix =
                         Some(Fix { span: Span::new(start, start), replacement: "r".into() });
                 }
@@ -721,11 +721,15 @@ mod tests {
             (r#""{{literal(\"text\")}} {""#, BRACE_HELP),
             (r#""{(f(r"}", \"a\"))}"); }"#, QUOTE_HELP),
             (r#""outer {f("inner {g(\"a\")}")}""#, QUOTE_HELP),
+            (r#""outer {f("inner { g("a", \"b\")}")}""#, QUOTE_HELP),
         ] {
             let errors = lex(source).errors;
             let [error] = errors.as_slice() else { panic!("{source}: {errors:?}") };
             assert_eq!(error.code, "E0003", "{source}");
             assert_eq!(error.help.as_deref(), Some(help), "{source}");
+            if help == QUOTE_HELP {
+                assert_eq!(error.fix, None, "{source}");
+            }
         }
 
         let raw = r#""{{literal}} {f(r"{name"#;
