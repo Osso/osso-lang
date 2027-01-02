@@ -457,3 +457,60 @@ fn main() {}
     );
     assert!(report.contains("two mutable arguments have the same base variable"), "{report}");
 }
+
+const CHANGED_BY_CONTRACT: &str = r#"struct Counter {
+    count: int,
+    limit: int,
+
+    pure fn add(mut self, by: int) -> int
+        requires by >= 0 && self.count + by <= self.limit
+        ensures self.count <= self.limit && result == self.count
+    { self.count += by; self.count }
+    pure fn reset(mut self) ensures self.count == 0
+    { self.count = 0; }
+    pure fn wrong_growth(mut self, by: int) ensures self.count > by
+    { self.count += by; }
+}
+pure fn order(mut a: int, mut b: int) ensures a <= b
+{ if a > b { let old = a; a = b; b = old; } }
+pure fn push(mut items: List<int>, item: int) ensures items.len() > 0
+{ items.push(item); }
+pure fn uses(start: int) -> int requires start >= 0 ensures result == 0
+{ let mut c = Counter { count: start, limit: start + 5 }; c.add(3); assert(c.count <= c.limit); c.reset(); c.count }
+pure fn ordered(x: int, y: int) -> bool ensures result
+{ let mut pair = [x, y]; let mut high = y; order(mut pair[0], mut high); pair[0] <= high && pair[1] == y }
+pure fn old_copy(items: List<int>) -> int ensures result == items.len()
+{ let mut more = items; push(mut more, 1); items.len() }
+pure fn wrong_old_value(start: int) -> int ensures result == start
+{ let mut c = Counter { count: start, limit: start }; c.reset(); c.count }
+pure fn wrong_call(start: int) -> int ensures result >= start
+{ let mut c = Counter { count: start, limit: start + 2 }; c.add(3) }
+fn main() {}
+"#;
+
+#[test]
+fn a_contract_speaks_about_the_last_value_of_a_mut_parameter() {
+    let file = "changed_by_contract.osl";
+    write_program(file, CHANGED_BY_CONTRACT);
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    let verdicts = verdicts_without_locations(&report);
+    assert_eq!(verdicts.len(), 9, "{report}");
+    for verdict in &verdicts {
+        let expected = if verdict.contains("wrong") { "disproved" } else { "proved" };
+        assert!(verdict.starts_with(expected), "{verdict}\n{report}");
+    }
+    assert!(report.contains("self = Counter { count: "), "the value before the call: {report}");
+}
+
+#[test]
+fn generated_inputs_check_contracts_with_mut_parameters() {
+    let file = "generated_mut.osl";
+    write_program(file, CHANGED_BY_CONTRACT);
+    let (report, code) = osso(&["test", file]);
+    assert_eq!(code, 1, "{report}");
+    for name in ["Counter::wrong_growth", "wrong_old_value", "wrong_call"] {
+        assert!(report.contains(&format!("\"contract of {name}\"")), "{report}");
+    }
+    assert!(report.contains("6 passed, 3 failed"), "{report}");
+}

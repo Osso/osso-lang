@@ -2906,12 +2906,6 @@ impl<'a> Prover<'a> {
             let types = this.method_types(&callee, id);
             // A proof is short, so the few lists stay until the end of the process.
             let inner = this.frame(id, Vec::leak(types))?;
-            if mutable && (!inner.body.requires.is_empty() || !inner.body.ensures.is_empty()) {
-                return unknown(format!(
-                    "it calls `{}`, which changes its argument",
-                    signature.name
-                ));
-            }
             let mut locals = this.bind_arguments(&callee, inner, all, &mut state)?;
             for arg in &inputs.places {
                 let value =
@@ -2923,7 +2917,14 @@ impl<'a> Prover<'a> {
                 *value = this.short(std::mem::take(value), &ty)?;
             }
             if mutable {
-                return this.inline_mutation(inner, locals, state, frame, &inputs.places, &values);
+                let places = &inputs.places;
+                if inner.body.requires.is_empty() && inner.body.ensures.is_empty() {
+                    return this.inline_mutation(inner, locals, state, frame, places, &values);
+                }
+                let (end, result) =
+                    this.use_mutation_contract(inner, locals, &mut state, &ty, places, site)?;
+                let state = this.write_places(frame, inner, places, &values, end, &state)?;
+                return Ok(vec![(state, Exit::Value(result))]);
             }
             this.run_body(inner, locals, state, &ty, signature.pure, site)
         })
@@ -3132,16 +3133,51 @@ impl<'a> Prover<'a> {
         let flows = self.eval(inner, &inner.body.value, start);
         self.stack.pop();
         let mut results = Vec::new();
-        for (mut end, exit) in flows? {
-            let mut state = State { path: end.path, ..caller.clone() };
-            for arg in places {
-                let value =
-                    end.locals.remove(&inner.body.params[arg.slot]).expect("mutable parameter");
-                self.write(frame, arg.place, &values[arg.indices.clone()], value, &mut state)?;
-            }
+        for (end, exit) in flows? {
+            let state = self.write_places(frame, inner, places, values, end, &caller)?;
             results.push((state, Exit::Value(exit.function_value())));
         }
         Ok(results)
+    }
+
+    /// The caller after a call that ended in the state `end`, with the last value of each place.
+    fn write_places(
+        &mut self,
+        frame: Frame<'a>,
+        inner: Frame<'a>,
+        places: &[MutableArgument<'a>],
+        values: &[Term],
+        mut end: State,
+        caller: &State,
+    ) -> Step<State> {
+        let mut state = State { path: end.path, ..caller.clone() };
+        for arg in places {
+            let value = end.locals.remove(&inner.body.params[arg.slot]).expect("mutable parameter");
+            self.write(frame, arg.place, &values[arg.indices.clone()], value, &mut state)?;
+        }
+        Ok(state)
+    }
+
+    /// As `use_contract`, for a function that changes places. `requires` reads their values before
+    /// the call. About their values after it, only what `ensures` says is known.
+    fn use_mutation_contract(
+        &mut self,
+        inner: Frame<'a>,
+        locals: HashMap<LocalId, Term>,
+        caller: &mut State,
+        ty: &Type,
+        places: &[MutableArgument<'a>],
+        site: Site<'a>,
+    ) -> Step<(State, Term)> {
+        let mut callee =
+            self.meet_requires(inner, locals, std::mem::take(&mut caller.path), site)?;
+        for arg in places {
+            let param = inner.body.params[arg.slot];
+            let ty = self.ty(inner, &inner.body.locals[param.0 as usize].ty);
+            callee.locals.insert(param, self.symbol(&ty)?);
+        }
+        let result = self.symbol(ty)?;
+        Ok((self.assume_ensures(inner, callee, &result)?, result))
     }
 
     /// A return leaves this body, not its caller. Only path facts cross the call boundary.
@@ -3266,8 +3302,33 @@ impl<'a> Prover<'a> {
         is_pure: bool,
         site: Site<'a>,
     ) -> Step<Flows<Term>> {
+        let callee = self.meet_requires(inner, locals, state.path, site)?;
+        if self.in_contract {
+            let result = self.application(inner, &callee.locals, ty)?;
+            return Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))]);
+        }
+        let result = if is_pure {
+            let result = self.application(inner, &callee.locals, ty)?;
+            // The facts below would name the item of a closure.
+            self.symbol_allowed()?;
+            result
+        } else {
+            self.symbol(ty)?
+        };
+        let callee = self.assume_ensures(inner, callee, &result)?;
+        Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))])
+    }
+
+    /// Requires what the callee requires of its arguments.
+    fn meet_requires(
+        &mut self,
+        inner: Frame<'a>,
+        locals: HashMap<LocalId, Term>,
+        path: Vec<Term>,
+        site: Site<'a>,
+    ) -> Step<State> {
         self.record_dependency(inner)?;
-        let mut callee = State { path: state.path, locals, ..State::default() };
+        let mut callee = State { path, locals, ..State::default() };
         if !self.assumes {
             if self.required.contains(&inner.id) {
                 let name = self.name_of(inner.id);
@@ -3281,25 +3342,23 @@ impl<'a> Prover<'a> {
             }
             self.required.pop();
         }
-        if self.in_contract {
-            let result = self.application(inner, &callee.locals, ty)?;
-            return Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))]);
-        }
-        let result = if is_pure {
-            let result = self.application(inner, &callee.locals, ty)?;
-            // The facts below would name the item of a closure.
-            self.symbol_allowed()?;
-            result
-        } else {
-            self.symbol(ty)?
-        };
+        Ok(callee)
+    }
+
+    /// Adds what the callee ensures about its result and the last values of its parameters.
+    fn assume_ensures(
+        &mut self,
+        inner: Frame<'a>,
+        mut callee: State,
+        result: &Term,
+    ) -> Step<State> {
         if let Some(local) = inner.body.result {
             callee.locals.insert(local, result.clone());
         }
         let outer = std::mem::replace(&mut self.assumes, true);
-        callee = self.assume_contracts(inner, &inner.body.ensures, callee)?;
+        let callee = self.assume_contracts(inner, &inner.body.ensures, callee);
         self.assumes = outer;
-        Ok(vec![(State { path: callee.path, ..state }, Exit::Value(result))])
+        callee
     }
 
     /// A predicate over a nested slice must use the same index as a read of its source.

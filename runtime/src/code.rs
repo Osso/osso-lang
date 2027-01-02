@@ -314,6 +314,28 @@ pub fn call_with(code: usize, args: Vec<Value>) -> Value {
     call_words(code, &words)
 }
 
+/// As `call_with`, where the function can change the arguments that are marked. Their last values
+/// are dropped. After a panic they are not, because a change can be half done.
+pub fn call_changing(code: usize, args: Vec<(Value, bool)>) -> Value {
+    let (mut places, changes): (Vec<u64>, Vec<bool>) =
+        args.into_iter().map(|(value, changes)| (value.into_word(), changes)).unzip();
+    let start = places.as_mut_ptr();
+    let word = |(index, changes): (usize, &bool)| {
+        // SAFETY: both lists have the same length.
+        let place = unsafe { start.add(index) };
+        // SAFETY: the word was just written.
+        if *changes { place.expose_provenance() as u64 } else { unsafe { *place } }
+    };
+    let words: Vec<u64> = changes.iter().enumerate().map(word).collect();
+    let result = call_words(code, &words);
+    for index in changes.iter().enumerate().filter_map(|(index, changes)| changes.then_some(index))
+    {
+        // SAFETY: a function that returns leaves an owned value in each place.
+        drop(unsafe { Value::from_word(*start.add(index)) });
+    }
+    result
+}
+
 /// Calls compiled code, which takes the values in `words`.
 fn call_words(code: usize, words: &[u64]) -> Value {
     let thread = THREAD.get();

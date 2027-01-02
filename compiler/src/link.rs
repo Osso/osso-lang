@@ -432,18 +432,18 @@ impl<'a> Linker<'a> {
         if signature.outer_generics + signature.generics.len() > 0 {
             return Err("it has type parameters");
         }
-        if signature.receiver == Some(true) || signature.params.iter().any(|param| param.mutable) {
-            return Err("it has a `mut` parameter");
-        }
-        let input = |id: &LocalId| {
+        let receiver = signature.receiver.into_iter();
+        let modes = receiver.chain(signature.params.iter().map(|param| param.mutable));
+        let input = |(id, mutable): (&LocalId, bool)| {
             let local = &body.locals[id.0 as usize];
             Input {
                 name: local.name.to_string(),
+                mutable,
                 shape: self.shape(&local.ty),
                 hints: Default::default(),
             }
         };
-        let inputs: Vec<_> = body.params.iter().map(input).collect();
+        let inputs: Vec<_> = body.params.iter().zip(modes).map(input).collect();
         if inputs.iter().all(|input| can_generate(&input.shape, &|ty| self.shapes_in(ty))) {
             Ok(inputs)
         } else {

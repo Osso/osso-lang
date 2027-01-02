@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 #[derive(Clone)]
 pub struct Input {
     pub name: String,
+    /// Whether the function changes it, for a `mut` parameter.
+    pub mutable: bool,
     pub shape: Shape,
     pub hints: Hints,
 }
@@ -69,7 +71,7 @@ const MAX_DEPTH: usize = 10;
 /// program. `numbers` are those that `requires` names, such as 32 in `key.len() == 32`.
 pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
     if inputs.is_empty() {
-        return match call(code, &[]) {
+        return match call(code, inputs, &[]) {
             Call::Returned => Checked::Generated(1),
             Call::Rejected => Checked::NoValidCall,
             Call::Panicked(panic) => Checked::Broken(smallest(code, inputs, Vec::new(), panic)),
@@ -85,7 +87,7 @@ pub fn check(code: usize, inputs: &[Input], numbers: &[i64]) -> Checked {
             break;
         }
         let Some(args) = generate_arguments(inputs, &named, case) else { continue };
-        match call(code, &args) {
+        match call(code, inputs, &args) {
             Call::Rejected => {}
             Call::Returned => accepted += 1,
             Call::Panicked(panic) => return Checked::Broken(smallest(code, inputs, args, panic)),
@@ -147,7 +149,7 @@ fn representative(parents: &mut [usize], mut index: usize) -> usize {
 
 /// Calls the function with one input. Gives the failure, if there is one.
 pub fn check_input(code: usize, inputs: &[Input], args: Vec<Value>) -> Option<String> {
-    match call(code, &args) {
+    match call(code, inputs, &args) {
         Call::Panicked(panic) => Some(smallest(code, inputs, args, panic)),
         Call::Returned | Call::Rejected => None,
     }
@@ -160,9 +162,9 @@ enum Call {
     Panicked(Panic),
 }
 
-fn call(code: usize, args: &[Value]) -> Call {
-    let args = args.to_vec();
-    let payload = match catch_unwind(AssertUnwindSafe(|| drop(code::call_with(code, args)))) {
+fn call(code: usize, inputs: &[Input], args: &[Value]) -> Call {
+    let args = args.iter().cloned().zip(inputs.iter().map(|input| input.mutable)).collect();
+    let payload = match catch_unwind(AssertUnwindSafe(|| drop(code::call_changing(code, args)))) {
         Ok(()) => return Call::Returned,
         Err(payload) => payload,
     };
@@ -233,7 +235,7 @@ fn smaller_failure(
             for &member in &group {
                 next[member] = value.clone();
             }
-            if let Call::Panicked(panic) = call(code, &next) {
+            if let Call::Panicked(panic) = call(code, inputs, &next) {
                 return Some((next, panic));
             }
         }
