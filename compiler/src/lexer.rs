@@ -13,6 +13,7 @@ pub const RAW_BYTES_HELP: &str = "bytes have no raw form; write `r\"...\".to_byt
 const LINE_HELP: &str = "a string and its values stay on one line: calculate a long value before the \
                          string; for a brace, write `{{`";
 
+const BYTES_LINE_HELP: &str = "write `\"` at its end, and `\\n` for a line break; for several lines, write `r\"...\".to_bytes()`";
 const QUOTE_HELP: &str = "inside the braces, a string is as outside: write `\"` without `\\`, as in \
                           `\"{list.join(\", \")}\"`";
 
@@ -176,9 +177,8 @@ impl Lexer<'_> {
                 self.out.comments.push(Span::new(start, self.position));
             }
             b'"' => self.string(start, Token::Str),
-            b'r' if self.rest()[1..].trim_start_matches('#').starts_with('"') => {
-                self.raw_string(start);
-            }
+            b'r' if is_raw_string(self.rest()) => self.raw_string(start),
+            b'b' if is_raw_string(&self.rest()[1..]) => self.raw_bytes(start),
             b'b' if self.byte(1) == b'"' => {
                 self.position += 1;
                 self.string(start, Token::Bytes);
@@ -460,6 +460,20 @@ impl Lexer<'_> {
         self.push(Token::RawStr, start);
     }
 
+    /// The Rust form `br"..."`.
+    fn raw_bytes(&mut self, start: usize) {
+        self.position += 1;
+        let known = self.out.errors.len();
+        self.raw_string(start + 1);
+        if self.out.errors.len() == known {
+            self.error("E0003", start, "bytes have no raw form");
+            let replacement = format!("{}.to_bytes()", &self.source[start + 1..self.position]);
+            let span = Span::new(start, self.position);
+            let error = self.out.errors.last_mut().expect("the error is new");
+            error.fix = Some(Fix { span, replacement });
+        }
+    }
+
     fn string(&mut self, start: usize, token: Token) {
         match string_end(self.source, self.position, token == Token::Str) {
             Ok(end) => self.position = end,
@@ -484,7 +498,7 @@ impl Lexer<'_> {
                 let contents = line.split('"').nth(1);
                 error.help = Some(match unclosed {
                     Unclosed::EscapedQuote => QUOTE_HELP.into(),
-                    _ if self.source[..start].ends_with("br") => RAW_BYTES_HELP.into(),
+                    _ if token == Token::Bytes => BYTES_LINE_HELP.into(),
                     _ if is_interpolation && breaks_in_value(line) => LINE_HELP.into(),
                     _ => help.into(),
                 });
@@ -496,6 +510,11 @@ impl Lexer<'_> {
         }
         self.push(token, start);
     }
+}
+
+/// Whether the text starts with `r"`, or with `#` between the two.
+fn is_raw_string(text: &str) -> bool {
+    text.strip_prefix('r').is_some_and(|rest| rest.trim_start_matches('#').starts_with('"'))
 }
 
 fn is_word(byte: u8) -> bool {

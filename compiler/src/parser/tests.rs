@@ -577,7 +577,20 @@ fn wrong_escapes_are_reported() {
     assert!(help(r#"print("{name: 2}")"#).ends_with(r##"a raw string `r#"..."#`"##));
     assert!(help(r#"print("{name:>8}")"#).starts_with("use a method"));
     assert!(help(r#"print("a }")"#).starts_with("a raw string"));
-    assert!(help("print(br\"a\nb\")").starts_with("bytes have no raw form"));
+    assert!(help("print(b\"a\nb\")").ends_with("write `r\"...\".to_bytes()`"));
+}
+
+#[test]
+fn raw_bytes_get_one_error_and_an_edit_to_a_raw_string() {
+    for raw in ["r\"a\\d\"", "r\"a\nb\"", "r#\"a\n\"b\"\n\"#", "r##\"{\"#\"##"] {
+        let errors = parse(&format!("fn main() {{ print(b{raw}); }}")).errors;
+        let [error] = &errors[..] else { panic!("{raw}: {errors:?}") };
+        assert_eq!((error.code, &*error.message), ("E0003", "bytes have no raw form"), "{raw}");
+        let fix = error.fix.as_ref().expect("the error has an edit");
+        assert_eq!(fix.replacement, format!("{raw}.to_bytes()"));
+        assert_eq!(codes(&format!("fn main() {{ print({}); }}", fix.replacement)), [""; 0]);
+    }
+    assert_eq!(codes("fn main() { print(br#\"a\"); }"), ["E0003"]);
 }
 
 #[test]
