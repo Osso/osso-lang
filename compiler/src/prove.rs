@@ -92,6 +92,7 @@ pub fn prove(
         list_steps: 0,
         long_loops: Vec::new(),
         undecided_facts: 0,
+        undecided: 0,
         generalizes: false,
         assumes_end: false,
         updates: HashMap::default(),
@@ -340,6 +341,8 @@ type Side<'s, S> = &'s mut dyn FnMut(&mut S, State, bool) -> Step<Flows<Term>>;
 
 const IN_PLACE: &str = "it changes a part of a value with `match mut` or `= mut`";
 const MAX_FLOWS: usize = 200;
+/// Each takes half a second.
+const MAX_UNDECIDED: usize = 100;
 const TOO_MANY_PATHS: &str = "the function has too many paths";
 
 #[derive(Clone, Copy)]
@@ -402,6 +405,8 @@ struct Prover<'a> {
     long_loops: Vec<(BodyId, Span)>,
     /// Questions about loop facts without an answer.
     undecided_facts: usize,
+    /// All brief questions without an answer.
+    undecided: usize,
     generalizes: bool,
     assumes_end: bool,
     /// Length-preserving writes: the old sequence, the start and the replacement.
@@ -851,6 +856,12 @@ impl<'a> Prover<'a> {
             return Ok(answer);
         }
         self.tell("(pop)")?;
+        if matches!((&answer, query), (Answer::Unknown, Query::Brief)) {
+            self.undecided += 1;
+            if self.generalizes && self.undecided > MAX_UNDECIDED {
+                return unknown("the solver cannot decide too many questions about its loops");
+            }
+        }
         Ok(answer)
     }
 

@@ -17,7 +17,7 @@ use osso_runtime::value::{NONE, SOME, Value};
 
 pub(super) const STEP_LIMIT: usize = 64;
 /// A loop can still end after a round that the solver cannot decide.
-const MAX_UNANSWERED: usize = 8;
+const MAX_UNANSWERED: usize = 2;
 
 fn set_count_bounds(size: &str, length: &str) -> Term {
     format!("(and (<= 0 {size} {length}) (= (= {size} 0) (= {length} 0)))")

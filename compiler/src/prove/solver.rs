@@ -7,6 +7,7 @@ use osso_runtime::value::{Data, TypeId, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+#[derive(Clone, Copy)]
 pub enum Query {
     Fresh,
     /// Like `Fresh`, for a question whose answer only saves work.
@@ -37,6 +38,7 @@ const BRIEF_TIMEOUT: u32 = 500;
 const FIRST_TIMEOUT: u32 = 1_000;
 /// Z3 prints this after each answer.
 const END: &str = "end of answer";
+const NEXT: &str = "next answer";
 
 impl Solver {
     pub fn start() -> Result<Self, String> {
@@ -176,9 +178,12 @@ impl Solver {
 
     /// Which conditions are false in the example after `Answer::Possible`.
     pub fn refuted(&mut self, conditions: &[String]) -> Result<Vec<bool>, String> {
+        // A condition without a definite value can take several lines.
         let questions: String =
-            conditions.iter().map(|condition| format!("(eval {condition})")).collect();
-        Ok(self.ask(&questions)?.lines().map(|value| value == "false").collect())
+            conditions.iter().map(|text| format!("(eval {text})(echo \"{NEXT}\")")).collect();
+        let answer = self.ask(&questions)?;
+        let values = answer.split_terminator(NEXT).map(|value| value.trim() == "false");
+        Ok(values.take(conditions.len()).collect())
     }
 }
 
@@ -430,6 +435,19 @@ fn build_float(term: &Term) -> Option<f64> {
 mod tests {
     use super::*;
     use osso_runtime::operations::show_quoted_value;
+
+    #[test]
+    fn a_condition_without_a_definite_value_does_not_shift_the_others() {
+        let mut solver = Solver::start().unwrap();
+        solver.tell("(declare-fun f (Int) Int)(declare-const n Int)(assert (= n 3))").unwrap();
+        solver.tell("(assert (forall ((i Int)) (> (f i) i)))").unwrap();
+        assert!(!matches!(solver.check(Query::Brief).unwrap(), Answer::Impossible));
+        let open = "(forall ((i Int)) (=> (and (<= 0 i) (< i 1000000)) (< (f (+ i n)) (* i i i))))";
+        let conditions = [open, "(= n 3)", "(= n 4)"].map(String::from);
+        let answer = solver.ask(&format!("(eval {open})")).unwrap();
+        assert!(answer.lines().count() > 1, "{answer}");
+        assert_eq!(solver.refuted(&conditions).unwrap(), [false, false, true]);
+    }
 
     #[test]
     fn a_solver_error_before_a_satisfiable_answer_is_not_a_model() {

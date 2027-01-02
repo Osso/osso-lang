@@ -235,7 +235,7 @@ impl<'a> Prover<'a> {
     ) -> Step<Vec<Fact>> {
         let mut kept = Vec::new();
         let mut groups = vec![facts];
-        let limit = (self.undecided_facts + MAX_UNDECIDED).min(MAX_UNDECIDED_IN_ALL);
+        let limit = (self.undecided_facts + MAX_HARD_FACTS_AT_ONCE).min(MAX_HARD_FACTS);
         while let Some(mut facts) = groups.pop() {
             if facts.is_empty() || self.undecided_facts > limit {
                 continue;
@@ -330,9 +330,9 @@ impl Measure {
 
 const MAX_FACTS: usize = 240;
 /// Enough to find one hard fact among all of them by halves.
-const MAX_UNDECIDED: usize = 10;
+const MAX_HARD_FACTS_AT_ONCE: usize = 10;
 /// Each takes half a second.
-const MAX_UNDECIDED_IN_ALL: usize = 40;
+const MAX_HARD_FACTS: usize = 40;
 
 fn changed_locals(entry: &State, ends: &[State], known: &[LocalId]) -> Vec<LocalId> {
     let is_changed = |id: &LocalId, value: &Term| ends.iter().any(|end| &end.locals[id] != value);
