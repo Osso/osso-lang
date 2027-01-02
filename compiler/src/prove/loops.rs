@@ -62,29 +62,47 @@ impl<'a> Prover<'a> {
     ) -> Step<Flows<Term>> {
         self.generalizes = true;
         self.assumes_end |= matches!(header, Header::While(_));
+        // A state with too few facts can panic where the program cannot. Look for panics only
+        // when the facts are complete.
+        let outer = std::mem::replace(&mut self.assumes, true);
+        let found = self.lasting_facts(frame, header, body, &state);
+        self.assumes = outer;
+        let (changed, facts) = found?;
+        let (entry, index) = self.arbitrary_state(frame, header, &state, &changed, &facts)?;
+        self.one_round(frame, header, body, &entry, index.as_deref(), &mut Vec::new())
+    }
+
+    /// The locals that the loop changes, and the facts that each round without a panic keeps.
+    fn lasting_facts(
+        &mut self,
+        frame: Frame<'a>,
+        header: Header<'a, '_>,
+        body: &'a Expr,
+        state: &State,
+    ) -> Step<(Vec<LocalId>, Vec<Fact>)> {
         let mut changed = Vec::new();
         let mut facts = Vec::new();
         // Each turn finds another changed local or drops a fact.
         loop {
             self.list_step()?;
-            let (entry, index) = self.arbitrary_state(frame, header, &state, &changed, &facts)?;
+            let (entry, index) = self.arbitrary_state(frame, header, state, &changed, &facts)?;
             let mut ends = Vec::new();
-            let exits = self.one_round(frame, header, body, &entry, index.as_deref(), &mut ends)?;
+            self.one_round(frame, header, body, &entry, index.as_deref(), &mut ends)?;
             let found = changed_locals(&entry, &ends, &changed);
             if !found.is_empty() {
                 changed.extend(found);
-                facts = self.facts_before(frame, header, &state, &changed)?;
+                facts = self.facts_before(frame, header, state, &changed)?;
                 continue;
             }
             let count = facts.len();
             let next = index.map(|index| format!("(+ {index} 1)"));
             for end in &ends {
                 let index = header.start().zip(next.as_deref());
-                let point = Point { frame, before: &state, locals: &end.locals, index };
+                let point = Point { frame, before: state, locals: &end.locals, index };
                 facts = self.kept_facts(&end.path, facts, &point)?;
             }
             if facts.len() == count {
-                return Ok(exits);
+                return Ok((changed, facts));
             }
         }
     }
@@ -208,27 +226,45 @@ impl<'a> Prover<'a> {
     }
 
     /// The facts that the solver proves at this point. One question often decides all of them.
+    /// To drop a fact is always safe, so a few questions without an answer end the search.
     fn kept_facts(
         &mut self,
         path: &[Term],
-        mut facts: Vec<Fact>,
+        facts: Vec<Fact>,
         point: &Point<'_, 'a>,
     ) -> Step<Vec<Fact>> {
-        if facts.is_empty() {
-            return Ok(facts);
+        let mut kept = Vec::new();
+        let mut groups = vec![facts];
+        let limit = (self.undecided_facts + MAX_UNDECIDED).min(MAX_UNDECIDED_IN_ALL);
+        while let Some(mut facts) = groups.pop() {
+            if facts.is_empty() || self.undecided_facts > limit {
+                continue;
+            }
+            let terms = self.fact_terms(&facts, point)?;
+            let mut question = path.to_vec();
+            question.push(format!("(not (and true {}))", terms.join(" ")));
+            match self.ask(&question, Query::Brief)? {
+                Answer::Impossible => {
+                    kept.extend(facts);
+                    continue;
+                }
+                Answer::Possible => {
+                    let refuted = self.solver.refuted(&terms).map_err(Verdict::Unknown)?;
+                    self.tell("(pop)")?;
+                    if refuted.contains(&true) {
+                        let mut refuted = refuted.into_iter();
+                        facts.retain(|_| refuted.next() != Some(true));
+                        groups.push(facts);
+                        continue;
+                    }
+                }
+                Answer::Unknown => self.undecided_facts += 1,
+            }
+            if facts.len() > 1 {
+                let rest = facts.split_off(facts.len() / 2);
+                groups.extend([rest, facts]);
+            }
         }
-        let terms = self.fact_terms(&facts, point)?;
-        let mut question = path.to_vec();
-        question.push(format!("(not (and true {}))", terms.join(" ")));
-        if matches!(self.probe(&question, Query::Brief)?, Answer::Impossible) {
-            return Ok(facts);
-        }
-        if facts.len() == 1 {
-            return Ok(Vec::new());
-        }
-        let rest = facts.split_off(facts.len() / 2);
-        let mut kept = self.kept_facts(path, facts, point)?;
-        kept.extend(self.kept_facts(path, rest, point)?);
         Ok(kept)
     }
 
@@ -293,6 +329,10 @@ impl Measure {
 }
 
 const MAX_FACTS: usize = 240;
+/// Enough to find one hard fact among all of them by halves.
+const MAX_UNDECIDED: usize = 10;
+/// Each takes half a second.
+const MAX_UNDECIDED_IN_ALL: usize = 40;
 
 fn changed_locals(entry: &State, ends: &[State], known: &[LocalId]) -> Vec<LocalId> {
     let is_changed = |id: &LocalId, value: &Term| ends.iter().any(|end| &end.locals[id] != value);

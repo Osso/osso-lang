@@ -900,6 +900,11 @@ impl<'a> Prover<'a> {
         start: Term,
         end: Term,
     ) -> Step<State> {
+        let Some((id, ty)) = indexed_assignment(body).filter(|(id, ty)| {
+            state.locals.contains_key(id) && matches!(self.kind(ty), Ok(Kind::Bytes))
+        }) else {
+            return unknown("`prove` needs known integer endpoints for a range loop");
+        };
         let index = self.symbol(&self.ty(frame, &pattern.ty))?;
         let within = format!("(and (<= {start} {index}) (< {index} {end}))");
         state.path.push(within.clone());
@@ -908,11 +913,6 @@ impl<'a> Prover<'a> {
         if !reachable {
             return Ok(state);
         }
-        let Some((id, ty)) = indexed_assignment(body).filter(|(id, ty)| {
-            state.locals.contains_key(id) && matches!(self.kind(ty), Ok(Kind::Bytes))
-        }) else {
-            return unknown("`prove` needs known integer endpoints for a range loop");
-        };
         self.list_step()?;
         let bytes = self.symbol(ty)?;
         let old = state.locals.insert(id, bytes.clone()).expect("outer byte local");

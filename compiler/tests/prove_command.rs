@@ -2789,7 +2789,7 @@ fn what_prove_does_not_know_is_unknown() {
 { n }
 pure fn looped(n: int) -> int
     ensures result >= 0
-{ let mut s = 0; for i in (0..n).reverse() { s += i; } s }
+{ let mut s = 0; for i in (0..n).reversed() { s += i; } s }
 pure fn count(n: int) -> int { if n <= 0 { 0 } else { count(n - 1) } }
 pure fn counted(n: int) -> int
     ensures result == 0

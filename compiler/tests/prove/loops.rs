@@ -31,6 +31,8 @@ pure fn from_end(size: int) -> int requires size >= 0 ensures result == 0
 { let mut n = size; while n > 0 { n -= 1; } n }
 pure fn grid(size: int) -> int requires size >= 0 ensures result >= 0
 { let mut n = 0; for _ in 0..size { for _ in 0..size { n += 1; } } n }
+pure fn in_step(size: int) -> int ensures result >= 0
+{ let mut n = 0; for at in 0..size { assert(n == at); n += 1; } n }
 pure fn first_zero(items: List<int>) -> int ensures result == -1 || items[result] == 0
 { for at in 0..items.len() { if items[at] == 0 { return at; } } -1 }
 fn main() {}

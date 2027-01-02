@@ -173,6 +173,13 @@ impl Solver {
         let value = inner.and_then(|text| text.strip_prefix(constant));
         value.map(|text| text.trim().to_string()).ok_or(format!("z3: {answer}"))
     }
+
+    /// Which conditions are false in the example after `Answer::Possible`.
+    pub fn refuted(&mut self, conditions: &[String]) -> Result<Vec<bool>, String> {
+        let questions: String =
+            conditions.iter().map(|condition| format!("(eval {condition})")).collect();
+        Ok(self.ask(&questions)?.lines().map(|value| value == "false").collect())
+    }
 }
 
 impl Drop for Solver {

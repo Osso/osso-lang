@@ -91,6 +91,7 @@ pub fn prove(
         pair_literals: HashMap::default(),
         list_steps: 0,
         long_loops: Vec::new(),
+        undecided_facts: 0,
         generalizes: false,
         assumes_end: false,
         updates: HashMap::default(),
@@ -399,6 +400,8 @@ struct Prover<'a> {
     list_steps: usize,
     /// Loops with too many rounds to follow each one.
     long_loops: Vec<(BodyId, Span)>,
+    /// Questions about loop facts without an answer.
+    undecided_facts: usize,
     generalizes: bool,
     assumes_end: bool,
     /// Length-preserving writes: the old sequence, the start and the replacement.
