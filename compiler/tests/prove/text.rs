@@ -1063,3 +1063,60 @@ fn main() {}
     assert_eq!(code, 3, "{report}");
     assert!(report.starts_with("unknown: "), "{report}");
 }
+
+#[test]
+fn repeated_items_have_a_known_length_and_value() {
+    let file = "repeated_items.osl";
+    write_program(
+        file,
+        r#"
+pure fn padding(data: bytes) -> bytes ensures result.len() % 16 == 0 && result.len() >= data.len()
+{ data + b"\0".repeat(-data.len() % 16) }
+pure fn zeros(size: int, at: int) -> int requires 0 <= at && at < size ensures result == 0
+{ b"\0".repeat(size)[at] }
+pure fn copies(value: int, size: int, at: int) -> int requires 0 <= at && at < size ensures result == value
+{ [value].repeat(size)[at] }
+pure fn written(size: int, at: int) -> List<int> requires 0 <= at && at + 1 < size
+    ensures result.len() == size && result[at] == 7 && result[at + 1] == 0
+{ let mut out = [0].repeat(size); out[at] = 7; out }
+pure fn negative(size: int) -> int requires size <= 0 ensures result == 0 { [1, 2].repeat(size).len() }
+pure fn several(size: int) -> int requires size >= 0 ensures result == 3 * size { b"abc".repeat(size).len() }
+pure fn fixed(a: int, b: int) -> List<int> ensures result == [a, b, a, b] { [a, b].repeat(2) }
+pure fn key() -> bytes ensures result.len() == 32 && result[31] == 166 { b"\xa6".repeat(32) }
+pure fn again(text: bytes, size: int) -> bool ensures result { text.repeat(size) == text.repeat(size) }
+
+pure fn wrong_length(size: int) -> int ensures result == size { [0].repeat(size).len() }
+pure fn wrong_item(size: int, at: int) -> int requires 0 <= at && at < size ensures result == 1
+{ b"\0".repeat(size)[at] }
+pure fn wrong_index(size: int) -> int requires size >= 0 ensures result == 0 { [0].repeat(size)[size - 1] }
+pure fn wrong_order(a: int, b: int) -> List<int> ensures result == [a, a, b, b] { [a, b].repeat(2) }
+pure fn wrong_part(size: int) -> int requires size > 1 ensures result == 1 { [1, 2].repeat(size)[1] }
+pure fn wrong_path(list: List<int>, size: int) -> int requires size > 1 && list.len() > 0
+    ensures result == list[0]
+{
+    if list.len() == 1 { list.repeat(size)[1] } else { list.repeat(size)[1] }
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    let module = "repeated_items";
+    for name in
+        ["padding", "zeros", "copies", "written", "negative", "several", "fixed", "key", "again"]
+    {
+        assert!(report.contains(&format!("proved: {module} \"{name}\" at ")), "{name}: {report}");
+    }
+    for name in ["wrong_length", "wrong_item", "wrong_index", "wrong_order"] {
+        assert!(
+            report.contains(&format!("disproved: {module} \"{name}\" at ")),
+            "{name}: {report}"
+        );
+    }
+    for name in ["wrong_part", "wrong_path"] {
+        assert!(
+            !report.contains(&format!("\nproved: {module} \"{name}\" at ")),
+            "{name}: {report}"
+        );
+    }
+}

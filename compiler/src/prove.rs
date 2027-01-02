@@ -102,6 +102,7 @@ pub fn prove(
         map_views: HashMap::default(),
         pair_views: HashMap::default(),
         reversed: HashMap::default(),
+        repeated: HashMap::default(),
         reversed_literals: HashMap::default(),
         char_views: foldhash::HashSet::default(),
         callbacks: HashMap::default(),
@@ -415,6 +416,9 @@ struct Prover<'a> {
     pair_views: HashMap<Term, (PairSource, Type)>,
     /// Reversed list to its source at the time of the call.
     reversed: HashMap<Term, Term>,
+    /// The result for a list or bytes, its length when a path knows it, and a count that is not a
+    /// small number. Another path can know another length, so it needs its own result.
+    repeated: HashMap<(Term, Option<usize>, Term), Term>,
     /// Exact reverse of a literal, separate from the source links used by length lookup.
     reversed_literals: HashMap<Term, Term>,
     /// Lists of Unicode scalars whose empty join is their source text.
@@ -1057,6 +1061,83 @@ impl<'a> Prover<'a> {
         state.path.push(format!("(= (seq.len {view}) {})", self.length(list)));
         self.reversed.insert(view.clone(), list.into());
         Ok(view)
+    }
+
+    fn repeat_items(
+        &mut self,
+        list: &str,
+        count: &str,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<Term> {
+        let length = self.fold_length(list, state);
+        if let Ok(times) = count.parse::<usize>()
+            && let Some(copies) = self.small_repeat(list, times, length, ty)?
+        {
+            return Ok(copies);
+        }
+        self.symbol_allowed()?;
+        let key = (list.to_owned(), length, count.to_owned());
+        let copies = match self.repeated.get(&key) {
+            Some(copies) => copies.clone(),
+            None => self.symbol(ty)?,
+        };
+        let times = format!("(ite (< {count} 0) 0 {count})");
+        let size = match length {
+            Some(1) => times,
+            Some(length) => format!("(* {length} {times})"),
+            None => format!("(* {} {times})", self.length(list)),
+        };
+        state.path.push(format!("(= (seq.len {copies}) {size})"));
+        if length == Some(1) {
+            let (_, item) = self.list_read(list, "0", state)?;
+            self.record_copies(&copies, &size, item, ty, state)?;
+        }
+        self.repeated.insert(key, copies.clone());
+        Ok(copies)
+    }
+
+    /// A literal, which all rules for literals know.
+    fn small_repeat(
+        &mut self,
+        list: &str,
+        times: usize,
+        length: Option<usize>,
+        ty: &Type,
+    ) -> Step<Option<Term>> {
+        let size = length.unwrap_or(1).saturating_mul(times);
+        if let Some(data) = self.known_bytes(list)
+            && size <= INDEXED_LITERAL_BYTES
+        {
+            return self.constant(&Constant::Bytes(data.repeat(times).into()), ty).map(Some);
+        }
+        if size.max(times) > closures::STEP_LIMIT {
+            return Ok(None);
+        }
+        let copies = sequence(&self.sort(ty)?, std::iter::repeat_n(list.to_owned(), times));
+        if let Some(length) = length {
+            self.literal_lengths.insert(copies.clone(), length * times);
+        }
+        self.define(copies, ty).map(Some)
+    }
+
+    /// Reads follow the same history as after a `fill` of all items.
+    fn record_copies(
+        &mut self,
+        copies: &str,
+        size: &str,
+        item: Term,
+        ty: &Type,
+        state: &mut State,
+    ) -> Step<()> {
+        let before = match self.updates.get(copies) {
+            Some((before, ..)) => before.clone(),
+            None => self.symbol(ty)?,
+        };
+        state.path.push(format!("(= (seq.len {before}) {size})"));
+        let window = Replacement::Window { end: size.into(), value: Some(item) };
+        self.updates.insert(copies.into(), (before, "0".into(), window));
+        Ok(())
     }
 
     fn length_source<'b>(&'b self, mut list: &'b str) -> &'b str {
@@ -4647,6 +4728,7 @@ impl<'a> Prover<'a> {
                 format!("(= (seq.len {a}) 0)")
             }
             "List::reversed" => self.reverse_list(a, ty, state)?,
+            "bytes::repeat" | "List::repeat" => self.repeat_items(a, b, ty, state)?,
             "List::enumerate" => self.pair_view(PairSource::List(a.into()), ty, state)?,
             "List::zip" => self.pair_view(PairSource::Zip(a.into(), b.into()), ty, state)?,
             "List::contains" | "Set::has" => {
