@@ -3,6 +3,7 @@
 
 use std::binary;
 use std::binary::{Format, Order};
+use std::hash::{sha256, sha512};
 use std::utf8::{Decoded, decode};
 
 pure fn remainder(a: int, b: int) -> int
@@ -1462,3 +1463,42 @@ pure fn one_of_two(value: int) -> bool
 }
 
 fn main() {}
+
+pure fn unpacked_count(data: bytes, format: Format, order: Order) -> int
+    ensures result == data.len().div(binary::size(format))
+{
+    binary::unpack(data, format, order).len()
+}
+
+pure fn unpacked_item(data: bytes, index: int) -> Option<int>
+    requires 0 <= index && index < 8
+    ensures result == binary::read(data, 2 * index, Format::I16, Order::Big)
+    ensures -32768 <= result.unwrap_or(0) && result.unwrap_or(0) < 32768
+{
+    binary::unpack(data, Format::I16, Order::Big).get(index)
+}
+
+pure fn packed_words(words: List<int>) -> int
+    ensures result == 4 * words.len()
+        || result < 0 && words.contains(result)
+        || result >= 4294967296 && words.contains(result)
+{
+    match binary::pack(words, Format::U32, Order::Little) {
+        Ok(data) => data.len(),
+        Err(wrong) => wrong.value,
+    }
+}
+
+pure fn digest_lengths(data: bytes) -> (int, int, int)
+    ensures result == (32, 64, 2 * data.len())
+{
+    (sha256(data).len(), sha512(data).len(), data.to_hex().byte_len())
+}
+
+pure fn bit_lengths(value: int) -> int
+    ensures result >= 0 && (result == 0) == (value == 0)
+    ensures (result <= 8) == (-256 < value && value < 256)
+    ensures (result <= 64) == (value.abs() < 2.pow(64))
+{
+    value.bit_length()
+}

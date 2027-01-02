@@ -2325,7 +2325,7 @@ impl<'a> Prover<'a> {
     }
 
     /// That `condition`, which gets an index and its item, holds for the whole list.
-    fn for_items(&self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
+    pub(super) fn for_items(&self, list: &str, condition: impl Fn(&str, &str) -> Term) -> Term {
         // Z3 knows that two equal conditions are equal only when their names are too. An inner
         // condition gets its item from a `let` outside it, so it never means an outer index.
         // Quantify in source coordinates so a read of the source can instantiate the rule.

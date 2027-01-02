@@ -11,6 +11,8 @@ mod generics;
 mod loops;
 #[path = "prove/maps.rs"]
 mod maps;
+#[path = "prove/opaque.rs"]
+mod opaque;
 #[path = "prove/text.rs"]
 mod text;
 
@@ -85,7 +87,7 @@ fn the_models_of_the_runtime_agree_with_generated_inputs() {
     let (report, code) = osso(&["prove", "--all", laws]);
     assert_eq!(code, 0, "{report}");
     let proved = report.lines().filter(|line| line.starts_with("proved: ")).count();
-    assert_eq!(proved, 120, "{report}");
+    assert_eq!(proved, 125, "{report}");
     for law in [
         "gcd_parity",
         "integer_powers",

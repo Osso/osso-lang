@@ -353,6 +353,14 @@ For a width of `size` bytes, the result is `None` unless `0 <= at <= data.len() 
 
 A proof that uses the model lists `std::binary::read` as a trusted function. See [binary read coverage](../specs/proofs.md#what-prove-knows) for the supported calls.
 
+## Results that the solver cannot compute
+
+`compiler/src/prove/opaque.rs` declares one uninterpreted function (`known_<name>`) for each such runtime function, so equal arguments give equal results. Each call adds facts that are true for all arguments, such as the length of a hash. They are global assertions, not path conditions.
+
+`pack` uses a second function, `known_wrong_index`: -1 when each int fits, else the index of an int that does not fit. The facts name values outside a closure, so a call in an arbitrary-item callback gives `unknown`.
+
+To add a function, write facts that hold for every input, and add a law to `compiler/tests/contracts/laws.osl`. See [what `prove` knows](../specs/proofs.md#what-prove-knows).
+
 ## Integer zero identities
 
 For integer addition and subtraction, `eval_all` evaluates the operands from left to right before `binary` calls `integer_facts`. If the right term is exactly `0`, addition and subtraction return the left term. If the left term is exactly `0`, addition returns the right term. The rule does not replace `0 - x` with `x` and does not use path equalities to find zero. It does not skip evaluation of either operand or its checks.

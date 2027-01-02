@@ -8,6 +8,7 @@
 
 mod closures;
 mod loops;
+mod opaque;
 mod solver;
 
 use crate::analysis::Analysis;
@@ -93,6 +94,7 @@ pub fn prove(
         list_steps: 0,
         long_loops: Vec::new(),
         seen_numbers: BTreeSet::new(),
+        opaque_functions: BTreeSet::new(),
         undecided_facts: 0,
         undecided: 0,
         generalizes: false,
@@ -407,6 +409,8 @@ struct Prover<'a> {
     long_loops: Vec<(BodyId, Span)>,
     /// Whole numbers written in the code that the current loop runs.
     seen_numbers: BTreeSet<i64>,
+    /// The functions of `opaque.rs` that the solver has.
+    opaque_functions: BTreeSet<&'static str>,
     /// Questions about loop facts without an answer.
     undecided_facts: usize,
     /// All brief questions without an answer.
@@ -3012,6 +3016,22 @@ impl<'a> Prover<'a> {
                 unreachable!()
             };
             self.binary_read(values, &sig.params[2].ty, &sig.params[3].ty, ty)?
+        } else if module == "std::binary" && matches!(path.as_str(), "pack" | "unpack") {
+            self.trust(&format!("{module}::{path}"));
+            let Signature::Function(sig) = self.analysis.signatures.get(native.item) else {
+                unreachable!()
+            };
+            let args = [&*values[0], &*values[1], &*values[2]];
+            let [first, format, order] = [0, 1, 2].map(|index| &sig.params[index].ty);
+            if path == "pack" {
+                self.pack(args, [first, format, order], ty)?
+            } else {
+                self.unpack(args, [format, order], ty)?
+            }
+        } else if module == "std::hash" && matches!(path.as_str(), "sha256" | "sha512") {
+            self.trust(&format!("{module}::{path}"));
+            let name = if path == "sha256" { "sha256" } else { "sha512" };
+            self.hash(name, &values[0], ty)?
         } else {
             let value = self.native(&path, values, receiver, ty, &mut state, site)?;
             self.trust(&path);
@@ -4827,6 +4847,8 @@ impl<'a> Prover<'a> {
                 format!("(= (seq.len {a}) 0)")
             }
             "List::reversed" => self.reverse_list(a, ty, state)?,
+            "bytes::to_hex" => self.bytes_to_hex(a, ty)?,
+            "int::bit_length" => self.bit_length(a, ty)?,
             "bytes::repeat" | "List::repeat" => self.repeat_items(a, b, ty, state)?,
             "List::enumerate" => self.pair_view(PairSource::List(a.into()), ty, state)?,
             "List::zip" => self.pair_view(PairSource::Zip(a.into(), b.into()), ty, state)?,
