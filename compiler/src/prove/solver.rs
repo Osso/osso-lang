@@ -440,8 +440,7 @@ mod tests {
     fn a_condition_without_a_definite_value_does_not_shift_the_others() {
         let mut solver = Solver::start().unwrap();
         solver.tell("(declare-fun f (Int) Int)(declare-const n Int)(assert (= n 3))").unwrap();
-        solver.tell("(assert (forall ((i Int)) (> (f i) i)))").unwrap();
-        assert!(!matches!(solver.check(Query::Brief).unwrap(), Answer::Impossible));
+        assert!(matches!(solver.check(Query::Brief).unwrap(), Answer::Possible));
         let open = "(forall ((i Int)) (=> (and (<= 0 i) (< i 1000000)) (< (f (+ i n)) (* i i i))))";
         let conditions = [open, "(= n 3)", "(= n 4)"].map(String::from);
         let answer = solver.ask(&format!("(eval {open})")).unwrap();
