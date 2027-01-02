@@ -203,10 +203,10 @@ This rule applies only to sets compared directly. The prover gives `unknown` for
 
 1. `lasting_facts` starts with no changed locals and no facts. `arbitrary_state` gives each changed local a fresh constant and adds the facts. `one_round` evaluates the guard and the body from there.
 2. A local whose term differs at the end of the round joins the changed locals. `facts_before` then lists all candidate comparisons between measures (`Measure`), which include the number literals that the rounds evaluated (`seen_numbers`), and keeps those that hold before the loop.
-3. Otherwise `kept_facts` drops each fact that the round does not keep. An example from Z3 drops all facts that are false in it at once. A question without an answer splits the facts into halves. The turn repeats until no fact is dropped.
+3. Otherwise `kept_facts` drops each fact that the round does not keep. An example from Z3 drops all facts that are false in it at once. After a question without an answer, each fact gets its own question with a limit of 200 ms (`Query::OneFact`). Z3 proves a true fact in about 20 ms, but the example against a false one can take longer than any limit. So a slow computer loses time on false facts and still keeps the true ones. The turn repeats until no fact is dropped.
 4. `any_rounds` evaluates one more round with the final facts. Only this round checks for panics: a state with incomplete facts can panic where the program cannot, and a dropped round would report it.
 
-Steps 1 to 3 are the Houdini algorithm. It is always safe to drop a fact, so `MAX_UNDECIDED` and `MAX_UNDECIDED_IN_ALL` bound the time. The states that leave the loop are the one where the guard is false, or the index reached the end, and each `break` or `return` of the arbitrary round.
+Steps 1 to 3 are the Houdini algorithm. It is always safe to drop a fact, so `MAX_HARD_FACTS` and `MAX_UNDECIDED` bound the time. The states that leave the loop are the one where the guard is false, or the index reached the end, and each `break` or `return` of the arbitrary round.
 
 ### Symbolic byte update loops
 
