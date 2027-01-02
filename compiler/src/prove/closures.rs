@@ -1391,6 +1391,18 @@ impl<'a> Prover<'a> {
         sum + ")"
     }
 
+    /// The rows that `first_occurrences` counts, in order.
+    fn first_rows(set: &str, count: usize, sort: &str) -> Term {
+        let mut rows = String::from("(seq.++");
+        for i in 0..count {
+            let unit = one_item(&item_at(set, &i.to_string()));
+            rows.push_str(&format!(
+                " (ite (= (seq.indexof {set} {unit} 0) {i}) {unit} (as seq.empty {sort}))"
+            ));
+        }
+        rows + ")"
+    }
+
     pub(super) fn set_values(
         &mut self,
         ty: &Type,
@@ -1423,10 +1435,23 @@ impl<'a> Prover<'a> {
         if let Some(distinct) = self.set_counts.get(ty) {
             state.path.push(format!("(= ({distinct} {values}) {count})"));
         }
+        if let Some(n @ 2..=STEP_LIMIT) = self.fold_length(set, state) {
+            let sort = self.sort(ty)?;
+            state.path.push(format!("(= {values} {})", Self::first_rows(set, n, &sort)));
+        }
         // Equal rows, such as after removing an absent item, give equal snapshots.
+        // Inserting an item that is already present also keeps them.
+        let inserts = self.set_writes.get(ty).into_iter().flatten();
+        let inserted = inserts.filter(|write| !write.removed && write.after == set);
+        let inserted: Vec<_> = inserted.map(|write| (&write.before, &write.key)).collect();
         for (other, (of, source)) in &self.set_views {
-            if of == ty && source != set {
-                state.path.push(format!("(=> (= {set} {source}) (= {values} {other}))"));
+            if of != ty || source == set {
+                continue;
+            }
+            state.path.push(format!("(=> (= {set} {source}) (= {values} {other}))"));
+            for (_, key) in inserted.iter().filter(|(before, _)| *before == source) {
+                let present = format!("(seq.contains {source} {})", one_item(key));
+                state.path.push(format!("(=> {present} (= {values} {other}))"));
             }
         }
         self.set_views.insert(values.clone(), (ty.clone(), set.into()));

@@ -2166,6 +2166,21 @@ pure fn size_after_remove(a: int, b: int) -> int
     requires a != b
     ensures result == 3
 { let mut s = Set::from([a, a, b]); s.remove(a); s.len() + Set::from([a, b]).len() }
+pure fn inserted_twice(s: Set<int>, k: int) -> bool
+    requires s.has(k)
+    ensures result
+{ let mut t = s; t.insert(k); t.values() == s.values() }
+pure fn repeated_items(a: int, b: int, c: int) -> bool
+    requires a != b && b != c && a != c
+    ensures result
+{ Set::from([c, b, b, a, c]).values() == [c, b, a] }
+pure fn wrong_repeated(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ Set::from([a, b, a]).values() == [b, a] }
+pure fn wrong_insert(s: Set<int>, k: int) -> bool
+    ensures result
+{ let mut t = s; t.insert(k); t.values() == s.values() }
 pure fn wrong_keys(xs: List<int>) -> bool
     requires xs.len() >= 2
     ensures result
@@ -2200,9 +2215,13 @@ fn main() {}
         "skipped_snapshot",
         "inserted",
         "size_after_remove",
+        "inserted_twice",
+        "repeated_items",
     ]
     .map(|name| format!("proved: distinct_order \"{name}\""));
     let disproved = [
+        "wrong_repeated",
+        "wrong_insert",
         "wrong_keys",
         "wrong_duplicates",
         "wrong_order",
