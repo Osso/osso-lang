@@ -1039,7 +1039,13 @@ impl<'a> Prover<'a> {
         if let Some(source) = self.known_reverse(list, state) {
             return Ok(source);
         }
-        let view = self.symbol(ty)?;
+        self.symbol_allowed()?;
+        // Reversing the same list again gives the same rows.
+        let known = self.reversed.iter().find(|(_, source)| *source == list);
+        let view = match known.map(|(view, _)| view.clone()) {
+            Some(view) => view,
+            None => self.symbol(ty)?,
+        };
         state.path.push(format!("(= (seq.len {view}) {})", self.length(list)));
         self.reversed.insert(view.clone(), list.into());
         Ok(view)

@@ -1404,13 +1404,21 @@ impl<'a> Prover<'a> {
             self.literal_set_values.insert(values.clone(), values.clone());
             return Ok(values);
         }
-        let values = self.symbol(result)?;
+        self.symbol_allowed()?;
+        // A set has one order, so a second snapshot has the same rows.
+        let known = self.set_views.iter().find(|(_, (of, source))| of == ty && source == set);
+        let values = match known.map(|(values, _)| values.clone()) {
+            Some(values) => values,
+            None => self.symbol(result)?,
+        };
         let count = self.set_length(ty, set, state)?;
         if self.set_inputs.contains(set) {
             // Replay uses the parameter's sequence in insertion order.
             state.path.push(format!("(= {values} {set})"));
         }
         state.path.push(format!("(= (seq.len {values}) {count})"));
+        // Without duplicates, the values are the source rows in the same order.
+        state.path.push(format!("(=> (= {count} (seq.len {set})) (= {values} {set}))"));
         // The snapshot is distinct only on its creation path, not on a skipped branch.
         if let Some(distinct) = self.set_counts.get(ty) {
             state.path.push(format!("(= ({distinct} {values}) {count})"));
@@ -2133,7 +2141,12 @@ impl<'a> Prover<'a> {
     pub(super) fn compared_keys(&mut self, view: &str, other: &str, state: &mut State) -> Step<()> {
         let Some(distinct) = self.distinct_by(view) else { return Ok(()) };
         let count = self.fold_length(other, state).or_else(|| self.view_length(view, state));
-        let Some(n @ 2..=STEP_LIMIT) = count else { return Ok(()) };
+        // Without an exact count, the first two keys still differ when there are two.
+        let (n, condition) = match count {
+            Some(0 | 1) => return Ok(()),
+            Some(n @ 2..=STEP_LIMIT) => (n, format!("(= {view} {other})")),
+            _ => (2, format!("(and (= {view} {other}) (>= (seq.len {other}) 2))")),
+        };
         let mut keys = Vec::with_capacity(n);
         for i in 0..n {
             let item = self.item(other, &i.to_string());
@@ -2143,7 +2156,7 @@ impl<'a> Prover<'a> {
             });
         }
         let keys = keys.join(" ");
-        state.path.push(format!("(=> (= {view} {other}) (distinct {keys}))"));
+        state.path.push(format!("(=> {condition} (distinct {keys}))"));
         Ok(())
     }
 

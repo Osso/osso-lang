@@ -2134,3 +2134,86 @@ fn main() {}
         assert!(lines.next().is_some_and(|line| line.contains(reason)), "{name}: {report}");
     }
 }
+
+#[test]
+fn distinct_views_keep_their_source_order() {
+    let file = "distinct_order.osl";
+    write_program(
+        file,
+        r#"
+pure fn repeated_key(xs: List<int>) -> bool
+    requires xs.len() >= 2 && xs[0] == xs[1]
+    ensures result
+{ Map::from(xs.map(x => (x, 1))).keys() != xs }
+pure fn reversed_pair(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ Set::from([a, b].reversed()).values() == [b, a] }
+pure fn rebuilt(xs: List<int>) -> bool
+    ensures result
+{ let s = Set::from(xs).values(); Set::from(s).values() == s }
+pure fn rebuilt_in_reverse(xs: List<int>) -> bool
+    ensures result
+{ let s = Set::from(xs).values(); Set::from(s.reversed()).values() == s.reversed() }
+pure fn skipped_snapshot(s: Set<int>, c: bool) -> bool
+    ensures result
+{ let a = if c { s.values() } else { [] }; !c || a == s.values() }
+pure fn inserted(xs: List<int>, k: int) -> bool
+    requires !Set::from(xs).has(k)
+    ensures result
+{ let mut s = Set::from(xs); let old = s.values(); s.insert(k); old != s.values() }
+pure fn size_after_remove(a: int, b: int) -> int
+    requires a != b
+    ensures result == 3
+{ let mut s = Set::from([a, a, b]); s.remove(a); s.len() + Set::from([a, b]).len() }
+pure fn wrong_keys(xs: List<int>) -> bool
+    requires xs.len() >= 2
+    ensures result
+{ Map::from(xs.map(x => (x, 1))).keys() != xs }
+pure fn wrong_duplicates(a: int, b: int) -> bool
+    ensures result
+{ Set::from([a, b]).values() == [a, b] }
+pure fn wrong_order(a: int, b: int) -> bool
+    requires a != b
+    ensures result
+{ Set::from([a, b]).values() == Set::from([b, a]).values() }
+pure fn wrong_snapshot(s: Set<int>, c: bool) -> bool
+    ensures result
+{ let a = if c { s.values() } else { [] }; a == s.values() }
+pure fn wrong_reversal(xs: List<int>, c: bool) -> bool
+    ensures result
+{ let a = if c { xs.reversed() } else { [] }; a == xs.reversed() }
+pure fn wrong_size(a: int, b: int) -> int
+    requires a != b
+    ensures result == 5
+{ let mut s = Set::from([a, a, b]); s.remove(a); s.len() + Set::from([a, b]).len() }
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "--all", file]);
+    assert_eq!(code, 1, "{report}");
+    let proved = [
+        "repeated_key",
+        "reversed_pair",
+        "rebuilt",
+        "rebuilt_in_reverse",
+        "skipped_snapshot",
+        "inserted",
+        "size_after_remove",
+    ]
+    .map(|name| format!("proved: distinct_order \"{name}\""));
+    let disproved = [
+        "wrong_keys",
+        "wrong_duplicates",
+        "wrong_order",
+        "wrong_snapshot",
+        "wrong_reversal",
+        "wrong_size",
+    ]
+    .map(|name| format!("disproved: distinct_order \"{name}\""));
+    assert_eq!(
+        verdicts_without_locations(&report),
+        [&proved[..], &disproved[..]].concat(),
+        "{report}"
+    );
+}
