@@ -1441,16 +1441,18 @@ impl<'a> Prover<'a> {
         }
         // Equal rows, such as after removing an absent item, give equal snapshots.
         // Inserting an item that is already present also keeps them.
-        let inserts = self.set_writes.get(ty).into_iter().flatten();
-        let inserted = inserts.filter(|write| !write.removed && write.after == set);
-        let inserted: Vec<_> = inserted.map(|write| (&write.before, &write.key)).collect();
+        let writes = self.set_writes.get(ty).map_or(&[][..], Vec::as_slice);
+        let inserts: Vec<_> = writes
+            .iter()
+            .filter(|write| !write.removed && (write.before == set || write.after == set))
+            .collect();
         for (other, (of, source)) in &self.set_views {
             if of != ty || source == set {
                 continue;
             }
             state.path.push(format!("(=> (= {set} {source}) (= {values} {other}))"));
-            for (_, key) in inserted.iter().filter(|(before, _)| *before == source) {
-                let present = format!("(seq.contains {source} {})", one_item(key));
+            for write in inserts.iter().filter(|w| w.before == *source || w.after == *source) {
+                let present = format!("(seq.contains {} {})", write.before, one_item(&write.key));
                 state.path.push(format!("(=> {present} (= {values} {other}))"));
             }
         }
