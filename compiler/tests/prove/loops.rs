@@ -125,8 +125,8 @@ fn main() {}
     );
     let (report, _) = osso(&["prove", "--all", file]);
     let verdicts = verdicts_without_locations(&report);
-    let (wrong, right): (Vec<_>, Vec<_>) =
-        verdicts.iter().partition(|verdict| verdict.contains("wrong"));
+    let (wrong, right): (Vec<&str>, Vec<&str>) =
+        verdicts.iter().map(|verdict| &**verdict).partition(|verdict| verdict.contains("wrong"));
     assert_eq!((right.len(), wrong.len()), (6, 2), "{report}");
     assert!(right.iter().all(|verdict| verdict.starts_with("proved")), "{report}");
     assert!(!wrong.iter().any(|verdict| verdict.starts_with("proved")), "{report}");
