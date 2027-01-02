@@ -780,12 +780,20 @@ impl<'a> Prover<'a> {
     }
 
     fn possible(&mut self, facts: &[Term]) -> Step<bool> {
-        match self.ask(facts, Query::Fresh)? {
-            Answer::Impossible => return Ok(false),
-            Answer::Possible => self.tell("(pop)")?,
-            Answer::Unknown => {}
+        Ok(!matches!(self.probe(facts, Query::Fresh)?, Answer::Impossible))
+    }
+
+    /// Keeping a path without an answer is sound.
+    fn refuted_soon(&mut self, state: &State) -> Step<bool> {
+        Ok(matches!(self.probe(&state.path, Query::Brief)?, Answer::Impossible))
+    }
+
+    fn probe(&mut self, facts: &[Term], query: Query) -> Step<Answer> {
+        let answer = self.ask(facts, query)?;
+        if let Answer::Possible = answer {
+            self.tell("(pop)")?;
         }
-        Ok(true)
+        Ok(answer)
     }
 
     /// A model supplies a candidate, not a bound. Rule out every other size before unrolling.

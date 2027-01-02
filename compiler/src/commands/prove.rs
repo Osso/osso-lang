@@ -6,15 +6,18 @@ use osso::load;
 use osso::lower::Context;
 use osso::project::load as load_project;
 use osso::prove::{Instance, Proof, Verdict, prove, read_value};
-use osso::test_run;
+use osso::test_run::{self, FailureKind};
 use osso_runtime::contract::Input;
 use osso_runtime::operations::describe;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 /// The exit code when no contract is disproved, but some are not proved.
 const UNKNOWN: u8 = 3;
+/// For replay or generated inputs, which can be too large to finish.
+const REPLAY_LIMIT: Duration = Duration::from_secs(10);
 
 /// The number of contracts that are not proved.
 struct Outcome {
@@ -193,17 +196,28 @@ fn check_examples(
     let not_proved: Vec<_> = (0..tests.len()).collect();
     let mut disproved = HashMap::default();
     let address = load::load(image, libraries)?;
-    let report = test_run::run(tests, &not_proved, &address, test_run::LIMIT)
+    let report = test_run::run(tests, &not_proved, &address, REPLAY_LIMIT)
         .map_err(|error| error.to_string())?;
     for failure in report.failures {
         let test = &tests[failure.test];
-        if !failure.is_undecided {
-            disproved.insert(test.body, failure.reason);
-        } else if test.example.is_some() {
+        let reason = match failure.kind {
+            FailureKind::Broken => {
+                disproved.insert(test.body, failure.reason);
+                continue;
+            }
+            FailureKind::Stopped => {
+                format!(
+                    "the solver found a possible failure, but its replay stopped: {}",
+                    failure.reason
+                )
+            }
+            FailureKind::Undecided => {
+                "the solver's example cannot be represented as an Osso input".into()
+            }
+        };
+        if test.example.is_some() {
             proofs.get_mut(&Instance::plain(test.body)).expect("a solver example").verdict =
-                Verdict::Unknown(
-                    "the solver's example cannot be represented as an Osso input".into(),
-                );
+                Verdict::Unknown(reason);
         }
     }
     Ok(disproved)

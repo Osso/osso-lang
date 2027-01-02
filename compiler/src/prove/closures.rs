@@ -1,6 +1,7 @@
 //! Direct calls of stored functions and methods that call a function for each item.
 //! A fold visits items in order. Other methods use an item that can be any of them.
 
+use super::solver::{Answer, Query};
 use super::{
     DistinctBy, Exit, Flows, Frame, Kind, MapView, PairSource, Prover, Replacement, State, Step,
     Term, item_at, one_item, unknown,
@@ -14,6 +15,8 @@ use osso_runtime::number;
 use osso_runtime::value::{NONE, SOME, Value};
 
 pub(super) const STEP_LIMIT: usize = 64;
+/// A loop can still end after a round that the solver cannot decide.
+const MAX_UNANSWERED: usize = 8;
 
 fn set_count_bounds(size: &str, length: &str) -> Term {
     format!("(and (<= 0 {size} {length}) (= (= {size} 0) (= {length} 0)))")
@@ -709,11 +712,18 @@ impl<'a> Prover<'a> {
         let unit = self.data(&Type::unit(), 0, &[])?;
         let mut pending = vec![state];
         let mut done = Vec::new();
+        let mut unanswered = 0;
         while let Some(state) = pending.pop() {
             // Exits in the guard belong to the enclosing scope, not to this body.
             let mut visit = |this: &mut Self, state: State, holds: bool| {
-                if !this.may_reach(&state)? {
-                    return Ok(Vec::new());
+                match this.probe(&state.path, Query::Brief)? {
+                    Answer::Impossible => return Ok(Vec::new()),
+                    Answer::Possible => {}
+                    Answer::Unknown if holds => unanswered += 1,
+                    Answer::Unknown => {}
+                }
+                if unanswered > MAX_UNANSWERED {
+                    return unknown("the solver cannot decide when a loop ends");
                 }
                 if !holds {
                     return Ok(vec![(state, Exit::Value(unit.clone()))]);
@@ -871,7 +881,8 @@ impl<'a> Prover<'a> {
         let split = paths.len() > 1;
         let mut reachable = Vec::new();
         for (state, mut exit) in paths {
-            if split && !self.may_reach(&state)? {
+            // A returned path cannot multiply in this loop.
+            if split && !matches!(exit, Exit::Return(_)) && self.refuted_soon(&state)? {
                 continue;
             }
             if matches!(exit, Exit::Continue) {

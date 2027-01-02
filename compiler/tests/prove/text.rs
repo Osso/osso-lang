@@ -1016,3 +1016,50 @@ pure fn nested_replacement_contains_z(source: str) -> bool
         ]
     );
 }
+
+#[test]
+fn a_loop_without_a_decidable_end_is_unknown_soon() {
+    let file = "open_loop.osl";
+    write_program(
+        file,
+        r#"
+pure fn indent(text: str) -> int
+    ensures result >= 0 && result <= text.byte_len()
+{
+    let mut rest = text;
+    while let Some(shorter) = rest.strip_prefix(" ") { rest = shorter; }
+    text.byte_len() - rest.byte_len()
+}
+fn main() {}
+"#,
+    );
+    let started = std::time::Instant::now();
+    let (report, code) = osso(&["prove", "indent", file]);
+    assert_eq!(code, 3, "{report}");
+    assert!(report.contains("the solver cannot decide when a loop ends"), "{report}");
+    // Without the short limit, each of up to 64 rounds can take 10 seconds.
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_replay_that_does_not_end_disproves_nothing() {
+    let file = "large_replay.osl";
+    write_program(
+        file,
+        r#"
+pure fn to_bytes(number: int, size: int) -> bytes
+    requires size >= 0 && 0 <= number && number < 256.pow(size)
+    ensures result.len() == size
+{
+    let mut out = b"\0".repeat(size);
+    let mut rest = number;
+    for at in 0..size { out[size - 1 - at] = rest % 256; rest = rest.shift_right(8); }
+    out
+}
+fn main() {}
+"#,
+    );
+    let (report, code) = osso(&["prove", "to_bytes", file]);
+    assert_eq!(code, 3, "{report}");
+    assert!(report.starts_with("unknown: "), "{report}");
+}

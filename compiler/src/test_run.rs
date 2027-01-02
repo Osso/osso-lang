@@ -19,10 +19,23 @@ pub struct Failure {
     /// Index of the test.
     pub test: usize,
     pub reason: String,
-    /// The test decided nothing: the check had too few inputs that meet `requires`.
-    pub is_undecided: bool,
+    pub kind: FailureKind,
     /// What the test wrote to standard output and standard error.
     pub output: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum FailureKind {
+    Broken,
+    /// The process did not end in time, or ended without a report.
+    Stopped,
+    /// The check had too few inputs that meet `requires`.
+    Undecided,
+}
+
+enum Ending {
+    Reported(Checked),
+    Stopped(String),
 }
 
 #[derive(Default)]
@@ -33,28 +46,36 @@ pub struct Report {
 }
 
 impl Report {
-    fn record(&mut self, mut run: Running, outcome: Checked) -> io::Result<()> {
-        let (reason, is_undecided) = match outcome {
+    fn record(&mut self, run: Running, ending: Ending) -> io::Result<()> {
+        let outcome = match ending {
+            Ending::Reported(outcome) => outcome,
+            Ending::Stopped(reason) => return self.fail(run, reason, FailureKind::Stopped),
+        };
+        let (reason, kind) = match outcome {
             Checked::Holds => return Ok(()),
             Checked::Generated(count) => {
                 self.counts.push((run.test, count));
                 return Ok(());
             }
-            Checked::Broken(reason) => (reason, false),
+            Checked::Broken(reason) => (reason, FailureKind::Broken),
             Checked::NoValidCall => (
                 "generated inputs that met `requires`: 0; the function has no parameters and its only call did not meet `requires`.".into(),
-                true,
+                FailureKind::Undecided,
             ),
             Checked::TooFew(count) => (
                 format!(
                     "generated inputs that met `requires`: {count}; a pass needs at least {}. Add a test that calls the function with a valid input.",
                     contract::MIN_INPUTS
                 ),
-                true,
+                FailureKind::Undecided,
             ),
         };
+        self.fail(run, reason, kind)
+    }
+
+    fn fail(&mut self, mut run: Running, reason: String, kind: FailureKind) -> io::Result<()> {
         let output = read_all(&mut run.output)?;
-        self.failures.push(Failure { test: run.test, reason, is_undecided, output });
+        self.failures.push(Failure { test: run.test, reason, kind, output });
         Ok(())
     }
 }
@@ -228,7 +249,7 @@ impl Running {
     }
 
     /// The result, when the process ended.
-    fn finish(&mut self) -> io::Result<Option<Checked>> {
+    fn finish(&mut self) -> io::Result<Option<Ending>> {
         let is_late = self.remaining().is_zero();
         if is_late {
             self.end_group();
@@ -246,18 +267,18 @@ impl Running {
         if is_late {
             let seconds = self.limit.as_secs();
             let unit = if seconds == 1 { "second" } else { "seconds" };
-            return Ok(Some(Checked::Broken(format!("the test did not end in {seconds} {unit}"))));
+            return Ok(Some(Ending::Stopped(format!("the test did not end in {seconds} {unit}"))));
         }
         let report = read_all(&mut self.report)?;
         if !report.is_empty() {
-            return Ok(Some(serde_json::from_str(&report)?));
+            return Ok(Some(Ending::Reported(serde_json::from_str(&report)?)));
         }
         let reason = if libc::WIFSIGNALED(status) {
             format!("signal {} ended the test", libc::WTERMSIG(status))
         } else {
             format!("the test ended the program with exit code {}", libc::WEXITSTATUS(status))
         };
-        Ok(Some(Checked::Broken(reason)))
+        Ok(Some(Ending::Stopped(reason)))
     }
 
     fn end_group(&self) {

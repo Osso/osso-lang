@@ -4,7 +4,7 @@ use foldhash::HashSet;
 use osso::link::{Mode, Test, TestBuild, build_tests};
 use osso::load;
 use osso::project::{ARTIFACTS, load as load_project};
-use osso::test_run::{self, Failure};
+use osso::test_run::{self, Failure, FailureKind};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
@@ -99,7 +99,7 @@ fn test(
 
 fn show_summary(failures: &[Failure], ran: usize, unchanged: usize, elapsed: Duration) -> bool {
     let passed = ran - failures.len();
-    let failed = failures.iter().filter(|failure| !failure.is_undecided).count();
+    let failed = failures.iter().filter(|failure| failure.kind != FailureKind::Undecided).count();
     report_line!(
         "{passed} passed, {failed} failed, {unchanged} unchanged since their last pass, in {} ms",
         elapsed.as_millis()
@@ -129,7 +129,7 @@ fn show_results(tests: &[Test], report: &test_run::Report, counts: bool) {
 }
 
 fn show_failure(test: &Test, failure: &Failure) {
-    let result = if failure.is_undecided { "too few inputs" } else { "failed" };
+    let result = if failure.kind == FailureKind::Undecided { "too few inputs" } else { "failed" };
     report_line!("{result}: {} \"{}\" at {}", test.module, test.name, test.place);
     let lines = |text: &str| text.trim_end().lines().for_each(|line| report_line!("  {line}"));
     lines(&failure.reason);

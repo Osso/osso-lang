@@ -9,6 +9,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 pub enum Query {
     Fresh,
+    /// Like `Fresh`, for a question whose answer only saves work.
+    Brief,
     Incremental,
 }
 
@@ -27,6 +29,8 @@ pub struct Solver {
 
 /// For one question, in milliseconds.
 const TIMEOUT: u32 = 10_000;
+/// A dead path shows itself in well under 100 ms. A live path can take seconds to find a model.
+const BRIEF_TIMEOUT: u32 = 500;
 /// Z3 prints this after each answer.
 const END: &str = "end of answer";
 
@@ -121,6 +125,9 @@ impl Solver {
             // Prior panic checks can leave the incremental solver searching until it runs
             // out of memory on a live loop path. Solve that path from its assertions alone.
             Query::Fresh => "(check-sat-using (then simplify solve-eqs smt))",
+            Query::Brief => &format!(
+                "(check-sat-using (try-for (then simplify solve-eqs smt) {BRIEF_TIMEOUT}))"
+            ),
             Query::Incremental => "(check-sat)",
         };
         match self.ask(command)?.trim() {
