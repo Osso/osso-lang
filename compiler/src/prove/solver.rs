@@ -27,8 +27,8 @@ pub struct Solver {
     output: BufReader<ChildStdout>,
 }
 
-/// For one question, in milliseconds.
-const TIMEOUT: u32 = 10_000;
+/// For one question, in milliseconds. Z3 counts elapsed time, so a busy computer needs a margin.
+const TIMEOUT: u32 = 30_000;
 /// A dead path shows itself in well under 100 ms. A live path can take seconds to find a model.
 const BRIEF_TIMEOUT: u32 = 500;
 /// Z3 prints this after each answer.

@@ -1037,7 +1037,7 @@ fn main() {}
     let (report, code) = osso(&["prove", "indent", file]);
     assert_eq!(code, 3, "{report}");
     assert!(report.contains("the solver cannot decide when a loop ends"), "{report}");
-    // Without the short limit, each of up to 64 rounds can take 10 seconds.
+    // Without the short limit, each of up to 64 rounds can take 30 seconds.
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
 
