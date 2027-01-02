@@ -232,7 +232,8 @@ impl<'a> Prover<'a> {
     }
 
     /// The facts that the solver proves at this point. One question often decides all of them.
-    /// To drop a fact is always safe, so a few questions without an answer end the search.
+    /// Without an answer, each fact gets its own question. The solver proves a true fact quickly,
+    /// but the example against a false one can take long. To drop a fact is always safe.
     fn kept_facts(
         &mut self,
         path: &[Term],
@@ -241,15 +242,15 @@ impl<'a> Prover<'a> {
     ) -> Step<Vec<Fact>> {
         let mut kept = Vec::new();
         let mut groups = vec![facts];
-        let limit = (self.undecided_facts + MAX_HARD_FACTS_AT_ONCE).min(MAX_HARD_FACTS);
         while let Some(mut facts) = groups.pop() {
-            if facts.is_empty() || self.undecided_facts > limit {
+            if facts.is_empty() || self.undecided_facts > MAX_HARD_FACTS {
                 continue;
             }
             let terms = self.fact_terms(&facts, point)?;
             let mut question = path.to_vec();
             question.push(format!("(not (and true {}))", terms.join(" ")));
-            match self.ask(&question, Query::Brief)? {
+            let query = if facts.len() == 1 { Query::OneFact } else { Query::Brief };
+            match self.ask(&question, query)? {
                 Answer::Impossible => {
                     kept.extend(facts);
                     continue;
@@ -267,8 +268,7 @@ impl<'a> Prover<'a> {
                 Answer::Unknown => self.undecided_facts += 1,
             }
             if facts.len() > 1 {
-                let rest = facts.split_off(facts.len() / 2);
-                groups.extend([rest, facts]);
+                groups.extend(facts.into_iter().map(|fact| vec![fact]));
             }
         }
         Ok(kept)
@@ -341,10 +341,8 @@ impl Measure {
 
 const MAX_FACTS: usize = 240;
 const MAX_NUMBERS: usize = 8;
-/// Enough to find one hard fact among all of them by halves.
-const MAX_HARD_FACTS_AT_ONCE: usize = 10;
-/// Each takes half a second.
-const MAX_HARD_FACTS: usize = 40;
+/// Each takes a fifth of a second.
+const MAX_HARD_FACTS: usize = 100;
 
 fn changed_locals(entry: &State, ends: &[State], known: &[LocalId]) -> Vec<LocalId> {
     let is_changed = |id: &LocalId, value: &Term| ends.iter().any(|end| &end.locals[id] != value);

@@ -12,6 +12,8 @@ pub enum Query {
     Fresh,
     /// Like `Fresh`, for a question whose answer only saves work.
     Brief,
+    /// Like `Brief`, for one fact of a loop.
+    OneFact,
     /// Only for a proof: its other answers say nothing new.
     OlderArithmetic,
     Incremental,
@@ -34,6 +36,8 @@ pub struct Solver {
 const TIMEOUT: u32 = 30_000;
 /// A dead path shows itself in well under 100 ms. A live path can take seconds to find a model.
 const BRIEF_TIMEOUT: u32 = 500;
+/// A true fact of a loop needs about 20 ms.
+const FACT_TIMEOUT: u32 = 200;
 /// Nearly all proofs need less than 200 ms. After this time, another strategy is worth a try.
 const FIRST_TIMEOUT: u32 = 1_000;
 /// Z3 prints this after each answer.
@@ -153,9 +157,8 @@ impl Solver {
             // Prior panic checks can leave the incremental solver searching until it runs
             // out of memory on a live loop path. Solve that path from its assertions alone.
             Query::Fresh => "(check-sat-using (then simplify solve-eqs smt))",
-            Query::Brief => &format!(
-                "(check-sat-using (try-for (then simplify solve-eqs smt) {BRIEF_TIMEOUT}))"
-            ),
+            Query::Brief => &brief_check(BRIEF_TIMEOUT),
+            Query::OneFact => &brief_check(FACT_TIMEOUT),
             Query::OlderArithmetic => &format!(
                 "(check-sat-using (try-for (using-params smt :arith.solver 2) {FIRST_TIMEOUT}))"
             ),
@@ -185,6 +188,10 @@ impl Solver {
         let values = answer.split_terminator(NEXT).map(|value| value.trim() == "false");
         Ok(values.take(conditions.len()).collect())
     }
+}
+
+fn brief_check(limit: u32) -> String {
+    format!("(check-sat-using (try-for (then simplify solve-eqs smt) {limit}))")
 }
 
 impl Drop for Solver {
