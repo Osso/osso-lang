@@ -11,6 +11,8 @@ pub enum Query {
     Fresh,
     /// Like `Fresh`, for a question whose answer only saves work.
     Brief,
+    /// Only for a proof: its other answers say nothing new.
+    OlderArithmetic,
     Incremental,
 }
 
@@ -31,6 +33,8 @@ pub struct Solver {
 const TIMEOUT: u32 = 30_000;
 /// A dead path shows itself in well under 100 ms. A live path can take seconds to find a model.
 const BRIEF_TIMEOUT: u32 = 500;
+/// Nearly all proofs need less than 200 ms. After this time, another strategy is worth a try.
+const FIRST_TIMEOUT: u32 = 1_000;
 /// Z3 prints this after each answer.
 const END: &str = "end of answer";
 
@@ -121,12 +125,37 @@ impl Solver {
 
     /// Whether something meets all assertions.
     pub fn check(&mut self, query: Query) -> Result<Answer, String> {
+        match query {
+            Query::Incremental => self.check_in_turns(),
+            _ => self.check_with(query),
+        }
+    }
+
+    /// The default arithmetic of Z3 can need minutes for a remainder of a sequence length, which
+    /// the older one decides at once. The older one in turn cannot decide many products.
+    fn check_in_turns(&mut self) -> Result<Answer, String> {
+        self.tell(&format!("(set-option :timeout {FIRST_TIMEOUT})"))?;
+        let first = self.check_with(Query::Incremental);
+        self.tell(&format!("(set-option :timeout {TIMEOUT})"))?;
+        if !matches!(first, Ok(Answer::Unknown)) {
+            return first;
+        }
+        match self.check_with(Query::OlderArithmetic)? {
+            Answer::Impossible => Ok(Answer::Impossible),
+            _ => self.check_with(Query::Incremental),
+        }
+    }
+
+    fn check_with(&mut self, query: Query) -> Result<Answer, String> {
         let command = match query {
             // Prior panic checks can leave the incremental solver searching until it runs
             // out of memory on a live loop path. Solve that path from its assertions alone.
             Query::Fresh => "(check-sat-using (then simplify solve-eqs smt))",
             Query::Brief => &format!(
                 "(check-sat-using (try-for (then simplify solve-eqs smt) {BRIEF_TIMEOUT}))"
+            ),
+            Query::OlderArithmetic => &format!(
+                "(check-sat-using (try-for (using-params smt :arith.solver 2) {FIRST_TIMEOUT}))"
             ),
             Query::Incremental => "(check-sat)",
         };
